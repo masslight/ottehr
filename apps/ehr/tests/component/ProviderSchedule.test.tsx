@@ -411,6 +411,7 @@ describe('Why-hovers, helper text and errors', () => {
     wrap(<DayHoursPanel provider={fixtureResponse().providers[0]} date={FIXTURE_DATE} onClose={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Not working' }));
     expect(screen.queryByText(/move them from the day view/)).toBeNull();
-    expect(screen.getByText(/reschedule them from Visit Details/)).toBeTruthy();
+    expect(screen.queryByText(/Visit Details/)).toBeNull();
+    expect(screen.getByText(/They stay booked; staff can cancel or rebook them if needed\./)).toBeTruthy();
   });
 });

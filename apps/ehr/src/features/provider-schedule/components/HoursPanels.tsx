@@ -223,7 +223,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
             {outside.length} booked visit{outside.length > 1 ? 's' : ''} fall{outside.length > 1 ? '' : 's'} outside
             these hours.
           </b>{' '}
-          They stay booked; reschedule them from Visit Details if needed.
+          They stay booked; staff can cancel or rebook them if needed.
           {outsideList(outside)}
         </Alert>
       )}
