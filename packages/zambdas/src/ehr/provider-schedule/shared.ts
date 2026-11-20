@@ -1,0 +1,108 @@
+import { DateTime } from 'luxon';
+import { Closure, ClosureType, OVERRIDE_DATE_FORMAT } from 'utils/lib/types/common';
+import {
+  effectiveDayRanges,
+  makeProviderOverrideDay,
+  makeProviderScheduleDay,
+  MinuteRange,
+  rangesToMinutes,
+  sameRanges,
+} from 'utils/lib/utils/scheduleRanges';
+import { DOW, ScheduleExtension, ScheduleTimeRange } from 'utils/lib/utils/scheduleUtils';
+
+/**
+ * Pure helpers shared by get-provider-schedule-view and save-provider-hours: how a provider schedule's
+ * hours resolve for one calendar date, and how a change for one date is written. Dates are ISO "yyyy-MM-dd".
+ */
+
+export const WEEKDAYS: DOW[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
+export const weekdayOf = (isoDate: string): DOW => WEEKDAYS[DateTime.fromISO(isoDate).weekday - 1];
+
+/** "2026-11-24" → "11/24/2026" (the key format of scheduleOverrides and closures). */
+export const toOverrideKey = (isoDate: string): string => DateTime.fromISO(isoDate).toFormat(OVERRIDE_DATE_FORMAT);
+
+const closureToIso = (value: string): string | undefined => {
+  const parsed = DateTime.fromFormat(value, OVERRIDE_DATE_FORMAT);
+  return parsed.isValid ? parsed.toISODate() ?? undefined : undefined;
+};
+
+const closureCovers = (closure: Closure, isoDate: string): boolean => {
+  const start = closureToIso(closure.start);
+  if (!start) return false;
+  if (closure.type === ClosureType.Period) {
+    const end = closureToIso(closure.end);
+    return !!end && isoDate >= start && isoDate <= end;
+  }
+  return isoDate === start;
+};
+
+/** A Closed Date entered in Admin covers the date (Edit hours can't change it). */
+export const hasClosedDate = (extension: ScheduleExtension, isoDate: string): boolean =>
+  (extension.closures ?? []).some((c) => !c.notWorking && closureCovers(c, isoDate));
+
+const isNotWorkingClosureFor = (closure: Closure, isoDate: string): boolean =>
+  closure.notWorking === true && closure.type === ClosureType.OneDay && closureCovers(closure, isoDate);
+
+/** The normal-week ranges for a weekday ([] = not working). */
+export const normalRangesForWeekday = (extension: ScheduleExtension, weekday: DOW): MinuteRange[] => {
+  const day = extension.schedule[weekday];
+  return day?.workingDay ? effectiveDayRanges(day) : [];
+};
+
+/** The normal-week ranges for the date's weekday. */
+export const normalRangesFor = (extension: ScheduleExtension, isoDate: string): MinuteRange[] =>
+  normalRangesForWeekday(extension, weekdayOf(isoDate));
+
+export interface ResolvedDay {
+  ranges: MinuteRange[];
+  closedDate: boolean;
+  changed: boolean;
+}
+
+/** Hours for one date: Closed Date → "Not working" change → date override → normal week. */
+export const resolveDay = (extension: ScheduleExtension, isoDate: string): ResolvedDay => {
+  if (hasClosedDate(extension, isoDate)) return { ranges: [], closedDate: true, changed: false };
+  if ((extension.closures ?? []).some((c) => isNotWorkingClosureFor(c, isoDate))) {
+    return { ranges: [], closedDate: false, changed: true };
+  }
+  const override = extension.scheduleOverrides?.[toOverrideKey(isoDate)];
+  if (override) return { ranges: effectiveDayRanges(override), closedDate: false, changed: true };
+  return { ranges: normalRangesFor(extension, isoDate), closedDate: false, changed: false };
+};
+
+/** Removes the date's override and "Not working" closure, so the date follows the normal week again. */
+export const resetDate = (extension: ScheduleExtension, isoDate: string): void => {
+  const key = toOverrideKey(isoDate);
+  if (extension.scheduleOverrides?.[key]) {
+    const { [key]: _removed, ...rest } = extension.scheduleOverrides;
+    extension.scheduleOverrides = rest;
+  }
+  extension.closures = (extension.closures ?? []).filter((c) => !isNotWorkingClosureFor(c, isoDate));
+};
+
+/**
+ * Sets one date's hours: a date override, or for no hours a one-day "Not working" closure (an override can't
+ * say "off"). Hours equal to the normal week remove the change instead.
+ */
+export const setDateRanges = (extension: ScheduleExtension, isoDate: string, ranges: MinuteRange[]): void => {
+  resetDate(extension, isoDate);
+  if (sameRanges(ranges, normalRangesFor(extension, isoDate))) return;
+  if (ranges.length === 0) {
+    extension.closures = [
+      ...(extension.closures ?? []),
+      { type: ClosureType.OneDay, start: toOverrideKey(isoDate), end: '', notWorking: true },
+    ];
+    return;
+  }
+  extension.scheduleOverrides = {
+    ...(extension.scheduleOverrides ?? {}),
+    [toOverrideKey(isoDate)]: makeProviderOverrideDay(ranges),
+  };
+};
+
+export const setNormalWeekday = (extension: ScheduleExtension, weekday: DOW, ranges: MinuteRange[]): void => {
+  extension.schedule = { ...extension.schedule, [weekday]: makeProviderScheduleDay(ranges) };
+};
+
+export const parseRanges = (ranges: ScheduleTimeRange[]): MinuteRange[] => rangesToMinutes(ranges);

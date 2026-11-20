@@ -60,6 +60,11 @@ export interface Closure {
   start: string;
   end: string;
   type: ClosureType;
+  /**
+   * Set on a one-day closure saved from the Schedule page's Edit hours as "Not working" (a change to the
+   * provider's normal week that can be reset). Absent on Closed Dates entered in Admin.
+   */
+  notWorking?: boolean;
 }
 export enum ClosureType {
   OneDay = 'one-day',

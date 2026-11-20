@@ -657,6 +657,20 @@
       "src": "src/ehr/configuration/in-house-medications/lookup-ndc/index",
       "zip": ".dist/zips/lookup-ndc.zip"
     },
+    "GET-PROVIDER-SCHEDULE-VIEW": {
+      "name": "get-provider-schedule-view",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/provider-schedule/get-provider-schedule-view/index",
+      "zip": ".dist/zips/get-provider-schedule-view.zip"
+    },
+    "SAVE-PROVIDER-HOURS": {
+      "name": "save-provider-hours",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/provider-schedule/save-provider-hours/index",
+      "zip": ".dist/zips/save-provider-hours.zip"
+    },
     "GET-MEDICATION-INVENTORY": {
       "name": "get-medication-inventory",
       "type": "http_auth",

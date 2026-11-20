@@ -1,0 +1,550 @@
+import { User } from '@oystehr/sdk';
+import { APIGatewayProxyResult } from 'aws-lambda';
+import {
+  Appointment,
+  Encounter,
+  FhirResource,
+  HealthcareService,
+  Location,
+  Patient,
+  Practitioner,
+  PractitionerRole,
+  Schedule,
+} from 'fhir/r4b';
+import { DateTime } from 'luxon';
+import { SCHEDULE_EXTENSION_URL, SERVICE_CATEGORY_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import {
+  GetProviderScheduleViewResponse,
+  SaveProviderHoursResponse,
+} from 'utils/lib/types/api/schedules/provider-schedule';
+import { ClosureType } from 'utils/lib/types/common';
+import { APIErrorCode } from 'utils/lib/types/errors';
+import { makeProviderOverrideDay, makeProviderScheduleDay, MinuteRange } from 'utils/lib/utils/scheduleRanges';
+import { DailySchedule, ScheduleDay, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ZambdaInput } from '../../src/shared/types/common';
+
+const { mockUserMe, store, transaction } = vi.hoisted(() => ({
+  mockUserMe: vi.fn(),
+  store: { resources: [] as unknown[] },
+  transaction: vi.fn(),
+}));
+
+vi.mock('utils/lib/auth/user-me.helper', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  userMe: mockUserMe,
+}));
+vi.mock('../../src/shared/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('m2m-token'),
+}));
+vi.mock('../../src/shared/pdf/service-category-catalog', () => ({
+  fetchServiceCategoryCatalog: vi
+    .fn()
+    .mockResolvedValue([{ code: 'sick-visit', name: 'Sick visit', abbreviation: 'SV' }]),
+}));
+vi.mock('@sentry/node-core/light', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  init: vi.fn(),
+  isInitialized: vi.fn(() => true),
+  setTag: vi.fn(),
+  setTags: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
+
+type Params = { name: string; value: string }[];
+const param = (params: Params, name: string): string[] => params.filter((p) => p.name === name).map((p) => p.value);
+const all = <T extends FhirResource>(type: string): T[] =>
+  (store.resources as FhirResource[]).filter((r) => r.resourceType === type) as T[];
+
+/** In-memory FHIR answering only the searches these two zambdas make. */
+const fakeSearch = vi.fn(async ({ resourceType, params }: { resourceType: string; params: Params }) => {
+  let result: FhirResource[] = [];
+  if (resourceType === 'Schedule') {
+    const schedule = all<Schedule>('Schedule').find((s) => s.id === param(params, '_id')[0]);
+    const role = all<PractitionerRole>('PractitionerRole').find(
+      (r) => schedule?.actor?.[0]?.reference === `PractitionerRole/${r.id}`
+    );
+    result = [schedule, role].filter((r): r is Schedule | PractitionerRole => !!r);
+  } else if (resourceType === 'PractitionerRole') {
+    const practitioner = param(params, 'practitioner')[0];
+    const locations = param(params, 'location')[0]?.split(',');
+    const roles = all<PractitionerRole>('PractitionerRole').filter(
+      (r) =>
+        (!practitioner || r.practitioner?.reference === practitioner) &&
+        (!locations || locations.includes(r.location?.[0]?.reference ?? ''))
+    );
+    const refs = new Set(roles.map((r) => `PractitionerRole/${r.id}`));
+    const included = param(params, '_include');
+    result = [
+      ...roles,
+      ...all<Schedule>('Schedule').filter((s) => refs.has(s.actor?.[0]?.reference ?? '')),
+      ...(included.length
+        ? [
+            ...all<Practitioner>('Practitioner'),
+            ...all<Location>('Location'),
+            ...all<HealthcareService>('HealthcareService'),
+          ]
+        : []),
+    ];
+  } else if (resourceType === 'Appointment') {
+    const actors = param(params, 'actor')[0].split(',');
+    const appts = all<Appointment>('Appointment').filter((a) =>
+      a.participant.some((p) => actors.includes(p.actor?.reference ?? ''))
+    );
+    result = [...appts, ...all<Patient>('Patient'), ...all<Encounter>('Encounter')];
+  }
+  const entries = result.map((resource) => ({ resource, search: { mode: 'match' } }));
+  return { entry: entries, total: result.length, unbundle: () => result };
+});
+
+vi.mock('../../src/shared/helpers', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createClinicalOystehrClient: vi.fn(() => ({ fhir: { search: fakeSearch, transaction } })),
+}));
+
+import { index as viewRaw } from '../../src/ehr/provider-schedule/get-provider-schedule-view/index';
+import { index as saveRaw } from '../../src/ehr/provider-schedule/save-provider-hours/index';
+
+type Handler = (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
+const save = saveRaw as unknown as Handler;
+const view = viewRaw as unknown as Handler;
+
+const TZ = 'America/New_York';
+const H = (h: number, m = 0): number => h * 60 + m;
+const IDS = {
+  sickSchedule: '00000000-0000-4000-8000-000000000001',
+  wellSchedule: '00000000-0000-4000-8000-000000000002',
+  otherLocSchedule: '00000000-0000-4000-8000-000000000003',
+  location: '00000000-0000-4000-8000-0000000000a1',
+  otherLocation: '00000000-0000-4000-8000-0000000000a2',
+  practitioner: '00000000-0000-4000-8000-0000000000b1',
+};
+const MORNING: MinuteRange[] = [{ start: H(8), end: H(12) }];
+const FULL_DAY: MinuteRange[] = [
+  { start: H(8), end: H(12) },
+  { start: H(13), end: H(17) },
+];
+const weekOf = (weekdays: ScheduleDay, weekend: ScheduleDay = makeProviderScheduleDay([])): DailySchedule => ({
+  monday: weekdays,
+  tuesday: weekdays,
+  wednesday: weekdays,
+  thursday: weekdays,
+  friday: weekdays,
+  saturday: weekend,
+  sunday: weekend,
+});
+const schedule = (
+  id: string,
+  roleId: string,
+  ext: Partial<ScheduleExtension> & { schedule: DailySchedule }
+): Schedule => ({
+  resourceType: 'Schedule',
+  id,
+  meta: { versionId: '7' },
+  actor: [{ reference: `PractitionerRole/${roleId}` }],
+  extension: [
+    { url: SCHEDULE_EXTENSION_URL, valueString: JSON.stringify({ scheduleOverrides: {}, closures: [], ...ext }) },
+    { url: TIMEZONE_EXTENSION_URL, valueString: TZ },
+  ],
+});
+const role = (id: string, locationId: string): PractitionerRole => ({
+  resourceType: 'PractitionerRole',
+  id,
+  active: true,
+  practitioner: { reference: `Practitioner/${IDS.practitioner}` },
+  location: [{ reference: `Location/${locationId}` }],
+  healthcareService: [{ reference: 'HealthcareService/hs-sick' }],
+});
+
+// Next week's Monday..Sunday, always in the future.
+const MONDAY = DateTime.now().setZone(TZ).startOf('week').plus({ weeks: 1 });
+const day = (offset: number): string => MONDAY.plus({ days: offset }).toISODate()!;
+const key = (iso: string): string => DateTime.fromISO(iso).toFormat('M/d/yyyy');
+
+const seed = (extra: { sick?: Partial<ScheduleExtension> } = {}): void => {
+  store.resources = [
+    role('pr-sick', IDS.location),
+    role('pr-well', IDS.location),
+    role('pr-other', IDS.otherLocation),
+    schedule(IDS.sickSchedule, 'pr-sick', { schedule: weekOf(makeProviderScheduleDay(MORNING)), ...extra.sick }),
+    schedule(IDS.wellSchedule, 'pr-well', { schedule: weekOf(makeProviderScheduleDay(FULL_DAY)) }),
+    schedule(IDS.otherLocSchedule, 'pr-other', { schedule: weekOf(makeProviderScheduleDay(MORNING)) }),
+    { resourceType: 'Practitioner', id: IDS.practitioner, name: [{ given: ['Priya'], family: 'Nair' }] },
+    { resourceType: 'Location', id: IDS.location, name: 'Blue Springs' },
+    { resourceType: 'Location', id: IDS.otherLocation, name: "Lee's Summit" },
+    {
+      resourceType: 'HealthcareService',
+      id: 'hs-sick',
+      name: 'Sick visit',
+      type: [{ coding: [{ system: SERVICE_CATEGORY_SYSTEM, code: 'sick-visit' }] }],
+    },
+  ];
+};
+
+const makeInput = (body: Record<string, unknown>): ZambdaInput => ({
+  headers: { Authorization: 'Bearer caller-token' },
+  body: JSON.stringify(body),
+  secrets: { ENVIRONMENT: 'local' },
+});
+const asUser = (roleName: string): void => {
+  mockUserMe.mockResolvedValue({
+    id: 'u1',
+    name: 'someone@practice.com',
+    roles: [{ name: roleName }],
+  } as unknown as User);
+};
+
+/** The extension each PUT in the last transaction wrote, by Schedule id. */
+const written = (): Record<string, ScheduleExtension> => {
+  const requests = transaction.mock.calls.at(-1)?.[0].requests ?? [];
+  return Object.fromEntries(
+    requests.map((r: { resource: Schedule; ifMatch?: string }) => [
+      r.resource.id,
+      JSON.parse(r.resource.extension!.find((e) => e.url === SCHEDULE_EXTENSION_URL)!.valueString!),
+    ])
+  );
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  seed();
+});
+
+describe('save-provider-hours: role check', () => {
+  it.each(['Staff', 'Provider', 'Clinician', 'BillingAdmin'])('rejects %s before any FHIR call', async (roleName) => {
+    asUser(roleName);
+    const result = await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(1) }));
+    expect(result.statusCode).toBe(401);
+    expect(JSON.parse(result.body).code).toBe(APIErrorCode.NOT_AUTHORIZED);
+    expect(fakeSearch).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(['Administrator', 'Manager', 'Customer Support'])('lets %s save', async (roleName) => {
+    asUser(roleName);
+    const result = await save(
+      makeInput({ action: 'set-date', scheduleId: IDS.sickSchedule, date: day(1), ranges: [] })
+    );
+    expect(result.statusCode).toBe(200);
+  });
+});
+
+describe('save-provider-hours: validation', () => {
+  beforeEach(() => asUser('Administrator'));
+  it.each([
+    ['off a 10-minute step', [{ start: '08:05', end: '12:00' }]],
+    ['end before start', [{ start: '12:00', end: '08:00' }]],
+    [
+      'overlapping',
+      [
+        { start: '08:00', end: '12:00' },
+        { start: '11:00', end: '13:00' },
+      ],
+    ],
+  ])('rejects ranges %s', async (_label, ranges) => {
+    const result = await save(makeInput({ action: 'set-date', scheduleId: IDS.sickSchedule, date: day(1), ranges }));
+    expect(JSON.parse(result.body).code).toBe(APIErrorCode.INVALID_INPUT);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects unknown fields, copy forward beyond 12 weeks and days from two weeks', async () => {
+    for (const body of [
+      { action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(1), resourceType: 'Patient' },
+      { action: 'save-week', scheduleId: IDS.sickSchedule, days: [{ date: day(0), ranges: [] }], copyForwardWeeks: 13 },
+      {
+        action: 'save-week',
+        scheduleId: IDS.sickSchedule,
+        days: [
+          { date: day(0), ranges: [] },
+          { date: day(7), ranges: [] },
+        ],
+      },
+    ]) {
+      const result = await save(makeInput(body));
+      expect(JSON.parse(result.body).code).toBe(APIErrorCode.INVALID_INPUT);
+    }
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('save-provider-hours: writes', () => {
+  beforeEach(() => asUser('Administrator'));
+
+  it('set-date writes an override to the named schedule and a same-hours peer at that location only', async () => {
+    // Give the Well schedule the same morning as Sick + follow-up on Tuesday, so the two match that day.
+    seed();
+    const well = (store.resources as Schedule[]).find((r) => r.id === IDS.wellSchedule)!;
+    well.extension![0].valueString = JSON.stringify({
+      schedule: weekOf(makeProviderScheduleDay(MORNING)),
+      scheduleOverrides: {},
+      closures: [],
+    });
+    const result = await save(
+      makeInput({
+        action: 'set-date',
+        scheduleId: IDS.sickSchedule,
+        date: day(1),
+        ranges: [{ start: '08:30', end: '11:50' }],
+      })
+    );
+    const body = JSON.parse(result.body) as SaveProviderHoursResponse;
+    expect(body.updatedScheduleIds.sort()).toEqual([IDS.sickSchedule, IDS.wellSchedule].sort());
+    const ext = written();
+    expect(ext[IDS.sickSchedule].scheduleOverrides[key(day(1))].ranges).toEqual([{ start: '08:30', end: '11:50' }]);
+    expect(ext[IDS.sickSchedule].scheduleOverrides[key(day(1))]).toMatchObject({
+      open: 8,
+      openingBuffer: 30,
+      close: 12,
+      closingBuffer: 10,
+    });
+    expect(ext[IDS.otherLocSchedule]).toBeUndefined();
+    const put = transaction.mock.calls[0][0].requests.find((r: { url: string }) => r.url.endsWith(IDS.sickSchedule));
+    expect(put.ifMatch).toBe('W/"7"');
+  });
+
+  it('set-date leaves a peer with different hours alone', async () => {
+    const result = await save(
+      makeInput({
+        action: 'set-date',
+        scheduleId: IDS.sickSchedule,
+        date: day(1),
+        ranges: [{ start: '09:00', end: '12:00' }],
+      })
+    );
+    expect(JSON.parse(result.body).updatedScheduleIds).toEqual([IDS.sickSchedule]);
+  });
+
+  it('Not working saves a one-day closure; matching the normal week removes the change', async () => {
+    await save(makeInput({ action: 'set-date', scheduleId: IDS.sickSchedule, date: day(2), ranges: [] }));
+    expect(written()[IDS.sickSchedule].closures).toEqual([
+      { type: ClosureType.OneDay, start: key(day(2)), end: '', notWorking: true },
+    ]);
+
+    seed({ sick: { scheduleOverrides: { [key(day(2))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) } } });
+    await save(
+      makeInput({
+        action: 'set-date',
+        scheduleId: IDS.sickSchedule,
+        date: day(2),
+        ranges: [{ start: '08:00', end: '12:00' }],
+      })
+    );
+    expect(written()[IDS.sickSchedule].scheduleOverrides).toEqual({});
+  });
+
+  it('reset-date removes the override and the Not working closure but keeps an Admin Closed Date', async () => {
+    seed({
+      sick: {
+        scheduleOverrides: { [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) },
+        closures: [
+          { type: ClosureType.OneDay, start: key(day(2)), end: '', notWorking: true },
+          { type: ClosureType.OneDay, start: key(day(3)), end: '' },
+        ],
+      },
+    });
+    await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(1) }));
+    expect(written()[IDS.sickSchedule].scheduleOverrides).toEqual({});
+    await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(2) }));
+    expect(written()[IDS.sickSchedule].closures).toEqual([{ type: ClosureType.OneDay, start: key(day(3)), end: '' }]);
+    const result = await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(3) }));
+    expect(JSON.parse(result.body).skipped).toEqual([{ date: day(3), reason: 'closed-date' }]);
+  });
+
+  it('refuses to change a past date (skipped as past)', async () => {
+    const past = DateTime.now().setZone(TZ).minus({ days: 3 }).toISODate()!;
+    const result = await save(makeInput({ action: 'set-date', scheduleId: IDS.sickSchedule, date: past, ranges: [] }));
+    expect(JSON.parse(result.body)).toMatchObject({ savedDates: [], skipped: [{ date: past, reason: 'past' }] });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('save-week + copy forward keeps dates already changed and skips Closed Dates', async () => {
+    seed({
+      sick: {
+        scheduleOverrides: { [key(day(8))]: makeProviderOverrideDay([{ start: H(10), end: H(11) }]) },
+        closures: [{ type: ClosureType.Period, start: key(day(14)), end: key(day(15)) }],
+      },
+    });
+    const result = await save(
+      makeInput({
+        action: 'save-week',
+        scheduleId: IDS.sickSchedule,
+        days: [
+          { date: day(0), ranges: [{ start: '08:30', end: '12:00' }] },
+          { date: day(1), ranges: [{ start: '08:30', end: '12:00' }] },
+        ],
+        copyForwardWeeks: 2,
+      })
+    );
+    const body = JSON.parse(result.body) as SaveProviderHoursResponse;
+    expect(body.skipped).toEqual(
+      expect.arrayContaining([
+        { date: day(8), reason: 'already-changed' },
+        { date: day(14), reason: 'closed-date' },
+        { date: day(15), reason: 'closed-date' },
+      ])
+    );
+    const overrides = written()[IDS.sickSchedule].scheduleOverrides;
+    expect(overrides[key(day(0))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
+    expect(overrides[key(day(7))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
+    expect(overrides[key(day(8))].ranges).toEqual([{ start: '10:00', end: '11:00' }]); // kept
+    expect(overrides[key(day(14))]).toBeUndefined();
+    // Wednesday was the normal week, so copying it adds no override.
+    expect(overrides[key(day(9))]).toBeUndefined();
+  });
+
+  it('set-normal-week writes ranges and legacy fields to the named schedule', async () => {
+    await save(
+      makeInput({
+        action: 'set-normal-week',
+        scheduleId: IDS.sickSchedule,
+        week: {
+          monday: [
+            { start: '08:30', end: '12:00' },
+            { start: '13:50', end: '16:30' },
+          ],
+          saturday: [],
+        },
+      })
+    );
+    const ext = written()[IDS.sickSchedule];
+    expect(ext.schedule.monday).toMatchObject({
+      workingDay: true,
+      open: 8,
+      openingBuffer: 30,
+      close: 17,
+      closingBuffer: 30,
+    });
+    expect(ext.schedule.monday.ranges).toHaveLength(2);
+    expect(ext.schedule.saturday.workingDay).toBe(false);
+    expect(ext.schedule.tuesday.ranges).toEqual([{ start: '08:00', end: '12:00' }]);
+  });
+
+  it('a non-provider schedule id is not editable here', async () => {
+    store.resources = [
+      {
+        resourceType: 'Schedule',
+        id: IDS.sickSchedule,
+        actor: [{ reference: `Location/${IDS.location}` }],
+        extension: [{ url: SCHEDULE_EXTENSION_URL, valueString: '{}' }],
+      },
+    ];
+    const result = await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(1) }));
+    expect(JSON.parse(result.body).code).toBe(APIErrorCode.INVALID_INPUT);
+  });
+});
+
+describe('get-provider-schedule-view', () => {
+  it('rejects a caller without a staff role', async () => {
+    mockUserMe.mockResolvedValue({ id: 'p', name: '+15555550100', roles: [] } as unknown as User);
+    const result = await view(makeInput({ startDate: day(0), endDate: day(6) }));
+    expect(result.statusCode).toBe(401);
+    expect(fakeSearch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a range over 42 days and client-supplied query strings', async () => {
+    asUser('Staff');
+    for (const body of [
+      { startDate: day(0), endDate: MONDAY.plus({ days: 42 }).toISODate() },
+      { startDate: day(0), endDate: day(6), locationIds: ['Location/x,Patient/y'] },
+      { startDate: day(0), endDate: day(6), practitionerId: 'abc&_include=*' },
+    ]) {
+      const result = await view(makeInput(body));
+      expect(JSON.parse(result.body).code).toBe(APIErrorCode.INVALID_INPUT);
+    }
+    expect(fakeSearch).not.toHaveBeenCalled();
+  });
+
+  it('groups schedules by provider and resolves each date (override, Not working, Closed Date) with visits', async () => {
+    asUser('Staff');
+    seed({
+      sick: {
+        scheduleOverrides: { [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) },
+        closures: [
+          { type: ClosureType.OneDay, start: key(day(2)), end: '', notWorking: true },
+          { type: ClosureType.OneDay, start: key(day(3)), end: '' },
+        ],
+      },
+    });
+    const start = MONDAY.plus({ hours: 9, minutes: 40 });
+    store.resources.push(
+      {
+        resourceType: 'Patient',
+        id: 'pat-1',
+        name: [{ given: ['Noah'], family: 'Diaz' }],
+        identifier: [{ system: 'ssn', value: '123-45-6789' }],
+      } as Patient,
+      {
+        resourceType: 'Appointment',
+        id: 'appt-1',
+        status: 'arrived',
+        start: start.toUTC().toISO()!,
+        end: start.plus({ minutes: 10 }).toUTC().toISO()!,
+        description: 'Ear pain',
+        serviceCategory: [{ coding: [{ system: SERVICE_CATEGORY_SYSTEM, code: 'sick-visit' }] }],
+        participant: [
+          { actor: { reference: 'Patient/pat-1' }, status: 'accepted' },
+          { actor: { reference: 'PractitionerRole/pr-sick' }, status: 'accepted' },
+        ],
+      } as Appointment,
+      {
+        resourceType: 'Appointment',
+        id: 'appt-cancelled',
+        status: 'cancelled',
+        start: start.toUTC().toISO()!,
+        end: start.plus({ minutes: 10 }).toUTC().toISO()!,
+        participant: [
+          { actor: { reference: 'Patient/pat-1' }, status: 'accepted' },
+          { actor: { reference: 'PractitionerRole/pr-sick' }, status: 'accepted' },
+        ],
+      } as Appointment,
+      {
+        resourceType: 'Encounter',
+        id: 'enc-1',
+        status: 'planned',
+        class: { code: 'AMB' },
+        appointment: [{ reference: 'Appointment/appt-1' }],
+      } as Encounter
+    );
+
+    const result = await view(makeInput({ startDate: day(0), endDate: day(6), locationIds: [IDS.location] }));
+    expect(result.statusCode).toBe(200);
+    const body = JSON.parse(result.body) as GetProviderScheduleViewResponse;
+    expect(body.providers).toHaveLength(1);
+    const provider = body.providers[0];
+    expect(provider.name).toBe('Priya Nair');
+    expect(provider.schedules.map((s) => s.scheduleId).sort()).toEqual([IDS.sickSchedule, IDS.wellSchedule].sort());
+
+    const sick = provider.schedules.find((s) => s.scheduleId === IDS.sickSchedule)!;
+    expect(sick).toMatchObject({ locationId: IDS.location, locationName: 'Blue Springs', allServices: false });
+    expect(sick.services).toEqual([{ id: 'hs-sick', name: 'Sick visit' }]);
+    expect(sick.normalWeek.monday).toEqual([{ start: '08:00', end: '12:00' }]);
+    expect(sick.normalWeek.saturday).toEqual([]);
+    expect(sick.days[0]).toMatchObject({ date: day(0), ranges: [{ start: '08:00', end: '12:00' }], changed: false });
+    expect(sick.days[1]).toMatchObject({ ranges: [{ start: '09:00', end: '10:00' }], changed: true });
+    expect(sick.days[2]).toMatchObject({ ranges: [], changed: true });
+    expect(sick.days[2].closed).toBeUndefined();
+    expect(sick.days[3]).toMatchObject({ ranges: [], closed: 'closed-date', changed: false });
+
+    expect(sick.days[0].visits).toEqual([
+      {
+        appointmentId: 'appt-1',
+        patientId: 'pat-1',
+        patientName: 'Noah Diaz',
+        serviceCategoryCode: 'sick-visit',
+        serviceAbbreviation: 'SV',
+        reasonForVisit: 'Ear pain',
+        start: start.toUTC().toISO(),
+        lengthMinutes: 10,
+        status: 'arrived',
+      },
+    ]);
+    expect(result.body).not.toContain('123-45-6789');
+
+    const appointmentSearch = fakeSearch.mock.calls.find((c) => c[0].resourceType === 'Appointment')![0];
+    expect(param(appointmentSearch.params, 'actor')[0].split(',').sort()).toEqual(
+      ['PractitionerRole/pr-sick', 'PractitionerRole/pr-well'].sort()
+    );
+  });
+});

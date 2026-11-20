@@ -295,6 +295,12 @@ import {
   UpdateScheduleParams,
 } from 'utils/lib/types/api/schedules';
 import {
+  GetProviderScheduleViewInput,
+  GetProviderScheduleViewResponse,
+  SaveProviderHoursInput,
+  SaveProviderHoursResponse,
+} from 'utils/lib/types/api/schedules/provider-schedule';
+import {
   SendReceiptByEmailZambdaInput,
   SendReceiptByEmailZambdaOutput,
 } from 'utils/lib/types/api/send-receipt-by-email.types';
@@ -544,6 +550,8 @@ const GET_IN_HOUSE_MEDICATIONS = 'get-in-house-medications';
 const RECEIVE_MEDICATION_SHIPMENT = 'receive-medication-shipment';
 const LOOKUP_NDC = 'lookup-ndc';
 const GET_MEDICATION_INVENTORY = 'get-medication-inventory';
+const GET_PROVIDER_SCHEDULE_VIEW = 'get-provider-schedule-view';
+const SAVE_PROVIDER_HOURS = 'save-provider-hours';
 const LIST_MEDICATION_INVENTORY = 'list-medication-inventory';
 const ADJUST_MEDICATION_INVENTORY = 'adjust-medication-inventory';
 const GET_EM_CODES = 'get-em-codes';
@@ -2122,6 +2130,22 @@ export const receiveMedicationShipment = async (
 
 export const lookupNdc = async (oystehr: Oystehr, parameters: LookupNdcInput): Promise<LookupNdcResponse> => {
   const response = await oystehr.zambda.execute({ id: LOOKUP_NDC, ...parameters });
+  return chooseJson(response);
+};
+
+export const getProviderScheduleView = async (
+  oystehr: Oystehr,
+  parameters: GetProviderScheduleViewInput
+): Promise<GetProviderScheduleViewResponse> => {
+  const response = await oystehr.zambda.execute({ id: GET_PROVIDER_SCHEDULE_VIEW, ...parameters });
+  return chooseJson(response);
+};
+
+export const saveProviderHours = async (
+  oystehr: Oystehr,
+  parameters: SaveProviderHoursInput
+): Promise<SaveProviderHoursResponse> => {
+  const response = await oystehr.zambda.execute({ id: SAVE_PROVIDER_HOURS, ...parameters });
   return chooseJson(response);
 };
 
