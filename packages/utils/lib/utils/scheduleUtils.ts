@@ -145,6 +145,8 @@ export interface ScheduleOverrideDay {
   hours: Capacity[];
   /** Same meaning as ScheduleDay.ranges, for this one date. */
   ranges?: ScheduleTimeRange[];
+  /** Set when the Schedule page's copy forward wrote this date (the source date, yyyy-MM-dd); a later copy may replace it. */
+  copiedFrom?: string;
 }
 
 export type DailySchedule = Record<DOW, ScheduleDay>;

@@ -48,6 +48,10 @@ const isNotWorkingClosureFor = (closure: Closure, isoDate: string): boolean =>
 export const isNotWorkingChange = (extension: ScheduleExtension, isoDate: string): boolean =>
   (extension.closures ?? []).some((c) => isNotWorkingClosureFor(c, isoDate));
 
+/** The date's override was written by copy forward (not changed by hand). */
+export const isCopiedDay = (extension: ScheduleExtension, isoDate: string): boolean =>
+  !!extension.scheduleOverrides?.[toOverrideKey(isoDate)]?.copiedFrom;
+
 /** The normal-week ranges for a weekday ([] = not working). */
 export const normalRangesForWeekday = (extension: ScheduleExtension, weekday: DOW): MinuteRange[] => {
   const day = extension.schedule[weekday];
@@ -87,9 +91,15 @@ export const resetDate = (extension: ScheduleExtension, isoDate: string): void =
 
 /**
  * Sets one date's hours: a date override, or for no hours a one-day "Not working" closure (an override can't
- * say "off"). Hours equal to the normal week remove the change instead.
+ * say "off"). Hours equal to the normal week remove the change instead. `copiedFrom` marks an override written
+ * by copy forward.
  */
-export const setDateRanges = (extension: ScheduleExtension, isoDate: string, ranges: MinuteRange[]): void => {
+export const setDateRanges = (
+  extension: ScheduleExtension,
+  isoDate: string,
+  ranges: MinuteRange[],
+  copiedFrom?: string
+): void => {
   resetDate(extension, isoDate);
   if (sameRanges(ranges, normalRangesFor(extension, isoDate))) return;
   if (ranges.length === 0) {
@@ -101,7 +111,7 @@ export const setDateRanges = (extension: ScheduleExtension, isoDate: string, ran
   }
   extension.scheduleOverrides = {
     ...(extension.scheduleOverrides ?? {}),
-    [toOverrideKey(isoDate)]: makeProviderOverrideDay(ranges),
+    [toOverrideKey(isoDate)]: { ...makeProviderOverrideDay(ranges), ...(copiedFrom && { copiedFrom }) },
   };
 };
 

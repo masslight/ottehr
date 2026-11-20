@@ -38,7 +38,7 @@ import { fetchServiceCategoryCatalog } from '../../../shared/pdf/service-categor
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import { normalRangesForWeekday, resolveDay, WEEKDAYS } from '../shared';
+import { isCopiedDay, normalRangesForWeekday, resolveDay, WEEKDAYS } from '../shared';
 
 let m2mToken: string;
 
@@ -220,6 +220,7 @@ const makeScheduleItem = (
       ranges: toScheduleTimeRanges(resolved.ranges),
       ...(resolved.closedDate && { closed: 'closed-date' as const }),
       changed: resolved.changed,
+      ...(isCopiedDay(extension, date) && { copied: true }),
       visits: visits.filter((v) => v.date === date).map((v) => v.visit),
     };
   });

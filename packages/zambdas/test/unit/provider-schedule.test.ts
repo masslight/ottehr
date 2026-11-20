@@ -419,6 +419,31 @@ describe('save-provider-hours: writes', () => {
     expect(ext.scheduleOverrides[key(day(7))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
   });
 
+  it('a later copy replaces days copied before but keeps days changed by hand', async () => {
+    const week = (ranges: { start: string; end: string }[]): Record<string, unknown> => ({
+      action: 'save-week',
+      scheduleId: IDS.sickSchedule,
+      days: [
+        { date: day(0), ranges },
+        { date: day(1), ranges },
+      ],
+      copyForwardWeeks: 1,
+    });
+    await save(makeInput(week([{ start: '08:30', end: '12:00' }])));
+    const copied = written()[IDS.sickSchedule];
+    expect(copied.scheduleOverrides[key(day(7))]).toMatchObject({ copiedFrom: day(0) });
+    expect(copied.scheduleOverrides[key(day(0))].copiedFrom).toBeUndefined();
+
+    // Tuesday next week is then changed by hand; the week is corrected and copied again.
+    copied.scheduleOverrides[key(day(8))] = makeProviderOverrideDay([{ start: H(10), end: H(11) }]);
+    seed({ sick: copied });
+    const result = await save(makeInput(week([{ start: '09:00', end: '12:00' }])));
+    expect(JSON.parse(result.body).skipped).toEqual([{ date: day(8), reason: 'already-changed' }]);
+    const again = written()[IDS.sickSchedule].scheduleOverrides;
+    expect(again[key(day(7))]).toMatchObject({ ranges: [{ start: '09:00', end: '12:00' }], copiedFrom: day(0) });
+    expect(again[key(day(8))].ranges).toEqual([{ start: '10:00', end: '11:00' }]);
+  });
+
   it('set-normal-week writes ranges and legacy fields to the named schedule', async () => {
     await save(
       makeInput({

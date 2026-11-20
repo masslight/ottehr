@@ -358,7 +358,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         (editable(schedule, source) ? normalOn(schedule, source).length > 0 : !!dayOf(schedule, source)?.changed);
       if (sourceNotWorking) notes.push(`${formatShortDate(target)} skipped: ${formatShortDate(source)} is Not working`);
       else if (targetDay.closed === 'closed-date') notes.push(`${formatShortDate(target)} skipped: closed date`);
-      else if (targetDay.changed) notes.push(`${formatShortDate(target)} kept: already changed`);
+      else if (targetDay.changed && !targetDay.copied) notes.push(`${formatShortDate(target)} kept: already changed`);
       else {
         outsideCount += visitsOutside(buildProviderDay(futureProvider, target).visits, sourceRanges).length;
       }

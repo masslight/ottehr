@@ -75,6 +75,8 @@ export interface ProviderScheduleDay {
   closed?: 'closed-date';
   /** True when the date differs from the normal week (a date override, or "Not working" saved for the date). */
   changed: boolean;
+  /** True when copy forward set the date (a later copy may replace it; days changed by hand are kept). */
+  copied?: boolean;
   /** Visits on this schedule starting on this date, by start time. Cancelled visits are left out. */
   visits: ProviderScheduleVisit[];
 }

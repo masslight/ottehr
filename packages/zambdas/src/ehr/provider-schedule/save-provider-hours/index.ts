@@ -18,7 +18,15 @@ import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import { isNotWorkingChange, parseRanges, resetDate, resolveDay, setDateRanges, setNormalWeekday } from '../shared';
+import {
+  isCopiedDay,
+  isNotWorkingChange,
+  parseRanges,
+  resetDate,
+  resolveDay,
+  setDateRanges,
+  setNormalWeekday,
+} from '../shared';
 
 let m2mToken: string;
 
@@ -80,7 +88,7 @@ export const performEffect = async (
   const savedDates: string[] = [];
   const skipped: SaveProviderHoursResponse['skipped'] = [];
 
-  const writeDate = (date: string, ranges: MinuteRange[] | 'reset'): void => {
+  const writeDate = (date: string, ranges: MinuteRange[] | 'reset', copiedFrom?: string): void => {
     if (date < today) {
       skipped.push({ date, reason: 'past' });
       return;
@@ -90,7 +98,7 @@ export const performEffect = async (
       return;
     }
     if (ranges === 'reset') resetDate(named.extension, date);
-    else setDateRanges(named.extension, date, ranges);
+    else setDateRanges(named.extension, date, ranges, copiedFrom);
     named.changed = true;
     savedDates.push(date);
   };
@@ -114,8 +122,9 @@ export const performEffect = async (
           const targetDay = resolveDay(named.extension, target);
           if (sourceNotWorking) skipped.push({ date: target, reason: 'not-working' });
           else if (targetDay.closedDate) skipped.push({ date: target, reason: 'closed-date' });
-          else if (targetDay.changed) skipped.push({ date: target, reason: 'already-changed' });
-          else writeDate(target, sourceDay.ranges);
+          else if (targetDay.changed && !isCopiedDay(named.extension, target)) {
+            skipped.push({ date: target, reason: 'already-changed' });
+          } else writeDate(target, sourceDay.ranges, source);
         }
       }
     }
