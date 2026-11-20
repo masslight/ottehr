@@ -1,0 +1,269 @@
+import { alpha, Box, ButtonBase, Link, Typography, useTheme } from '@mui/material';
+import { DateTime } from 'luxon';
+import { Fragment, ReactElement } from 'react';
+import { ProviderScheduleProvider } from 'utils/lib/types/api/schedules/provider-schedule';
+import {
+  fittingGaps,
+  formatDate,
+  isNotWorking,
+  minutesOpen,
+  Now,
+  openGaps,
+  ProviderDay,
+  totalMinutes,
+} from '../scheduleModel';
+import { dayHoursText, DayHoverCard, fitText } from './DayHoverCard';
+
+export interface ProviderRow {
+  provider: ProviderScheduleProvider;
+  days: ProviderDay[];
+}
+
+interface TableProps {
+  rows: ProviderRow[];
+  dates: string[];
+  now: Now;
+  fitLength: number;
+  showLocations: boolean;
+  onOpenDay: (date: string) => void;
+}
+
+const locationsOf = (row: ProviderRow): string =>
+  [...new Set(row.provider.schedules.map((s) => s.locationName))].join(', ');
+
+/** Week with all providers: one row per provider, a cell per day (req 20). */
+export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDay }: TableProps): ReactElement {
+  const theme = useTheme();
+  return (
+    <Box sx={{ overflowX: 'auto', p: 2 }}>
+      <Box
+        component="table"
+        sx={{ borderCollapse: 'separate', borderSpacing: 4, width: '100%', minWidth: 900 }}
+        data-testid="schedule-week-table"
+      >
+        <thead>
+          <tr>
+            <th />
+            {dates.map((d) => (
+              <Typography
+                component="th"
+                key={d}
+                variant="caption"
+                sx={{ textAlign: 'left', px: 0.5, color: d === now.date ? 'primary.main' : 'text.secondary' }}
+              >
+                {formatDate(d)}
+              </Typography>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.provider.practitionerId}>
+              <Box component="td" sx={{ verticalAlign: 'top', pr: 1, whiteSpace: 'nowrap' }}>
+                <Typography variant="body2" fontWeight={500}>
+                  {row.provider.name}
+                </Typography>
+                {showLocations && (
+                  <Typography variant="caption" color="text.secondary">
+                    {locationsOf(row)}
+                  </Typography>
+                )}
+              </Box>
+              {row.days.map((day) => {
+                const past = day.date < now.date;
+                const off = isNotWorking(day);
+                const fit = fitText(day, now, fitLength);
+                const hasRoom = !!fitLength && !past && fittingGaps(openGaps(day, now), fitLength).length > 0;
+                const cell = (
+                  <ButtonBase
+                    disabled={off}
+                    onClick={() => onOpenDay(day.date)}
+                    aria-label={`${row.provider.name}, ${formatDate(day.date)}`}
+                    sx={{
+                      width: '100%',
+                      minHeight: 64,
+                      borderRadius: 1,
+                      p: 0.75,
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      justifyContent: 'flex-start',
+                      textAlign: 'left',
+                      fontSize: 12,
+                      bgcolor: off
+                        ? '#F4F5F7'
+                        : hasRoom
+                        ? alpha(theme.palette.success.main, 0.18)
+                        : alpha(theme.palette.primary.main, 0.07),
+                      outline: hasRoom ? `1px solid ${theme.palette.success.main}` : 'none',
+                      boxShadow: day.date === now.date ? `inset 0 0 0 2px ${theme.palette.primary.main}` : 'none',
+                      opacity: past || (fitLength && !past && !hasRoom && !off) ? 0.5 : 1,
+                      '&:hover': off ? {} : { outline: `1px solid ${theme.palette.primary.main}` },
+                    }}
+                  >
+                    {off ? (
+                      <Typography variant="caption" color="text.disabled">
+                        Off
+                      </Typography>
+                    ) : (
+                      <>
+                        <Typography variant="caption" fontWeight={500}>
+                          {dayHoursText(day)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {day.visits.length} booked{past ? '' : ` · ${minutesOpen(day, now)} min open`}
+                        </Typography>
+                        {fit && (
+                          <Typography
+                            variant="caption"
+                            fontWeight={hasRoom ? 600 : 400}
+                            color={hasRoom ? 'success.dark' : 'text.disabled'}
+                          >
+                            {fit}
+                          </Typography>
+                        )}
+                      </>
+                    )}
+                  </ButtonBase>
+                );
+                return (
+                  <td key={day.date}>
+                    <DayHoverCard day={day} now={now} fitLength={fitLength}>
+                      <span style={{ display: 'block' }}>{cell}</span>
+                    </DayHoverCard>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </Box>
+    </Box>
+  );
+}
+
+interface MonthStripProps extends TableProps {
+  onOpenProvider: (practitionerId: string) => void;
+}
+
+/** Month with all providers: providers by dates, minutes open per day (req 19, 23). */
+export function MonthStrip({
+  rows,
+  dates,
+  now,
+  fitLength,
+  showLocations,
+  onOpenDay,
+  onOpenProvider,
+}: MonthStripProps): ReactElement {
+  const theme = useTheme();
+  const weekStart = (d: string, i: number): boolean => i > 0 && DateTime.fromISO(d).weekday === 1;
+  return (
+    <Box sx={{ overflowX: 'auto', p: 2 }}>
+      <Box component="table" sx={{ borderCollapse: 'separate', borderSpacing: 2 }} data-testid="schedule-month-strip">
+        <thead>
+          <tr>
+            <th />
+            {dates.map((d, i) => (
+              <Fragment key={d}>
+                {weekStart(d, i) && <th style={{ width: 6 }} />}
+                <Typography
+                  component="th"
+                  variant="caption"
+                  sx={{ lineHeight: 1.25, color: d === now.date ? 'primary.main' : 'text.secondary', fontWeight: 500 }}
+                >
+                  {DateTime.fromISO(d).toFormat('ccccc')}
+                  <br />
+                  {DateTime.fromISO(d).day}
+                </Typography>
+              </Fragment>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.provider.practitionerId}>
+              <Box component="td" sx={{ pr: 1.5, whiteSpace: 'nowrap' }}>
+                <Link
+                  component="button"
+                  underline="hover"
+                  variant="body2"
+                  fontWeight={500}
+                  color="text.primary"
+                  onClick={() => onOpenProvider(row.provider.practitionerId)}
+                >
+                  {row.provider.name}
+                </Link>
+                {showLocations && (
+                  <Typography variant="caption" color="text.secondary" component="div">
+                    {locationsOf(row)}
+                  </Typography>
+                )}
+              </Box>
+              {row.days.map((day, i) => {
+                const past = day.date < now.date;
+                const off = isNotWorking(day);
+                const open = minutesOpen(day, now);
+                const fits = fitLength && !past ? fittingGaps(openGaps(day, now), fitLength) : [];
+                const fullness = off ? 0 : 1 - open / Math.max(1, totalMinutes(day.ranges));
+                const label = off ? '–' : past ? '' : fitLength ? String(fits.length) : String(open);
+                return (
+                  <Fragment key={day.date}>
+                    {weekStart(day.date, i) && <td />}
+                    <td>
+                      <DayHoverCard day={day} now={now} fitLength={fitLength}>
+                        <ButtonBase
+                          onClick={() => onOpenDay(day.date)}
+                          aria-label={`${row.provider.name}, ${formatDate(day.date)}`}
+                          sx={{
+                            width: 34,
+                            height: 30,
+                            borderRadius: 0.5,
+                            fontSize: 11,
+                            position: 'relative',
+                            fontVariantNumeric: 'tabular-nums',
+                            bgcolor: off
+                              ? '#F4F5F7'
+                              : fits.length
+                              ? alpha(theme.palette.success.main, 0.2)
+                              : alpha(theme.palette.primary.main, 0.06 + fullness * 0.45),
+                            outline: fits.length ? `1px solid ${theme.palette.success.main}` : 'none',
+                            color: off ? 'text.disabled' : fits.length ? 'success.dark' : 'text.primary',
+                            fontWeight: fits.length ? 500 : 400,
+                            opacity: past || (fitLength && !past && !fits.length && !off) ? 0.45 : 1,
+                            boxShadow: day.date === now.date ? `inset 0 0 0 2px ${theme.palette.primary.main}` : 'none',
+                            '&:hover': { outline: `1px solid ${theme.palette.primary.main}` },
+                          }}
+                        >
+                          {label}
+                          {day.changed && <ChangedDot />}
+                        </ButtonBase>
+                      </DayHoverCard>
+                    </td>
+                  </Fragment>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </Box>
+    </Box>
+  );
+}
+
+export function ChangedDot(): ReactElement {
+  return (
+    <Box
+      component="span"
+      aria-label="Hours differ from the normal week"
+      sx={{
+        position: 'absolute',
+        top: 2,
+        right: 2,
+        width: 6,
+        height: 6,
+        borderRadius: '50%',
+        bgcolor: 'warning.main',
+      }}
+    />
+  );
+}

@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import {
+  bookingWarnings,
+  buildProviderDay,
+  fittingGaps,
+  formatRanges,
+  gridBounds,
+  hasBadRanges,
+  isArrived,
+  layoutVisits,
+  minutesOpen,
+  Now,
+  openGaps,
+  partForTime,
+  timeKind,
+} from '../../src/features/provider-schedule/scheduleModel';
+import { FIXTURE_DATE, fixtureResponse, SICK_SERVICE, WELL_SERVICE } from './provider-schedule-fixture';
+
+const H = (h: number, m = 0): number => h * 60 + m;
+const BEFORE: Now = { date: '2026-11-18', minutes: H(12) };
+const providers = fixtureResponse().providers;
+const [lin, nair, ortega, whitaker] = providers.map((p) => buildProviderDay(p, FIXTURE_DATE));
+
+describe('provider schedule model', () => {
+  it('builds one day per provider across schedules and locations', () => {
+    expect(formatRanges(lin.ranges)).toBe('8:30–12:00, 1:50–4:30');
+    expect(lin.visits).toHaveLength(3);
+    expect(formatRanges(nair.ranges)).toBe('8:00–12:00, 1:00–5:00');
+    expect(ortega.parts.map((p) => p.locationName)).toEqual(['Blue Springs', "Lee's Summit"]);
+    expect(ortega.changed).toBe(true);
+    expect(whitaker.closedDate).toBe(true);
+    expect(whitaker.ranges).toEqual([]);
+  });
+
+  it('marks time only the Well schedule is open (req 15)', () => {
+    expect(nair.serviceOnly).toEqual([
+      expect.objectContaining({ start: H(13), end: H(17), label: 'Well visits only', serviceIds: [WELL_SERVICE.id] }),
+    ]);
+    expect(lin.serviceOnly).toEqual([]);
+  });
+
+  it('counts open minutes: hours minus visits, nothing in the past (req 5)', () => {
+    // 210 + 160 open, minus 9:40–9:50 (two visits) and 10:00–10:20
+    expect(minutesOpen(lin, BEFORE)).toBe(340);
+    expect(minutesOpen(lin, { date: FIXTURE_DATE, minutes: H(14, 5) })).toBe(140);
+    expect(openGaps(lin, { date: '2026-11-20', minutes: 0 })).toEqual([]);
+  });
+
+  it('finds gaps a length fits in (req 17)', () => {
+    const fits = fittingGaps(openGaps(lin, BEFORE), 30);
+    expect(fits.map((g) => [g.start, g.end])).toEqual([
+      [H(8, 30), H(9, 40)],
+      [H(10, 20), H(12)],
+      [H(13, 50), H(16, 30)],
+    ]);
+  });
+
+  it('gives the time-based booking warnings (req 13)', () => {
+    expect(bookingWarnings(lin, H(9, 40))).toEqual([
+      "Overlaps Noah Diaz's visit at 9:40am (10 min).",
+      "Overlaps Leo Park's visit at 9:40am (10 min).",
+    ]);
+    expect(bookingWarnings(lin, H(12, 10))).toEqual(["Blocked on Avery Lin's schedule (12:00pm–1:50pm)."]);
+    expect(bookingWarnings(lin, H(8))).toEqual(["Before Avery Lin's hours (starts at 8:30am)."]);
+    expect(bookingWarnings(lin, H(16, 30))).toEqual(["After Avery Lin's hours (ends at 4:30pm)."]);
+    expect(bookingWarnings(lin, H(11))).toEqual([]);
+  });
+
+  it('adds the length and service warnings on Add Visit (req 15, 43)', () => {
+    expect(bookingWarnings(lin, H(11, 50), 20)).toEqual(['Runs 10 min into blocked time (12:00pm–1:50pm).']);
+    expect(bookingWarnings(lin, H(16, 20), 20)).toEqual(["Ends at 4:40pm, 10 min past Avery Lin's hours."]);
+    expect(bookingWarnings(nair, H(13), 20, SICK_SERVICE.id)).toEqual(['1:00pm–5:00pm is for well visits only.']);
+    expect(bookingWarnings(nair, H(13), 20, WELL_SERVICE.id)).toEqual([]);
+  });
+
+  it('books a clicked time at the location whose hours hold it', () => {
+    expect(partForTime(ortega, H(14))?.locationName).toBe("Lee's Summit");
+    expect(partForTime(ortega, H(12, 20))?.locationName).toBe('Blue Springs');
+    expect(timeKind(ortega.ranges, H(12, 20))).toBe('blocked');
+  });
+
+  it('puts overlapping visits side by side (req 10)', () => {
+    const laid = layoutVisits(lin.visits);
+    expect(laid.map((v) => [v.visit.patientName, v.lane, v.lanes, v.doubleBooked])).toEqual([
+      ['Noah Diaz', 0, 2, true],
+      ['Leo Park', 1, 2, true],
+      ['Mia Chen', 0, 1, false],
+    ]);
+  });
+
+  it('checks the hours editor times (req 30)', () => {
+    expect(hasBadRanges([{ start: H(9), end: H(8) }])).toBe(true);
+    expect(
+      hasBadRanges([
+        { start: H(8), end: H(12) },
+        { start: H(11), end: H(13) },
+      ])
+    ).toBe(true);
+    expect(
+      hasBadRanges([
+        { start: H(8), end: H(12) },
+        { start: H(12), end: H(13) },
+      ])
+    ).toBe(false);
+  });
+
+  it('spans the grid over everyone shown, 8am–6pm when nobody works (req 44)', () => {
+    expect(gridBounds([lin, nair])).toEqual({ start: H(8), end: H(17) });
+    expect(gridBounds([whitaker])).toEqual({ start: H(8), end: H(18) });
+  });
+
+  it('marks arrived from the Tracking Board status (req 45)', () => {
+    expect(isArrived('arrived')).toBe(true);
+    expect(isArrived('discharged')).toBe(true);
+    expect(isArrived('pending')).toBe(false);
+  });
+});

@@ -1,0 +1,230 @@
+import { alpha, Box, Button, ButtonBase, Chip, Typography, useTheme } from '@mui/material';
+import { DateTime } from 'luxon';
+import { ReactElement } from 'react';
+import {
+  fittingGaps,
+  formatShortDate,
+  formatTime,
+  isNotWorking,
+  minutesOpen,
+  Now,
+  openGaps,
+  ProviderDay,
+  visitsOutside,
+} from '../scheduleModel';
+import { fitText } from './DayHoverCard';
+
+export type HoursSelection = { type: 'day'; date: string } | { type: 'week'; monday: string };
+
+interface MonthCalendarProps {
+  month: string;
+  /** Monday of the first week to Sunday of the last, keyed by date. */
+  dates: string[];
+  days: Map<string, ProviderDay>;
+  now: Now;
+  fitLength: number;
+  hoursMode: boolean;
+  selection?: HoursSelection;
+  onOpenDay: (date: string) => void;
+  onEditDay: (date: string) => void;
+  onEditWeek: (monday: string) => void;
+}
+
+export const CHANGED_CHIP = (
+  <Chip label="CHANGED" size="small" color="warning" variant="outlined" sx={{ height: 16, fontSize: 10, ml: 0.5 }} />
+);
+
+/** One provider's month (req 24) and its Hours mode (req 27, 31, 33). */
+export function MonthCalendar({
+  month,
+  dates,
+  days,
+  now,
+  fitLength,
+  hoursMode,
+  selection,
+  onOpenDay,
+  onEditDay,
+  onEditWeek,
+}: MonthCalendarProps): ReactElement {
+  const theme = useTheme();
+  const weeks = Array.from({ length: dates.length / 7 }, (_, i) => dates.slice(i * 7, i * 7 + 7));
+  const border = `1px solid ${theme.palette.divider}`;
+  const headerCell = { p: 0.75, borderRight: border, borderBottom: border, bgcolor: '#FAFBFC' };
+  return (
+    <Box sx={{ overflowX: 'auto', p: 2 }}>
+      <Box
+        data-testid="schedule-month-calendar"
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: `64px repeat(7, minmax(108px, 1fr))`,
+          borderTop: border,
+          borderLeft: border,
+          minWidth: 820,
+        }}
+      >
+        <Box sx={headerCell} />
+        {weeks[0].map((d) => (
+          <Typography key={d} variant="caption" color="text.secondary" fontWeight={500} sx={headerCell}>
+            {DateTime.fromISO(d).toFormat('ccc')}
+          </Typography>
+        ))}
+        {weeks.map((week) => {
+          const weekSelected = selection?.type === 'week' && selection.monday === week[0];
+          return [
+            <Box key={`w${week[0]}`} sx={{ ...headerCell, p: 0, display: 'flex' }}>
+              <Button
+                size="small"
+                disabled={!hoursMode || week[6] < now.date}
+                onClick={() => onEditWeek(week[0])}
+                sx={{ textTransform: 'none', fontSize: 11, lineHeight: 1.3, flex: 1, borderRadius: 0 }}
+                title={`Edit the week of ${formatShortDate(week[0])}`}
+              >
+                Week
+                <br />
+                {formatShortDate(week[0])}
+              </Button>
+            </Box>,
+            ...week.map((date) => {
+              const day = days.get(date);
+              const inMonth = date.startsWith(month);
+              const past = date < now.date;
+              const cellSx = {
+                minHeight: 96,
+                p: 0.75,
+                borderRight: border,
+                borderBottom: border,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'stretch',
+                justifyContent: 'flex-start',
+                textAlign: 'left',
+                gap: 0.25,
+                bgcolor: weekSelected ? alpha(theme.palette.primary.main, 0.04) : past ? '#FAFAFA' : 'background.paper',
+                boxShadow:
+                  selection?.type === 'day' && selection.date === date
+                    ? `inset 0 0 0 2px ${theme.palette.primary.main}`
+                    : day?.changed
+                    ? `inset 3px 0 0 ${theme.palette.warning.main}`
+                    : 'none',
+              };
+              if (!inMonth || !day) return <Box key={date} sx={{ ...cellSx, bgcolor: '#F4F5F7' }} />;
+              const off = isNotWorking(day);
+              const editable = hoursMode && !past && !day.closedDate;
+              const fits = !hoursMode && fitLength && !past && !off ? fittingGaps(openGaps(day, now), fitLength) : [];
+              const fit = !hoursMode ? fitText(day, now, fitLength) : undefined;
+              const outside = hoursMode && !past ? visitsOutside(day.visits, day.ranges) : [];
+              return (
+                <ButtonBase
+                  key={date}
+                  disabled={hoursMode && !editable}
+                  onClick={() => (hoursMode ? onEditDay(date) : onOpenDay(date))}
+                  aria-label={`${hoursMode ? 'Edit hours for' : 'Open'} ${DateTime.fromISO(date).toFormat(
+                    'ccc, LLL d'
+                  )}`}
+                  sx={{
+                    ...cellSx,
+                    outline: fits.length ? `2px solid ${theme.palette.success.main}` : 'none',
+                    outlineOffset: -2,
+                    color: past ? 'text.disabled' : 'text.primary',
+                    '&:hover': { bgcolor: '#F5F9FE' },
+                  }}
+                >
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                    <Typography
+                      variant="caption"
+                      fontWeight={500}
+                      sx={
+                        date === now.date
+                          ? { bgcolor: 'primary.main', color: 'primary.contrastText', borderRadius: 2, px: 0.75 }
+                          : {}
+                      }
+                    >
+                      {DateTime.fromISO(date).day}
+                      {day.changed && CHANGED_CHIP}
+                    </Typography>
+                    {!hoursMode && day.visits.length > 0 && (
+                      <Typography variant="caption" color="text.secondary">
+                        {day.visits.length} booked
+                      </Typography>
+                    )}
+                  </Box>
+                  {hoursMode ? (
+                    <>
+                      {off ? (
+                        <Typography variant="caption" color="text.disabled">
+                          Not working
+                        </Typography>
+                      ) : (
+                        day.ranges.map((r) => (
+                          <Typography key={r.start} variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {formatTime(r.start).slice(0, -2)}–{formatTime(r.end).slice(0, -2)}
+                          </Typography>
+                        ))
+                      )}
+                      {outside.length > 0 && (
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            bgcolor: '#FFF8E1',
+                            color: '#8D6E00',
+                            px: 0.5,
+                            borderRadius: 0.5,
+                            alignSelf: 'flex-start',
+                          }}
+                        >
+                          {outside.length} outside
+                        </Typography>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {off && day.visits.length === 0 && (
+                        <Typography variant="caption" color="text.disabled">
+                          Not working
+                        </Typography>
+                      )}
+                      {day.visits.slice(0, 3).map((v) => (
+                        <Typography
+                          key={v.visit.appointmentId}
+                          variant="caption"
+                          sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                        >
+                          <Box component="span" color="text.secondary" sx={{ mr: 0.5 }}>
+                            {formatTime(v.start).slice(0, -2)}
+                          </Box>
+                          {v.visit.serviceAbbreviation && <b>{v.visit.serviceAbbreviation} </b>}
+                          {v.visit.patientName}
+                        </Typography>
+                      ))}
+                      {day.visits.length > 3 && (
+                        <Typography variant="caption" color="primary">
+                          +{day.visits.length - 3} more
+                        </Typography>
+                      )}
+                      {!off && !past && !fitLength && (
+                        <Typography variant="caption" color="text.secondary" sx={{ mt: 'auto' }}>
+                          {minutesOpen(day, now)} min open
+                        </Typography>
+                      )}
+                      {fit && (
+                        <Typography
+                          variant="caption"
+                          sx={{ mt: 'auto' }}
+                          fontWeight={fits.length ? 500 : 400}
+                          color={fits.length ? 'success.dark' : 'text.disabled'}
+                        >
+                          {fit}
+                        </Typography>
+                      )}
+                    </>
+                  )}
+                </ButtonBase>
+              );
+            }),
+          ];
+        })}
+      </Box>
+    </Box>
+  );
+}

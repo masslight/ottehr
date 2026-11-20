@@ -1,0 +1,567 @@
+import { LoadingButton } from '@mui/lab';
+import {
+  Alert,
+  Box,
+  Button,
+  Divider,
+  IconButton,
+  Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
+import { ReactElement, ReactNode, useMemo, useState } from 'react';
+import {
+  COPY_FORWARD_MAX_WEEKS,
+  ProviderScheduleItem,
+  ProviderScheduleProvider,
+} from 'utils/lib/types/api/schedules/provider-schedule';
+import { MinuteRange, rangesToMinutes, toScheduleTimeRanges } from 'utils/lib/utils/scheduleRanges';
+import { DOW } from 'utils/lib/utils/scheduleUtils';
+import { useProviderScheduleViewQuery, useSaveProviderHoursMutation } from '../providerSchedule.queries';
+import {
+  buildProviderDay,
+  datesFrom,
+  formatDate,
+  formatRanges,
+  formatShortDate,
+  formatTime,
+  hasBadRanges,
+  mergeRanges,
+  Now,
+  PlacedVisit,
+  rangesOnDate,
+  sameMinuteRanges,
+  scheduleLabel,
+  visitsOutside,
+} from '../scheduleModel';
+import { HoursRangesEditor } from './HoursRangesEditor';
+
+const BAD_TIMES = (
+  <Alert severity="warning">
+    <b>Check the times.</b> Each end must be after its start, and hours can't overlap.
+  </Alert>
+);
+
+const weekdayOf = (date: string): DOW => DateTime.fromISO(date).toFormat('cccc').toLowerCase() as DOW;
+
+const rangesOn = rangesOnDate;
+
+const normalOn = (schedule: ProviderScheduleItem, date: string): MinuteRange[] =>
+  rangesToMinutes(schedule.normalWeek[weekdayOf(date)] ?? []);
+
+const dayOf = (schedule: ProviderScheduleItem, date: string): ProviderScheduleItem['days'][number] | undefined =>
+  schedule.days.find((d) => d.date === date);
+
+/** Same hours on every schedule that date: one set of rows saves to all (A5, req 32). */
+const schedulesMatchOn = (schedules: ProviderScheduleItem[], date: string): boolean =>
+  schedules.every((s) => sameMinuteRanges(rangesOn(s, date), rangesOn(schedules[0], date)));
+
+export const appliesNote = (provider: ProviderScheduleProvider): string =>
+  `Changes apply to ${provider.name} at ${
+    provider.schedules[0]?.locationName ?? 'this location'
+  } only. Patients booking online, and groups ${provider.name} belongs to, see the new hours right away.`;
+
+function PanelShell({
+  title,
+  sub,
+  onClose,
+  children,
+}: {
+  title: string;
+  sub?: string;
+  onClose?: () => void;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <Stack spacing={1.5} sx={{ p: 2 }} data-testid="schedule-hours-panel">
+      <Box>
+        <Typography variant="h6" color="primary.dark">
+          {title}
+        </Typography>
+        {sub && (
+          <Typography variant="body2" color="text.secondary">
+            {sub}
+          </Typography>
+        )}
+      </Box>
+      {children}
+      {onClose && <Box />}
+    </Stack>
+  );
+}
+
+const disabledHint = (disabled: boolean, why: string, button: ReactElement): ReactElement =>
+  disabled ? (
+    <Tooltip title={why}>
+      <span>{button}</span>
+    </Tooltip>
+  ) : (
+    button
+  );
+
+const outsideList = (visits: PlacedVisit[], withDate?: boolean): ReactElement => (
+  <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+    {visits.slice(0, 6).map((v) => (
+      <li key={v.visit.appointmentId}>
+        {withDate ? `${formatShortDate(v.visit.start.slice(0, 10))} ` : ''}
+        {formatTime(v.start)} {v.visit.patientName} ({v.end - v.start} min)
+      </li>
+    ))}
+    {visits.length > 6 && <li>+{visits.length - 6} more</li>}
+  </Box>
+);
+
+export function HoursPanelEmpty({
+  provider,
+  week,
+}: {
+  provider: ProviderScheduleProvider;
+  week?: boolean;
+}): ReactElement {
+  return (
+    <PanelShell title="Edit hours">
+      <Typography variant="body2" color="text.secondary">
+        {week
+          ? "Click a date to change that day's hours, or click Edit the whole week to edit all 7 days and copy them forward."
+          : 'Click a day to change its hours, or click Week at the left of a row to edit the whole week and copy it forward.'}
+      </Typography>
+      <Alert severity="info">{appliesNote(provider)}</Alert>
+    </PanelShell>
+  );
+}
+
+interface DayHoursPanelProps {
+  provider: ProviderScheduleProvider;
+  date: string;
+  onClose: () => void;
+}
+
+/** Day editor (req 27–32). `provider` holds only the schedules at the one picked location. */
+export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): ReactElement {
+  const schedules = provider.schedules;
+  const together = schedulesMatchOn(schedules, date);
+  const [drafts, setDrafts] = useState<MinuteRange[][]>(() =>
+    together ? [rangesOn(schedules[0], date)] : schedules.map((s) => rangesOn(s, date))
+  );
+  const save = useSaveProviderHoursMutation();
+  const day = useMemo(() => buildProviderDay(provider, date), [provider, date]);
+  const targets = together ? [schedules] : schedules.map((s) => [s]);
+  const changed = schedules.some((s) => dayOf(s, date)?.changed);
+  const allDraft = mergeRanges(drafts.flat());
+  const bad = drafts.some(hasBadRanges);
+  const outside = visitsOutside(day.visits, allDraft);
+  const normal = mergeRanges(schedules.flatMap((s) => normalOn(s, date)));
+  const draftIsNormal = targets.every((group, i) => sameMinuteRanges(mergeRanges(drafts[i]), normalOn(group[0], date)));
+  const notWorking = drafts.every((d) => d.length === 0);
+  const weekday = DateTime.fromISO(date).toFormat('ccc');
+
+  const onSave = async (): Promise<void> => {
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const current = rangesOn(targets[i][0], date);
+        if (!together && sameMinuteRanges(current, mergeRanges(drafts[i])) && !(notWorking && current.length)) continue;
+        await save.mutateAsync({
+          action: 'set-date',
+          scheduleId: targets[i][0].scheduleId,
+          date,
+          ranges: toScheduleTimeRanges(mergeRanges(drafts[i])),
+        });
+      }
+      enqueueSnackbar(
+        notWorking ? `${formatDate(date)} saved as a one-day closure.` : `Saved hours for ${formatDate(date)}.`,
+        {
+          variant: 'success',
+        }
+      );
+      onClose();
+    } catch {
+      enqueueSnackbar('Hours could not be saved. Please try again.', { variant: 'error' });
+    }
+  };
+
+  const onReset = async (): Promise<void> => {
+    try {
+      for (const s of schedules.filter((sc) => dayOf(sc, date)?.changed)) {
+        await save.mutateAsync({ action: 'reset-date', scheduleId: s.scheduleId, date });
+      }
+      enqueueSnackbar(`${formatDate(date)} is back to the normal week.`, { variant: 'success' });
+      onClose();
+    } catch {
+      enqueueSnackbar('Hours could not be saved. Please try again.', { variant: 'error' });
+    }
+  };
+
+  return (
+    <PanelShell
+      title={formatDate(date)}
+      sub={`${provider.name} · normal ${weekday}: ${formatRanges(normal) || 'not working'}`}
+    >
+      {targets.map((group, i) => (
+        <Box key={group[0].scheduleId}>
+          {!together && (
+            <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+              {scheduleLabel(group[0])}
+              <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                normal: {formatRanges(normalOn(group[0], date)) || 'not working'}
+              </Typography>
+            </Typography>
+          )}
+          <HoursRangesEditor
+            ranges={drafts[i]}
+            onChange={(next) => setDrafts((prev) => prev.map((d, j) => (j === i ? next : d)))}
+            onNotWorking={together ? () => setDrafts([[]]) : undefined}
+          />
+        </Box>
+      ))}
+      {!together && !notWorking && (
+        <Box>
+          <Button size="small" sx={{ textTransform: 'none' }} onClick={() => setDrafts(drafts.map(() => []))}>
+            Not working
+          </Button>
+        </Box>
+      )}
+      {bad && BAD_TIMES}
+      {outside.length > 0 && (
+        <Alert severity="warning">
+          <b>
+            {outside.length} booked visit{outside.length > 1 ? 's' : ''} fall{outside.length > 1 ? '' : 's'} outside
+            these hours.
+          </b>{' '}
+          They stay booked; move them from the day view if needed.
+          {outsideList(outside)}
+        </Alert>
+      )}
+      {notWorking ? (
+        <Alert severity="info">
+          Saves as a one-day closure on {provider.name}'s schedule{schedules.length > 1 ? 's' : ''}. It shows under
+          Closed Dates in Admin.
+        </Alert>
+      ) : draftIsNormal ? (
+        changed && <Alert severity="info">Matches the normal week, so saving removes the change.</Alert>
+      ) : (
+        <Alert severity="info">Saves as a change to this date only. The normal week stays the same.</Alert>
+      )}
+      <Alert severity="info" icon={false}>
+        {appliesNote(provider)}
+      </Alert>
+      <Stack direction="row" spacing={1} alignItems="center">
+        {disabledHint(
+          bad,
+          'Fix the times first.',
+          <LoadingButton
+            variant="contained"
+            disabled={bad}
+            loading={save.isPending}
+            onClick={() => void onSave()}
+            sx={{ borderRadius: 100, textTransform: 'none' }}
+          >
+            Save
+          </LoadingButton>
+        )}
+        <Button onClick={onClose} sx={{ borderRadius: 100, textTransform: 'none' }}>
+          Cancel
+        </Button>
+        {changed && (
+          <Button
+            onClick={() => void onReset()}
+            disabled={save.isPending}
+            sx={{ ml: 'auto !important', textTransform: 'none' }}
+          >
+            Reset to normal week
+          </Button>
+        )}
+      </Stack>
+    </PanelShell>
+  );
+}
+
+interface WeekHoursPanelProps {
+  provider: ProviderScheduleProvider;
+  monday: string;
+  now: Now;
+  onClose: () => void;
+}
+
+/** Week editor with copy forward (req 33, 34). */
+export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPanelProps): ReactElement {
+  const dates = useMemo(() => datesFrom(monday, 7), [monday]);
+  const schedules = provider.schedules;
+  const editable = (s: ProviderScheduleItem, d: string): boolean =>
+    d >= now.date && dayOf(s, d)?.closed !== 'closed-date';
+  const together = dates.every((d) => schedulesMatchOn(schedules, d));
+  const [scheduleIndex, setScheduleIndex] = useState(0);
+  const schedule = schedules[together ? 0 : scheduleIndex];
+  const [draft, setDraft] = useState<MinuteRange[][]>(() => dates.map((d) => rangesOn(schedule, d)));
+  const [copyWeeks, setCopyWeeks] = useState(4);
+  const save = useSaveProviderHoursMutation();
+
+  const pickSchedule = (index: number): void => {
+    setScheduleIndex(index);
+    setDraft(dates.map((d) => rangesOn(schedules[index], d)));
+  };
+
+  const scheduleProvider = together ? provider : { ...provider, schedules: [schedule] };
+  const days = dates.map((d) => buildProviderDay(provider, d));
+  const editableIdx = dates.map((_, i) => i).filter((i) => editable(schedule, dates[i]));
+  const bad = editableIdx.some((i) => hasBadRanges(draft[i]));
+  const outside = editableIdx.flatMap((i) => visitsOutside(days[i].visits, mergeRanges(draft[i])));
+
+  // The weeks a copy would reach, for the "kept / skipped / outside" list.
+  const nextMonday = DateTime.fromISO(monday).plus({ weeks: 1 }).toISODate()!;
+  const firstChunkWeeks = Math.min(copyWeeks, 6);
+  const locationIds = [schedule.locationId];
+  const firstChunk = useProviderScheduleViewQuery({
+    startDate: nextMonday,
+    endDate: DateTime.fromISO(nextMonday)
+      .plus({ days: firstChunkWeeks * 7 - 1 })
+      .toISODate()!,
+    locationIds,
+    practitionerId: provider.practitionerId,
+  });
+  const secondStart = DateTime.fromISO(nextMonday).plus({ weeks: 6 }).toISODate()!;
+  const secondChunk = useProviderScheduleViewQuery(
+    copyWeeks > 6
+      ? {
+          startDate: secondStart,
+          endDate: DateTime.fromISO(secondStart)
+            .plus({ days: (copyWeeks - 6) * 7 - 1 })
+            .toISODate()!,
+          locationIds,
+          practitionerId: provider.practitionerId,
+        }
+      : undefined
+  );
+  const futureSchedules = [firstChunk.data, secondChunk.data].flatMap(
+    (data) => data?.providers.find((p) => p.practitionerId === provider.practitionerId)?.schedules ?? []
+  );
+  const futureProvider: ProviderScheduleProvider = {
+    ...provider,
+    schedules: schedules.map((s) => ({
+      ...s,
+      days: futureSchedules.filter((f) => f.scheduleId === s.scheduleId).flatMap((f) => f.days),
+    })),
+  };
+  const futureSchedule = futureProvider.schedules.find((s) => s.scheduleId === schedule.scheduleId)!;
+  const targetWeeks = Array.from({ length: copyWeeks }, (_, w) => {
+    const notes: string[] = [];
+    let outsideCount = 0;
+    dates.forEach((source, i) => {
+      if (dayOf(schedule, source)?.closed === 'closed-date') return;
+      const target = DateTime.fromISO(source)
+        .plus({ weeks: w + 1 })
+        .toISODate()!;
+      const targetDay = dayOf(futureSchedule, target);
+      if (!targetDay) return;
+      if (targetDay.closed === 'closed-date') notes.push(`${formatShortDate(target)} skipped: closed date`);
+      else if (targetDay.changed) notes.push(`${formatShortDate(target)} kept: already changed`);
+      else {
+        const sourceRanges = editable(schedule, source) ? mergeRanges(draft[i]) : rangesOn(schedule, source);
+        outsideCount += visitsOutside(buildProviderDay(futureProvider, target).visits, sourceRanges).length;
+      }
+    });
+    return { monday: DateTime.fromISO(nextMonday).plus({ weeks: w }).toISODate()!, notes, outsideCount };
+  });
+
+  const onSave = async (copyForwardWeeks?: number): Promise<void> => {
+    if (!editableIdx.length && !copyForwardWeeks) return;
+    try {
+      const response = await save.mutateAsync({
+        action: 'save-week',
+        scheduleId: schedule.scheduleId,
+        days: (editableIdx.length ? editableIdx : [0]).map((i) => ({
+          date: dates[i],
+          ranges: toScheduleTimeRanges(editableIdx.length ? mergeRanges(draft[i]) : rangesOn(schedule, dates[i])),
+        })),
+        ...(copyForwardWeeks && { copyForwardWeeks }),
+      });
+      if (copyForwardWeeks) {
+        const sunday = dates[6];
+        const set = response.savedDates.filter((d) => d > sunday).length;
+        const skipped = response.skipped.filter((s) => s.date > sunday).length;
+        const through = DateTime.fromISO(monday).plus({ weeks: copyForwardWeeks, days: 6 }).toISODate()!;
+        enqueueSnackbar(
+          `Copied to ${copyForwardWeeks} week${copyForwardWeeks > 1 ? 's' : ''} (through ${formatShortDate(
+            through
+          )}): ${set} days set, ${skipped} skipped.`,
+          { variant: 'success' }
+        );
+      } else {
+        enqueueSnackbar(`Saved the week of ${formatShortDate(monday)}.`, { variant: 'success' });
+      }
+      onClose();
+    } catch {
+      enqueueSnackbar('Hours could not be saved. Please try again.', { variant: 'error' });
+    }
+  };
+
+  const setDay = (i: number, ranges: MinuteRange[]): void =>
+    setDraft((prev) => prev.map((d, j) => (j === i ? ranges : d)));
+
+  return (
+    <PanelShell title={`Week of ${formatShortDate(monday)}`} sub={provider.name}>
+      {!together && (
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={scheduleIndex}
+          onChange={(_, v) => v !== null && pickSchedule(v)}
+          aria-label="Schedule"
+        >
+          {schedules.map((s, i) => (
+            <ToggleButton key={s.scheduleId} value={i} sx={{ textTransform: 'none' }}>
+              {scheduleLabel(s)}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      )}
+      <Box>
+        {dates.map((d, i) => {
+          const sourceDay = dayOf(schedule, d);
+          const normal = normalOn(schedule, d);
+          return (
+            <Box
+              key={d}
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: '64px 1fr',
+                gap: 1,
+                py: 1,
+                borderBottom: 1,
+                borderColor: 'divider',
+              }}
+            >
+              <Typography variant="body2" fontWeight={500}>
+                {DateTime.fromISO(d).toFormat('ccc')}
+                <Typography component="span" variant="caption" color="text.secondary" display="block">
+                  {formatShortDate(d)}
+                </Typography>
+              </Typography>
+              {sourceDay?.closed === 'closed-date' ? (
+                <Typography variant="body2" color="text.disabled">
+                  Closed
+                </Typography>
+              ) : d < now.date ? (
+                <Typography variant="body2" color="text.disabled">
+                  Past · {formatRanges(rangesOn(schedule, d)) || 'not working'}
+                </Typography>
+              ) : (
+                <HoursRangesEditor
+                  dense
+                  ranges={draft[i]}
+                  onChange={(next) => setDay(i, next)}
+                  addLabel="+ Hours"
+                  onNotWorking={() => setDay(i, [])}
+                  extraActions={
+                    !sameMinuteRanges(mergeRanges(draft[i]), normal) && (
+                      <Button size="small" sx={{ textTransform: 'none' }} onClick={() => setDay(i, normal)}>
+                        Normal
+                      </Button>
+                    )
+                  }
+                />
+              )}
+            </Box>
+          );
+        })}
+      </Box>
+      {bad && BAD_TIMES}
+      {outside.length > 0 && (
+        <Alert severity="warning">
+          <b>
+            {outside.length} booked visit{outside.length > 1 ? 's' : ''} this week fall{outside.length > 1 ? '' : 's'}{' '}
+            outside the new hours.
+          </b>{' '}
+          They stay booked.
+          {outsideList(outside, true)}
+        </Alert>
+      )}
+      <Alert severity="info" icon={false}>
+        {appliesNote(scheduleProvider)}
+      </Alert>
+      <Stack direction="row" spacing={1} alignItems="center">
+        {disabledHint(
+          bad || !editableIdx.length,
+          bad ? 'Fix the times first.' : 'Every day of this week is past or closed.',
+          <LoadingButton
+            variant="contained"
+            disabled={bad || !editableIdx.length}
+            loading={save.isPending}
+            onClick={() => void onSave()}
+            sx={{ borderRadius: 100, textTransform: 'none' }}
+          >
+            Save week
+          </LoadingButton>
+        )}
+        <Button onClick={onClose} sx={{ borderRadius: 100, textTransform: 'none' }}>
+          Cancel
+        </Button>
+        <Button
+          sx={{ ml: 'auto !important', textTransform: 'none' }}
+          onClick={() => setDraft(dates.map((d, i) => (editable(schedule, d) ? normalOn(schedule, d) : draft[i])))}
+        >
+          Reset week to normal
+        </Button>
+      </Stack>
+      <Divider />
+      <Typography variant="overline" color="primary.dark">
+        Copy this week forward
+      </Typography>
+      <Stack direction="row" spacing={1} alignItems="center">
+        <Typography variant="body2">To the next</Typography>
+        <IconButton
+          size="small"
+          aria-label="Fewer weeks"
+          disabled={copyWeeks <= 1}
+          onClick={() => setCopyWeeks(copyWeeks - 1)}
+        >
+          −
+        </IconButton>
+        <Typography variant="body2" fontWeight={500} sx={{ minWidth: 20, textAlign: 'center' }}>
+          {copyWeeks}
+        </Typography>
+        <IconButton
+          size="small"
+          aria-label="More weeks"
+          disabled={copyWeeks >= COPY_FORWARD_MAX_WEEKS}
+          onClick={() => setCopyWeeks(copyWeeks + 1)}
+        >
+          +
+        </IconButton>
+        <Typography variant="body2">weeks</Typography>
+      </Stack>
+      <Typography variant="caption" color="text.secondary">
+        Days already changed by hand are kept.
+      </Typography>
+      <Box component="ul" sx={{ m: 0, pl: 2.5, typography: 'body2', color: 'text.secondary' }}>
+        {targetWeeks.map((t) => (
+          <li key={t.monday}>
+            <Box component="span" sx={{ color: 'text.primary', fontWeight: 500 }}>
+              Week of {formatShortDate(t.monday)}
+            </Box>
+            {t.notes.length > 0 && ` · ${t.notes.join(', ')}`}
+            {t.outsideCount > 0 && ` · ${t.outsideCount} visit${t.outsideCount > 1 ? 's' : ''} outside`}
+          </li>
+        ))}
+      </Box>
+      <Box>
+        {disabledHint(
+          bad,
+          'Fix the times first.',
+          <LoadingButton
+            variant="outlined"
+            disabled={bad}
+            loading={save.isPending}
+            onClick={() => void onSave(copyWeeks)}
+            sx={{ borderRadius: 100, textTransform: 'none' }}
+          >
+            Save and copy to {copyWeeks} week{copyWeeks > 1 ? 's' : ''}
+          </LoadingButton>
+        )}
+      </Box>
+    </PanelShell>
+  );
+}

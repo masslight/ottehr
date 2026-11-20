@@ -1,0 +1,414 @@
+import { DateTime } from 'luxon';
+import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
+import {
+  ProviderScheduleDay,
+  ProviderScheduleItem,
+  ProviderScheduleProvider,
+  ProviderScheduleVisit,
+} from 'utils/lib/types/api/schedules/provider-schedule';
+import { MinuteRange, rangesToMinutes, SCHEDULE_RANGE_STEP_MINUTES } from 'utils/lib/utils/scheduleRanges';
+
+/**
+ * Pure helpers for the Schedule page: one provider's day across their schedules (and locations), open time,
+ * Find room, booking warnings and visit lanes. Times are minutes after midnight in the schedule's timezone,
+ * the same timezone Add Visit's slot list uses.
+ */
+
+export const STEP = SCHEDULE_RANGE_STEP_MINUTES;
+const MINUTES_PER_DAY = 24 * 60;
+
+// ── Ranges ─────────────────────────────────────────────────────────────────
+
+export const mergeRanges = (ranges: MinuteRange[]): MinuteRange[] =>
+  [...ranges]
+    .sort((a, b) => a.start - b.start)
+    .reduce<MinuteRange[]>((out, r) => {
+      const last = out[out.length - 1];
+      if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
+      else out.push({ ...r });
+      return out;
+    }, []);
+
+export const subtractRanges = (from: MinuteRange[], remove: MinuteRange[]): MinuteRange[] =>
+  remove.reduce<MinuteRange[]>(
+    (out, cut) =>
+      out.flatMap((r) =>
+        cut.end <= r.start || cut.start >= r.end
+          ? [r]
+          : [
+              ...(r.start < cut.start ? [{ start: r.start, end: cut.start }] : []),
+              ...(r.end > cut.end ? [{ start: cut.end, end: r.end }] : []),
+            ]
+      ),
+    from.map((r) => ({ ...r }))
+  );
+
+export const totalMinutes = (ranges: MinuteRange[]): number => ranges.reduce((sum, r) => sum + (r.end - r.start), 0);
+
+export const sameMinuteRanges = (a: MinuteRange[], b: MinuteRange[]): boolean =>
+  a.length === b.length && a.every((r, i) => r.start === b[i].start && r.end === b[i].end);
+
+/** End before start or two stretches overlapping (req 30). */
+export const hasBadRanges = (ranges: MinuteRange[]): boolean => {
+  if (ranges.some((r) => r.end <= r.start)) return true;
+  const sorted = [...ranges].sort((a, b) => a.start - b.start);
+  return sorted.some((r, i) => i > 0 && r.start < sorted[i - 1].end);
+};
+
+// ── Formatting ─────────────────────────────────────────────────────────────
+
+const clock = (minutes: number): string => {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`;
+};
+
+/** 580 → "9:40am" */
+export const formatTime = (minutes: number): string =>
+  `${clock(minutes)}${minutes % MINUTES_PER_DAY < 720 ? 'am' : 'pm'}`;
+
+/** 580 → "9:40 AM", for the hours selects. */
+export const formatTimeOption = (minutes: number): string =>
+  minutes === MINUTES_PER_DAY ? '12:00 AM (midnight)' : `${clock(minutes)} ${minutes < 720 ? 'AM' : 'PM'}`;
+
+/** [{510,720},{830,990}] → "8:30–12:00, 1:50–4:30" */
+export const formatRanges = (ranges: MinuteRange[]): string =>
+  ranges.map((r) => `${clock(r.start)}–${clock(r.end)}`).join(', ');
+
+/** "2026-11-19" → "Thu, Nov 19" */
+export const formatDate = (isoDate: string): string => DateTime.fromISO(isoDate).toFormat('ccc, LLL d');
+
+export const formatShortDate = (isoDate: string): string => DateTime.fromISO(isoDate).toFormat('LLL d');
+
+// ── Dates and now ──────────────────────────────────────────────────────────
+
+export interface Now {
+  /** yyyy-MM-dd in the schedule's timezone */
+  date: string;
+  minutes: number;
+}
+
+export const nowIn = (timezone: string, now: DateTime = DateTime.now()): Now => {
+  const local = now.setZone(timezone);
+  return { date: local.toISODate()!, minutes: local.hour * 60 + local.minute };
+};
+
+/** Minutes after midnight of `isoDate` in `timezone` for an ISO date-time. */
+export const minutesOnDate = (isoDateTime: string, isoDate: string, timezone: string): number => {
+  const at = DateTime.fromISO(isoDateTime).setZone(timezone);
+  const midnight = DateTime.fromISO(isoDate, { zone: timezone }).startOf('day');
+  return Math.round(at.diff(midnight, 'minutes').minutes);
+};
+
+export const mondayOf = (isoDate: string): string => DateTime.fromISO(isoDate).startOf('week').toISODate()!;
+
+export const datesFrom = (startDate: string, count: number): string[] =>
+  Array.from({ length: count }, (_, i) => DateTime.fromISO(startDate).plus({ days: i }).toISODate()!);
+
+// ── One provider's day ─────────────────────────────────────────────────────
+
+export interface ScheduleOnDay {
+  schedule: ProviderScheduleItem;
+  day: ProviderScheduleDay;
+  ranges: MinuteRange[];
+}
+
+/** A provider's schedules at one location on one date. */
+export interface LocationPart {
+  locationId: string;
+  locationName: string;
+  schedules: ScheduleOnDay[];
+  ranges: MinuteRange[];
+}
+
+export interface PlacedVisit {
+  visit: ProviderScheduleVisit;
+  schedule: ProviderScheduleItem;
+  start: number;
+  end: number;
+}
+
+export interface ServiceOnlyWindow extends MinuteRange {
+  locationId: string;
+  /** "Well visits only" */
+  label: string;
+  /** Service (HealthcareService) ids the open schedules offer then. */
+  serviceIds: string[];
+}
+
+export interface ProviderDay {
+  provider: ProviderScheduleProvider;
+  date: string;
+  timezone: string;
+  parts: LocationPart[];
+  /** Hours across every part. */
+  ranges: MinuteRange[];
+  visits: PlacedVisit[];
+  /** Every schedule is covered by a Closed Date. */
+  closedDate: boolean;
+  /** Any schedule's hours differ from its normal week. */
+  changed: boolean;
+  serviceOnly: ServiceOnlyWindow[];
+}
+
+export const buildProviderDay = (provider: ProviderScheduleProvider, date: string): ProviderDay => {
+  const byLocation = new Map<string, LocationPart>();
+  const visits: PlacedVisit[] = [];
+  const seenVisits = new Set<string>();
+  let anyDay = false;
+  let allClosed = true;
+  let changed = false;
+  for (const schedule of provider.schedules) {
+    const day = schedule.days.find((d) => d.date === date);
+    if (!day) continue;
+    anyDay = true;
+    if (day.closed !== 'closed-date') allClosed = false;
+    if (day.changed) changed = true;
+    const ranges = rangesToMinutes(day.ranges);
+    const part = byLocation.get(schedule.locationId) ?? {
+      locationId: schedule.locationId,
+      locationName: schedule.locationName,
+      schedules: [],
+      ranges: [],
+    };
+    part.schedules.push({ schedule, day, ranges });
+    part.ranges = mergeRanges([...part.ranges, ...ranges]);
+    byLocation.set(schedule.locationId, part);
+    for (const visit of day.visits) {
+      if (seenVisits.has(visit.appointmentId)) continue;
+      seenVisits.add(visit.appointmentId);
+      const start = minutesOnDate(visit.start, date, schedule.timezone);
+      visits.push({ visit, schedule, start, end: start + Math.max(visit.lengthMinutes, STEP) });
+    }
+  }
+  const parts = [...byLocation.values()].sort((a, b) => (a.ranges[0]?.start ?? 9999) - (b.ranges[0]?.start ?? 9999));
+  return {
+    provider,
+    date,
+    timezone: provider.schedules[0]?.timezone ?? DateTime.local().zoneName,
+    parts,
+    ranges: mergeRanges(parts.flatMap((p) => p.ranges)),
+    visits: visits.sort((a, b) => a.start - b.start),
+    closedDate: anyDay && allClosed,
+    changed,
+    serviceOnly: parts.flatMap(serviceOnlyWindows),
+  };
+};
+
+export const isNotWorking = (day: ProviderDay): boolean => day.ranges.length === 0;
+
+/** One schedule's hours on a date. */
+export const rangesOnDate = (schedule: ProviderScheduleItem, date: string): MinuteRange[] =>
+  rangesToMinutes(schedule.days.find((d) => d.date === date)?.ranges ?? []);
+
+const pluralService = (name: string): string => {
+  const lower = name.trim().toLowerCase();
+  return lower.endsWith('s') ? lower : `${lower}s`;
+};
+
+/** ["Well visit"] → "well visits" */
+export const serviceListText = (names: string[]): string => {
+  const plural = names.map(pluralService);
+  return plural.length <= 1 ? plural.join('') : `${plural.slice(0, -1).join(', ')} and ${plural[plural.length - 1]}`;
+};
+
+const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * Time when only some of a provider's schedules at a location are open and those don't offer every service
+ * the provider offers there, e.g. "Well visits only" from 1:00 to 5:00 (req 15).
+ */
+export const serviceOnlyWindows = (part: LocationPart): ServiceOnlyWindow[] => {
+  if (part.schedules.length < 2 || part.schedules.some((s) => s.schedule.allServices)) return [];
+  const allServiceIds = new Set(part.schedules.flatMap((s) => s.schedule.services.map((svc) => svc.id)));
+  const out: ServiceOnlyWindow[] = [];
+  for (const range of part.ranges) {
+    for (let t = range.start; t < range.end; t += STEP) {
+      const open = part.schedules.filter((s) => s.ranges.some((r) => t >= r.start && t < r.end));
+      const services = [...new Map(open.flatMap((s) => s.schedule.services).map((svc) => [svc.id, svc])).values()];
+      if (services.length === 0 || services.length >= allServiceIds.size) continue;
+      const label = `${capitalize(serviceListText(services.map((svc) => svc.name)))} only`;
+      const last = out[out.length - 1];
+      if (last && last.end === t && last.label === label) last.end = t + STEP;
+      else
+        out.push({
+          start: t,
+          end: t + STEP,
+          locationId: part.locationId,
+          label,
+          serviceIds: services.map((s) => s.id),
+        });
+    }
+  }
+  return out;
+};
+
+// ── Open time and Find room ────────────────────────────────────────────────
+
+export interface Gap extends MinuteRange {
+  locationId: string;
+  locationName: string;
+}
+
+/**
+ * Open time still bookable: hours minus booked visits, nothing in the past (past days have none; today starts
+ * at the next 10-minute step).
+ */
+export const openGaps = (day: ProviderDay, now: Now): Gap[] => {
+  if (day.date < now.date) return [];
+  const busy = day.visits.map((v) => ({ start: v.start, end: v.end }));
+  const earliest = day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : 0;
+  return day.parts
+    .flatMap((part) =>
+      subtractRanges(part.ranges, busy).map((r) => ({
+        start: Math.max(r.start, earliest),
+        end: r.end,
+        locationId: part.locationId,
+        locationName: part.locationName,
+      }))
+    )
+    .filter((g) => g.end - g.start >= STEP)
+    .sort((a, b) => a.start - b.start);
+};
+
+export const minutesOpen = (day: ProviderDay, now: Now): number => totalMinutes(openGaps(day, now));
+
+export const fittingGaps = (gaps: Gap[], length: number): Gap[] =>
+  length > 0 ? gaps.filter((g) => g.end - g.start >= length) : [];
+
+/** Distinct "Duration (minutes)" values of the practice's services (A12). */
+export const findRoomLengths = (durations: number[]): number[] =>
+  [...new Set(durations.filter((d) => Number.isFinite(d) && d > 0))].sort((a, b) => a - b);
+
+// ── Booking ────────────────────────────────────────────────────────────────
+
+/** The location a clicked time books at: the one whose hours hold it, else the nearest stretch's location. */
+export const partForTime = (day: ProviderDay, minute: number): LocationPart | undefined => {
+  const inside = day.parts.find((p) => p.ranges.some((r) => minute >= r.start && minute < r.end));
+  if (inside) return inside;
+  let best: { part: LocationPart; distance: number } | undefined;
+  for (const part of day.parts) {
+    for (const r of part.ranges) {
+      const distance = minute < r.start ? r.start - minute : minute - r.end + 1;
+      if (!best || distance < best.distance) best = { part, distance };
+    }
+  }
+  return best?.part ?? day.parts[0];
+};
+
+export type TimeKind = 'open' | 'blocked' | 'before' | 'after';
+
+export const timeKind = (ranges: MinuteRange[], minute: number): TimeKind => {
+  if (ranges.some((r) => minute >= r.start && minute < r.end)) return 'open';
+  if (ranges.length === 0 || minute < ranges[0].start) return 'before';
+  if (minute >= ranges[ranges.length - 1].end) return 'after';
+  return 'blocked';
+};
+
+/**
+ * "Check before booking" warnings (req 13) for a visit at `start`. The booking card doesn't know the length,
+ * so it checks the 10-minute row clicked; Add Visit passes the service's length (req 41, 43).
+ */
+export const bookingWarnings = (
+  day: ProviderDay,
+  start: number,
+  length: number = STEP,
+  serviceId?: string
+): string[] => {
+  const name = day.provider.name;
+  const end = start + length;
+  const warnings = day.visits
+    .filter((v) => v.start < end && v.end > start)
+    .map((v) => `Overlaps ${v.visit.patientName}'s visit at ${formatTime(v.start)} (${v.end - v.start} min).`);
+  const ranges = day.ranges;
+  const kind = timeKind(ranges, start);
+  if (kind === 'blocked') {
+    const before = [...ranges].reverse().find((r) => r.end <= start)!;
+    const after = ranges.find((r) => r.start > start)!;
+    warnings.push(`Blocked on ${name}'s schedule (${formatTime(before.end)}–${formatTime(after.start)}).`);
+  } else if (kind === 'before' && ranges.length) {
+    warnings.push(`Before ${name}'s hours (starts at ${formatTime(ranges[0].start)}).`);
+  } else if (kind === 'after') {
+    warnings.push(`After ${name}'s hours (ends at ${formatTime(ranges[ranges.length - 1].end)}).`);
+  } else if (kind === 'open' && length > STEP) {
+    const range = ranges.find((r) => start >= r.start && start < r.end)!;
+    if (end > range.end) {
+      const next = ranges.find((r) => r.start >= range.end);
+      warnings.push(
+        next
+          ? `Runs ${Math.min(end, next.start) - range.end} min into blocked time (${formatTime(range.end)}–${formatTime(
+              next.start
+            )}).`
+          : `Ends at ${formatTime(end)}, ${end - range.end} min past ${name}'s hours.`
+      );
+    }
+  }
+  if (serviceId) {
+    const window = day.serviceOnly.find((w) => start >= w.start && start < w.end);
+    if (window && !window.serviceIds.includes(serviceId)) {
+      warnings.push(`${formatTime(window.start)}–${formatTime(window.end)} is for ${window.label.toLowerCase()}.`);
+    }
+  }
+  return warnings;
+};
+
+/** Visits left outside a day's hours (req 31). */
+export const visitsOutside = (visits: PlacedVisit[], ranges: MinuteRange[]): PlacedVisit[] =>
+  visits.filter((v) => !ranges.some((r) => v.start >= r.start && v.end <= r.end));
+
+// ── Drawing ────────────────────────────────────────────────────────────────
+
+export interface LaidOutVisit extends PlacedVisit {
+  lane: number;
+  lanes: number;
+  doubleBooked: boolean;
+}
+
+/** Overlapping visits sit side by side, each narrower (req 10). */
+export const layoutVisits = (visits: PlacedVisit[]): LaidOutVisit[] => {
+  const out: LaidOutVisit[] = [];
+  let cluster: PlacedVisit[] = [];
+  let clusterEnd = -1;
+  const flush = (): void => {
+    const laneEnds: number[] = [];
+    const lanes = cluster.map((v) => {
+      let lane = laneEnds.findIndex((e) => e <= v.start);
+      if (lane < 0) lane = laneEnds.push(0) - 1;
+      laneEnds[lane] = v.end;
+      return lane;
+    });
+    cluster.forEach((v, i) =>
+      out.push({ ...v, lane: lanes[i], lanes: laneEnds.length, doubleBooked: cluster.length > 1 })
+    );
+    cluster = [];
+  };
+  for (const v of [...visits].sort((a, b) => a.start - b.start)) {
+    if (cluster.length && v.start >= clusterEnd) flush();
+    cluster.push(v);
+    clusterEnd = Math.max(clusterEnd, v.end);
+  }
+  if (cluster.length) flush();
+  return out;
+};
+
+const NOT_ARRIVED: VisitStatusLabel[] = ['pending', 'cancelled', 'no show', 'unknown'];
+
+/** Arrived, or any later Tracking Board status (req 45). */
+export const isArrived = (status: VisitStatusLabel): boolean => !NOT_ARRIVED.includes(status);
+
+/** Day grid hours (req 44): earliest start to latest end among the shown days, on whole hours; 8am–6pm when none. */
+export const gridBounds = (days: ProviderDay[]): MinuteRange => {
+  const starts = days.flatMap((d) => [...d.ranges.map((r) => r.start), ...d.visits.map((v) => v.start)]);
+  const ends = days.flatMap((d) => [...d.ranges.map((r) => r.end), ...d.visits.map((v) => v.end)]);
+  if (!starts.length) return { start: 8 * 60, end: 18 * 60 };
+  return {
+    start: Math.max(0, Math.floor(Math.min(...starts) / 60) * 60),
+    end: Math.min(MINUTES_PER_DAY, Math.ceil(Math.max(...ends) / 60) * 60),
+  };
+};
+
+/** "Sick + follow-up", else the services, else the location. */
+export const scheduleLabel = (schedule: ProviderScheduleItem): string =>
+  schedule.displayName ||
+  (schedule.allServices ? 'All services' : schedule.services.map((s) => s.name).join(', ')) ||
+  schedule.locationName;
