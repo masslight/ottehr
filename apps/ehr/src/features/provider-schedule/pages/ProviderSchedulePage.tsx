@@ -11,7 +11,7 @@ import { DOW } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { DayGrid, DayGridColumn, ScrollRequest } from '../components/DayGrid';
 import { daySummaryText } from '../components/DayHoverCard';
-import { DayHoursPanel, HoursPanelEmpty, WeekHoursPanel } from '../components/HoursPanels';
+import { DayHoursPanel, disabledHint, HoursPanelEmpty, WeekHoursPanel } from '../components/HoursPanels';
 import { CHANGED_CHIP, HoursSelection, MonthCalendar } from '../components/MonthCalendar';
 import { MonthStrip, ProviderRow, WeekTable } from '../components/ProviderTables';
 import { BookingCard, BookingTarget, VisitCard } from '../components/ScheduleCards';
@@ -20,6 +20,7 @@ import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
   buildProviderDay,
   datesFrom,
+  editDayHint,
   fittingGaps,
   formatDate,
   formatRanges,
@@ -28,6 +29,7 @@ import {
   mergeRanges,
   nowIn,
   openGaps,
+  PAST_WEEK_HINT,
   ProviderDay,
   scheduleLabel,
   STEP,
@@ -246,11 +248,11 @@ export default function ProviderSchedulePage(): ReactElement {
             onClose={() => setSelection(undefined)}
           />
         ) : (
-          <HoursPanelEmpty provider={provider} week={view === 'week'} />
+          <HoursPanelEmpty provider={provider} />
         )
       ) : undefined;
     const editDay = (d: string): void => setSelection({ type: 'day', date: d });
-    const editableDay = (day: ProviderDay): boolean => day.date >= now.date && !day.closedDate;
+    const editableDay = (day: ProviderDay): boolean => !editDayHint(day, now);
     const calendar =
       view === 'month' ? (
         <MonthCalendar
@@ -269,18 +271,19 @@ export default function ProviderSchedulePage(): ReactElement {
         <Box>
           {panel && (
             <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 2, py: 1 }}>
-              <Typography variant="body2" color="text.secondary">
-                Click a date to change that day, or
-              </Typography>
-              <Button
-                variant="outlined"
-                size="small"
-                sx={{ textTransform: 'none' }}
-                disabled={dates[6] < now.date}
-                onClick={() => setSelection({ type: 'week', monday: dates[0] })}
-              >
-                Edit the whole week
-              </Button>
+              {disabledHint(
+                dates[6] < now.date,
+                PAST_WEEK_HINT,
+                <Button
+                  variant="outlined"
+                  size="small"
+                  sx={{ textTransform: 'none' }}
+                  disabled={dates[6] < now.date}
+                  onClick={() => setSelection({ type: 'week', monday: dates[0] })}
+                >
+                  Edit the whole week
+                </Button>
+              )}
             </Stack>
           )}
           <DayGrid
@@ -289,17 +292,21 @@ export default function ProviderSchedulePage(): ReactElement {
               day,
               header: (
                 <>
-                  <Link
-                    component="button"
-                    underline="hover"
-                    variant="body2"
-                    fontWeight={500}
-                    color={day.date === now.date ? 'primary' : 'text.primary'}
-                    disabled={!!panel && !editableDay(day)}
-                    onClick={() => (panel ? editableDay(day) && editDay(day.date) : openDay(day.date))}
-                  >
-                    {formatDate(day.date)}
-                  </Link>
+                  {disabledHint(
+                    !!panel && !editableDay(day),
+                    editDayHint(day, now) ?? '',
+                    <Link
+                      component="button"
+                      underline="hover"
+                      variant="body2"
+                      fontWeight={500}
+                      color={day.date === now.date ? 'primary' : 'text.primary'}
+                      disabled={!!panel && !editableDay(day)}
+                      onClick={() => (panel ? editableDay(day) && editDay(day.date) : openDay(day.date))}
+                    >
+                      {formatDate(day.date)}
+                    </Link>
+                  )}
                   {day.changed && CHANGED_CHIP}
                   <Typography variant="caption" color="text.secondary" display="block">
                     {daySummaryText(day, now)}

@@ -129,7 +129,12 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
                 );
                 return (
                   <td key={day.date}>
-                    <DayHoverCard day={day} now={now} fitLength={fitLength}>
+                    <DayHoverCard
+                      day={day}
+                      now={now}
+                      fitLength={fitLength}
+                      note={off ? 'Nothing to open: not working this day.' : undefined}
+                    >
                       <span style={{ display: 'block' }}>{cell}</span>
                     </DayHoverCard>
                   </td>

@@ -54,7 +54,17 @@ export const fitText = (day: ProviderDay, now: Now, fitLength: number): string |
     : `No ${fitLength}m room`;
 };
 
-function DayLayout({ day, now, fitLength }: { day: ProviderDay; now: Now; fitLength: number }): ReactElement {
+function DayLayout({
+  day,
+  now,
+  fitLength,
+  note,
+}: {
+  day: ProviderDay;
+  now: Now;
+  fitLength: number;
+  note?: string;
+}): ReactElement {
   const theme = useTheme();
   const notWorking = isNotWorking(day);
   const bounds = gridBounds([day]);
@@ -161,9 +171,11 @@ function DayLayout({ day, now, fitLength }: { day: ProviderDay; now: Now; fitLen
             abs(y(now.minutes), 0, { borderTop: `2px solid ${theme.palette.error.main}` }, 'now')}
         </Box>
       )}
-      <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
-        Click to open this day.
-      </Typography>
+      {note && (
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
+          {note}
+        </Typography>
+      )}
     </Box>
   );
 }
@@ -172,11 +184,13 @@ interface DayHoverCardProps {
   day: ProviderDay;
   now: Now;
   fitLength: number;
+  /** Shown under the day, e.g. why the cell can't be clicked. */
+  note?: string;
   children: ReactElement;
 }
 
 /** Hovering a Week or Month cell for a moment shows the provider's day laid out; Esc hides it (req 20, 23). */
-export function DayHoverCard({ day, now, fitLength, children }: DayHoverCardProps): ReactElement {
+export function DayHoverCard({ day, now, fitLength, note, children }: DayHoverCardProps): ReactElement {
   return (
     <Tooltip
       {...cardTooltipProps}
@@ -184,7 +198,7 @@ export function DayHoverCard({ day, now, fitLength, children }: DayHoverCardProp
       enterNextDelay={400}
       disableInteractive
       placement="right-start"
-      title={<DayLayout day={day} now={now} fitLength={fitLength} />}
+      title={<DayLayout day={day} now={now} fitLength={fitLength} note={note} />}
     >
       {children}
     </Tooltip>

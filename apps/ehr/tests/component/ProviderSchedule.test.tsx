@@ -3,9 +3,11 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Schedule } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { SCHEDULE_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
 import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -353,5 +355,62 @@ describe('Role gating', () => {
     const calendar = await screen.findByTestId('schedule-month-calendar');
     expect(within(calendar).getByText('3 booked')).toBeTruthy();
     expect(nair.provider.name).toBe('Priya Nair');
+  });
+});
+
+describe('Why-hovers, helper text and errors', () => {
+  const hoursUrl = (view: string, date: string): string =>
+    `/schedule?view=${view}&date=${date}&location=${BLUE_SPRINGS}&provider=${LIN}&mode=hours`;
+
+  it('explains why Edit the whole week and past dates are disabled, with no helper line', async () => {
+    user.roles = ['Administrator'];
+    wrap(<ProviderSchedulePage />, hoursUrl('week', '2026-11-10'));
+    const button = (await screen.findByRole('button', { name: 'Edit the whole week' })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await userEvent.hover(button.parentElement!);
+    expect(await screen.findByText("Past weeks can't be edited.")).toBeTruthy();
+    expect(screen.queryByText(/Click a date to change that day/)).toBeNull();
+    expect(screen.queryByText(/Click a date to change that day's hours/)).toBeNull();
+  });
+
+  it('explains why the Month Week button is disabled in Visits mode', async () => {
+    wrap(
+      <MonthCalendar
+        month="2026-11"
+        dates={Array.from({ length: 7 }, (_, i) => `2026-11-${16 + i}`)}
+        days={new Map([[FIXTURE_DATE, lin]])}
+        now={BEFORE}
+        fitLength={0}
+        hoursMode={false}
+        onOpenDay={vi.fn()}
+        onEditDay={vi.fn()}
+        onEditWeek={vi.fn()}
+      />
+    );
+    const week = screen.getByRole('button', { name: /^Week/ }) as HTMLButtonElement;
+    expect(week.disabled).toBe(true);
+    await userEvent.hover(week.parentElement!);
+    expect(await screen.findByText('Switch to Hours to edit a week.')).toBeTruthy();
+  });
+
+  it('shows the server message when hours could not be saved', async () => {
+    api.saveProviderHours.mockRejectedValue({ code: APIErrorCode.INVALID_INPUT, message: 'Hours for Thu: bad times' });
+    wrap(<DayHoursPanel provider={fixtureResponse().providers[0]} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Not working' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledWith('Hours for Thu: bad times', { variant: 'error' }));
+  });
+
+  it('says so when the services could not be loaded', async () => {
+    api.listServiceCategories.mockRejectedValue(new Error('network'));
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' })));
+  });
+
+  it('tells staff what they can do about visits outside new hours', async () => {
+    wrap(<DayHoursPanel provider={fixtureResponse().providers[0]} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Not working' }));
+    expect(screen.queryByText(/move them from the day view/)).toBeNull();
+    expect(screen.getByText(/reschedule them from Visit Details/)).toBeTruthy();
   });
 });

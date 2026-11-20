@@ -19,6 +19,7 @@ import {
   ProviderScheduleItem,
   ProviderScheduleProvider,
 } from 'utils/lib/types/api/schedules/provider-schedule';
+import { APIError, isApiError } from 'utils/lib/types/errors';
 import { MinuteRange, rangesToMinutes, toScheduleTimeRanges } from 'utils/lib/utils/scheduleRanges';
 import { DOW } from 'utils/lib/utils/scheduleUtils';
 import { useProviderScheduleViewQuery, useSaveProviderHoursMutation } from '../providerSchedule.queries';
@@ -90,7 +91,8 @@ function PanelShell({
   );
 }
 
-const disabledHint = (disabled: boolean, why: string, button: ReactElement): ReactElement =>
+/** A disabled control with a short hover saying why (a disabled button gets no hover of its own). */
+export const disabledHint = (disabled: boolean, why: string, button: ReactElement): ReactElement =>
   disabled ? (
     <Tooltip title={why}>
       <span>{button}</span>
@@ -98,6 +100,12 @@ const disabledHint = (disabled: boolean, why: string, button: ReactElement): Rea
   ) : (
     button
   );
+
+const showSaveError = (error: unknown): void => {
+  enqueueSnackbar(isApiError(error) ? (error as APIError).message : 'Hours could not be saved. Please try again.', {
+    variant: 'error',
+  });
+};
 
 const outsideList = (visits: PlacedVisit[], withDate?: boolean): ReactElement => (
   <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
@@ -111,20 +119,9 @@ const outsideList = (visits: PlacedVisit[], withDate?: boolean): ReactElement =>
   </Box>
 );
 
-export function HoursPanelEmpty({
-  provider,
-  week,
-}: {
-  provider: ProviderScheduleProvider;
-  week?: boolean;
-}): ReactElement {
+export function HoursPanelEmpty({ provider }: { provider: ProviderScheduleProvider }): ReactElement {
   return (
     <PanelShell title="Edit hours">
-      <Typography variant="body2" color="text.secondary">
-        {week
-          ? "Click a date to change that day's hours, or click Edit the whole week to edit all 7 days and copy them forward."
-          : 'Click a day to change its hours, or click Week at the left of a row to edit the whole week and copy it forward.'}
-      </Typography>
       <Alert severity="info">{appliesNote(provider)}</Alert>
     </PanelShell>
   );
@@ -173,8 +170,8 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
         }
       );
       onClose();
-    } catch {
-      enqueueSnackbar('Hours could not be saved. Please try again.', { variant: 'error' });
+    } catch (error) {
+      showSaveError(error);
     }
   };
 
@@ -185,8 +182,8 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
       }
       enqueueSnackbar(`${formatDate(date)} is back to the normal week.`, { variant: 'success' });
       onClose();
-    } catch {
-      enqueueSnackbar('Hours could not be saved. Please try again.', { variant: 'error' });
+    } catch (error) {
+      showSaveError(error);
     }
   };
 
@@ -226,7 +223,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
             {outside.length} booked visit{outside.length > 1 ? 's' : ''} fall{outside.length > 1 ? '' : 's'} outside
             these hours.
           </b>{' '}
-          They stay booked; move them from the day view if needed.
+          They stay booked; reschedule them from Visit Details if needed.
           {outsideList(outside)}
         </Alert>
       )}
@@ -393,8 +390,8 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         enqueueSnackbar(`Saved the week of ${formatShortDate(monday)}.`, { variant: 'success' });
       }
       onClose();
-    } catch {
-      enqueueSnackbar('Hours could not be saved. Please try again.', { variant: 'error' });
+    } catch (error) {
+      showSaveError(error);
     }
   };
 
@@ -402,7 +399,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
     setDraft((prev) => prev.map((d, j) => (j === i ? ranges : d)));
 
   return (
-    <PanelShell title={`Week of ${formatShortDate(monday)}`} sub={provider.name}>
+    <PanelShell title={`Week of ${formatShortDate(monday)}`}>
       {!together && (
         <ToggleButtonGroup
           size="small"

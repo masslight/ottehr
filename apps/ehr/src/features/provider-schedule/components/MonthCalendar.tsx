@@ -1,7 +1,8 @@
-import { alpha, Box, Button, ButtonBase, Chip, Typography, useTheme } from '@mui/material';
+import { alpha, Box, Button, ButtonBase, Chip, Tooltip, Typography, useTheme } from '@mui/material';
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
 import {
+  editDayHint,
   elsewhereText,
   fittingGaps,
   formatShortDate,
@@ -10,10 +11,12 @@ import {
   minutesOpen,
   Now,
   openGaps,
+  PAST_WEEK_HINT,
   ProviderDay,
   visitsOutside,
 } from '../scheduleModel';
 import { fitText } from './DayHoverCard';
+import { disabledHint } from './HoursPanels';
 
 export type HoursSelection = { type: 'day'; date: string } | { type: 'week'; monday: string };
 
@@ -74,17 +77,21 @@ export function MonthCalendar({
           const weekSelected = selection?.type === 'week' && selection.monday === week[0];
           return [
             <Box key={`w${week[0]}`} sx={{ ...headerCell, p: 0, display: 'flex' }}>
-              <Button
-                size="small"
-                disabled={!hoursMode || week[6] < now.date}
-                onClick={() => onEditWeek(week[0])}
-                sx={{ textTransform: 'none', fontSize: 11, lineHeight: 1.3, flex: 1, borderRadius: 0 }}
-                title={`Edit the week of ${formatShortDate(week[0])}`}
-              >
-                Week
-                <br />
-                {formatShortDate(week[0])}
-              </Button>
+              {disabledHint(
+                !hoursMode || week[6] < now.date,
+                !hoursMode ? 'Switch to Hours to edit a week.' : PAST_WEEK_HINT,
+                <Button
+                  size="small"
+                  disabled={!hoursMode || week[6] < now.date}
+                  onClick={() => onEditWeek(week[0])}
+                  sx={{ textTransform: 'none', fontSize: 11, lineHeight: 1.3, flex: 1, borderRadius: 0 }}
+                  title={`Edit the week of ${formatShortDate(week[0])}`}
+                >
+                  Week
+                  <br />
+                  {formatShortDate(week[0])}
+                </Button>
+              )}
             </Box>,
             ...week.map((date) => {
               const day = days.get(date);
@@ -111,14 +118,14 @@ export function MonthCalendar({
               };
               if (!inMonth || !day) return <Box key={date} sx={{ ...cellSx, bgcolor: '#F4F5F7' }} />;
               const off = isNotWorking(day);
-              const editable = hoursMode && !past && !day.closedDate;
+              const editHint = hoursMode ? editDayHint(day, now) : undefined;
               const fits = !hoursMode && fitLength && !past && !off ? fittingGaps(openGaps(day, now), fitLength) : [];
               const fit = !hoursMode ? fitText(day, now, fitLength) : undefined;
               const outside = hoursMode && !past ? visitsOutside(day.visits, day.ranges) : [];
-              return (
+              const cell = (
                 <ButtonBase
                   key={date}
-                  disabled={hoursMode && !editable}
+                  disabled={!!editHint}
                   onClick={() => (hoursMode ? onEditDay(date) : onOpenDay(date))}
                   aria-label={`${hoursMode ? 'Edit hours for' : 'Open'} ${DateTime.fromISO(date).toFormat(
                     'ccc, LLL d'
@@ -226,6 +233,15 @@ export function MonthCalendar({
                     </>
                   )}
                 </ButtonBase>
+              );
+              return editHint ? (
+                <Tooltip key={date} title={editHint}>
+                  <Box component="span" sx={{ display: 'flex', '& > *': { flex: 1 } }}>
+                    {cell}
+                  </Box>
+                </Tooltip>
+              ) : (
+                cell
               );
             }),
           ];

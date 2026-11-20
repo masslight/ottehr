@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
+import { enqueueSnackbar } from 'notistack';
 import { useCallback, useMemo } from 'react';
 import { useMergedServiceCategories } from 'src/hooks/useMergedServiceCategories';
+import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
+import { APIError, isApiError } from 'utils/lib/types/errors';
 import { listServiceCategories, ServiceCategory } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import { findRoomLengths } from './scheduleModel';
 
 /**
- * The practice's services (Admin › Practice › Services), on the shared ['service-categories'] cache key:
+ * The practice's services (Admin › Practice › Services):
  * Find room lengths (A12), Display Names by code, and each service's "Duration (minutes)".
  */
 export const useServiceCatalog = (): {
@@ -16,18 +19,21 @@ export const useServiceCatalog = (): {
 } => {
   const { oystehrZambda } = useApiClients();
   const merged = useMergedServiceCategories();
-  const { data } = useQuery({
-    queryKey: ['service-categories'],
-    queryFn: async () => {
-      if (!oystehrZambda) return { serviceCategories: [] };
-      try {
-        return await listServiceCategories(oystehrZambda);
-      } catch {
-        return { serviceCategories: [] };
-      }
-    },
+  // Its own key under ['service-categories'] (so Admin changes still invalidate it): the shared entry swallows
+  // load errors, and the Schedule page says when Find room is missing because the services didn't load.
+  const { data, error } = useQuery({
+    queryKey: ['service-categories', 'schedule'],
+    queryFn: async () => (oystehrZambda ? listServiceCategories(oystehrZambda) : { serviceCategories: [] }),
     enabled: !!oystehrZambda,
     staleTime: 5 * 60 * 1000,
+  });
+  useErrorQuery(error, (err) => {
+    enqueueSnackbar({
+      message: isApiError(err)
+        ? (err as APIError).message
+        : 'Services could not be loaded, so Find room is unavailable.',
+      variant: 'error',
+    });
   });
   const categories = useMemo(() => (data?.serviceCategories ?? []).filter((c) => c.active !== false), [data]);
   const fitLengths = useMemo(() => findRoomLengths(categories.map((c) => c.config?.durationMinutes)), [categories]);
