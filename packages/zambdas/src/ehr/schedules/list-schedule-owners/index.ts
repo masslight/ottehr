@@ -4,19 +4,19 @@ import { Address, HealthcareService, Location, Practitioner, PractitionerRole, S
 import { DateTime } from 'luxon';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getPractitionerRoleAllCategories, isServiceCategoryHealthcareService } from 'utils/lib/fhir/healthcareService';
+import { getHoursOfOperationForToday } from 'utils/lib/fhir/location';
 import { getFullName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { Secrets } from 'utils/lib/secrets';
 import {
   ListScheduleOwnersParams,
   ListScheduleOwnersResponse,
-  ScheduleListItem,
   ScheduleOwnerFhirResource,
 } from 'utils/lib/types/api/schedules';
 import { Closure, ClosureType, OVERRIDE_DATE_FORMAT } from 'utils/lib/types/common';
 import { TIMEZONES } from 'utils/lib/types/constants';
 import { INVALID_INPUT_ERROR, MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
-import { DOW, getScheduleExtension, getTimezone, SCHEDULE_CHANGES_DATE_FORMAT } from 'utils/lib/utils/scheduleUtils';
+import { getScheduleExtension, getTimezone, SCHEDULE_CHANGES_DATE_FORMAT } from 'utils/lib/utils/scheduleUtils';
 import { LOCATION_SUPPORT_PHONE_EXTENSION_URL } from 'utils/lib/utils/support-dialog';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -365,45 +365,6 @@ const complexValidationForPractitioner = async (_input: BasicInput, oystehr: Oys
     // per-schedule; un-scheduled providers are set up from the Employees page.
     .filter((item) => item.schedules.length > 0);
   return { list };
-};
-
-const getHoursOfOperationForToday = (item: Schedule): ScheduleListItem['todayHoursISO'] => {
-  const tz = getTimezone(item) ?? TIMEZONES[0];
-  const dayOfWeek = DateTime.now().setZone(tz).toLocaleString({ weekday: 'long' }, { locale: 'en-US' }).toLowerCase();
-
-  const scheduleTemp = getScheduleExtension(item);
-  if (!scheduleTemp) {
-    return undefined;
-  }
-  const scheduleDays = scheduleTemp.schedule;
-  const scheduleDay = scheduleDays[dayOfWeek as DOW];
-  let open: number = scheduleDay.open;
-  let close: number = scheduleDay.close;
-  const scheduleOverrides = scheduleTemp.scheduleOverrides;
-  if (scheduleTemp.scheduleOverrides) {
-    for (const dateKey in scheduleOverrides) {
-      if (Object.hasOwnProperty.call(scheduleOverrides, dateKey)) {
-        const date = DateTime.fromFormat(dateKey, OVERRIDE_DATE_FORMAT).setZone(tz).toISODate();
-        const todayDate = DateTime.now().setZone(tz).toISODate();
-        if (date === todayDate) {
-          open = scheduleOverrides[dateKey].open;
-          close = scheduleOverrides[dateKey].close;
-        }
-      }
-    }
-  }
-  if (open !== undefined && close !== undefined) {
-    const openTime = DateTime.now().setZone(tz).startOf('day').plus({ hours: open }).toISO();
-    const closeTime = DateTime.now().setZone(tz).startOf('day').plus({ hours: close }).toISO();
-    if (!openTime || !closeTime) {
-      return undefined;
-    }
-    return {
-      open: openTime,
-      close: closeTime,
-    };
-  }
-  return undefined;
 };
 
 function getItemOverrideInformation(item: Schedule): string | undefined {

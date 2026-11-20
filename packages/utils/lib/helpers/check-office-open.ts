@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 import { Closure, OVERRIDE_DATE_FORMAT, Timezone } from '../types/common';
+import { getDayRangesInMinutes } from '../utils/scheduleRanges';
 import { applyOverridesToDailySchedule, DOW, ScheduleDay, ScheduleExtension } from '../utils/scheduleUtils';
 
 export function isClosureOverride(closures: Closure[], timezone: Timezone, currentDate: DateTime): boolean {
@@ -37,6 +38,11 @@ export function getOpeningTime(
   if (!currentHoursOfOperation.workingDay) {
     return undefined;
   }
+  const ranges = getDayRangesInMinutes(currentHoursOfOperation);
+  if (ranges) {
+    // 10-minute hours: the day opens at its first range's start.
+    return ranges.length ? currentDate.setZone(timezone).startOf('day').plus({ minutes: ranges[0].start }) : undefined;
+  }
   return currentDate.setZone(timezone).startOf('day').plus({ hours: currentHoursOfOperation.open });
 }
 
@@ -59,6 +65,16 @@ export function getClosingTime(
   }
   if (!currentHoursOfOperation.workingDay) {
     return undefined;
+  }
+  const ranges = getDayRangesInMinutes(currentHoursOfOperation);
+  if (ranges) {
+    // 10-minute hours: the day closes at its last range's end (24:00 = next midnight).
+    return ranges.length
+      ? currentDate
+          .setZone(timezone)
+          .startOf('day')
+          .plus({ minutes: ranges[ranges.length - 1].end })
+      : undefined;
   }
   const formattedClosingTime = currentDate
     .setZone(timezone)

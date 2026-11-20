@@ -5,7 +5,8 @@ import { ScheduleListItem } from '../types/api/schedules';
 import { AvailableLocationInformation, OVERRIDE_DATE_FORMAT, ScheduleType, ServiceMode } from '../types/common';
 import { TIMEZONES } from '../types/constants';
 import { TelemedLocation } from '../types/data/telemed/get-telemed-locations.types';
-import { DOW, getScheduleExtension, getTimezone } from '../utils/scheduleUtils';
+import { getDayRangesInMinutes } from '../utils/scheduleRanges';
+import { DOW, getScheduleExtension, getTimezone, ScheduleDay, ScheduleOverrideDay } from '../utils/scheduleUtils';
 import { PUBLIC_EXTENSION_BASE_URL, SLUG_SYSTEM } from './constants';
 import { getAllFhirSearchPages } from './getAllFhirSearchPages';
 import { getFullName } from './patient';
@@ -351,8 +352,8 @@ export const getHoursOfOperationForToday = (item: Schedule): ScheduleListItem['t
   }
   const scheduleDays = scheduleTemp.schedule;
   const scheduleDay = scheduleDays[dayOfWeek as DOW];
-  let open: number = scheduleDay.open;
-  let close: number = scheduleDay.close;
+  // Minutes after midnight; 10-minute `ranges` (first start, last end) win over whole-hour open/close.
+  let todayDay: ScheduleDay | ScheduleOverrideDay = scheduleDay;
   const scheduleOverrides = scheduleTemp.scheduleOverrides;
   if (scheduleTemp.scheduleOverrides) {
     for (const dateKey in scheduleOverrides) {
@@ -360,15 +361,18 @@ export const getHoursOfOperationForToday = (item: Schedule): ScheduleListItem['t
         const date = DateTime.fromFormat(dateKey, OVERRIDE_DATE_FORMAT).setZone(tz).toISODate();
         const todayDate = DateTime.now().setZone(tz).toISODate();
         if (date === todayDate) {
-          open = scheduleOverrides[dateKey].open;
-          close = scheduleOverrides[dateKey].close;
+          todayDay = scheduleOverrides[dateKey];
         }
       }
     }
   }
+  const ranges = getDayRangesInMinutes(todayDay);
+  if (ranges && ranges.length === 0) return undefined;
+  const open: number | undefined = ranges ? ranges[0].start : todayDay.open * 60;
+  const close: number | undefined = ranges ? ranges[ranges.length - 1].end : todayDay.close * 60;
   if (open !== undefined && close !== undefined) {
-    const openTime = DateTime.now().setZone(tz).startOf('day').plus({ hours: open }).toISO();
-    const closeTime = DateTime.now().setZone(tz).startOf('day').plus({ hours: close }).toISO();
+    const openTime = DateTime.now().setZone(tz).startOf('day').plus({ minutes: open }).toISO();
+    const closeTime = DateTime.now().setZone(tz).startOf('day').plus({ minutes: close }).toISO();
     if (!openTime || !closeTime) {
       return undefined;
     }

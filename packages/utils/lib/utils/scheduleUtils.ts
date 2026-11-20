@@ -2430,7 +2430,7 @@ export const applyOverridesToDailySchedule = (
 };
 
 const applyOverrideToDay = (override: ScheduleOverrideDay, day: ScheduleDay): ScheduleDay => {
-  const { open, close, openingBuffer, closingBuffer, hours } = override;
+  const { open, close, openingBuffer, closingBuffer, hours, ranges } = override;
   return {
     open,
     close,
@@ -2438,6 +2438,7 @@ const applyOverrideToDay = (override: ScheduleOverrideDay, day: ScheduleDay): Sc
     closingBuffer,
     workingDay: day.workingDay, // todo?: should this be overridable??
     hours,
+    ...(ranges && { ranges }),
   };
 };
 

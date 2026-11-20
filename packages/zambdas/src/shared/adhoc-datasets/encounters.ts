@@ -128,6 +128,7 @@ import {
   PATIENT_PHOTO_CODE,
   PHOTO_ID_CARD_CODE,
 } from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { getDayRangesInMinutes } from 'utils/lib/utils/scheduleRanges';
 import { applyOverridesToDailySchedule, DOW, getScheduleExtension, getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
 import {
@@ -306,7 +307,7 @@ const lastSignedAt = (history: ReturnType<typeof getVisitStatusHistory>): string
  * Hours the clinic was open on the day `start` falls on, from a Schedule extension (closures and the day's
  * override applied, as slot generation applies them). 0 on a closed day; null when no schedule is set.
  */
-const openHoursOnDay = (owner: Schedule | Location, start: string, timezone: string): number | null => {
+export const openHoursOnDay = (owner: Schedule | Location, start: string, timezone: string): number | null => {
   const scheduleExtension = getScheduleExtension(owner);
 
   if (!scheduleExtension?.schedule) return null;
@@ -340,6 +341,10 @@ const openHoursOnDay = (owner: Schedule | Location, start: string, timezone: str
   if (!scheduleDay) return null;
 
   if (!scheduleDay.workingDay) return 0;
+
+  // 10-minute hours: the sum of the day's ranges.
+  const ranges = getDayRangesInMinutes(scheduleDay);
+  if (ranges) return ranges.reduce((total, r) => total + (r.end - r.start), 0) / 60;
 
   // As slot generation reads it: a close of 0 after a later opening means midnight.
   const close = scheduleDay.close === 0 && scheduleDay.open !== 0 ? 24 : scheduleDay.close;
