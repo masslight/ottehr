@@ -251,6 +251,42 @@ describe('Hours editor', () => {
   });
 });
 
+describe('Week editor with two schedules (R3-C4)', () => {
+  const NEXT_THURSDAY = '2026-11-26';
+  const on = (date: string, v: ReturnType<typeof visit>, time: string): ReturnType<typeof visit> => ({
+    ...v,
+    start: `${date}T${time}:00-06:00`,
+  });
+  /**
+   * Dr. Nair: a sick visit at 11:45 that runs past the Sick + follow-up schedule's 8–12, and a 2:00pm well
+   * visit inside the Well schedule's 1–5.
+   */
+  const nairOn = (date: string): ReturnType<typeof fixtureResponse>['providers'][number] => {
+    const nair = fixtureResponse().providers[1];
+    nair.schedules.forEach((s) => (s.days = s.days.map((d) => ({ ...d, date }))));
+    nair.schedules[0].days[0].visits = [on(date, visit('s1', 'Noah Diaz', '11:45', 30), '11:45')];
+    const well = visit('w1', 'Ella Ruiz', '14:00', 30, {
+      serviceCategoryCode: 'well-visit',
+      serviceAbbreviation: 'WV',
+    });
+    nair.schedules[1].days[0].visits = [on(date, well, '14:00')];
+    return nair;
+  };
+
+  it('counts only the picked schedule’s visits as outside its hours', async () => {
+    wrap(<WeekHoursPanel provider={nairOn(FIXTURE_DATE)} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
+    expect(screen.getByText(/1 booked visit this week falls outside the new hours/)).toBeTruthy();
+    expect(screen.queryByText(/Ella Ruiz/)).toBeNull();
+  });
+
+  it('copy forward counts only the picked schedule’s visits as outside', async () => {
+    api.getProviderScheduleView.mockResolvedValue({ providers: [nairOn(NEXT_THURSDAY)] });
+    wrap(<WeekHoursPanel provider={nairOn(FIXTURE_DATE)} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
+    const week = await screen.findByText(/visits? outside/);
+    expect(week.textContent).toContain('Week of Nov 23 · 1 visit outside');
+  });
+});
+
 describe('Admin Working Hours for a provider schedule', () => {
   it('saves the weekday as normal-week ranges', async () => {
     const day = {

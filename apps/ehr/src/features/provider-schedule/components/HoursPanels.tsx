@@ -297,7 +297,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
   };
 
   const scheduleProvider = { ...provider, schedules: [schedule] };
-  const days = dates.map((d) => buildProviderDay(provider, d));
+  const days = dates.map((d) => buildProviderDay(scheduleProvider, d));
   const editableIdx = dates.map((_, i) => i).filter((i) => editable(schedule, dates[i]));
   const bad = editableIdx.some((i) => hasBadRanges(draft[i]));
   const outside = editableIdx.flatMap((i) => visitsOutside(days[i].visits, mergeRanges(draft[i])));
@@ -357,7 +357,8 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
       else if (targetDay.closed === 'closed-date') notes.push(`${formatShortDate(target)} skipped: closed date`);
       else if (targetDay.changed && !targetDay.copied) notes.push(`${formatShortDate(target)} kept: already changed`);
       else {
-        outsideCount += visitsOutside(buildProviderDay(futureProvider, target).visits, sourceRanges).length;
+        const targetVisits = buildProviderDay({ ...futureProvider, schedules: [futureSchedule] }, target).visits;
+        outsideCount += visitsOutside(targetVisits, sourceRanges).length;
       }
     });
     return { monday: DateTime.fromISO(nextMonday).plus({ weeks: w }).toISODate()!, notes, outsideCount };
