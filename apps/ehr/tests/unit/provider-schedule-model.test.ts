@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   bookingWarnings,
   buildProviderDay,
+  firstRow,
+  fitStart,
   fittingGaps,
   formatRanges,
   gridBounds,
@@ -14,7 +16,7 @@ import {
   partForTime,
   timeKind,
 } from '../../src/features/provider-schedule/scheduleModel';
-import { FIXTURE_DATE, fixtureResponse, SICK_SERVICE, WELL_SERVICE } from './provider-schedule-fixture';
+import { FIXTURE_DATE, fixtureResponse, SICK_SERVICE, visit, WELL_SERVICE } from './provider-schedule-fixture';
 
 const H = (h: number, m = 0): number => h * 60 + m;
 const BEFORE: Now = { date: '2026-11-18', minutes: H(12) };
@@ -53,6 +55,22 @@ describe('provider schedule model', () => {
       [H(10, 20), H(12)],
       [H(13, 50), H(16, 30)],
     ]);
+  });
+
+  it('Find room starts only on 10-minute rows (R2-C2)', () => {
+    const resp = fixtureResponse();
+    const p = { ...resp.providers[0], schedules: [resp.providers[0].schedules[0]] };
+    p.schedules[0].days[0].visits = [visit('a', 'Noah Diaz', '08:30', 15), visit('b', 'Leo Park', '10:00', 20)];
+    const day = buildProviderDay(p, FIXTURE_DATE);
+    const [first] = fittingGaps(openGaps(day, BEFORE), 15);
+    expect([first.start, first.end]).toEqual([H(8, 45), H(10)]);
+    expect(firstRow(first)).toBe(H(8, 50));
+    // A click near the gap end moves up to the last row the visit fits from: 9:40, not 9:45.
+    expect(fitStart(first, H(9, 50), 15)).toBe(H(9, 40));
+    expect(fitStart(first, H(9, 10), 15)).toBe(H(9, 10));
+    // 8:45–9:00 holds 15 minutes but no 10-minute row a 15-minute visit fits from.
+    const short = { ...first, end: H(9) };
+    expect(fittingGaps([short], 15)).toEqual([]);
   });
 
   it('gives the time-based booking warnings (req 13)', () => {

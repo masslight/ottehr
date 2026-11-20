@@ -423,7 +423,14 @@ export const createAppointmentComplexValidation = async (
 
   const available = guardApplies
     ? await checkSlotAvailable(
-        { slot, schedule, excludeSlotId: slot.id, cadenceMinutes: resolvedCadenceMinutes },
+        {
+          slot,
+          schedule,
+          excludeSlotId: slot.id,
+          cadenceMinutes: resolvedCadenceMinutes,
+          // Staff (role checked from the token) may start on any open 10-minute row of provider hours.
+          staffRows: !m2m && isStaffCaller(user),
+        },
         oystehrClient
       )
     : true;

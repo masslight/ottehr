@@ -2,6 +2,7 @@ import { alpha, Box, Chip, Tooltip, Typography, useTheme } from '@mui/material';
 import { ReactElement } from 'react';
 import {
   elsewhereText,
+  firstRow,
   fitCount,
   fittingGaps,
   formatDate,
@@ -50,7 +51,7 @@ export const fitText = (day: ProviderDay, now: Now, fitLength: number): string |
   const gaps = openGaps(day, now);
   const fits = fittingGaps(gaps, fitLength);
   return fits.length
-    ? `${fitCount(gaps, fitLength)} fit ${fitLength}m · first ${formatTime(fits[0].start)}`
+    ? `${fitCount(gaps, fitLength)} fit ${fitLength}m · first ${formatTime(firstRow(fits[0]))}`
     : `No ${fitLength}m room`;
 };
 

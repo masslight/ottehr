@@ -4,6 +4,7 @@ import { MouseEvent, ReactElement, ReactNode, useEffect, useLayoutEffect, useMem
 import { MinuteRange } from 'utils/lib/utils/scheduleRanges';
 import {
   elsewhereAt,
+  fitStart,
   fittingGaps,
   formatTime,
   Gap,
@@ -261,7 +262,7 @@ function DayColumn({
         if (!bookable(minute)) return;
         // Clicking in a gap that fits starts early enough to fit (req 18).
         const gap = fits.find((g) => minute >= g.start && minute < g.end);
-        onBook(day, gap ? Math.max(gap.start, Math.min(minute, gap.end - fitLength)) : minute);
+        onBook(day, gap ? fitStart(gap, minute, fitLength) : minute);
       }}
       sx={{
         position: 'relative',

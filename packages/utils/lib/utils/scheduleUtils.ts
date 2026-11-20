@@ -361,7 +361,9 @@ export function getSlotCapacityMapForDayAndSchedule(
   slotLength?: number,
   cadenceMinutes?: number,
   /** True for PractitionerRole schedules: a day with `ranges` has capacity 1 (one person), not the hours table. */
-  providerCapacity?: boolean
+  providerCapacity?: boolean,
+  /** EHR staff booking: on a provider day with `ranges`, starts step every 10 minutes whatever the Cadence. */
+  staffRows?: boolean
 ): SlotCapacityMap {
   let openingTime: HourOfDay | null = null;
   let closingTime: HourOfDay | 24 | null = null;
@@ -429,11 +431,13 @@ export function getSlotCapacityMapForDayAndSchedule(
   // Provider hours start on 10-minute steps (8:30, 1:50). With the service's Cadence on Default, starts step
   // every 10 minutes so a visit can start when the hours do, but only when the length is a multiple of 10
   // (a 15-min visit on a 10-min step leaves 5-minute holes). An explicit Cadence still wins.
+  // Staff booking from the Schedule page may start on any open 10-minute row.
   const dayCadenceMinutes =
     dayRanges &&
     providerCapacity &&
-    !(cadenceMinutes && cadenceMinutes > 0) &&
-    (slotLength ?? DEFAULT_APPOINTMENT_LENGTH_MINUTES) % SCHEDULE_RANGE_STEP_MINUTES === 0
+    (staffRows ||
+      (!(cadenceMinutes && cadenceMinutes > 0) &&
+        (slotLength ?? DEFAULT_APPOINTMENT_LENGTH_MINUTES) % SCHEDULE_RANGE_STEP_MINUTES === 0))
       ? SCHEDULE_RANGE_STEP_MINUTES
       : cadenceMinutes;
   timeSlots = convertCapacityListToBucketedTimeSlots(scheduleCapacityList, now, slotLength, dayCadenceMinutes);
@@ -535,10 +539,21 @@ interface GetSlotCapacityMapInput {
   cadenceMinutes?: number;
   /** True for PractitionerRole schedules — see getSlotCapacityMapForDayAndSchedule. */
   providerCapacity?: boolean;
+  /** See getSlotCapacityMapForDayAndSchedule. */
+  staffRows?: boolean;
 }
 // returns all slots given current time, schedule, and timezone, irrespective of booked/busy status of any of those slots
 export const getAllSlotsAsCapacityMap = (input: GetSlotCapacityMapInput): SlotCapacityMap => {
-  const { now, finishDate, scheduleExtension, timezone, slotLengthOverride, cadenceMinutes, providerCapacity } = input;
+  const {
+    now,
+    finishDate,
+    scheduleExtension,
+    timezone,
+    slotLengthOverride,
+    cadenceMinutes,
+    providerCapacity,
+    staffRows,
+  } = input;
   const { schedule, scheduleOverrides, closures, slotLength: extensionSlotLength } = scheduleExtension;
   const slotLength = slotLengthOverride ?? extensionSlotLength;
   const nowForTimezone = DateTime.fromFormat(now.setZone(timezone).toFormat('MM/dd/yyyy'), 'MM/dd/yyyy', {
@@ -558,7 +573,8 @@ export const getAllSlotsAsCapacityMap = (input: GetSlotCapacityMapInput): SlotCa
       closures,
       slotLength,
       cadenceMinutes,
-      providerCapacity
+      providerCapacity,
+      staffRows
     );
     slots = { ...slots, ...slotsTemp };
     currentDayTemp = currentDayTemp.plus({ days: 1 }).startOf('day');
@@ -585,12 +601,14 @@ export interface GetAvailableSlotsInput {
   slotLengthMinutes?: number;
   /** Cadence override (minutes) between offered slot start times. */
   cadenceMinutes?: number;
+  /** See getSlotCapacityMapForDayAndSchedule. */
+  staffRows?: boolean;
 }
 
 // returns a list of available slots for the next numDays
 export function getAvailableSlots(input: GetAvailableSlotsInput): string[] {
   console.time('getAvailableSlots');
-  const { now, numDays, schedule, busySlots, slotLengthMinutes, cadenceMinutes } = input;
+  const { now, numDays, schedule, busySlots, slotLengthMinutes, cadenceMinutes, staffRows } = input;
   const timezone = getTimezone(schedule);
   const scheduleExtension = getScheduleExtension(schedule);
   if (!scheduleExtension) {
@@ -610,6 +628,7 @@ export function getAvailableSlots(input: GetAvailableSlotsInput): string[] {
     slotLengthOverride: slotLengthMinutes,
     cadenceMinutes,
     providerCapacity: isPractitionerRoleSchedule(schedule),
+    staffRows,
   });
 
   // console.log('slotCapacityMap', JSON.stringify(slotCapacityMap, null, 2));
@@ -2147,6 +2166,8 @@ interface CheckSlotAvailableInput {
    * candidate schedules so the cadence is too.
    */
   cadenceMinutes?: number;
+  /** Caller is EHR staff (checked server-side): see slotAvailableAgainstBusy. */
+  staffRows?: boolean;
 }
 /**
  * Pure predicate, extracted from checkSlotAvailable so the rule can be
@@ -2173,8 +2194,13 @@ export const slotAvailableAgainstBusy = (input: {
    * slot's serviceCategory at the call site and pass through.
    */
   cadenceMinutes?: number;
+  /**
+   * Caller is EHR staff (checked server-side). On a provider day with ranges, a start on any open 10-minute
+   * row also passes, whatever the Cadence. Patients keep the offered-slot grid.
+   */
+  staffRows?: boolean;
 }): boolean => {
-  const { slot, schedule, busySlots, cadenceMinutes } = input;
+  const { slot, schedule, busySlots, cadenceMinutes, staffRows } = input;
   if (!slot.start || !slot.end) return false;
   // `{ setZone: true }` preserves the slot's stored offset on the resulting
   // DateTime. Without it, Luxon re-anchors to the runtime's local zone —
@@ -2190,23 +2216,25 @@ export const slotAvailableAgainstBusy = (input: {
   // (the prior default behavior) was the actual bug we hit.
   const scheduleTz = getTimezone(schedule);
   const dayStart = scheduleTz ? slotStart.setZone(scheduleTz).startOf('day') : slotStart.startOf('day');
-  const availableSlots = getAvailableSlots({
-    now: dayStart,
-    numDays: 1,
-    schedule,
-    busySlots,
-    slotLengthMinutes,
-    cadenceMinutes,
-  });
   const slotStartMs = +slotStart;
-  return availableSlots.some((iso) => {
-    // Instant comparison rather than `.equals()` — `.equals()` requires
-    // zone-object identity in addition to the same instant, which would fail
-    // when candidate (parsed without setZone) ends up in the system zone
-    // and slotStart (parsed with setZone) is a FixedOffsetZone.
-    const candidate = DateTime.fromISO(iso, { setZone: true });
-    return candidate.isValid && +candidate === slotStartMs;
-  });
+  const offersStart = (rows: boolean): boolean =>
+    getAvailableSlots({
+      now: dayStart,
+      numDays: 1,
+      schedule,
+      busySlots,
+      slotLengthMinutes,
+      cadenceMinutes,
+      staffRows: rows,
+    }).some((iso) => {
+      // Instant comparison rather than `.equals()` — `.equals()` requires
+      // zone-object identity in addition to the same instant, which would fail
+      // when candidate (parsed without setZone) ends up in the system zone
+      // and slotStart (parsed with setZone) is a FixedOffsetZone.
+      const candidate = DateTime.fromISO(iso, { setZone: true });
+      return candidate.isValid && +candidate === slotStartMs;
+    });
+  return offersStart(false) || (staffRows === true && offersStart(true));
 };
 
 export const checkSlotAvailable = async (input: CheckSlotAvailableInput, oystehr: Oystehr): Promise<boolean> => {
@@ -2258,6 +2286,7 @@ export const checkSlotAvailable = async (input: CheckSlotAvailableInput, oystehr
     schedule: input.schedule,
     busySlots,
     cadenceMinutes,
+    staffRows: input.staffRows,
   });
 };
 

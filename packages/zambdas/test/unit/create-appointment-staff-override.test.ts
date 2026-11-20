@@ -4,16 +4,22 @@ import { DateTime } from 'luxon';
 import { SCHEDULE_EXTENSION_URL, SlotServiceCategory, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type CreateAppointmentBasicInput,
   createAppointmentComplexValidation,
   validateCreateAppointmentParams,
 } from '../../src/patient/appointment/create-appointment/validateRequestParameters';
 
+/** The service's Cadence as Admin sets it (undefined = Default). */
+let serviceCadence: number | undefined;
+vi.mock('utils/lib/fhir/serviceCategoryResolution', () => ({
+  resolveServiceCategory: vi.fn(async (code: string) => ({ code, cadenceMinutes: serviceCadence })),
+}));
+
 const TZ = 'America/New_York';
 const DAY = DateTime.now().setZone(TZ).plus({ days: 7 }).startOf('day');
-const day = makeProviderScheduleDay([{ start: 9 * 60, end: 12 * 60 }]);
+const day = makeProviderScheduleDay([{ start: 8 * 60 + 30, end: 12 * 60 }]);
 const schedule: Schedule = {
   resourceType: 'Schedule',
   id: 'sched-1',
@@ -170,5 +176,50 @@ describe('create-appointment: staff override of availability (A8)', () => {
         { user: noRole }
       )
     ).toThrow(expect.objectContaining({ code: APIErrorCode.NOT_AUTHORIZED }));
+  });
+});
+
+describe('create-appointment: staff may start a visit on any open 10-minute row (R2-C2)', () => {
+  afterEach(() => {
+    serviceCadence = undefined;
+  });
+
+  it('accepts a staff booking at 8:40 for a 15-min service with Cadence 15, without override', async () => {
+    serviceCadence = 15;
+    const oystehr = makeOystehr(slotAt(8, 40), []);
+    const result = await createAppointmentComplexValidation(basicInput(staffUser), oystehr);
+    expect(result.slot.id).toBe(SLOT_ID);
+    expect(oystehr.fhir.delete).not.toHaveBeenCalled();
+  });
+
+  it("still accepts staff at a start on the service's grid (8:45)", async () => {
+    serviceCadence = 15;
+    const oystehr = makeOystehr(slotAt(8, 45), []);
+    await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).resolves.toBeDefined();
+  });
+
+  it('refuses a patient at 8:40 (patients keep the offered-slot grid)', async () => {
+    serviceCadence = 15;
+    const slot = { ...slotAt(8, 40), status: 'busy-tentative' as const };
+    const oystehr = makeOystehr(slot, []);
+    await expect(createAppointmentComplexValidation(basicInput(patientUser), oystehr)).rejects.toMatchObject({
+      code: APIErrorCode.SLOT_UNAVAILABLE,
+    });
+  });
+
+  it('refuses staff at 8:40 when it overlaps another visit', async () => {
+    serviceCadence = 15;
+    const oystehr = makeOystehr(slotAt(8, 40), [slotAt(8, 30, 'other-booking')]);
+    await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).rejects.toMatchObject({
+      code: APIErrorCode.SLOT_UNAVAILABLE,
+    });
+  });
+
+  it('refuses staff off a 10-minute row (8:43)', async () => {
+    serviceCadence = 15;
+    const oystehr = makeOystehr(slotAt(8, 43), []);
+    await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).rejects.toMatchObject({
+      code: APIErrorCode.SLOT_UNAVAILABLE,
+    });
   });
 });

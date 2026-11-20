@@ -21,6 +21,7 @@ import {
   buildProviderDay,
   datesFrom,
   editDayHint,
+  firstRow,
   fittingGaps,
   formatDate,
   formatRanges,
@@ -407,7 +408,7 @@ function FirstOpenings({
   const firsts = days
     .map((day) => ({ day, gap: fittingGaps(openGaps(day, now), fitLength)[0] }))
     .filter((f) => f.gap)
-    .sort((a, b) => a.gap.start - b.gap.start);
+    .sort((a, b) => firstRow(a.gap) - firstRow(b.gap));
   return (
     <Stack
       direction="row"
@@ -428,8 +429,8 @@ function FirstOpenings({
           color="success"
           size="small"
           clickable
-          onClick={() => onPick(day.provider.practitionerId, gap.start)}
-          label={`${day.provider.name} ${formatTime(gap.start)}${showLocation ? ` · ${gap.locationName}` : ''}`}
+          onClick={() => onPick(day.provider.practitionerId, firstRow(gap))}
+          label={`${day.provider.name} ${formatTime(firstRow(gap))}${showLocation ? ` · ${gap.locationName}` : ''}`}
         />
       ))}
     </Stack>

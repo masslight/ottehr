@@ -298,8 +298,15 @@ export const openGaps = (day: ProviderDay, now: Now): Gap[] => {
 
 export const minutesOpen = (day: ProviderDay, now: Now): number => totalMinutes(openGaps(day, now));
 
+/** The first 10-minute row in a gap: after a visit that ends at 8:45, the first start is 8:50. */
+export const firstRow = (gap: Gap): number => Math.ceil(gap.start / STEP) * STEP;
+
 export const fittingGaps = (gaps: Gap[], length: number): Gap[] =>
-  length > 0 ? gaps.filter((g) => g.end - g.start >= length) : [];
+  length > 0 ? gaps.filter((g) => g.end - firstRow(g) >= length) : [];
+
+/** Find room start for a click in a fitting gap: the clicked row, moved up so the visit fits, on a row (req 18). */
+export const fitStart = (gap: Gap, minute: number, length: number): number =>
+  Math.max(firstRow(gap), Math.min(minute, Math.floor((gap.end - length) / STEP) * STEP));
 
 /** How many visits of `length` fit back to back in the open gaps (req 19). */
 export const fitCount = (gaps: Gap[], length: number): number =>
