@@ -1,10 +1,10 @@
 import { Location } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { isLocationBookable } from 'utils/lib/fhir/location';
-import { getClosingTime, getOpeningTime, isClosureOverride } from 'utils/lib/helpers/check-office-open';
+import { getClosingTime, getOpeningTime, isClosureOverride, isWalkinOpen } from 'utils/lib/helpers/check-office-open';
 import { WalkinAvailabilityCheckResult } from 'utils/lib/types/api/appointment.types';
 import { ScheduleOwnerFhirResource } from 'utils/lib/types/api/schedules';
-import { Closure, Timezone } from 'utils/lib/types/common';
+import { Timezone } from 'utils/lib/types/common';
 import { ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 
 export type WalkinAvailability = Pick<
@@ -53,13 +53,7 @@ export const computeWalkinAvailability = (input: ComputeWalkinAvailabilityInput)
     (todayClosingTime === undefined || todayClosingTime > timeNow) &&
     !officeHasClosureOverrideToday;
 
-  const walkinOpen = isWalkinOpen({
-    openingTime: todayOpeningTime,
-    closingTime: todayClosingTime,
-    closures: scheduleExtension.closures ?? [],
-    timezone,
-    timeNow,
-  });
+  const walkinOpen = isWalkinOpen(scheduleExtension, timezone, timeNow);
 
   return {
     officeOpen,
@@ -69,25 +63,3 @@ export const computeWalkinAvailability = (input: ComputeWalkinAvailabilityInput)
     officeHasClosureOverrideTomorrow,
   };
 };
-
-interface CheckWalkinOpenInput {
-  openingTime: DateTime | undefined;
-  closingTime: DateTime | undefined;
-  closures: Closure[];
-  timezone: Timezone;
-  timeNow: DateTime;
-  // this optional prop can be used to allow checking in for a walkin/ad-hoc appointment prior to the opening time
-  minutesWalkinAvailableBeforeOpening?: number;
-}
-
-function isWalkinOpen(input: CheckWalkinOpenInput): boolean {
-  const { openingTime, closingTime, closures, timezone, timeNow, minutesWalkinAvailableBeforeOpening = 0 } = input;
-  const officeHasClosureOverrideToday = isClosureOverride(closures, timezone, timeNow);
-
-  return (
-    openingTime !== undefined &&
-    openingTime.minus({ minute: minutesWalkinAvailableBeforeOpening }) <= timeNow &&
-    (closingTime === undefined || closingTime > timeNow) &&
-    !officeHasClosureOverrideToday
-  );
-}

@@ -1,5 +1,6 @@
 import { Location, PractitionerRole } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
 import { describe, expect, it } from 'vitest';
 import { buildSimpleScheduleExt } from '../../../../test/helpers/testScheduleUtils';
 import { computeWalkinAvailability } from './helpers';
@@ -50,5 +51,25 @@ describe('computeWalkinAvailability', () => {
     });
     expect(result.walkinOpen).toBe(false);
     expect(result.officeOpen).toBe(false);
+  });
+
+  it('reports a provider closed in the gap between hours (lunch) and open again after', () => {
+    const day = makeProviderScheduleDay([
+      { start: 8 * 60 + 30, end: 12 * 60 },
+      { start: 13 * 60, end: 17 * 60 },
+    ]);
+    // timeNow is a Wednesday
+    const providerSchedule = { ...scheduleExtension, schedule: { ...scheduleExtension.schedule, wednesday: day } };
+    const owner: PractitionerRole = { resourceType: 'PractitionerRole', id: 'pr-1', active: true };
+    const at = (hour: number, minute: number): boolean =>
+      computeWalkinAvailability({
+        scheduleExtension: providerSchedule,
+        timezone,
+        timeNow: timeNow.set({ hour, minute }),
+        scheduleOwner: owner,
+      }).walkinOpen;
+    expect(at(12, 30)).toBe(false);
+    expect(at(13, 10)).toBe(true);
+    expect(at(9, 0)).toBe(true);
   });
 });
