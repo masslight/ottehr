@@ -427,9 +427,13 @@ export function getSlotCapacityMapForDayAndSchedule(
   //console.log('schedule capacity list', scheduleCapacityList);
 
   // Provider hours start on 10-minute steps (8:30, 1:50). With the service's Cadence on Default, starts step
-  // every 10 minutes so a visit can start when the hours do. An explicit Cadence still wins.
+  // every 10 minutes so a visit can start when the hours do, but only when the length is a multiple of 10
+  // (a 15-min visit on a 10-min step leaves 5-minute holes). An explicit Cadence still wins.
   const dayCadenceMinutes =
-    dayRanges && providerCapacity && !(cadenceMinutes && cadenceMinutes > 0)
+    dayRanges &&
+    providerCapacity &&
+    !(cadenceMinutes && cadenceMinutes > 0) &&
+    (slotLength ?? DEFAULT_APPOINTMENT_LENGTH_MINUTES) % SCHEDULE_RANGE_STEP_MINUTES === 0
       ? SCHEDULE_RANGE_STEP_MINUTES
       : cadenceMinutes;
   timeSlots = convertCapacityListToBucketedTimeSlots(scheduleCapacityList, now, slotLength, dayCadenceMinutes);

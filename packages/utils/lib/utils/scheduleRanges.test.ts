@@ -154,6 +154,27 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
     expect(slotAvailableAgainstBusy({ slot, schedule, busySlots: [] })).toBe(true);
   });
 
+  it('a 15-min service on Default Cadence fills a full 8–2 day with 24 back-to-back visits (no holes)', () => {
+    const schedule = makeSchedule('PractitionerRole/pr-1', {
+      schedule: week(makeProviderScheduleDay([{ start: H(8), end: H(14) }])),
+    });
+    const busySlots: Slot[] = [];
+    for (let i = 0; i < 100; i++) {
+      const offered = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots, slotLengthMinutes: 15 });
+      if (!offered.length) break;
+      const start = DateTime.fromISO(offered[0]);
+      busySlots.push({
+        resourceType: 'Slot',
+        id: `b${i}`,
+        status: 'busy',
+        schedule: { reference: 'Schedule/sched-1' },
+        start: start.toISO()!,
+        end: start.plus({ minutes: 15 }).toISO()!,
+      });
+    }
+    expect(times(busySlots.map((s) => s.start))).toEqual(every(H(8), H(14), 15));
+  });
+
   it('an explicit Cadence still wins over the 10-minute step', () => {
     const schedule = makeSchedule('PractitionerRole/pr-1', {
       schedule: week(makeProviderScheduleDay(PRIMARY_CARE_DAY)),
@@ -177,8 +198,8 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
     day.hours = [{ hour: 9, capacity: 8, providers: 2 }];
     const schedule = makeSchedule('PractitionerRole/pr-1', { schedule: week(day) });
     const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 15 });
-    expect(result).toHaveLength(5);
-    expect(new Set(result).size).toBe(5);
+    expect(result).toHaveLength(4);
+    expect(new Set(result).size).toBe(4);
   });
 
   it('a 30-min booking at 9:00 hides 9:00, 9:10 and 9:20 on a 10-min cadence', () => {
@@ -219,7 +240,7 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
     };
     const schedule = makeSchedule('PractitionerRole/pr-1', { schedule: week(day) });
     const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 15 });
-    expect(times(result)).toEqual(every(H(8, 30), H(9, 20), 10));
+    expect(times(result)).toEqual(['08:30', '08:45', '09:00', '09:15']);
   });
 
   it('reads date overrides with ranges, and a Closed Date gives nothing', () => {
