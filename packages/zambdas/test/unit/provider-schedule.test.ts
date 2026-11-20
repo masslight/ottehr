@@ -254,6 +254,22 @@ describe('save-provider-hours: validation', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
+  it('says in plain words which day has times off a 10-minute step', async () => {
+    const ranges = [{ start: '08:15', end: '12:00' }];
+    const week = await save(
+      makeInput({ action: 'set-normal-week', scheduleId: IDS.sickSchedule, week: { monday: ranges } })
+    );
+    expect(JSON.parse(week.body).message).toBe(
+      'Monday: start and end times must be on 10-minute steps (like 8:10 or 8:20).'
+    );
+    const date = await save(makeInput({ action: 'set-date', scheduleId: IDS.sickSchedule, date: day(3), ranges }));
+    expect(JSON.parse(date.body).message).toBe(
+      `${MONDAY.plus({ days: 3 }).toFormat(
+        'cccc, LLL d'
+      )}: start and end times must be on 10-minute steps (like 8:10 or 8:20).`
+    );
+  });
+
   it('rejects unknown fields, copy forward beyond 12 weeks and days from two weeks', async () => {
     for (const body of [
       { action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(1), resourceType: 'Patient' },

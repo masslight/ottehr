@@ -49,12 +49,15 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
+/** "Thursday, Nov 19" for an error message. */
+const dayLabel = (isoDate: string): string => DateTime.fromISO(isoDate).toFormat('cccc, LLL d');
+
 /** 10-minute steps, end after start, no overlaps — for every list of ranges in the request. */
 export const validateAllRanges = (input: SaveProviderHoursInput): void => {
   const lists: { label: string; ranges: unknown }[] = [];
-  if (input.action === 'set-date') lists.push({ label: input.date, ranges: input.ranges });
+  if (input.action === 'set-date') lists.push({ label: dayLabel(input.date), ranges: input.ranges });
   if (input.action === 'save-week') {
-    input.days.forEach((d) => lists.push({ label: d.date, ranges: d.ranges }));
+    input.days.forEach((d) => lists.push({ label: dayLabel(d.date), ranges: d.ranges }));
     const week = DateTime.fromISO(input.days[0].date).startOf('week').toISODate();
     if (input.days.some((d) => DateTime.fromISO(d.date).startOf('week').toISODate() !== week)) {
       throw INVALID_INPUT_ERROR('"days" must all be in the same Monday–Sunday week');
@@ -64,11 +67,13 @@ export const validateAllRanges = (input: SaveProviderHoursInput): void => {
     }
   }
   if (input.action === 'set-normal-week') {
-    Object.entries(input.week).forEach(([weekday, ranges]) => lists.push({ label: weekday, ranges }));
+    Object.entries(input.week).forEach(([weekday, ranges]) =>
+      lists.push({ label: weekday.charAt(0).toUpperCase() + weekday.slice(1), ranges })
+    );
   }
   for (const { label, ranges } of lists) {
     const error = validateScheduleRanges(ranges);
-    if (error) throw INVALID_INPUT_ERROR(`Hours for ${label}: ${error}`);
+    if (error) throw INVALID_INPUT_ERROR(`${label}: ${error}`);
   }
 };
 

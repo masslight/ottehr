@@ -52,7 +52,7 @@ export const validateScheduleRanges = (ranges: unknown): string | undefined => {
     const end = parseRangeTime((range as ScheduleTimeRange).end);
     if (start === undefined || end === undefined) return 'range times must be "HH:mm" between 00:00 and 24:00';
     if (start % SCHEDULE_RANGE_STEP_MINUTES !== 0 || end % SCHEDULE_RANGE_STEP_MINUTES !== 0) {
-      return `range times must be on ${SCHEDULE_RANGE_STEP_MINUTES}-minute steps`;
+      return `start and end times must be on ${SCHEDULE_RANGE_STEP_MINUTES}-minute steps (like 8:10 or 8:20).`;
     }
     if (end <= start) return 'each range must end after it starts';
     parsed.push({ start, end });
