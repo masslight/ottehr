@@ -1,0 +1,241 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DayHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
+import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
+import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
+import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-schedule/components/ScheduleCards';
+import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
+import ProviderSchedulePage from '../../src/features/provider-schedule/pages/ProviderSchedulePage';
+import { buildProviderDay } from '../../src/features/provider-schedule/scheduleModel';
+import { BLUE_SPRINGS, FIXTURE_DATE, fixtureResponse, LIN, NAIR, ORTEGA } from '../unit/provider-schedule-fixture';
+
+const H = (h: number, m = 0): number => h * 60 + m;
+const BEFORE = { date: '2026-11-18', minutes: H(12) };
+
+const api = vi.hoisted(() => ({
+  getProviderScheduleView: vi.fn(),
+  saveProviderHours: vi.fn(),
+  listServiceCategories: vi.fn(),
+}));
+const user = vi.hoisted(() => ({ roles: [] as string[] }));
+const clients = vi.hoisted(() => ({
+  oystehr: { fhir: { search: vi.fn().mockResolvedValue({ entry: [], unbundle: () => [] }) } },
+  oystehrZambda: {},
+}));
+
+vi.mock('../../src/api/api', async () => ({ ...(await vi.importActual('../../src/api/api')), ...api }));
+vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => clients }));
+vi.mock('../../src/hooks/useEvolveUser', () => ({
+  default: () => ({ hasRole: (roles: string[]) => roles.some((r) => user.roles.includes(r)) }),
+}));
+vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
+vi.mock('../../src/layout/PageContainer', () => ({ default: ({ children }: { children: ReactNode }) => children }));
+
+const wrap = (ui: ReactNode, url = '/schedule'): ReturnType<typeof render> =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[url]}>{ui}</MemoryRouter>
+    </QueryClientProvider>
+  );
+
+const days = fixtureResponse().providers.map((p) => buildProviderDay(p, FIXTURE_DATE));
+const [lin, nair] = days;
+
+beforeEach(() => {
+  user.roles = [];
+  api.getProviderScheduleView.mockResolvedValue(fixtureResponse());
+  api.listServiceCategories.mockResolvedValue({
+    serviceCategories: [
+      { id: 's1', code: 'sick-visit', name: 'Sick visit', active: true, config: { durationMinutes: 20 } },
+      { id: 's2', code: 'well-visit', name: 'Well visit', active: true, config: { durationMinutes: 30 } },
+    ],
+  });
+  api.saveProviderHours.mockResolvedValue({ updatedScheduleIds: [], savedDates: [], skipped: [] });
+});
+afterEach(() => vi.clearAllMocks());
+
+describe('Schedule page views', () => {
+  it('Day view shows one column per provider with visits, double-booking and Not working', async () => {
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    const grid = await screen.findByTestId('schedule-day-grid');
+    for (const id of [LIN, NAIR, ORTEGA]) expect(within(grid).getByTestId(`schedule-column-${id}`)).toBeTruthy();
+    const linColumn = within(grid).getByTestId(`schedule-column-${LIN}`);
+    expect(within(linColumn).getAllByTestId('schedule-visit')).toHaveLength(3);
+    expect(within(linColumn).getByText(/Noah Diaz/)).toBeTruthy();
+    expect(within(grid).getAllByText('Not working').length).toBeGreaterThan(0);
+    expect(api.getProviderScheduleView).toHaveBeenCalledWith(
+      clients.oystehrZambda,
+      expect.objectContaining({ startDate: FIXTURE_DATE, endDate: FIXTURE_DATE, locationIds: [BLUE_SPRINGS] })
+    );
+  });
+
+  it('Week view with all providers loads Monday to Sunday and shows one row per provider', async () => {
+    wrap(<ProviderSchedulePage />, `/schedule?view=week&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    const table = await screen.findByTestId('schedule-week-table');
+    expect(within(table).getByText('Avery Lin')).toBeTruthy();
+    expect(within(table).getByText('Priya Nair')).toBeTruthy();
+    expect(api.getProviderScheduleView).toHaveBeenCalledWith(
+      clients.oystehrZambda,
+      expect.objectContaining({ startDate: '2026-11-16', endDate: '2026-11-22' })
+    );
+  });
+
+  it('Month view with all providers shows the providers × dates strip', async () => {
+    wrap(<ProviderSchedulePage />, `/schedule?view=month&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    const strip = await screen.findByTestId('schedule-month-strip');
+    expect(within(strip).getByText('Marcus Ortega')).toBeTruthy();
+    expect(api.getProviderScheduleView).toHaveBeenCalledWith(
+      clients.oystehrZambda,
+      expect.objectContaining({ startDate: '2026-11-01', endDate: '2026-11-30' })
+    );
+  });
+
+  it('asks for a location before loading anything', async () => {
+    wrap(<ProviderSchedulePage />, '/schedule?location=');
+    expect(await screen.findByText('Pick at least one location.')).toBeTruthy();
+    expect(api.getProviderScheduleView).not.toHaveBeenCalled();
+  });
+
+  it('one provider’s month calendar shows visits and the normal week', () => {
+    wrap(
+      <MonthCalendar
+        month="2026-11"
+        dates={Array.from({ length: 7 }, (_, i) => `2026-11-${16 + i}`)}
+        days={new Map([[FIXTURE_DATE, lin]])}
+        now={BEFORE}
+        fitLength={0}
+        hoursMode={false}
+        onOpenDay={vi.fn()}
+        onEditDay={vi.fn()}
+        onEditWeek={vi.fn()}
+      />
+    );
+    const calendar = screen.getByTestId('schedule-month-calendar');
+    expect(within(calendar).getByText('3 booked')).toBeTruthy();
+    expect(within(calendar).getByText('340 min open')).toBeTruthy();
+    expect(within(calendar).getByText(/Noah Diaz/)).toBeTruthy();
+  });
+});
+
+describe('Booking card', () => {
+  it('lists the time-based warnings and continues to Add Visit anyway', () => {
+    wrap(<BookingCard target={{ day: lin, minute: H(12, 10) }} onClose={vi.fn()} />);
+    const card = screen.getByTestId('schedule-booking-card');
+    expect(within(card).getByText('Check before booking')).toBeTruthy();
+    expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00pm–1:50pm).")).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+  });
+
+  it('has no warnings on open time and passes the provider’s own schedule details', () => {
+    wrap(<BookingCard target={{ day: lin, minute: H(11) }} onClose={vi.fn()} />);
+    expect(screen.queryByText('Check before booking')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue to Add Visit' })).toBeTruthy();
+    const url = new URL(scheduleBookingUrl({ day: lin, minute: H(11) }), 'http://x');
+    expect(url.pathname).toBe('/visits/add');
+    expect(url.searchParams.get('scheduleProvider')).toBe(LIN);
+    expect(url.searchParams.get('scheduleLocation')).toBe(BLUE_SPRINGS);
+    expect(url.searchParams.get('scheduleStart')).toBe(`${FIXTURE_DATE}T11:00:00.000-06:00`);
+  });
+});
+
+describe('Hours editor', () => {
+  it('disables Save until the times are fixed', async () => {
+    const provider = fixtureResponse().providers[0];
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    const starts = screen.getAllByLabelText('Start');
+    await userEvent.click(starts[1]);
+    await userEvent.click(await screen.findByRole('option', { name: '11:00 AM' }));
+    expect(await screen.findByText(/Check the times/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(api.saveProviderHours).not.toHaveBeenCalled();
+  });
+
+  it('saves one day as a change to that date', async () => {
+    const provider = fixtureResponse().providers[0];
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Not working' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
+        action: 'set-date',
+        scheduleId: provider.schedules[0].scheduleId,
+        date: FIXTURE_DATE,
+        ranges: [],
+      })
+    );
+  });
+});
+
+describe('Admin Working Hours for a provider schedule', () => {
+  it('saves the weekday as normal-week ranges', async () => {
+    const day = {
+      open: 8,
+      close: 17,
+      openingBuffer: 0,
+      closingBuffer: 0,
+      workingDay: true,
+      hours: [],
+      ranges: [{ start: '08:30', end: '12:00' }],
+    };
+    wrap(<ProviderWorkingHours scheduleId="sched-1" weekday="monday" day={day as never} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() =>
+      expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
+        action: 'set-normal-week',
+        scheduleId: 'sched-1',
+        week: { monday: [{ start: '08:30', end: '12:00' }] },
+      })
+    );
+  });
+});
+
+describe('Role gating', () => {
+  const toolbar = (canEditHours: boolean): ReactNode => (
+    <ScheduleToolbar
+      locationIds={[BLUE_SPRINGS]}
+      onLocationsChange={vi.fn()}
+      view="month"
+      onViewChange={vi.fn()}
+      date={FIXTURE_DATE}
+      onDateChange={vi.fn()}
+      providerId={LIN}
+      providers={[{ id: LIN, name: 'Avery Lin' }]}
+      onProviderChange={vi.fn()}
+      fitLengths={[20, 30]}
+      fitLength={0}
+      onFitChange={vi.fn()}
+      mode="visits"
+      showModeSwitch
+      canEditHours={canEditHours}
+      onModeChange={vi.fn()}
+    />
+  );
+
+  it('disables Hours for staff who are not Administrator, Manager or Customer Support', async () => {
+    wrap(toolbar(false));
+    const hours = screen.getByRole('button', { name: 'Hours' }) as HTMLButtonElement;
+    expect(hours.disabled).toBe(true);
+    await userEvent.hover(hours.parentElement!);
+    expect(await screen.findByText(HOURS_ROLE_HINT)).toBeTruthy();
+  });
+
+  it('enables Hours for admin-tier roles', () => {
+    wrap(toolbar(true));
+    expect((screen.getByRole('button', { name: 'Hours' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('the page ignores mode=hours for other roles', async () => {
+    user.roles = ['Staff'];
+    wrap(
+      <ProviderSchedulePage />,
+      `/schedule?view=month&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}&provider=${LIN}&mode=hours`
+    );
+    const calendar = await screen.findByTestId('schedule-month-calendar');
+    expect(within(calendar).getByText('3 booked')).toBeTruthy();
+    expect(nair.provider.name).toBe('Priya Nair');
+  });
+});
