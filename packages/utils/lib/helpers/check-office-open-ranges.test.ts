@@ -37,6 +37,12 @@ describe('opening/closing time with ranges', () => {
     expect(isWalkinOpen(extension, TZ, MONDAY.set({ hour: 16, minute: 40 }))).toBe(false);
   });
 
+  it('a walk-in cannot check in during the gap between ranges (lunch)', () => {
+    expect(isWalkinOpen(extension, TZ, MONDAY.set({ hour: 12, minute: 30 }))).toBe(false);
+    expect(isWalkinOpen(extension, TZ, MONDAY.set({ hour: 13, minute: 40 }))).toBe(false);
+    expect(isWalkinOpen(extension, TZ, MONDAY.set({ hour: 13, minute: 50 }))).toBe(true);
+  });
+
   it('reads the ranges of a date override', () => {
     const withOverride: ScheduleExtension = {
       ...extension,

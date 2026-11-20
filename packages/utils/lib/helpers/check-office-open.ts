@@ -98,12 +98,29 @@ export function getHoursForDate(scheduleDef: ScheduleExtension, currentDate: Dat
   return scheduleDays[weekdayLong];
 }
 
+/** False when the day has 10-minute ranges and `timeNow` falls in a gap between them (e.g. lunch). */
+const insideTodaysRanges = (scheduleDef: ScheduleExtension, timezone: Timezone, timeNow: DateTime): boolean => {
+  const today =
+    applyOverridesToDailySchedule({
+      dailySchedule: scheduleDef.schedule,
+      timezone,
+      from: timeNow,
+      scheduleOverrides: scheduleDef.scheduleOverrides,
+    })?.overriddenDay ?? getHoursForDate(scheduleDef, timeNow);
+  const ranges = getDayRangesInMinutes(today);
+  if (!ranges) return true;
+  const local = timeNow.setZone(timezone);
+  const minute = local.hour * 60 + local.minute;
+  return ranges.some((r) => minute >= r.start && minute < r.end);
+};
+
 export function isWalkinOpen(scheduleDef: ScheduleExtension, timezone: Timezone, timeNow: DateTime): boolean {
   const officeHasClosureOverrideToday = isClosureOverride(scheduleDef.closures ?? [], timezone, timeNow);
   const todayOpeningTime = getOpeningTime(scheduleDef, timezone, timeNow);
   const todayClosingTime = getClosingTime(scheduleDef, timezone, timeNow);
   return (
     todayOpeningTime !== undefined &&
+    insideTodaysRanges(scheduleDef, timezone, timeNow) &&
     todayOpeningTime.minus({ minute: 0 }) <= timeNow && // todo: move this onto the schedule json
     (todayClosingTime === undefined || todayClosingTime > timeNow) &&
     !officeHasClosureOverrideToday
