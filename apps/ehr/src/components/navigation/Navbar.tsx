@@ -23,8 +23,14 @@ export type NavbarItems = {
   [key in AppTab]?: { urls: string[] };
 };
 
+// Schedule sits right after Tracking Board for everyone who sees the Tracking Board.
+const scheduleNavbarItem: NavbarItems = FEATURE_FLAGS.PROVIDER_SCHEDULE_ENABLED
+  ? { Schedule: { urls: ['/schedule'] } }
+  : {};
+
 const administratorNavbarItems: NavbarItems = {
   'Tracking Board': { urls: ['/visits', '/visit'] },
+  ...scheduleNavbarItem,
   Patients: { urls: ['/patients', '/patient'] },
   Admin: { urls: ['/admin'] },
   Reports: { urls: ['/reports'] },
@@ -32,6 +38,7 @@ const administratorNavbarItems: NavbarItems = {
 
 const managerNavbarItems: NavbarItems = {
   'Tracking Board': { urls: ['/visits', '/visit'] },
+  ...scheduleNavbarItem,
   Patients: { urls: ['/patients', '/patient'] },
   Admin: { urls: ['/admin'] },
   Tasks: { urls: ['/tasks', '/inbound-fax'] },
@@ -40,6 +47,7 @@ const managerNavbarItems: NavbarItems = {
 
 const staffNavbarItems: NavbarItems = {
   'Tracking Board': { urls: ['/visits', '/visit'] },
+  ...scheduleNavbarItem,
   Patients: { urls: ['/patients', '/patient'] },
   Admin: { urls: ['/admin'] },
   Tasks: { urls: ['/tasks', '/inbound-fax'] },
@@ -48,6 +56,7 @@ const staffNavbarItems: NavbarItems = {
 
 const providerNavbarItems: NavbarItems = {
   'Tracking Board': { urls: ['/visits', '/visit'] },
+  ...scheduleNavbarItem,
   Patients: { urls: ['/patients', '/patient'] },
   Admin: { urls: ['/admin'] },
   Tasks: { urls: ['/tasks', '/inbound-fax'] },
@@ -56,6 +65,7 @@ const providerNavbarItems: NavbarItems = {
 
 const customerSupportNavbarItems: NavbarItems = {
   'Tracking Board': { urls: ['/visits', '/visit'] },
+  ...scheduleNavbarItem,
   Patients: { urls: ['/patients', '/patient'] },
   Admin: { urls: ['/admin'] },
   Reports: { urls: ['/reports'] },

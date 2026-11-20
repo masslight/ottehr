@@ -29,6 +29,9 @@ export const FeatureFlagsConfigSchema = z.object({
   dynamicServiceCategoriesEnabled: z.boolean().optional(),
   employeeChatEnabled: z.boolean().optional(),
   supportChatEnabled: z.boolean().optional(),
+  // The provider-centric Schedule tab (day/week/month by provider). Off when omitted, so practices that
+  // book by location (urgent care) keep only the Tracking Board.
+  providerScheduleEnabled: z.boolean().optional(),
   // When true, this deployment runs in custom-organizations mode: the billing app manages
   // non-insurance organizations (employers) and custom insurance organizations, and clinical
   // pickers source from them — employer pickers exclusively, insurance-carrier pickers (EHR and

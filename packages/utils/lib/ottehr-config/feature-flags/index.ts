@@ -24,6 +24,7 @@ const FEATURE_FLAGS_DATA: FeatureFlagsConfig = {
   dynamicServiceCategoriesEnabled: true,
   employeeChatEnabled: true,
   supportChatEnabled: true,
+  providerScheduleEnabled: true,
   // OFF until an environment puts Ottehr billing in its claims path. Flag-on requires
   // BILLING_INTEGRATION 'ottehr' or 'all' — with 'all', Candid runs alongside for claim
   // comparison, but employers come only from the billing app (Candid claims go out without a

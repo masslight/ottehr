@@ -52,6 +52,7 @@ import { InboundFaxMatch } from './features/inbound-fax/pages/InboundFaxMatch';
 import LocationConfigPage from './features/locations/LocationConfigPage';
 import { MedicalRecordExportSnackbar } from './features/medical-record-export/components/MedicalRecordExportSnackbar';
 import { MedicalRecordExportWatcher } from './features/medical-record-export/components/MedicalRecordExportWatcher';
+import ProviderSchedulePage from './features/provider-schedule/pages/ProviderSchedulePage';
 import { Tasks } from './features/tasks/pages/Tasks';
 import AddPatientFollowup from './features/visits/shared/components/patient/AddPatientFollowup';
 import PatientFollowup from './features/visits/shared/components/patient/PatientFollowup';
@@ -246,6 +247,9 @@ function App(): ReactElement {
                 <Route path="/logout" element={<Logout />} />
                 <Route path="/visits" element={<AppointmentsPage />} />
                 <Route path="/visits/add" element={<AddPatient />} />
+                {FEATURE_FLAGS.PROVIDER_SCHEDULE_ENABLED && (
+                  <Route path="/schedule" element={<ProviderSchedulePage />} />
+                )}
                 <Route path="/visit/:id" element={<VisitDetailsPage />} />
                 <Route path="/profile" element={<EmployeeProfilePage />} />
                 <Route path="/patients" element={<PatientsPage />} />
@@ -319,6 +323,9 @@ function App(): ReactElement {
                 <Route path="/logout" element={<Logout />} />
                 <Route path="/visits" element={<AppointmentsPage />} />
                 <Route path="/visits/add" element={<AddPatient />} />
+                {FEATURE_FLAGS.PROVIDER_SCHEDULE_ENABLED && (
+                  <Route path="/schedule" element={<ProviderSchedulePage />} />
+                )}
                 <Route path="/visit/:id" element={<VisitDetailsPage />} />
                 <Route path="/profile" element={<EmployeeProfilePage />} />
                 <Route path="/patient/:id" element={<PatientPage />} />
