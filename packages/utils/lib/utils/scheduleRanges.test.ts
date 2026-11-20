@@ -12,7 +12,15 @@ import {
   MinuteRange,
   validateScheduleRanges,
 } from './scheduleRanges';
-import { Capacity, DailySchedule, getAvailableSlots, HourOfDay, ScheduleDay, ScheduleExtension } from './scheduleUtils';
+import {
+  BLANK_PROVIDER_SCHEDULE_JSON_TEMPLATE,
+  Capacity,
+  DailySchedule,
+  getAvailableSlots,
+  HourOfDay,
+  ScheduleDay,
+  ScheduleExtension,
+} from './scheduleUtils';
 
 const TZ = 'America/New_York';
 const MONDAY = '2025-01-06';
@@ -270,5 +278,17 @@ describe('range helpers', () => {
       { start: H(13), end: H(17) },
     ]);
     expect(effectiveDayRanges(makeProviderScheduleDay(PRIMARY_CARE_DAY))).toEqual(PRIMARY_CARE_DAY);
+  });
+});
+
+describe('new provider schedule template (A2)', () => {
+  it('is not working every day and offers no times', () => {
+    const days = Object.values(BLANK_PROVIDER_SCHEDULE_JSON_TEMPLATE.schedule);
+    expect(days).toHaveLength(7);
+    expect(days.every((d) => d.workingDay === false)).toBe(true);
+    const schedule = makeSchedule('PractitionerRole/pr-1', BLANK_PROVIDER_SCHEDULE_JSON_TEMPLATE);
+    expect(getAvailableSlots({ now: DAY_START, numDays: 7, schedule, busySlots: [], slotLengthMinutes: 15 })).toEqual(
+      []
+    );
   });
 });

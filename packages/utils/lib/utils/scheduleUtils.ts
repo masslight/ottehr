@@ -1770,6 +1770,32 @@ export const BLANK_SCHEDULE_JSON_TEMPLATE: ScheduleExtension = {
   closures: [],
 };
 
+/**
+ * Template for a new provider (PractitionerRole) schedule: not working any day, so it offers no times until
+ * an admin sets the provider's normal week. No `ranges` key, so the whole-hour Admin editor still applies.
+ */
+const NOT_WORKING_PROVIDER_DAY: ScheduleDay = {
+  open: 0,
+  close: 0,
+  openingBuffer: 0,
+  closingBuffer: 0,
+  workingDay: false,
+  hours: [],
+};
+export const BLANK_PROVIDER_SCHEDULE_JSON_TEMPLATE: ScheduleExtension = {
+  schedule: {
+    monday: NOT_WORKING_PROVIDER_DAY,
+    tuesday: NOT_WORKING_PROVIDER_DAY,
+    wednesday: NOT_WORKING_PROVIDER_DAY,
+    thursday: NOT_WORKING_PROVIDER_DAY,
+    friday: NOT_WORKING_PROVIDER_DAY,
+    saturday: NOT_WORKING_PROVIDER_DAY,
+    sunday: NOT_WORKING_PROVIDER_DAY,
+  },
+  scheduleOverrides: {},
+  closures: [],
+};
+
 export const FULL_DAY_SCHEDULE = `{
   "schedule": {
     "monday": {

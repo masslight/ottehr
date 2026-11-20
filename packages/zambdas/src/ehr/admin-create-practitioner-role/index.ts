@@ -15,7 +15,7 @@ import {
   MISSING_REQUIRED_PARAMETERS,
   PRACTITIONER_SCHEDULE_CONFLICT_ERROR,
 } from 'utils/lib/types/errors';
-import { BLANK_SCHEDULE_JSON_TEMPLATE } from 'utils/lib/utils/scheduleUtils';
+import { BLANK_PROVIDER_SCHEDULE_JSON_TEMPLATE } from 'utils/lib/utils/scheduleUtils';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
@@ -162,7 +162,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     active: true,
     actor: [{ reference: roleFullUrl }],
     extension: [
-      { url: SCHEDULE_EXTENSION_URL, valueString: JSON.stringify(BLANK_SCHEDULE_JSON_TEMPLATE) },
+      { url: SCHEDULE_EXTENSION_URL, valueString: JSON.stringify(BLANK_PROVIDER_SCHEDULE_JSON_TEMPLATE) },
       { url: TIMEZONE_EXTENSION_URL, valueString: parsed.timezone },
     ],
   };
