@@ -19,7 +19,6 @@ import {
   SCHEDULE_NOT_FOUND_ERROR,
 } from 'utils/lib/types/errors';
 import { getAvailableSlotsForSchedules, normalizeSlotToUTC } from 'utils/lib/utils/scheduleUtils';
-import { isValidUUID } from 'utils/lib/validation/helper';
 import { updateAppointmentTime } from '../../../shared/fhir';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient, getParticipantFromAppointment } from '../../../shared/helpers';
@@ -165,8 +164,16 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
   );
 
   // todo: make reschedule behave more like create appointment in terms of available slots
-  const slotAlreadyPersisted = isValidUUID(slot.id ?? '');
-  if (slotAlreadyPersisted || availableSlots.map((si) => normalizeSlotToUTC(si.slot).start).includes(slot.start)) {
+  // Only the visit's own Slot at its own time skips the check (the reschedule list re-adds it).
+  const ownSlot = allResources.find(
+    (r): r is Slot => r.resourceType === 'Slot' && `Slot/${r.id}` === fhirAppointment.slot?.[0]?.reference
+  );
+  const keepsOwnSlot =
+    !!ownSlot &&
+    slot.id === ownSlot.id &&
+    !!ownSlot.start &&
+    +DateTime.fromISO(ownSlot.start) === +DateTime.fromISO(startTime);
+  if (keepsOwnSlot || availableSlots.map((si) => normalizeSlotToUTC(si.slot).start).includes(slot.start)) {
     console.log('slot is available');
   } else {
     console.log('slot start', slot.start, availableSlots[0].slot.start);

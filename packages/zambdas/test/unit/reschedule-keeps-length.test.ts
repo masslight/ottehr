@@ -39,6 +39,7 @@ const role: PractitionerRole = {
 };
 const location: Location = { resourceType: 'Location', id: 'loc-1', name: 'Blue Springs' };
 const visitStart = DAY.plus({ hours: 9 });
+const SLOT_ID = '00000000-0000-4000-8000-0000000000b1';
 // A 30-minute well visit.
 const appointment: Appointment = {
   resourceType: 'Appointment',
@@ -46,7 +47,7 @@ const appointment: Appointment = {
   status: 'booked',
   start: visitStart.toUTC().toISO()!,
   end: visitStart.plus({ minutes: 30 }).toUTC().toISO()!,
-  slot: [{ reference: 'Slot/slot-1' }],
+  slot: [{ reference: `Slot/${SLOT_ID}` }],
   participant: [
     { actor: { reference: 'Patient/pat-1' }, status: 'accepted' },
     { actor: { reference: 'Location/loc-1' }, status: 'accepted' },
@@ -55,7 +56,7 @@ const appointment: Appointment = {
 };
 const slot: Slot = {
   resourceType: 'Slot',
-  id: 'slot-1',
+  id: SLOT_ID,
   status: 'busy',
   start: appointment.start!,
   end: appointment.end!,
@@ -146,5 +147,44 @@ describe('reschedule keeps the visit length', () => {
     const [, start, end, , sentSlot] = updateAppointmentTime.mock.calls[0];
     expect(DateTime.fromISO(end).diff(DateTime.fromISO(start), 'minutes').minutes).toBe(30);
     expect(minutes(sentSlot)).toBe(30);
+  });
+});
+
+describe('reschedule checks the new time unless it is the visit’s own Slot', () => {
+  const move = async (start: DateTime, id?: string): Promise<string> => {
+    const result = await update({
+      body: JSON.stringify({
+        appointmentID: appointment.id,
+        slot: {
+          resourceType: 'Slot',
+          status: 'free',
+          ...(id && { id }),
+          start: start.toISO(),
+          end: start.plus({ minutes: 30 }).toISO(),
+          schedule: { reference: 'Schedule/sched-1' },
+        },
+      }),
+      secrets,
+    } as unknown as ZambdaInput);
+    return JSON.parse(result.body).message;
+  };
+
+  it.each([
+    ['12:30 (blocked time)', 12, 30],
+    ['19:00 (after hours)', 19, 0],
+  ])('refuses %s with a Slot id that is not the visit’s own', async (_label, hour, minute) => {
+    const start = DAY.plus({ hours: hour, minutes: minute });
+    expect(await move(start)).toBe('Slot unavailable');
+    expect(await move(start, '3f1c2a9e-1111-4222-8333-444455556666')).toBe('Slot unavailable');
+    expect(updateAppointmentTime).not.toHaveBeenCalled();
+  });
+
+  it('refuses the visit’s own Slot id sent with a different time', async () => {
+    expect(await move(DAY.plus({ hours: 12, minutes: 30 }), slot.id)).toBe('Slot unavailable');
+    expect(updateAppointmentTime).not.toHaveBeenCalled();
+  });
+
+  it('accepts the visit’s own Slot at its own time', async () => {
+    expect(await move(visitStart, slot.id)).toBe('Successfully updated an appointment');
   });
 });
