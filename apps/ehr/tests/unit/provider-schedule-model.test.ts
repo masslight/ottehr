@@ -28,7 +28,7 @@ describe('provider schedule model', () => {
     expect(formatRanges(lin.ranges)).toBe('8:30–12:00, 1:50–4:30');
     expect(lin.visits).toHaveLength(3);
     expect(formatRanges(nair.ranges)).toBe('8:00–12:00, 1:00–5:00');
-    expect(ortega.parts.map((p) => p.locationName)).toEqual(['Blue Springs', "Lee's Summit"]);
+    expect(ortega.parts.map((p) => p.locationName)).toEqual(['Northside', 'Riverside']);
     expect(ortega.changed).toBe(true);
     expect(whitaker.closedDate).toBe(true);
     expect(whitaker.ranges).toEqual([]);
@@ -87,12 +87,12 @@ describe('provider schedule model', () => {
   it("shows and warns about the provider's time at an office that isn't picked", () => {
     const ortegaHere = {
       ...providers[2],
-      schedules: providers[2].schedules.filter((s) => s.locationName === 'Blue Springs'),
-      elsewhere: [{ date: FIXTURE_DATE, locationName: "Lee's Summit", ranges: [{ start: '13:00', end: '17:00' }] }],
+      schedules: providers[2].schedules.filter((s) => s.locationName === 'Northside'),
+      elsewhere: [{ date: FIXTURE_DATE, locationName: 'Riverside', ranges: [{ start: '13:00', end: '17:00' }] }],
     };
     const day = buildProviderDay(ortegaHere, FIXTURE_DATE);
-    expect(day.elsewhere).toEqual([{ locationName: "Lee's Summit", ranges: [{ start: H(13), end: H(17) }] }]);
-    expect(bookingWarnings(day, H(14))).toContain("Marcus Ortega is at Lee's Summit then (1:00pm–5:00pm).");
+    expect(day.elsewhere).toEqual([{ locationName: 'Riverside', ranges: [{ start: H(13), end: H(17) }] }]);
+    expect(bookingWarnings(day, H(14))).toContain('Marcus Ortega is at Riverside then (1:00pm–5:00pm).');
     expect(bookingWarnings(day, H(9))).toEqual([]);
     expect(gridBounds([day]).end).toBe(H(17));
   });
@@ -105,8 +105,8 @@ describe('provider schedule model', () => {
   });
 
   it('books a clicked time at the location whose hours hold it', () => {
-    expect(partForTime(ortega, H(14))?.locationName).toBe("Lee's Summit");
-    expect(partForTime(ortega, H(12, 20))?.locationName).toBe('Blue Springs');
+    expect(partForTime(ortega, H(14))?.locationName).toBe('Riverside');
+    expect(partForTime(ortega, H(12, 20))?.locationName).toBe('Northside');
     expect(timeKind(ortega.ranges, H(12, 20))).toBe('blocked');
   });
 

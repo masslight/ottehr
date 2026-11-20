@@ -15,7 +15,7 @@ import {
 } from '../scheduleModel';
 
 export interface ScheduleBooking {
-  /** "Avery Lin · Blue Springs" */
+  /** "Avery Lin · Northside" */
   whereLabel: string;
   /** "Thu, Nov 19 at 9:40am" */
   whenLabel: string;

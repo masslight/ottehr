@@ -37,7 +37,7 @@ const role: PractitionerRole = {
   id: 'pr-1',
   practitioner: { reference: 'Practitioner/p-1' },
 };
-const location: Location = { resourceType: 'Location', id: 'loc-1', name: 'Blue Springs' };
+const location: Location = { resourceType: 'Location', id: 'loc-1', name: 'Northside' };
 const visitStart = DAY.plus({ hours: 9 });
 const SLOT_ID = '00000000-0000-4000-8000-0000000000b1';
 // A 30-minute well visit.

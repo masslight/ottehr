@@ -20,7 +20,7 @@ import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-sch
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
 import ProviderSchedulePage from '../../src/features/provider-schedule/pages/ProviderSchedulePage';
 import { buildProviderDay } from '../../src/features/provider-schedule/scheduleModel';
-import { BLUE_SPRINGS, FIXTURE_DATE, fixtureResponse, LIN, NAIR, ORTEGA } from '../unit/provider-schedule-fixture';
+import { FIXTURE_DATE, fixtureResponse, LIN, NAIR, NORTHSIDE, ORTEGA } from '../unit/provider-schedule-fixture';
 
 const H = (h: number, m = 0): number => h * 60 + m;
 const BEFORE = { date: '2026-11-18', minutes: H(12) };
@@ -69,7 +69,7 @@ afterEach(() => vi.clearAllMocks());
 
 describe('Schedule page views', () => {
   it('Day view shows one column per provider with visits, double-booking and Not working', async () => {
-    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     const grid = await screen.findByTestId('schedule-day-grid');
     for (const id of [LIN, NAIR, ORTEGA]) expect(within(grid).getByTestId(`schedule-column-${id}`)).toBeTruthy();
     const linColumn = within(grid).getByTestId(`schedule-column-${LIN}`);
@@ -78,12 +78,12 @@ describe('Schedule page views', () => {
     expect(within(grid).getAllByText('Not working').length).toBeGreaterThan(0);
     expect(api.getProviderScheduleView).toHaveBeenCalledWith(
       clients.oystehrZambda,
-      expect.objectContaining({ startDate: FIXTURE_DATE, endDate: FIXTURE_DATE, locationIds: [BLUE_SPRINGS] })
+      expect.objectContaining({ startDate: FIXTURE_DATE, endDate: FIXTURE_DATE, locationIds: [NORTHSIDE] })
     );
   });
 
   it('Week view with all providers loads Monday to Sunday and shows one row per provider', async () => {
-    wrap(<ProviderSchedulePage />, `/schedule?view=week&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    wrap(<ProviderSchedulePage />, `/schedule?view=week&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     const table = await screen.findByTestId('schedule-week-table');
     expect(within(table).getByText('Avery Lin')).toBeTruthy();
     expect(within(table).getByText('Priya Nair')).toBeTruthy();
@@ -94,7 +94,7 @@ describe('Schedule page views', () => {
   });
 
   it('Month view with all providers shows the providers × dates strip', async () => {
-    wrap(<ProviderSchedulePage />, `/schedule?view=month&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    wrap(<ProviderSchedulePage />, `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     const strip = await screen.findByTestId('schedule-month-strip');
     expect(within(strip).getByText('Marcus Ortega')).toBeTruthy();
     expect(api.getProviderScheduleView).toHaveBeenCalledWith(
@@ -153,11 +153,11 @@ describe('Booking card', () => {
     const ortega = fixtureResponse().providers[2];
     const here = {
       ...ortega,
-      schedules: ortega.schedules.filter((s) => s.locationId === BLUE_SPRINGS),
-      elsewhere: [{ date: FIXTURE_DATE, locationName: "Lee's Summit", ranges: [{ start: '13:00', end: '17:00' }] }],
+      schedules: ortega.schedules.filter((s) => s.locationId === NORTHSIDE),
+      elsewhere: [{ date: FIXTURE_DATE, locationName: 'Riverside', ranges: [{ start: '13:00', end: '17:00' }] }],
     };
     wrap(<BookingCard target={{ day: buildProviderDay(here, FIXTURE_DATE), minute: H(14) }} onClose={vi.fn()} />);
-    expect(screen.getByText("Marcus Ortega is at Lee's Summit then (1:00pm–5:00pm).")).toBeTruthy();
+    expect(screen.getByText('Marcus Ortega is at Riverside then (1:00pm–5:00pm).')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
   });
 
@@ -168,7 +168,7 @@ describe('Booking card', () => {
     const url = new URL(scheduleBookingUrl({ day: lin, minute: H(11) }), 'http://x');
     expect(url.pathname).toBe('/visits/add');
     expect(url.searchParams.get('scheduleProvider')).toBe(LIN);
-    expect(url.searchParams.get('scheduleLocation')).toBe(BLUE_SPRINGS);
+    expect(url.searchParams.get('scheduleLocation')).toBe(NORTHSIDE);
     expect(url.searchParams.get('scheduleStart')).toBe(`${FIXTURE_DATE}T11:00:00.000-06:00`);
   });
 });
@@ -314,7 +314,7 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
 describe('Role gating', () => {
   const toolbar = (canEditHours: boolean): ReactNode => (
     <ScheduleToolbar
-      locationIds={[BLUE_SPRINGS]}
+      locationIds={[NORTHSIDE]}
       onLocationsChange={vi.fn()}
       view="month"
       onViewChange={vi.fn()}
@@ -350,7 +350,7 @@ describe('Role gating', () => {
     user.roles = ['Staff'];
     wrap(
       <ProviderSchedulePage />,
-      `/schedule?view=month&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}&provider=${LIN}&mode=hours`
+      `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}&provider=${LIN}&mode=hours`
     );
     const calendar = await screen.findByTestId('schedule-month-calendar');
     expect(within(calendar).getByText('3 booked')).toBeTruthy();
@@ -360,7 +360,7 @@ describe('Role gating', () => {
 
 describe('Why-hovers, helper text and errors', () => {
   const hoursUrl = (view: string, date: string): string =>
-    `/schedule?view=${view}&date=${date}&location=${BLUE_SPRINGS}&provider=${LIN}&mode=hours`;
+    `/schedule?view=${view}&date=${date}&location=${NORTHSIDE}&provider=${LIN}&mode=hours`;
 
   it('explains why Edit the whole week and past dates are disabled, with no helper line', async () => {
     user.roles = ['Administrator'];
@@ -403,7 +403,7 @@ describe('Why-hovers, helper text and errors', () => {
 
   it('says so when the services could not be loaded', async () => {
     api.listServiceCategories.mockRejectedValue(new Error('network'));
-    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${BLUE_SPRINGS}`);
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' })));
   });
 

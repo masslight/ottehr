@@ -177,8 +177,8 @@ const seed = (extra: { sick?: Partial<ScheduleExtension> } = {}): void => {
     schedule(IDS.wellSchedule, 'pr-well', { schedule: weekOf(makeProviderScheduleDay(FULL_DAY)) }),
     schedule(IDS.otherLocSchedule, 'pr-other', { schedule: weekOf(makeProviderScheduleDay(MORNING)) }),
     { resourceType: 'Practitioner', id: IDS.practitioner, name: [{ given: ['Priya'], family: 'Nair' }] },
-    { resourceType: 'Location', id: IDS.location, name: 'Blue Springs' },
-    { resourceType: 'Location', id: IDS.otherLocation, name: "Lee's Summit" },
+    { resourceType: 'Location', id: IDS.location, name: 'Northside' },
+    { resourceType: 'Location', id: IDS.otherLocation, name: 'Riverside' },
     {
       resourceType: 'HealthcareService',
       id: 'hs-sick',
@@ -629,7 +629,7 @@ describe('get-provider-schedule-view', () => {
     expect(provider.schedules.map((s) => s.scheduleId).sort()).toEqual([IDS.sickSchedule, IDS.wellSchedule].sort());
 
     const sick = provider.schedules.find((s) => s.scheduleId === IDS.sickSchedule)!;
-    expect(sick).toMatchObject({ locationId: IDS.location, locationName: 'Blue Springs', allServices: false });
+    expect(sick).toMatchObject({ locationId: IDS.location, locationName: 'Northside', allServices: false });
     expect(sick.services).toEqual([{ id: 'hs-sick', name: 'Sick visit' }]);
     expect(sick.normalWeek.monday).toEqual([{ start: '08:00', end: '12:00' }]);
     expect(sick.normalWeek.saturday).toEqual([]);
@@ -683,7 +683,7 @@ describe('get-provider-schedule-view', () => {
     expect(provider.elsewhere).toEqual(
       [0, 1, 2, 3, 4].map((offset) => ({
         date: day(offset),
-        locationName: "Lee's Summit",
+        locationName: 'Riverside',
         ranges: [{ start: '08:00', end: '12:00' }],
       }))
     );

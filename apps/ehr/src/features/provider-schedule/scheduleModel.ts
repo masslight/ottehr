@@ -214,7 +214,7 @@ export const editDayHint = (day: ProviderDay, now: Now): string | undefined =>
 
 export const PAST_WEEK_HINT = "Past weeks can't be edited.";
 
-/** "At Lee's Summit 1:00–5:00" for the provider's time at offices that aren't picked; '' when none. */
+/** "At Riverside 1:00–5:00" for the provider's time at offices that aren't picked; '' when none. */
 export const elsewhereText = (day: ProviderDay): string =>
   day.elsewhere.map((e) => `At ${e.locationName} ${formatRanges(e.ranges)}`).join(' · ');
 
