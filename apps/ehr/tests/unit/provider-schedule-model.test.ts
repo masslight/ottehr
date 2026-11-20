@@ -3,6 +3,7 @@ import {
   bookingWarnings,
   buildProviderDay,
   firstRow,
+  fitCount,
   fitStart,
   fittingGaps,
   formatRanges,
@@ -71,6 +72,15 @@ describe('provider schedule model', () => {
     // 8:45–9:00 holds 15 minutes but no 10-minute row a 15-minute visit fits from.
     const short = { ...first, end: H(9) };
     expect(fittingGaps([short], 15)).toEqual([]);
+  });
+
+  it('counts Find room fits from the first 10-minute row of each gap (R3-C2)', () => {
+    const resp = fixtureResponse();
+    const p = { ...resp.providers[0], schedules: [resp.providers[0].schedules[0]] };
+    p.schedules[0].days[0].ranges = [{ start: '08:30', end: '12:00' }];
+    p.schedules[0].days[0].visits = [visit('a', 'Noah Diaz', '08:30', 15), visit('b', 'Leo Park', '10:15', 15)];
+    // Openings 8:45–10:15 and 10:30–12:00; back to back on rows: 8:50, 9:20, then 10:30, 11:00, 11:30.
+    expect(fitCount(openGaps(buildProviderDay(p, FIXTURE_DATE), BEFORE), 30)).toBe(5);
   });
 
   it('gives the time-based booking warnings (req 13)', () => {

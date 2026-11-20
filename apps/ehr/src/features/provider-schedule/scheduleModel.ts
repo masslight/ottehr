@@ -308,9 +308,9 @@ export const fittingGaps = (gaps: Gap[], length: number): Gap[] =>
 export const fitStart = (gap: Gap, minute: number, length: number): number =>
   Math.max(firstRow(gap), Math.min(minute, Math.floor((gap.end - length) / STEP) * STEP));
 
-/** How many visits of `length` fit back to back in the open gaps (req 19). */
+/** How many visits of `length` fit back to back in the open gaps, from each gap's first row (req 19). */
 export const fitCount = (gaps: Gap[], length: number): number =>
-  length > 0 ? gaps.reduce((sum, g) => sum + Math.floor((g.end - g.start) / length), 0) : 0;
+  length > 0 ? gaps.reduce((sum, g) => sum + Math.floor((g.end - firstRow(g)) / length), 0) : 0;
 
 /** Distinct "Duration (minutes)" values of the practice's services (A12). */
 export const findRoomLengths = (durations: number[]): number[] =>

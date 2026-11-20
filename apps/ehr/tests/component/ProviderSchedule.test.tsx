@@ -12,6 +12,7 @@ import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/util
 import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
+import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/components/DayGrid';
 import { fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
@@ -20,8 +21,8 @@ import { ProviderWorkingHours } from '../../src/features/provider-schedule/compo
 import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-schedule/components/ScheduleCards';
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
 import ProviderSchedulePage from '../../src/features/provider-schedule/pages/ProviderSchedulePage';
-import { buildProviderDay } from '../../src/features/provider-schedule/scheduleModel';
-import { FIXTURE_DATE, fixtureResponse, LIN, NAIR, NORTHSIDE, ORTEGA } from '../unit/provider-schedule-fixture';
+import { buildProviderDay, gridBounds, STEP } from '../../src/features/provider-schedule/scheduleModel';
+import { FIXTURE_DATE, fixtureResponse, LIN, NAIR, NORTHSIDE, ORTEGA, visit } from '../unit/provider-schedule-fixture';
 
 const H = (h: number, m = 0): number => h * 60 + m;
 const BEFORE = { date: '2026-11-18', minutes: H(12) };
@@ -138,6 +139,31 @@ describe('Find room counts', () => {
     const empty = buildProviderDay(provider, FIXTURE_DATE); // 8:30–12:00 and 1:50–4:30
     expect(fitText(empty, BEFORE, 30)).toBe('12 fit 30m · first 8:30am');
     expect(fitText(lin, BEFORE, 30)).toBe('10 fit 30m · first 8:30am');
+  });
+});
+
+describe('Find room band', () => {
+  it('starts on the first 10-minute row of the gap', () => {
+    const provider = fixtureResponse().providers[0];
+    provider.schedules = [provider.schedules[0]];
+    provider.schedules[0].days[0].visits = [visit('a', 'Noah Diaz', '08:30', 15), visit('b', 'Leo Park', '10:00', 20)];
+    const day = buildProviderDay(provider, FIXTURE_DATE);
+    wrap(
+      <DayGrid
+        columns={[{ key: LIN, day, header: 'Avery Lin' }]}
+        now={BEFORE}
+        fitLength={15}
+        interactive
+        onBook={vi.fn()}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+      />
+    );
+    const top = ((H(8, 50) - gridBounds([day]).start) / STEP) * ROW_HEIGHT;
+    const bands = Array.from(screen.getByTestId(`schedule-column-${LIN}`).querySelectorAll('div')).filter((el) =>
+      getComputedStyle(el).outline.startsWith('2px solid')
+    );
+    expect(bands.map((el) => getComputedStyle(el).top)[0]).toBe(`${top}px`);
   });
 });
 

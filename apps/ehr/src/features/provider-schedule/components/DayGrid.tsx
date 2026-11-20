@@ -4,6 +4,7 @@ import { MouseEvent, ReactElement, ReactNode, useEffect, useLayoutEffect, useMem
 import { MinuteRange } from 'utils/lib/utils/scheduleRanges';
 import {
   elsewhereAt,
+  firstRow,
   fitStart,
   fittingGaps,
   formatTime,
@@ -302,7 +303,7 @@ function DayColumn({
         gaps.map((g: Gap) => {
           const fit = fits.includes(g);
           return box(
-            g,
+            fit ? { ...g, start: firstRow(g) } : g,
             fit
               ? {
                   bgcolor: alpha(theme.palette.success.main, 0.3),
