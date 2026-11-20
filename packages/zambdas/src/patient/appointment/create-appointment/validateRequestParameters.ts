@@ -19,6 +19,7 @@ import {
   FollowUpOptions,
 } from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
 import { ScheduleOwnerFhirResource } from 'utils/lib/types/api/schedules';
+import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { AllStates, CanonicalUrl, PersonSex, ServiceMode } from 'utils/lib/types/common';
 import { REASON_FOR_VISIT_SEPARATOR } from 'utils/lib/types/constants';
 import { PatientInfo, VisitType } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
@@ -29,6 +30,7 @@ import {
   INVALID_INPUT_ERROR,
   MISSING_REQUIRED_PARAMETERS,
   NO_READ_ACCESS_TO_PATIENT_ERROR,
+  NOT_AUTHORIZED,
   SLOT_UNAVAILABLE_ERROR,
 } from 'utils/lib/types/errors';
 import { isFhirDateString, removeTimeFromDate } from 'utils/lib/utils/date';
@@ -64,7 +66,12 @@ const CreateAppointmentBodySchema = z.object({
   locationState: z.string().optional(),
   appointmentMetadata: z.record(z.unknown()).optional(),
   followUpOptions: z.unknown().optional(),
+  overrideAvailability: z.boolean().optional(),
 });
+
+/** A logged-in EHR user holding a staff role — the only caller allowed to book past the schedule. */
+const isStaffCaller = (user: User | undefined): boolean =>
+  checkIsEHRUser(user) && (user?.roles ?? []).some((role) => ALL_EHR_STAFF_ROLES.includes(role.name as RoleType));
 
 export function validateCreateAppointmentParams(
   input: ZambdaInput,
@@ -75,10 +82,12 @@ export function validateCreateAppointmentParams(
   }
   const isEHRUser = user && checkIsEHRUser(user);
 
-  const { slotId, language, patient, locationState, appointmentMetadata, followUpOptions } = safeValidate(
-    CreateAppointmentBodySchema,
-    safeJsonParse(input.body)
-  );
+  const { slotId, language, patient, locationState, appointmentMetadata, followUpOptions, overrideAvailability } =
+    safeValidate(CreateAppointmentBodySchema, safeJsonParse(input.body));
+  // Never trust the flag alone: the caller is resolved server-side from the token (getCaller → user.me).
+  if (overrideAvailability === true && (m2m || !isStaffCaller(user))) {
+    throw NOT_AUTHORIZED;
+  }
   console.log('patient:', patient, 'slotId:', slotId);
 
   console.log('patient input:', JSON.stringify(patient));
@@ -175,6 +184,7 @@ export function validateCreateAppointmentParams(
     locationState,
     appointmentMetadata: appointmentMetadata as Appointment['meta'],
     followUpOptions: validatedFollowUpOptions,
+    ...(overrideAvailability === true && { overrideAvailability: true }),
   };
 }
 
@@ -273,7 +283,7 @@ export const createAppointmentComplexValidation = async (
   input: CreateAppointmentBasicInput,
   oystehrClient: Oystehr
 ): Promise<CreateAppointmentEffectInput> => {
-  const { slotId, m2m, isEHRUser, user, patient, appointmentMetadata } = input;
+  const { slotId, m2m, isEHRUser, user, patient, appointmentMetadata, overrideAvailability } = input;
 
   console.log('createAppointmentComplexValidation metadata:', appointmentMetadata);
 
@@ -395,8 +405,13 @@ export const createAppointmentComplexValidation = async (
   // during anonymous-mode group fallback. The resolver returns undefined for
   // BOOKING_CONFIG-only categories (no FHIR catalog hit), so this is free
   // for compiled-in production paths.
+  // Staff override (validated in validateCreateAppointmentParams): staff may book a time that isn't open.
+  const guardApplies = capacityGuardApplies(slot) && overrideAvailability !== true;
+  if (overrideAvailability === true) {
+    console.log(`staff override: booking Slot/${slot.id} without the availability check`);
+  }
   let resolvedCadenceMinutes: number | undefined;
-  if (capacityGuardApplies(slot)) {
+  if (guardApplies) {
     const slotCategoryCode = (slot.serviceCategory ?? [])
       .flatMap((cc) => cc.coding ?? [])
       .find((c) => c.system === SERVICE_CATEGORY_SYSTEM)?.code;
@@ -406,7 +421,7 @@ export const createAppointmentComplexValidation = async (
     }
   }
 
-  const available = capacityGuardApplies(slot)
+  const available = guardApplies
     ? await checkSlotAvailable(
         { slot, schedule, excludeSlotId: slot.id, cadenceMinutes: resolvedCadenceMinutes },
         oystehrClient
@@ -426,6 +441,12 @@ export const createAppointmentComplexValidation = async (
       cadenceMinutes: resolvedCadenceMinutes,
     });
     if (!fallback) {
+      // A staff booking reserves its Slot as `busy` (create-slot's default), which never expires. With no
+      // Appointment on it (checked above), remove it so a refused booking doesn't block the time for
+      // everyone. Patients' busy-tentative Slots expire on their own and are never deleted here.
+      if (isEHRUser && slot.status === 'busy') {
+        await oystehrClient.fhir.delete({ resourceType: 'Slot', id: slot.id });
+      }
       throw SLOT_UNAVAILABLE_ERROR;
     }
     schedule = fallback.schedule;

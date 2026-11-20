@@ -27,6 +27,11 @@ export interface CreateAppointmentInputParams {
   locationState?: string;
   appointmentMetadata?: Appointment['meta'];
   followUpOptions?: FollowUpOptions;
+  /**
+   * EHR staff only: book even when the Slot's time isn't an open time (outside hours, blocked time, already
+   * booked). The server checks the caller holds a staff role; patients and M2M callers are refused.
+   */
+  overrideAvailability?: boolean;
 }
 
 export interface CreateAppointmentResponse {
