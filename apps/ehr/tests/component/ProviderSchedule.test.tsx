@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Schedule } from 'fhir/r4b';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -24,6 +24,8 @@ import ProviderSchedulePage from '../../src/features/provider-schedule/pages/Pro
 import { buildProviderDay, gridBounds, STEP } from '../../src/features/provider-schedule/scheduleModel';
 import { FIXTURE_DATE, fixtureResponse, LIN, NAIR, NORTHSIDE, ORTEGA, visit } from '../unit/provider-schedule-fixture';
 
+// The browser shares the fixture's timezone unless a test says otherwise.
+Settings.defaultZone = 'America/Chicago';
 const H = (h: number, m = 0): number => h * 60 + m;
 const BEFORE = { date: '2026-11-18', minutes: H(12) };
 
@@ -292,6 +294,39 @@ describe('Overlapping schedules at one location', () => {
     await userEvent.click(await screen.findByRole('option', { name: '1:30 PM' }));
     expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00pm–1:30pm).")).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save week' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('Times in the browser’s timezone', () => {
+  beforeEach(() => (Settings.defaultZone = 'America/Denver'));
+  afterEach(() => (Settings.defaultZone = 'America/Chicago'));
+
+  it('shows 8:30 Chicago hours as 7:30 and books the same moment on Add Visit', () => {
+    const provider = fixtureResponse().providers[0];
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    expect(screen.getAllByLabelText('Start')[0].textContent).toBe('7:30 AM');
+    const url = new URL(
+      scheduleBookingUrl({ day: buildProviderDay(provider, FIXTURE_DATE), minute: H(7, 30) }),
+      'http://x'
+    );
+    expect(url.searchParams.get('scheduleStart')).toBe(`${FIXTURE_DATE}T08:30:00.000-06:00`);
+  });
+
+  it('saves 7:30 entered in the editor as 08:30 at the location', async () => {
+    const provider = fixtureResponse().providers[0];
+    provider.schedules[0].days[0].ranges = [{ start: '08:00', end: '12:00' }];
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    await userEvent.click(screen.getAllByLabelText('Start')[0]);
+    await userEvent.click(await screen.findByRole('option', { name: '7:30 AM' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
+        action: 'set-date',
+        scheduleId: provider.schedules[0].scheduleId,
+        date: FIXTURE_DATE,
+        ranges: [{ start: '08:30', end: '12:00' }],
+      })
+    );
   });
 });
 

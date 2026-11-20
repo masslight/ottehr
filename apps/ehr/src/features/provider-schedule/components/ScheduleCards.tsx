@@ -18,7 +18,12 @@ export interface BookingTarget {
 export const scheduleBookingUrl = ({ day, minute }: BookingTarget): string => {
   const part = partForTime(day, minute);
   const timezone = part?.schedules[0]?.schedule.timezone ?? day.timezone;
-  const start = DateTime.fromISO(day.date, { zone: timezone }).startOf('day').plus({ minutes: minute }).toISO()!;
+  // The same moment, written in the location's timezone for Add Visit.
+  const start = DateTime.fromISO(day.date, { zone: day.timezone })
+    .startOf('day')
+    .plus({ minutes: minute })
+    .setZone(timezone)
+    .toISO()!;
   const params = new URLSearchParams({
     scheduleProvider: day.provider.practitionerId,
     scheduleLocation: part?.locationId ?? '',

@@ -18,6 +18,7 @@ import { BookingCard, BookingTarget, VisitCard } from '../components/ScheduleCar
 import { ScheduleMode, ScheduleToolbar, ScheduleView } from '../components/ScheduleToolbar';
 import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
+  browserShift,
   buildProviderDay,
   datesFrom,
   editDayHint,
@@ -33,6 +34,7 @@ import {
   PAST_WEEK_HINT,
   ProviderDay,
   scheduleLabel,
+  shiftRanges,
   STEP,
 } from '../scheduleModel';
 import { useServiceCatalog } from '../useServiceCatalog';
@@ -59,7 +61,7 @@ const storeLocations = (ids: string[]): void => {
 
 const isView = (v: string | null): v is ScheduleView => v === 'day' || v === 'week' || v === 'month';
 
-/** Current minute, refreshed every minute, in the shown schedules' timezone. */
+/** Current minute, refreshed every minute, in the browser's timezone. */
 const useNow = (timezone: string): ReturnType<typeof nowIn> => {
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -137,8 +139,7 @@ export default function ProviderSchedulePage(): ReactElement {
     [optionsQuery.data]
   );
   const providers = useMemo(() => viewQuery.data?.providers ?? [], [viewQuery.data]);
-  const timezone = providers[0]?.schedules[0]?.timezone ?? DateTime.local().zoneName;
-  const now = useNow(timezone);
+  const now = useNow(DateTime.local().zoneName);
 
   const [booking, setBooking] = useState<BookingTarget>();
   const [visitCard, setVisitCard] = useState<{ visit: LaidOutVisit; day: ProviderDay }>();
@@ -450,7 +451,12 @@ function NormalWeekLine({ provider }: { provider: ProviderScheduleProvider }): R
             Normal week{byLocation.size > 1 ? ` · ${locationName}` : ''}
           </Typography>
           {WEEKDAYS.map((weekday) => {
-            const ranges = mergeRanges(schedules.flatMap((s) => rangesToMinutes(s.normalWeek[weekday] ?? [])));
+            const today = DateTime.now().toISODate()!;
+            const ranges = mergeRanges(
+              schedules.flatMap((s) =>
+                shiftRanges(rangesToMinutes(s.normalWeek[weekday] ?? []), browserShift(today, s.timezone))
+              )
+            );
             return (
               <Typography key={weekday} variant="body2" color="text.secondary">
                 <Box component="b" sx={{ color: 'text.primary', fontWeight: 500, mr: 0.5 }}>

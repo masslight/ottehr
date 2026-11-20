@@ -10,8 +10,8 @@ import { MinuteRange, rangesToMinutes, SCHEDULE_RANGE_STEP_MINUTES } from 'utils
 
 /**
  * Pure helpers for the Schedule page: one provider's day across their schedules (and locations), open time,
- * Find room, booking warnings and visit lanes. Times are minutes after midnight in the schedule's timezone,
- * the same timezone Add Visit's slot list uses.
+ * Find room, booking warnings and visit lanes. Times are minutes after midnight in the browser's timezone
+ * (Add Visit passes `locationTime` to keep the schedule's timezone, as its slot list does).
  */
 
 export const STEP = SCHEDULE_RANGE_STEP_MINUTES;
@@ -79,6 +79,18 @@ export const formatRanges = (ranges: MinuteRange[]): string =>
 export const formatDate = (isoDate: string): string => DateTime.fromISO(isoDate).toFormat('ccc, LLL d');
 
 export const formatShortDate = (isoDate: string): string => DateTime.fromISO(isoDate).toFormat('LLL d');
+
+/**
+ * Minutes to add to a schedule's wall-clock time on `date` to get the browser's (Chicago → Denver: -60).
+ * Stored hours stay in the location's timezone; the Schedule page shows them in the browser's.
+ */
+export const browserShift = (date: string, timezone: string): number => {
+  const noon = DateTime.fromISO(`${date}T12:00`, { zone: timezone });
+  return noon.toLocal().offset - noon.offset;
+};
+
+export const shiftRanges = (ranges: MinuteRange[], by: number): MinuteRange[] =>
+  ranges.map((r) => ({ start: r.start + by, end: r.end + by }));
 
 // ── Dates and now ──────────────────────────────────────────────────────────
 
@@ -153,7 +165,13 @@ export interface ProviderDay {
   elsewhere: { locationName: string; ranges: MinuteRange[] }[];
 }
 
-export const buildProviderDay = (provider: ProviderScheduleProvider, date: string): ProviderDay => {
+export const buildProviderDay = (
+  provider: ProviderScheduleProvider,
+  date: string,
+  locationTime = false
+): ProviderDay => {
+  const shift = (timezone = provider.schedules[0]?.timezone): number =>
+    locationTime || !timezone ? 0 : browserShift(date, timezone);
   const byLocation = new Map<string, LocationPart>();
   const visits: PlacedVisit[] = [];
   const seenVisits = new Set<string>();
@@ -166,7 +184,7 @@ export const buildProviderDay = (provider: ProviderScheduleProvider, date: strin
     anyDay = true;
     if (day.closed !== 'closed-date') allClosed = false;
     if (day.changed) changed = true;
-    const ranges = rangesToMinutes(day.ranges);
+    const ranges = shiftRanges(rangesToMinutes(day.ranges), shift(schedule.timezone));
     const part = byLocation.get(schedule.locationId) ?? {
       locationId: schedule.locationId,
       locationName: schedule.locationName,
@@ -179,7 +197,7 @@ export const buildProviderDay = (provider: ProviderScheduleProvider, date: strin
     for (const visit of day.visits) {
       if (seenVisits.has(visit.appointmentId)) continue;
       seenVisits.add(visit.appointmentId);
-      const start = minutesOnDate(visit.start, date, schedule.timezone);
+      const start = minutesOnDate(visit.start, date, locationTime ? schedule.timezone : DateTime.local().zoneName);
       visits.push({ visit, schedule, start, end: start + Math.max(visit.lengthMinutes, STEP) });
     }
   }
@@ -189,13 +207,13 @@ export const buildProviderDay = (provider: ProviderScheduleProvider, date: strin
     if (e.date !== date) continue;
     elsewhere.set(
       e.locationName,
-      mergeRanges([...(elsewhere.get(e.locationName) ?? []), ...rangesToMinutes(e.ranges)])
+      mergeRanges([...(elsewhere.get(e.locationName) ?? []), ...shiftRanges(rangesToMinutes(e.ranges), shift())])
     );
   }
   return {
     provider,
     date,
-    timezone: provider.schedules[0]?.timezone ?? DateTime.local().zoneName,
+    timezone: (locationTime && provider.schedules[0]?.timezone) || DateTime.local().zoneName,
     parts,
     ranges: mergeRanges(parts.flatMap((p) => p.ranges)),
     visits: visits.sort((a, b) => a.start - b.start),

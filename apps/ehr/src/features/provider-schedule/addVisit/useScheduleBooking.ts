@@ -56,7 +56,7 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
   );
   const provider = query.data?.providers.find((p) => p.practitionerId === practitionerId);
   const day: ProviderDay | undefined = useMemo(
-    () => (provider ? buildProviderDay(provider, date) : undefined),
+    () => (provider ? buildProviderDay(provider, date, true) : undefined),
     [provider, date]
   );
   const minute = day ? minutesOnDate(startParam, date, day.timezone) : 0;
@@ -65,7 +65,7 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
     async (lengthMinutes: number, serviceFhirId?: string): Promise<string[]> => {
       const fresh = (await refetch()).data?.providers.find((p) => p.practitionerId === practitionerId);
       if (!fresh) return [];
-      const freshDay = buildProviderDay(fresh, date);
+      const freshDay = buildProviderDay(fresh, date, true);
       return bookingWarnings(
         freshDay,
         minutesOnDate(startParam, date, freshDay.timezone),

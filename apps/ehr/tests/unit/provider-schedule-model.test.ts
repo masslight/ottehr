@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { Settings } from 'luxon';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   bookingWarnings,
   buildProviderDay,
@@ -20,6 +21,8 @@ import {
 } from '../../src/features/provider-schedule/scheduleModel';
 import { FIXTURE_DATE, fixtureResponse, SICK_SERVICE, visit, WELL_SERVICE } from './provider-schedule-fixture';
 
+// The browser shares the fixture's timezone unless a test says otherwise.
+Settings.defaultZone = 'America/Chicago';
 const H = (h: number, m = 0): number => h * 60 + m;
 const BEFORE: Now = { date: '2026-11-18', minutes: H(12) };
 const providers = fixtureResponse().providers;
@@ -163,6 +166,18 @@ describe('provider schedule model', () => {
     expect(
       scheduleOverlapWarnings('Priya Nair', [{ start: H(12), end: H(13) }], [well, { label: 'Sick', ranges: [] }])
     ).toEqual([]);
+  });
+
+  describe('in a browser on another timezone', () => {
+    afterEach(() => (Settings.defaultZone = 'America/Chicago'));
+
+    it('shows Chicago hours and visits in Denver time; Add Visit keeps location time', () => {
+      Settings.defaultZone = 'America/Denver';
+      const day = buildProviderDay(providers[0], FIXTURE_DATE);
+      expect(formatRanges(day.ranges)).toBe('7:30–11:00, 12:50–3:30');
+      expect(day.visits[0].start).toBe(H(8, 40));
+      expect(formatRanges(buildProviderDay(providers[0], FIXTURE_DATE, true).ranges)).toBe('8:30–12:00, 1:50–4:30');
+    });
   });
 
   it('spans the grid over everyone shown, 8am–6pm when nobody works (req 44)', () => {

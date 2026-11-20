@@ -21,9 +21,10 @@ import {
 } from 'utils/lib/types/api/schedules/provider-schedule';
 import { APIError, isApiError } from 'utils/lib/types/errors';
 import { MinuteRange, rangesToMinutes, toScheduleTimeRanges } from 'utils/lib/utils/scheduleRanges';
-import { DOW } from 'utils/lib/utils/scheduleUtils';
+import { DOW, ScheduleTimeRange } from 'utils/lib/utils/scheduleUtils';
 import { useProviderScheduleViewQuery, useSaveProviderHoursMutation } from '../providerSchedule.queries';
 import {
+  browserShift,
   buildProviderDay,
   datesFrom,
   formatDate,
@@ -38,6 +39,7 @@ import {
   sameMinuteRanges,
   scheduleLabel,
   scheduleOverlapWarnings,
+  shiftRanges,
   visitsOutside,
 } from '../scheduleModel';
 import { HoursRangesEditor } from './HoursRangesEditor';
@@ -50,10 +52,15 @@ const BAD_TIMES = (
 
 const weekdayOf = (date: string): DOW => DateTime.fromISO(date).toFormat('cccc').toLowerCase() as DOW;
 
-const rangesOn = rangesOnDate;
+// Hours show and are entered in the browser's timezone, and save in the location's.
+const rangesOn = (schedule: ProviderScheduleItem, date: string): MinuteRange[] =>
+  shiftRanges(rangesOnDate(schedule, date), browserShift(date, schedule.timezone));
 
 const normalOn = (schedule: ProviderScheduleItem, date: string): MinuteRange[] =>
-  rangesToMinutes(schedule.normalWeek[weekdayOf(date)] ?? []);
+  shiftRanges(rangesToMinutes(schedule.normalWeek[weekdayOf(date)] ?? []), browserShift(date, schedule.timezone));
+
+const toLocation = (schedule: ProviderScheduleItem, date: string, ranges: MinuteRange[]): ScheduleTimeRange[] =>
+  toScheduleTimeRanges(shiftRanges(mergeRanges(ranges), -browserShift(date, schedule.timezone)));
 
 const dayOf = (schedule: ProviderScheduleItem, date: string): ProviderScheduleItem['days'][number] | undefined =>
   schedule.days.find((d) => d.date === date);
@@ -183,7 +190,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
           action: 'set-date',
           scheduleId: targets[i][0].scheduleId,
           date,
-          ranges: toScheduleTimeRanges(mergeRanges(drafts[i])),
+          ranges: toLocation(targets[i][0], date, drafts[i]),
         });
       }
       enqueueSnackbar(
@@ -407,7 +414,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         scheduleId: schedule.scheduleId,
         days: (editableIdx.length ? editableIdx : [0]).map((i) => ({
           date: dates[i],
-          ranges: toScheduleTimeRanges(editableIdx.length ? mergeRanges(draft[i]) : rangesOn(schedule, dates[i])),
+          ranges: toLocation(schedule, dates[i], editableIdx.length ? draft[i] : rangesOn(schedule, dates[i])),
         })),
         ...(copyForwardWeeks && { copyForwardWeeks }),
       });
