@@ -16,7 +16,7 @@ import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/compon
 import { fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
-import { WeekTable } from '../../src/features/provider-schedule/components/ProviderTables';
+import { MonthStrip, WeekTable } from '../../src/features/provider-schedule/components/ProviderTables';
 import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
 import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-schedule/components/ScheduleCards';
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
@@ -511,6 +511,32 @@ describe('Why-hovers, helper text and errors', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: /Sam Whitaker/ }));
     expect(onOpenDay).toHaveBeenCalledWith(FIXTURE_DATE);
+    await userEvent.hover(screen.getByRole('button', { name: /Sam Whitaker/ }));
+    expect(await screen.findByText('Click to open this date in Day.')).toBeTruthy();
+    expect(screen.queryByText(/Nothing to open/)).toBeNull();
+  });
+
+  it('Month with all providers shows "At <office>" for a day only at an office that isn’t picked', () => {
+    const ortega = fixtureResponse().providers[2];
+    const northside = ortega.schedules[0];
+    northside.days = [{ ...northside.days[0], ranges: [], changed: false }];
+    const atRiverside = {
+      ...ortega,
+      schedules: [northside],
+      elsewhere: [{ date: FIXTURE_DATE, locationName: 'Riverside', ranges: [{ start: '13:00', end: '17:00' }] }],
+    };
+    wrap(
+      <MonthStrip
+        rows={[{ provider: atRiverside, days: [buildProviderDay(atRiverside, FIXTURE_DATE)] }]}
+        dates={[FIXTURE_DATE]}
+        now={BEFORE}
+        fitLength={0}
+        showLocations={false}
+        onOpenDay={vi.fn()}
+        onOpenProvider={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Marcus Ortega, / }).textContent).toBe('At Riverside');
   });
 
   it('shows the server message when hours could not be saved', async () => {

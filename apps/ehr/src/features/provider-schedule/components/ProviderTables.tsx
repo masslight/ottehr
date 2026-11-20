@@ -132,7 +132,7 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
                       day={day}
                       now={now}
                       fitLength={fitLength}
-                      note={off ? 'Nothing to open: not working this day.' : undefined}
+                      note={off ? 'Click to open this date in Day.' : undefined}
                     >
                       <span style={{ display: 'block' }}>{cell}</span>
                     </DayHoverCard>
@@ -212,7 +212,14 @@ export function MonthStrip({
                 const gaps = fitLength && !past ? openGaps(day, now) : [];
                 const fits = fittingGaps(gaps, fitLength);
                 const fullness = off ? 0 : 1 - open / Math.max(1, totalMinutes(day.ranges));
-                const label = off ? '–' : past ? '' : fitLength ? String(fitCount(gaps, fitLength)) : String(open);
+                const elsewhere = day.elsewhere.map((e) => `At ${e.locationName}`).join(', ');
+                const label = off
+                  ? elsewhere || '–'
+                  : past
+                  ? ''
+                  : fitLength
+                  ? String(fitCount(gaps, fitLength))
+                  : String(open);
                 return (
                   <Fragment key={day.date}>
                     {weekStart(day.date, i) && <td />}
@@ -222,8 +229,10 @@ export function MonthStrip({
                           onClick={() => onOpenDay(day.date)}
                           aria-label={`${row.provider.name}, ${formatDate(day.date)}`}
                           sx={{
-                            width: 34,
+                            minWidth: 34,
                             height: 30,
+                            px: 0.5,
+                            whiteSpace: 'nowrap',
                             borderRadius: 0.5,
                             fontSize: 11,
                             position: 'relative',
