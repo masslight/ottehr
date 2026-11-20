@@ -144,14 +144,27 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
     },
   };
 
+  const ownSlot = allResources.find(
+    (r): r is Slot => r.resourceType === 'Slot' && `Slot/${r.id}` === fhirAppointment.slot?.[0]?.reference
+  );
+  if (!ownSlot) {
+    throw SCHEDULE_NOT_FOUND_ERROR;
+  }
+
+  // The new Slot comes from the visit's own Slot; only the start comes from the client.
   // The moved visit keeps its own length, whatever end the client sent.
   const slotOptions = await rescheduleSlotOptions(fhirAppointment, oystehr);
-  const slot: Slot = slotOptions.slotLengthMinutes
-    ? {
-        ...requestedSlot,
-        end: DateTime.fromISO(startTime).plus({ minutes: slotOptions.slotLengthMinutes }).setZone('UTC').toISO()!,
-      }
-    : requestedSlot;
+  const slot: Slot = {
+    resourceType: 'Slot',
+    status: 'busy',
+    schedule: ownSlot.schedule,
+    serviceCategory: ownSlot.serviceCategory,
+    extension: ownSlot.extension,
+    start: startTime,
+    end: slotOptions.slotLengthMinutes
+      ? DateTime.fromISO(startTime).plus({ minutes: slotOptions.slotLengthMinutes }).setZone('UTC').toISO()!
+      : requestedSlot.end,
+  };
   const endTime = slot.end;
 
   const { availableSlots } = await getAvailableSlotsForSchedules(
@@ -165,12 +178,8 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
 
   // todo: make reschedule behave more like create appointment in terms of available slots
   // Only the visit's own Slot at its own time skips the check (the reschedule list re-adds it).
-  const ownSlot = allResources.find(
-    (r): r is Slot => r.resourceType === 'Slot' && `Slot/${r.id}` === fhirAppointment.slot?.[0]?.reference
-  );
   const keepsOwnSlot =
-    !!ownSlot &&
-    slot.id === ownSlot.id &&
+    requestedSlot.id === ownSlot.id &&
     !!ownSlot.start &&
     +DateTime.fromISO(ownSlot.start) === +DateTime.fromISO(startTime);
   if (keepsOwnSlot || availableSlots.map((si) => normalizeSlotToUTC(si.slot).start).includes(slot.start)) {
@@ -195,7 +204,7 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
     startTime,
     endTime,
     oystehr,
-    slot
+    keepsOwnSlot ? ownSlot : slot
   );
   console.log('getting patient');
   const fhirPatient: Patient = await oystehr.fhir.get({

@@ -495,13 +495,6 @@ export async function updateAppointmentTime(
             },
           ],
         });
-        const currenSlotId = getIdFromReference(currentSlotRef);
-        if (currenSlotId) {
-          deleteSlotRequests.push({
-            method: 'DELETE',
-            url: `Slot/${getIdFromReference(currentSlotRef)}`,
-          });
-        }
       } else if (slot) {
         postSlotRequests.push({
           method: 'POST',
@@ -517,6 +510,10 @@ export async function updateAppointmentTime(
         newSlotReference = {
           reference: postSlotRequests[0].fullUrl,
         };
+      }
+      const currentSlotId = getIdFromReference(currentSlotRef);
+      if (currentSlotId) {
+        deleteSlotRequests.push({ method: 'DELETE', url: `Slot/${currentSlotId}` });
       }
     }
 

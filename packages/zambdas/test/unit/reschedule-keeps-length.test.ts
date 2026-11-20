@@ -6,7 +6,10 @@ import { makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZambdaInput } from '../../src/shared/types/common';
 
-const { updateAppointmentTime } = vi.hoisted(() => ({ updateAppointmentTime: vi.fn() }));
+const { updateAppointmentTime, transaction } = vi.hoisted(() => ({
+  updateAppointmentTime: vi.fn(),
+  transaction: vi.fn(),
+}));
 
 const TZ = 'America/Chicago';
 const DAY = DateTime.now().setZone(TZ).plus({ days: 1 }).startOf('day');
@@ -61,6 +64,8 @@ const slot: Slot = {
   start: appointment.start!,
   end: appointment.end!,
   schedule: { reference: 'Schedule/sched-1' },
+  serviceCategory: [{ coding: [{ system: 'https://example.test/service-category', code: 'well-visit' }] }],
+  extension: [{ url: 'https://example.test/slot-at-location', valueReference: { reference: 'Location/loc-1' } }],
 };
 
 const search = vi.fn(async ({ resourceType }: { resourceType: string }) => {
@@ -79,6 +84,7 @@ vi.mock('../../src/shared/helpers', async (importOriginal) => ({
       search,
       get: vi.fn().mockResolvedValue({ resourceType: 'Patient', id: 'pat-1' }),
       create: vi.fn().mockResolvedValue({}),
+      transaction,
     },
   })),
 }));
@@ -113,6 +119,7 @@ const minutes = (s: { start: string; end?: string }): number =>
 beforeEach(() => {
   vi.clearAllMocks();
   updateAppointmentTime.mockResolvedValue({ ...appointment, participant: appointment.participant });
+  transaction.mockResolvedValue({ entry: [{ resource: appointment, response: { status: '200' } }] });
 });
 
 describe('reschedule keeps the visit length', () => {
@@ -186,5 +193,50 @@ describe('reschedule checks the new time unless it is the visit’s own Slot', (
 
   it('accepts the visit’s own Slot at its own time', async () => {
     expect(await move(visitStart, slot.id)).toBe('Successfully updated an appointment');
+  });
+});
+
+describe('the moved visit’s Slot is built from its own Slot', () => {
+  const newStart = DAY.plus({ hours: 10 });
+  // The list item the Reschedule page sends back (makeSlotListItems shape: no UUID, no meta).
+  const listSlot = (extra: Partial<Slot> = {}): Slot => ({
+    resourceType: 'Slot',
+    id: `sched-1|${newStart.toISO()}`,
+    status: 'free',
+    start: newStart.toISO()!,
+    end: newStart.plus({ minutes: 30 }).toISO()!,
+    schedule: { reference: 'Schedule/sched-1' },
+    ...extra,
+  });
+  const move = async (body: Slot): Promise<string> => {
+    const result = await update({
+      body: JSON.stringify({ appointmentID: appointment.id, slot: body }),
+      secrets,
+    } as unknown as ZambdaInput);
+    return JSON.parse(result.body).message;
+  };
+
+  it('frees the old Slot in the same transaction', async () => {
+    const { updateAppointmentTime: real } =
+      await vi.importActual<typeof import('../../src/shared/fhir')>('../../src/shared/fhir');
+    updateAppointmentTime.mockImplementation(real);
+    expect(await move(listSlot())).toBe('Successfully updated an appointment');
+    const { requests } = transaction.mock.calls[0][0] as { requests: { method: string; url: string }[] };
+    expect(requests).toContainEqual(expect.objectContaining({ method: 'DELETE', url: `Slot/${SLOT_ID}` }));
+  });
+
+  it('ignores a schedule and extension sent by the client', async () => {
+    const sent = listSlot({
+      schedule: { reference: 'Schedule/someone-elses-schedule' },
+      extension: [{ url: 'https://example.test/made-up', valueString: 'x' }],
+      serviceCategory: [{ text: 'made up' }],
+    });
+    expect(await move(sent)).toBe('Successfully updated an appointment');
+    const written = updateAppointmentTime.mock.calls[0][4] as Slot;
+    expect(written.schedule).toEqual(slot.schedule);
+    expect(written.extension).toEqual(slot.extension);
+    expect(written.serviceCategory).toEqual(slot.serviceCategory);
+    expect(written.start).toBe(newStart.toUTC().toISO());
+    expect(minutes(written as { start: string; end: string })).toBe(30);
   });
 });
