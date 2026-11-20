@@ -104,7 +104,7 @@ describe('A16: default (multi-day) list counts busy time on the provider’s oth
       },
       oystehr
     );
-    expect(startTimes(availableSlots)).toEqual(['09:15', '09:30', '09:45']);
+    expect(startTimes(availableSlots)).toEqual(['09:20', '09:30', '09:40']);
   });
 
   it('default 2-day list hides 9:00 on S1 too', async () => {
@@ -112,7 +112,7 @@ describe('A16: default (multi-day) list counts busy time on the provider’s oth
       { now: DAY, scheduleList: [{ schedule: s1, owner: roles[0] }], numDays: 1, slotLengthMinutes: 15 },
       oystehr
     );
-    expect(startTimes(availableSlots)).toEqual(['09:15', '09:30', '09:45']);
+    expect(startTimes(availableSlots)).toEqual(['09:20', '09:30', '09:40']);
   });
 });
 

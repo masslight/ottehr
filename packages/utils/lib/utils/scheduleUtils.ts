@@ -49,7 +49,12 @@ import { TIMEZONES } from '../types/constants';
 import { VisitType } from '../types/data/telemed/appointments/create-appointment.types';
 import { getDateTimeFromDateAndTime } from './date';
 import { convertCapacityListToBucketedTimeSlots, createMinimumAndMaximumTime, distributeTimeSlots } from './dateUtils';
-import { fitsInsideOneRange, getDayRangesInMinutes, providerCapacityForRanges } from './scheduleRanges';
+import {
+  fitsInsideOneRange,
+  getDayRangesInMinutes,
+  providerCapacityForRanges,
+  SCHEDULE_RANGE_STEP_MINUTES,
+} from './scheduleRanges';
 
 /** A provider schedule: one person at one location (Schedule.actor is a PractitionerRole). */
 export const isPractitionerRoleSchedule = (schedule: Pick<Schedule, 'actor'>): boolean =>
@@ -421,7 +426,13 @@ export function getSlotCapacityMapForDayAndSchedule(
   let timeSlots: SlotCapacityMap = {};
   //console.log('schedule capacity list', scheduleCapacityList);
 
-  timeSlots = convertCapacityListToBucketedTimeSlots(scheduleCapacityList, now, slotLength, cadenceMinutes);
+  // Provider hours start on 10-minute steps (8:30, 1:50). With the service's Cadence on Default, starts step
+  // every 10 minutes so a visit can start when the hours do. An explicit Cadence still wins.
+  const dayCadenceMinutes =
+    dayRanges && providerCapacity && !(cadenceMinutes && cadenceMinutes > 0)
+      ? SCHEDULE_RANGE_STEP_MINUTES
+      : cadenceMinutes;
+  timeSlots = convertCapacityListToBucketedTimeSlots(scheduleCapacityList, now, slotLength, dayCadenceMinutes);
 
   const buffered = applyBuffersToSlots({
     slots: timeSlots,

@@ -98,21 +98,8 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
       schedule: week(makeProviderScheduleDay(PRIMARY_CARE_DAY)),
     });
     const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 30 });
-    // 13:50 is not on the 30-min grid; 16:00–16:30 fits; 12:00 and 13:30 (would run into the gap) do not.
-    expect(times(result)).toEqual([
-      '08:30',
-      '09:00',
-      '09:30',
-      '10:00',
-      '10:30',
-      '11:00',
-      '11:30',
-      '14:00',
-      '14:30',
-      '15:00',
-      '15:30',
-      '16:00',
-    ]);
+    // Starts every 10 minutes; 11:30 and 16:00 are the last that fit; 11:40 and 13:30 (would run into the gap) do not.
+    expect(times(result)).toEqual([...every(H(8, 30), H(11, 40), 10), ...every(H(13, 50), H(16, 10), 10)]);
   });
 
   it('a 20-min service with a 10-min Cadence offers 8:30 and 1:50 (and the staff check accepts them)', () => {
@@ -148,13 +135,50 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
     }
   });
 
+  it('a 20-min service on Default Cadence starts every 10 minutes: 8:30 and 1:50 offered, staff check accepts 8:30', () => {
+    const schedule = makeSchedule('PractitionerRole/pr-1', {
+      schedule: week(makeProviderScheduleDay(PRIMARY_CARE_DAY)),
+    });
+    const result = times(
+      getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 20 })
+    );
+    expect(result).toEqual([...every(H(8, 30), H(11, 50), 10), ...every(H(13, 50), H(16, 20), 10)]);
+    const start = DAY_START.plus({ hours: 8, minutes: 30 });
+    const slot: Slot = {
+      resourceType: 'Slot',
+      status: 'busy',
+      schedule: { reference: 'Schedule/sched-1' },
+      start: start.toISO()!,
+      end: start.plus({ minutes: 20 }).toISO()!,
+    };
+    expect(slotAvailableAgainstBusy({ slot, schedule, busySlots: [] })).toBe(true);
+  });
+
+  it('an explicit Cadence still wins over the 10-minute step', () => {
+    const schedule = makeSchedule('PractitionerRole/pr-1', {
+      schedule: week(makeProviderScheduleDay(PRIMARY_CARE_DAY)),
+    });
+    const result = times(
+      getAvailableSlots({
+        now: DAY_START,
+        numDays: 1,
+        schedule,
+        busySlots: [],
+        slotLengthMinutes: 20,
+        cadenceMinutes: 20,
+      })
+    );
+    expect(result.slice(0, 2)).toEqual(['08:40', '09:00']);
+    expect(result).not.toContain('13:50');
+  });
+
   it('uses capacity 1 and ignores the per-hour table when ranges exist', () => {
     const day = makeProviderScheduleDay([{ start: H(9), end: H(10) }]);
     day.hours = [{ hour: 9, capacity: 8, providers: 2 }];
     const schedule = makeSchedule('PractitionerRole/pr-1', { schedule: week(day) });
     const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 15 });
-    expect(result).toHaveLength(4);
-    expect(new Set(result).size).toBe(4);
+    expect(result).toHaveLength(5);
+    expect(new Set(result).size).toBe(5);
   });
 
   it('a 30-min booking at 9:00 hides 9:00, 9:10 and 9:20 on a 10-min cadence', () => {
@@ -184,7 +208,7 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
     expect(day).toMatchObject({ open: 8, openingBuffer: 30, close: 12, closingBuffer: 20 });
     const schedule = makeSchedule('PractitionerRole/pr-1', { schedule: week(day) });
     const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 20 });
-    expect(times(result)).toEqual(['08:40', '09:00', '09:20', '09:40', '10:00', '10:20', '10:40', '11:00', '11:20']);
+    expect(times(result)).toEqual(every(H(8, 30), H(11, 30), 10));
   });
 
   it('range edges still apply when stored legacy buffers are 0', () => {
@@ -195,7 +219,7 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
     };
     const schedule = makeSchedule('PractitionerRole/pr-1', { schedule: week(day) });
     const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 15 });
-    expect(times(result)).toEqual(['08:30', '08:45', '09:00', '09:15']);
+    expect(times(result)).toEqual(every(H(8, 30), H(9, 20), 10));
   });
 
   it('reads date overrides with ranges, and a Closed Date gives nothing', () => {
@@ -204,7 +228,7 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
       scheduleOverrides: { '1/6/2025': makeProviderOverrideDay([{ start: H(13), end: H(14) }]) },
     });
     const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 30 });
-    expect(times(result)).toEqual(['13:00', '13:30']);
+    expect(times(result)).toEqual(['13:00', '13:10', '13:20', '13:30']);
 
     const closed = makeSchedule('PractitionerRole/pr-1', {
       schedule: week(makeProviderScheduleDay(PRIMARY_CARE_DAY)),
@@ -258,6 +282,17 @@ describe('location schedules', () => {
     const thirty = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 30 });
     // 4 per hour with a 30-min service = 2 at :00 and 2 at :30 (capacity map), listed once per start
     expect(times(thirty)).toEqual(every(H(9), H(12), 30));
+  });
+
+  it('with ranges keep the Default Cadence grid (20-min service)', () => {
+    const day: ScheduleDay = {
+      ...legacyDay(8, 12, () => ({ prebookSlots: 3 })),
+      ...legacyHoursFromRanges([{ start: H(8, 30), end: H(12) }]),
+      ranges: [{ start: '08:30', end: '12:00' }],
+    };
+    const schedule = makeSchedule('Location/loc-1', { schedule: week(day) });
+    const result = getAvailableSlots({ now: DAY_START, numDays: 1, schedule, busySlots: [], slotLengthMinutes: 20 });
+    expect(times(result)).toEqual(every(H(8, 40), H(12), 20));
   });
 
   it('with ranges keep their capacity table and only offer slots inside the ranges', () => {
