@@ -164,7 +164,7 @@ export const SaveProviderHoursInputSchema = z.discriminatedUnion('action', [
 export type SaveProviderHoursInput = z.infer<typeof SaveProviderHoursInputSchema>;
 
 export interface SaveProviderHoursResponse {
-  /** Every Schedule the save wrote to: the named one, plus the provider's other schedules at that location whose hours matched. */
+  /** The named Schedule when the save wrote it (only the named schedule is ever written). */
   updatedScheduleIds: string[];
   /** Dates written (yyyy-MM-dd). Empty for set-normal-week. */
   savedDates: string[];

@@ -11,14 +11,14 @@ import {
 } from 'utils/lib/types/api/schedules/provider-schedule';
 import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR, SCHEDULE_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
-import { MinuteRange, sameRanges, validateScheduleRanges } from 'utils/lib/utils/scheduleRanges';
+import { MinuteRange, validateScheduleRanges } from 'utils/lib/utils/scheduleRanges';
 import { DOW, getScheduleExtension, getTimezone, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import { normalRangesForWeekday, parseRanges, resetDate, resolveDay, setDateRanges, setNormalWeekday } from '../shared';
+import { parseRanges, resetDate, resolveDay, setDateRanges, setNormalWeekday } from '../shared';
 
 let m2mToken: string;
 
@@ -26,9 +26,8 @@ const ZAMBDA_NAME = 'save-provider-hours';
 
 /**
  * Changes a provider's hours from the Schedule page (Edit hours) or Admin (normal week). Administrator,
- * Manager and Customer Support only. A change for a date or weekday goes to the named schedule and to the
- * provider's other schedules at the same location whose hours for that date/weekday match it; schedules with
- * different hours (e.g. a "Well" schedule with its own afternoon) are left alone.
+ * Manager and Customer Support only. Writes only the named schedule; the provider's other schedules keep their
+ * own hours (the Schedule page sends one save per schedule edited).
  */
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { secrets, ...params } = validateWithSchema(SaveProviderHoursInputSchema, input);
@@ -75,23 +74,12 @@ export const performEffect = async (
   oystehr: Oystehr,
   input: SaveProviderHoursInput
 ): Promise<SaveProviderHoursResponse> => {
-  const { named, peers } = await loadScheduleWithPeers(oystehr, input.scheduleId);
+  const named = await loadProviderSchedule(oystehr, input.scheduleId);
   const timezone = getTimezone(named.schedule);
   const today = DateTime.now().setZone(timezone).toISODate()!;
   const savedDates: string[] = [];
   const skipped: SaveProviderHoursResponse['skipped'] = [];
 
-  // The named schedule plus each peer whose hours for this date match the named schedule's.
-  const targetsForDate = (date: string): EditableSchedule[] => {
-    const namedRanges = resolveDay(named.extension, date).ranges;
-    return [
-      named,
-      ...peers.filter((p) => {
-        const resolved = resolveDay(p.extension, date);
-        return !resolved.closedDate && sameRanges(resolved.ranges, namedRanges);
-      }),
-    ];
-  };
   const writeDate = (date: string, ranges: MinuteRange[] | 'reset'): void => {
     if (date < today) {
       skipped.push({ date, reason: 'past' });
@@ -101,11 +89,9 @@ export const performEffect = async (
       skipped.push({ date, reason: 'closed-date' });
       return;
     }
-    for (const target of targetsForDate(date)) {
-      if (ranges === 'reset') resetDate(target.extension, date);
-      else setDateRanges(target.extension, date, ranges);
-      target.changed = true;
-    }
+    if (ranges === 'reset') resetDate(named.extension, date);
+    else setDateRanges(named.extension, date, ranges);
+    named.changed = true;
     savedDates.push(date);
   };
 
@@ -132,23 +118,15 @@ export const performEffect = async (
     }
   } else {
     for (const [weekday, ranges] of Object.entries(input.week) as [DOW, typeof input.week.monday][]) {
-      const parsed = parseRanges(ranges ?? []);
-      const namedNormal = normalRangesForWeekday(named.extension, weekday);
-      for (const target of [
-        named,
-        ...peers.filter((p) => sameRanges(normalRangesForWeekday(p.extension, weekday), namedNormal)),
-      ]) {
-        setNormalWeekday(target.extension, weekday, parsed);
-        target.changed = true;
-      }
+      setNormalWeekday(named.extension, weekday, parseRanges(ranges ?? []));
+      named.changed = true;
     }
   }
 
-  const changed = [named, ...peers].filter((s) => s.changed);
-  if (changed.length > 0) {
-    await oystehr.fhir.transaction({ requests: changed.map(makePutRequest) });
+  if (named.changed) {
+    await oystehr.fhir.transaction({ requests: [makePutRequest(named)] });
   }
-  return { updatedScheduleIds: changed.map((s) => s.schedule.id), savedDates, skipped };
+  return { updatedScheduleIds: named.changed ? [named.schedule.id] : [], savedDates, skipped };
 };
 
 /** PUT with If-Match, so a concurrent edit of the same Schedule fails instead of being overwritten. */
@@ -165,14 +143,8 @@ const makePutRequest = ({ schedule, extension }: EditableSchedule): BatchInputPu
   ...(schedule.meta?.versionId && { ifMatch: `W/"${schedule.meta.versionId}"` }),
 });
 
-/**
- * The named provider Schedule and the same practitioner's other active schedules at the same Location. Only the
- * validated scheduleId comes from the client; every other search value is read off the FHIR results.
- */
-const loadScheduleWithPeers = async (
-  oystehr: Oystehr,
-  scheduleId: string
-): Promise<{ named: EditableSchedule; peers: EditableSchedule[] }> => {
+/** The named Schedule, which must be a provider (PractitionerRole) schedule at a Location. */
+const loadProviderSchedule = async (oystehr: Oystehr, scheduleId: string): Promise<EditableSchedule> => {
   const found = (
     await oystehr.fhir.search<Schedule | PractitionerRole>({
       resourceType: 'Schedule',
@@ -188,37 +160,14 @@ const loadScheduleWithPeers = async (
     (r): r is PractitionerRole =>
       r.resourceType === 'PractitionerRole' && `PractitionerRole/${r.id}` === schedule.actor?.[0]?.reference
   );
-  const practitionerId = getIdFromReference(role?.practitioner?.reference);
-  const locationId = getIdFromReference(role?.location?.[0]?.reference);
-  if (!role || !practitionerId || !locationId) {
+  if (
+    !role ||
+    !getIdFromReference(role.practitioner?.reference) ||
+    !getIdFromReference(role.location?.[0]?.reference)
+  ) {
     throw INVALID_INPUT_ERROR('Hours can only be saved here for a provider schedule at a location');
   }
-  const named = toEditable(schedule);
-
-  const peerResources = (
-    await oystehr.fhir.search<Schedule | PractitionerRole>({
-      resourceType: 'PractitionerRole',
-      params: [
-        { name: 'practitioner', value: `Practitioner/${practitionerId}` },
-        { name: 'location', value: `Location/${locationId}` },
-        { name: 'active', value: 'true' },
-        { name: '_revinclude', value: 'Schedule:actor:PractitionerRole' },
-      ],
-    })
-  ).unbundle();
-  const peerRoleRefs = new Set(
-    peerResources.filter((r) => r.resourceType === 'PractitionerRole').map((r) => `PractitionerRole/${r.id}`)
-  );
-  const peers = peerResources
-    .filter(
-      (r): r is Schedule =>
-        r.resourceType === 'Schedule' &&
-        r.id !== scheduleId &&
-        r.active !== false &&
-        peerRoleRefs.has(r.actor?.[0]?.reference ?? '')
-    )
-    .map(toEditable);
-  return { named, peers };
+  return toEditable(schedule);
 };
 
 const toEditable = (schedule: Schedule): EditableSchedule => {

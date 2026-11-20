@@ -272,7 +272,7 @@ describe('save-provider-hours: validation', () => {
 describe('save-provider-hours: writes', () => {
   beforeEach(() => asUser('Administrator'));
 
-  it('set-date writes an override to the named schedule and a same-hours peer at that location only', async () => {
+  it('set-date writes an override to the named schedule only, even when a peer has the same hours', async () => {
     // Give the Well schedule the same morning as Sick + follow-up on Tuesday, so the two match that day.
     seed();
     const well = (store.resources as Schedule[]).find((r) => r.id === IDS.wellSchedule)!;
@@ -290,8 +290,9 @@ describe('save-provider-hours: writes', () => {
       })
     );
     const body = JSON.parse(result.body) as SaveProviderHoursResponse;
-    expect(body.updatedScheduleIds.sort()).toEqual([IDS.sickSchedule, IDS.wellSchedule].sort());
+    expect(body.updatedScheduleIds).toEqual([IDS.sickSchedule]);
     const ext = written();
+    expect(ext[IDS.wellSchedule]).toBeUndefined();
     expect(ext[IDS.sickSchedule].scheduleOverrides[key(day(1))].ranges).toEqual([{ start: '08:30', end: '11:50' }]);
     expect(ext[IDS.sickSchedule].scheduleOverrides[key(day(1))]).toMatchObject({
       open: 8,
@@ -419,6 +420,24 @@ describe('save-provider-hours: writes', () => {
     expect(ext.schedule.monday.ranges).toHaveLength(2);
     expect(ext.schedule.saturday.workingDay).toBe(false);
     expect(ext.schedule.tuesday.ranges).toEqual([{ start: '08:00', end: '12:00' }]);
+  });
+
+  it('set-normal-week on one of two new (all Not working) schedules writes only that schedule', async () => {
+    const notWorking = { schedule: weekOf(makeProviderScheduleDay([]), makeProviderScheduleDay([])) };
+    store.resources = [
+      ...(store.resources as FhirResource[]).filter((r) => r.resourceType !== 'Schedule'),
+      schedule(IDS.sickSchedule, 'pr-sick', notWorking),
+      schedule(IDS.wellSchedule, 'pr-well', notWorking),
+    ];
+    const result = await save(
+      makeInput({
+        action: 'set-normal-week',
+        scheduleId: IDS.sickSchedule,
+        week: { monday: [{ start: '08:00', end: '12:00' }] },
+      })
+    );
+    expect(JSON.parse(result.body).updatedScheduleIds).toEqual([IDS.sickSchedule]);
+    expect(written()[IDS.wellSchedule]).toBeUndefined();
   });
 
   it('a non-provider schedule id is not editable here', async () => {

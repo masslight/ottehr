@@ -168,6 +168,29 @@ describe('Hours editor', () => {
       })
     );
   });
+  it('shows one set of rows per schedule even when the hours match, and saves only the one edited', async () => {
+    const provider = fixtureResponse().providers[1];
+    const morning = [{ start: '08:00', end: '12:00' }];
+    provider.schedules[1] = {
+      ...provider.schedules[1],
+      normalWeek: provider.schedules[0].normalWeek,
+      days: [{ ...provider.schedules[1].days[0], ranges: morning }],
+    };
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    expect(screen.getByText('Sick + follow-up')).toBeTruthy();
+    expect(screen.getByText('Well')).toBeTruthy();
+    const removes = screen.getAllByRole('button', { name: 'Remove these hours' });
+    expect(removes).toHaveLength(2);
+    await userEvent.click(removes[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.saveProviderHours).toHaveBeenCalledTimes(1));
+    expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
+      action: 'set-date',
+      scheduleId: provider.schedules[1].scheduleId,
+      date: FIXTURE_DATE,
+      ranges: [],
+    });
+  });
 });
 
 describe('Admin Working Hours for a provider schedule', () => {

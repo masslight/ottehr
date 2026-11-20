@@ -56,10 +56,6 @@ const normalOn = (schedule: ProviderScheduleItem, date: string): MinuteRange[] =
 const dayOf = (schedule: ProviderScheduleItem, date: string): ProviderScheduleItem['days'][number] | undefined =>
   schedule.days.find((d) => d.date === date);
 
-/** Same hours on every schedule that date: one set of rows saves to all (A5, req 32). */
-const schedulesMatchOn = (schedules: ProviderScheduleItem[], date: string): boolean =>
-  schedules.every((s) => sameMinuteRanges(rangesOn(s, date), rangesOn(schedules[0], date)));
-
 export const appliesNote = (provider: ProviderScheduleProvider): string =>
   `Changes apply to ${provider.name} at ${
     provider.schedules[0]?.locationName ?? 'this location'
@@ -143,13 +139,12 @@ interface DayHoursPanelProps {
 /** Day editor (req 27–32). `provider` holds only the schedules at the one picked location. */
 export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): ReactElement {
   const schedules = provider.schedules;
-  const together = schedulesMatchOn(schedules, date);
-  const [drafts, setDrafts] = useState<MinuteRange[][]>(() =>
-    together ? [rangesOn(schedules[0], date)] : schedules.map((s) => rangesOn(s, date))
-  );
+  // One set of rows per schedule when the provider has more than one here; each saves on its own (req 32).
+  const together = schedules.length === 1;
+  const [drafts, setDrafts] = useState<MinuteRange[][]>(() => schedules.map((s) => rangesOn(s, date)));
   const save = useSaveProviderHoursMutation();
   const day = useMemo(() => buildProviderDay(provider, date), [provider, date]);
-  const targets = together ? [schedules] : schedules.map((s) => [s]);
+  const targets = schedules.map((s) => [s]);
   const changed = schedules.some((s) => dayOf(s, date)?.changed);
   const allDraft = mergeRanges(drafts.flat());
   const bad = drafts.some(hasBadRanges);
@@ -292,9 +287,9 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
   const schedules = provider.schedules;
   const editable = (s: ProviderScheduleItem, d: string): boolean =>
     d >= now.date && dayOf(s, d)?.closed !== 'closed-date';
-  const together = dates.every((d) => schedulesMatchOn(schedules, d));
+  const together = schedules.length === 1;
   const [scheduleIndex, setScheduleIndex] = useState(0);
-  const schedule = schedules[together ? 0 : scheduleIndex];
+  const schedule = schedules[scheduleIndex];
   const [draft, setDraft] = useState<MinuteRange[][]>(() => dates.map((d) => rangesOn(schedule, d)));
   const [copyWeeks, setCopyWeeks] = useState(4);
   const save = useSaveProviderHoursMutation();
@@ -304,7 +299,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
     setDraft(dates.map((d) => rangesOn(schedules[index], d)));
   };
 
-  const scheduleProvider = together ? provider : { ...provider, schedules: [schedule] };
+  const scheduleProvider = { ...provider, schedules: [schedule] };
   const days = dates.map((d) => buildProviderDay(provider, d));
   const editableIdx = dates.map((_, i) => i).filter((i) => editable(schedule, dates[i]));
   const bad = editableIdx.some((i) => hasBadRanges(draft[i]));
