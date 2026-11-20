@@ -1123,9 +1123,24 @@ export const getAvailableSlotsForSchedules = async (
       telemedAvailable: [],
     };
   }
+  // One human, one calendar: a PractitionerRole schedule also loses time booked on that practitioner's
+  // other schedules (same rule as the date-picked path and the create-appointment guard).
+  // Location and group schedules have no peers, so they skip the lookup.
+  const peerIdsBySchedule = new Map<string, Set<string>>(
+    await Promise.all(
+      scheduleList
+        .filter((s) => !!s.schedule.id)
+        .map(async ({ schedule }) => {
+          const id = schedule.id!;
+          const peers = isPractitionerRoleSchedule(schedule) ? await getPractitionerSchedulePeerIds(id, oystehr) : [id];
+          return [id, new Set(peers)] as [string, Set<string>];
+        })
+    )
+  );
+  const busyScheduleIds = Array.from(new Set([...peerIdsBySchedule.values()].flatMap((ids) => [...ids])));
   const allBusy = await getSlotsInWindow(
     {
-      scheduleIds,
+      scheduleIds: busyScheduleIds,
       fromISO,
       toISO,
       status: ['busy', 'busy-tentative', 'busy-unavailable'],
@@ -1146,9 +1161,10 @@ export const getAvailableSlotsForSchedules = async (
   for (const scheduleTemp of scheduleList) {
     try {
       const schedule = scheduleTemp.schedule;
+      const peers = peerIdsBySchedule.get(schedule.id!) ?? new Set([schedule.id!]);
       const busy = allBusy.filter((slot) => {
         const id = slot.schedule?.reference?.split('/')?.[1];
-        return id === schedule.id && !getSlotIsPostTelemed(slot);
+        return !!id && peers.has(id) && !getSlotIsPostTelemed(slot);
       });
 
       const { available, telemed } = generateSlotsForSchedule({
