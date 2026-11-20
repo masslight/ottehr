@@ -263,6 +263,7 @@ export default function ProviderSchedulePage(): ReactElement {
           now={now}
           fitLength={fitLength}
           hoursMode={!!panel}
+          canEditHours={canEditHours}
           selection={selection}
           onOpenDay={openDay}
           onEditDay={editDay}

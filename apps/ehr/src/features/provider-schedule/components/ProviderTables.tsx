@@ -78,7 +78,6 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
                 const hasRoom = !!fitLength && !past && fittingGaps(openGaps(day, now), fitLength).length > 0;
                 const cell = (
                   <ButtonBase
-                    disabled={off}
                     onClick={() => onOpenDay(day.date)}
                     aria-label={`${row.provider.name}, ${formatDate(day.date)}`}
                     sx={{
@@ -99,7 +98,7 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
                       outline: hasRoom ? `1px solid ${theme.palette.success.main}` : 'none',
                       boxShadow: day.date === now.date ? `inset 0 0 0 2px ${theme.palette.primary.main}` : 'none',
                       opacity: past || (fitLength && !past && !hasRoom && !off) ? 0.5 : 1,
-                      '&:hover': off ? {} : { outline: `1px solid ${theme.palette.primary.main}` },
+                      '&:hover': { outline: `1px solid ${theme.palette.primary.main}` },
                     }}
                   >
                     {off ? (

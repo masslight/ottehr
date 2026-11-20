@@ -13,8 +13,9 @@ import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUt
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
 import { fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
-import { DayHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
+import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
+import { WeekTable } from '../../src/features/provider-schedule/components/ProviderTables';
 import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
 import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-schedule/components/ScheduleCards';
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
@@ -382,6 +383,7 @@ describe('Why-hovers, helper text and errors', () => {
         now={BEFORE}
         fitLength={0}
         hoursMode={false}
+        canEditHours
         onOpenDay={vi.fn()}
         onEditDay={vi.fn()}
         onEditWeek={vi.fn()}
@@ -391,6 +393,62 @@ describe('Why-hovers, helper text and errors', () => {
     expect(week.disabled).toBe(true);
     await userEvent.hover(week.parentElement!);
     expect(await screen.findByText('Switch to Hours to edit a week.')).toBeTruthy();
+  });
+
+  it('tells non-admins only admins edit hours on the Month Week button', async () => {
+    wrap(
+      <MonthCalendar
+        month="2026-11"
+        dates={Array.from({ length: 7 }, (_, i) => `2026-11-${16 + i}`)}
+        days={new Map([[FIXTURE_DATE, lin]])}
+        now={BEFORE}
+        fitLength={0}
+        hoursMode={false}
+        canEditHours={false}
+        onOpenDay={vi.fn()}
+        onEditDay={vi.fn()}
+        onEditWeek={vi.fn()}
+      />
+    );
+    await userEvent.hover(screen.getByRole('button', { name: /^Week/ }).parentElement!);
+    expect(await screen.findByText(HOURS_ROLE_HINT)).toBeTruthy();
+    expect(screen.queryByText('Switch to Hours to edit a week.')).toBeNull();
+  });
+
+  it('explains the copy-forward − at 1 week and + at 12 weeks, with no helper line', async () => {
+    wrap(
+      <WeekHoursPanel provider={fixtureResponse().providers[0]} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />
+    );
+    expect(screen.queryByText(/Days already changed by hand are kept/)).toBeNull();
+    // A disabled button is re-wrapped for its hover, so look it up again after each change.
+    const fewer = (): HTMLButtonElement => screen.getByRole('button', { name: 'Fewer weeks' });
+    const more = (): HTMLButtonElement => screen.getByRole('button', { name: 'More weeks' });
+    for (let i = 0; i < 3; i++) await userEvent.click(fewer());
+    expect(fewer().disabled).toBe(true);
+    await userEvent.hover(fewer().parentElement!);
+    expect(await screen.findByText('Copies at least 1 week.')).toBeTruthy();
+    for (let i = 0; i < 11; i++) await userEvent.click(more());
+    expect(more().disabled).toBe(true);
+    await userEvent.hover(more().parentElement!);
+    expect(await screen.findByText('Copies up to 12 weeks.')).toBeTruthy();
+  });
+
+  it('Week with all providers opens a day off, like Month', async () => {
+    const onOpenDay = vi.fn();
+    const response = fixtureResponse();
+    const whitaker = response.providers[3];
+    wrap(
+      <WeekTable
+        rows={[{ provider: whitaker, days: [buildProviderDay(whitaker, FIXTURE_DATE)] }]}
+        dates={[FIXTURE_DATE]}
+        now={BEFORE}
+        fitLength={0}
+        showLocations={false}
+        onOpenDay={onOpenDay}
+      />
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Sam Whitaker/ }));
+    expect(onOpenDay).toHaveBeenCalledWith(FIXTURE_DATE);
   });
 
   it('shows the server message when hours could not be saved', async () => {

@@ -509,30 +509,35 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
       </Typography>
       <Stack direction="row" spacing={1} alignItems="center">
         <Typography variant="body2">To the next</Typography>
-        <IconButton
-          size="small"
-          aria-label="Fewer weeks"
-          disabled={copyWeeks <= 1}
-          onClick={() => setCopyWeeks(copyWeeks - 1)}
-        >
-          −
-        </IconButton>
+        {disabledHint(
+          copyWeeks <= 1,
+          'Copies at least 1 week.',
+          <IconButton
+            size="small"
+            aria-label="Fewer weeks"
+            disabled={copyWeeks <= 1}
+            onClick={() => setCopyWeeks(copyWeeks - 1)}
+          >
+            −
+          </IconButton>
+        )}
         <Typography variant="body2" fontWeight={500} sx={{ minWidth: 20, textAlign: 'center' }}>
           {copyWeeks}
         </Typography>
-        <IconButton
-          size="small"
-          aria-label="More weeks"
-          disabled={copyWeeks >= COPY_FORWARD_MAX_WEEKS}
-          onClick={() => setCopyWeeks(copyWeeks + 1)}
-        >
-          +
-        </IconButton>
+        {disabledHint(
+          copyWeeks >= COPY_FORWARD_MAX_WEEKS,
+          `Copies up to ${COPY_FORWARD_MAX_WEEKS} weeks.`,
+          <IconButton
+            size="small"
+            aria-label="More weeks"
+            disabled={copyWeeks >= COPY_FORWARD_MAX_WEEKS}
+            onClick={() => setCopyWeeks(copyWeeks + 1)}
+          >
+            +
+          </IconButton>
+        )}
         <Typography variant="body2">weeks</Typography>
       </Stack>
-      <Typography variant="caption" color="text.secondary">
-        Days already changed by hand are kept. Not working days aren't copied.
-      </Typography>
       <Box component="ul" sx={{ m: 0, pl: 2.5, typography: 'body2', color: 'text.secondary' }}>
         {targetWeeks.map((t) => (
           <li key={t.monday}>

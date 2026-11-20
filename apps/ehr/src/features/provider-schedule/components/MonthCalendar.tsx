@@ -17,6 +17,7 @@ import {
 } from '../scheduleModel';
 import { fitText } from './DayHoverCard';
 import { disabledHint } from './HoursPanels';
+import { HOURS_ROLE_HINT } from './ScheduleToolbar';
 
 export type HoursSelection = { type: 'day'; date: string } | { type: 'week'; monday: string };
 
@@ -28,6 +29,8 @@ interface MonthCalendarProps {
   now: Now;
   fitLength: number;
   hoursMode: boolean;
+  /** Administrator, Manager or Customer Support (they can switch to Hours). */
+  canEditHours?: boolean;
   selection?: HoursSelection;
   onOpenDay: (date: string) => void;
   onEditDay: (date: string) => void;
@@ -46,6 +49,7 @@ export function MonthCalendar({
   now,
   fitLength,
   hoursMode,
+  canEditHours,
   selection,
   onOpenDay,
   onEditDay,
@@ -79,7 +83,7 @@ export function MonthCalendar({
             <Box key={`w${week[0]}`} sx={{ ...headerCell, p: 0, display: 'flex' }}>
               {disabledHint(
                 !hoursMode || week[6] < now.date,
-                !hoursMode ? 'Switch to Hours to edit a week.' : PAST_WEEK_HINT,
+                hoursMode ? PAST_WEEK_HINT : canEditHours ? 'Switch to Hours to edit a week.' : HOURS_ROLE_HINT,
                 <Button
                   size="small"
                   disabled={!hoursMode || week[6] < now.date}
