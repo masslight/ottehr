@@ -19,6 +19,7 @@ import { DateTime } from 'luxon';
 import React, { ReactElement, useMemo } from 'react';
 import { UpdateScheduleParams } from 'utils/lib/types/api/schedules';
 import { DailySchedule, DOW, HourOfDay, ScheduleDTO } from 'utils/lib/utils/scheduleUtils';
+import { ProviderWorkingHours } from '../../features/provider-schedule/components/ProviderWorkingHours';
 import { Weekday } from '../../types/types';
 import { ScheduleCapacity } from './ScheduleCapacity';
 import { ScheduleOverridesComponent, UpdateOverridesInput } from './ScheduleOverridesComponent';
@@ -352,28 +353,37 @@ export default function ScheduleComponent({
             {days &&
               Object.keys(days).map((day) => (
                 <TabPanel value={day} key={day}>
-                  <InfoForDay
-                    day={days[day as DOW]}
-                    setDay={(dayTemp: Weekday) => {
-                      setDays((prev) => {
-                        if (!prev) return prev;
-                        return {
-                          ...prev,
-                          [day as DOW]: {
-                            ...dayTemp,
-                            open: dayTemp.open as HourOfDay,
-                            // ScheduleDay.close is `HourOfDay | 24`; cast
-                            // must allow 24 so midnight-close persists.
-                            close: dayTemp.close as HourOfDay | 24,
-                          },
-                        };
-                      });
-                    }}
-                    dayOfWeek={dayOfWeek}
-                    updateItem={handleScheduleUpdate}
-                    loading={loading}
-                    ownerType={item.owner.type}
-                  ></InfoForDay>
+                  {item.owner.type === 'PractitionerRole' ? (
+                    <ProviderWorkingHours
+                      key={JSON.stringify(days[day as DOW])}
+                      scheduleId={item.id}
+                      weekday={day as DOW}
+                      day={days[day as DOW]}
+                    />
+                  ) : (
+                    <InfoForDay
+                      day={days[day as DOW]}
+                      setDay={(dayTemp: Weekday) => {
+                        setDays((prev) => {
+                          if (!prev) return prev;
+                          return {
+                            ...prev,
+                            [day as DOW]: {
+                              ...dayTemp,
+                              open: dayTemp.open as HourOfDay,
+                              // ScheduleDay.close is `HourOfDay | 24`; cast
+                              // must allow 24 so midnight-close persists.
+                              close: dayTemp.close as HourOfDay | 24,
+                            },
+                          };
+                        });
+                      }}
+                      dayOfWeek={dayOfWeek}
+                      updateItem={handleScheduleUpdate}
+                      loading={loading}
+                      ownerType={item.owner.type}
+                    ></InfoForDay>
+                  )}
                 </TabPanel>
               ))}
           </Box>
