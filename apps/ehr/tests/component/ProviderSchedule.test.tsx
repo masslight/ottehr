@@ -516,6 +516,23 @@ describe('Why-hovers, helper text and errors', () => {
     expect(screen.queryByText(/Nothing to open/)).toBeNull();
   });
 
+  it('Month with all providers says a day off opens in Day, like Week', async () => {
+    const whitaker = fixtureResponse().providers[3];
+    wrap(
+      <MonthStrip
+        rows={[{ provider: whitaker, days: [buildProviderDay(whitaker, FIXTURE_DATE)] }]}
+        dates={[FIXTURE_DATE]}
+        now={BEFORE}
+        fitLength={0}
+        showLocations={false}
+        onOpenDay={vi.fn()}
+        onOpenProvider={vi.fn()}
+      />
+    );
+    await userEvent.hover(screen.getByRole('button', { name: /Sam Whitaker, / }));
+    expect(await screen.findByText('Click to open this date in Day.')).toBeTruthy();
+  });
+
   it('Month with all providers shows "At <office>" for a day only at an office that isn’t picked', () => {
     const ortega = fixtureResponse().providers[2];
     const northside = ortega.schedules[0];

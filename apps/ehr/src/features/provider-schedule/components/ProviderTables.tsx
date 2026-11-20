@@ -224,7 +224,12 @@ export function MonthStrip({
                   <Fragment key={day.date}>
                     {weekStart(day.date, i) && <td />}
                     <td>
-                      <DayHoverCard day={day} now={now} fitLength={fitLength}>
+                      <DayHoverCard
+                        day={day}
+                        now={now}
+                        fitLength={fitLength}
+                        note={off ? 'Click to open this date in Day.' : undefined}
+                      >
                         <ButtonBase
                           onClick={() => onOpenDay(day.date)}
                           aria-label={`${row.provider.name}, ${formatDate(day.date)}`}
