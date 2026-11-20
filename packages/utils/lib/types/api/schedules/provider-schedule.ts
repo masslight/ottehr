@@ -141,7 +141,7 @@ export const SaveProviderHoursInputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('reset-date'), scheduleId: z.string().uuid(), date: isoDate }).strict(),
   /**
    * Save each given date of one week (as set-date), then optionally copy the week's hours to the same weekdays
-   * of the next 1–12 weeks, keeping dates already changed and skipping Closed Dates.
+   * of the next 1–12 weeks, keeping dates already changed and skipping Closed Dates and Not working days.
    */
   z
     .object({
@@ -178,6 +178,9 @@ export interface SaveProviderHoursResponse {
   updatedScheduleIds: string[];
   /** Dates written (yyyy-MM-dd). Empty for set-normal-week. */
   savedDates: string[];
-  /** Dates not written, with why: a Closed Date, a past date, or (copy forward) already changed by hand. */
-  skipped: { date: string; reason: 'closed-date' | 'past' | 'already-changed' }[];
+  /**
+   * Dates not written, with why: a Closed Date, a past date, or (copy forward) already changed by hand or the
+   * source day is set to Not working.
+   */
+  skipped: { date: string; reason: 'closed-date' | 'past' | 'already-changed' | 'not-working' }[];
 }

@@ -351,10 +351,15 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         .toISODate()!;
       const targetDay = dayOf(futureSchedule, target);
       if (!targetDay) return;
-      if (targetDay.closed === 'closed-date') notes.push(`${formatShortDate(target)} skipped: closed date`);
+      const sourceRanges = editable(schedule, source) ? mergeRanges(draft[i]) : rangesOn(schedule, source);
+      // Saved as Not working (not the normal week): not copied, like a Closed Date.
+      const sourceNotWorking =
+        sourceRanges.length === 0 &&
+        (editable(schedule, source) ? normalOn(schedule, source).length > 0 : !!dayOf(schedule, source)?.changed);
+      if (sourceNotWorking) notes.push(`${formatShortDate(target)} skipped: ${formatShortDate(source)} is Not working`);
+      else if (targetDay.closed === 'closed-date') notes.push(`${formatShortDate(target)} skipped: closed date`);
       else if (targetDay.changed) notes.push(`${formatShortDate(target)} kept: already changed`);
       else {
-        const sourceRanges = editable(schedule, source) ? mergeRanges(draft[i]) : rangesOn(schedule, source);
         outsideCount += visitsOutside(buildProviderDay(futureProvider, target).visits, sourceRanges).length;
       }
     });
@@ -529,7 +534,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         <Typography variant="body2">weeks</Typography>
       </Stack>
       <Typography variant="caption" color="text.secondary">
-        Days already changed by hand are kept.
+        Days already changed by hand are kept. Not working days aren't copied.
       </Typography>
       <Box component="ul" sx={{ m: 0, pl: 2.5, typography: 'body2', color: 'text.secondary' }}>
         {targetWeeks.map((t) => (

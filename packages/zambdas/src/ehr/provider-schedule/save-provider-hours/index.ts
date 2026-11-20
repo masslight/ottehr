@@ -18,7 +18,7 @@ import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import { parseRanges, resetDate, resolveDay, setDateRanges, setNormalWeekday } from '../shared';
+import { isNotWorkingChange, parseRanges, resetDate, resolveDay, setDateRanges, setNormalWeekday } from '../shared';
 
 let m2mToken: string;
 
@@ -107,10 +107,13 @@ export const performEffect = async (
         const source = monday.plus({ days: dayIndex }).toISODate()!;
         const sourceDay = resolveDay(named.extension, source);
         if (sourceDay.closedDate) continue;
+        // A day set to Not working (a holiday, a day off) is not copied, like a Closed Date.
+        const sourceNotWorking = isNotWorkingChange(named.extension, source);
         for (let week = 1; week <= input.copyForwardWeeks; week++) {
           const target = monday.plus({ days: dayIndex + 7 * week }).toISODate()!;
           const targetDay = resolveDay(named.extension, target);
-          if (targetDay.closedDate) skipped.push({ date: target, reason: 'closed-date' });
+          if (sourceNotWorking) skipped.push({ date: target, reason: 'not-working' });
+          else if (targetDay.closedDate) skipped.push({ date: target, reason: 'closed-date' });
           else if (targetDay.changed) skipped.push({ date: target, reason: 'already-changed' });
           else writeDate(target, sourceDay.ranges);
         }

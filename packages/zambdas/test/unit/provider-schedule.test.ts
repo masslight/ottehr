@@ -395,6 +395,30 @@ describe('save-provider-hours: writes', () => {
     expect(overrides[key(day(9))]).toBeUndefined();
   });
 
+  it('copy forward does not copy a day set to Not working (a holiday or vacation)', async () => {
+    const result = await save(
+      makeInput({
+        action: 'save-week',
+        scheduleId: IDS.sickSchedule,
+        days: [
+          { date: day(0), ranges: [{ start: '08:30', end: '12:00' }] },
+          { date: day(3), ranges: [] },
+        ],
+        copyForwardWeeks: 2,
+      })
+    );
+    const body = JSON.parse(result.body) as SaveProviderHoursResponse;
+    expect(body.skipped).toEqual(
+      expect.arrayContaining([
+        { date: day(10), reason: 'not-working' },
+        { date: day(17), reason: 'not-working' },
+      ])
+    );
+    const ext = written()[IDS.sickSchedule];
+    expect(ext.closures).toEqual([{ type: ClosureType.OneDay, start: key(day(3)), end: '', notWorking: true }]);
+    expect(ext.scheduleOverrides[key(day(7))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
+  });
+
   it('set-normal-week writes ranges and legacy fields to the named schedule', async () => {
     await save(
       makeInput({

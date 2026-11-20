@@ -44,6 +44,10 @@ export const hasClosedDate = (extension: ScheduleExtension, isoDate: string): bo
 const isNotWorkingClosureFor = (closure: Closure, isoDate: string): boolean =>
   closure.notWorking === true && closure.type === ClosureType.OneDay && closureCovers(closure, isoDate);
 
+/** The date is set to "Not working" from Edit hours (a one-day change, not an Admin Closed Date). */
+export const isNotWorkingChange = (extension: ScheduleExtension, isoDate: string): boolean =>
+  (extension.closures ?? []).some((c) => isNotWorkingClosureFor(c, isoDate));
+
 /** The normal-week ranges for a weekday ([] = not working). */
 export const normalRangesForWeekday = (extension: ScheduleExtension, weekday: DOW): MinuteRange[] => {
   const day = extension.schedule[weekday];
@@ -63,7 +67,7 @@ export interface ResolvedDay {
 /** Hours for one date: Closed Date → "Not working" change → date override → normal week. */
 export const resolveDay = (extension: ScheduleExtension, isoDate: string): ResolvedDay => {
   if (hasClosedDate(extension, isoDate)) return { ranges: [], closedDate: true, changed: false };
-  if ((extension.closures ?? []).some((c) => isNotWorkingClosureFor(c, isoDate))) {
+  if (isNotWorkingChange(extension, isoDate)) {
     return { ranges: [], closedDate: false, changed: true };
   }
   const override = extension.scheduleOverrides?.[toOverrideKey(isoDate)];
