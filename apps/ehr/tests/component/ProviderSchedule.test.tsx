@@ -130,6 +130,18 @@ describe('Booking card', () => {
     expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
   });
 
+  it('warns that the provider is at an office that isn’t picked, and still lets staff continue', () => {
+    const ortega = fixtureResponse().providers[2];
+    const here = {
+      ...ortega,
+      schedules: ortega.schedules.filter((s) => s.locationId === BLUE_SPRINGS),
+      elsewhere: [{ date: FIXTURE_DATE, locationName: "Lee's Summit", ranges: [{ start: '13:00', end: '17:00' }] }],
+    };
+    wrap(<BookingCard target={{ day: buildProviderDay(here, FIXTURE_DATE), minute: H(14) }} onClose={vi.fn()} />);
+    expect(screen.getByText("Marcus Ortega is at Lee's Summit then (1:00pm–5:00pm).")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+  });
+
   it('has no warnings on open time and passes the provider’s own schedule details', () => {
     wrap(<BookingCard target={{ day: lin, minute: H(11) }} onClose={vi.fn()} />);
     expect(screen.queryByText('Check before booking')).toBeNull();

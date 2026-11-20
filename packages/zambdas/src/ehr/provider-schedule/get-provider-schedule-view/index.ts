@@ -23,6 +23,7 @@ import {
   GetProviderScheduleViewInputSchema,
   GetProviderScheduleViewResponse,
   ProviderScheduleDay,
+  ProviderScheduleElsewhere,
   ProviderScheduleItem,
   ProviderScheduleProvider,
   ProviderScheduleVisit,
@@ -126,7 +127,71 @@ export const performEffect = async (
     );
   }
 
+  if (locationIds && providers.size > 0) {
+    const elsewhere = await loadElsewhere(oystehr, [...providers.keys()], locationIds, dates);
+    for (const [id, list] of elsewhere) {
+      const provider = providers.get(id);
+      if (provider) provider.elsewhere = list;
+    }
+  }
+
   return { providers: [...providers.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+};
+
+/**
+ * Working hours of the shown providers at the locations not picked, per date, so the page can show them as
+ * "At <office>". Only location names and hours; no visits are loaded. Practitioner ids come from the FHIR results.
+ */
+const loadElsewhere = async (
+  oystehr: Oystehr,
+  practitionerIds: string[],
+  pickedLocationIds: string[],
+  dates: string[]
+): Promise<Map<string, ProviderScheduleElsewhere[]>> => {
+  const picked = new Set(pickedLocationIds.map((id) => `Location/${id}`));
+  const resources: FhirResource[] = [];
+  for (let i = 0; i < practitionerIds.length; i += ACTOR_CHUNK_SIZE) {
+    resources.push(
+      ...(await getAllFhirSearchPages<FhirResource>(
+        {
+          resourceType: 'PractitionerRole',
+          params: [
+            {
+              name: 'practitioner',
+              value: practitionerIds
+                .slice(i, i + ACTOR_CHUNK_SIZE)
+                .map((id) => `Practitioner/${id}`)
+                .join(','),
+            },
+            { name: 'active', value: 'true' },
+            { name: '_revinclude', value: 'Schedule:actor:PractitionerRole' },
+            { name: '_include', value: 'PractitionerRole:location' },
+          ],
+        },
+        oystehr
+      ))
+    );
+  }
+  const byRef = new Map(resources.map((r) => [`${r.resourceType}/${r.id}`, r]));
+  const result = new Map<string, ProviderScheduleElsewhere[]>();
+  for (const r of resources) {
+    if (r.resourceType !== 'Schedule' || r.active === false) continue;
+    const role = byRef.get(r.actor?.[0]?.reference ?? '') as PractitionerRole | undefined;
+    const locationRef = role?.location?.[0]?.reference;
+    const practitionerId = getIdFromReference(role?.practitioner?.reference);
+    const extension = getScheduleExtension(r);
+    if (!role || role.active === false || !locationRef || picked.has(locationRef) || !practitionerId || !extension) {
+      continue;
+    }
+    const locationName = (byRef.get(locationRef) as Location | undefined)?.name ?? '';
+    const list = result.get(practitionerId) ?? [];
+    for (const date of dates) {
+      const { ranges } = resolveDay(extension, date);
+      if (ranges.length) list.push({ date, locationName, ranges: toScheduleTimeRanges(ranges) });
+    }
+    result.set(practitionerId, list);
+  }
+  return result;
 };
 
 const makeScheduleItem = (

@@ -2,6 +2,7 @@ import { alpha, Box, Button, ButtonBase, Chip, Typography, useTheme } from '@mui
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
 import {
+  elsewhereText,
   fittingGaps,
   formatShortDate,
   formatTime,
@@ -149,19 +150,24 @@ export function MonthCalendar({
                       </Typography>
                     )}
                   </Box>
+                  {day.elsewhere.length > 0 && (
+                    <Typography variant="caption" color="text.disabled">
+                      {elsewhereText(day)}
+                    </Typography>
+                  )}
                   {hoursMode ? (
                     <>
-                      {off ? (
-                        <Typography variant="caption" color="text.disabled">
-                          Not working
-                        </Typography>
-                      ) : (
-                        day.ranges.map((r) => (
-                          <Typography key={r.start} variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                            {formatTime(r.start).slice(0, -2)}–{formatTime(r.end).slice(0, -2)}
-                          </Typography>
-                        ))
-                      )}
+                      {off
+                        ? day.elsewhere.length === 0 && (
+                            <Typography variant="caption" color="text.disabled">
+                              Not working
+                            </Typography>
+                          )
+                        : day.ranges.map((r) => (
+                            <Typography key={r.start} variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                              {formatTime(r.start).slice(0, -2)}–{formatTime(r.end).slice(0, -2)}
+                            </Typography>
+                          ))}
                       {outside.length > 0 && (
                         <Typography
                           variant="caption"
@@ -179,7 +185,7 @@ export function MonthCalendar({
                     </>
                   ) : (
                     <>
-                      {off && day.visits.length === 0 && (
+                      {off && day.visits.length === 0 && day.elsewhere.length === 0 && (
                         <Typography variant="caption" color="text.disabled">
                           Not working
                         </Typography>

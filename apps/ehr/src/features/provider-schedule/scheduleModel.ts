@@ -149,6 +149,8 @@ export interface ProviderDay {
   /** Any schedule's hours differ from its normal week. */
   changed: boolean;
   serviceOnly: ServiceOnlyWindow[];
+  /** Working time at offices that aren't picked: unavailable here, shown as "At <office>". */
+  elsewhere: { locationName: string; ranges: MinuteRange[] }[];
 }
 
 export const buildProviderDay = (provider: ProviderScheduleProvider, date: string): ProviderDay => {
@@ -182,6 +184,14 @@ export const buildProviderDay = (provider: ProviderScheduleProvider, date: strin
     }
   }
   const parts = [...byLocation.values()].sort((a, b) => (a.ranges[0]?.start ?? 9999) - (b.ranges[0]?.start ?? 9999));
+  const elsewhere = new Map<string, MinuteRange[]>();
+  for (const e of provider.elsewhere ?? []) {
+    if (e.date !== date) continue;
+    elsewhere.set(
+      e.locationName,
+      mergeRanges([...(elsewhere.get(e.locationName) ?? []), ...rangesToMinutes(e.ranges)])
+    );
+  }
   return {
     provider,
     date,
@@ -192,10 +202,19 @@ export const buildProviderDay = (provider: ProviderScheduleProvider, date: strin
     closedDate: anyDay && allClosed,
     changed,
     serviceOnly: parts.flatMap(serviceOnlyWindows),
+    elsewhere: [...elsewhere].map(([locationName, ranges]) => ({ locationName, ranges })),
   };
 };
 
 export const isNotWorking = (day: ProviderDay): boolean => day.ranges.length === 0;
+
+/** "At Lee's Summit 1:00–5:00" for the provider's time at offices that aren't picked; '' when none. */
+export const elsewhereText = (day: ProviderDay): string =>
+  day.elsewhere.map((e) => `At ${e.locationName} ${formatRanges(e.ranges)}`).join(' · ');
+
+/** The office that isn't picked where the provider is at `minute`, if any. */
+export const elsewhereAt = (day: ProviderDay, minute: number): string | undefined =>
+  day.elsewhere.find((e) => e.ranges.some((r) => minute >= r.start && minute < r.end))?.locationName;
 
 /** One schedule's hours on a date. */
 export const rangesOnDate = (schedule: ProviderScheduleItem, date: string): MinuteRange[] =>
@@ -343,6 +362,11 @@ export const bookingWarnings = (
       );
     }
   }
+  for (const e of day.elsewhere) {
+    for (const r of e.ranges.filter((range) => range.start < end && range.end > start)) {
+      warnings.push(`${name} is at ${e.locationName} then (${formatTime(r.start)}–${formatTime(r.end)}).`);
+    }
+  }
   if (serviceId) {
     const window = day.serviceOnly.find((w) => start >= w.start && start < w.end);
     if (window && !window.serviceIds.includes(serviceId)) {
@@ -398,8 +422,9 @@ export const isArrived = (status: VisitStatusLabel): boolean => !NOT_ARRIVED.inc
 
 /** Day grid hours (req 44): earliest start to latest end among the shown days, on whole hours; 8am–6pm when none. */
 export const gridBounds = (days: ProviderDay[]): MinuteRange => {
-  const starts = days.flatMap((d) => [...d.ranges.map((r) => r.start), ...d.visits.map((v) => v.start)]);
-  const ends = days.flatMap((d) => [...d.ranges.map((r) => r.end), ...d.visits.map((v) => v.end)]);
+  const all = (d: ProviderDay): MinuteRange[] => [...d.ranges, ...d.elsewhere.flatMap((e) => e.ranges), ...d.visits];
+  const starts = days.flatMap((d) => all(d).map((r) => r.start));
+  const ends = days.flatMap((d) => all(d).map((r) => r.end));
   if (!starts.length) return { start: 8 * 60, end: 18 * 60 };
   return {
     start: Math.max(0, Math.floor(Math.min(...starts) / 60) * 60),

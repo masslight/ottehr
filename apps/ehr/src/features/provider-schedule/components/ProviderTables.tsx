@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { Fragment, ReactElement } from 'react';
 import { ProviderScheduleProvider } from 'utils/lib/types/api/schedules/provider-schedule';
 import {
+  elsewhereText,
   fittingGaps,
   formatDate,
   isNotWorking,
@@ -102,7 +103,7 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
                   >
                     {off ? (
                       <Typography variant="caption" color="text.disabled">
-                        Off
+                        {elsewhereText(day) || 'Off'}
                       </Typography>
                     ) : (
                       <>

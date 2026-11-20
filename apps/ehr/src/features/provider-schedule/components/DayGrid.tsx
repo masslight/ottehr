@@ -3,6 +3,7 @@ import { alpha, Box, Theme, Tooltip, TooltipProps, Typography, useTheme } from '
 import { MouseEvent, ReactElement, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MinuteRange } from 'utils/lib/utils/scheduleRanges';
 import {
+  elsewhereAt,
   fittingGaps,
   formatTime,
   Gap,
@@ -229,7 +230,7 @@ function DayColumn({
   const gaps = useMemo(() => openGaps(day, now), [day, now]);
   const fits = useMemo(() => fittingGaps(gaps, fitLength), [gaps, fitLength]);
   const visits = useMemo(() => layoutVisits(day.visits), [day.visits]);
-  const offTime = notWorking ? [] : subtractRanges([bounds], day.ranges);
+  const offTime = notWorking && !day.elsewhere.length ? [] : subtractRanges([bounds], day.ranges);
   const earliestBookable =
     day.date < now.date ? Infinity : day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : -Infinity;
   const canBook = interactive && !notWorking && earliestBookable !== Infinity;
@@ -271,8 +272,19 @@ function DayColumn({
       }}
     >
       {notWorking &&
+        !day.elsewhere.length &&
         box(bounds, { background: '#F4F5F7', p: 1 }, 'off', <Typography variant="body2">Not working</Typography>)}
       {offTime.map((r) => box(r, { background: HATCH }, `off-${r.start}`))}
+      {day.elsewhere.flatMap((e) =>
+        e.ranges.map((r) =>
+          box(
+            r,
+            { bgcolor: '#E2E5E9', px: 0.75, py: 0.25 },
+            `elsewhere-${e.locationName}-${r.start}`,
+            <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>At {e.locationName}</Typography>
+          )
+        )
+      )}
       {day.serviceOnly.map((w) =>
         box(
           w,
@@ -346,7 +358,9 @@ function DayColumn({
             sx={{ fontSize: 11, fontWeight: 500, lineHeight: `${ROW_HEIGHT - 2}px`, px: 0.5 }}
             color="primary"
           >
-            {CUE[timeKind(day.ranges, hover)]}
+            {elsewhereAt(day, hover)
+              ? `At ${elsewhereAt(day, hover)} · click to book anyway`
+              : CUE[timeKind(day.ranges, hover)]}
           </Typography>
         )}
       {visits.map((v) => (

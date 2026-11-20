@@ -68,11 +68,11 @@ const fakeSearch = vi.fn(async ({ resourceType, params }: { resourceType: string
     );
     result = [schedule, role].filter((r): r is Schedule | PractitionerRole => !!r);
   } else if (resourceType === 'PractitionerRole') {
-    const practitioner = param(params, 'practitioner')[0];
+    const practitioners = param(params, 'practitioner')[0]?.split(',');
     const locations = param(params, 'location')[0]?.split(',');
     const roles = all<PractitionerRole>('PractitionerRole').filter(
       (r) =>
-        (!practitioner || r.practitioner?.reference === practitioner) &&
+        (!practitioners || practitioners.includes(r.practitioner?.reference ?? '')) &&
         (!locations || locations.includes(r.location?.[0]?.reference ?? ''))
     );
     const refs = new Set(roles.map((r) => `PractitionerRole/${r.id}`));
@@ -565,5 +565,40 @@ describe('get-provider-schedule-view', () => {
     expect(param(appointmentSearch.params, 'actor')[0].split(',').sort()).toEqual(
       ['PractitionerRole/pr-sick', 'PractitionerRole/pr-well'].sort()
     );
+  });
+
+  it("with one office picked, adds the provider's hours at their other office (name and hours, no visits)", async () => {
+    asUser('Staff');
+    const start = MONDAY.plus({ hours: 9 });
+    store.resources.push(
+      { resourceType: 'Patient', id: 'pat-2', name: [{ given: ['Ava'], family: 'Brooks' }] } as Patient,
+      {
+        resourceType: 'Appointment',
+        id: 'appt-other',
+        status: 'booked',
+        start: start.toUTC().toISO()!,
+        end: start.plus({ minutes: 30 }).toUTC().toISO()!,
+        participant: [
+          { actor: { reference: 'Patient/pat-2' }, status: 'accepted' },
+          { actor: { reference: 'PractitionerRole/pr-other' }, status: 'accepted' },
+        ],
+      } as Appointment
+    );
+    const result = await view(makeInput({ startDate: day(0), endDate: day(6), locationIds: [IDS.location] }));
+    const provider = (JSON.parse(result.body) as GetProviderScheduleViewResponse).providers[0];
+    expect(provider.schedules.map((s) => s.locationId)).not.toContain(IDS.otherLocation);
+    expect(provider.elsewhere).toEqual(
+      [0, 1, 2, 3, 4].map((offset) => ({
+        date: day(offset),
+        locationName: "Lee's Summit",
+        ranges: [{ start: '08:00', end: '12:00' }],
+      }))
+    );
+    expect(result.body).not.toContain('Ava Brooks');
+    const appointmentSearch = fakeSearch.mock.calls.find((c) => c[0].resourceType === 'Appointment')![0];
+    expect(param(appointmentSearch.params, 'actor')[0]).not.toContain('pr-other');
+
+    const everywhere = await view(makeInput({ startDate: day(0), endDate: day(6) }));
+    expect((JSON.parse(everywhere.body) as GetProviderScheduleViewResponse).providers[0].elsewhere).toBeUndefined();
   });
 });

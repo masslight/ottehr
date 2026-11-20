@@ -1,6 +1,7 @@
 import { alpha, Box, Chip, Tooltip, Typography, useTheme } from '@mui/material';
 import { ReactElement } from 'react';
 import {
+  elsewhereText,
   fittingGaps,
   formatDate,
   formatRanges,
@@ -20,17 +21,22 @@ import { cardTooltipProps } from './DayGrid';
 const ROW = 7;
 
 export const dayHoursText = (day: ProviderDay): string =>
-  day.parts.length > 1
-    ? day.parts
-        .filter((p) => p.ranges.length)
-        .map((p) => `${p.locationName} ${formatRanges(p.ranges)}`)
-        .join(' · ')
-    : formatRanges(day.ranges);
+  [
+    day.parts.length > 1
+      ? day.parts
+          .filter((p) => p.ranges.length)
+          .map((p) => `${p.locationName} ${formatRanges(p.ranges)}`)
+          .join(' · ')
+      : formatRanges(day.ranges),
+    elsewhereText(day),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
 /** "8:30–12:00, 1:50–4:30 · 14 booked · 140 min open" (past days leave out the minutes open; req 5). */
 export const daySummaryText = (day: ProviderDay, now: Now): string =>
   isNotWorking(day)
-    ? 'Not working'
+    ? elsewhereText(day) || 'Not working'
     : [
         dayHoursText(day),
         `${day.visits.length} booked`,
@@ -70,7 +76,7 @@ function DayLayout({ day, now, fitLength }: { day: ProviderDay; now: Now; fitLen
         {daySummaryText(day, now)}
         {fitText(day, now, fitLength) && ` · ${fitText(day, now, fitLength)}`}
       </Typography>
-      {!notWorking && (
+      {(!notWorking || day.elsewhere.length > 0) && (
         <Box
           sx={{ position: 'relative', ml: 5, borderLeft: `1px solid ${theme.palette.divider}`, height: y(bounds.end) }}
         >
@@ -96,6 +102,17 @@ function DayLayout({ day, now, fitLength }: { day: ProviderDay; now: Now; fitLen
           )}
           {day.serviceOnly.map((w) =>
             abs(y(w.start), y(w.end) - y(w.start), { bgcolor: alpha(theme.palette.success.main, 0.08) }, `w${w.start}`)
+          )}
+          {day.elsewhere.flatMap((e) =>
+            e.ranges.map((r) =>
+              abs(
+                y(r.start),
+                y(r.end) - y(r.start),
+                { bgcolor: '#E2E5E9', fontSize: 10, px: 0.5, color: 'text.secondary' },
+                `e${e.locationName}${r.start}`,
+                <>At {e.locationName}</>
+              )
+            )
           )}
           {fits.map((g) =>
             abs(

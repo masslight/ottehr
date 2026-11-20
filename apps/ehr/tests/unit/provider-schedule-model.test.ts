@@ -66,6 +66,19 @@ describe('provider schedule model', () => {
     expect(bookingWarnings(lin, H(11))).toEqual([]);
   });
 
+  it("shows and warns about the provider's time at an office that isn't picked", () => {
+    const ortegaHere = {
+      ...providers[2],
+      schedules: providers[2].schedules.filter((s) => s.locationName === 'Blue Springs'),
+      elsewhere: [{ date: FIXTURE_DATE, locationName: "Lee's Summit", ranges: [{ start: '13:00', end: '17:00' }] }],
+    };
+    const day = buildProviderDay(ortegaHere, FIXTURE_DATE);
+    expect(day.elsewhere).toEqual([{ locationName: "Lee's Summit", ranges: [{ start: H(13), end: H(17) }] }]);
+    expect(bookingWarnings(day, H(14))).toContain("Marcus Ortega is at Lee's Summit then (1:00pm–5:00pm).");
+    expect(bookingWarnings(day, H(9))).toEqual([]);
+    expect(gridBounds([day]).end).toBe(H(17));
+  });
+
   it('adds the length and service warnings on Add Visit (req 15, 43)', () => {
     expect(bookingWarnings(lin, H(11, 50), 20)).toEqual(['Runs 10 min into blocked time (12:00pm–1:50pm).']);
     expect(bookingWarnings(lin, H(16, 20), 20)).toEqual(["Ends at 4:40pm, 10 min past Avery Lin's hours."]);

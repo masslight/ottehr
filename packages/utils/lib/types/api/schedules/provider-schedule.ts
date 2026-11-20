@@ -102,10 +102,20 @@ export interface ProviderScheduleItem {
   days: ProviderScheduleDay[];
 }
 
+/** Working hours on one date at a location that isn't picked; shown as "At <office>" (no visits, no patient data). */
+export interface ProviderScheduleElsewhere {
+  /** yyyy-MM-dd */
+  date: string;
+  locationName: string;
+  ranges: ScheduleTimeRange[];
+}
+
 export interface ProviderScheduleProvider {
   practitionerId: string;
   name: string;
   schedules: ProviderScheduleItem[];
+  /** Only when locations are picked: the provider's working hours at their other locations. */
+  elsewhere?: ProviderScheduleElsewhere[];
 }
 
 export interface GetProviderScheduleViewResponse {
