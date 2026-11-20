@@ -26,6 +26,7 @@ import { createClinicalOystehrClient, getParticipantFromAppointment } from '../.
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { AuditableZambdaEndpoints, createAuditEvent } from '../../../shared/userAuditLog';
+import { rescheduleSlotOptions } from '../helpers';
 import { validateRequestParameters } from './validateRequestParameters';
 
 export interface UpdateAppointmentInput extends UpdateAppointmentParameters {
@@ -51,10 +52,9 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
-  const slot = normalizeSlotToUTC(inputSlot);
+  const requestedSlot = normalizeSlotToUTC(inputSlot);
 
-  const startTime = slot.start;
-  const endTime = slot.end;
+  const startTime = requestedSlot.start;
   if (!checkValidBookingTime(startTime)) {
     throw APPOINTMENT_CANT_BE_IN_PAST_ERROR;
   }
@@ -145,10 +145,21 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
     },
   };
 
+  // The moved visit keeps its own length, whatever end the client sent.
+  const slotOptions = await rescheduleSlotOptions(fhirAppointment, oystehr);
+  const slot: Slot = slotOptions.slotLengthMinutes
+    ? {
+        ...requestedSlot,
+        end: DateTime.fromISO(startTime).plus({ minutes: slotOptions.slotLengthMinutes }).setZone('UTC').toISO()!,
+      }
+    : requestedSlot;
+  const endTime = slot.end;
+
   const { availableSlots } = await getAvailableSlotsForSchedules(
     {
       now: DateTime.now(),
       scheduleList: scheduleData.scheduleList,
+      ...slotOptions,
     },
     oystehr
   );

@@ -13,6 +13,7 @@ import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
+import { rescheduleSlotOptions } from '../appointment/helpers';
 
 export const bodySchema = z.object({
   appointmentID: z.string().uuid(),
@@ -147,6 +148,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     {
       now: DateTime.now(),
       scheduleList: [{ schedule: fhirSchedule, owner: scheduleOwner }],
+      ...(await rescheduleSlotOptions(fhirAppointment, oystehr)),
     },
     oystehr
   );

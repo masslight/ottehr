@@ -1,6 +1,9 @@
 import Oystehr from '@oystehr/sdk';
-import { Coding, DocumentReference, Extension, Organization, Practitioner, Questionnaire } from 'fhir/r4b';
+import { Appointment, Coding, DocumentReference, Extension, Organization, Practitioner, Questionnaire } from 'fhir/r4b';
+import { DateTime } from 'luxon';
+import { SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
 import { getCanonicalQuestionnaire } from 'utils/lib/fhir/questionnaires';
+import { resolveServiceCategory } from 'utils/lib/fhir/serviceCategoryResolution';
 import { IN_PERSON_INTAKE_PAPERWORK_CANONICAL } from 'utils/lib/ottehr-config/intake-paperwork';
 import { VIRTUAL_INTAKE_PAPERWORK_CANONICAL } from 'utils/lib/ottehr-config/intake-paperwork-virtual';
 import { PatientAccountResponse } from 'utils/lib/types/api/patient-account';
@@ -143,3 +146,25 @@ export async function getRelatedResources(
 
   return { documents, accountInfo };
 }
+
+/**
+ * The visit's own length and its service's Cadence, so the reschedule list offers times as long as the visit
+ * and the moved visit keeps its length.
+ */
+export const rescheduleSlotOptions = async (
+  appointment: Appointment,
+  oystehr: Oystehr
+): Promise<{ slotLengthMinutes?: number; cadenceMinutes?: number }> => {
+  const length =
+    appointment.start && appointment.end
+      ? Math.round(DateTime.fromISO(appointment.end).diff(DateTime.fromISO(appointment.start), 'minutes').minutes)
+      : appointment.minutesDuration;
+  const code = (appointment.serviceCategory ?? [])
+    .flatMap((cc) => cc.coding ?? [])
+    .find((c) => c.system === SERVICE_CATEGORY_SYSTEM)?.code;
+  const cadenceMinutes = code ? (await resolveServiceCategory(code, oystehr))?.cadenceMinutes : undefined;
+  return {
+    ...(length && length > 0 && { slotLengthMinutes: length }),
+    ...(cadenceMinutes && { cadenceMinutes }),
+  };
+};
