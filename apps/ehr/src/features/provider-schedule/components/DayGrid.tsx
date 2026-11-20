@@ -431,7 +431,9 @@ function VisitBlock({
         component="button"
         type="button"
         data-testid="schedule-visit"
-        aria-label={`${patientName}, ${formatTime(visit.start)}${visit.doubleBooked ? ', double-booked' : ''}`}
+        aria-label={`${patientName}, ${formatTime(visit.start)}${visit.doubleBooked ? ', double-booked' : ''}${
+          arrived ? ', arrived' : ''
+        }`}
         onClick={(e: MouseEvent) => {
           e.stopPropagation();
           if (interactive) onClick();

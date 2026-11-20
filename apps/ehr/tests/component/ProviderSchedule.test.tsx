@@ -84,6 +84,12 @@ describe('Schedule page views', () => {
     );
   });
 
+  it('Day view tells screen readers a visit has arrived', async () => {
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+    const grid = await screen.findByTestId('schedule-day-grid');
+    expect(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40am.*, arrived$/ })).toBeTruthy();
+  });
+
   it('Week view with all providers loads Monday to Sunday and shows one row per provider', async () => {
     wrap(<ProviderSchedulePage />, `/schedule?view=week&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     const table = await screen.findByTestId('schedule-week-table');
