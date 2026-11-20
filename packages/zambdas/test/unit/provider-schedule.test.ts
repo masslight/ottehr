@@ -676,6 +676,28 @@ describe('get-provider-schedule-view', () => {
     );
   });
 
+  it('lists providers by last name, then first name, showing first name first', async () => {
+    asUser('Staff');
+    const others = [
+      ['00000000-0000-4000-8000-0000000000c1', 'Aaron', 'Young'],
+      ['00000000-0000-4000-8000-0000000000c2', 'Zoe', 'Adams'],
+      ['00000000-0000-4000-8000-0000000000c3', 'Adam', 'Nair'],
+    ];
+    others.forEach(([id, given, family], i) => {
+      const roleId = `pr-extra-${i}`;
+      store.resources.push(
+        { resourceType: 'Practitioner', id, name: [{ given: [given], family }] },
+        { ...role(roleId, IDS.location), practitioner: { reference: `Practitioner/${id}` } },
+        schedule(`00000000-0000-4000-8000-00000000000${i + 4}`, roleId, {
+          schedule: weekOf(makeProviderScheduleDay(MORNING)),
+        })
+      );
+    });
+    const result = await view(makeInput({ startDate: day(0), endDate: day(0), locationIds: [IDS.location] }));
+    const names = (JSON.parse(result.body) as GetProviderScheduleViewResponse).providers.map((p) => p.name);
+    expect(names).toEqual(['Zoe Adams', 'Adam Nair', 'Priya Nair', 'Aaron Young']);
+  });
+
   it("with one office picked, adds the provider's hours at their other office (name and hours, no visits)", async () => {
     asUser('Staff');
     const start = MONDAY.plus({ hours: 9 });

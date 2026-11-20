@@ -15,7 +15,7 @@ import { DateTime } from 'luxon';
 import { SCHEDULE_DISPLAY_NAME_EXTENSION_URL, SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getPractitionerRoleAllCategories, parseServiceCategoryAbbreviation } from 'utils/lib/fhir/healthcareService';
-import { getFullName } from 'utils/lib/fhir/patient';
+import { getFirstName, getFullName, getLastName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { resolveServiceCategoryAbbreviation } from 'utils/lib/helpers/helpers';
 import {
@@ -109,6 +109,8 @@ export const performEffect = async (
   const visitsBySchedule = await loadVisits(oystehr, loaded, startDate, endDate, supervisorApprovalEnabled ?? false);
 
   const providers = new Map<string, ProviderScheduleProvider>();
+  // Last name, then first name (req 4); names still show first name first.
+  const sortKeys = new Map<string, string[]>();
   for (const item of loaded) {
     const practitionerRef = item.role.practitioner?.reference;
     const practitioner = practitionerRef ? (byRef.get(practitionerRef) as Practitioner | undefined) : undefined;
@@ -122,6 +124,7 @@ export const performEffect = async (
       schedules: [],
     };
     providers.set(practitioner.id, provider);
+    sortKeys.set(practitioner.id, [getLastName(practitioner) ?? '', getFirstName(practitioner) ?? '', provider.name]);
     provider.schedules.push(
       makeScheduleItem(item, location, byRef, dates, visitsBySchedule.get(item.schedule.id) ?? [])
     );
@@ -135,7 +138,11 @@ export const performEffect = async (
     }
   }
 
-  return { providers: [...providers.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+  const byName = (a: ProviderScheduleProvider, b: ProviderScheduleProvider): number => {
+    const [keyA, keyB] = [sortKeys.get(a.practitionerId)!, sortKeys.get(b.practitionerId)!];
+    return keyA.map((part, i) => part.localeCompare(keyB[i])).find((c) => c !== 0) ?? 0;
+  };
+  return { providers: [...providers.values()].sort(byName) };
 };
 
 /**
