@@ -50,26 +50,30 @@ const role: PractitionerRole = {
   practitioner: { reference: 'Practitioner/dr-1' },
 };
 const SLOT_ID = '6f1c2a4e-1111-4b2a-9c3d-000000000001';
-const slotAt = (hour: number, minute = 0, id = SLOT_ID): Slot => ({
+const slotAt = (hour: number, minute = 0, id = SLOT_ID, length = 15): Slot => ({
   resourceType: 'Slot',
   id,
   status: 'busy',
   start: DAY.plus({ hours: hour, minutes: minute }).toISO()!,
-  end: DAY.plus({ hours: hour, minutes: minute + 15 }).toISO()!,
+  end: DAY.plus({ hours: hour, minutes: minute + length }).toISO()!,
   schedule: { reference: 'Schedule/sched-1' },
   serviceCategory: [SlotServiceCategory.inPersonServiceMode],
 });
 
 /** Answers the reads create-appointment's validation makes: the Slot bundle, busy Slots, peers. */
-const makeOystehr = (slot: Slot, otherBusy: Slot[]): Oystehr & { fhir: { delete: ReturnType<typeof vi.fn> } } =>
+const makeOystehr = (
+  slot: Slot,
+  otherBusy: Slot[],
+  sched: Schedule = schedule
+): Oystehr & { fhir: { delete: ReturnType<typeof vi.fn> } } =>
   ({
     fhir: {
       search: vi.fn(async ({ resourceType, params }: { resourceType: string; params: { name: string }[] }) => {
         const has = (name: string): boolean => params.some((p) => p.name === name);
-        if (resourceType === 'Slot' && has('_id')) return { unbundle: () => [slot, schedule, role] };
+        if (resourceType === 'Slot' && has('_id')) return { unbundle: () => [slot, sched, role] };
         if (resourceType === 'Slot') return { unbundle: () => [slot, ...otherBusy] };
-        if (resourceType === 'Schedule') return { unbundle: () => [schedule, role] };
-        if (resourceType === 'PractitionerRole') return { unbundle: () => [role, schedule] };
+        if (resourceType === 'Schedule') return { unbundle: () => [sched, role] };
+        if (resourceType === 'PractitionerRole') return { unbundle: () => [role, sched] };
         return { unbundle: () => [] };
       }),
       delete: vi.fn(async () => undefined),
@@ -218,6 +222,53 @@ describe('create-appointment: staff may start a visit on any open 10-minute row 
   it('refuses staff off a 10-minute row (8:43)', async () => {
     serviceCadence = 15;
     const oystehr = makeOystehr(slotAt(8, 43), []);
+    await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).rejects.toMatchObject({
+      code: APIErrorCode.SLOT_UNAVAILABLE,
+    });
+  });
+});
+
+describe('create-appointment: the 10-minute rows also apply to provider days still in whole hours (R3-C3)', () => {
+  const wholeHours = {
+    open: 8,
+    close: 17,
+    openingBuffer: 0,
+    closingBuffer: 0,
+    workingDay: true,
+    hours: Array.from({ length: 9 }, (_, i) => ({ hour: 8 + i, capacity: 4, providers: 1 })),
+  };
+  const legacy: Schedule = {
+    ...schedule,
+    extension: [
+      {
+        url: SCHEDULE_EXTENSION_URL,
+        valueString: JSON.stringify({
+          schedule: Object.fromEntries(
+            ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map((d) => [d, wholeHours])
+          ),
+          scheduleOverrides: {},
+          closures: [],
+        }),
+      },
+      { url: TIMEZONE_EXTENSION_URL, valueString: TZ },
+    ],
+  };
+
+  it.each([20, 30])('accepts a staff booking at 8:10 for a %i-min service, without override', async (length) => {
+    const oystehr = makeOystehr(slotAt(8, 10, SLOT_ID, length), [], legacy);
+    await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).resolves.toBeDefined();
+    expect(oystehr.fhir.delete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a patient at 8:10 (patients keep the offered-slot grid)', async () => {
+    const slot = { ...slotAt(8, 10, SLOT_ID, 20), status: 'busy-tentative' as const };
+    await expect(
+      createAppointmentComplexValidation(basicInput(patientUser), makeOystehr(slot, [], legacy))
+    ).rejects.toMatchObject({ code: APIErrorCode.SLOT_UNAVAILABLE });
+  });
+
+  it('refuses staff at 8:10 when it overlaps another visit', async () => {
+    const oystehr = makeOystehr(slotAt(8, 10, SLOT_ID, 20), [slotAt(8, 20, 'other-booking', 20)], legacy);
     await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).rejects.toMatchObject({
       code: APIErrorCode.SLOT_UNAVAILABLE,
     });
