@@ -19,7 +19,12 @@ import {
 } from 'utils/lib/types/api/schedules/provider-schedule';
 import { ClosureType } from 'utils/lib/types/common';
 import { APIErrorCode } from 'utils/lib/types/errors';
-import { makeProviderOverrideDay, makeProviderScheduleDay, MinuteRange } from 'utils/lib/utils/scheduleRanges';
+import {
+  makeProviderOverrideDay,
+  makeProviderScheduleDay,
+  MinuteRange,
+  toScheduleTimeRanges,
+} from 'utils/lib/utils/scheduleRanges';
 import { DailySchedule, ScheduleDay, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZambdaInput } from '../../src/shared/types/common';
@@ -442,6 +447,45 @@ describe('save-provider-hours: writes', () => {
     const again = written()[IDS.sickSchedule].scheduleOverrides;
     expect(again[key(day(7))]).toMatchObject({ ranges: [{ start: '09:00', end: '12:00' }], copiedFrom: day(0) });
     expect(again[key(day(8))].ranges).toEqual([{ start: '10:00', end: '11:00' }]);
+  });
+
+  it('Save week writes only days whose hours changed; an untouched copied day stays copied (R2-C3)', async () => {
+    seed({
+      sick: {
+        scheduleOverrides: {
+          [key(day(8))]: { ...makeProviderOverrideDay([{ start: H(8, 30), end: H(12) }]), copiedFrom: day(1) },
+        },
+      },
+    });
+    const morning = toScheduleTimeRanges(MORNING);
+    const days = [7, 8, 9, 10, 11, 12, 13].map((i) => ({
+      date: day(i),
+      ranges:
+        i === 8
+          ? [{ start: '08:30', end: '12:00' }]
+          : i === 10
+          ? [{ start: '09:00', end: '12:00' }]
+          : i > 11
+          ? []
+          : morning,
+    }));
+    const result = await save(makeInput({ action: 'save-week', scheduleId: IDS.sickSchedule, days }));
+    expect(JSON.parse(result.body).savedDates).toEqual([day(10)]);
+    const overrides = written()[IDS.sickSchedule].scheduleOverrides;
+    expect(overrides[key(day(8))]).toMatchObject({ copiedFrom: day(1) });
+    expect(overrides[key(day(10))].ranges).toEqual([{ start: '09:00', end: '12:00' }]);
+  });
+
+  it('copy forward counts only the days it changed (a normal day off copied as off is not set)', async () => {
+    const morning = toScheduleTimeRanges(MORNING);
+    const days = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+      date: day(i),
+      ranges: i === 0 ? [{ start: '08:30', end: '12:00' }] : i > 4 ? [] : morning,
+    }));
+    const result = await save(
+      makeInput({ action: 'save-week', scheduleId: IDS.sickSchedule, days, copyForwardWeeks: 2 })
+    );
+    expect(JSON.parse(result.body).savedDates).toEqual([day(0), day(7), day(14)]);
   });
 
   it('set-normal-week writes ranges and legacy fields to the named schedule', async () => {

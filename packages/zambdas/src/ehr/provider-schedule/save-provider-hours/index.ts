@@ -11,7 +11,7 @@ import {
 } from 'utils/lib/types/api/schedules/provider-schedule';
 import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR, SCHEDULE_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
-import { MinuteRange, validateScheduleRanges } from 'utils/lib/utils/scheduleRanges';
+import { MinuteRange, sameRanges, validateScheduleRanges } from 'utils/lib/utils/scheduleRanges';
 import { DOW, getScheduleExtension, getTimezone, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -93,10 +93,13 @@ export const performEffect = async (
       skipped.push({ date, reason: 'past' });
       return;
     }
-    if (resolveDay(named.extension, date).closedDate) {
+    const current = resolveDay(named.extension, date);
+    if (current.closedDate) {
       skipped.push({ date, reason: 'closed-date' });
       return;
     }
+    // Same hours as now: nothing to write (a copied day keeps its copy mark, and isn't counted as set).
+    if (ranges !== 'reset' && sameRanges(ranges, current.ranges)) return;
     if (ranges === 'reset') resetDate(named.extension, date);
     else setDateRanges(named.extension, date, ranges, copiedFrom);
     named.changed = true;
