@@ -37,6 +37,7 @@ import {
   rangesOnDate,
   sameMinuteRanges,
   scheduleLabel,
+  scheduleOverlapWarnings,
   visitsOutside,
 } from '../scheduleModel';
 import { HoursRangesEditor } from './HoursRangesEditor';
@@ -119,6 +120,15 @@ const outsideList = (visits: PlacedVisit[], withDate?: boolean): ReactElement =>
   </Box>
 );
 
+const overlapAlert = (warnings: string[]): ReactElement | false =>
+  warnings.length > 0 && (
+    <Alert severity="warning">
+      {warnings.map((w, i) => (
+        <div key={i}>{w}</div>
+      ))}
+    </Alert>
+  );
+
 export function HoursPanelEmpty({ provider }: { provider: ProviderScheduleProvider }): ReactElement {
   return (
     <PanelShell title="Edit hours">
@@ -150,6 +160,19 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
   const draftIsNormal = targets.every((group, i) => sameMinuteRanges(mergeRanges(drafts[i]), normalOn(group[0], date)));
   const notWorking = drafts.every((d) => d.length === 0);
   const weekday = DateTime.fromISO(date).toFormat('ccc');
+  // Warn only (staff decide): a schedule being saved overlaps another one here; each pair once.
+  const edited = (i: number): boolean => !sameMinuteRanges(rangesOn(schedules[i], date), mergeRanges(drafts[i]));
+  const overlaps = schedules.flatMap((_, i) =>
+    edited(i)
+      ? scheduleOverlapWarnings(
+          provider.name,
+          drafts[i],
+          schedules.flatMap((s, j) =>
+            j === i || (j < i && edited(j)) ? [] : [{ label: scheduleLabel(s), ranges: drafts[j] }]
+          )
+        )
+      : []
+  );
 
   const onSave = async (): Promise<void> => {
     try {
@@ -217,6 +240,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
         </Box>
       )}
       {bad && BAD_TIMES}
+      {overlapAlert(overlaps)}
       {outside.length > 0 && (
         <Alert severity="warning">
           <b>
@@ -301,6 +325,17 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
   const editableIdx = dates.map((_, i) => i).filter((i) => editable(schedule, dates[i]));
   const bad = editableIdx.some((i) => hasBadRanges(draft[i]));
   const outside = editableIdx.flatMap((i) => visitsOutside(days[i].visits, mergeRanges(draft[i])));
+  const overlaps = editableIdx.flatMap((i) =>
+    sameMinuteRanges(rangesOn(schedule, dates[i]), mergeRanges(draft[i]))
+      ? []
+      : scheduleOverlapWarnings(
+          provider.name,
+          draft[i],
+          schedules
+            .filter((s) => s !== schedule)
+            .map((s) => ({ label: scheduleLabel(s), ranges: rangesOn(s, dates[i]) }))
+        ).map((w) => `${formatShortDate(dates[i])}: ${w}`)
+  );
 
   // The weeks a copy would reach, for the "kept / skipped / outside" list.
   const nextMonday = DateTime.fromISO(monday).plus({ weeks: 1 }).toISODate()!;
@@ -467,6 +502,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         })}
       </Box>
       {bad && BAD_TIMES}
+      {overlapAlert(overlaps)}
       {outside.length > 0 && (
         <Alert severity="warning">
           <b>

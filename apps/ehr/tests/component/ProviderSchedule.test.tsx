@@ -257,6 +257,44 @@ describe('Hours editor', () => {
   });
 });
 
+describe('Overlapping schedules at one location', () => {
+  /** Priya Nair: Sick + follow-up 8:00–12:00 and Well 1:00–5:00 on Thu, Nov 19. */
+  const nairSplit = (): ReturnType<typeof fixtureResponse>['providers'][number] => {
+    const provider = fixtureResponse().providers[1];
+    provider.schedules[1].days[0].ranges = [{ start: '13:00', end: '17:00' }];
+    return provider;
+  };
+
+  it('day editor warns when one schedule runs into the other, and Save still saves', async () => {
+    const provider = nairSplit();
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    expect(screen.queryByText(/Overlaps/)).toBeNull();
+    await userEvent.click(screen.getAllByLabelText('End')[0]);
+    await userEvent.click(await screen.findByRole('option', { name: '1:30 PM' }));
+    expect(await screen.findByText("Overlaps Priya Nair's Well hours (1:00pm–1:30pm).")).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
+        action: 'set-date',
+        scheduleId: provider.schedules[0].scheduleId,
+        date: FIXTURE_DATE,
+        ranges: [{ start: '08:00', end: '13:30' }],
+      })
+    );
+  });
+
+  it('week editor names the day of the overlap', async () => {
+    wrap(<WeekHoursPanel provider={nairSplit()} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
+    // Rows: Wed Nov 18 (no hours), Thu Nov 19 (8:00–12:00); Mon and Tue are past.
+    await userEvent.click(screen.getAllByLabelText('End')[0]);
+    await userEvent.click(await screen.findByRole('option', { name: '1:30 PM' }));
+    expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00pm–1:30pm).")).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save week' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe('Week editor with two schedules (R3-C4)', () => {
   const NEXT_THURSDAY = '2026-11-26';
   const on = (date: string, v: ReturnType<typeof visit>, time: string): ReturnType<typeof visit> => ({

@@ -393,6 +393,18 @@ export const bookingWarnings = (
   return warnings;
 };
 
+/** "Overlaps Priya Nair's Well hours (11:00am–12:00pm)." for each stretch `ranges` share with another schedule's. */
+export const scheduleOverlapWarnings = (
+  providerName: string,
+  ranges: MinuteRange[],
+  others: { label: string; ranges: MinuteRange[] }[]
+): string[] =>
+  others.flatMap((other) =>
+    subtractRanges(mergeRanges(ranges), subtractRanges(mergeRanges(ranges), other.ranges)).map(
+      (r) => `Overlaps ${providerName}'s ${other.label} hours (${formatTime(r.start)}–${formatTime(r.end)}).`
+    )
+  );
+
 /** Visits left outside a day's hours (req 31). */
 export const visitsOutside = (visits: PlacedVisit[], ranges: MinuteRange[]): PlacedVisit[] =>
   visits.filter((v) => !ranges.some((r) => v.start >= r.start && v.end <= r.end));

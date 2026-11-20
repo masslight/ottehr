@@ -15,6 +15,7 @@ import {
   Now,
   openGaps,
   partForTime,
+  scheduleOverlapWarnings,
   timeKind,
 } from '../../src/features/provider-schedule/scheduleModel';
 import { FIXTURE_DATE, fixtureResponse, SICK_SERVICE, visit, WELL_SERVICE } from './provider-schedule-fixture';
@@ -143,6 +144,25 @@ describe('provider schedule model', () => {
         { start: H(12), end: H(13) },
       ])
     ).toBe(false);
+  });
+
+  it("warns when a schedule's hours overlap the provider's other schedule there, one line per stretch", () => {
+    const well = {
+      label: 'Well',
+      ranges: [
+        { start: H(8), end: H(9) },
+        { start: H(11), end: H(12) },
+        { start: H(13), end: H(17) },
+      ],
+    };
+    expect(scheduleOverlapWarnings('Priya Nair', [{ start: H(8, 30), end: H(12) }], [well])).toEqual([
+      "Overlaps Priya Nair's Well hours (8:30am–9:00am).",
+      "Overlaps Priya Nair's Well hours (11:00am–12:00pm).",
+    ]);
+    expect(scheduleOverlapWarnings('Priya Nair', [{ start: H(9), end: H(11) }], [well])).toEqual([]);
+    expect(
+      scheduleOverlapWarnings('Priya Nair', [{ start: H(12), end: H(13) }], [well, { label: 'Sick', ranges: [] }])
+    ).toEqual([]);
   });
 
   it('spans the grid over everyone shown, 8am–6pm when nobody works (req 44)', () => {
