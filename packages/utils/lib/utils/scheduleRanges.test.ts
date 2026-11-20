@@ -20,6 +20,7 @@ import {
   HourOfDay,
   ScheduleDay,
   ScheduleExtension,
+  slotAvailableAgainstBusy,
 } from './scheduleUtils';
 
 const TZ = 'America/New_York';
@@ -112,6 +113,39 @@ describe('provider (PractitionerRole) schedule with ranges', () => {
       '15:30',
       '16:00',
     ]);
+  });
+
+  it('a 20-min service with a 10-min Cadence offers 8:30 and 1:50 (and the staff check accepts them)', () => {
+    const schedule = makeSchedule('PractitionerRole/pr-1', {
+      schedule: week(makeProviderScheduleDay(PRIMARY_CARE_DAY)),
+    });
+    const result = times(
+      getAvailableSlots({
+        now: DAY_START,
+        numDays: 1,
+        schedule,
+        busySlots: [],
+        slotLengthMinutes: 20,
+        cadenceMinutes: 10,
+      })
+    );
+    expect(result.slice(0, 3)).toEqual(['08:30', '08:40', '08:50']);
+    expect(result).toContain('13:50');
+    expect(result).not.toContain('11:50'); // would run into the gap
+    for (const [hour, minute] of [
+      [8, 30],
+      [13, 50],
+    ]) {
+      const start = DAY_START.plus({ hours: hour, minutes: minute });
+      const slot: Slot = {
+        resourceType: 'Slot',
+        status: 'busy',
+        schedule: { reference: 'Schedule/sched-1' },
+        start: start.toISO()!,
+        end: start.plus({ minutes: 20 }).toISO()!,
+      };
+      expect(slotAvailableAgainstBusy({ slot, schedule, busySlots: [], cadenceMinutes: 10 })).toBe(true);
+    }
   });
 
   it('uses capacity 1 and ignores the per-hour table when ranges exist', () => {

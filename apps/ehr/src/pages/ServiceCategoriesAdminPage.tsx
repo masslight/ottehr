@@ -214,6 +214,7 @@ const ServiceCategoryDialog: FC<{
                   displayEmpty
                 >
                   <MenuItem value="">{defaultLabel}</MenuItem>
+                  <MenuItem value={10}>10 min</MenuItem>
                   <MenuItem value={15}>15 min</MenuItem>
                   <MenuItem value={30}>30 min</MenuItem>
                   <MenuItem value={60}>60 min</MenuItem>

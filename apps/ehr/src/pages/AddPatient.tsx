@@ -737,8 +737,9 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
         },
         slotId: persistedSlot.id!,
         ...(followUpOptions && { followUpOptions }),
-        // Staff confirmed a time picked on the Schedule; the server honours this for staff only (req 14).
-        ...(scheduleBooking && { overrideAvailability: true }),
+        // Only after staff confirmed "Check before booking"; other Schedule bookings get the server's
+        // availability check. The server honours this for staff only (req 14).
+        ...(scheduleBooking && scheduleWarningsConfirmed && { overrideAvailability: true }),
       };
 
       let response;
