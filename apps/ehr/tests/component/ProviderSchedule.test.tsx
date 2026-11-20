@@ -1,9 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Schedule } from 'fhir/r4b';
+import { DateTime } from 'luxon';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { SCHEDULE_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
+import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
 import { DayHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
 import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
@@ -225,6 +231,70 @@ describe('Admin Working Hours for a provider schedule', () => {
         week: { monday: [{ start: '08:30', end: '12:00' }] },
       })
     );
+  });
+});
+
+describe('Admin Schedule Overrides for a provider schedule', () => {
+  it('edits an override saved from the Schedule as start–end rows, and its times stay bookable', async () => {
+    const date = DateTime.now().plus({ days: 2 }).toFormat('M/d/yyyy');
+    const off = makeProviderScheduleDay([]);
+    const model: ScheduleExtension = {
+      schedule: {
+        monday: off,
+        tuesday: off,
+        wednesday: off,
+        thursday: off,
+        friday: off,
+        saturday: off,
+        sunday: off,
+      },
+      scheduleOverrides: { [date]: makeProviderOverrideDay([{ start: H(8, 30), end: H(12) }]) },
+      closures: [],
+    };
+    const update = vi.fn().mockResolvedValue(undefined);
+    wrap(
+      <ScheduleOverridesComponent
+        model={model}
+        dayOfWeek="monday"
+        loading={false}
+        update={update}
+        setToastMessage={vi.fn()}
+        setToastType={vi.fn()}
+        setSnackbarOpen={vi.fn()}
+        ownerType="PractitionerRole"
+      />
+    );
+    expect(screen.queryByText('Capacity')).toBeNull();
+    expect(screen.queryByText('Opening buffer')).toBeNull();
+    await userEvent.click(screen.getByLabelText('Start'));
+    await userEvent.click(await screen.findByRole('option', { name: '1:00 PM' }));
+    await userEvent.click(screen.getByLabelText('End'));
+    await userEvent.click(await screen.findByRole('option', { name: '5:00 PM' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    const saved = update.mock.calls[0][0].scheduleOverrides[date];
+    expect(saved.ranges).toEqual([{ start: '13:00', end: '17:00' }]);
+    const schedule: Schedule = {
+      resourceType: 'Schedule',
+      actor: [{ reference: 'PractitionerRole/pr-1' }],
+      extension: [
+        {
+          url: SCHEDULE_EXTENSION_URL,
+          valueString: JSON.stringify({ ...model, scheduleOverrides: { [date]: saved } }),
+        },
+        { url: TIMEZONE_EXTENSION_URL, valueString: DateTime.local().zoneName },
+      ],
+    };
+    const slots = getAvailableSlots({
+      now: DateTime.now().startOf('day'),
+      numDays: 4,
+      schedule,
+      busySlots: [],
+      slotLengthMinutes: 30,
+      cadenceMinutes: 10,
+    });
+    expect(slots.length).toBeGreaterThan(0);
   });
 });
 

@@ -19,7 +19,15 @@ import {
 } from '@mui/material';
 import { DateTime } from 'luxon';
 import React, { Fragment, ReactElement, useEffect, useMemo, useState } from 'react';
-import { HourOfDay, ScheduleExtension, ScheduleOverrides } from 'utils/lib/utils/scheduleUtils';
+import {
+  effectiveDayRanges,
+  makeProviderOverrideDay,
+  MinuteRange,
+  parseRangeTime,
+} from 'utils/lib/utils/scheduleRanges';
+import { HourOfDay, ScheduleExtension, ScheduleOverrideDay, ScheduleOverrides } from 'utils/lib/utils/scheduleUtils';
+import { HoursRangesEditor } from '../../features/provider-schedule/components/HoursRangesEditor';
+import { hasBadRanges, mergeRanges } from '../../features/provider-schedule/scheduleModel';
 import { datesCompareFn, OVERRIDE_DATE_FORMAT } from '../../helpers/formatDateTime';
 import { Closure, ClosureType, Day, DOW } from '../../types/types';
 import DateSearch from '../DateSearch';
@@ -55,6 +63,13 @@ export function ScheduleOverridesComponent({
   const [overridesOpen, setOverridesOpen] = React.useState<{ [index: string]: boolean }>({});
   const [overrides, setOverrides] = React.useState<ScheduleOverrides | undefined>(model.scheduleOverrides);
   const [closures, setClosures] = React.useState<Closure[] | undefined>(model.closures ?? []);
+  // Provider schedules use the start–end rows of Edit hours (10-minute steps), no whole hours or capacity (req 36).
+  const isProvider = ownerType === 'PractitionerRole';
+  const providerDay = (ranges: MinuteRange[]): ScheduleOverrideDay => makeProviderOverrideDay(mergeRanges(ranges));
+  // The rows as typed, including one whose end isn't after its start yet (checked on save).
+  const rowsOf = (day: ScheduleOverrideDay): MinuteRange[] =>
+    day.ranges?.map((r) => ({ start: parseRangeTime(r.start) ?? 0, end: parseRangeTime(r.end) ?? 0 })) ??
+    effectiveDayRanges(day);
 
   useEffect(() => {
     setOverrides(model.scheduleOverrides);
@@ -85,6 +100,10 @@ export function ScheduleOverridesComponent({
     // as dead data
     if (Object.keys(overrides ?? {}).some((date) => !DateTime.fromFormat(date, OVERRIDE_DATE_FORMAT).isValid)) {
       setToastWarning('Please select a date for each schedule override');
+      return;
+    }
+    if (isProvider && Object.values(overrides ?? {}).some((o) => hasBadRanges(rowsOf(o)))) {
+      setToastWarning("Check the times. Each end must be after its start, and hours can't overlap.");
       return;
     }
 
@@ -171,15 +190,23 @@ export function ScheduleOverridesComponent({
 
             <Table sx={{ marginTop: 3, tableLayout: 'fixed' }}>
               <TableHead>
-                <TableRow key="headRow" sx={{ height: '40px' }}>
-                  <TableCell sx={{ fontWeight: 'bold', width: '19%' }}>Date</TableCell>
-                  <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Open</TableCell>
-                  <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Opening buffer</TableCell>
-                  <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Close</TableCell>
-                  <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Closing buffer</TableCell>
-                  <TableCell sx={{ fontWeight: 'bold', width: '17%' }}>Capacity</TableCell>
-                  <TableCell sx={{ fontWeight: 'bold', width: '6%' }}>Delete</TableCell>
-                </TableRow>
+                {isProvider ? (
+                  <TableRow key="headRow" sx={{ height: '40px' }}>
+                    <TableCell sx={{ fontWeight: 'bold', width: '25%' }}>Date</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold' }}>Hours</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '8%' }}>Delete</TableCell>
+                  </TableRow>
+                ) : (
+                  <TableRow key="headRow" sx={{ height: '40px' }}>
+                    <TableCell sx={{ fontWeight: 'bold', width: '19%' }}>Date</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Open</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Opening buffer</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Close</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Closing buffer</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '17%' }}>Capacity</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '6%' }}>Delete</TableCell>
+                  </TableRow>
+                )}
               </TableHead>
               <TableBody>
                 {overrides &&
@@ -200,7 +227,11 @@ export function ScheduleOverridesComponent({
                                   const schedule = model.schedule;
                                   const currentDayOfWeek = date?.toFormat('cccc').toLowerCase() as DOW;
                                   const currentDayInfo = currentDayOfWeek && schedule?.[currentDayOfWeek as DOW];
-                                  if (currentDayInfo) {
+                                  if (currentDayInfo && isProvider) {
+                                    overridesTemp[dateFormatted] = providerDay(
+                                      currentDayInfo.workingDay ? effectiveDayRanges(currentDayInfo) : []
+                                    );
+                                  } else if (currentDayInfo) {
                                     overridesTemp[dateFormatted] = {
                                       open: currentDayInfo.open,
                                       close: currentDayInfo.close,
@@ -220,89 +251,109 @@ export function ScheduleOverridesComponent({
                               small
                             ></DateSearch>
                           </TableCell>
-                          <TableCell>
-                            {/* Open Select */}
-                            {createOpenCloseSelectField('Open', dateString)}
-                          </TableCell>
-                          <TableCell>
-                            {/* Opening Buffer Select */}
-                            <FormControl sx={{ width: '100%' }}>
-                              <InputLabel id="opening-buffer-label">Opening buffer</InputLabel>
-                              <Select
-                                labelId="opening-buffer-label"
-                                label="Opening buffer"
-                                id="opening-buffer"
-                                value={overrides[dateString].openingBuffer}
-                                onChange={(updatedFrom) => {
-                                  const overridesTemp = { ...overrides };
-                                  overridesTemp[dateString].openingBuffer = Number(updatedFrom.target.value);
-                                  setOverrides(overridesTemp);
-                                }}
-                                sx={{
-                                  display: 'flex',
-                                  height: '40px',
-                                  flexShrink: 1,
-                                }}
-                                size="small"
-                              >
-                                <MenuItem value={0}>0 mins</MenuItem>
-                                <MenuItem value={15}>15 mins</MenuItem>
-                                <MenuItem value={30}>30 mins</MenuItem>
-                                <MenuItem value={60}>60 mins</MenuItem>
-                                <MenuItem value={90}>90 mins</MenuItem>
-                              </Select>
-                            </FormControl>
-                          </TableCell>
-                          <TableCell>
-                            {/* Close Select */}
-                            {createOpenCloseSelectField('Close', dateString)}
-                          </TableCell>
-                          <TableCell>
-                            {/* closing buffer select */}
-                            <FormControl sx={{ width: '100%' }}>
-                              <InputLabel id="closing-buffer-label">Closing buffer</InputLabel>
-                              <Select
-                                labelId="closing-buffer-label"
-                                label="Closing buffer"
-                                id="closing-buffer"
-                                value={overrides[dateString].closingBuffer}
-                                onChange={(updatedClosing) => {
-                                  const overridesTemp = { ...overrides };
-                                  overridesTemp[dateString].closingBuffer = Number(updatedClosing.target.value);
-                                  setOverrides(overridesTemp);
-                                }}
-                                size="small"
-                              >
-                                <MenuItem value={0}>0 mins</MenuItem>
-                                <MenuItem value={15}>15 mins</MenuItem>
-                                <MenuItem value={30}>30 mins</MenuItem>
-                                <MenuItem value={60}>60 mins</MenuItem>
-                                <MenuItem value={90}>90 mins</MenuItem>
-                              </Select>
-                            </FormControl>
-                          </TableCell>
-                          <TableCell>
-                            {/* button that opens the override capacity section */}
-                            <Button
-                              variant="text"
-                              color="primary"
-                              endIcon={<ExpandMoreIcon />}
-                              sx={{
-                                borderRadius: '50px',
-                                textTransform: 'none',
-                                height: 36,
-                                fontWeight: 'bold',
-                                display: 'inline-flex',
-                              }}
-                              onClick={() => {
-                                const overridesOpenTemp = { ...overridesOpen };
-                                overridesOpenTemp[dateString] = !overridesOpenTemp[dateString];
-                                setOverridesOpen(overridesOpenTemp);
-                              }}
-                            >
-                              Override capacity
-                            </Button>
-                          </TableCell>
+                          {isProvider && (
+                            <TableCell>
+                              <HoursRangesEditor
+                                dense
+                                ranges={rowsOf(overrides[dateString])}
+                                onChange={(next) =>
+                                  setOverrides((prev) => ({
+                                    ...(prev ?? {}),
+                                    [dateString]: makeProviderOverrideDay(next),
+                                  }))
+                                }
+                              />
+                            </TableCell>
+                          )}
+                          {!isProvider && (
+                            <TableCell>
+                              {/* Open Select */}
+                              {createOpenCloseSelectField('Open', dateString)}
+                            </TableCell>
+                          )}
+                          {!isProvider && (
+                            <>
+                              <TableCell>
+                                {/* Opening Buffer Select */}
+                                <FormControl sx={{ width: '100%' }}>
+                                  <InputLabel id="opening-buffer-label">Opening buffer</InputLabel>
+                                  <Select
+                                    labelId="opening-buffer-label"
+                                    label="Opening buffer"
+                                    id="opening-buffer"
+                                    value={overrides[dateString].openingBuffer}
+                                    onChange={(updatedFrom) => {
+                                      const overridesTemp = { ...overrides };
+                                      overridesTemp[dateString].openingBuffer = Number(updatedFrom.target.value);
+                                      setOverrides(overridesTemp);
+                                    }}
+                                    sx={{
+                                      display: 'flex',
+                                      height: '40px',
+                                      flexShrink: 1,
+                                    }}
+                                    size="small"
+                                  >
+                                    <MenuItem value={0}>0 mins</MenuItem>
+                                    <MenuItem value={15}>15 mins</MenuItem>
+                                    <MenuItem value={30}>30 mins</MenuItem>
+                                    <MenuItem value={60}>60 mins</MenuItem>
+                                    <MenuItem value={90}>90 mins</MenuItem>
+                                  </Select>
+                                </FormControl>
+                              </TableCell>
+                              <TableCell>
+                                {/* Close Select */}
+                                {createOpenCloseSelectField('Close', dateString)}
+                              </TableCell>
+                              <TableCell>
+                                {/* closing buffer select */}
+                                <FormControl sx={{ width: '100%' }}>
+                                  <InputLabel id="closing-buffer-label">Closing buffer</InputLabel>
+                                  <Select
+                                    labelId="closing-buffer-label"
+                                    label="Closing buffer"
+                                    id="closing-buffer"
+                                    value={overrides[dateString].closingBuffer}
+                                    onChange={(updatedClosing) => {
+                                      const overridesTemp = { ...overrides };
+                                      overridesTemp[dateString].closingBuffer = Number(updatedClosing.target.value);
+                                      setOverrides(overridesTemp);
+                                    }}
+                                    size="small"
+                                  >
+                                    <MenuItem value={0}>0 mins</MenuItem>
+                                    <MenuItem value={15}>15 mins</MenuItem>
+                                    <MenuItem value={30}>30 mins</MenuItem>
+                                    <MenuItem value={60}>60 mins</MenuItem>
+                                    <MenuItem value={90}>90 mins</MenuItem>
+                                  </Select>
+                                </FormControl>
+                              </TableCell>
+                              <TableCell>
+                                {/* button that opens the override capacity section */}
+                                <Button
+                                  variant="text"
+                                  color="primary"
+                                  endIcon={<ExpandMoreIcon />}
+                                  sx={{
+                                    borderRadius: '50px',
+                                    textTransform: 'none',
+                                    height: 36,
+                                    fontWeight: 'bold',
+                                    display: 'inline-flex',
+                                  }}
+                                  onClick={() => {
+                                    const overridesOpenTemp = { ...overridesOpen };
+                                    overridesOpenTemp[dateString] = !overridesOpenTemp[dateString];
+                                    setOverridesOpen(overridesOpenTemp);
+                                  }}
+                                >
+                                  Override capacity
+                                </Button>
+                              </TableCell>
+                            </>
+                          )}
                           <TableCell>
                             <IconButton
                               color="error"
@@ -317,7 +368,7 @@ export function ScheduleOverridesComponent({
                           </TableCell>
                         </TableRow>
 
-                        {overridesOpen[dateString] && (
+                        {!isProvider && overridesOpen[dateString] && (
                           <TableRow>
                             <TableCell colSpan={7}>
                               <ScheduleCapacity
@@ -373,13 +424,15 @@ export function ScheduleOverridesComponent({
                 if (overridesTemp['override-new']) {
                   setToastWarning('Cannot have two overrides for the same day');
                 } else {
-                  overridesTemp['override-new'] = {
-                    open: 8,
-                    close: 17,
-                    openingBuffer: 0,
-                    closingBuffer: 0,
-                    hours: [],
-                  };
+                  overridesTemp['override-new'] = isProvider
+                    ? providerDay([{ start: 8 * 60, end: 17 * 60 }])
+                    : {
+                        open: 8,
+                        close: 17,
+                        openingBuffer: 0,
+                        closingBuffer: 0,
+                        hours: [],
+                      };
                 }
                 setOverrides(overridesTemp);
               }}
@@ -411,7 +464,16 @@ export function ScheduleOverridesComponent({
           handleClose={() => setIsScheduleOverridesDialogOpen(false)}
           open={isScheduleOverridesDialogOpen}
           handleConfirm={() => {
-            void update({ scheduleOverrides: overrides ?? {}, closures: closures ?? [] });
+            const scheduleOverrides = isProvider
+              ? Object.fromEntries(
+                  Object.entries(overrides ?? {}).map(([date, o]) => [
+                    date,
+                    // Legacy whole-hour overrides stay as they are until edited (A3).
+                    o.ranges ? { ...providerDay(rowsOf(o)), ...(o.copiedFrom && { copiedFrom: o.copiedFrom }) } : o,
+                  ])
+                )
+              : overrides ?? {};
+            void update({ scheduleOverrides, closures: closures ?? [] });
             setIsScheduleOverridesDialogOpen(false);
           }}
         />
