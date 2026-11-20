@@ -24,12 +24,17 @@ import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  CheckBeforeBooking,
+  ScheduleBookingSummary,
+} from 'src/features/provider-schedule/addVisit/ScheduleBookingSummary';
+import { useScheduleBooking } from 'src/features/provider-schedule/addVisit/useScheduleBooking';
 import type { FollowupPrefill } from 'src/features/visits/shared/components/patient/followupPrefill';
 import { useCopyChartDataToFollowup } from 'src/features/visits/shared/components/patient/useCopyChartDataToFollowup';
 import { AddVisitPatientInformationCard } from 'src/features/visits/shared/components/staff-add-visit/AddVisitPatientInformationCard';
 import { useReasonForVisitOptions } from 'src/features/visits/shared/hooks/useReasonForVisitOptions';
 import { serviceCategorySupportsContext } from 'utils/lib/config-helpers/booking';
-import { SERVICE_CATEGORY_SYSTEM, SLUG_SYSTEM } from 'utils/lib/fhir/constants';
+import { DEFAULT_APPOINTMENT_LENGTH_MINUTES, SERVICE_CATEGORY_SYSTEM, SLUG_SYSTEM } from 'utils/lib/fhir/constants';
 import { SCHEDULED_FOLLOWUP_OTHER_REASON, SCHEDULED_FOLLOWUP_REASONS } from 'utils/lib/fhir/encounter';
 import { getFirstName, getLastName, getMiddleName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
@@ -155,6 +160,9 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
     | undefined;
   const followUpOptions = followUpState?.followUpOptions;
   const isScheduledFollowUp = !!followUpOptions?.parentEncounterId;
+  // A time picked on the Schedule page: kept even when it isn't an open time (req 41).
+  const scheduleBooking = useScheduleBooking();
+  const [scheduleConfirm, setScheduleConfirm] = useState<string[] | undefined>();
 
   // selectedBookable is the canonical "what was picked" state — Location,
   // Group, or PR-direct Schedule. For follow-ups we seed it from the parent
@@ -184,7 +192,9 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
   const [reasonForVisitAdditional, setReasonForVisitAdditional] = useState<string>('');
   // Follow-ups open with the parent visit's type and service already selected; both
   // controls stay enabled so the provider can change either before submitting.
-  const [visitType, setVisitType] = useState<VisitType | undefined>(followUpState?.prefill?.visitType);
+  const [visitType, setVisitType] = useState<VisitType | undefined>(
+    followUpState?.prefill?.visitType ?? (scheduleBooking ? VisitType.InPersonPreBook : undefined)
+  );
   const [serviceCategory, setServiceCategory] = useState<string>(
     followUpState?.prefill?.serviceCategoryCode ?? defaultServiceCategory
   );
@@ -333,23 +343,35 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
   // no visit type selected we show the full merged catalog.
   const filteredServiceCategories = useMemo(() => {
     const source = visitType ? visitTypeContext[visitType] : undefined;
-    const matches = source
-      ? mergedSourcedCategories.filter((sc) => serviceCategorySupportsContext(sc, source.mode, source.visitCtx))
-      : mergedSourcedCategories;
+    const matches = (
+      source
+        ? mergedSourcedCategories.filter((sc) => serviceCategorySupportsContext(sc, source.mode, source.visitCtx))
+        : mergedSourcedCategories
+    ).filter((sc) => !scheduleBooking || scheduleBooking.loading || scheduleBooking.offers(sc.fhirId));
     return matches
       .map((sc) => ({
         code: sc.category.code as string,
         display: sc.category.display ?? sc.category.code ?? '',
       }))
       .sort((a, b) => a.display.localeCompare(b.display));
-  }, [mergedSourcedCategories, visitType]);
+  }, [mergedSourcedCategories, visitType, scheduleBooking]);
+
+  // The visit's length is the picked service's "Duration (minutes)" (req 42).
+  const serviceLengthMinutes =
+    fhirServiceCategories?.serviceCategories.find((c) => c.code === serviceCategory)?.config?.durationMinutes ||
+    DEFAULT_APPOINTMENT_LENGTH_MINUTES;
+  // Before a service is picked, only the time-based warnings apply (the 10-minute row picked).
+  const scheduleWarnings = scheduleBooking
+    ? scheduleBooking.warnings(serviceCategory ? serviceLengthMinutes : 10, pickedCategoryFhirId)
+    : [];
 
   const slotListKey = visitType === VisitType.InPersonPostTelemed ? 'telemedAvailable' : 'available';
 
   const isSlotPickerShown =
-    visitType === VisitType.InPersonPreBook ||
-    visitType === VisitType.InPersonPostTelemed ||
-    visitType === VisitType.VirtualScheduled;
+    !scheduleBooking &&
+    (visitType === VisitType.InPersonPreBook ||
+      visitType === VisitType.InPersonPostTelemed ||
+      visitType === VisitType.VirtualScheduled);
 
   const handleShowPastSlotsChange = (checked: boolean): void => {
     setShowPastSlots(checked);
@@ -369,13 +391,17 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
     const picked = serviceCategory
       ? mergedSourcedCategories.find((sc) => sc.category.code === serviceCategory)
       : undefined;
-    if (!picked) return BOOKING_CONFIG.ehrBookingOptions;
-    return BOOKING_CONFIG.ehrBookingOptions.filter((opt) => {
+    // A Schedule booking is an in-person pre-booked visit at the provider's schedule.
+    const options = scheduleBooking
+      ? BOOKING_CONFIG.ehrBookingOptions.filter((opt) => opt.id === VisitType.InPersonPreBook)
+      : BOOKING_CONFIG.ehrBookingOptions;
+    if (!picked) return options;
+    return options.filter((opt) => {
       const ctx = visitTypeContext[opt.id as VisitType];
       if (!ctx) return true;
       return serviceCategorySupportsContext(picked, ctx.mode, ctx.visitCtx);
     });
-  }, [mergedSourcedCategories, serviceCategory]);
+  }, [mergedSourcedCategories, serviceCategory, scheduleBooking]);
 
   // The picker is locked when the merged catalog has exactly one entry —
   // there's nothing to choose between, so we disable the Select and let the
@@ -513,9 +539,14 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
     void fetchSlotData(params, oystehrZambda);
   }, [selectedBookable, serviceCategory, loadingSlotState, oystehrZambda]);
 
+  const scheduleReturnUrl = scheduleBooking ? `/schedule?view=day&date=${scheduleBooking.date}` : '/schedule';
+
   // handle functions
-  const handleFormSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault();
+  const handleFormSubmit = async (
+    event?: React.FormEvent<HTMLFormElement>,
+    scheduleWarningsConfirmed = false
+  ): Promise<void> => {
+    event?.preventDefault();
     if (!patientInfo) {
       setErrors({ search: true });
       return;
@@ -541,7 +572,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
       { field: 'sexAtBirth', invalid: !patientInfo.sex },
       { field: 'visitType', invalid: !patientOnly && !visitType },
       { field: 'serviceCategory', invalid: !patientOnly && !serviceCategory },
-      { field: 'location', invalid: !patientOnly && !!visitType && !selectedBookable },
+      { field: 'location', invalid: !patientOnly && !!visitType && !selectedBookable && !scheduleBooking },
       { field: 'reasonForVisit', invalid: !patientOnly && shouldShowReasonForVisitFields && !reasonForVisit },
       { field: 'otherReason', invalid: !patientOnly && isOtherFollowUpReason && !otherReason.trim() },
     ];
@@ -602,6 +633,16 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
     if (validDate && validReasonForVisit) {
       setLoading(true);
 
+      // Repeat the Schedule's warnings from fresh hours and visits; save only once staff confirm (req 41).
+      if (scheduleBooking && !scheduleWarningsConfirmed) {
+        const fresh = await scheduleBooking.freshWarnings(serviceLengthMinutes, pickedCategoryFhirId);
+        if (fresh.length) {
+          setLoading(false);
+          setScheduleConfirm(fresh);
+          return;
+        }
+      }
+
       if (!oystehrZambda) throw new Error('Zambda client not found');
       let createSlotInput: CreateSlotParams;
       if (visitType === VisitType.InPersonWalkIn || visitType === VisitType.VirtualOnDemand) {
@@ -635,6 +676,22 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
           lengthInMinutes: 15,
           serviceModality: visitType === VisitType.InPersonWalkIn ? ServiceMode['in-person'] : ServiceMode['virtual'],
           walkin: true,
+          serviceCategoryCode: serviceCategory,
+        };
+      } else if (scheduleBooking) {
+        // Always the provider's own schedule, never a group (A11).
+        const target = scheduleBooking.scheduleFor(serviceLengthMinutes, pickedCategoryFhirId);
+        if (!target) {
+          enqueueSnackbar("This provider's schedules here don't offer this service.", { variant: 'error' });
+          setLoading(false);
+          return;
+        }
+        createSlotInput = {
+          scheduleId: target.scheduleId,
+          startISO: scheduleBooking.startISO,
+          lengthInMinutes: serviceLengthMinutes,
+          serviceModality: ServiceMode['in-person'],
+          walkin: false,
           serviceCategoryCode: serviceCategory,
         };
       } else {
@@ -680,6 +737,8 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
         },
         slotId: persistedSlot.id!,
         ...(followUpOptions && { followUpOptions }),
+        // Staff confirmed a time picked on the Schedule; the server honours this for staff only (req 14).
+        ...(scheduleBooking && { overrideAvailability: true }),
       };
 
       let response;
@@ -719,7 +778,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
           copyAttempted: (clientCopyFields?.length ?? 0) > 0,
         });
         enqueueSnackbar(message, { variant });
-        navigate('/visits');
+        navigate(scheduleBooking ? scheduleReturnUrl : '/visits');
       } else {
         setErrors({ submit: true });
       }
@@ -739,7 +798,9 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
                     { link: '#', children: 'Add Patient' },
                   ]
                 : [
-                    { link: '/visits', children: 'Tracking Board' },
+                    scheduleBooking
+                      ? { link: scheduleReturnUrl, children: 'Schedule' }
+                      : { link: '/visits', children: 'Tracking Board' },
                     { link: '#', children: isScheduledFollowUp ? 'Add Scheduled Follow-up' : 'Add Visit' },
                   ]
             }
@@ -813,54 +874,58 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
                       )}
                     </FormControl>
 
-                    <BookableSelect
-                      dataTestId={dataTestIds.addPatientPage.bookableSelect}
-                      selected={selectedBookable}
-                      setSelected={(target) => {
-                        setSelectedBookable(target);
-                        // Reset slot when the target changes so we don't try to
-                        // book a slot belonging to a previously-picked target.
-                        setSlot(undefined);
-                        setLoadingSlotState({ status: 'initial', input: undefined });
-                      }}
-                      required
-                      disabled={!visitType}
-                      mode={
-                        visitType === VisitType.InPersonWalkIn ||
-                        visitType === VisitType.InPersonPreBook ||
-                        visitType === VisitType.InPersonPostTelemed
-                          ? [BookableMode.IN_PERSON]
-                          : [BookableMode.VIRTUAL]
-                      }
-                      // Location-rooted resolver mode: every option is anchored
-                      // to a Location (staff pick "the physical place"), but the
-                      // resolved target may be the Location itself OR a
-                      // Group/PR-direct surface at that Location that fulfills
-                      // the picked FHIR service. When a Location's own Schedule
-                      // covers the category, it's returned as-is; otherwise the
-                      // picker surfaces sub-options for the Group(s) / PR(s) at
-                      // the Location that offer the service. `selected.resourceType`
-                      // therefore isn't always 'Location' — the create-slot /
-                      // slot-loader downstream key off `resourceType` +
-                      // `atLocationSlug` to route to the right bookable surface.
-                      // See BookableSelect's `resourceTypes` prop docblock for
-                      // the full contract.
-                      resourceTypes={['Location']}
-                      serviceCategoryCode={serviceCategory || undefined}
-                      serviceCategoryFhirId={pickedCategoryFhirId}
-                      // Until the merged catalog resolves, an admin-created (FHIR) code has
-                      // no `pickedCategoryFhirId`, and without that id the resolver can't
-                      // admit the Group/PR tiers — a parent-seeded location would look
-                      // unsupported and be dropped before the id ever arrives.
-                      categoryFiltersReady={isCatalogLoaded}
-                      onLocationsLoaded={() => {
-                        // Side-load not strictly required by the new flow but kept
-                        // so existing callers that consumed setLocations stay
-                        // unaffected if they're added later.
-                      }}
-                      error={!!errors.location}
-                      helperText="Location is required"
-                    />
+                    {scheduleBooking ? (
+                      <ScheduleBookingSummary booking={scheduleBooking} warnings={scheduleWarnings} />
+                    ) : (
+                      <BookableSelect
+                        dataTestId={dataTestIds.addPatientPage.bookableSelect}
+                        selected={selectedBookable}
+                        setSelected={(target) => {
+                          setSelectedBookable(target);
+                          // Reset slot when the target changes so we don't try to
+                          // book a slot belonging to a previously-picked target.
+                          setSlot(undefined);
+                          setLoadingSlotState({ status: 'initial', input: undefined });
+                        }}
+                        required
+                        disabled={!visitType}
+                        mode={
+                          visitType === VisitType.InPersonWalkIn ||
+                          visitType === VisitType.InPersonPreBook ||
+                          visitType === VisitType.InPersonPostTelemed
+                            ? [BookableMode.IN_PERSON]
+                            : [BookableMode.VIRTUAL]
+                        }
+                        // Location-rooted resolver mode: every option is anchored
+                        // to a Location (staff pick "the physical place"), but the
+                        // resolved target may be the Location itself OR a
+                        // Group/PR-direct surface at that Location that fulfills
+                        // the picked FHIR service. When a Location's own Schedule
+                        // covers the category, it's returned as-is; otherwise the
+                        // picker surfaces sub-options for the Group(s) / PR(s) at
+                        // the Location that offer the service. `selected.resourceType`
+                        // therefore isn't always 'Location' — the create-slot /
+                        // slot-loader downstream key off `resourceType` +
+                        // `atLocationSlug` to route to the right bookable surface.
+                        // See BookableSelect's `resourceTypes` prop docblock for
+                        // the full contract.
+                        resourceTypes={['Location']}
+                        serviceCategoryCode={serviceCategory || undefined}
+                        serviceCategoryFhirId={pickedCategoryFhirId}
+                        // Until the merged catalog resolves, an admin-created (FHIR) code has
+                        // no `pickedCategoryFhirId`, and without that id the resolver can't
+                        // admit the Group/PR tiers — a parent-seeded location would look
+                        // unsupported and be dropped before the id ever arrives.
+                        categoryFiltersReady={isCatalogLoaded}
+                        onLocationsLoaded={() => {
+                          // Side-load not strictly required by the new flow but kept
+                          // so existing callers that consumed setLocations stay
+                          // unaffected if they're added later.
+                        }}
+                        error={!!errors.location}
+                        helperText="Location is required"
+                      />
+                    )}
                   </>
                 )}
 
@@ -1029,7 +1094,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
                           fontWeight: 600,
                         }}
                         onClick={() => {
-                          navigate(patientOnly ? '/patients' : '/visits');
+                          navigate(patientOnly ? '/patients' : scheduleBooking ? scheduleReturnUrl : '/visits');
                         }}
                       >
                         Cancel
@@ -1052,6 +1117,18 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
                 </Box>
               </Stack>
             </form>
+            <CustomDialog
+              open={!!scheduleConfirm}
+              title="Check before booking"
+              description={<CheckBeforeBooking warnings={scheduleConfirm ?? []} />}
+              confirmText="Book anyway"
+              handleConfirm={() => {
+                setScheduleConfirm(undefined);
+                void handleFormSubmit(undefined, true);
+              }}
+              closeButtonText="Cancel"
+              handleClose={() => setScheduleConfirm(undefined)}
+            />
             <CustomDialog
               open={selectSlotDialogOpen}
               title="Please select a date and time"
