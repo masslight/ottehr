@@ -49,6 +49,11 @@ import { TIMEZONES } from '../types/constants';
 import { VisitType } from '../types/data/telemed/appointments/create-appointment.types';
 import { getDateTimeFromDateAndTime } from './date';
 import { convertCapacityListToBucketedTimeSlots, createMinimumAndMaximumTime, distributeTimeSlots } from './dateUtils';
+import { fitsInsideOneRange, getDayRangesInMinutes, providerCapacityForRanges } from './scheduleRanges';
+
+/** A provider schedule: one person at one location (Schedule.actor is a PractitionerRole). */
+export const isPractitionerRoleSchedule = (schedule: Pick<Schedule, 'actor'>): boolean =>
+  (schedule.actor ?? []).some((actor) => actor.reference?.startsWith('PractitionerRole/'));
 
 export interface WaitTimeRange {
   low: number;
@@ -111,6 +116,12 @@ export interface Capacity {
   prebookSlots?: number;
 }
 
+/** One stretch of working time in a day, "HH:mm" on 10-minute steps (end may be "24:00"). */
+export interface ScheduleTimeRange {
+  start: string;
+  end: string;
+}
+
 export interface ScheduleDay {
   open: HourOfDay;
   close: HourOfDay | 24;
@@ -118,6 +129,12 @@ export interface ScheduleDay {
   closingBuffer: number;
   workingDay: boolean;
   hours: Capacity[];
+  /**
+   * Optional working stretches for the day (see scheduleRanges.ts). When present they are the day's hours:
+   * every offered slot lies fully inside one range, and on a PractitionerRole schedule capacity is 1 (one
+   * person) and `hours` is ignored. `open`/`close`/buffers are still written, rounded out, for legacy readers.
+   */
+  ranges?: ScheduleTimeRange[];
 }
 
 export interface ScheduleOverrideDay {
@@ -126,6 +143,8 @@ export interface ScheduleOverrideDay {
   openingBuffer: number;
   closingBuffer: number;
   hours: Capacity[];
+  /** Same meaning as ScheduleDay.ranges, for this one date. */
+  ranges?: ScheduleTimeRange[];
 }
 
 export type DailySchedule = Record<DOW, ScheduleDay>;
@@ -333,7 +352,9 @@ export function getSlotCapacityMapForDayAndSchedule(
   scheduleOverrides: ScheduleOverrides,
   closures: Closure[] | undefined,
   slotLength?: number,
-  cadenceMinutes?: number
+  cadenceMinutes?: number,
+  /** True for PractitionerRole schedules: a day with `ranges` has capacity 1 (one person), not the hours table. */
+  providerCapacity?: boolean
 ): SlotCapacityMap {
   let openingTime: HourOfDay | null = null;
   let closingTime: HourOfDay | 24 | null = null;
@@ -375,6 +396,10 @@ export function getSlotCapacityMapForDayAndSchedule(
   const openingBuffer = scheduleTemp[dayString].openingBuffer;
   const closingBuffer = scheduleTemp[dayString].closingBuffer;
   scheduleCapacityList = scheduleTemp[dayString].hours;
+  const dayRanges = getDayRangesInMinutes(scheduleTemp[dayString]);
+  if (dayRanges && providerCapacity) {
+    scheduleCapacityList = providerCapacityForRanges(dayRanges);
+  }
 
   let openingDateAndTime: DateTime;
   let closingDateAndTime: DateTime;
@@ -406,7 +431,16 @@ export function getSlotCapacityMapForDayAndSchedule(
     slotLengthMinutes: slotLength,
   });
 
-  return buffered;
+  if (!dayRanges) return buffered;
+  // Each offered slot must lie fully inside one of the day's ranges.
+  const lengthForRanges = slotLength ?? DEFAULT_APPOINTMENT_LENGTH_MINUTES;
+  return Object.fromEntries(
+    Object.entries(buffered).filter(([startISO]) => {
+      // Wall-clock minute of the day in the schedule's zone (correct on DST days too).
+      const start = DateTime.fromISO(startISO, { zone: now.zone });
+      return fitsInsideOneRange(start.hour * 60 + start.minute, lengthForRanges, dayRanges);
+    })
+  );
 }
 
 interface RemoveBusySlotsInput {
@@ -482,10 +516,12 @@ interface GetSlotCapacityMapInput {
    * slots and cadenceMinutes=15 offers starts at :00, :15, :30, :45.
    */
   cadenceMinutes?: number;
+  /** True for PractitionerRole schedules — see getSlotCapacityMapForDayAndSchedule. */
+  providerCapacity?: boolean;
 }
 // returns all slots given current time, schedule, and timezone, irrespective of booked/busy status of any of those slots
 export const getAllSlotsAsCapacityMap = (input: GetSlotCapacityMapInput): SlotCapacityMap => {
-  const { now, finishDate, scheduleExtension, timezone, slotLengthOverride, cadenceMinutes } = input;
+  const { now, finishDate, scheduleExtension, timezone, slotLengthOverride, cadenceMinutes, providerCapacity } = input;
   const { schedule, scheduleOverrides, closures, slotLength: extensionSlotLength } = scheduleExtension;
   const slotLength = slotLengthOverride ?? extensionSlotLength;
   const nowForTimezone = DateTime.fromFormat(now.setZone(timezone).toFormat('MM/dd/yyyy'), 'MM/dd/yyyy', {
@@ -504,7 +540,8 @@ export const getAllSlotsAsCapacityMap = (input: GetSlotCapacityMapInput): SlotCa
       scheduleOverrides,
       closures,
       slotLength,
-      cadenceMinutes
+      cadenceMinutes,
+      providerCapacity
     );
     slots = { ...slots, ...slotsTemp };
     currentDayTemp = currentDayTemp.plus({ days: 1 }).startOf('day');
@@ -555,6 +592,7 @@ export function getAvailableSlots(input: GetAvailableSlotsInput): string[] {
     timezone,
     slotLengthOverride: slotLengthMinutes,
     cadenceMinutes,
+    providerCapacity: isPractitionerRoleSchedule(schedule),
   });
 
   // console.log('slotCapacityMap', JSON.stringify(slotCapacityMap, null, 2));
