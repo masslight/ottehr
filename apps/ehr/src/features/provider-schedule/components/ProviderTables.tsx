@@ -4,6 +4,7 @@ import { Fragment, ReactElement } from 'react';
 import { ProviderScheduleProvider } from 'utils/lib/types/api/schedules/provider-schedule';
 import {
   elsewhereText,
+  fitCount,
   fittingGaps,
   formatDate,
   isNotWorking,
@@ -204,9 +205,10 @@ export function MonthStrip({
                 const past = day.date < now.date;
                 const off = isNotWorking(day);
                 const open = minutesOpen(day, now);
-                const fits = fitLength && !past ? fittingGaps(openGaps(day, now), fitLength) : [];
+                const gaps = fitLength && !past ? openGaps(day, now) : [];
+                const fits = fittingGaps(gaps, fitLength);
                 const fullness = off ? 0 : 1 - open / Math.max(1, totalMinutes(day.ranges));
-                const label = off ? '–' : past ? '' : fitLength ? String(fits.length) : String(open);
+                const label = off ? '–' : past ? '' : fitLength ? String(fitCount(gaps, fitLength)) : String(open);
                 return (
                   <Fragment key={day.date}>
                     {weekStart(day.date, i) && <td />}

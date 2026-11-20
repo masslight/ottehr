@@ -10,6 +10,7 @@ import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/util
 import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
+import { fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { DayHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
 import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
@@ -124,6 +125,16 @@ describe('Schedule page views', () => {
     expect(within(calendar).getByText('3 booked')).toBeTruthy();
     expect(within(calendar).getByText('340 min open')).toBeTruthy();
     expect(within(calendar).getByText(/Noah Diaz/)).toBeTruthy();
+  });
+});
+
+describe('Find room counts', () => {
+  it('counts the visits of that length that fit, not the open stretches', () => {
+    const provider = fixtureResponse().providers[0];
+    provider.schedules[0].days[0].visits = [];
+    const empty = buildProviderDay(provider, FIXTURE_DATE); // 8:30–12:00 and 1:50–4:30
+    expect(fitText(empty, BEFORE, 30)).toBe('12 fit 30m · first 8:30am');
+    expect(fitText(lin, BEFORE, 30)).toBe('10 fit 30m · first 8:30am');
   });
 });
 

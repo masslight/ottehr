@@ -295,6 +295,10 @@ export const minutesOpen = (day: ProviderDay, now: Now): number => totalMinutes(
 export const fittingGaps = (gaps: Gap[], length: number): Gap[] =>
   length > 0 ? gaps.filter((g) => g.end - g.start >= length) : [];
 
+/** How many visits of `length` fit back to back in the open gaps (req 19). */
+export const fitCount = (gaps: Gap[], length: number): number =>
+  length > 0 ? gaps.reduce((sum, g) => sum + Math.floor((g.end - g.start) / length), 0) : 0;
+
 /** Distinct "Duration (minutes)" values of the practice's services (A12). */
 export const findRoomLengths = (durations: number[]): number[] =>
   [...new Set(durations.filter((d) => Number.isFinite(d) && d > 0))].sort((a, b) => a - b);

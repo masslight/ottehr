@@ -2,6 +2,7 @@ import { alpha, Box, Chip, Tooltip, Typography, useTheme } from '@mui/material';
 import { ReactElement } from 'react';
 import {
   elsewhereText,
+  fitCount,
   fittingGaps,
   formatDate,
   formatRanges,
@@ -46,9 +47,10 @@ export const daySummaryText = (day: ProviderDay, now: Now): string =>
 /** "3 fit 30m · first 9:10am" or "No 30m room" (req 19). */
 export const fitText = (day: ProviderDay, now: Now, fitLength: number): string | undefined => {
   if (!fitLength || day.date < now.date || isNotWorking(day)) return undefined;
-  const fits = fittingGaps(openGaps(day, now), fitLength);
+  const gaps = openGaps(day, now);
+  const fits = fittingGaps(gaps, fitLength);
   return fits.length
-    ? `${fits.length} fit ${fitLength}m · first ${formatTime(fits[0].start)}`
+    ? `${fitCount(gaps, fitLength)} fit ${fitLength}m · first ${formatTime(fits[0].start)}`
     : `No ${fitLength}m room`;
 };
 
