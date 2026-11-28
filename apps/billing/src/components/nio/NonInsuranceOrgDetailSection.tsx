@@ -52,7 +52,7 @@ export function NonInsuranceOrgDetailSection({
       <Row label="Name" value={item.name} />
       <Row label="Employer" value={item.employer ? 'Yes' : 'No'} />
       <Row label="Address" value={formatNioAddress(item.address)} />
-      <Row label="Notes" value={item.notes ?? ''} />
+      <Row label="Notes" value={item.notes ?? ''} preserveWhitespace />
       <Row label="Contacts" value={contactsSummary} hideBorder={item.covers.length === 0} />
       {item.covers.map((coverage, index) => (
         <Row
