@@ -54,6 +54,13 @@ export interface ScrollRequest {
   token: number;
 }
 
+/** The visit being booked, drawn as a dashed box while the booking card is open (L2). */
+export interface BookingPreview {
+  day: ProviderDay;
+  start: number;
+  end: number;
+}
+
 interface DayGridProps {
   columns: DayGridColumn[];
   now: Now;
@@ -68,6 +75,7 @@ interface DayGridProps {
   serviceColor?: (code?: string) => ServiceColor | undefined;
   serviceColorById?: (id?: string) => ServiceColor | undefined;
   scrollTo?: ScrollRequest;
+  preview?: BookingPreview;
   minColumnWidth?: number;
 }
 
@@ -90,6 +98,7 @@ export function DayGrid({
   serviceColor,
   serviceColorById,
   scrollTo,
+  preview,
   minColumnWidth,
 }: DayGridProps): ReactElement {
   const theme = useTheme();
@@ -189,6 +198,7 @@ export function DayGrid({
           serviceColor={serviceColor}
           serviceColorById={serviceColorById}
           flashMinute={flash?.columnKey === c.key ? flash.minute : undefined}
+          preview={preview?.day === c.day ? preview : undefined}
         />
       ))}
     </Box>
@@ -218,6 +228,7 @@ interface DayColumnProps {
   serviceColor?: (code?: string) => ServiceColor | undefined;
   serviceColorById?: (id?: string) => ServiceColor | undefined;
   flashMinute?: number;
+  preview?: BookingPreview;
 }
 
 const HATCH = 'repeating-linear-gradient(135deg, #ECEEF1 0 6px, #F5F6F8 6px 12px)';
@@ -236,6 +247,7 @@ function DayColumn({
   serviceColor,
   serviceColorById,
   flashMinute,
+  preview,
 }: DayColumnProps): ReactElement {
   const theme = useTheme();
   const { day } = column;
@@ -362,6 +374,24 @@ function DayColumn({
               {part.locationName}
             </Typography>
           ))
+        )}
+      {preview &&
+        box(
+          preview,
+          {
+            outline: `2px dashed ${theme.palette.primary.main}`,
+            outlineOffset: -1,
+            bgcolor: alpha(theme.palette.primary.main, 0.1),
+            pointerEvents: 'none',
+            zIndex: 2,
+          },
+          'preview',
+          <Typography
+            sx={{ fontSize: 11, fontWeight: 500, lineHeight: `${ROW_HEIGHT - 2}px`, px: 0.5 }}
+            color="primary"
+          >
+            new · {preview.end - preview.start} min
+          </Typography>
         )}
       {hover !== undefined &&
         bookable(hover) &&

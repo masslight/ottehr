@@ -22,6 +22,8 @@ export interface ScheduleBooking {
   whenLabel: string;
   startISO: string;
   date: string;
+  /** Length picked on the Schedule page's booking card (L2); unset = the service's Duration. */
+  lengthMinutes?: number;
   loading: boolean;
   /** False when the provider has no schedule at the location any more. */
   found: boolean;
@@ -37,14 +39,16 @@ export interface ScheduleBooking {
 
 /**
  * The time staff picked on the Schedule page (Add Visit keeps it even when it isn't an open time, req 41).
- * Reads `scheduleProvider`, `scheduleLocation` and `scheduleStart` from the URL; the ids only go to
- * get-provider-schedule-view, which validates them and checks the caller's role.
+ * Reads `scheduleProvider`, `scheduleLocation`, `scheduleStart` and `scheduleLength` from the URL; the ids only
+ * go to get-provider-schedule-view, which validates them and checks the caller's role.
  */
 export const useScheduleBooking = (): ScheduleBooking | undefined => {
   const [searchParams] = useSearchParams();
   const practitionerId = searchParams.get('scheduleProvider') ?? '';
   const locationId = searchParams.get('scheduleLocation') ?? '';
   const startParam = searchParams.get('scheduleStart') ?? '';
+  const lengthParam = Number(searchParams.get('scheduleLength'));
+  const lengthMinutes = Number.isInteger(lengthParam) && lengthParam > 0 ? lengthParam : undefined;
   const start = DateTime.fromISO(startParam, { setZone: true });
   const valid = isValidUUID(practitionerId) && isValidUUID(locationId) && start.isValid;
   const date = valid ? start.toISODate()! : '';
@@ -83,6 +87,7 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
       whenLabel: `${formatDate(date)} at ${formatTime(start.hour * 60 + start.minute)}`,
       startISO: startParam,
       date,
+      ...(lengthMinutes && { lengthMinutes }),
       loading,
       found: !!provider && schedules.length > 0,
       offers: (serviceFhirId?: string) => schedules.some((s) => scheduleOffers(s, serviceFhirId)),
@@ -98,5 +103,5 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
     };
     // `start` is derived from startParam
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valid, provider, day, minute, date, startParam, loading, freshWarnings]);
+  }, [valid, provider, day, minute, date, startParam, lengthMinutes, loading, freshWarnings]);
 };

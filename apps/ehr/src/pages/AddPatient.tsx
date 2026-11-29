@@ -29,6 +29,7 @@ import {
   ScheduleBookingSummary,
 } from 'src/features/provider-schedule/addVisit/ScheduleBookingSummary';
 import { useScheduleBooking } from 'src/features/provider-schedule/addVisit/useScheduleBooking';
+import { LengthStepper } from 'src/features/provider-schedule/components/LengthStepper';
 import type { FollowupPrefill } from 'src/features/visits/shared/components/patient/followupPrefill';
 import { useCopyChartDataToFollowup } from 'src/features/visits/shared/components/patient/useCopyChartDataToFollowup';
 import { AddVisitPatientInformationCard } from 'src/features/visits/shared/components/staff-add-visit/AddVisitPatientInformationCard';
@@ -229,6 +230,11 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
     setOtherReason('');
     setReasonForVisitAdditional('');
   }, [serviceCategory]);
+  // Staff can change the visit's length (L2). Picking a service goes back to its Duration, unless the length
+  // came from the Schedule page's booking card.
+  const cardLength = scheduleBooking?.lengthMinutes;
+  const [lengthOverride, setLengthOverride] = useState<number | undefined>(cardLength);
+  useEffect(() => setLengthOverride(cardLength), [serviceCategory, cardLength]);
 
   // Scheduled follow-ups use a fixed follow-up-reason list instead of the service-category reasons.
   // The per-service path goes through the shared hook so admin-managed FHIR categories surface their
@@ -356,13 +362,23 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
       .sort((a, b) => a.display.localeCompare(b.display));
   }, [mergedSourcedCategories, visitType, scheduleBooking]);
 
-  // The visit's length is the picked service's "Duration (minutes)" (req 42).
+  // The visit's length is the picked service's "Duration (minutes)" (req 42), unless staff changed it (L2).
   const serviceLengthMinutes =
     fhirServiceCategories?.serviceCategories.find((c) => c.code === serviceCategory)?.config?.durationMinutes ||
     DEFAULT_APPOINTMENT_LENGTH_MINUTES;
-  // Before a service is picked, only the time-based warnings apply (the 10-minute row picked).
+  const visitLengthMinutes = lengthOverride ?? serviceLengthMinutes;
+  const lengthNote =
+    serviceCategory && lengthOverride !== undefined && lengthOverride !== serviceLengthMinutes
+      ? `${
+          filteredServiceCategories.find((sc) => sc.code === serviceCategory)?.display ?? 'This service'
+        } is usually ${serviceLengthMinutes} min`
+      : undefined;
+  // Before a service or length is picked, only the time-based warnings apply (the 10-minute row picked).
   const scheduleWarnings = scheduleBooking
-    ? scheduleBooking.warnings(serviceCategory ? serviceLengthMinutes : 10, pickedCategoryFhirId)
+    ? scheduleBooking.warnings(
+        serviceCategory || lengthOverride !== undefined ? visitLengthMinutes : 10,
+        pickedCategoryFhirId
+      )
     : [];
 
   const slotListKey = visitType === VisitType.InPersonPostTelemed ? 'telemedAvailable' : 'available';
@@ -635,7 +651,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
 
       // Repeat the Schedule's warnings from fresh hours and visits; save only once staff confirm (req 41).
       if (scheduleBooking && !scheduleWarningsConfirmed) {
-        const fresh = await scheduleBooking.freshWarnings(serviceLengthMinutes, pickedCategoryFhirId);
+        const fresh = await scheduleBooking.freshWarnings(visitLengthMinutes, pickedCategoryFhirId);
         if (fresh.length) {
           setLoading(false);
           setScheduleConfirm(fresh);
@@ -680,7 +696,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
         };
       } else if (scheduleBooking) {
         // Always the provider's own schedule, never a group (A11).
-        const target = scheduleBooking.scheduleFor(serviceLengthMinutes, pickedCategoryFhirId);
+        const target = scheduleBooking.scheduleFor(visitLengthMinutes, pickedCategoryFhirId);
         if (!target) {
           enqueueSnackbar("This provider's schedules here don't offer this service.", { variant: 'error' });
           setLoading(false);
@@ -689,7 +705,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
         createSlotInput = {
           scheduleId: target.scheduleId,
           startISO: scheduleBooking.startISO,
-          lengthInMinutes: serviceLengthMinutes,
+          lengthInMinutes: visitLengthMinutes,
           serviceModality: ServiceMode['in-person'],
           walkin: false,
           serviceCategoryCode: serviceCategory,
@@ -704,7 +720,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
         createSlotInput = {
           scheduleId: scheduleId,
           startISO: slot?.start ?? '',
-          lengthInMinutes: getAppointmentDurationFromSlot(slot),
+          lengthInMinutes: lengthOverride ?? getAppointmentDurationFromSlot(slot),
           serviceModality:
             visitType === VisitType.InPersonPreBook || visitType === VisitType.InPersonPostTelemed
               ? ServiceMode['in-person']
@@ -874,6 +890,10 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
                         errors.serviceCategory && <FormHelperText>Service is required</FormHelperText>
                       )}
                     </FormControl>
+
+                    {visitType && visitType !== VisitType.InPersonWalkIn && visitType !== VisitType.VirtualOnDemand && (
+                      <LengthStepper value={visitLengthMinutes} onChange={setLengthOverride} note={lengthNote} />
+                    )}
 
                     {scheduleBooking ? (
                       <ScheduleBookingSummary booking={scheduleBooking} warnings={scheduleWarnings} />

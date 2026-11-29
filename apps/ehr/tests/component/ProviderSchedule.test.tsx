@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Schedule } from 'fhir/r4b';
 import { DateTime, Settings } from 'luxon';
@@ -15,6 +15,7 @@ import { ScheduleOverridesComponent } from '../../src/components/schedule/Schedu
 import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/components/DayGrid';
 import { fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
+import { MIN_LENGTH_HINT } from '../../src/features/provider-schedule/components/LengthStepper';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
 import { MonthStrip, WeekTable } from '../../src/features/provider-schedule/components/ProviderTables';
 import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
@@ -299,7 +300,7 @@ describe('Current-time line', () => {
 
 describe('Booking card', () => {
   it('lists the time-based warnings and continues to Add Visit anyway', () => {
-    wrap(<BookingCard target={{ day: lin, minute: H(12, 10) }} onClose={vi.fn()} />);
+    wrap(<BookingCard target={{ day: lin, minute: H(12, 10) }} onLengthChange={vi.fn()} onClose={vi.fn()} />);
     const card = screen.getByTestId('schedule-booking-card');
     expect(within(card).getByText('Check before booking')).toBeTruthy();
     expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00pm–1:50pm).")).toBeTruthy();
@@ -313,13 +314,19 @@ describe('Booking card', () => {
       schedules: ortega.schedules.filter((s) => s.locationId === NORTHSIDE),
       elsewhere: [{ date: FIXTURE_DATE, locationName: 'Riverside', ranges: [{ start: '13:00', end: '17:00' }] }],
     };
-    wrap(<BookingCard target={{ day: buildProviderDay(here, FIXTURE_DATE), minute: H(14) }} onClose={vi.fn()} />);
+    wrap(
+      <BookingCard
+        target={{ day: buildProviderDay(here, FIXTURE_DATE), minute: H(14) }}
+        onLengthChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
     expect(screen.getByText('Marcus Ortega is at Riverside then (1:00pm–5:00pm).')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
   });
 
   it('has no warnings on open time and passes the provider’s own schedule details', () => {
-    wrap(<BookingCard target={{ day: lin, minute: H(11) }} onClose={vi.fn()} />);
+    wrap(<BookingCard target={{ day: lin, minute: H(11) }} onLengthChange={vi.fn()} onClose={vi.fn()} />);
     expect(screen.queryByText('Check before booking')).toBeNull();
     expect(screen.getByRole('button', { name: 'Continue to Add Visit' })).toBeTruthy();
     const url = new URL(scheduleBookingUrl({ day: lin, minute: H(11) }), 'http://x');
@@ -327,6 +334,54 @@ describe('Booking card', () => {
     expect(url.searchParams.get('scheduleProvider')).toBe(LIN);
     expect(url.searchParams.get('scheduleLocation')).toBe(NORTHSIDE);
     expect(url.searchParams.get('scheduleStart')).toBe(`${FIXTURE_DATE}T11:00:00.000-06:00`);
+  });
+});
+
+describe('Visit length on the booking card (L2)', () => {
+  it('steps the length by 10 minutes, warns at once on overlap and carries the length to Add Visit', async () => {
+    const onLengthChange = vi.fn();
+    wrap(<BookingCard target={{ day: lin, minute: H(9, 30) }} onLengthChange={onLengthChange} onClose={vi.fn()} />);
+    expect(screen.getByText('10 min')).toBeTruthy();
+    expect(screen.queryByText('Check before booking')).toBeNull();
+    const shorter = screen.getByRole('button', { name: 'Shorter' }) as HTMLButtonElement;
+    expect(shorter.disabled).toBe(true);
+    await userEvent.hover(shorter.parentElement!);
+    expect(await screen.findByText(MIN_LENGTH_HINT)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Longer' }));
+    expect(onLengthChange).toHaveBeenCalledWith(20);
+
+    cleanup();
+    wrap(
+      <BookingCard target={{ day: lin, minute: H(9, 30), length: 30 }} onLengthChange={vi.fn()} onClose={vi.fn()} />
+    );
+    expect(screen.getByText('30 min')).toBeTruthy();
+    expect(screen.getByText("Overlaps Noah Diaz's visit at 9:40am (10 min).")).toBeTruthy();
+    expect(screen.getByText("Overlaps Leo Park's visit at 9:40am (10 min).")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+    const url = new URL(scheduleBookingUrl({ day: lin, minute: H(9, 30), length: 30 }), 'http://x');
+    expect(url.searchParams.get('scheduleLength')).toBe('30');
+    expect(
+      new URL(scheduleBookingUrl({ day: lin, minute: H(9, 30) }), 'http://x').searchParams.has('scheduleLength')
+    ).toBe(false);
+  });
+
+  it('draws the visit being booked on the grid at its length', () => {
+    wrap(
+      <DayGrid
+        columns={[{ key: LIN, day: lin, header: 'Avery Lin' }]}
+        now={BEFORE}
+        fitLength={0}
+        interactive
+        onBook={vi.fn()}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+        preview={{ day: lin, start: H(9, 30), end: H(10) }}
+      />
+    );
+    const label = screen.getByText('new · 30 min');
+    const box = label.parentElement!;
+    expect(getComputedStyle(box).top).toBe(`${((H(9, 30) - gridBounds([lin]).start) / STEP) * ROW_HEIGHT}px`);
+    expect(getComputedStyle(box).height).toBe(`${3 * ROW_HEIGHT}px`);
   });
 });
 

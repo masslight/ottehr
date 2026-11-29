@@ -173,7 +173,14 @@ export default function ProviderSchedulePage(): ReactElement {
     const duration = fitServices.find((s) => s.id === id)?.durationMinutes;
     update({ fitType: id, ...(duration && { fit: String(duration) }) });
   };
-  const onBook = (day: ProviderDay, minute: number): void => setBooking({ day, minute });
+  // With Find room on, the card starts at that length (L2).
+  const onBook = (day: ProviderDay, minute: number): void =>
+    setBooking({ day, minute, ...(fitLength > 0 && { length: fitLength }) });
+  const preview = booking && {
+    day: booking.day,
+    start: booking.minute,
+    end: booking.minute + (booking.length ?? STEP),
+  };
   const onVisitClick = (visit: LaidOutVisit, day: ProviderDay): void => setVisitCard({ visit, day });
   const bookableAt = (day: ProviderDay, minute: number): boolean =>
     day.date > now.date || (day.date === now.date && minute >= Math.ceil(now.minutes / STEP) * STEP);
@@ -245,6 +252,7 @@ export default function ProviderSchedulePage(): ReactElement {
           serviceColor={serviceColor}
           serviceColorById={serviceColorById}
           scrollTo={scrollTo}
+          preview={preview}
           minColumnWidth={columns.length === 1 ? 420 : 160}
         />
       </>
@@ -354,6 +362,7 @@ export default function ProviderSchedulePage(): ReactElement {
             serviceName={serviceName}
             serviceColor={serviceColor}
             serviceColorById={serviceColorById}
+            preview={preview}
             minColumnWidth={140}
           />
         </Box>
@@ -412,7 +421,11 @@ export default function ProviderSchedulePage(): ReactElement {
             {body}
           </Paper>
         </Stack>
-        <BookingCard target={booking} onClose={() => setBooking(undefined)} />
+        <BookingCard
+          target={booking}
+          onLengthChange={(length) => setBooking((b) => b && { ...b, length })}
+          onClose={() => setBooking(undefined)}
+        />
         <VisitCard
           target={visitCard}
           serviceName={serviceName(visitCard?.visit.visit.serviceCategoryCode)}

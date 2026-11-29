@@ -13,6 +13,7 @@ import { ServiceMode, ServiceVisitType } from 'utils/lib/types/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataTestIds } from '../../src/constants/data-test-ids';
 import AddPatient from '../../src/pages/AddPatient';
+import { FIXTURE_DATE, fixtureResponse, LIN, NORTHSIDE } from '../unit/provider-schedule-fixture';
 
 // `routerState` stands in for what ScheduledFollowupParentSelector passes through
 // `navigate(..., { state })`; MemoryRouter is the only way to seed it without
@@ -88,6 +89,9 @@ const mockApiClients: { oystehr: typeof mockOystehr; oystehrZambda: unknown } = 
 vi.mock('../../src/hooks/useAppClients', () => ({
   useApiClients: () => mockApiClients,
 }));
+// A booking started on the Schedule page loads the provider's day (L2 test below).
+const scheduleApi = vi.hoisted(() => ({ getProviderScheduleView: vi.fn() }));
+vi.mock('../../src/api/api', async () => ({ ...(await vi.importActual('../../src/api/api')), ...scheduleApi }));
 
 describe('AddVisit', () => {
   beforeEach(() => {
@@ -125,6 +129,58 @@ describe('AddVisit', () => {
 
     const pageTitle = screen.getByTestId(dataTestIds.addPatientPage.pageTitle);
     expect(pageTitle).toBeVisible();
+  });
+
+  describe('Visit length (L2)', () => {
+    const prebookLabel = BOOKING_CONFIG.ehrBookingOptions.find((o) => o.id === VisitType.InPersonPreBook)!.label;
+
+    it('starts at the service length and steps by 10 minutes', async () => {
+      const user = userEvent.setup();
+      render(
+        <TestProviders>
+          <AddPatient />
+        </TestProviders>
+      );
+      expect(screen.queryByTestId('visit-length')).toBeNull();
+      const visitTypeDropdown = screen.getByTestId(dataTestIds.addPatientPage.visitTypeDropdown);
+      await user.click(visitTypeDropdown.querySelector('[role="combobox"]')!);
+      await user.click(await screen.findByText(prebookLabel));
+      await selectServiceCategory(user, screen);
+      const length = screen.getByTestId('visit-length');
+      expect(within(length).getByText('15 min')).toBeTruthy();
+      await user.click(within(length).getByRole('button', { name: 'Longer' }));
+      expect(within(length).getByText('25 min')).toBeTruthy();
+      expect(within(length).getByText(/is usually 15 min/)).toBeTruthy();
+    });
+
+    it('keeps a length picked on the Schedule page when a service is picked', async () => {
+      const user = userEvent.setup();
+      mockApiClients.oystehrZambda = {};
+      scheduleApi.getProviderScheduleView.mockResolvedValue(fixtureResponse());
+      const params = new URLSearchParams({
+        scheduleProvider: LIN,
+        scheduleLocation: NORTHSIDE,
+        scheduleStart: `${FIXTURE_DATE}T09:00:00.000-06:00`,
+        scheduleLength: '40',
+      });
+      try {
+        render(
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <MemoryRouter initialEntries={[`/visits/add?${params.toString()}`]}>
+              <AddPatient />
+            </MemoryRouter>
+          </QueryClientProvider>
+        );
+        const length = screen.getByTestId('visit-length');
+        expect(within(length).getByText('40 min')).toBeTruthy();
+        await screen.findByDisplayValue('Avery Lin · Northside');
+        await selectServiceCategory(user, screen);
+        expect(within(length).getByText('40 min')).toBeTruthy();
+        expect(within(length).getByText(/is usually 15 min/)).toBeTruthy();
+      } finally {
+        mockApiClients.oystehrZambda = null;
+      }
+    });
   });
 
   it('Cancel button navigates back to visits page', async () => {

@@ -5,17 +5,28 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { CustomDialog } from 'src/components/dialogs/CustomDialog';
 import { InPersonAppointmentStatusChip } from 'src/components/InPersonAppointmentStatusChip';
 import { getInPersonVisitDetailsUrl } from 'src/features/visits/in-person/routing/helpers';
-import { bookingWarnings, formatDate, formatTime, LaidOutVisit, partForTime, ProviderDay } from '../scheduleModel';
+import {
+  bookingWarnings,
+  formatDate,
+  formatTime,
+  LaidOutVisit,
+  partForTime,
+  ProviderDay,
+  STEP,
+} from '../scheduleModel';
+import { LengthStepper } from './LengthStepper';
 
 const pill = { borderRadius: 100, textTransform: 'none', fontWeight: 500 } as const;
 
 export interface BookingTarget {
   day: ProviderDay;
   minute: number;
+  /** Length picked on the card or by Find room (L2); unset = the service's Duration on Add Visit. */
+  length?: number;
 }
 
-/** Add Visit route with the Schedule's provider, location, date and time filled in (req 12). */
-export const scheduleBookingUrl = ({ day, minute }: BookingTarget): string => {
+/** Add Visit route with the Schedule's provider, location, date and time (and length, L2) filled in (req 12). */
+export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget): string => {
   const part = partForTime(day, minute);
   const timezone = part?.schedules[0]?.schedule.timezone ?? day.timezone;
   // The same moment, written in the location's timezone for Add Visit.
@@ -28,22 +39,25 @@ export const scheduleBookingUrl = ({ day, minute }: BookingTarget): string => {
     scheduleProvider: day.provider.practitionerId,
     scheduleLocation: part?.locationId ?? '',
     scheduleStart: start,
+    ...(length && { scheduleLength: String(length) }),
   });
   return `/visits/add?${params.toString()}`;
 };
 
 interface BookingCardProps {
   target: BookingTarget | undefined;
+  onLengthChange: (length: number) => void;
   onClose: () => void;
 }
 
-/** "Book with Dr. Avery Lin" (req 12, 13). A single click never leaves the page; Continue does. */
-export function BookingCard({ target, onClose }: BookingCardProps): ReactElement | null {
+/** "Book with Dr. Avery Lin" (req 12, 13) with a Length stepper (L2). A single click never leaves the page. */
+export function BookingCard({ target, onLengthChange, onClose }: BookingCardProps): ReactElement | null {
   const navigate = useNavigate();
   if (!target) return null;
-  const { day, minute } = target;
+  const { day, minute, length } = target;
   const part = partForTime(day, minute);
-  const warnings = bookingWarnings(day, minute);
+  // Until staff set a length the card checks the 10-minute row clicked, as before.
+  const warnings = bookingWarnings(day, minute, length ?? STEP);
   return (
     <CustomDialog
       open
@@ -52,10 +66,13 @@ export function BookingCard({ target, onClose }: BookingCardProps): ReactElement
       dataTestId="schedule-booking-card"
       description={
         <Box>
-          <Typography variant="body1" sx={{ mb: warnings.length ? 2 : 0 }}>
+          <Typography variant="body1" sx={{ mb: 1.5 }}>
             {formatDate(day.date)} at {formatTime(minute)}
             {part ? ` · ${part.locationName}` : ''}
           </Typography>
+          <Box sx={{ mb: warnings.length ? 2 : 0 }}>
+            <LengthStepper value={length ?? STEP} onChange={onLengthChange} />
+          </Box>
           {warnings.length > 0 && (
             <Alert severity="warning" icon={false}>
               <b>Check before booking</b>
