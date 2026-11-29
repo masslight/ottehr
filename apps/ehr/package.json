@@ -1,6 +1,6 @@
 {
   "name": "ehr-ui",
-  "version": "1.48.14",
+  "version": "1.48.15",
   "private": true,
   "type": "module",
   "engines": {
