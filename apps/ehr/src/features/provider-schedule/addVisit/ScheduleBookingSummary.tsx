@@ -2,11 +2,18 @@ import { Alert, Box, Stack, TextField } from '@mui/material';
 import { ReactElement } from 'react';
 import { ScheduleBooking } from './useScheduleBooking';
 
-export function CheckBeforeBooking({ warnings }: { warnings: string[] }): ReactElement | null {
+/** The warnings under their heading; `heading={false}` where a dialog title already says it. */
+export function CheckBeforeBooking({
+  warnings,
+  heading = true,
+}: {
+  warnings: string[];
+  heading?: boolean;
+}): ReactElement | null {
   if (!warnings.length) return null;
   return (
     <Alert severity="warning" icon={false} data-testid="check-before-booking">
-      <b>Check before booking</b>
+      {heading && <b>Check before booking</b>}
       <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
         {warnings.map((w) => (
           <li key={w}>{w}</li>

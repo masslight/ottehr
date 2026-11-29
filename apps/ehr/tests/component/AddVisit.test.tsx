@@ -183,6 +183,61 @@ describe('AddVisit', () => {
     });
   });
 
+  describe('Booking from the Schedule page', () => {
+    it('asks "Check before booking" once, as the dialog title, when the time still warns on save', async () => {
+      const user = userEvent.setup();
+      mockApiClients.oystehrZambda = {};
+      scheduleApi.getProviderScheduleView.mockResolvedValue(fixtureResponse());
+      // 12:10 is blocked on Lin's schedule (12:00–1:50), so saving asks staff to confirm.
+      const params = new URLSearchParams({
+        scheduleProvider: LIN,
+        scheduleLocation: NORTHSIDE,
+        scheduleStart: `${FIXTURE_DATE}T12:10:00.000-06:00`,
+      });
+      try {
+        render(
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <MemoryRouter initialEntries={[`/visits/add?${params.toString()}`]}>
+              <AddPatient />
+            </MemoryRouter>
+          </QueryClientProvider>
+        );
+        await screen.findByDisplayValue('Avery Lin · Northside');
+
+        const phoneNumberInput = screen.getByTestId(dataTestIds.addPatientPage.mobilePhoneInput).querySelector('input');
+        await user.click(phoneNumberInput!);
+        await user.paste('1234567890');
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.searchForPatientsButton));
+        const notFoundButton = await screen.findByTestId(dataTestIds.addPatientPage.patientNotFoundButton);
+        await user.click(notFoundButton);
+        await waitForElementToBeRemoved(notFoundButton);
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.firstNameInput).querySelector('input')!);
+        await user.paste('John');
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.lastNameInput).querySelector('input')!);
+        await user.paste('Doe');
+        await user.click(await screen.findByPlaceholderText('MM/DD/YYYY'));
+        await user.paste('01/01/2000');
+        await user.click(
+          screen.getByTestId(dataTestIds.addPatientPage.sexAtBirthDropdown).querySelector('[role="combobox"]')!
+        );
+        await user.click(await screen.findByText('Male'));
+        await selectServiceCategory(user, screen);
+        await user.click(
+          screen.getByTestId(dataTestIds.addPatientPage.reasonForVisitDropdown).querySelector('[role="combobox"]')!
+        );
+        await user.click((await screen.findAllByRole('option'))[0]);
+
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText("Blocked on Avery Lin's schedule (12:00pm–1:50pm).")).toBeTruthy();
+        expect(within(dialog).getByRole('button', { name: 'Book anyway' })).toBeTruthy();
+        expect(within(dialog).getAllByText('Check before booking')).toHaveLength(1);
+      } finally {
+        mockApiClients.oystehrZambda = null;
+      }
+    }, 15000);
+  });
+
   it('Cancel button navigates back to visits page', async () => {
     const user = userEvent.setup();
     const navigateMock = vi.fn();

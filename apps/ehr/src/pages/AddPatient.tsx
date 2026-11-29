@@ -1141,7 +1141,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
             <CustomDialog
               open={!!scheduleConfirm}
               title="Check before booking"
-              description={<CheckBeforeBooking warnings={scheduleConfirm ?? []} />}
+              description={<CheckBeforeBooking warnings={scheduleConfirm ?? []} heading={false} />}
               confirmText="Book anyway"
               handleConfirm={() => {
                 setScheduleConfirm(undefined);
