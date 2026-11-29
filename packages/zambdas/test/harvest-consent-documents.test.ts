@@ -23,6 +23,71 @@ import {
 } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { uploadPDF } from 'utils/lib/utils/pdf';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+// pin consent-forms to the core config (HIPAA + CTT) so this test is independent of
+// per-deployment overlay overrides that may remove the consent-to-treat form
+vi.mock('utils/lib/ottehr-config/consent-forms', () => {
+  const PRIVACY_POLICY_CODE = '64292-6';
+  const forms = [
+    {
+      id: 'hipaa-acknowledgement',
+      formTitle: 'HIPAA Acknowledgement',
+      resourceTitle: 'HIPAA forms',
+      assetPath: './assets/HIPAA.Acknowledgement-S.pdf',
+      publicUrl: '/hipaa_notice_template.pdf',
+      type: {
+        coding: [{ system: 'http://loinc.org', code: PRIVACY_POLICY_CODE, display: 'Privacy Policy' }],
+        text: 'HIPAA Acknowledgement forms',
+      },
+      createsConsentResource: false,
+    },
+    {
+      id: 'consent-to-treat',
+      formTitle: 'Consent to Treat, Guarantee of Payment & Card on File Agreement',
+      resourceTitle: 'Consent forms',
+      assetPath: {
+        default: './assets/CTT.and.Guarantee.of.Payment.and.Credit.Card.Agreement-S.pdf',
+        byState: { IL: './assets/CTT.and.Guarantee.of.Payment.and.Credit.Card.Agreement.Illinois-S.pdf' },
+      },
+      publicUrl: '/consent_to_treat_template.pdf',
+      type: {
+        coding: [
+          { system: 'http://loinc.org', code: '59284-0', display: 'Consent Documents' },
+          {
+            system: 'https://fhir.ottehr.com/CodeSystem/consent-source',
+            code: 'patient-registration',
+            display: 'Patient Registration Consent',
+          },
+        ],
+        text: 'Consent forms',
+      },
+      createsConsentResource: true,
+    },
+  ];
+  const resolveAssetPath = (
+    path: string | { default: string; byState?: Record<string, string> },
+    locationState?: string
+  ): string => {
+    if (typeof path === 'string') return path;
+    if (locationState && path.byState?.[locationState]) return path.byState[locationState];
+    return path.default;
+  };
+  type ResolvedForm = (typeof forms)[number] & { assetPath: string; publicUrl: string };
+  const resolveConsentFormsPaths = (fs: typeof forms, locationState?: string): ResolvedForm[] =>
+    fs.map((f) => ({
+      ...f,
+      assetPath: resolveAssetPath(f.assetPath, locationState),
+      publicUrl: resolveAssetPath(f.publicUrl, locationState),
+    }));
+  return {
+    CONSENT_FORMS_DATA: { forms },
+    CONSENT_FORMS_CONFIG: Object.freeze({ forms }),
+    resolveConsentFormsPaths,
+    getConsentFormsForLocation: (locationState?: string): ResolvedForm[] =>
+      resolveConsentFormsPaths(forms, locationState),
+  };
+});
+
 import { createConsentResources, createDocumentResources } from '../src/ehr/shared/harvest';
 import { createPdfBytes } from '../src/shared/pdf';
 
