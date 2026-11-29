@@ -653,7 +653,8 @@ export interface LaidOutVisit extends PlacedVisit {
 
 /**
  * Overlapping visits sit side by side, each narrower (req 10). A visit is double-booked when the visits at its
- * start are more than the day takes at one time (1 for a provider; a group's count).
+ * start are more than the day takes at one time (1 for a provider; a group's count). Outside a group's hours its
+ * count is 0, so a visit running past them isn't double-booked (the "past hours" warning covers that).
  */
 export const layoutVisits = (visits: PlacedVisit[], day?: ProviderDay): LaidOutVisit[] => {
   const out: LaidOutVisit[] = [];
@@ -661,9 +662,10 @@ export const layoutVisits = (visits: PlacedVisit[], day?: ProviderDay): LaidOutV
   let clusterEnd = -1;
   const over = (v: PlacedVisit): boolean =>
     day?.capacity
-      ? Array.from({ length: (v.end - v.start) / STEP }, (_, i) => v.start + i * STEP).some(
-          (t) => busyAt(day, t) > capacityAt(day, t)
-        )
+      ? Array.from({ length: (v.end - v.start) / STEP }, (_, i) => v.start + i * STEP).some((t) => {
+          const count = capacityAt(day, t);
+          return count > 0 && busyAt(day, t) > count;
+        })
       : cluster.length > 1;
   const flush = (): void => {
     const laneEnds: number[] = [];

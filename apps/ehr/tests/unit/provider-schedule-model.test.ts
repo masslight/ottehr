@@ -1,4 +1,5 @@
 import { Settings } from 'luxon';
+import { ProviderScheduleItem, ProviderScheduleVisit } from 'utils/lib/types/api/schedules/provider-schedule';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   assignServiceColors,
@@ -41,6 +42,10 @@ Settings.defaultZone = 'America/Chicago';
 const H = (h: number, m = 0): number => h * 60 + m;
 const BEFORE: Now = { date: '2026-11-18', minutes: H(12) };
 const providers = fixtureResponse().providers;
+const withVisits = (schedule: ProviderScheduleItem, visits: ProviderScheduleVisit[]): ProviderScheduleItem => ({
+  ...schedule,
+  days: [{ ...schedule.days[0], visits }],
+});
 const [lin, nair, ortega, whitaker] = providers.map((p) => buildProviderDay(p, FIXTURE_DATE));
 
 describe('provider schedule model', () => {
@@ -306,6 +311,35 @@ describe('provider schedule model', () => {
       // Lin's two 9:40 visits aren't the pool's double-booking: Nair is still free then.
       expect(layoutVisits(peds.visits, peds).every((v) => !v.doubleBooked)).toBe(true);
       expect(bookingWarnings(peds, H(9, 40))).toEqual([]);
+    });
+
+    it('a visit that runs past the hours is not double-booked in a group column', () => {
+      // Lin's 3:40 visit runs to 5:10; her hours end at 4:30 and the pool's at 5:00. Nobody else is booked then.
+      const late = visit('v9', 'Ira Bell', '15:40', 90);
+      const linLate = { ...providers[0], schedules: [withVisits(providers[0].schedules[0], [late])] };
+      const pedsLate = buildGroupDay(pedsGroup, FIXTURE_DATE, [linLate, ...providers.slice(1)]);
+      expect(layoutVisits(pedsLate.visits, pedsLate).map((v) => [v.visit.patientName, v.doubleBooked])).toEqual([
+        ['Ira Bell', false],
+      ]);
+      // The same on a group's own schedule: Lab closes at 12:00, its 11:50 visit runs 10 minutes past.
+      const labLate = {
+        ...labGroup,
+        schedules: [withVisits(labGroup.schedules[0], [visit('l9', 'Ira Bell', '11:50', 20)])],
+      };
+      const lab2 = buildGroupDay(labLate, FIXTURE_DATE, providers);
+      expect(layoutVisits(lab2.visits, lab2).map((v) => v.doubleBooked)).toEqual([false]);
+      // Two of them at once past closing still aren't; only more than the count inside hours is.
+      const labTwoLate = {
+        ...labGroup,
+        schedules: [
+          withVisits(labGroup.schedules[0], [
+            visit('l9', 'Ira Bell', '11:50', 20),
+            visit('l10', 'Kai Roe', '11:50', 20),
+          ]),
+        ],
+      };
+      const lab3 = buildGroupDay(labTwoLate, FIXTURE_DATE, providers);
+      expect(layoutVisits(lab3.visits, lab3).map((v) => v.doubleBooked)).toEqual([false, false]);
     });
   });
 });
