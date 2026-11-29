@@ -175,6 +175,35 @@ describe('Find room band', () => {
   });
 });
 
+describe('Current-time line', () => {
+  const grid = (now: { date: string; minutes: number }): ReactNode => (
+    <DayGrid
+      columns={[{ key: LIN, day: lin, header: 'Avery Lin' }]}
+      now={now}
+      fitLength={0}
+      interactive
+      onBook={vi.fn()}
+      onVisitClick={vi.fn()}
+      serviceName={() => undefined}
+    />
+  );
+  const redLines = (): HTMLElement[] =>
+    Array.from(screen.getByTestId(`schedule-column-${LIN}`).querySelectorAll<HTMLElement>('div')).filter((el) => {
+      const style = getComputedStyle(el);
+      return style.borderTopWidth === '2px' && style.borderTopStyle === 'solid';
+    });
+
+  it('draws a red line at the current time on today only', () => {
+    const { unmount } = wrap(grid({ date: FIXTURE_DATE, minutes: H(10, 30) }));
+    const [line] = redLines();
+    expect(getComputedStyle(line).top).toBe(`${((H(10, 30) - gridBounds([lin]).start) / STEP) * ROW_HEIGHT}px`);
+    expect(getComputedStyle(line).borderTopColor).toBe('rgb(211, 47, 47)');
+    unmount();
+    wrap(grid(BEFORE));
+    expect(redLines()).toHaveLength(0);
+  });
+});
+
 describe('Booking card', () => {
   it('lists the time-based warnings and continues to Add Visit anyway', () => {
     wrap(<BookingCard target={{ day: lin, minute: H(12, 10) }} onClose={vi.fn()} />);
