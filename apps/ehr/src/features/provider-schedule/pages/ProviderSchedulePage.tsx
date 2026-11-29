@@ -104,6 +104,13 @@ export default function ProviderSchedulePage(): ReactElement {
     return fromUrl !== null ? fromUrl.split(',').filter(isValidUUID) : readStoredIds(SCHEDULES_STORAGE_KEY);
   }, [params]);
 
+  // Picks carried by the URL (a pasted link, the return from Add Visit) are remembered like ones made here, as
+  // the Tracking Board does with its filters, so a page opened without them shows the same schedule.
+  useEffect(() => {
+    if (params.get('location') !== null) storeIds(LOCATIONS_STORAGE_KEY, locationIds);
+    if (params.get('schedules') !== null) storeIds(SCHEDULES_STORAGE_KEY, scheduleIds);
+  }, [params, locationIds, scheduleIds]);
+
   const update = useCallback(
     (patch: Record<string, string | undefined>) =>
       setParams((prev) => {

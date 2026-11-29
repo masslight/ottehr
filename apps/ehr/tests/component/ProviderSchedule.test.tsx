@@ -33,6 +33,7 @@ import {
   NORTHSIDE,
   ORTEGA,
   PEDS_GROUP,
+  RIVERSIDE,
   SICK_SERVICE,
   visit,
   WELL_SERVICE,
@@ -144,6 +145,17 @@ describe('Schedule page views', () => {
       clients.oystehrZambda,
       expect.objectContaining({ startDate: '2026-11-01', endDate: '2026-11-30' })
     );
+  });
+
+  it('remembers a location opened from a link, so coming back from Add Visit shows the same one', async () => {
+    localStorage.setItem('provider-schedule.locations', JSON.stringify([RIVERSIDE]));
+    try {
+      wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+      await screen.findByTestId('schedule-day-grid');
+      expect(JSON.parse(localStorage.getItem('provider-schedule.locations')!)).toEqual([NORTHSIDE]);
+    } finally {
+      localStorage.removeItem('provider-schedule.locations');
+    }
   });
 
   it('asks for a location before loading anything', async () => {
