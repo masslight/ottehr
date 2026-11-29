@@ -34,6 +34,7 @@ import {
   PAST_WEEK_HINT,
   ProviderDay,
   scheduleLabel,
+  ServiceColor,
   shiftRanges,
   STEP,
 } from '../scheduleModel';
@@ -77,7 +78,7 @@ export default function ProviderSchedulePage(): ReactElement {
   const [params, setParams] = useSearchParams();
   const user = useEvolveUser();
   const canEditHours = !!user?.hasRole(ADMIN_TIER_ROLES);
-  const { fitLengths, serviceName } = useServiceCatalog();
+  const { categories, fitLengths, serviceName, serviceColor, serviceColorById } = useServiceCatalog();
 
   const view: ScheduleView = isView(params.get('view')) ? (params.get('view') as ScheduleView) : 'day';
   const paramDate = params.get('date');
@@ -215,6 +216,8 @@ export default function ProviderSchedulePage(): ReactElement {
           onBook={onBook}
           onVisitClick={onVisitClick}
           serviceName={serviceName}
+          serviceColor={serviceColor}
+          serviceColorById={serviceColorById}
           scrollTo={scrollTo}
           minColumnWidth={columns.length === 1 ? 420 : 160}
         />
@@ -323,6 +326,8 @@ export default function ProviderSchedulePage(): ReactElement {
             onBook={onBook}
             onVisitClick={onVisitClick}
             serviceName={serviceName}
+            serviceColor={serviceColor}
+            serviceColorById={serviceColorById}
             minColumnWidth={140}
           />
         </Box>
@@ -365,7 +370,16 @@ export default function ProviderSchedulePage(): ReactElement {
             onModeChange={(m) => update({ mode: m === 'hours' ? 'hours' : undefined })}
           />
           <Paper sx={{ overflow: 'hidden' }}>
-            <Legend view={view} single={single} hoursMode={hoursMode} fitLength={hoursMode ? 0 : fitLength} />
+            <Legend
+              view={view}
+              single={single}
+              hoursMode={hoursMode}
+              fitLength={hoursMode ? 0 : fitLength}
+              services={categories.flatMap((c) => {
+                const color = serviceColor(c.code);
+                return color ? [{ name: c.name, color }] : [];
+              })}
+            />
             {body}
           </Paper>
         </Stack>
@@ -483,11 +497,13 @@ function Legend({
   single,
   hoursMode,
   fitLength,
+  services,
 }: {
   view: ScheduleView;
   single: boolean;
   hoursMode: boolean;
   fitLength: number;
+  services: { name: string; color: ServiceColor }[];
 }): ReactElement {
   const item = (swatch: ReactNode, label: string): ReactElement => (
     <Stack key={label} direction="row" spacing={0.75} alignItems="center">
@@ -509,6 +525,9 @@ function Legend({
   if (view === 'month' && !single)
     items.unshift(item(sw({ bgcolor: 'rgba(33,105,245,.35)' }), 'Minutes open; darker means fuller'));
   if (view === 'day' || (view === 'week' && single)) {
+    services.forEach(({ name, color }) =>
+      items.push(item(sw({ bgcolor: color.fill, borderLeft: `3px solid ${color.edge}`, borderRadius: 0.5 }), name))
+    );
     items.push(item(sw({ boxShadow: 'inset 0 0 0 1px #ED6C02' }), 'Double-booked'));
     items.push(
       item(sw({ background: 'repeating-linear-gradient(135deg,#ECEEF1 0 4px,#F5F6F8 4px 8px)' }), 'Not working')

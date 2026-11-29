@@ -22,7 +22,17 @@ import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-sch
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
 import ProviderSchedulePage from '../../src/features/provider-schedule/pages/ProviderSchedulePage';
 import { buildProviderDay, gridBounds, STEP } from '../../src/features/provider-schedule/scheduleModel';
-import { FIXTURE_DATE, fixtureResponse, LIN, NAIR, NORTHSIDE, ORTEGA, visit } from '../unit/provider-schedule-fixture';
+import {
+  FIXTURE_DATE,
+  fixtureResponse,
+  LIN,
+  NAIR,
+  NORTHSIDE,
+  ORTEGA,
+  SICK_SERVICE,
+  visit,
+  WELL_SERVICE,
+} from '../unit/provider-schedule-fixture';
 
 // The browser shares the fixture's timezone unless a test says otherwise.
 Settings.defaultZone = 'America/Chicago';
@@ -63,8 +73,8 @@ beforeEach(() => {
   api.getProviderScheduleView.mockResolvedValue(fixtureResponse());
   api.listServiceCategories.mockResolvedValue({
     serviceCategories: [
-      { id: 's1', code: 'sick-visit', name: 'Sick visit', active: true, config: { durationMinutes: 20 } },
-      { id: 's2', code: 'well-visit', name: 'Well visit', active: true, config: { durationMinutes: 30 } },
+      { id: SICK_SERVICE.id, code: 'sick-visit', name: 'Sick visit', active: true, config: { durationMinutes: 20 } },
+      { id: WELL_SERVICE.id, code: 'well-visit', name: 'Well visit', active: true, config: { durationMinutes: 30 } },
     ],
   });
   api.saveProviderHours.mockResolvedValue({ updatedScheduleIds: [], savedDates: [], skipped: [] });
@@ -84,6 +94,24 @@ describe('Schedule page views', () => {
       clients.oystehrZambda,
       expect.objectContaining({ startDate: FIXTURE_DATE, endDate: FIXTURE_DATE, locationIds: [NORTHSIDE] })
     );
+  });
+
+  it('colors visits and service-only hours by visit type, with a legend (C1)', async () => {
+    const response = fixtureResponse();
+    response.providers[0].schedules[0].days[0].visits[2].serviceCategoryCode = 'well-visit';
+    api.getProviderScheduleView.mockResolvedValue(response);
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+    const grid = await screen.findByTestId('schedule-day-grid');
+    const [sick, , well] = within(grid)
+      .getByTestId(`schedule-column-${LIN}`)
+      .querySelectorAll<HTMLElement>('[data-testid="schedule-visit"]');
+    // Second service in the catalog → second palette color (green); the first keeps the default blue.
+    expect(getComputedStyle(well).borderLeftColor).toBe('rgb(46, 125, 50)');
+    expect(getComputedStyle(sick).borderLeftColor).toBe('rgb(25, 118, 210)');
+    const wellOnly = within(grid).getByText('Well visits only');
+    expect(getComputedStyle(wellOnly).color).toBe('rgb(46, 125, 50)');
+    expect(screen.getByText('Well visit')).toBeTruthy();
+    expect(screen.getByText('Sick visit')).toBeTruthy();
   });
 
   it('Day view tells screen readers a visit has arrived', async () => {

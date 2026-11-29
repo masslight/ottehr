@@ -17,6 +17,7 @@ import {
   Now,
   openGaps,
   ProviderDay,
+  ServiceColor,
   STEP,
   subtractRanges,
   timeKind,
@@ -63,6 +64,9 @@ interface DayGridProps {
   onBook: (day: ProviderDay, minute: number) => void;
   onVisitClick: (visit: LaidOutVisit, day: ProviderDay) => void;
   serviceName: (code?: string) => string | undefined;
+  /** Visit type colors (C1); visits without one use the default blue. */
+  serviceColor?: (code?: string) => ServiceColor | undefined;
+  serviceColorById?: (id?: string) => ServiceColor | undefined;
   scrollTo?: ScrollRequest;
   minColumnWidth?: number;
 }
@@ -83,6 +87,8 @@ export function DayGrid({
   onBook,
   onVisitClick,
   serviceName,
+  serviceColor,
+  serviceColorById,
   scrollTo,
   minColumnWidth,
 }: DayGridProps): ReactElement {
@@ -180,6 +186,8 @@ export function DayGrid({
           onBook={onBook}
           onVisitClick={onVisitClick}
           serviceName={serviceName}
+          serviceColor={serviceColor}
+          serviceColorById={serviceColorById}
           flashMinute={flash?.columnKey === c.key ? flash.minute : undefined}
         />
       ))}
@@ -207,6 +215,8 @@ interface DayColumnProps {
   onBook: (day: ProviderDay, minute: number) => void;
   onVisitClick: (visit: LaidOutVisit, day: ProviderDay) => void;
   serviceName: (code?: string) => string | undefined;
+  serviceColor?: (code?: string) => ServiceColor | undefined;
+  serviceColorById?: (id?: string) => ServiceColor | undefined;
   flashMinute?: number;
 }
 
@@ -223,6 +233,8 @@ function DayColumn({
   onBook,
   onVisitClick,
   serviceName,
+  serviceColor,
+  serviceColorById,
   flashMinute,
 }: DayColumnProps): ReactElement {
   const theme = useTheme();
@@ -287,18 +299,21 @@ function DayColumn({
           )
         )
       )}
-      {day.serviceOnly.map((w) =>
-        box(
+      {day.serviceWindows.map((w) => {
+        // The service's own color when the window is for one service; the default green otherwise.
+        const edge =
+          (w.serviceIds.length === 1 && serviceColorById?.(w.serviceIds[0])?.edge) || theme.palette.success.main;
+        return box(
           w,
           {
-            bgcolor: alpha(theme.palette.success.main, 0.06),
-            borderLeft: `3px solid ${alpha(theme.palette.success.main, 0.35)}`,
+            bgcolor: alpha(edge, 0.08),
+            ...(w.label && { borderLeft: `3px solid ${alpha(edge, 0.35)}` }),
             px: 0.75,
           },
           `wo-${w.start}`,
-          <Typography sx={{ fontSize: 11, color: 'success.dark' }}>{w.label}</Typography>
-        )
-      )}
+          w.label && <Typography sx={{ fontSize: 11, color: edge }}>{w.label}</Typography>
+        );
+      })}
       {fitLength > 0 &&
         gaps.map((g: Gap) => {
           const fit = fits.includes(g);
@@ -376,6 +391,7 @@ function DayColumn({
           interactive={interactive}
           onClick={() => onVisitClick(v, day)}
           serviceName={serviceName(v.visit.serviceCategoryCode)}
+          color={serviceColor?.(v.visit.serviceCategoryCode)}
         />
       ))}
       {day.date === now.date && now.minutes > bounds.start && now.minutes < bounds.end && (
@@ -404,6 +420,7 @@ interface VisitBlockProps {
   interactive: boolean;
   onClick: () => void;
   serviceName?: string;
+  color?: ServiceColor;
 }
 
 function VisitBlock({
@@ -415,11 +432,13 @@ function VisitBlock({
   interactive,
   onClick,
   serviceName,
+  color,
 }: VisitBlockProps): ReactElement {
   const theme = useTheme();
   const { serviceAbbreviation, patientName, reasonForVisit, status } = visit.visit;
   const arrived = isArrived(status);
   const width = `calc((100% - 6px) / ${visit.lanes})`;
+  const edge = color?.edge ?? theme.palette.primary.main;
   return (
     <Tooltip
       {...cardTooltipProps}
@@ -447,9 +466,9 @@ function VisitBlock({
           width: `calc(${width} - 2px)`,
           zIndex: 1,
           border: 0,
-          borderLeft: `3px solid ${theme.palette.primary.main}`,
+          borderLeft: `3px solid ${edge}`,
           borderRadius: 1,
-          bgcolor: '#E3F2FD',
+          bgcolor: color?.fill ?? '#E3F2FD',
           boxShadow: visit.doubleBooked ? `inset 0 0 0 1px ${theme.palette.warning.main}` : 'none',
           textAlign: 'left',
           px: 0.75,
@@ -463,7 +482,7 @@ function VisitBlock({
           color: 'text.primary',
           opacity: faded ? 0.4 : 1,
           pointerEvents: interactive ? 'auto' : 'none',
-          '&:hover': { opacity: 1, outline: `1px dashed ${theme.palette.primary.main}` },
+          '&:hover': { opacity: 1, outline: `1px dashed ${edge}` },
         }}
       >
         <Box

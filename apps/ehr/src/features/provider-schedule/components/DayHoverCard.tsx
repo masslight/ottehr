@@ -113,7 +113,7 @@ function DayLayout({
           {subtractRanges([bounds], day.ranges).map((r) =>
             abs(y(r.start), y(r.end) - y(r.start), { background: '#ECEEF1' }, `o${r.start}`)
           )}
-          {day.serviceOnly.map((w) =>
+          {day.serviceWindows.map((w) =>
             abs(y(w.start), y(w.end) - y(w.start), { bgcolor: alpha(theme.palette.success.main, 0.08) }, `w${w.start}`)
           )}
           {day.elsewhere.flatMap((e) =>

@@ -140,10 +140,10 @@ export interface PlacedVisit {
   end: number;
 }
 
-export interface ServiceOnlyWindow extends MinuteRange {
+export interface ServiceWindow extends MinuteRange {
   locationId: string;
-  /** "Well visits only" */
-  label: string;
+  /** "Well visits only" when the provider offers more at other times that day; unset for a plain tint. */
+  label?: string;
   /** Service (HealthcareService) ids the open schedules offer then. */
   serviceIds: string[];
 }
@@ -160,7 +160,8 @@ export interface ProviderDay {
   closedDate: boolean;
   /** Any schedule's hours differ from its normal week. */
   changed: boolean;
-  serviceOnly: ServiceOnlyWindow[];
+  /** Time only some services can be booked, for the "X only" label and the service's tint. */
+  serviceWindows: ServiceWindow[];
   /** Working time at offices that aren't picked: unavailable here, shown as "At <office>". */
   elsewhere: { locationName: string; ranges: MinuteRange[] }[];
 }
@@ -219,7 +220,7 @@ export const buildProviderDay = (
     visits: visits.sort((a, b) => a.start - b.start),
     closedDate: anyDay && allClosed,
     changed,
-    serviceOnly: parts.flatMap(serviceOnlyWindows),
+    serviceWindows: parts.flatMap(serviceWindows),
     elsewhere: [...elsewhere].map(([locationName, ranges]) => ({ locationName, ranges })),
   };
 };
@@ -258,19 +259,21 @@ export const serviceListText = (names: string[]): string => {
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
- * Time when only some of a provider's schedules at a location are open and those don't offer every service
- * the provider offers there, e.g. "Well visits only" from 1:00 to 5:00 (req 15).
+ * Time when the open schedules at a location offer specific services: labelled "Well visits only" when the
+ * provider offers more there at other times (req 17), or unlabelled when one service is all they offer there,
+ * so the hours can take that service's tint. Schedules that offer all services give no windows.
  */
-export const serviceOnlyWindows = (part: LocationPart): ServiceOnlyWindow[] => {
-  if (part.schedules.length < 2 || part.schedules.some((s) => s.schedule.allServices)) return [];
+export const serviceWindows = (part: LocationPart): ServiceWindow[] => {
+  if (part.schedules.some((s) => s.schedule.allServices)) return [];
   const allServiceIds = new Set(part.schedules.flatMap((s) => s.schedule.services.map((svc) => svc.id)));
-  const out: ServiceOnlyWindow[] = [];
+  const out: ServiceWindow[] = [];
   for (const range of part.ranges) {
     for (let t = range.start; t < range.end; t += STEP) {
       const open = part.schedules.filter((s) => s.ranges.some((r) => t >= r.start && t < r.end));
       const services = [...new Map(open.flatMap((s) => s.schedule.services).map((svc) => [svc.id, svc])).values()];
-      if (services.length === 0 || services.length >= allServiceIds.size) continue;
-      const label = `${capitalize(serviceListText(services.map((svc) => svc.name)))} only`;
+      const only = services.length > 0 && services.length < allServiceIds.size;
+      if (!only && services.length !== 1) continue;
+      const label = only ? `${capitalize(serviceListText(services.map((svc) => svc.name)))} only` : undefined;
       const last = out[out.length - 1];
       if (last && last.end === t && last.label === label) last.end = t + STEP;
       else
@@ -278,13 +281,36 @@ export const serviceOnlyWindows = (part: LocationPart): ServiceOnlyWindow[] => {
           start: t,
           end: t + STEP,
           locationId: part.locationId,
-          label,
+          ...(label && { label }),
           serviceIds: services.map((s) => s.id),
         });
     }
   }
   return out;
 };
+
+export interface ServiceColor {
+  /** Left edge and text. */
+  edge: string;
+  /** Block fill. */
+  fill: string;
+}
+
+/** Fixed palette for visit types, used in service order (C1); it cycles past the end. */
+export const SERVICE_PALETTE: ServiceColor[] = [
+  { edge: '#1976D2', fill: '#E3F2FD' },
+  { edge: '#2E7D32', fill: '#E8F5E9' },
+  { edge: '#7B1FA2', fill: '#F3E5F5' },
+  { edge: '#00897B', fill: '#E0F2F1' },
+  { edge: '#C2185B', fill: '#FCE4EC' },
+  { edge: '#EF6C00', fill: '#FFF3E0' },
+  { edge: '#5D4037', fill: '#EFEBE9' },
+  { edge: '#455A64', fill: '#ECEFF1' },
+];
+
+/** Each key (service code or id) in order gets the next palette color. */
+export const assignServiceColors = (keys: string[]): Map<string, ServiceColor> =>
+  new Map(keys.map((key, i) => [key, SERVICE_PALETTE[i % SERVICE_PALETTE.length]]));
 
 // ── Open time and Find room ────────────────────────────────────────────────
 
@@ -403,8 +429,8 @@ export const bookingWarnings = (
     }
   }
   if (serviceId) {
-    const window = day.serviceOnly.find((w) => start >= w.start && start < w.end);
-    if (window && !window.serviceIds.includes(serviceId)) {
+    const window = day.serviceWindows.find((w) => w.label && start >= w.start && start < w.end);
+    if (window?.label && !window.serviceIds.includes(serviceId)) {
       warnings.push(`${formatTime(window.start)}–${formatTime(window.end)} is for ${window.label.toLowerCase()}.`);
     }
   }

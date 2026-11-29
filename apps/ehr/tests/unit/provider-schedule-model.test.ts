@@ -1,6 +1,7 @@
 import { Settings } from 'luxon';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  assignServiceColors,
   bookingWarnings,
   buildProviderDay,
   firstRow,
@@ -17,6 +18,7 @@ import {
   openGaps,
   partForTime,
   scheduleOverlapWarnings,
+  SERVICE_PALETTE,
   timeKind,
 } from '../../src/features/provider-schedule/scheduleModel';
 import { FIXTURE_DATE, fixtureResponse, SICK_SERVICE, visit, WELL_SERVICE } from './provider-schedule-fixture';
@@ -40,10 +42,30 @@ describe('provider schedule model', () => {
   });
 
   it('marks time only the Well schedule is open (req 15)', () => {
-    expect(nair.serviceOnly).toEqual([
+    expect(nair.serviceWindows).toEqual([
       expect.objectContaining({ start: H(13), end: H(17), label: 'Well visits only', serviceIds: [WELL_SERVICE.id] }),
     ]);
-    expect(lin.serviceOnly).toEqual([]);
+    expect(lin.serviceWindows).toEqual([]);
+  });
+
+  it('tints a lone single-service schedule\'s hours without an "only" label or warning (C1)', () => {
+    const resp = fixtureResponse();
+    const wellOnly = { ...resp.providers[1], schedules: [resp.providers[1].schedules[1]] };
+    const day = buildProviderDay(wellOnly, FIXTURE_DATE);
+    expect(day.serviceWindows).toEqual([
+      { start: H(8), end: H(12), locationId: wellOnly.schedules[0].locationId, serviceIds: [WELL_SERVICE.id] },
+      { start: H(13), end: H(17), locationId: wellOnly.schedules[0].locationId, serviceIds: [WELL_SERVICE.id] },
+    ]);
+    expect(bookingWarnings(day, H(9), 20, SICK_SERVICE.id)).toEqual([]);
+  });
+
+  it('gives each service the next palette color in service order, cycling past the end', () => {
+    const colors = assignServiceColors(['sick', 'well', 'fu']);
+    expect(colors.get('sick')).toBe(SERVICE_PALETTE[0]);
+    expect(colors.get('well')).toBe(SERVICE_PALETTE[1]);
+    expect(colors.get('fu')).toBe(SERVICE_PALETTE[2]);
+    const many = assignServiceColors(Array.from({ length: SERVICE_PALETTE.length + 1 }, (_, i) => `s${i}`));
+    expect(many.get(`s${SERVICE_PALETTE.length}`)).toBe(SERVICE_PALETTE[0]);
   });
 
   it('counts open minutes: hours minus visits, nothing in the past (req 5)', () => {

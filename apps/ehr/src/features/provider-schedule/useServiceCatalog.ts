@@ -6,16 +6,19 @@ import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { APIError, isApiError } from 'utils/lib/types/errors';
 import { listServiceCategories, ServiceCategory } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
-import { findRoomLengths } from './scheduleModel';
+import { assignServiceColors, findRoomLengths, ServiceColor } from './scheduleModel';
 
 /**
  * The practice's services (Admin › Practice › Services):
- * Find room lengths (A12), Display Names by code, and each service's "Duration (minutes)".
+ * Find room lengths (A12), Display Names by code, each service's "Duration (minutes)" and its color (C1).
  */
 export const useServiceCatalog = (): {
   categories: ServiceCategory[];
   fitLengths: number[];
   serviceName: (code?: string) => string | undefined;
+  /** Color by service code (visits) or by HealthcareService id (schedules); undefined = the default blue. */
+  serviceColor: (code?: string) => ServiceColor | undefined;
+  serviceColorById: (id?: string) => ServiceColor | undefined;
 } => {
   const { oystehrZambda } = useApiClients();
   const merged = useMergedServiceCategories();
@@ -41,5 +44,11 @@ export const useServiceCatalog = (): {
     (code?: string) => (code ? merged.find((m) => m.code === code)?.display : undefined),
     [merged]
   );
-  return { categories, fitLengths, serviceName };
+  const colorsByCode = useMemo(() => assignServiceColors(categories.map((c) => c.code)), [categories]);
+  const serviceColor = useCallback((code?: string) => (code ? colorsByCode.get(code) : undefined), [colorsByCode]);
+  const serviceColorById = useCallback(
+    (id?: string) => (id ? colorsByCode.get(categories.find((c) => c.id === id)?.code ?? '') : undefined),
+    [categories, colorsByCode]
+  );
+  return { categories, fitLengths, serviceName, serviceColor, serviceColorById };
 };
