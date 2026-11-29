@@ -1,3 +1,11 @@
+// Mock screening-questions with the base config that includes COVID-related fields.
+// The overlay for this environment provides a customer-specific config without those
+// fields; unit tests must run against the canonical set to verify general logic.
+vi.mock('utils/lib/ottehr-config/screening-questions', async () => {
+  const { baseScreeningQuestionsConfig } = await import('utils/lib/types/data/screening-questions/config');
+  return { patientScreeningQuestionsConfig: baseScreeningQuestionsConfig };
+});
+
 import Oystehr from '@oystehr/sdk';
 import {
   Appointment,

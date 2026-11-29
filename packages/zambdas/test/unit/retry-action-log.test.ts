@@ -1,3 +1,14 @@
+// The overlay for this environment sets skipSendingVisitNoteToPatientPortalEnabled=true which
+// makes performEffect throw before retrying an email. Unit tests verify retry logic, so the
+// flag is overridden to false here.
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
+  const original = await importOriginal<typeof import('utils/lib/ottehr-config/feature-flags')>();
+  return {
+    ...original,
+    FEATURE_FLAGS_CONFIG: { ...original.FEATURE_FLAGS_CONFIG, skipSendingVisitNoteToPatientPortalEnabled: false },
+  };
+});
+
 import { Communication, DocumentReference, ServiceRequest, Task } from 'fhir/r4b';
 import {
   OUTBOUND_DELIVERY_INPUT_CODES,

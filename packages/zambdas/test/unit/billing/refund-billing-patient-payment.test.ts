@@ -1,3 +1,14 @@
+// The overlay for this environment sets customOrganizationsEnabled=true which makes
+// shouldUseCandid throw when BILLING_INTEGRATION=candid. Unit tests verify Candid-path
+// logic, so the flag is overridden to false here.
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
+  const original = await importOriginal<typeof import('utils/lib/ottehr-config/feature-flags')>();
+  return {
+    ...original,
+    FEATURE_FLAGS_CONFIG: { ...original.FEATURE_FLAGS_CONFIG, customOrganizationsEnabled: false },
+  };
+});
+
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { PaymentNotice } from 'fhir/r4b';
 import { BILLING_RESOURCE_TAG, PAYMENT_METHOD_EXTENSION_URL } from 'utils/lib/fhir/constants';
