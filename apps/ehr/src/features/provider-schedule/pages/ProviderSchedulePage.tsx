@@ -23,14 +23,15 @@ import {
   datesFrom,
   editDayHint,
   firstRow,
+  fitGaps,
   fittingGaps,
   formatDate,
   formatRanges,
   formatTime,
   LaidOutVisit,
   mergeRanges,
+  noOfferText,
   nowIn,
-  openGaps,
   PAST_WEEK_HINT,
   ProviderDay,
   scheduleLabel,
@@ -85,6 +86,12 @@ export default function ProviderSchedulePage(): ReactElement {
   const date = paramDate && DateTime.fromISO(paramDate).isValid ? paramDate : DateTime.now().toISODate()!;
   const providerId = params.get('provider') ?? undefined;
   const fitLength = Number(params.get('fit')) || 0;
+  const fitServices = useMemo(
+    () =>
+      categories.flatMap((c) => (c.id ? [{ id: c.id, name: c.name, durationMinutes: c.config?.durationMinutes }] : [])),
+    [categories]
+  );
+  const fitServiceId = fitServices.find((s) => s.id === params.get('fitType'))?.id;
   const locationIds = useMemo(() => {
     const fromUrl = params.get('location');
     return fromUrl !== null ? fromUrl.split(',').filter(isValidUUID) : readStoredLocations();
@@ -149,10 +156,23 @@ export default function ProviderSchedulePage(): ReactElement {
   useEffect(() => setSelection(undefined), [providerId, view, mode, startDate, locationIds.length]);
 
   const openDay = (d: string): void => update({ view: 'day', date: d, mode: undefined });
+  // Find room with a visit type counts only the schedules that offer it (F2).
+  const fitService = useMemo(() => {
+    const service = fitLength > 0 && !hoursMode ? fitServices.find((s) => s.id === fitServiceId) : undefined;
+    return service && { id: service.id, name: service.name };
+  }, [fitLength, hoursMode, fitServices, fitServiceId]);
   const rows: ProviderRow[] = useMemo(
-    () => providers.map((provider) => ({ provider, days: dates.map((d) => buildProviderDay(provider, d)) })),
-    [providers, dates]
+    () =>
+      providers.map((provider) => ({
+        provider,
+        days: dates.map((d) => buildProviderDay(provider, d, false, fitService)),
+      })),
+    [providers, dates, fitService]
   );
+  const onFitServiceChange = (id?: string): void => {
+    const duration = fitServices.find((s) => s.id === id)?.durationMinutes;
+    update({ fitType: id, ...(duration && { fit: String(duration) }) });
+  };
   const onBook = (day: ProviderDay, minute: number): void => setBooking({ day, minute });
   const onVisitClick = (visit: LaidOutVisit, day: ProviderDay): void => setVisitCard({ visit, day });
   const bookableAt = (day: ProviderDay, minute: number): boolean =>
@@ -191,9 +211,15 @@ export default function ProviderSchedulePage(): ReactElement {
             {provider.name}
             {day.changed && CHANGED_CHIP}
           </Typography>
-          <Typography variant="caption" color="text.secondary">
-            {daySummaryText(day, now)}
-          </Typography>
+          {day.fit && !day.fit.offers ? (
+            <Typography variant="caption" sx={{ color: '#8D6E00' }}>
+              {noOfferText(day.fit)}
+            </Typography>
+          ) : (
+            <Typography variant="caption" color="text.secondary">
+              {daySummaryText(day, now)}
+            </Typography>
+          )}
         </>
       ),
     }));
@@ -364,6 +390,9 @@ export default function ProviderSchedulePage(): ReactElement {
             fitLengths={fitLengths}
             fitLength={fitLength}
             onFitChange={(len) => update({ fit: len ? String(len) : undefined })}
+            fitServices={fitServices}
+            fitServiceId={fitServiceId}
+            onFitServiceChange={onFitServiceChange}
             mode={mode}
             showModeSwitch={showModeSwitch}
             canEditHours={canEditHours}
@@ -422,7 +451,7 @@ function FirstOpenings({
   onPick: (columnKey: string, minute: number) => void;
 }): ReactElement {
   const firsts = days
-    .map((day) => ({ day, gap: fittingGaps(openGaps(day, now), fitLength)[0] }))
+    .map((day) => ({ day, gap: fittingGaps(fitGaps(day, now), fitLength)[0] }))
     .filter((f) => f.gap)
     .sort((a, b) => firstRow(a.gap) - firstRow(b.gap));
   return (

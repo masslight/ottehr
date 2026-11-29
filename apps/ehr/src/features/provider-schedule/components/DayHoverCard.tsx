@@ -4,6 +4,7 @@ import {
   elsewhereText,
   firstRow,
   fitCount,
+  fitGaps,
   fittingGaps,
   formatDate,
   formatRanges,
@@ -12,8 +13,8 @@ import {
   isNotWorking,
   layoutVisits,
   minutesOpen,
+  noOfferText,
   Now,
-  openGaps,
   ProviderDay,
   STEP,
   subtractRanges,
@@ -45,10 +46,11 @@ export const daySummaryText = (day: ProviderDay, now: Now): string =>
         ...(day.date < now.date ? [] : [`${minutesOpen(day, now)} min open`]),
       ].join(' · ');
 
-/** "3 fit 30m · first 9:10am" or "No 30m room" (req 19). */
+/** "3 fit 30m · first 9:10am", "No 30m room" or "Doesn't offer sick visits" (req 19, F2). */
 export const fitText = (day: ProviderDay, now: Now, fitLength: number): string | undefined => {
   if (!fitLength || day.date < now.date || isNotWorking(day)) return undefined;
-  const gaps = openGaps(day, now);
+  if (day.fit && !day.fit.offers) return noOfferText(day.fit);
+  const gaps = fitGaps(day, now);
   const fits = fittingGaps(gaps, fitLength);
   return fits.length
     ? `${fitCount(gaps, fitLength)} fit ${fitLength}m · first ${formatTime(firstRow(fits[0]))}`
@@ -70,7 +72,7 @@ function DayLayout({
   const notWorking = isNotWorking(day);
   const bounds = gridBounds([day]);
   const y = (m: number): number => ((m - bounds.start) / STEP) * ROW;
-  const fits = fittingGaps(openGaps(day, now), fitLength);
+  const fits = fittingGaps(fitGaps(day, now), fitLength);
   const abs = (top: number, height: number, sx: object, key: string, children?: ReactElement): ReactElement => (
     <Box key={key} sx={{ position: 'absolute', left: 0, right: 0, top, height, ...sx }}>
       {children}

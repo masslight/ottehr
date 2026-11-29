@@ -41,6 +41,10 @@ interface ScheduleToolbarProps {
   fitLengths: number[];
   fitLength: number;
   onFitChange: (length: number) => void;
+  /** Active services for the Find room "Visit type" pick (F2). */
+  fitServices: { id: string; name: string; durationMinutes?: number }[];
+  fitServiceId?: string;
+  onFitServiceChange: (id?: string) => void;
   mode: ScheduleMode;
   showModeSwitch: boolean;
   canEditHours: boolean;
@@ -51,7 +55,13 @@ const dateLabel = (view: ScheduleView): string => (view === 'day' ? 'Date' : vie
 
 /** Location, date with ‹ › and Today, Provider, + Visit; Day/Week/Month, Find room for, Visits/Hours (req 2, 3, 17, 25). */
 export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
-  const { view, date, onDateChange, providerId, providers, fitLengths, fitLength, mode } = props;
+  const { view, date, onDateChange, providerId, providers, fitLengths, fitLength, fitServices, fitServiceId, mode } =
+    props;
+  const fitService = fitServices.find((s) => s.id === fitServiceId);
+  const usualNote =
+    fitService?.durationMinutes && fitLength && fitLength !== fitService.durationMinutes
+      ? `${fitService.name} is usually ${fitService.durationMinutes} min`
+      : undefined;
   const methods = useForm<{ location: { id: string }[] }>({
     defaultValues: { location: props.locationIds.map((id) => ({ id })) },
   });
@@ -184,6 +194,22 @@ export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
                 <Typography variant="body2" color="text.secondary">
                   Find room for
                 </Typography>
+                <TextField
+                  select
+                  size="small"
+                  id="schedule-fit-type"
+                  label="Visit type"
+                  value={fitServiceId ?? 'any'}
+                  onChange={(e) => props.onFitServiceChange(e.target.value === 'any' ? undefined : e.target.value)}
+                  sx={{ minWidth: 150 }}
+                >
+                  <MenuItem value="any">Any</MenuItem>
+                  {fitServices.map((s) => (
+                    <MenuItem key={s.id} value={s.id}>
+                      {s.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
                 <ToggleButtonGroup
                   size="small"
                   exclusive
@@ -200,6 +226,11 @@ export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
                     </ToggleButton>
                   ))}
                 </ToggleButtonGroup>
+                {usualNote && (
+                  <Typography variant="caption" sx={{ color: '#8D6E00' }}>
+                    {usualNote}
+                  </Typography>
+                )}
               </Stack>
             )}
             {props.showModeSwitch &&

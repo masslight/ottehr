@@ -102,9 +102,9 @@ describe('Schedule page views', () => {
     api.getProviderScheduleView.mockResolvedValue(response);
     wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     const grid = await screen.findByTestId('schedule-day-grid');
-    const [sick, , well] = within(grid)
-      .getByTestId(`schedule-column-${LIN}`)
-      .querySelectorAll<HTMLElement>('[data-testid="schedule-visit"]');
+    const [sick, , well] = Array.from(
+      within(grid).getByTestId(`schedule-column-${LIN}`).querySelectorAll<HTMLElement>('[data-testid="schedule-visit"]')
+    );
     // Second service in the catalog → second palette color (green); the first keeps the default blue.
     expect(getComputedStyle(well).borderLeftColor).toBe('rgb(46, 125, 50)');
     expect(getComputedStyle(sick).borderLeftColor).toBe('rgb(25, 118, 210)');
@@ -165,6 +165,71 @@ describe('Schedule page views', () => {
     expect(within(calendar).getByText('3 booked')).toBeTruthy();
     expect(within(calendar).getByText('340 min open')).toBeTruthy();
     expect(within(calendar).getByText(/Noah Diaz/)).toBeTruthy();
+  });
+});
+
+describe('Find room by visit type (F2)', () => {
+  afterEach(() => {
+    Settings.now = () => Date.now();
+  });
+  const services = [
+    { id: SICK_SERVICE.id, name: 'Sick visit', durationMinutes: 20 },
+    { id: WELL_SERVICE.id, name: 'Well visit', durationMinutes: 30 },
+  ];
+  const toolbar = (fitServiceId: string | undefined, fitLength: number, onFitServiceChange = vi.fn()): ReactNode => (
+    <ScheduleToolbar
+      locationIds={[NORTHSIDE]}
+      onLocationsChange={vi.fn()}
+      view="day"
+      onViewChange={vi.fn()}
+      date={FIXTURE_DATE}
+      onDateChange={vi.fn()}
+      providers={[]}
+      onProviderChange={vi.fn()}
+      fitLengths={[20, 30]}
+      fitLength={fitLength}
+      onFitChange={vi.fn()}
+      fitServices={services}
+      fitServiceId={fitServiceId}
+      onFitServiceChange={onFitServiceChange}
+      mode="visits"
+      showModeSwitch={false}
+      canEditHours={false}
+      onModeChange={vi.fn()}
+    />
+  );
+
+  it('offers Any and the active services, and says when the length differs from the usual one', async () => {
+    const onFitServiceChange = vi.fn();
+    wrap(toolbar(undefined, 0, onFitServiceChange));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Visit type' }));
+    expect(screen.getByRole('option', { name: 'Any' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('option', { name: 'Well visit' }));
+    expect(onFitServiceChange).toHaveBeenCalledWith(WELL_SERVICE.id);
+    expect(screen.queryByText(/is usually/)).toBeNull();
+    wrap(toolbar(WELL_SERVICE.id, 20));
+    expect(screen.getByText('Well visit is usually 30 min')).toBeTruthy();
+  });
+
+  it('counts only schedules that offer the type and fades the columns that do not', async () => {
+    const response = fixtureResponse();
+    response.providers[2].schedules.forEach((s) => Object.assign(s, { allServices: false, services: [SICK_SERVICE] }));
+    api.getProviderScheduleView.mockResolvedValue(response);
+    // The page reads the clock: the fixture day must still be ahead for there to be open time.
+    const beforeMillis = DateTime.fromISO(`${BEFORE.date}T12:00`, { zone: 'America/Chicago' }).toMillis();
+    Settings.now = () => beforeMillis;
+    wrap(
+      <ProviderSchedulePage />,
+      `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}&fit=30&fitType=${WELL_SERVICE.id}`
+    );
+    const grid = await screen.findByTestId('schedule-day-grid');
+    expect(within(grid).getByText("Doesn't offer well visits")).toBeTruthy();
+    expect(getComputedStyle(within(grid).getByTestId(`schedule-column-${ORTEGA}`)).opacity).toBe('0.4');
+    expect(getComputedStyle(within(grid).getByTestId(`schedule-column-${LIN}`)).opacity).toBe('1');
+    // Nair's Well schedule opens at 8:00, so her first 30-minute opening is 8:00, not the merged day's 8:00–12:00 twice.
+    const openings = screen.getByTestId('schedule-first-openings');
+    expect(within(openings).getByText('Priya Nair 8:00am')).toBeTruthy();
+    expect(within(openings).queryByText(/Marcus Ortega/)).toBeNull();
   });
 });
 
@@ -525,6 +590,8 @@ describe('Role gating', () => {
       fitLengths={[20, 30]}
       fitLength={0}
       onFitChange={vi.fn()}
+      fitServices={[]}
+      onFitServiceChange={vi.fn()}
       mode="visits"
       showModeSwitch
       canEditHours={canEditHours}

@@ -6,6 +6,7 @@ import {
   buildProviderDay,
   firstRow,
   fitCount,
+  fitGaps,
   fitStart,
   fittingGaps,
   formatRanges,
@@ -14,6 +15,7 @@ import {
   isArrived,
   layoutVisits,
   minutesOpen,
+  noOfferText,
   Now,
   openGaps,
   partForTime,
@@ -73,6 +75,25 @@ describe('provider schedule model', () => {
     expect(minutesOpen(lin, BEFORE)).toBe(340);
     expect(minutesOpen(lin, { date: FIXTURE_DATE, minutes: H(14, 5) })).toBe(140);
     expect(openGaps(lin, { date: '2026-11-20', minutes: 0 })).toEqual([]);
+  });
+
+  it("Find room with a visit type uses each offering schedule's own hours (F2)", () => {
+    const sick = { id: SICK_SERVICE.id, name: 'Sick visit' };
+    const nairSick = buildProviderDay(providers[1], FIXTURE_DATE, false, sick);
+    expect(nairSick.fit).toEqual({ ...sick, offers: true });
+    // Only the Sick + follow-up schedule (8–12) counts, though Nair's Well schedule runs to 5.
+    expect(fitGaps(nairSick, BEFORE).map((g) => [g.start, g.end])).toEqual([[H(8), H(12)]]);
+    expect(openGaps(nairSick, BEFORE).map((g) => [g.start, g.end])).toEqual([
+      [H(8), H(12)],
+      [H(13), H(17)],
+    ]);
+    // "Offers all services" schedules count in full; a provider who doesn't offer the type has no room.
+    expect(fitGaps(buildProviderDay(providers[0], FIXTURE_DATE, false, sick), BEFORE)).toEqual(openGaps(lin, BEFORE));
+    const other = buildProviderDay(providers[1], FIXTURE_DATE, false, { id: 'svc-other', name: 'Sports physical' });
+    expect(other.fit).toEqual({ id: 'svc-other', name: 'Sports physical', offers: false });
+    expect(fitGaps(other, BEFORE)).toEqual([]);
+    expect(noOfferText(other.fit!)).toBe("Doesn't offer sports physicals");
+    expect(lin.fit).toBeUndefined();
   });
 
   it('finds gaps a length fits in (req 17)', () => {

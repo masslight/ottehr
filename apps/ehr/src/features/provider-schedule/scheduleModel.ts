@@ -131,6 +131,14 @@ export interface LocationPart {
   locationName: string;
   schedules: ScheduleOnDay[];
   ranges: MinuteRange[];
+  /** With a Find room visit type: hours of the schedules here that offer it (F2). */
+  fitRanges?: MinuteRange[];
+}
+
+/** The Find room visit type (a service) and whether any of the day's schedules offers it. */
+export interface FitService {
+  id: string;
+  name: string;
 }
 
 export interface PlacedVisit {
@@ -164,12 +172,19 @@ export interface ProviderDay {
   serviceWindows: ServiceWindow[];
   /** Working time at offices that aren't picked: unavailable here, shown as "At <office>". */
   elsewhere: { locationName: string; ranges: MinuteRange[] }[];
+  /** Set while Find room has a visit type (F2). */
+  fit?: FitService & { offers: boolean };
 }
+
+/** Whether a schedule offers a service: "Offers all services" or the service is listed on it. */
+export const scheduleOffers = (schedule: ProviderScheduleItem, serviceId?: string): boolean =>
+  schedule.allServices || (!!serviceId && schedule.services.some((s) => s.id === serviceId));
 
 export const buildProviderDay = (
   provider: ProviderScheduleProvider,
   date: string,
-  locationTime = false
+  locationTime = false,
+  fitService?: FitService
 ): ProviderDay => {
   const shift = (timezone = provider.schedules[0]?.timezone): number =>
     locationTime || !timezone ? 0 : browserShift(date, timezone);
@@ -194,6 +209,13 @@ export const buildProviderDay = (
     };
     part.schedules.push({ schedule, day, ranges });
     part.ranges = mergeRanges([...part.ranges, ...ranges]);
+    if (fitService) {
+      // Each schedule's own hours count, not the provider's merged ones (F2).
+      part.fitRanges = mergeRanges([
+        ...(part.fitRanges ?? []),
+        ...(scheduleOffers(schedule, fitService.id) ? ranges : []),
+      ]);
+    }
     byLocation.set(schedule.locationId, part);
     for (const visit of day.visits) {
       if (seenVisits.has(visit.appointmentId)) continue;
@@ -222,6 +244,12 @@ export const buildProviderDay = (
     changed,
     serviceWindows: parts.flatMap(serviceWindows),
     elsewhere: [...elsewhere].map(([locationName, ranges]) => ({ locationName, ranges })),
+    ...(fitService && {
+      fit: {
+        ...fitService,
+        offers: provider.schedules.some((s) => scheduleOffers(s, fitService.id)),
+      },
+    }),
   };
 };
 
@@ -319,17 +347,13 @@ export interface Gap extends MinuteRange {
   locationName: string;
 }
 
-/**
- * Open time still bookable: hours minus booked visits, nothing in the past (past days have none; today starts
- * at the next 10-minute step).
- */
-export const openGaps = (day: ProviderDay, now: Now): Gap[] => {
+const gapsIn = (day: ProviderDay, now: Now, hours: (part: LocationPart) => MinuteRange[]): Gap[] => {
   if (day.date < now.date) return [];
   const busy = day.visits.map((v) => ({ start: v.start, end: v.end }));
   const earliest = day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : 0;
   return day.parts
     .flatMap((part) =>
-      subtractRanges(part.ranges, busy).map((r) => ({
+      subtractRanges(hours(part), busy).map((r) => ({
         start: Math.max(r.start, earliest),
         end: r.end,
         locationId: part.locationId,
@@ -339,6 +363,16 @@ export const openGaps = (day: ProviderDay, now: Now): Gap[] => {
     .filter((g) => g.end - g.start >= STEP)
     .sort((a, b) => a.start - b.start);
 };
+
+/**
+ * Open time still bookable: hours minus booked visits, nothing in the past (past days have none; today starts
+ * at the next 10-minute step).
+ */
+export const openGaps = (day: ProviderDay, now: Now): Gap[] => gapsIn(day, now, (part) => part.ranges);
+
+/** Open time Find room may offer: with a visit type, only on the schedules that offer it (F2). */
+export const fitGaps = (day: ProviderDay, now: Now): Gap[] =>
+  day.fit && !day.fit.offers ? [] : gapsIn(day, now, (part) => part.fitRanges ?? part.ranges);
 
 export const minutesOpen = (day: ProviderDay, now: Now): number => totalMinutes(openGaps(day, now));
 
@@ -355,6 +389,9 @@ export const fitStart = (gap: Gap, minute: number, length: number): number =>
 /** How many visits of `length` fit back to back in the open gaps, from each gap's first row (req 19). */
 export const fitCount = (gaps: Gap[], length: number): number =>
   length > 0 ? gaps.reduce((sum, g) => sum + Math.floor((g.end - firstRow(g)) / length), 0) : 0;
+
+/** "Doesn't offer sick visits" for a column or cell that Find room skips (F2). */
+export const noOfferText = (fit: FitService): string => `Doesn't offer ${serviceListText([fit.name])}`;
 
 /** Distinct "Duration (minutes)" values of the practice's services (A12). */
 export const findRoomLengths = (durations: number[]): number[] =>

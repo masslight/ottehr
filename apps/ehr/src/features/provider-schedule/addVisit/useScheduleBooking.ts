@@ -12,6 +12,7 @@ import {
   minutesOnDate,
   ProviderDay,
   rangesOnDate,
+  scheduleOffers,
 } from '../scheduleModel';
 
 export interface ScheduleBooking {
@@ -33,9 +34,6 @@ export interface ScheduleBooking {
   /** The same warnings from freshly reloaded hours and visits, right before saving. */
   freshWarnings: (lengthMinutes: number, serviceFhirId?: string) => Promise<string[]>;
 }
-
-const offersService = (schedule: ProviderScheduleItem, serviceFhirId?: string): boolean =>
-  schedule.allServices || (!!serviceFhirId && schedule.services.some((s) => s.id === serviceFhirId));
 
 /**
  * The time staff picked on the Schedule page (Add Visit keeps it even when it isn't an open time, req 41).
@@ -87,11 +85,11 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
       date,
       loading,
       found: !!provider && schedules.length > 0,
-      offers: (serviceFhirId?: string) => schedules.some((s) => offersService(s, serviceFhirId)),
+      offers: (serviceFhirId?: string) => schedules.some((s) => scheduleOffers(s, serviceFhirId)),
       warnings: (lengthMinutes: number, serviceFhirId?: string) =>
         day ? bookingWarnings(day, minute, lengthMinutes, serviceFhirId) : [],
       scheduleFor: (lengthMinutes: number, serviceFhirId?: string) => {
-        const offering = schedules.filter((s) => offersService(s, serviceFhirId));
+        const offering = schedules.filter((s) => scheduleOffers(s, serviceFhirId));
         const fits = (s: ProviderScheduleItem, len: number): boolean =>
           rangesOnDate(s, date).some((r) => minute >= r.start && minute + len <= r.end);
         return offering.find((s) => fits(s, lengthMinutes)) ?? offering.find((s) => fits(s, 1)) ?? offering[0];

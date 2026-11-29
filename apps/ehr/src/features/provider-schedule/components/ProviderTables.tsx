@@ -5,12 +5,12 @@ import { ProviderScheduleProvider } from 'utils/lib/types/api/schedules/provider
 import {
   elsewhereText,
   fitCount,
+  fitGaps,
   fittingGaps,
   formatDate,
   isNotWorking,
   minutesOpen,
   Now,
-  openGaps,
   ProviderDay,
   totalMinutes,
 } from '../scheduleModel';
@@ -75,7 +75,7 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
                 const past = day.date < now.date;
                 const off = isNotWorking(day);
                 const fit = fitText(day, now, fitLength);
-                const hasRoom = !!fitLength && !past && fittingGaps(openGaps(day, now), fitLength).length > 0;
+                const hasRoom = !!fitLength && !past && fittingGaps(fitGaps(day, now), fitLength).length > 0;
                 const cell = (
                   <ButtonBase
                     onClick={() => onOpenDay(day.date)}
@@ -209,7 +209,7 @@ export function MonthStrip({
                 const past = day.date < now.date;
                 const off = isNotWorking(day);
                 const open = minutesOpen(day, now);
-                const gaps = fitLength && !past ? openGaps(day, now) : [];
+                const gaps = fitLength && !past ? fitGaps(day, now) : [];
                 const fits = fittingGaps(gaps, fitLength);
                 const fullness = off ? 0 : 1 - open / Math.max(1, totalMinutes(day.ranges));
                 const elsewhere = day.elsewhere.map((e) => `At ${e.locationName}`).join(', ');

@@ -4,13 +4,13 @@ import { ReactElement } from 'react';
 import {
   editDayHint,
   elsewhereText,
+  fitGaps,
   fittingGaps,
   formatShortDate,
   formatTime,
   isNotWorking,
   minutesOpen,
   Now,
-  openGaps,
   PAST_WEEK_HINT,
   ProviderDay,
   visitsOutside,
@@ -123,7 +123,7 @@ export function MonthCalendar({
               if (!inMonth || !day) return <Box key={date} sx={{ ...cellSx, bgcolor: '#F4F5F7' }} />;
               const off = isNotWorking(day);
               const editHint = hoursMode ? editDayHint(day, now) : undefined;
-              const fits = !hoursMode && fitLength && !past && !off ? fittingGaps(openGaps(day, now), fitLength) : [];
+              const fits = !hoursMode && fitLength && !past && !off ? fittingGaps(fitGaps(day, now), fitLength) : [];
               const fit = !hoursMode ? fitText(day, now, fitLength) : undefined;
               const outside = hoursMode && !past ? visitsOutside(day.visits, day.ranges) : [];
               const cell = (

@@ -5,6 +5,7 @@ import { MinuteRange } from 'utils/lib/utils/scheduleRanges';
 import {
   elsewhereAt,
   firstRow,
+  fitGaps,
   fitStart,
   fittingGaps,
   formatTime,
@@ -15,7 +16,6 @@ import {
   LaidOutVisit,
   layoutVisits,
   Now,
-  openGaps,
   ProviderDay,
   ServiceColor,
   STEP,
@@ -241,8 +241,10 @@ function DayColumn({
   const { day } = column;
   const [hover, setHover] = useState<number | undefined>();
   const notWorking = isNotWorking(day);
-  const gaps = useMemo(() => openGaps(day, now), [day, now]);
+  const gaps = useMemo(() => fitGaps(day, now), [day, now]);
   const fits = useMemo(() => fittingGaps(gaps, fitLength), [gaps, fitLength]);
+  // The column fades when Find room has a visit type this provider doesn't offer (F2).
+  const noOffer = fitLength > 0 && !!day.fit && !day.fit.offers;
   const visits = useMemo(() => layoutVisits(day.visits), [day.visits]);
   const offTime = notWorking && !day.elsewhere.length ? [] : subtractRanges([bounds], day.ranges);
   const earliestBookable =
@@ -283,6 +285,7 @@ function DayColumn({
         borderRight: `1px solid ${theme.palette.divider}`,
         backgroundImage: `repeating-linear-gradient(to bottom, ${theme.palette.divider} 0 1px, transparent 1px ${ROW_HEIGHT}px)`,
         cursor: canBook ? 'pointer' : 'default',
+        opacity: noOffer ? 0.4 : 1,
       }}
     >
       {notWorking &&
