@@ -1,5 +1,6 @@
 import {
   GetProviderScheduleViewResponse,
+  ProviderScheduleGroup,
   ProviderScheduleItem,
   ProviderScheduleVisit,
 } from 'utils/lib/types/api/schedules/provider-schedule';
@@ -130,4 +131,45 @@ export const fixtureResponse = (): GetProviderScheduleViewResponse => ({
       schedules: [schedule('11111111-0000-4000-8000-000000000006', NORTHSIDE, [], {}, { closed: 'closed-date' })],
     },
   ],
+  groups: [],
 });
+
+export const LAB_GROUP = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+export const PEDS_GROUP = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+export const LAB_SERVICE = { id: 'svc-lab', name: 'Lab draw', abbreviation: 'LB' };
+
+/** "Lab" owns a schedule that takes 2 visits at a time; "Pediatrics group" pools Lin and Nair. */
+export const fixtureGroups = (): ProviderScheduleGroup[] => [
+  {
+    groupId: LAB_GROUP,
+    name: 'Lab',
+    strategy: 'owns',
+    schedules: [
+      {
+        ...schedule(
+          '11111111-0000-4000-8000-000000000007',
+          NORTHSIDE,
+          [{ start: '08:00', end: '12:00' }],
+          { allServices: false, services: [LAB_SERVICE] },
+          {
+            capacity: [{ start: '08:00', end: '12:00', count: 2 }],
+            visits: [
+              visit('l1', 'Ava Brooks', '09:00', 10, { serviceCategoryCode: 'lab-draw', serviceAbbreviation: 'LB' }),
+              visit('l2', 'Eli Stone', '09:00', 10, { serviceCategoryCode: 'lab-draw', serviceAbbreviation: 'LB' }),
+              visit('l3', 'Zoe Kim', '09:00', 10, { serviceCategoryCode: 'lab-draw', serviceAbbreviation: 'LB' }),
+            ],
+          }
+        ),
+        practitionerRoleId: undefined,
+      },
+    ],
+    memberPractitionerIds: [],
+  },
+  {
+    groupId: PEDS_GROUP,
+    name: 'Pediatrics group',
+    strategy: 'pools-providers',
+    schedules: [],
+    memberPractitionerIds: [LIN, NAIR],
+  },
+];

@@ -1,7 +1,11 @@
 import { DateTime } from 'luxon';
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ProviderScheduleItem } from 'utils/lib/types/api/schedules/provider-schedule';
+import {
+  GetProviderScheduleViewResponse,
+  ProviderScheduleItem,
+  ProviderScheduleProvider,
+} from 'utils/lib/types/api/schedules/provider-schedule';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
@@ -37,6 +41,17 @@ export interface ScheduleBooking {
   freshWarnings: (lengthMinutes: number, serviceFhirId?: string) => Promise<string[]>;
 }
 
+/** The provider, or a group that owns its schedule shaped like one, so the same day model applies. */
+const findOwner = (
+  data: GetProviderScheduleViewResponse | undefined,
+  ownerId: string
+): ProviderScheduleProvider | undefined => {
+  const provider = data?.providers.find((p) => p.practitionerId === ownerId);
+  if (provider) return provider;
+  const group = data?.groups?.find((g) => g.groupId === ownerId && g.strategy === 'owns');
+  return group && { practitionerId: group.groupId, name: group.name, schedules: group.schedules };
+};
+
 /**
  * The time staff picked on the Schedule page (Add Visit keeps it even when it isn't an open time, req 41).
  * Reads `scheduleProvider`, `scheduleLocation`, `scheduleStart` and `scheduleLength` from the URL; the ids only
@@ -44,19 +59,20 @@ export interface ScheduleBooking {
  */
 export const useScheduleBooking = (): ScheduleBooking | undefined => {
   const [searchParams] = useSearchParams();
-  const practitionerId = searchParams.get('scheduleProvider') ?? '';
+  // The schedule's owner: a provider, or a group that owns its schedule (scheduleGroup).
+  const ownerId = searchParams.get('scheduleProvider') ?? searchParams.get('scheduleGroup') ?? '';
   const locationId = searchParams.get('scheduleLocation') ?? '';
   const startParam = searchParams.get('scheduleStart') ?? '';
   const lengthParam = Number(searchParams.get('scheduleLength'));
   const lengthMinutes = Number.isInteger(lengthParam) && lengthParam > 0 ? lengthParam : undefined;
   const start = DateTime.fromISO(startParam, { setZone: true });
-  const valid = isValidUUID(practitionerId) && isValidUUID(locationId) && start.isValid;
+  const valid = isValidUUID(ownerId) && isValidUUID(locationId) && start.isValid;
   const date = valid ? start.toISODate()! : '';
 
   const query = useProviderScheduleViewQuery(
-    valid ? { startDate: date, endDate: date, locationIds: [locationId], practitionerId } : undefined
+    valid ? { startDate: date, endDate: date, locationIds: [locationId], scheduleOwnerIds: [ownerId] } : undefined
   );
-  const provider = query.data?.providers.find((p) => p.practitionerId === practitionerId);
+  const provider = useMemo(() => findOwner(query.data, ownerId), [query.data, ownerId]);
   const day: ProviderDay | undefined = useMemo(
     () => (provider ? buildProviderDay(provider, date, true) : undefined),
     [provider, date]
@@ -65,7 +81,7 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
   const { refetch } = query;
   const freshWarnings = useCallback(
     async (lengthMinutes: number, serviceFhirId?: string): Promise<string[]> => {
-      const fresh = (await refetch()).data?.providers.find((p) => p.practitionerId === practitionerId);
+      const fresh = findOwner((await refetch()).data, ownerId);
       if (!fresh) return [];
       const freshDay = buildProviderDay(fresh, date, true);
       return bookingWarnings(
@@ -75,7 +91,7 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
         serviceFhirId
       );
     },
-    [refetch, practitionerId, date, startParam]
+    [refetch, ownerId, date, startParam]
   );
 
   const loading = query.isLoading;

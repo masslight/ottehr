@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import {
   ProviderScheduleDay,
+  ProviderScheduleGroup,
   ProviderScheduleItem,
   ProviderScheduleProvider,
   ProviderScheduleVisit,
@@ -146,6 +147,21 @@ export interface PlacedVisit {
   schedule: ProviderScheduleItem;
   start: number;
   end: number;
+  /** In a pooled group's column: the member the visit is booked with. */
+  member?: { practitionerId: string; name: string; initials: string };
+}
+
+/** How many visits a group takes at one time during a stretch. */
+export interface CapacityRange extends MinuteRange {
+  count: number;
+}
+
+export interface GroupInfo {
+  /** HealthcareService id */
+  id: string;
+  strategy: 'owns' | 'pools-providers';
+  /** A pooled group's members' days (same date); empty for a group with its own schedule. */
+  members: ProviderDay[];
 }
 
 export interface ServiceWindow extends MinuteRange {
@@ -174,6 +190,12 @@ export interface ProviderDay {
   elsewhere: { locationName: string; ranges: MinuteRange[] }[];
   /** Set while Find room has a visit type (F2). */
   fit?: FitService & { offers: boolean };
+  /**
+   * A group's column: visits it takes at one time (its own schedule's per-hour count, or how many pooled members
+   * have hours). Providers have none (one at a time).
+   */
+  capacity?: CapacityRange[];
+  group?: GroupInfo;
 }
 
 /** Whether a schedule offers a service: "Offers all services" or the service is listed on it. */
@@ -191,6 +213,7 @@ export const buildProviderDay = (
   const byLocation = new Map<string, LocationPart>();
   const visits: PlacedVisit[] = [];
   const seenVisits = new Set<string>();
+  const capacity: CapacityRange[] = [];
   let anyDay = false;
   let allClosed = true;
   let changed = false;
@@ -201,6 +224,10 @@ export const buildProviderDay = (
     if (day.closed !== 'closed-date') allClosed = false;
     if (day.changed) changed = true;
     const ranges = shiftRanges(rangesToMinutes(day.ranges), shift(schedule.timezone));
+    for (const c of day.capacity ?? []) {
+      const [range] = shiftRanges(rangesToMinutes([c]), shift(schedule.timezone));
+      capacity.push({ ...range, count: c.count });
+    }
     const part = byLocation.get(schedule.locationId) ?? {
       locationId: schedule.locationId,
       locationName: schedule.locationName,
@@ -250,7 +277,124 @@ export const buildProviderDay = (
         offers: provider.schedules.some((s) => scheduleOffers(s, fitService.id)),
       },
     }),
+    ...(capacity.length && { capacity: capacity.sort((a, b) => a.start - b.start) }),
   };
+};
+
+/** "Avery Lin" → "AL" */
+export const initials = (name: string): string =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+
+/**
+ * A pooled group's day (strategy pools-providers): its members' hours and visits together. Open time is where a
+ * member is free, so the capacity at a time is how many members have hours then.
+ */
+export const buildPoolDay = (
+  group: { groupId: string; name: string },
+  date: string,
+  members: ProviderDay[],
+  fitService?: FitService
+): ProviderDay => {
+  const byLocation = new Map<string, LocationPart>();
+  for (const part of members.flatMap((m) => m.parts)) {
+    const merged = byLocation.get(part.locationId) ?? { ...part, schedules: [], ranges: [], fitRanges: undefined };
+    merged.schedules = [...merged.schedules, ...part.schedules];
+    merged.ranges = mergeRanges([...merged.ranges, ...part.ranges]);
+    if (fitService) merged.fitRanges = mergeRanges([...(merged.fitRanges ?? []), ...(part.fitRanges ?? [])]);
+    byLocation.set(part.locationId, merged);
+  }
+  const parts = [...byLocation.values()].sort((a, b) => (a.ranges[0]?.start ?? 9999) - (b.ranges[0]?.start ?? 9999));
+  const ranges = mergeRanges(parts.flatMap((p) => p.ranges));
+  const capacity: CapacityRange[] = [];
+  for (const r of ranges) {
+    for (let t = r.start; t < r.end; t += STEP) {
+      const count = members.filter((m) => m.ranges.some((mr) => t >= mr.start && t < mr.end)).length;
+      const last = capacity[capacity.length - 1];
+      if (last && last.end === t && last.count === count) last.end = t + STEP;
+      else capacity.push({ start: t, end: t + STEP, count });
+    }
+  }
+  const visits = members.flatMap((m) =>
+    m.visits.map((v) => ({
+      ...v,
+      member: { practitionerId: m.provider.practitionerId, name: m.provider.name, initials: initials(m.provider.name) },
+    }))
+  );
+  return {
+    provider: { practitionerId: group.groupId, name: group.name, schedules: [] },
+    date,
+    timezone: members[0]?.timezone ?? DateTime.local().zoneName,
+    parts,
+    ranges,
+    visits: visits.sort((a, b) => a.start - b.start),
+    closedDate: members.length > 0 && members.every((m) => m.closedDate),
+    changed: false,
+    serviceWindows: [],
+    elsewhere: [],
+    ...(fitService && { fit: { ...fitService, offers: members.some((m) => m.fit?.offers) } }),
+    capacity,
+    group: { id: group.groupId, strategy: 'pools-providers', members },
+  };
+};
+
+/** A group's Day column: its own schedule's day, or its pooled members' days together. */
+export const buildGroupDay = (
+  group: ProviderScheduleGroup,
+  date: string,
+  providers: ProviderScheduleProvider[],
+  fitService?: FitService
+): ProviderDay =>
+  group.strategy === 'owns'
+    ? {
+        ...buildProviderDay(
+          { practitionerId: group.groupId, name: group.name, schedules: group.schedules },
+          date,
+          false,
+          fitService
+        ),
+        group: { id: group.groupId, strategy: 'owns', members: [] },
+      }
+    : buildPoolDay(
+        group,
+        date,
+        group.memberPractitionerIds.flatMap((id) => {
+          const member = providers.find((p) => p.practitionerId === id);
+          return member ? [buildProviderDay(member, date, false, fitService)] : [];
+        }),
+        fitService
+      );
+
+/** Visits the day takes at `minute`: a group's count there, 1 for a provider. */
+export const capacityAt = (day: ProviderDay, minute: number): number =>
+  day.capacity ? day.capacity.find((c) => minute >= c.start && minute < c.end)?.count ?? 0 : 1;
+
+/** Visits at `minute` (for a pooled group, members busy then). */
+export const busyAt = (day: ProviderDay, minute: number): number => {
+  const overlapping = day.visits.filter((v) => v.start <= minute && v.end > minute);
+  return day.group?.strategy === 'pools-providers'
+    ? new Set(overlapping.map((v) => v.member?.practitionerId ?? v.visit.appointmentId)).size
+    : overlapping.length;
+};
+
+/** Stretches with how many more visits a group's column takes, from now on ("N open"). */
+export const freeSegments = (day: ProviderDay, now: Now): CapacityRange[] => {
+  if (!day.capacity || day.date < now.date) return [];
+  const earliest = day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : 0;
+  const out: CapacityRange[] = [];
+  for (const r of day.ranges) {
+    for (let t = Math.max(r.start, earliest); t < r.end; t += STEP) {
+      const count = capacityAt(day, t) - busyAt(day, t);
+      if (count <= 0) continue;
+      const last = out[out.length - 1];
+      if (last && last.end === t && last.count === count) last.end = t + STEP;
+      else out.push({ start: t, end: t + STEP, count });
+    }
+  }
+  return out;
 };
 
 export const isNotWorking = (day: ProviderDay): boolean => day.ranges.length === 0;
@@ -349,7 +493,13 @@ export interface Gap extends MinuteRange {
 
 const gapsIn = (day: ProviderDay, now: Now, hours: (part: LocationPart) => MinuteRange[]): Gap[] => {
   if (day.date < now.date) return [];
-  const busy = day.visits.map((v) => ({ start: v.start, end: v.end }));
+  // A group's column is busy only where it has no room left; a provider's wherever a visit sits.
+  const busy = day.capacity
+    ? subtractRanges(
+        day.ranges,
+        freeSegments(day, { date: day.date, minutes: 0 }).map(({ start, end }) => ({ start, end }))
+      )
+    : day.visits.map((v) => ({ start: v.start, end: v.end }));
   const earliest = day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : 0;
   return day.parts
     .flatMap((part) =>
@@ -434,7 +584,10 @@ export const bookingWarnings = (
 ): string[] => {
   const name = day.provider.name;
   const end = start + length;
-  const warnings = day.visits
+  // A group with room for 2 isn't double-booked by its second visit.
+  const steps = Array.from({ length: Math.ceil(length / STEP) }, (_, i) => start + i * STEP);
+  const full = !day.capacity || steps.some((t) => busyAt(day, t) >= capacityAt(day, t));
+  const warnings = (full ? day.visits : [])
     .filter((v) => v.start < end && v.end > start)
     .map((v) => `Overlaps ${v.visit.patientName}'s visit at ${formatTime(v.start)} (${v.end - v.start} min).`);
   const ranges = day.ranges;
@@ -498,11 +651,20 @@ export interface LaidOutVisit extends PlacedVisit {
   doubleBooked: boolean;
 }
 
-/** Overlapping visits sit side by side, each narrower (req 10). */
-export const layoutVisits = (visits: PlacedVisit[]): LaidOutVisit[] => {
+/**
+ * Overlapping visits sit side by side, each narrower (req 10). A visit is double-booked when the visits at its
+ * start are more than the day takes at one time (1 for a provider; a group's count).
+ */
+export const layoutVisits = (visits: PlacedVisit[], day?: ProviderDay): LaidOutVisit[] => {
   const out: LaidOutVisit[] = [];
   let cluster: PlacedVisit[] = [];
   let clusterEnd = -1;
+  const over = (v: PlacedVisit): boolean =>
+    day?.capacity
+      ? Array.from({ length: (v.end - v.start) / STEP }, (_, i) => v.start + i * STEP).some(
+          (t) => busyAt(day, t) > capacityAt(day, t)
+        )
+      : cluster.length > 1;
   const flush = (): void => {
     const laneEnds: number[] = [];
     const lanes = cluster.map((v) => {
@@ -511,9 +673,7 @@ export const layoutVisits = (visits: PlacedVisit[]): LaidOutVisit[] => {
       laneEnds[lane] = v.end;
       return lane;
     });
-    cluster.forEach((v, i) =>
-      out.push({ ...v, lane: lanes[i], lanes: laneEnds.length, doubleBooked: cluster.length > 1 })
-    );
+    cluster.forEach((v, i) => out.push({ ...v, lane: lanes[i], lanes: laneEnds.length, doubleBooked: over(v) }));
     cluster = [];
   };
   for (const v of [...visits].sort((a, b) => a.start - b.start)) {

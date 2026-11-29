@@ -9,6 +9,7 @@ import {
   fitStart,
   fittingGaps,
   formatTime,
+  freeSegments,
   Gap,
   gridBounds,
   isArrived,
@@ -257,7 +258,9 @@ function DayColumn({
   const fits = useMemo(() => fittingGaps(gaps, fitLength), [gaps, fitLength]);
   // The column fades when Find room has a visit type this provider doesn't offer (F2).
   const noOffer = fitLength > 0 && !!day.fit && !day.fit.offers;
-  const visits = useMemo(() => layoutVisits(day.visits), [day.visits]);
+  const visits = useMemo(() => layoutVisits(day.visits, day), [day]);
+  // A group's column shows how many more visits it takes at each time ("2 open"), darker where more.
+  const free = useMemo(() => freeSegments(day, now), [day, now]);
   const offTime = notWorking && !day.elsewhere.length ? [] : subtractRanges([bounds], day.ranges);
   const earliestBookable =
     day.date < now.date ? Infinity : day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : -Infinity;
@@ -329,6 +332,17 @@ function DayColumn({
           w.label && <Typography sx={{ fontSize: 11, color: edge }}>{w.label}</Typography>
         );
       })}
+      {fitLength === 0 &&
+        free.map((f) =>
+          box(
+            f,
+            { bgcolor: alpha(theme.palette.success.main, 0.08 + 0.12 * Math.min(f.count, 3)), px: 0.75 },
+            `free-${f.start}`,
+            <Typography sx={{ fontSize: 11, color: 'success.dark', lineHeight: `${ROW_HEIGHT}px` }}>
+              {f.count} open
+            </Typography>
+          )
+        )}
       {fitLength > 0 &&
         gaps.map((g: Gap) => {
           const fit = fits.includes(g);
@@ -477,7 +491,13 @@ function VisitBlock({
       {...cardTooltipProps}
       placement="right-start"
       disableInteractive
-      title={<VisitHoverContent visit={visit} providerName={day.provider.name} serviceName={serviceName} />}
+      title={
+        <VisitHoverContent
+          visit={visit}
+          providerName={visit.member?.name ?? day.provider.name}
+          serviceName={serviceName}
+        />
+      }
     >
       <Box
         component="button"
@@ -522,9 +542,9 @@ function VisitBlock({
           component="span"
           sx={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
         >
-          {serviceAbbreviation && (
+          {(visit.member?.initials ?? serviceAbbreviation) && (
             <Box component="span" sx={{ fontWeight: 600, fontSize: 11, mr: 0.5 }}>
-              {serviceAbbreviation}
+              {visit.member?.initials ?? serviceAbbreviation}
             </Box>
           )}
           <Box component="span" sx={{ fontWeight: 500 }}>

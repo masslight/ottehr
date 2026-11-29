@@ -815,6 +815,8 @@ export interface VisitDetailsInput {
  * abbreviation shown in PDF visit headers.
  */
 export interface ServiceCategoryCatalogEntry {
+  /** HealthcareService id of the catalog entry. */
+  id?: string;
   code: string;
   name: string;
   abbreviation?: string;

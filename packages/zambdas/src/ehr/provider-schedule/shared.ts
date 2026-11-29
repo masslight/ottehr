@@ -79,6 +79,31 @@ export const resolveDay = (extension: ScheduleExtension, isoDate: string): Resol
   return { ranges: normalRangesFor(extension, isoDate), closedDate: false, changed: false };
 };
 
+/**
+ * How many visits a group's own schedule takes at one time on a date: the per-hour count of the date's day
+ * (override or normal week) in Admin ("providers"; legacy capacity/4; a day written as ranges counts 1), clipped
+ * to the date's ranges and merged where the count repeats.
+ */
+export const capacityForDate = (extension: ScheduleExtension, isoDate: string): (MinuteRange & { count: number })[] => {
+  const { ranges } = resolveDay(extension, isoDate);
+  const day = extension.scheduleOverrides?.[toOverrideKey(isoDate)] ?? extension.schedule?.[weekdayOf(isoDate)];
+  const out: (MinuteRange & { count: number })[] = [];
+  for (const r of ranges) {
+    for (let t = r.start; t < r.end; t = Math.floor(t / 60) * 60 + 60) {
+      const hour = Math.floor(t / 60);
+      const end = Math.min(r.end, (hour + 1) * 60);
+      const entry = day?.hours?.find((h) => h.hour === hour);
+      const raw = entry ? entry.providers ?? (entry.capacity ?? 0) / 4 : 1;
+      if (raw <= 0) continue;
+      const count = Math.max(1, Math.floor(raw));
+      const last = out[out.length - 1];
+      if (last && last.end === t && last.count === count) last.end = end;
+      else out.push({ start: t, end, count });
+    }
+  }
+  return out;
+};
+
 /** Removes the date's override and "Not working" closure, so the date follows the normal week again. */
 export const resetDate = (extension: ScheduleExtension, isoDate: string): void => {
   const key = toOverrideKey(isoDate);

@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Link, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Link, MenuItem, TextField, Tooltip, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
@@ -10,6 +10,8 @@ import {
   formatDate,
   formatTime,
   LaidOutVisit,
+  Now,
+  openGaps,
   partForTime,
   ProviderDay,
   STEP,
@@ -23,9 +25,14 @@ export interface BookingTarget {
   minute: number;
   /** Length picked on the card or by Find room (L2); unset = the service's Duration on Add Visit. */
   length?: number;
+  /** In a pooled group's column: the member picked on the card (Practitioner id). */
+  memberId?: string;
 }
 
-/** Add Visit route with the Schedule's provider, location, date and time (and length, L2) filled in (req 12). */
+/**
+ * Add Visit route with the Schedule's provider (or the group whose own schedule is booked), location, date and
+ * time (and length, L2) filled in (req 12).
+ */
 export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget): string => {
   const part = partForTime(day, minute);
   const timezone = part?.schedules[0]?.schedule.timezone ?? day.timezone;
@@ -36,7 +43,7 @@ export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget): stri
     .setZone(timezone)
     .toISO()!;
   const params = new URLSearchParams({
-    scheduleProvider: day.provider.practitionerId,
+    [day.group?.strategy === 'owns' ? 'scheduleGroup' : 'scheduleProvider']: day.provider.practitionerId,
     scheduleLocation: part?.locationId ?? '',
     scheduleStart: start,
     ...(length && { scheduleLength: String(length) }),
@@ -44,25 +51,55 @@ export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget): stri
   return `/visits/add?${params.toString()}`;
 };
 
+/** A pooled group's members with the ones free at the time first (the first is "(first free)"). */
+export const poolMembers = (
+  day: ProviderDay,
+  minute: number,
+  length: number,
+  now: Now
+): { day: ProviderDay; free: boolean }[] => {
+  const members = (day.group?.members ?? []).map((m) => ({
+    day: m,
+    free: openGaps(m, now).some((g) => minute >= g.start && minute + length <= g.end),
+  }));
+  return [...members.filter((m) => m.free), ...members.filter((m) => !m.free)];
+};
+
 interface BookingCardProps {
   target: BookingTarget | undefined;
+  now: Now;
   onLengthChange: (length: number) => void;
+  onMemberChange: (practitionerId: string) => void;
   onClose: () => void;
 }
 
-/** "Book with Dr. Avery Lin" (req 12, 13) with a Length stepper (L2). A single click never leaves the page. */
-export function BookingCard({ target, onLengthChange, onClose }: BookingCardProps): ReactElement | null {
+/**
+ * "Book with Dr. Avery Lin" (req 12, 13) with a Length stepper (L2). For a group's own schedule, "Book on Lab";
+ * for a pooled group, "Book with Pediatrics group" and a pick of the member whose schedule gets the visit. A
+ * single click never leaves the page.
+ */
+export function BookingCard({
+  target,
+  now,
+  onLengthChange,
+  onMemberChange,
+  onClose,
+}: BookingCardProps): ReactElement | null {
   const navigate = useNavigate();
   if (!target) return null;
-  const { day, minute, length } = target;
-  const part = partForTime(day, minute);
+  const { day, minute, length, memberId } = target;
+  const pool = day.group?.strategy === 'pools-providers' ? poolMembers(day, minute, length ?? STEP, now) : [];
+  const member = pool.find((m) => m.day.provider.practitionerId === memberId) ?? pool[0];
+  // A pooled group books the picked member's own schedule.
+  const booked: BookingTarget = member ? { ...target, day: member.day } : target;
+  const part = partForTime(booked.day, minute);
   // Until staff set a length the card checks the 10-minute row clicked, as before.
-  const warnings = bookingWarnings(day, minute, length ?? STEP);
+  const warnings = bookingWarnings(booked.day, minute, length ?? STEP);
   return (
     <CustomDialog
       open
       handleClose={onClose}
-      title={`Book with ${day.provider.name}`}
+      title={`${day.group?.strategy === 'owns' ? 'Book on' : 'Book with'} ${day.provider.name}`}
       dataTestId="schedule-booking-card"
       description={
         <Box>
@@ -70,6 +107,30 @@ export function BookingCard({ target, onLengthChange, onClose }: BookingCardProp
             {formatDate(day.date)} at {formatTime(minute)}
             {part ? ` · ${part.locationName}` : ''}
           </Typography>
+          {day.group?.strategy === 'owns' && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Staff set the attending provider on the visit later.
+            </Typography>
+          )}
+          {pool.length > 0 && (
+            <TextField
+              select
+              fullWidth
+              size="small"
+              id="schedule-pool-member"
+              label="Provider"
+              value={member?.day.provider.practitionerId ?? ''}
+              onChange={(e) => onMemberChange(e.target.value)}
+              sx={{ mb: 1.5 }}
+            >
+              {pool.map((m, i) => (
+                <MenuItem key={m.day.provider.practitionerId} value={m.day.provider.practitionerId}>
+                  {m.day.provider.name}
+                  {i === 0 && m.free ? ' (first free)' : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
           <Box sx={{ mb: warnings.length ? 2 : 0 }}>
             <LengthStepper value={length ?? STEP} onChange={onLengthChange} />
           </Box>
@@ -86,7 +147,7 @@ export function BookingCard({ target, onLengthChange, onClose }: BookingCardProp
         </Box>
       }
       confirmText={warnings.length ? 'Continue anyway' : 'Continue to Add Visit'}
-      handleConfirm={() => navigate(scheduleBookingUrl(target))}
+      handleConfirm={() => navigate(scheduleBookingUrl(booked))}
       closeButtonText="Cancel"
     />
   );
@@ -118,7 +179,9 @@ export function VisitCard({
       'When',
       `${formatDate(day.date)}, ${formatTime(visit.start)}–${formatTime(visit.end)} (${visit.end - visit.start} min)`,
     ],
-    ['Provider', day.provider.name],
+    ...(day.group ? [['Schedule', day.provider.name] as [string, string]] : []),
+    // A visit on a group's own schedule has no provider until staff set one on the visit.
+    ['Provider', visit.member?.name ?? (day.group?.strategy === 'owns' ? 'Set on the visit' : day.provider.name)],
     ['Location', visit.schedule.locationName],
     ['Status', <InPersonAppointmentStatusChip key="status" status={status} />],
   ];

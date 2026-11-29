@@ -3,13 +3,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   assignServiceColors,
   bookingWarnings,
+  buildGroupDay,
   buildProviderDay,
+  busyAt,
+  capacityAt,
   firstRow,
   fitCount,
   fitGaps,
   fitStart,
   fittingGaps,
   formatRanges,
+  freeSegments,
   gridBounds,
   hasBadRanges,
   isArrived,
@@ -23,7 +27,14 @@ import {
   SERVICE_PALETTE,
   timeKind,
 } from '../../src/features/provider-schedule/scheduleModel';
-import { FIXTURE_DATE, fixtureResponse, SICK_SERVICE, visit, WELL_SERVICE } from './provider-schedule-fixture';
+import {
+  FIXTURE_DATE,
+  fixtureGroups,
+  fixtureResponse,
+  SICK_SERVICE,
+  visit,
+  WELL_SERVICE,
+} from './provider-schedule-fixture';
 
 // The browser shares the fixture's timezone unless a test says otherwise.
 Settings.defaultZone = 'America/Chicago';
@@ -232,5 +243,69 @@ describe('provider schedule model', () => {
     expect(isArrived('arrived')).toBe(true);
     expect(isArrived('discharged')).toBe(true);
     expect(isArrived('pending')).toBe(false);
+  });
+
+  describe('group columns', () => {
+    const [labGroup, pedsGroup] = fixtureGroups();
+    const lab = buildGroupDay(labGroup, FIXTURE_DATE, providers);
+    const peds = buildGroupDay(pedsGroup, FIXTURE_DATE, providers);
+
+    it("a group's own schedule takes its per-hour count of visits at one time", () => {
+      expect(lab.group).toEqual({ id: labGroup.groupId, strategy: 'owns', members: [] });
+      expect(lab.capacity).toEqual([{ start: H(8), end: H(12), count: 2 }]);
+      expect(capacityAt(lab, H(9))).toBe(2);
+      expect(busyAt(lab, H(9))).toBe(3);
+      // 9:00–9:10 holds 3 visits for a count of 2: no room there; 2 open everywhere else.
+      expect(freeSegments(lab, BEFORE)).toEqual([
+        { start: H(8), end: H(9), count: 2 },
+        { start: H(9, 10), end: H(12), count: 2 },
+      ]);
+      expect(openGaps(lab, BEFORE).map((g) => [g.start, g.end])).toEqual([
+        [H(8), H(9)],
+        [H(9, 10), H(12)],
+      ]);
+      expect(minutesOpen(lab, BEFORE)).toBe(230);
+      // Only the third visit at 9:00 is double-booked.
+      expect(layoutVisits(lab.visits, lab).map((v) => [v.visit.patientName, v.doubleBooked])).toEqual([
+        ['Ava Brooks', true],
+        ['Eli Stone', true],
+        ['Zoe Kim', true],
+      ]);
+      const twoAtNine = { ...lab, visits: lab.visits.slice(0, 2) };
+      expect(layoutVisits(twoAtNine.visits, twoAtNine).map((v) => v.doubleBooked)).toEqual([false, false]);
+      // A second visit at a time with room left doesn't warn; a third does.
+      expect(bookingWarnings({ ...lab, visits: lab.visits.slice(0, 1) }, H(9))).toEqual([]);
+      expect(bookingWarnings(twoAtNine, H(9))).toEqual([
+        "Overlaps Ava Brooks's visit at 9:00am (10 min).",
+        "Overlaps Eli Stone's visit at 9:00am (10 min).",
+      ]);
+      expect(bookingWarnings(lab, H(12, 30))).toEqual(["After Lab's hours (ends at 12:00pm)."]);
+    });
+
+    it('a pooled group adds up its members: hours, visits with initials, how many are free', () => {
+      expect(peds.group?.strategy).toBe('pools-providers');
+      expect(peds.group?.members.map((m) => m.provider.name)).toEqual(['Avery Lin', 'Priya Nair']);
+      expect(formatRanges(peds.ranges)).toBe('8:00–12:00, 1:00–5:00');
+      expect(peds.visits.map((v) => [v.visit.patientName, v.member?.initials])).toEqual([
+        ['Noah Diaz', 'AL'],
+        ['Leo Park', 'AL'],
+        ['Mia Chen', 'AL'],
+      ]);
+      // 8:00–8:30 only Nair works (1), 8:30–12:00 both (2); Lin's 9:40 and 10:00 visits leave Nair alone then.
+      expect(freeSegments(peds, BEFORE)).toEqual([
+        { start: H(8), end: H(8, 30), count: 1 },
+        { start: H(8, 30), end: H(9, 40), count: 2 },
+        { start: H(9, 40), end: H(9, 50), count: 1 },
+        { start: H(9, 50), end: H(10), count: 2 },
+        { start: H(10), end: H(10, 20), count: 1 },
+        { start: H(10, 20), end: H(12), count: 2 },
+        { start: H(13), end: H(13, 50), count: 1 },
+        { start: H(13, 50), end: H(16, 30), count: 2 },
+        { start: H(16, 30), end: H(17), count: 1 },
+      ]);
+      // Lin's two 9:40 visits aren't the pool's double-booking: Nair is still free then.
+      expect(layoutVisits(peds.visits, peds).every((v) => !v.doubleBooked)).toBe(true);
+      expect(bookingWarnings(peds, H(9, 40))).toEqual([]);
+    });
   });
 });

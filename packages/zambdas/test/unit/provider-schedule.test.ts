@@ -12,7 +12,12 @@ import {
   Schedule,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { SCHEDULE_EXTENSION_URL, SERVICE_CATEGORY_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import {
+  SCHEDULE_EXTENSION_URL,
+  SCHEDULE_STRATEGY_SYSTEM,
+  SERVICE_CATEGORY_SYSTEM,
+  TIMEZONE_EXTENSION_URL,
+} from 'utils/lib/fhir/constants';
 import {
   GetProviderScheduleViewResponse,
   SaveProviderHoursResponse,
@@ -46,7 +51,7 @@ vi.mock('../../src/shared/auth', async (importOriginal) => ({
 vi.mock('../../src/shared/pdf/service-category-catalog', () => ({
   fetchServiceCategoryCatalog: vi
     .fn()
-    .mockResolvedValue([{ code: 'sick-visit', name: 'Sick visit', abbreviation: 'SV' }]),
+    .mockResolvedValue([{ id: 'hs-sick', code: 'sick-visit', name: 'Sick visit', abbreviation: 'SV' }]),
 }));
 vi.mock('@sentry/node-core/light', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -93,6 +98,17 @@ const fakeSearch = vi.fn(async ({ resourceType, params }: { resourceType: string
           ]
         : []),
     ];
+  } else if (resourceType === 'HealthcareService') {
+    // Groups (by strategy characteristic) with their own Schedules and their Locations.
+    const groups = all<HealthcareService>('HealthcareService').filter(
+      (h) => h.characteristic?.some((cc) => cc.coding?.some((c) => c.system === SCHEDULE_STRATEGY_SYSTEM))
+    );
+    const refs = new Set(groups.map((g) => `HealthcareService/${g.id}`));
+    result = [
+      ...groups,
+      ...all<Schedule>('Schedule').filter((s) => refs.has(s.actor?.[0]?.reference ?? '')),
+      ...all<Location>('Location'),
+    ];
   } else if (resourceType === 'Appointment') {
     const actors = param(params, 'actor')[0].split(',');
     const appts = all<Appointment>('Appointment').filter((a) =>
@@ -111,6 +127,7 @@ vi.mock('../../src/shared/helpers', async (importOriginal) => ({
 
 import { index as viewRaw } from '../../src/ehr/provider-schedule/get-provider-schedule-view/index';
 import { index as saveRaw } from '../../src/ehr/provider-schedule/save-provider-hours/index';
+import { capacityForDate } from '../../src/ehr/provider-schedule/shared';
 
 type Handler = (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
 const save = saveRaw as unknown as Handler;
@@ -576,7 +593,8 @@ describe('get-provider-schedule-view', () => {
     for (const body of [
       { startDate: day(0), endDate: MONDAY.plus({ days: 42 }).toISODate() },
       { startDate: day(0), endDate: day(6), locationIds: ['Location/x,Patient/y'] },
-      { startDate: day(0), endDate: day(6), practitionerId: 'abc&_include=*' },
+      { startDate: day(0), endDate: day(6), scheduleOwnerIds: ['abc&_include=*'] },
+      { startDate: day(0), endDate: day(6), practitionerId: IDS.practitioner },
     ]) {
       const result = await view(makeInput(body));
       expect(JSON.parse(result.body).code).toBe(APIErrorCode.INVALID_INPUT);
@@ -731,5 +749,163 @@ describe('get-provider-schedule-view', () => {
 
     const everywhere = await view(makeInput({ startDate: day(0), endDate: day(6) }));
     expect((JSON.parse(everywhere.body) as GetProviderScheduleViewResponse).providers[0].elsewhere).toBeUndefined();
+  });
+
+  describe('groups', () => {
+    const LAB = '00000000-0000-4000-8000-0000000000d1';
+    const PEDS = '00000000-0000-4000-8000-0000000000d2';
+    const LAB_SCHEDULE = '00000000-0000-4000-8000-0000000000d3';
+    const strategy = (code: string): HealthcareService['characteristic'] => [
+      { coding: [{ system: SCHEDULE_STRATEGY_SYSTEM, code }] },
+    ];
+    /** A legacy group day: 8–12 with 2 at a time, then 1 at a time until 1. */
+    const labDay: ScheduleDay = {
+      open: 8,
+      close: 13,
+      openingBuffer: 0,
+      closingBuffer: 0,
+      workingDay: true,
+      hours: [8, 9, 10, 11, 12].map((h) => ({
+        hour: h as ScheduleDay['hours'][number]['hour'],
+        capacity: 8,
+        providers: h < 12 ? 2 : 1,
+      })),
+    };
+    const seedGroups = (): void => {
+      store.resources.push(
+        {
+          resourceType: 'HealthcareService',
+          id: LAB,
+          name: 'Lab',
+          active: true,
+          characteristic: strategy('owns'),
+          location: [{ reference: `Location/${IDS.location}` }],
+          type: [{ coding: [{ system: SERVICE_CATEGORY_SYSTEM, code: 'sick-visit' }] }],
+        } as HealthcareService,
+        {
+          resourceType: 'HealthcareService',
+          id: PEDS,
+          name: 'Pediatrics group',
+          active: true,
+          characteristic: strategy('pools-providers'),
+          location: [{ reference: `Location/${IDS.location}` }],
+        } as HealthcareService,
+        {
+          resourceType: 'HealthcareService',
+          id: '00000000-0000-4000-8000-0000000000d4',
+          name: 'Elsewhere pool',
+          active: true,
+          characteristic: strategy('pools-providers'),
+          location: [{ reference: `Location/${IDS.otherLocation}` }],
+        } as HealthcareService,
+        {
+          ...schedule(LAB_SCHEDULE, 'unused', { schedule: weekOf(labDay) }),
+          actor: [{ reference: `HealthcareService/${LAB}` }],
+        }
+      );
+    };
+
+    it('returns a group that owns a schedule with its capacity, services and visits, and a pooled group with members', async () => {
+      asUser('Staff');
+      seedGroups();
+      const start = MONDAY.plus({ hours: 9 });
+      store.resources.push(
+        { resourceType: 'Patient', id: 'pat-3', name: [{ given: ['Eli'], family: 'Stone' }] } as Patient,
+        {
+          resourceType: 'Appointment',
+          id: 'appt-lab',
+          status: 'booked',
+          start: start.toUTC().toISO()!,
+          end: start.plus({ minutes: 10 }).toUTC().toISO()!,
+          participant: [
+            { actor: { reference: 'Patient/pat-3' }, status: 'accepted' },
+            { actor: { reference: `HealthcareService/${LAB}` }, status: 'accepted' },
+          ],
+        } as Appointment
+      );
+      const result = await view(makeInput({ startDate: day(0), endDate: day(0), locationIds: [IDS.location] }));
+      expect(result.statusCode).toBe(200);
+      const body = JSON.parse(result.body) as GetProviderScheduleViewResponse;
+      expect(body.providers.map((p) => p.name)).toEqual(['Priya Nair']);
+      expect(body.groups.map((g) => [g.name, g.strategy])).toEqual([
+        ['Lab', 'owns'],
+        ['Pediatrics group', 'pools-providers'],
+      ]);
+      const [lab, peds] = body.groups;
+      expect(lab.schedules).toHaveLength(1);
+      expect(lab.schedules[0]).toMatchObject({
+        scheduleId: LAB_SCHEDULE,
+        locationId: IDS.location,
+        locationName: 'Northside',
+        allServices: false,
+        services: [{ id: 'hs-sick', name: 'Sick visit', abbreviation: 'SV' }],
+      });
+      expect(lab.schedules[0].practitionerRoleId).toBeUndefined();
+      expect(lab.schedules[0].days[0]).toMatchObject({
+        ranges: [{ start: '08:00', end: '13:00' }],
+        capacity: [
+          { start: '08:00', end: '12:00', count: 2 },
+          { start: '12:00', end: '13:00', count: 1 },
+        ],
+      });
+      expect(lab.schedules[0].days[0].visits.map((v) => v.patientName)).toEqual(['Eli Stone']);
+      expect(peds.memberPractitionerIds).toEqual([IDS.practitioner]);
+      const appointmentSearch = fakeSearch.mock.calls.find((c) => c[0].resourceType === 'Appointment')![0];
+      expect(param(appointmentSearch.params, 'actor')[0].split(',')).toContain(`HealthcareService/${LAB}`);
+      const groupSearch = fakeSearch.mock.calls.find((c) => c[0].resourceType === 'HealthcareService')![0];
+      expect(param(groupSearch.params, 'characteristic')[0]).toContain('|owns');
+    });
+
+    it('scheduleOwnerIds: a pooled group alone keeps its members; a provider alone returns no groups', async () => {
+      asUser('Staff');
+      seedGroups();
+      const pool = await view(
+        makeInput({ startDate: day(0), endDate: day(0), locationIds: [IDS.location], scheduleOwnerIds: [PEDS] })
+      );
+      const poolBody = JSON.parse(pool.body) as GetProviderScheduleViewResponse;
+      expect(poolBody.groups.map((g) => g.name)).toEqual(['Pediatrics group']);
+      expect(poolBody.providers.map((p) => p.practitionerId)).toEqual([IDS.practitioner]);
+
+      const provider = await view(
+        makeInput({
+          startDate: day(0),
+          endDate: day(0),
+          locationIds: [IDS.location],
+          scheduleOwnerIds: [IDS.practitioner],
+        })
+      );
+      const providerBody = JSON.parse(provider.body) as GetProviderScheduleViewResponse;
+      expect(providerBody.groups).toEqual([]);
+      expect(providerBody.providers.map((p) => p.name)).toEqual(['Priya Nair']);
+
+      const lab = await view(
+        makeInput({ startDate: day(0), endDate: day(0), locationIds: [IDS.location], scheduleOwnerIds: [LAB] })
+      );
+      const labBody = JSON.parse(lab.body) as GetProviderScheduleViewResponse;
+      expect(labBody.providers).toEqual([]);
+      expect(labBody.groups.map((g) => g.name)).toEqual(['Lab']);
+    });
+  });
+});
+
+describe('capacityForDate', () => {
+  it('reads the per-hour count inside the day’s ranges, 1 for a day written as ranges, none when closed', () => {
+    const hours = [8, 9, 10].map((h) => ({
+      hour: h as ScheduleDay['hours'][number]['hour'],
+      capacity: 8,
+      providers: h === 10 ? 1 : 2,
+    }));
+    const legacy: ScheduleDay = { open: 8, close: 11, openingBuffer: 0, closingBuffer: 30, workingDay: true, hours };
+    const ext: ScheduleExtension = {
+      schedule: weekOf(legacy),
+      scheduleOverrides: { [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) },
+      closures: [{ type: ClosureType.OneDay, start: key(day(2)), end: '' }],
+    };
+    expect(capacityForDate(ext, day(0))).toEqual([
+      { start: H(8), end: H(10), count: 2 },
+      { start: H(10), end: H(10, 30), count: 1 },
+    ]);
+    expect(capacityForDate(ext, day(1))).toEqual([{ start: H(9), end: H(10), count: 1 }]);
+    expect(capacityForDate(ext, day(2))).toEqual([]);
   });
 });

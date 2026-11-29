@@ -12,6 +12,7 @@ import type { VisitStatusLabel } from '../appointment.types';
 
 export const PROVIDER_SCHEDULE_VIEW_MAX_DAYS = 42;
 export const PROVIDER_SCHEDULE_VIEW_MAX_LOCATIONS = 50;
+export const PROVIDER_SCHEDULE_VIEW_MAX_OWNERS = 100;
 export const COPY_FORWARD_MAX_WEEKS = 12;
 
 const isoDate = z
@@ -34,8 +35,11 @@ export const GetProviderScheduleViewInputSchema = z
     endDate: isoDate,
     /** Only schedules at these Locations. Omitted = every location. */
     locationIds: z.array(z.string().uuid()).min(1).max(PROVIDER_SCHEDULE_VIEW_MAX_LOCATIONS).optional(),
-    /** Only this provider (Practitioner id). Omitted = all providers. */
-    practitionerId: z.string().uuid().optional(),
+    /**
+     * Only these schedule owners: provider (Practitioner) ids and group (HealthcareService) ids. Omitted = every
+     * provider and group at the locations. A pooled group's members come back too, so its column can be drawn.
+     */
+    scheduleOwnerIds: z.array(z.string().uuid()).min(1).max(PROVIDER_SCHEDULE_VIEW_MAX_OWNERS).optional(),
     /** Same flag the Tracking Board passes, so visit statuses match it. */
     supervisorApprovalEnabled: z.boolean().optional(),
   })
@@ -79,6 +83,15 @@ export interface ProviderScheduleDay {
   copied?: boolean;
   /** Visits on this schedule starting on this date, by start time. Cancelled visits are left out. */
   visits: ProviderScheduleVisit[];
+  /**
+   * A group's own schedule only: how many visits it takes at one time, from the schedule's per-hour count in
+   * Admin ("providers"), as stretches inside the day's ranges. Absent on provider schedules (one at a time).
+   */
+  capacity?: ScheduleCapacityRange[];
+}
+
+export interface ScheduleCapacityRange extends ScheduleTimeRange {
+  count: number;
 }
 
 export interface ProviderScheduleService {
@@ -90,7 +103,8 @@ export interface ProviderScheduleService {
 
 export interface ProviderScheduleItem {
   scheduleId: string;
-  practitionerRoleId: string;
+  /** Unset on a group's own schedule (its actor is the group). */
+  practitionerRoleId?: string;
   locationId: string;
   locationName: string;
   /** Admin-set schedule name, when set (fall back to the services or location in the UI). */
@@ -120,8 +134,22 @@ export interface ProviderScheduleProvider {
   elsewhere?: ProviderScheduleElsewhere[];
 }
 
+/** A provider group shown as its own Day column (strategies "owns" and "pools-providers" only). */
+export interface ProviderScheduleGroup {
+  /** HealthcareService id */
+  groupId: string;
+  name: string;
+  strategy: 'owns' | 'pools-providers';
+  /** "owns": the group's own schedules at the picked locations, each day with its `capacity`. Empty for pools. */
+  schedules: ProviderScheduleItem[];
+  /** "pools-providers": members with a schedule at the picked locations; their data is under `providers`. */
+  memberPractitionerIds: string[];
+}
+
 export interface GetProviderScheduleViewResponse {
   providers: ProviderScheduleProvider[];
+  /** Groups at the picked locations, A to Z. */
+  groups: ProviderScheduleGroup[];
 }
 
 // ── save-provider-hours ──────────────────────────────────────────────────────

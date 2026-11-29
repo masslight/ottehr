@@ -22,17 +22,21 @@ import { ProviderWorkingHours } from '../../src/features/provider-schedule/compo
 import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-schedule/components/ScheduleCards';
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
 import ProviderSchedulePage from '../../src/features/provider-schedule/pages/ProviderSchedulePage';
-import { buildProviderDay, gridBounds, STEP } from '../../src/features/provider-schedule/scheduleModel';
+import { buildGroupDay, buildProviderDay, gridBounds, STEP } from '../../src/features/provider-schedule/scheduleModel';
 import {
   FIXTURE_DATE,
+  fixtureGroups,
   fixtureResponse,
+  LAB_GROUP,
   LIN,
   NAIR,
   NORTHSIDE,
   ORTEGA,
+  PEDS_GROUP,
   SICK_SERVICE,
   visit,
   WELL_SERVICE,
+  WHITAKER,
 } from '../unit/provider-schedule-fixture';
 
 // The browser shares the fixture's timezone unless a test says otherwise.
@@ -185,8 +189,9 @@ describe('Find room by visit type (F2)', () => {
       onViewChange={vi.fn()}
       date={FIXTURE_DATE}
       onDateChange={vi.fn()}
-      providers={[]}
-      onProviderChange={vi.fn()}
+      scheduleOptions={[]}
+      scheduleIds={[]}
+      onSchedulesChange={vi.fn()}
       fitLengths={[20, 30]}
       fitLength={fitLength}
       onFitChange={vi.fn()}
@@ -231,6 +236,130 @@ describe('Find room by visit type (F2)', () => {
     const openings = screen.getByTestId('schedule-first-openings');
     expect(within(openings).getByText('Priya Nair 8:00am')).toBeTruthy();
     expect(within(openings).queryByText(/Marcus Ortega/)).toBeNull();
+  });
+});
+
+describe('Groups and the Schedules field', () => {
+  const withGroups = (): ReturnType<typeof fixtureResponse> => ({ ...fixtureResponse(), groups: fixtureGroups() });
+
+  it('Day shows group columns after the providers: own schedule with capacity, pooled members with initials', async () => {
+    api.getProviderScheduleView.mockResolvedValue(withGroups());
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+    const grid = await screen.findByTestId('schedule-day-grid');
+    const keys = Array.from(grid.querySelectorAll('[data-testid^="schedule-column-"]')).map((el) =>
+      el.getAttribute('data-testid')!.replace('schedule-column-', '')
+    );
+    expect(keys).toEqual([LIN, NAIR, ORTEGA, WHITAKER, LAB_GROUP, PEDS_GROUP]);
+    expect(within(grid).getByText('Own schedule · 2 at a time')).toBeTruthy();
+    expect(within(grid).getByText('Avery Lin, Priya Nair')).toBeTruthy();
+    // Lab takes 2 at a time; three visits at 9:00 sit side by side and are over its room.
+    const lab = within(grid).getByTestId(`schedule-column-${LAB_GROUP}`);
+    expect(within(lab).getAllByRole('button', { name: /9:00am, double-booked$/ })).toHaveLength(3);
+    // The pooled column repeats the members' visits with their initials.
+    const peds = within(grid).getByTestId(`schedule-column-${PEDS_GROUP}`);
+    expect(within(peds).getAllByText('AL').length).toBeGreaterThan(0);
+    expect(within(peds).getByText(/Mia Chen/)).toBeTruthy();
+    expect(within(peds).getByRole('button', { name: /^Mia Chen, 10:00am$/ })).toBeTruthy();
+  });
+
+  it('a group column shows how many more visits it takes at each time', () => {
+    const lab = buildGroupDay(fixtureGroups()[0], FIXTURE_DATE, fixtureResponse().providers);
+    wrap(
+      <DayGrid
+        columns={[{ key: LAB_GROUP, day: lab, header: 'Lab' }]}
+        now={BEFORE}
+        fitLength={0}
+        interactive
+        onBook={vi.fn()}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+      />
+    );
+    // 8:00–9:00 and 9:10–12:00 have room for 2 more; 9:00–9:10 holds 3 already.
+    expect(screen.getAllByText('2 open')).toHaveLength(2);
+    expect(screen.queryByText('1 open')).toBeNull();
+  });
+
+  it('lists Groups then Providers in the Schedules field, and ticking a provider sends only that owner', async () => {
+    api.getProviderScheduleView.mockResolvedValue(withGroups());
+    wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+    await screen.findByTestId('schedule-day-grid');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Schedules' }));
+    const listbox = await screen.findByRole('listbox');
+    const headers = Array.from(listbox.querySelectorAll('.MuiAutocomplete-groupLabel')).map((el) => el.textContent);
+    expect(headers).toEqual(['Groups', 'Providers']);
+    expect(
+      within(listbox)
+        .getAllByRole('option')
+        .map((o) => o.textContent)
+    ).toEqual(['Lab', 'Pediatrics group', 'Avery Lin', 'Priya Nair', 'Marcus Ortega', 'Sam Whitaker']);
+    await userEvent.click(within(listbox).getByRole('option', { name: 'Avery Lin' }));
+    await waitFor(() =>
+      expect(api.getProviderScheduleView).toHaveBeenCalledWith(
+        clients.oystehrZambda,
+        expect.objectContaining({ scheduleOwnerIds: [LIN] })
+      )
+    );
+    expect(JSON.parse(localStorage.getItem('provider-schedule.schedules') ?? '[]')).toEqual([LIN]);
+    localStorage.removeItem('provider-schedule.schedules');
+  });
+
+  it('ticking a pooled group shows its column without the member columns, in Day only', async () => {
+    api.getProviderScheduleView.mockResolvedValue(withGroups());
+    wrap(
+      <ProviderSchedulePage />,
+      `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}&schedules=${PEDS_GROUP}`
+    );
+    const grid = await screen.findByTestId('schedule-day-grid');
+    const keys = Array.from(grid.querySelectorAll('[data-testid^="schedule-column-"]')).map((el) =>
+      el.getAttribute('data-testid')!.replace('schedule-column-', '')
+    );
+    expect(keys).toEqual([LAB_GROUP, PEDS_GROUP]);
+    cleanup();
+    wrap(
+      <ProviderSchedulePage />,
+      `/schedule?view=week&date=${FIXTURE_DATE}&location=${NORTHSIDE}&schedules=${PEDS_GROUP}`
+    );
+    expect(await screen.findByText('Groups show in Day only. Tick a provider, or switch to Day.')).toBeTruthy();
+  });
+
+  it('books a pooled group with a member free at that time, and a group’s own schedule without a provider', () => {
+    const response = withGroups();
+    const [lab, peds] = response.groups.map((g) => buildGroupDay(g, FIXTURE_DATE, response.providers));
+    const onMemberChange = vi.fn();
+    wrap(
+      <BookingCard
+        target={{ day: peds, minute: H(9, 40) }}
+        now={BEFORE}
+        onLengthChange={vi.fn()}
+        onMemberChange={onMemberChange}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Book with Pediatrics group')).toBeTruthy();
+    // Lin has two visits at 9:40, so Nair is the first free member and the card books her schedule.
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('Priya Nair (first free)');
+    expect(screen.queryByText('Check before booking')).toBeNull();
+    const nairUrl = new URL(scheduleBookingUrl({ day: peds.group!.members[1], minute: H(9, 40) }), 'http://x');
+    expect(nairUrl.searchParams.get('scheduleProvider')).toBe(NAIR);
+    cleanup();
+
+    wrap(
+      <BookingCard
+        target={{ day: lab, minute: H(9) }}
+        now={BEFORE}
+        onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Book on Lab')).toBeTruthy();
+    expect(screen.getByText('Staff set the attending provider on the visit later.')).toBeTruthy();
+    // 9:00 already holds 3 visits for a group that takes 2, so the card warns; 10:00 is open.
+    expect(screen.getByText('Check before booking')).toBeTruthy();
+    const url = new URL(scheduleBookingUrl({ day: lab, minute: H(10) }), 'http://x');
+    expect(url.searchParams.get('scheduleGroup')).toBe(LAB_GROUP);
+    expect(url.searchParams.has('scheduleProvider')).toBe(false);
   });
 });
 
@@ -300,7 +429,15 @@ describe('Current-time line', () => {
 
 describe('Booking card', () => {
   it('lists the time-based warnings and continues to Add Visit anyway', () => {
-    wrap(<BookingCard target={{ day: lin, minute: H(12, 10) }} onLengthChange={vi.fn()} onClose={vi.fn()} />);
+    wrap(
+      <BookingCard
+        target={{ day: lin, minute: H(12, 10) }}
+        now={BEFORE}
+        onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
     const card = screen.getByTestId('schedule-booking-card');
     expect(within(card).getByText('Check before booking')).toBeTruthy();
     expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00pm–1:50pm).")).toBeTruthy();
@@ -317,7 +454,9 @@ describe('Booking card', () => {
     wrap(
       <BookingCard
         target={{ day: buildProviderDay(here, FIXTURE_DATE), minute: H(14) }}
+        now={BEFORE}
         onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
         onClose={vi.fn()}
       />
     );
@@ -326,7 +465,15 @@ describe('Booking card', () => {
   });
 
   it('has no warnings on open time and passes the provider’s own schedule details', () => {
-    wrap(<BookingCard target={{ day: lin, minute: H(11) }} onLengthChange={vi.fn()} onClose={vi.fn()} />);
+    wrap(
+      <BookingCard
+        target={{ day: lin, minute: H(11) }}
+        now={BEFORE}
+        onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
     expect(screen.queryByText('Check before booking')).toBeNull();
     expect(screen.getByRole('button', { name: 'Continue to Add Visit' })).toBeTruthy();
     const url = new URL(scheduleBookingUrl({ day: lin, minute: H(11) }), 'http://x');
@@ -340,7 +487,15 @@ describe('Booking card', () => {
 describe('Visit length on the booking card (L2)', () => {
   it('steps the length by 10 minutes, warns at once on overlap and carries the length to Add Visit', async () => {
     const onLengthChange = vi.fn();
-    wrap(<BookingCard target={{ day: lin, minute: H(9, 30) }} onLengthChange={onLengthChange} onClose={vi.fn()} />);
+    wrap(
+      <BookingCard
+        target={{ day: lin, minute: H(9, 30) }}
+        now={BEFORE}
+        onLengthChange={onLengthChange}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
     expect(screen.getByText('10 min')).toBeTruthy();
     expect(screen.queryByText('Check before booking')).toBeNull();
     const shorter = screen.getByRole('button', { name: 'Shorter' }) as HTMLButtonElement;
@@ -352,7 +507,13 @@ describe('Visit length on the booking card (L2)', () => {
 
     cleanup();
     wrap(
-      <BookingCard target={{ day: lin, minute: H(9, 30), length: 30 }} onLengthChange={vi.fn()} onClose={vi.fn()} />
+      <BookingCard
+        target={{ day: lin, minute: H(9, 30), length: 30 }}
+        now={BEFORE}
+        onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
     );
     expect(screen.getByText('30 min')).toBeTruthy();
     expect(screen.getByText("Overlaps Noah Diaz's visit at 9:40am (10 min).")).toBeTruthy();
@@ -639,9 +800,9 @@ describe('Role gating', () => {
       onViewChange={vi.fn()}
       date={FIXTURE_DATE}
       onDateChange={vi.fn()}
-      providerId={LIN}
-      providers={[{ id: LIN, name: 'Avery Lin' }]}
-      onProviderChange={vi.fn()}
+      scheduleOptions={[{ id: LIN, name: 'Avery Lin', kind: 'provider' }]}
+      scheduleIds={[LIN]}
+      onSchedulesChange={vi.fn()}
       fitLengths={[20, 30]}
       fitLength={0}
       onFitChange={vi.fn()}
@@ -671,7 +832,7 @@ describe('Role gating', () => {
     user.roles = ['Staff'];
     wrap(
       <ProviderSchedulePage />,
-      `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}&provider=${LIN}&mode=hours`
+      `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}&schedules=${LIN}&mode=hours`
     );
     const calendar = await screen.findByTestId('schedule-month-calendar');
     expect(within(calendar).getByText('3 booked')).toBeTruthy();
@@ -681,7 +842,7 @@ describe('Role gating', () => {
 
 describe('Why-hovers, helper text and errors', () => {
   const hoursUrl = (view: string, date: string): string =>
-    `/schedule?view=${view}&date=${date}&location=${NORTHSIDE}&provider=${LIN}&mode=hours`;
+    `/schedule?view=${view}&date=${date}&location=${NORTHSIDE}&schedules=${LIN}&mode=hours`;
 
   it('explains why Edit the whole week and past dates are disabled, with no helper line', async () => {
     user.roles = ['Administrator'];

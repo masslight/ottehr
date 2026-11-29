@@ -26,7 +26,7 @@ export const fetchServiceCategoryCatalog = async (oystehr: Oystehr): Promise<Ser
       const code =
         r.type?.[0]?.coding?.find((c) => c.system === SERVICE_CATEGORY_SYSTEM)?.code ?? r.type?.[0]?.coding?.[0]?.code;
       if (!code || !r.name) return [];
-      return [{ code, name: r.name, abbreviation: parseServiceCategoryAbbreviation(r) }];
+      return [{ ...(r.id && { id: r.id }), code, name: r.name, abbreviation: parseServiceCategoryAbbreviation(r) }];
     });
   } catch (e) {
     console.error('Failed to fetch service-category catalog for PDF abbreviation:', e);

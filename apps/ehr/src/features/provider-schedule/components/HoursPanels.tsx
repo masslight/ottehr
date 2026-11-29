@@ -354,7 +354,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
       .plus({ days: firstChunkWeeks * 7 - 1 })
       .toISODate()!,
     locationIds,
-    practitionerId: provider.practitionerId,
+    scheduleOwnerIds: [provider.practitionerId],
   });
   const secondStart = DateTime.fromISO(nextMonday).plus({ weeks: 6 }).toISODate()!;
   const secondChunk = useProviderScheduleViewQuery(
@@ -365,7 +365,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
             .plus({ days: (copyWeeks - 6) * 7 - 1 })
             .toISODate()!,
           locationIds,
-          practitionerId: provider.practitionerId,
+          scheduleOwnerIds: [provider.practitionerId],
         }
       : undefined
   );

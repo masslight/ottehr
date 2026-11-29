@@ -2,8 +2,10 @@ import AddIcon from '@mui/icons-material/Add';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import {
+  Autocomplete,
   Box,
   Button,
+  Checkbox,
   IconButton,
   MenuItem,
   Paper,
@@ -26,6 +28,13 @@ import { LocationSelectInput } from 'src/components/input/LocationSelectInput';
 export type ScheduleView = 'day' | 'week' | 'month';
 export type ScheduleMode = 'visits' | 'hours';
 
+export interface ScheduleOption {
+  /** Practitioner id or group HealthcareService id. */
+  id: string;
+  name: string;
+  kind: 'group' | 'provider';
+}
+
 export const HOURS_ROLE_HINT = 'Only Administrator, Manager and Customer Support users can edit hours.';
 
 interface ScheduleToolbarProps {
@@ -35,9 +44,10 @@ interface ScheduleToolbarProps {
   onViewChange: (view: ScheduleView) => void;
   date: string;
   onDateChange: (date: string) => void;
-  providerId?: string;
-  providers: { id: string; name: string }[];
-  onProviderChange: (id?: string) => void;
+  /** Groups first, then providers by last name; nothing ticked = all of them. */
+  scheduleOptions: ScheduleOption[];
+  scheduleIds: string[];
+  onSchedulesChange: (ids: string[]) => void;
   fitLengths: number[];
   fitLength: number;
   onFitChange: (length: number) => void;
@@ -55,8 +65,8 @@ const dateLabel = (view: ScheduleView): string => (view === 'day' ? 'Date' : vie
 
 /** Location, date with ‹ › and Today, Provider, + Visit; Day/Week/Month, Find room for, Visits/Hours (req 2, 3, 17, 25). */
 export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
-  const { view, date, onDateChange, providerId, providers, fitLengths, fitLength, fitServices, fitServiceId, mode } =
-    props;
+  const { view, date, onDateChange, scheduleOptions, scheduleIds, fitLengths, fitLength, fitServices } = props;
+  const { fitServiceId, mode } = props;
   const fitService = fitServices.find((s) => s.id === fitServiceId);
   const usualNote =
     fitService?.durationMinutes && fitLength && fitLength !== fitService.durationMinutes
@@ -145,20 +155,34 @@ export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
                 Today
               </Button>
             </Stack>
-            <TextField
-              select
-              label="Provider"
-              value={providerId ?? 'all'}
-              onChange={(e) => props.onProviderChange(e.target.value === 'all' ? undefined : e.target.value)}
-              sx={{ flex: 1, minWidth: 200 }}
-            >
-              <MenuItem value="all">All providers</MenuItem>
-              {providers.map((p) => (
-                <MenuItem key={p.id} value={p.id}>
-                  {p.name}
-                </MenuItem>
-              ))}
-            </TextField>
+            <Autocomplete
+              multiple
+              options={scheduleOptions}
+              value={scheduleOptions.filter((o) => scheduleIds.includes(o.id))}
+              onChange={(_, value) => props.onSchedulesChange(value.map((o) => o.id))}
+              groupBy={(o) => (o.kind === 'group' ? 'Groups' : 'Providers')}
+              getOptionLabel={(o) => o.name}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              disableCloseOnSelect
+              limitTags={3}
+              renderOption={(optionProps, option, { selected }) => {
+                const { key, ...rest } = optionProps as typeof optionProps & { key: string };
+                return (
+                  <li key={key} {...rest}>
+                    <Checkbox size="small" sx={{ mr: 1 }} checked={selected} />
+                    {option.name}
+                  </li>
+                );
+              }}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label="Schedules"
+                  placeholder={scheduleIds.length ? undefined : 'All schedules'}
+                />
+              )}
+              sx={{ flex: 1, minWidth: 220 }}
+            />
             <Link to="/visits/add" style={{ display: 'contents' }}>
               <Button
                 color="primary"

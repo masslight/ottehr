@@ -15,10 +15,11 @@ import { DayHoursPanel, disabledHint, HoursPanelEmpty, WeekHoursPanel } from '..
 import { CHANGED_CHIP, HoursSelection, MonthCalendar } from '../components/MonthCalendar';
 import { MonthStrip, ProviderRow, WeekTable } from '../components/ProviderTables';
 import { BookingCard, BookingTarget, VisitCard } from '../components/ScheduleCards';
-import { ScheduleMode, ScheduleToolbar, ScheduleView } from '../components/ScheduleToolbar';
+import { ScheduleMode, ScheduleOption, ScheduleToolbar, ScheduleView } from '../components/ScheduleToolbar';
 import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
   browserShift,
+  buildGroupDay,
   buildProviderDay,
   datesFrom,
   editDayHint,
@@ -42,20 +43,22 @@ import {
 import { useServiceCatalog } from '../useServiceCatalog';
 
 const LOCATIONS_STORAGE_KEY = 'provider-schedule.locations';
+const SCHEDULES_STORAGE_KEY = 'provider-schedule.schedules';
 const WEEKDAYS: DOW[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
-const readStoredLocations = (): string[] => {
+/** Ids remembered in this browser (Location and Schedules picks, like the Tracking Board). */
+const readStoredIds = (key: string): string[] => {
   try {
-    const parsed = JSON.parse(localStorage.getItem(LOCATIONS_STORAGE_KEY) ?? '[]');
+    const parsed = JSON.parse(localStorage.getItem(key) ?? '[]');
     return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && isValidUUID(id)) : [];
   } catch {
     return [];
   }
 };
 
-const storeLocations = (ids: string[]): void => {
+const storeIds = (key: string, ids: string[]): void => {
   try {
-    localStorage.setItem(LOCATIONS_STORAGE_KEY, JSON.stringify(ids));
+    localStorage.setItem(key, JSON.stringify(ids));
   } catch {
     // per-viewer convenience only
   }
@@ -84,7 +87,6 @@ export default function ProviderSchedulePage(): ReactElement {
   const view: ScheduleView = isView(params.get('view')) ? (params.get('view') as ScheduleView) : 'day';
   const paramDate = params.get('date');
   const date = paramDate && DateTime.fromISO(paramDate).isValid ? paramDate : DateTime.now().toISODate()!;
-  const providerId = params.get('provider') ?? undefined;
   const fitLength = Number(params.get('fit')) || 0;
   const fitServices = useMemo(
     () =>
@@ -94,12 +96,13 @@ export default function ProviderSchedulePage(): ReactElement {
   const fitServiceId = fitServices.find((s) => s.id === params.get('fitType'))?.id;
   const locationIds = useMemo(() => {
     const fromUrl = params.get('location');
-    return fromUrl !== null ? fromUrl.split(',').filter(isValidUUID) : readStoredLocations();
+    return fromUrl !== null ? fromUrl.split(',').filter(isValidUUID) : readStoredIds(LOCATIONS_STORAGE_KEY);
   }, [params]);
-  const single = !!providerId;
-  const showModeSwitch = single && view !== 'day';
-  const mode: ScheduleMode = showModeSwitch && canEditHours && params.get('mode') === 'hours' ? 'hours' : 'visits';
-  const hoursMode = mode === 'hours';
+  // Schedules picked: provider and group ids; none = every provider and group at the picked locations.
+  const scheduleIds = useMemo(() => {
+    const fromUrl = params.get('schedules');
+    return fromUrl !== null ? fromUrl.split(',').filter(isValidUUID) : readStoredIds(SCHEDULES_STORAGE_KEY);
+  }, [params]);
 
   const update = useCallback(
     (patch: Record<string, string | undefined>) =>
@@ -112,11 +115,41 @@ export default function ProviderSchedulePage(): ReactElement {
   );
   const onLocationsChange = useCallback(
     (ids: string[]) => {
-      storeLocations(ids);
+      storeIds(LOCATIONS_STORAGE_KEY, ids);
       update({ location: ids.join(',') || undefined });
     },
     [update]
   );
+  const onSchedulesChange = (ids: string[], patch: Record<string, string | undefined> = {}): void => {
+    storeIds(SCHEDULES_STORAGE_KEY, ids);
+    update({ schedules: ids.join(',') || undefined, mode: undefined, ...patch });
+  };
+
+  const hasLocations = locationIds.length > 0;
+  // Schedules choices: every provider and group at the picked locations (same key as Day with nothing picked).
+  const optionsQuery = useProviderScheduleViewQuery(
+    hasLocations ? { startDate: date, endDate: date, locationIds } : undefined
+  );
+  const scheduleOptions = useMemo<ScheduleOption[]>(
+    () => [
+      ...(optionsQuery.data?.groups ?? []).map((g) => ({ id: g.groupId, name: g.name, kind: 'group' as const })),
+      ...(optionsQuery.data?.providers ?? []).map((p) => ({
+        id: p.practitionerId,
+        name: p.name,
+        kind: 'provider' as const,
+      })),
+    ],
+    [optionsQuery.data]
+  );
+  // Exactly one provider ticked = that provider's own Week and Month (Hours mode is for providers only).
+  const providerId =
+    scheduleIds.length === 1 && scheduleOptions.some((o) => o.id === scheduleIds[0] && o.kind === 'provider')
+      ? scheduleIds[0]
+      : undefined;
+  const single = !!providerId;
+  const showModeSwitch = single && view !== 'day';
+  const mode: ScheduleMode = showModeSwitch && canEditHours && params.get('mode') === 'hours' ? 'hours' : 'visits';
+  const hoursMode = mode === 'hours';
 
   // Date range for the view; one provider's month loads whole Monday–Sunday weeks for the week editor.
   const monday = DateTime.fromISO(date).startOf('week');
@@ -134,19 +167,18 @@ export default function ProviderSchedulePage(): ReactElement {
     [startDate, endDate]
   );
 
-  const hasLocations = locationIds.length > 0;
   const viewQuery = useProviderScheduleViewQuery(
-    hasLocations ? { startDate, endDate, locationIds, ...(providerId && { practitionerId: providerId }) } : undefined
+    hasLocations
+      ? { startDate, endDate, locationIds, ...(scheduleIds.length && { scheduleOwnerIds: scheduleIds }) }
+      : undefined
   );
-  // Provider choices: everyone with a schedule at the picked locations (same key as Day with all providers).
-  const optionsQuery = useProviderScheduleViewQuery(
-    hasLocations ? { startDate: date, endDate: date, locationIds } : undefined
+  // The server also returns a pooled group's members for its column; only picked providers get columns.
+  const allProviders = useMemo(() => viewQuery.data?.providers ?? [], [viewQuery.data]);
+  const providers = useMemo(
+    () => (scheduleIds.length ? allProviders.filter((p) => scheduleIds.includes(p.practitionerId)) : allProviders),
+    [allProviders, scheduleIds]
   );
-  const providerOptions = useMemo(
-    () => (optionsQuery.data?.providers ?? []).map((p) => ({ id: p.practitionerId, name: p.name })),
-    [optionsQuery.data]
-  );
-  const providers = useMemo(() => viewQuery.data?.providers ?? [], [viewQuery.data]);
+  const groups = useMemo(() => viewQuery.data?.groups ?? [], [viewQuery.data]);
   const now = useNow(DateTime.local().zoneName);
 
   const [booking, setBooking] = useState<BookingTarget>();
@@ -169,6 +201,11 @@ export default function ProviderSchedulePage(): ReactElement {
       })),
     [providers, dates, fitService]
   );
+  // Groups get Day columns after the providers, A to Z (the server sorts them).
+  const groupDays = useMemo(
+    () => (view === 'day' ? groups.map((g) => buildGroupDay(g, date, allProviders, fitService)) : []),
+    [view, groups, date, allProviders, fitService]
+  );
   const onFitServiceChange = (id?: string): void => {
     const duration = fitServices.find((s) => s.id === id)?.durationMinutes;
     update({ fitType: id, ...(duration && { fit: String(duration) }) });
@@ -185,7 +222,7 @@ export default function ProviderSchedulePage(): ReactElement {
   const bookableAt = (day: ProviderDay, minute: number): boolean =>
     day.date > now.date || (day.date === now.date && minute >= Math.ceil(now.minutes / STEP) * STEP);
 
-  const pickedProviderName = providerOptions.find((p) => p.id === providerId)?.name ?? providers[0]?.name;
+  const pickedProviderName = scheduleOptions.find((p) => p.id === providerId)?.name ?? providers[0]?.name;
 
   let body: ReactNode;
   if (!hasLocations) {
@@ -198,43 +235,55 @@ export default function ProviderSchedulePage(): ReactElement {
         <CircularProgress />
       </Box>
     );
-  } else if (providers.length === 0) {
+  } else if (providers.length === 0 && (view !== 'day' || groupDays.length === 0)) {
     body = (
       <Empty>
         {single
           ? `${pickedProviderName ?? 'This provider'} has no schedule at the picked location${
               locationIds.length > 1 ? 's' : ''
             }.`
-          : 'No provider schedules at the picked locations.'}
+          : view !== 'day' && groups.length > 0
+          ? 'Groups show in Day only. Tick a provider, or switch to Day.'
+          : 'No schedules at the picked locations.'}
       </Empty>
     );
   } else if (view === 'day') {
-    const columns: DayGridColumn[] = rows.map(({ provider, days: [day] }) => ({
-      key: provider.practitionerId,
-      day,
-      header: (
-        <>
-          <Typography variant="body2" fontWeight={500}>
-            {provider.name}
-            {day.changed && CHANGED_CHIP}
+    const header = (day: ProviderDay, kind?: string): ReactNode => (
+      <>
+        <Typography variant="body2" fontWeight={500}>
+          {day.provider.name}
+          {day.changed && CHANGED_CHIP}
+        </Typography>
+        {kind && (
+          <Typography variant="caption" color="text.secondary" display="block">
+            {kind}
           </Typography>
-          {day.fit && !day.fit.offers ? (
-            <Typography variant="caption" sx={{ color: '#8D6E00' }}>
-              {noOfferText(day.fit)}
-            </Typography>
-          ) : (
-            <Typography variant="caption" color="text.secondary">
-              {daySummaryText(day, now)}
-            </Typography>
-          )}
-        </>
-      ),
-    }));
+        )}
+        {day.fit && !day.fit.offers ? (
+          <Typography variant="caption" sx={{ color: '#8D6E00' }}>
+            {noOfferText(day.fit)}
+          </Typography>
+        ) : (
+          <Typography variant="caption" color="text.secondary">
+            {daySummaryText(day, now)}
+          </Typography>
+        )}
+      </>
+    );
+    const groupKind = (day: ProviderDay): string => {
+      if (day.group?.strategy === 'pools-providers') return day.group.members.map((m) => m.provider.name).join(', ');
+      const most = Math.max(0, ...(day.capacity ?? []).map((c) => c.count));
+      return `Own schedule${most > 1 ? ` · ${most} at a time` : ''}`;
+    };
+    const columns: DayGridColumn[] = [
+      ...rows.map(({ provider, days: [day] }) => ({ key: provider.practitionerId, day, header: header(day) })),
+      ...groupDays.map((day) => ({ key: day.provider.practitionerId, day, header: header(day, groupKind(day)) })),
+    ];
     body = (
       <>
         {fitLength > 0 && (
           <FirstOpenings
-            days={rows.map((r) => r.days[0])}
+            days={[...rows.map((r) => r.days[0]), ...groupDays]}
             now={now}
             fitLength={fitLength}
             showLocation={locationIds.length > 1}
@@ -263,7 +312,7 @@ export default function ProviderSchedulePage(): ReactElement {
       view === 'week' ? (
         <WeekTable {...tableProps} />
       ) : (
-        <MonthStrip {...tableProps} onOpenProvider={(id) => update({ provider: id, view: 'month', mode: undefined })} />
+        <MonthStrip {...tableProps} onOpenProvider={(id) => onSchedulesChange([id], { view: 'month' })} />
       );
   } else {
     const provider = providers[0];
@@ -393,9 +442,9 @@ export default function ProviderSchedulePage(): ReactElement {
             onViewChange={(v) => update({ view: v, mode: undefined })}
             date={date}
             onDateChange={(d) => update({ date: d })}
-            providerId={providerId}
-            providers={providerOptions}
-            onProviderChange={(id) => update({ provider: id, mode: undefined })}
+            scheduleOptions={scheduleOptions}
+            scheduleIds={scheduleIds}
+            onSchedulesChange={onSchedulesChange}
             fitLengths={fitLengths}
             fitLength={fitLength}
             onFitChange={(len) => update({ fit: len ? String(len) : undefined })}
@@ -423,7 +472,9 @@ export default function ProviderSchedulePage(): ReactElement {
         </Stack>
         <BookingCard
           target={booking}
+          now={now}
           onLengthChange={(length) => setBooking((b) => b && { ...b, length })}
+          onMemberChange={(memberId) => setBooking((b) => b && { ...b, memberId })}
           onClose={() => setBooking(undefined)}
         />
         <VisitCard
