@@ -46,6 +46,12 @@ vi.mock('../../../src/billing/claim-amounts', async (importOriginal) => ({
   fetchClaimFirstSubmittedDate: vi.fn(),
 }));
 
+vi.mock('../../../src/shared/invoice-tasks', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isOttehrBillingInvoicingInBillingApp: (secrets: Record<string, string | undefined>) =>
+    ['ottehr', 'all'].includes(secrets?.BILLING_INTEGRATION ?? '') && secrets?.INVOICING_IN_BILLING_APP === 'true',
+}));
+
 const CLAIM_ENC_SYSTEM = ottehrIdentifierSystem('claim-encounter-id');
 
 const claim = {
