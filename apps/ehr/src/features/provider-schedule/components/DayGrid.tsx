@@ -59,7 +59,8 @@ export interface ScrollRequest {
 export interface BookingPreview {
   day: ProviderDay;
   start: number;
-  end: number;
+  /** Unset until staff pick a length on the card: only the start row is drawn. */
+  end?: number;
 }
 
 interface DayGridProps {
@@ -391,7 +392,7 @@ function DayColumn({
         )}
       {preview &&
         box(
-          preview,
+          { start: preview.start, end: preview.end ?? preview.start + STEP },
           {
             outline: `2px dashed ${theme.palette.primary.main}`,
             outlineOffset: -1,
@@ -404,7 +405,7 @@ function DayColumn({
             sx={{ fontSize: 11, fontWeight: 500, lineHeight: `${ROW_HEIGHT - 2}px`, px: 0.5 }}
             color="primary"
           >
-            new · {preview.end - preview.start} min
+            {preview.end ? `new · ${preview.end - preview.start} min` : 'new'}
           </Typography>
         )}
       {hover !== undefined &&

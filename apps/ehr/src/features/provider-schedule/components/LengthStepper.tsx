@@ -5,7 +5,8 @@ import { STEP } from '../scheduleModel';
 export const MIN_LENGTH_HINT = `Visits are at least ${STEP} minutes.`;
 
 interface LengthStepperProps {
-  value: number;
+  /** Unset on the booking card until staff step it: the visit type picked on Add Visit sets the length. */
+  value?: number;
   onChange: (length: number) => void;
   /** e.g. "Well visit is usually 30 min" when the length differs from the service's Duration. */
   note?: string;
@@ -13,8 +14,10 @@ interface LengthStepperProps {
 
 /** "Length − 30 min +" in 10-minute steps, for the booking card and Add Visit (L2). */
 export function LengthStepper({ value, onChange, note }: LengthStepperProps): ReactElement {
+  // Stepping an unset length starts from the shortest visit.
+  const base = value ?? STEP;
   const shorter = (
-    <IconButton size="small" aria-label="Shorter" disabled={value <= STEP} onClick={() => onChange(value - STEP)}>
+    <IconButton size="small" aria-label="Shorter" disabled={base <= STEP} onClick={() => onChange(base - STEP)}>
       −
     </IconButton>
   );
@@ -23,7 +26,7 @@ export function LengthStepper({ value, onChange, note }: LengthStepperProps): Re
       <Typography variant="body2" color="text.secondary">
         Length
       </Typography>
-      {value <= STEP ? (
+      {base <= STEP ? (
         <Tooltip title={MIN_LENGTH_HINT}>
           <span>{shorter}</span>
         </Tooltip>
@@ -31,9 +34,9 @@ export function LengthStepper({ value, onChange, note }: LengthStepperProps): Re
         shorter
       )}
       <Typography variant="body2" fontWeight={500} sx={{ minWidth: 52, textAlign: 'center' }}>
-        {value} min
+        {value === undefined ? 'from visit type' : `${value} min`}
       </Typography>
-      <IconButton size="small" aria-label="Longer" onClick={() => onChange(value + STEP)}>
+      <IconButton size="small" aria-label="Longer" onClick={() => onChange(base + STEP)}>
         +
       </IconButton>
       {note && (

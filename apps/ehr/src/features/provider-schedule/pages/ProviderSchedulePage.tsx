@@ -216,7 +216,7 @@ export default function ProviderSchedulePage(): ReactElement {
   const preview = booking && {
     day: booking.day,
     start: booking.minute,
-    end: booking.minute + (booking.length ?? STEP),
+    ...(booking.length && { end: booking.minute + booking.length }),
   };
   const onVisitClick = (visit: LaidOutVisit, day: ProviderDay): void => setVisitCard({ visit, day });
   const bookableAt = (day: ProviderDay, minute: number): boolean =>

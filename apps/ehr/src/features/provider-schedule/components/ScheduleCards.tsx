@@ -132,7 +132,7 @@ export function BookingCard({
             </TextField>
           )}
           <Box sx={{ mb: warnings.length ? 2 : 0 }}>
-            <LengthStepper value={length ?? STEP} onChange={onLengthChange} />
+            <LengthStepper value={length} onChange={onLengthChange} />
           </Box>
           {warnings.length > 0 && (
             <Alert severity="warning" icon={false}>

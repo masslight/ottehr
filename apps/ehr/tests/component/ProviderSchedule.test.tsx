@@ -496,7 +496,9 @@ describe('Visit length on the booking card (L2)', () => {
         onClose={vi.fn()}
       />
     );
-    expect(screen.getByText('10 min')).toBeTruthy();
+    // Untouched, the card leaves the length to the visit type picked on Add Visit and guesses no number.
+    expect(within(screen.getByTestId('visit-length')).getByText('from visit type')).toBeTruthy();
+    expect(screen.queryByText(/\d+ min$/)).toBeNull();
     expect(screen.queryByText('Check before booking')).toBeNull();
     const shorter = screen.getByRole('button', { name: 'Shorter' }) as HTMLButtonElement;
     expect(shorter.disabled).toBe(true);
@@ -543,6 +545,24 @@ describe('Visit length on the booking card (L2)', () => {
     const box = label.parentElement!;
     expect(getComputedStyle(box).top).toBe(`${((H(9, 30) - gridBounds([lin]).start) / STEP) * ROW_HEIGHT}px`);
     expect(getComputedStyle(box).height).toBe(`${3 * ROW_HEIGHT}px`);
+  });
+
+  it('draws only the start row, with no length, until staff pick one', () => {
+    wrap(
+      <DayGrid
+        columns={[{ key: LIN, day: lin, header: 'Avery Lin' }]}
+        now={BEFORE}
+        fitLength={0}
+        interactive
+        onBook={vi.fn()}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+        preview={{ day: lin, start: H(9, 30) }}
+      />
+    );
+    const box = screen.getByText('new').parentElement!;
+    expect(screen.queryByText(/new · /)).toBeNull();
+    expect(getComputedStyle(box).height).toBe(`${ROW_HEIGHT}px`);
   });
 });
 
