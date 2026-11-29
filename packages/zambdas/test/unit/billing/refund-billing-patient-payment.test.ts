@@ -9,6 +9,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (hoisted before imports) ─────────────────────────────────────────────
 
+// FEATURE_FLAGS_CONFIG is a frozen compile-time constant; pin customOrganizationsEnabled to false
+// so invoke('candid') tests are valid — the guard only rejects candid-only routing when NIOs are on.
+const flags = vi.hoisted(() => ({ customOrganizationsEnabled: false }));
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({ FEATURE_FLAGS_CONFIG: flags }));
+
 vi.mock('../../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 vi.mock('../../../src/shared/auth', () => ({
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('token'),
