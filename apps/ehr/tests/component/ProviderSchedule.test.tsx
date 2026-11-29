@@ -280,6 +280,30 @@ describe('Groups and the Schedules field', () => {
     expect(screen.queryByText('1 open')).toBeNull();
   });
 
+  it('a pooled group draws each member’s visits in a narrow lane on the right, clear of the open bands', () => {
+    const response = withGroups();
+    const peds = buildGroupDay(response.groups[1], FIXTURE_DATE, response.providers);
+    wrap(
+      <DayGrid
+        columns={[{ key: PEDS_GROUP, day: peds, header: 'Pediatrics group' }]}
+        now={BEFORE}
+        fitLength={0}
+        interactive
+        onBook={vi.fn()}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+      />
+    );
+    // Lin is the first of two members: her lane starts a third of the way across and takes half of the rest.
+    const mia = screen.getByRole('button', { name: /^Mia Chen, 10:00am$/ });
+    expect(getComputedStyle(mia).left).toContain('33%');
+    expect(getComputedStyle(mia).width).toContain('33.5%');
+    // Her two 9:40 visits share her lane side by side, each half as wide.
+    const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40am/ });
+    expect(getComputedStyle(noah).width).toMatch(/0\.5 \* \(33\.5% - 6px\)|\(33\.5% - 6px\) \/ 2/);
+    expect(screen.getAllByText('2 open').length).toBeGreaterThan(0);
+  });
+
   it('lists Groups then Providers in the Schedules field, and ticking a provider sends only that owner', async () => {
     api.getProviderScheduleView.mockResolvedValue(withGroups());
     wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);

@@ -132,6 +132,10 @@ export function DayGrid({
   }, [scrollTo?.token]);
 
   const columnWidth = minColumnWidth ?? (columns.length === 1 ? 420 : 160);
+  // A pooled group's column is wider: its members' visits sit in lanes beside the "N open" bands.
+  const columnTemplate = columns
+    .map((c) => (c.day.group?.strategy === 'pools-providers' ? 'minmax(340px, 2fr)' : `minmax(${columnWidth}px, 1fr)`))
+    .join(' ');
 
   return (
     <Box
@@ -139,7 +143,7 @@ export function DayGrid({
       data-testid="schedule-day-grid"
       sx={{
         display: 'grid',
-        gridTemplateColumns: `56px repeat(${columns.length}, minmax(${columnWidth}px, 1fr))`,
+        gridTemplateColumns: `56px ${columnTemplate}`,
         overflow: 'auto',
         maxHeight: MAX_GRID_HEIGHT,
         position: 'relative',
@@ -235,6 +239,34 @@ interface DayColumnProps {
 
 const HATCH = 'repeating-linear-gradient(135deg, #ECEEF1 0 6px, #F5F6F8 6px 12px)';
 
+/** In a pooled group's column: which member's lane a visit sits in, of how many. */
+interface Band {
+  index: number;
+  count: number;
+}
+
+/** Percent of a pooled group's column kept on the left for the "N open" bands; the members' lanes share the rest. */
+const POOL_BANDS_WIDTH = 33;
+
+type ColumnVisit = LaidOutVisit & { band?: Band };
+
+/**
+ * A pooled group's visits, each in its member's narrow lane on the right so the open bands stay readable;
+ * overlapping visits of one member share that lane. Double-booking is still judged against the whole group.
+ */
+const poolLanes = (day: ProviderDay, laid: LaidOutVisit[]): ColumnVisit[] => {
+  const members = day.group?.strategy === 'pools-providers' ? day.group.members : [];
+  if (!members.length) return laid;
+  const doubleBooked = new Set(laid.filter((v) => v.doubleBooked).map((v) => v.visit.appointmentId));
+  return members.flatMap((m, index) =>
+    layoutVisits(day.visits.filter((v) => v.member?.practitionerId === m.provider.practitionerId)).map((v) => ({
+      ...v,
+      doubleBooked: doubleBooked.has(v.visit.appointmentId),
+      band: { index, count: members.length },
+    }))
+  );
+};
+
 function DayColumn({
   column,
   bounds,
@@ -259,7 +291,7 @@ function DayColumn({
   const fits = useMemo(() => fittingGaps(gaps, fitLength), [gaps, fitLength]);
   // The column fades when Find room has a visit type this provider doesn't offer (F2).
   const noOffer = fitLength > 0 && !!day.fit && !day.fit.offers;
-  const visits = useMemo(() => layoutVisits(day.visits, day), [day]);
+  const visits = useMemo(() => poolLanes(day, layoutVisits(day.visits, day)), [day]);
   // A group's column shows how many more visits it takes at each time ("2 open"), darker where more.
   const free = useMemo(() => freeSegments(day, now), [day, now]);
   const offTime = notWorking && !day.elsewhere.length ? [] : subtractRanges([bounds], day.ranges);
@@ -460,7 +492,7 @@ function DayColumn({
 }
 
 interface VisitBlockProps {
-  visit: LaidOutVisit;
+  visit: ColumnVisit;
   day: ProviderDay;
   top: number;
   height: number;
@@ -485,7 +517,10 @@ function VisitBlock({
   const theme = useTheme();
   const { serviceAbbreviation, patientName, reasonForVisit, status } = visit.visit;
   const arrived = isArrived(status);
-  const width = `calc((100% - 6px) / ${visit.lanes})`;
+  // The lanes split the whole column, or one member's band of a pooled group's column.
+  const bandWidth = visit.band ? (100 - POOL_BANDS_WIDTH) / visit.band.count : 100;
+  const bandLeft = visit.band ? POOL_BANDS_WIDTH + visit.band.index * bandWidth : 0;
+  const width = `calc((${bandWidth}% - 6px) / ${visit.lanes})`;
   const edge = color?.edge ?? theme.palette.primary.main;
   return (
     <Tooltip
@@ -516,7 +551,7 @@ function VisitBlock({
           position: 'absolute',
           top: top + 1,
           height: Math.max(height - 2, ROW_HEIGHT - 2),
-          left: `calc(3px + ${visit.lane} * ${width})`,
+          left: `calc(${bandLeft}% + 3px + ${visit.lane} * ${width})`,
           width: `calc(${width} - 2px)`,
           zIndex: 1,
           border: 0,
