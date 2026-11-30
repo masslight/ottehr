@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { disabledHint } from './HoursPanels';
 
 export const EDIT_HOURS = 'Edit hours';
-export const PAST_DATE_PEN_HINT = "Past dates can't be changed.";
+export const PAST_DATE_PEN_HINT = "Past days can't be edited.";
 
 /** On the name's box: the pencil shows while the name is hovered. Its space is always kept, so nothing moves. */
 export const SHOW_PEN_ON_HOVER = { '&:hover .edit-hours-pen': { opacity: 1 } };
