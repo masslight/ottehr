@@ -9,14 +9,16 @@ import {
   TIMEZONE_EXTENSION_URL,
 } from 'utils/lib/fhir/constants';
 import { Secrets } from 'utils/lib/secrets';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import {
+  APIErrorCode,
   INVALID_INPUT_ERROR,
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
   PRACTITIONER_SCHEDULE_CONFLICT_ERROR,
 } from 'utils/lib/types/errors';
 import { BLANK_PROVIDER_SCHEDULE_JSON_TEMPLATE } from 'utils/lib/utils/scheduleUtils';
-import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { callerHasRole, checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -101,6 +103,10 @@ const validateRequestParameters = (input: ZambdaInput): AdminCreatePractitionerR
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const parsed = validateRequestParameters(input);
+
+  if (!(await callerHasRole(input.headers?.Authorization, parsed.secrets, ADMIN_TIER_ROLES))) {
+    throw { code: APIErrorCode.NOT_AUTHORIZED, message: 'You are not permitted to add a provider schedule.' };
+  }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, parsed.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, parsed.secrets);

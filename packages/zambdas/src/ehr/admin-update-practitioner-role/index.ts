@@ -7,13 +7,15 @@ import {
 import { isServiceCategoryHealthcareService } from 'utils/lib/fhir/healthcareService';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { Secrets } from 'utils/lib/secrets';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import {
+  APIErrorCode,
   INVALID_INPUT_ERROR,
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
   PRACTITIONER_SCHEDULE_CONFLICT_ERROR,
 } from 'utils/lib/types/errors';
-import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { callerHasRole, checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -95,6 +97,10 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const hasLocation = typeof parsed.locationId === 'string' && parsed.locationId.length > 0;
   const hasDisplayName = typeof parsed.displayName === 'string';
   const hasAllCategories = typeof parsed.allCategories === 'boolean';
+
+  if (!(await callerHasRole(input.headers?.Authorization, parsed.secrets, ADMIN_TIER_ROLES))) {
+    throw { code: APIErrorCode.NOT_AUTHORIZED, message: 'You are not permitted to change a provider schedule.' };
+  }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, parsed.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, parsed.secrets);

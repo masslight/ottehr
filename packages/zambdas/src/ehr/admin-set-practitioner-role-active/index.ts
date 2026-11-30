@@ -3,14 +3,17 @@ import { HealthcareService, PractitionerRole, Schedule } from 'fhir/r4b';
 import { getPractitionerRoleAllCategories } from 'utils/lib/fhir/healthcareService';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { Secrets } from 'utils/lib/secrets';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import {
+  APIErrorCode,
   FHIR_RESOURCE_NOT_FOUND,
   INVALID_INPUT_ERROR,
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
   PRACTITIONER_SCHEDULE_CONFLICT_ERROR,
 } from 'utils/lib/types/errors';
-import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { isValidUUID } from 'utils/lib/validation/helper';
+import { callerHasRole, checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -37,7 +40,8 @@ const validateRequestParameters = (input: ZambdaInput): AdminSetPractitionerRole
   if (!parsed.roleId) missing.push('roleId');
   if (typeof parsed.active !== 'boolean') missing.push('active');
   if (missing.length) throw MISSING_REQUIRED_PARAMETERS(missing);
-  if (typeof parsed.roleId !== 'string') throw INVALID_INPUT_ERROR('"roleId" must be a string');
+  if (typeof parsed.roleId !== 'string' || !isValidUUID(parsed.roleId))
+    throw INVALID_INPUT_ERROR('"roleId" must be a valid UUID');
   return { secrets: input.secrets, roleId: parsed.roleId, active: parsed.active as boolean };
 };
 
@@ -57,6 +61,13 @@ const validateRequestParameters = (input: ZambdaInput): AdminSetPractitionerRole
 // keep it consistent (schedule first) for symmetry.
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const parsed = validateRequestParameters(input);
+
+  if (!(await callerHasRole(input.headers?.Authorization, parsed.secrets, ADMIN_TIER_ROLES))) {
+    throw {
+      code: APIErrorCode.NOT_AUTHORIZED,
+      message: "You are not permitted to change a provider schedule's active state.",
+    };
+  }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, parsed.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, parsed.secrets);
