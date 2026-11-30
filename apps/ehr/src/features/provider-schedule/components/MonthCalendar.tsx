@@ -41,6 +41,18 @@ export const CHANGED_CHIP = (
   <Chip label="CHANGED" size="small" color="warning" variant="outlined" sx={{ height: 16, fontSize: 10, ml: 0.5 }} />
 );
 
+/** "2 outside": booked visits left outside a day's hours, in Hours mode (req 31). */
+export function OutsideChip({ count }: { count: number }): ReactElement {
+  return (
+    <Typography
+      variant="caption"
+      sx={{ bgcolor: '#FFF8E1', color: '#8D6E00', px: 0.5, borderRadius: 0.5, alignSelf: 'flex-start' }}
+    >
+      {count} outside
+    </Typography>
+  );
+}
+
 /** One provider's month (req 24) and its Hours mode (req 27, 31, 33). */
 export function MonthCalendar({
   month,
@@ -179,20 +191,7 @@ export function MonthCalendar({
                               {formatTime(r.start).slice(0, -2)}–{formatTime(r.end).slice(0, -2)}
                             </Typography>
                           ))}
-                      {outside.length > 0 && (
-                        <Typography
-                          variant="caption"
-                          sx={{
-                            bgcolor: '#FFF8E1',
-                            color: '#8D6E00',
-                            px: 0.5,
-                            borderRadius: 0.5,
-                            alignSelf: 'flex-start',
-                          }}
-                        >
-                          {outside.length} outside
-                        </Typography>
-                      )}
+                      {outside.length > 0 && <OutsideChip count={outside.length} />}
                     </>
                   ) : (
                     <>

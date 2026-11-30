@@ -12,7 +12,7 @@ import { isValidUUID } from 'utils/lib/validation/helper';
 import { DayGrid, DayGridColumn, ScrollRequest } from '../components/DayGrid';
 import { daySummaryText } from '../components/DayHoverCard';
 import { DayHoursPanel, disabledHint, HoursPanelEmpty, WeekHoursPanel } from '../components/HoursPanels';
-import { CHANGED_CHIP, HoursSelection, MonthCalendar } from '../components/MonthCalendar';
+import { CHANGED_CHIP, HoursSelection, MonthCalendar, OutsideChip } from '../components/MonthCalendar';
 import { MonthStrip, ProviderRow, WeekTable } from '../components/ProviderTables';
 import { BookingCard, BookingTarget, VisitCard } from '../components/ScheduleCards';
 import { ScheduleMode, ScheduleOption, ScheduleToolbar, ScheduleView } from '../components/ScheduleToolbar';
@@ -40,6 +40,7 @@ import {
   ServiceColor,
   shiftRanges,
   STEP,
+  visitsOutside,
 } from '../scheduleModel';
 import { useServiceCatalog } from '../useServiceCatalog';
 
@@ -418,6 +419,9 @@ export default function ProviderSchedulePage(): ReactElement {
                   <Typography variant="caption" color="text.secondary" display="block">
                     {daySummaryText(day, now)}
                   </Typography>
+                  {panel && day.date >= now.date && visitsOutside(day.visits, day.ranges).length > 0 && (
+                    <OutsideChip count={visitsOutside(day.visits, day.ranges).length} />
+                  )}
                 </>
               ),
             }))}
@@ -644,7 +648,7 @@ function Legend({
       item(sw({ background: 'repeating-linear-gradient(135deg,#ECEEF1 0 4px,#F5F6F8 4px 8px)' }), 'Not working')
     );
   }
-  if (hoursMode && view === 'month') items.push(item(sw({ bgcolor: '#FFF8E1' }), 'Booked visits outside the hours'));
+  if (hoursMode) items.push(item(sw({ bgcolor: '#FFF8E1' }), 'Booked visits outside the hours'));
   if (fitLength)
     items.push(item(sw({ bgcolor: 'rgba(46,125,50,.3)', outline: '2px solid #2E7D32' }), `Room for ${fitLength} min`));
   return (

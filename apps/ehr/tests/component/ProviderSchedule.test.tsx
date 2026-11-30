@@ -1008,6 +1008,26 @@ describe('Why-hovers, helper text and errors', () => {
     expect(screen.queryByText(/Click a date to change that day's hours/)).toBeNull();
   });
 
+  it('Week with Hours on shows "N outside" in the day cell with the hours, like Month', async () => {
+    user.roles = ['Administrator'];
+    // A future Thursday: Lin's 7:00 visit is before her 8:30 start.
+    const thursday = DateTime.now().startOf('week').plus({ weeks: 1, days: 3 }).toISODate()!;
+    const lin = fixtureResponse().providers[0];
+    lin.schedules[0].days = [
+      {
+        ...lin.schedules[0].days[0],
+        date: thursday,
+        visits: [{ ...visit('e1', 'Ira Bell', '07:00', 20), start: `${thursday}T07:00:00-06:00` }],
+      },
+    ];
+    api.getProviderScheduleView.mockResolvedValue({ providers: [lin], groups: [] });
+    wrap(<ProviderSchedulePage />, hoursUrl('week', thursday));
+    const column = await screen.findByTestId(`schedule-column-${thursday}`);
+    const grid = screen.getByTestId('schedule-day-grid');
+    expect(within(grid).getByText('1 outside')).toBeTruthy();
+    expect(column).toBeTruthy();
+  });
+
   it('explains why the Month Week button is disabled in Visits mode', async () => {
     wrap(
       <MonthCalendar
