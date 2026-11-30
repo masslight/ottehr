@@ -7,6 +7,7 @@ import {
   ProviderScheduleProvider,
 } from 'utils/lib/types/api/schedules/provider-schedule';
 import { isValidUUID } from 'utils/lib/validation/helper';
+import { FindRoom } from '../components/ScheduleCards';
 import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
   bookingWarnings,
@@ -46,12 +47,14 @@ export interface ScheduleBooking {
 }
 
 /** The Schedule page's Day for `date`, with Find room set as given. */
-export const scheduleReturnUrl = (date: string, findRoom?: { length: number; serviceId?: string }): string => {
+export const scheduleReturnUrl = (date: string, findRoom?: FindRoom): string => {
+  const service = findRoom?.service && findRoom.serviceId;
   const params = new URLSearchParams({
     view: 'day',
     date,
-    ...(findRoom && { fit: String(findRoom.length) }),
+    ...(findRoom && { fit: service ? 'service' : String(findRoom.length) }),
     ...(findRoom?.serviceId && { fitType: findRoom.serviceId }),
+    ...(service && findRoom.back && { fitBack: String(findRoom.back) }),
   });
   return `/schedule?${params.toString()}`;
 };
@@ -85,9 +88,16 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
   const lengthMinutes = Number.isInteger(lengthParam) && lengthParam > 0 ? lengthParam : undefined;
   const fitParam = Number(searchParams.get('scheduleFit'));
   const fitType = searchParams.get('scheduleFitType') ?? '';
+  const fitService = searchParams.get('scheduleFitService') === '1';
+  const fitBack = Number(searchParams.get('scheduleFitBack'));
   const findRoom =
     Number.isInteger(fitParam) && fitParam > 0
-      ? { length: fitParam, ...(SERVICE_ID.test(fitType) && { serviceId: fitType }) }
+      ? {
+          length: fitParam,
+          ...(SERVICE_ID.test(fitType) && { serviceId: fitType }),
+          ...(fitService && { service: true }),
+          ...(Number.isInteger(fitBack) && fitBack > 0 && { back: fitBack }),
+        }
       : undefined;
   const start = DateTime.fromISO(startParam, { setZone: true });
   const valid = isValidUUID(ownerId) && isValidUUID(locationId) && start.isValid;
@@ -150,5 +160,19 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
     };
     // `start` and `findRoom` are derived from the URL params
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valid, provider, day, minute, date, startParam, lengthMinutes, loading, freshWarnings, fitParam, fitType]);
+  }, [
+    valid,
+    provider,
+    day,
+    minute,
+    date,
+    startParam,
+    lengthMinutes,
+    loading,
+    freshWarnings,
+    fitParam,
+    fitType,
+    fitService,
+    fitBack,
+  ]);
 };

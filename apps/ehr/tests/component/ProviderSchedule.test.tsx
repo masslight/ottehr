@@ -5,14 +5,17 @@ import { Schedule } from 'fhir/r4b';
 import { DateTime, Settings } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactNode } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SCHEDULE_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
 import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
-import { scheduleReturnUrl } from '../../src/features/provider-schedule/addVisit/useScheduleBooking';
+import {
+  scheduleReturnUrl,
+  useScheduleBooking,
+} from '../../src/features/provider-schedule/addVisit/useScheduleBooking';
 import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/components/DayGrid';
 import { daySummaryText, fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { PAST_DATE_PEN_HINT } from '../../src/features/provider-schedule/components/EditHoursPen';
@@ -429,6 +432,34 @@ describe('Find room by visit type (F2)', () => {
       cleanup();
       await open('&fit=15');
       expect(pressed()).toEqual(['Off']);
+    });
+
+    it('Add Visit Cancel reopens with the service button pressed, and Any still goes back', async () => {
+      const beforeMillis = DateTime.fromISO(`${BEFORE.date}T12:00`, { zone: 'America/Chicago' }).toMillis();
+      Settings.now = () => beforeMillis;
+      function Return(): ReactNode {
+        return <span data-testid="return">{useScheduleBooking()?.returnUrl}</span>;
+      }
+      wrap(
+        <Routes>
+          <Route path="/schedule" element={<ProviderSchedulePage />} />
+          <Route path="/visits/add" element={<Return />} />
+        </Routes>,
+        `${dayUrl}&fit=20`
+      );
+      await screen.findByTestId('schedule-day-grid');
+      await pick('Sick visit');
+      const column = screen.getByTestId(`schedule-column-${LIN}`);
+      fireEvent.click(column, { clientY: column.getBoundingClientRect().top + 12 * ROW_HEIGHT + 2 });
+      expect(within(await screen.findByTestId('visit-length')).getByText('10 min')).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: /^Continue/ }));
+      const back = (await screen.findByTestId('return')).textContent!;
+      expect(back).toBe(`/schedule?view=day&date=${FIXTURE_DATE}&fit=service&fitType=${SICK_SERVICE.id}&fitBack=20`);
+      cleanup();
+      await open(`&${back.split('?')[1]}`);
+      expect(pressed()).toEqual(['Sick visit · 10m']);
+      await pick('Any');
+      expect(pressed()).toEqual(['20m']);
     });
 
     it("carries the service's length to the booking card", async () => {

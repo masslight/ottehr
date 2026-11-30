@@ -33,6 +33,9 @@ export interface BookingTarget {
 export interface FindRoom {
   length: number;
   serviceId?: string;
+  /** The service's button is pressed; `back` is the fixed length Any goes back to. */
+  service?: boolean;
+  back?: number;
 }
 
 /**
@@ -55,6 +58,8 @@ export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget, findR
     ...(length && { scheduleLength: String(length) }),
     ...(findRoom && { scheduleFit: String(findRoom.length) }),
     ...(findRoom?.serviceId && { scheduleFitType: findRoom.serviceId }),
+    ...(findRoom?.service && { scheduleFitService: '1' }),
+    ...(findRoom?.back && { scheduleFitBack: String(findRoom.back) }),
   });
   return `/visits/add?${params.toString()}`;
 };
