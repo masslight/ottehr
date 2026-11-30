@@ -1,6 +1,7 @@
 import { Add } from '@mui/icons-material';
 import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import Groups2OutlinedIcon from '@mui/icons-material/Groups2Outlined';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
@@ -34,7 +35,7 @@ import { useApiClients } from '../../hooks/useAppClients';
 import { BooleanStateChip } from '../BooleanStateChip';
 import Loading from '../Loading';
 
-type OwnerTypeFilter = 'all' | 'location' | 'provider';
+type OwnerTypeFilter = 'all' | 'location' | 'provider' | 'group';
 type ActiveFilter = 'all' | 'active' | 'inactive';
 
 const hoursText = (schedule?: ScheduleListItem): string => {
@@ -57,7 +58,7 @@ const locationEffectiveActive = (item: SchedulesAndOwnerListItem): boolean =>
 
 type Row =
   | { kind: 'location'; sortName: string; item: SchedulesAndOwnerListItem; active: boolean }
-  | { kind: 'provider'; sortName: string; item: SchedulesAndOwnerListItem; children: ScheduleListItem[] };
+  | { kind: 'provider' | 'group'; sortName: string; item: SchedulesAndOwnerListItem; children: ScheduleListItem[] };
 
 export function SchedulesTable(): ReactElement {
   const { oystehrZambda } = useApiClients();
@@ -67,18 +68,19 @@ export function SchedulesTable(): ReactElement {
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('all');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  // Location- and provider-owned schedules are fetched in parallel but resolved
+  // Location-, provider- and group-owned schedules are fetched in parallel but resolved
   // as ONE query, so the table paints the full list in a single pass instead of
   // popping in providers first, then locations.
   const { data, error, isLoading, isFetching } = useQuery({
     queryKey: ['schedule-list', 'combined'],
     queryFn: async () => {
       if (!oystehrZambda) return null;
-      const [locations, providers] = await Promise.all([
+      const [locations, providers, groups] = await Promise.all([
         listScheduleOwners({ ownerType: 'Location' }, oystehrZambda),
         listScheduleOwners({ ownerType: 'Practitioner' }, oystehrZambda),
+        listScheduleOwners({ ownerType: 'HealthcareService' }, oystehrZambda),
       ]);
-      return { locations, providers };
+      return { locations, providers, groups };
     },
     enabled: !!oystehrZambda,
   });
@@ -111,7 +113,7 @@ export function SchedulesTable(): ReactElement {
 
     const result: Row[] = [];
 
-    if (ownerTypeFilter !== 'provider') {
+    if (ownerTypeFilter === 'all' || ownerTypeFilter === 'location') {
       for (const item of data?.locations.list ?? []) {
         // The list is per-schedule: a Location with no schedule isn't a row (same
         // as a provider with none). Create one via "Add schedule" → Location.
@@ -123,7 +125,7 @@ export function SchedulesTable(): ReactElement {
       }
     }
 
-    if (ownerTypeFilter !== 'location') {
+    if (ownerTypeFilter === 'all' || ownerTypeFilter === 'provider') {
       for (const item of data?.providers.list ?? []) {
         const ownerMatch = matches(item.owner.name);
         const anyLocationMatch = item.schedules.some((s) => matches(s.locationName));
@@ -133,6 +135,16 @@ export function SchedulesTable(): ReactElement {
         const children = item.schedules.filter((s) => activeMatches(s.active !== false));
         if (children.length === 0) continue;
         result.push({ kind: 'provider', sortName: item.owner.name, item, children });
+      }
+    }
+
+    // Groups with their own schedule, like providers: a row per group expanding to one per schedule.
+    if (ownerTypeFilter === 'all' || ownerTypeFilter === 'group') {
+      for (const item of data?.groups?.list ?? []) {
+        if (!matches(item.owner.name) && !item.schedules.some((s) => matches(s.displayName))) continue;
+        const children = item.schedules.filter((s) => activeMatches(s.active !== false));
+        if (children.length === 0) continue;
+        result.push({ kind: 'group', sortName: item.owner.name, item, children });
       }
     }
 
@@ -165,6 +177,7 @@ export function SchedulesTable(): ReactElement {
           <MenuItem value="all">All types</MenuItem>
           <MenuItem value="location">Locations</MenuItem>
           <MenuItem value="provider">Providers</MenuItem>
+          <MenuItem value="group">Groups</MenuItem>
         </TextField>
         <TextField
           select
@@ -226,8 +239,9 @@ export function SchedulesTable(): ReactElement {
                 );
               }
 
-              // provider row (expandable)
+              // provider or group row (expandable)
               const { item, children } = row;
+              const isGroup = row.kind === 'group';
               const isOpen = expanded.has(item.owner.id);
               return (
                 <Fragment key={item.owner.id}>
@@ -239,7 +253,11 @@ export function SchedulesTable(): ReactElement {
                     </TableCell>
                     <TableCell>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <PersonOutlineOutlinedIcon fontSize="small" color="action" />
+                        {isGroup ? (
+                          <Groups2OutlinedIcon fontSize="small" color="action" />
+                        ) : (
+                          <PersonOutlineOutlinedIcon fontSize="small" color="action" />
+                        )}
                         <Typography color="primary">{item.owner.name}</Typography>
                         <Typography variant="caption" color="text.secondary">
                           {children.length} schedule{children.length === 1 ? '' : 's'}
@@ -252,7 +270,7 @@ export function SchedulesTable(): ReactElement {
                     <TableCell />
                     <TableCell align="right">
                       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                        <Tooltip title="Manage provider">
+                        <Tooltip title={isGroup ? 'Manage group' : 'Manage provider'}>
                           <IconButton
                             size="small"
                             aria-label={`manage ${item.owner.name}`}
@@ -261,7 +279,11 @@ export function SchedulesTable(): ReactElement {
                               // owner.id is the Practitioner id; the provider
                               // route resolves it to the User id on the way to
                               // the employee editor's schedule section.
-                              navigate(`/admin/provider/${item.owner.id}#schedule`);
+                              navigate(
+                                isGroup
+                                  ? `/admin/group/id/${item.owner.id}`
+                                  : `/admin/provider/${item.owner.id}#schedule`
+                              );
                             }}
                           >
                             <EditOutlinedIcon fontSize="small" />
@@ -273,7 +295,7 @@ export function SchedulesTable(): ReactElement {
                             aria-label={`add schedule for ${item.owner.name}`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate(`/admin/schedule/add?provider=${item.owner.id}`);
+                              navigate(`/admin/schedule/add?${isGroup ? 'group' : 'provider'}=${item.owner.id}`);
                             }}
                           >
                             <Add fontSize="small" />
@@ -294,7 +316,12 @@ export function SchedulesTable(): ReactElement {
                         >
                           <TableCell />
                           <TableCell sx={{ pl: 6 }}>
-                            <Typography color="primary">· {child.locationName ?? 'Unassigned location'}</Typography>
+                            <Typography color="primary">
+                              ·{' '}
+                              {isGroup
+                                ? child.displayName || item.owner.name
+                                : child.locationName ?? 'Unassigned location'}
+                            </Typography>
                             {child.categoryLabels && child.categoryLabels.length > 0 && (
                               <Typography variant="caption" color="text.secondary">
                                 {child.categoryLabels.join(', ')}

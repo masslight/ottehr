@@ -1,6 +1,8 @@
+import { otherColors } from '@ehrTheme/colors';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { LoadingButton } from '@mui/lab';
 import {
   Autocomplete,
@@ -8,8 +10,11 @@ import {
   Button,
   Checkbox,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControl,
-  FormControlLabel,
   InputLabel,
   MenuItem,
   Paper,
@@ -25,17 +30,19 @@ import { HealthcareService, Location, Practitioner, PractitionerRole, Schedule }
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { listServiceCategories, toggleGroupActive, updateGroup } from 'src/api/api';
+import { listScheduleOwners, listServiceCategories, toggleGroupActive, updateGroup } from 'src/api/api';
 import CustomBreadcrumbs from 'src/components/CustomBreadcrumbs';
+import { GroupComposition, GroupCompositionChoice } from 'src/components/schedule/GroupCompositionChoice';
+import GroupScheduleList from 'src/components/schedule/GroupScheduleList';
 import { formatLocationLabel } from 'src/components/schedule/locationLabel';
-import { isValidSlug, SLUG_VALIDATION_MESSAGE } from 'utils/lib/fhir/constants';
+import { isValidSlug, ScheduleStrategy, SLUG_VALIDATION_MESSAGE } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import {
   getGroupAllLocations,
   getGroupAssignmentMode,
   getPractitionerRoleAllCategories,
 } from 'utils/lib/fhir/healthcareService';
-import { getSlugForBookableResource } from 'utils/lib/fhir/helpers';
+import { getSlugForBookableResource, scheduleStrategyForHealthcareService } from 'utils/lib/fhir/helpers';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
 import { useApiClients } from '../hooks/useAppClients';
@@ -45,6 +52,44 @@ import { useHydratedSupportedCategoryHsIds } from './useHydratedSupportedCategor
 type AssignmentMode = 'anonymous' | 'provider';
 
 const INTAKE_URL = import.meta.env.VITE_APP_PATIENT_APP_URL;
+
+const compositionOf = (group: HealthcareService): GroupComposition =>
+  scheduleStrategyForHealthcareService(group) === ScheduleStrategy.owns
+    ? 'own'
+    : getGroupAllLocations(group)
+    ? 'all'
+    : 'locations';
+
+/** What changes for patients when a group switches between pooling providers and its own schedule. */
+export const switchWarning = (from: GroupComposition, to: GroupComposition, scheduleCount: number): string[] => {
+  if ((from === 'own') === (to === 'own')) return [];
+  if (to === 'own') {
+    return [
+      "Patients booking through this group's link will get times on the group's own schedule instead of its providers' schedules. Visits already booked stay with their providers.",
+      ...(scheduleCount === 0
+        ? ['The group has no schedule yet, so its link offers no times until one is set up.']
+        : []),
+    ];
+  }
+  return [
+    "Patients booking through this group's link will get times on its providers' schedules instead of the group's own schedule. Visits already booked stay on the group's schedule.",
+  ];
+};
+
+function WarningNote({ lines }: { lines: string[] }): ReactElement {
+  return (
+    <Box
+      sx={{ marginTop: 1, padding: 1, background: otherColors.dialogNote, borderRadius: '4px', maxWidth: 640 }}
+      display="flex"
+      data-testid="group-switch-warning"
+    >
+      <WarningAmberIcon sx={{ marginTop: 1, color: otherColors.warningIcon }} />
+      <Typography variant="body2" color="#212130" sx={{ m: 1.25 }}>
+        {lines.join(' ')}
+      </Typography>
+    </Box>
+  );
+}
 
 export default function GroupPage(): ReactElement {
   return (
@@ -74,10 +119,15 @@ function GroupPageContent(): ReactElement {
   // resolution time (PR back-refs are no longer managed from this page;
   // edit them via per-PR config pages if needed).
   const [selectedLocationIds, setSelectedLocationIds] = useState<string[]>([]);
-  // When true, the group pools from every active PR in the system, ignoring
-  // any specific Location selection. The Location picker is disabled (but
-  // still visible) while this is on; toggling off restores prior picker state.
-  const [allLocations, setAllLocations] = useState<boolean>(false);
+  // Who the group pools: every active PR in the system (ignoring any Location
+  // selection), the providers at the picked Locations, or no one because the
+  // group books on its own schedule. `savedComposition` is what FHIR holds, so
+  // Save can warn before the booking link starts offering different times.
+  const [composition, setComposition] = useState<GroupComposition>('all');
+  const [savedComposition, setSavedComposition] = useState<GroupComposition>('all');
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
+  const allLocations = composition === 'all';
+  const ownSchedule = composition === 'own';
   const [assignmentMode, setAssignmentMode] = useState<AssignmentMode>('anonymous');
   // Categories the group supports. Authoritative — what the patient is allowed
   // to book through this group. Admin-curated; a Massage group containing a
@@ -106,6 +156,18 @@ function GroupPageContent(): ReactElement {
     },
     enabled: !!oystehrZambda,
   });
+  // The group's own schedules (strategy owns), through the schedules zambda.
+  const schedulesQuery = useQuery({
+    queryKey: ['group-schedules', groupID],
+    queryFn: async () => (oystehrZambda ? listScheduleOwners({ ownerType: 'HealthcareService' }, oystehrZambda) : null),
+    enabled: !!oystehrZambda,
+  });
+  const groupSchedules = useMemo(
+    () => schedulesQuery.data?.list.find((item) => item.owner.id === groupID)?.schedules ?? [],
+    [schedulesQuery.data, groupID]
+  );
+  const switchLines = switchWarning(savedComposition, composition, groupSchedules.length);
+
   // Lookup: synthetic-id → category metadata. Keys are FHIR HealthcareService
   // ids (UUIDs) for runtime-registered categories and category codes (kebab
   // slugs) for BOOKING_CONFIG entries. The two namespaces don't collide.
@@ -454,7 +516,8 @@ function GroupPageContent(): ReactElement {
     setSelectedLocationIds(attachedLocationIds);
 
     setAssignmentMode(getGroupAssignmentMode(groupTemp) ?? 'anonymous');
-    setAllLocations(getGroupAllLocations(groupTemp) ?? false);
+    setComposition(compositionOf(groupTemp));
+    setSavedComposition(compositionOf(groupTemp));
     setActive(groupTemp.active !== false);
   }, [oystehr, groupID]);
 
@@ -462,9 +525,16 @@ function GroupPageContent(): ReactElement {
     void getOptions();
   }, [getOptions]);
 
-  async function onSubmit(event: any): Promise<void> {
+  // Switching between pooling and the group's own schedule changes what the booking link offers: confirm first.
+  function onSubmit(event: { preventDefault: () => void }): void {
+    event.preventDefault();
+    if (switchLines.length) setConfirmSwitch(true);
+    else void save();
+  }
+
+  async function save(): Promise<void> {
     try {
-      event.preventDefault();
+      setConfirmSwitch(false);
       if (!oystehr) return;
       // Optimistic client-side slug validation to short-circuit round-trips —
       // the zambda runs the same check server-side (source of truth), so a
@@ -491,7 +561,7 @@ function GroupPageContent(): ReactElement {
       //                             zambda expands each id to a coding
       //                             (code + display) after re-verifying
       //                             it's actually a service-category HS.
-      //   - assignmentMode + allLocations  written to .characteristic[]
+      //   - assignmentMode + allLocations + strategy  written to .characteristic[]
       //                                     with foreign codings preserved.
       try {
         await updateGroup(oystehr, {
@@ -502,6 +572,7 @@ function GroupPageContent(): ReactElement {
           supportedCategoryHsIds,
           assignmentMode,
           allLocations,
+          strategy: ownSchedule ? 'owns' : 'pools-providers',
         });
       } catch (error) {
         // Server-side validation errors (bad slug, unknown category HS,
@@ -571,9 +642,9 @@ function GroupPageContent(): ReactElement {
         {group?.name || <Skeleton width={200} />}
       </Typography>
       <Typography variant="body1" sx={{ maxWidth: 820 }}>
-        This provider group pools availability across multiple providers into a single bookable option. Patients booking
-        through its link are matched to any available provider in the pool — limited to the locations and services
-        configured below.
+        {ownSchedule
+          ? "This group books on its own schedule. Patients booking through its link get a time on the group's schedule, limited to the locations and services configured below."
+          : 'This provider group pools availability across multiple providers into a single bookable option. Patients booking through its link are matched to any available provider in the pool — limited to the locations and services configured below.'}
       </Typography>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2 }}>
         <Switch checked={active} onClick={() => void setGroupActive(!active)} disabled={statusPatchLoading} />
@@ -775,22 +846,20 @@ function GroupPageContent(): ReactElement {
               <Typography variant="h4" color="primary.dark" marginBottom={2} marginTop={2}>
                 Members
               </Typography>
-              <Typography variant="body1" sx={{ color: 'text.primary', mt: 2, mb: 2 }}>
-                Selecting a Location pools every qualified provider's schedule at that Location.
-              </Typography>
-              <FormControlLabel
-                control={
-                  <Checkbox checked={allLocations} onChange={(e) => setAllLocations(e.target.checked)} size="small" />
-                }
-                label="Include all locations"
-                sx={{ mb: 1 }}
-              />
+              <Box sx={{ mb: 1 }}>
+                <GroupCompositionChoice value={composition} onChange={setComposition} size="small" />
+              </Box>
+              {switchLines.length > 0 && <WarningNote lines={switchLines} />}
+              {composition === 'locations' && (
+                <Typography variant="body1" sx={{ color: 'text.primary', mt: 2, mb: 2 }}>
+                  Selecting a Location pools every qualified provider's schedule at that Location.
+                </Typography>
+              )}
               <Autocomplete
                 multiple
                 disableCloseOnSelect
                 size="small"
-                disabled={allLocations}
-                sx={{ width: 640, mb: 2 }}
+                sx={{ width: 640, mb: 2, display: composition === 'locations' ? undefined : 'none' }}
                 options={sortedLocationIds}
                 value={selectedLocationIds}
                 onChange={(_e, v) => setSelectedLocationIds(v)}
@@ -833,7 +902,7 @@ function GroupPageContent(): ReactElement {
                   />
                 )}
               />
-              {locationProviderRollup.length > 0 && (
+              {!ownSchedule && locationProviderRollup.length > 0 && (
                 <Box
                   sx={{
                     mt: 1,
@@ -894,6 +963,43 @@ function GroupPageContent(): ReactElement {
           </Box>
         </form>
       </Paper>
+      {savedComposition === 'own' && (
+        <GroupScheduleList
+          groupId={groupID}
+          groupName={group.name ?? ''}
+          serviceLabels={supportedCategoryHsIds.flatMap((id) => {
+            const name = categoryByHsId.get(id)?.name;
+            return name ? [name] : [];
+          })}
+          schedules={groupSchedules}
+          onChanged={() => void schedulesQuery.refetch()}
+        />
+      )}
+      <Dialog open={confirmSwitch} onClose={() => setConfirmSwitch(false)} disableScrollLock>
+        <DialogTitle variant="h4" color="primary.dark" sx={{ fontWeight: 600 }}>
+          Change how this group books?
+        </DialogTitle>
+        <DialogContent>
+          <WarningNote lines={switchLines} />
+        </DialogContent>
+        <DialogActions sx={{ justifyContent: 'flex-start' }}>
+          <LoadingButton
+            loading={loading}
+            variant="contained"
+            sx={{ fontWeight: 500, textTransform: 'none', borderRadius: 6 }}
+            onClick={() => void save()}
+          >
+            Confirm change
+          </LoadingButton>
+          <Button
+            variant="text"
+            sx={{ fontWeight: 500, textTransform: 'none', borderRadius: 6 }}
+            onClick={() => setConfirmSwitch(false)}
+          >
+            Cancel
+          </Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 }

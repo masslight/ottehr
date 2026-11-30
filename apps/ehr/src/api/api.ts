@@ -284,6 +284,7 @@ import {
   SaveFollowupEncounterZambdaOutput,
 } from 'utils/lib/types/api/save-followup-encounter.types';
 import {
+  AdminGroupStrategy,
   CreateProviderGroupParams,
   CreateScheduleParams,
   GetScheduleParams,
@@ -4209,6 +4210,7 @@ export const updateGroup = async (
     supportedCategoryHsIds?: string[];
     assignmentMode?: 'anonymous' | 'provider';
     allLocations?: boolean;
+    strategy?: AdminGroupStrategy;
   }
 ): Promise<{ group: HealthcareService }> => {
   const response = await oystehr.zambda.execute({

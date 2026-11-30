@@ -1,13 +1,14 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { HealthcareService, Location, PractitionerRole } from 'fhir/r4b';
-import { SERVICE_CATEGORY_SYSTEM, SLUG_SYSTEM } from 'utils/lib/fhir/constants';
+import { ScheduleStrategy, SERVICE_CATEGORY_SYSTEM, SLUG_SYSTEM } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import {
   getGroupAllLocations,
   isPractitionerRoleMemberOfGroup,
   isServiceCategoryHealthcareService,
 } from 'utils/lib/fhir/healthcareService';
+import { scheduleStrategyForHealthcareService } from 'utils/lib/fhir/helpers';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { ListProviderGroupsResponse, ProviderGroupListItem } from 'utils/lib/types/api/schedules';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
@@ -105,6 +106,8 @@ const performEffect = async (oystehr: Oystehr): Promise<ListProviderGroupsRespon
         slug: group.identifier?.find((identifier) => identifier.system === SLUG_SYSTEM)?.value,
         poolsAllProviders,
         locationNames,
+        locationIds: groupLocationIds,
+        ownSchedule: scheduleStrategyForHealthcareService(group) === ScheduleStrategy.owns,
         providerCount,
         serviceLabels,
       };

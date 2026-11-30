@@ -1,16 +1,5 @@
 import { LoadingButton } from '@mui/lab';
-import {
-  Autocomplete,
-  Box,
-  FormControl,
-  FormControlLabel,
-  FormLabel,
-  Paper,
-  Radio,
-  RadioGroup,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Autocomplete, Box, Paper, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useMemo, useState } from 'react';
@@ -18,16 +7,16 @@ import { useNavigate } from 'react-router-dom';
 import { isValidSlug, slugFromName } from 'utils/lib/fhir/constants';
 import { createProviderGroup, listScheduleOwners } from '../api/api';
 import CustomBreadcrumbs from '../components/CustomBreadcrumbs';
+import { GroupComposition, GroupCompositionChoice } from '../components/schedule/GroupCompositionChoice';
 import { useApiClients } from '../hooks/useAppClients';
 import PageContainer from '../layout/PageContainer';
 
-type Composition = 'all' | 'locations';
-
 /**
- * Creates a Provider group (a pooling HealthcareService) in the canonical shape —
+ * Creates a Provider group (a HealthcareService) in the canonical shape —
  * name + slug + groupCharacteristics (assignmentMode + allLocations) + the
- * `pools-providers` strategy — then lands on the group detail page to configure
- * services, members, assignment mode, and the booking link.
+ * `pools-providers` strategy, or `owns` for a group with its own schedule — then
+ * lands on the group detail page to configure services, members, assignment
+ * mode, and the booking link.
  *
  * Create collects only the group's defining trait (who it pools); everything else
  * lives on GroupPage. Location creation is unaffected — this only makes a Group.
@@ -37,7 +26,7 @@ export default function CreateProviderGroupPage(): ReactElement {
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
-  const [composition, setComposition] = useState<Composition>('all');
+  const [composition, setComposition] = useState<GroupComposition>('all');
   const [locationIds, setLocationIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -63,7 +52,8 @@ export default function CreateProviderGroupPage(): ReactElement {
     return `Permalink will be: ${derivedSlug}`;
   })();
 
-  const canSubmit = !!trimmedName && !slugInvalid && (composition === 'all' || locationIds.length > 0) && !loading;
+  const canSubmit =
+    !!trimmedName && !slugInvalid && (composition !== 'locations' || locationIds.length > 0) && !loading;
 
   const handleCreate = async (): Promise<void> => {
     if (!oystehrZambda || !canSubmit) return;
@@ -71,7 +61,12 @@ export default function CreateProviderGroupPage(): ReactElement {
     try {
       const allLocations = composition === 'all';
       const group = await createProviderGroup(
-        { name: trimmedName, allLocations, locationIds: allLocations ? undefined : locationIds },
+        {
+          name: trimmedName,
+          allLocations,
+          locationIds: composition === 'locations' ? locationIds : undefined,
+          strategy: composition === 'own' ? 'owns' : 'pools-providers',
+        },
         oystehrZambda
       );
       navigate(`/admin/group/id/${group.id}`);
@@ -114,13 +109,7 @@ export default function CreateProviderGroupPage(): ReactElement {
               error={slugInvalid}
             />
 
-            <FormControl>
-              <FormLabel>Who does this group pool?</FormLabel>
-              <RadioGroup value={composition} onChange={(e) => setComposition(e.target.value as Composition)}>
-                <FormControlLabel value="all" control={<Radio />} label="All active providers" />
-                <FormControlLabel value="locations" control={<Radio />} label="Providers at specific locations" />
-              </RadioGroup>
-            </FormControl>
+            <GroupCompositionChoice value={composition} onChange={setComposition} />
 
             {composition === 'locations' && (
               <Autocomplete

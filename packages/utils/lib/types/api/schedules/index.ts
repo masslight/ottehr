@@ -22,6 +22,10 @@ export interface CreateScheduleParams extends Omit<UpdateScheduleParams, 'schedu
   ownerId: string;
   ownerType: ScheduleOwnerFhirResource['resourceType'];
   schedule: DailySchedule;
+  /** A group's own schedule: its admin-set name (e.g. "Lab @ Los Angeles"). */
+  displayName?: string;
+  /** A group's own schedule: the office it is at; added to the group's locations when missing. */
+  locationId?: string;
 }
 
 export type ScheduleOwnerFhirResource = Location | Practitioner | PractitionerRole | HealthcareService;
@@ -68,6 +72,8 @@ export interface ScheduleListItem {
   locationName?: string;
   /** Service categories this schedule offers (PR schedules). */
   categoryLabels?: string[];
+  /** Admin-set name of a group's own schedule. */
+  displayName?: string;
   /**
    * Effective liveness of THIS schedule for booking: `Schedule.active` combined
    * with the owning PractitionerRole's `active` (a PR schedule needs both). For
@@ -101,6 +107,10 @@ export interface ProviderGroupListItem {
   poolsAllProviders: boolean;
   /** Names of the locations the group pools from — empty when `poolsAllProviders`. */
   locationNames: string[];
+  /** The group's `.location[]` ids (where its own schedule may be set up). */
+  locationIds: string[];
+  /** True when the group books on its own schedule (strategy `owns`) rather than pooling providers. */
+  ownSchedule: boolean;
   /** Distinct active providers currently in the pool. */
   providerCount: number;
   /**
@@ -127,12 +137,17 @@ export interface ToggleScheduleActiveParams {
   active: boolean;
 }
 
+/** The strategies Admin can set: pooling providers or the group's own schedule. */
+export type AdminGroupStrategy = 'owns' | 'pools-providers';
+
 export interface CreateProviderGroupParams {
   name: string;
   /** True → pool every active provider (`.location[]` left empty). */
   allLocations: boolean;
   /** Locations to pool from when `allLocations` is false. */
   locationIds?: string[];
+  /** `owns` → the group books on its own schedule; default `pools-providers`. */
+  strategy?: AdminGroupStrategy;
 }
 
 export interface GetScheduleByIdParams {

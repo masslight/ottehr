@@ -19,6 +19,8 @@ const CreateGroupSchema = z.object({
   name: z.string().trim().min(1, '"name" is required'),
   allLocations: z.boolean(),
   locationIds: z.array(z.string()).optional(),
+  // Admin picks pooling or the group's own schedule; the other strategies aren't set from Admin.
+  strategy: z.enum(['owns', 'pools-providers']).optional(),
 });
 
 /**
@@ -31,10 +33,11 @@ const CreateGroupSchema = z.object({
  */
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   if (!input.body) throw MISSING_REQUEST_BODY;
-  const { name, allLocations, locationIds } = safeValidate(
+  const { name, allLocations, locationIds, strategy } = safeValidate(
     CreateGroupSchema,
     safeJsonParse(input.body)
   ) as unknown as CreateProviderGroupParams;
+  const strategyCoding = strategy === 'owns' ? ScheduleStrategyCoding.owns : ScheduleStrategyCoding.poolsProviders;
   const { secrets } = input;
 
   if (
@@ -63,13 +66,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     characteristic: [
       ...groupCharacteristics({ assignmentMode: 'anonymous', allLocations }),
       {
-        coding: [
-          {
-            system: ScheduleStrategyCoding.poolsProviders.system,
-            code: ScheduleStrategyCoding.poolsProviders.code,
-            display: ScheduleStrategyCoding.poolsProviders.display,
-          },
-        ],
+        coding: [{ system: strategyCoding.system, code: strategyCoding.code, display: strategyCoding.display }],
       },
     ],
     ...(!allLocations && locationIds && locationIds.length > 0

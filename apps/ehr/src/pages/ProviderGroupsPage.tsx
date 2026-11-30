@@ -30,6 +30,7 @@ import { useApiClients } from '../hooks/useAppClients';
 type StatusFilter = 'all' | 'active' | 'inactive';
 
 const poolLabel = (group: ProviderGroupListItem): string => {
+  if (group.ownSchedule) return 'Own schedule';
   if (group.poolsAllProviders) return 'All active providers';
   if (group.locationNames.length === 0) return 'No locations';
   return group.locationNames.join(', ');

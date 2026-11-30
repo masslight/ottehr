@@ -21,10 +21,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isProvider } from 'utils/lib/types/api/get-employees/get-employees.types';
 import { TIMEZONES } from 'utils/lib/types/constants';
 import { BLANK_SCHEDULE_JSON_TEMPLATE } from 'utils/lib/utils/scheduleUtils';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import {
   createPractitionerRole,
   createSchedule,
   getEmployees,
+  listProviderGroups,
   listScheduleOwners,
   listServiceCategories,
 } from '../api/api';
@@ -32,7 +34,7 @@ import CustomBreadcrumbs from '../components/CustomBreadcrumbs';
 import { useApiClients } from '../hooks/useAppClients';
 import PageContainer from '../layout/PageContainer';
 
-type OwnerType = 'provider' | 'location';
+type OwnerType = 'provider' | 'location' | 'group';
 
 const errMessage = (err: unknown, fallback: string): string =>
   err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
@@ -44,8 +46,10 @@ const errMessage = (err: unknown, fallback: string): string =>
  *  - Provider → createPractitionerRole (mints the connective PR + a blank Schedule).
  *  - Location → createSchedule for an EXISTING Location (Location creation itself
  *    stays in the Locations admin).
- * Launched cold (`/admin/schedule/add`) it asks which; launched with `?provider=<userId>` or
- * `?location=<locationId>` it pre-selects that owner and skips the owner-type step.
+ *  - Group → createSchedule for a group that books on its own schedule (`?group=<id>` only,
+ *    from the group's page or the Schedules list).
+ * Launched cold (`/admin/schedule/add`) it asks which; launched with `?provider=<userId>`,
+ * `?location=<locationId>` or `?group=<groupId>` it pre-selects that owner and skips the owner-type step.
  * Either way it creates a blank schedule and lands on that schedule's page to set hours.
  */
 export default function CreateSchedulePage(): ReactElement {
@@ -58,11 +62,16 @@ export default function CreateSchedulePage(): ReactElement {
   const preselectedProvider = searchParams.get('provider') ?? undefined;
   // Set by the "create a schedule" prompt on the location page, which knows the Location already.
   const preselectedLocation = searchParams.get('location') ?? undefined;
+  // Set by "Set up scheduling" on an own-schedule group's page; only a well-formed id is used.
+  const groupParam = searchParams.get('group');
+  const preselectedGroup = groupParam && isValidUUID(groupParam) ? groupParam : undefined;
 
   // Defaults to the provider path (the common case); the owner-type step lets a
-  // cold launch switch to a Location schedule. Arriving with ?location= means the
-  // owner is already decided.
-  const [ownerType, setOwnerType] = useState<OwnerType>(preselectedLocation ? 'location' : 'provider');
+  // cold launch switch to a Location schedule. Arriving with ?location= or ?group=
+  // means the owner is already decided.
+  const [ownerType, setOwnerType] = useState<OwnerType>(
+    preselectedGroup ? 'group' : preselectedLocation ? 'location' : 'provider'
+  );
 
   // Provider path
   const [providerUserId, setProviderUserId] = useState<string | null>(null);
@@ -76,6 +85,9 @@ export default function CreateSchedulePage(): ReactElement {
   // Location path
   const [ownerLocationId, setOwnerLocationId] = useState<string | null>(preselectedLocation ?? null);
   const [locationTimezone, setLocationTimezone] = useState<string>(TIMEZONES[0]);
+
+  // Group path
+  const [groupLocationId, setGroupLocationId] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -94,7 +106,11 @@ export default function CreateSchedulePage(): ReactElement {
     queryFn: () => (oystehrZambda ? listServiceCategories(oystehrZambda) : null),
     enabled: !!oystehrZambda && ownerType === 'provider',
   });
-
+  const { data: groupsData } = useQuery({
+    queryKey: ['provider-groups'],
+    queryFn: () => (oystehrZambda ? listProviderGroups(oystehrZambda) : null),
+    enabled: !!oystehrZambda && ownerType === 'group',
+  });
   const providers = useMemo(
     () =>
       (employeesData?.employees ?? [])
@@ -108,6 +124,17 @@ export default function CreateSchedulePage(): ReactElement {
       (locationsData?.list ?? []).filter((i) => i.owner.active).map((i) => ({ id: i.owner.id, name: i.owner.name })),
     [locationsData]
   );
+  const selectedGroup = (groupsData?.groups ?? []).find((g) => g.id === preselectedGroup);
+  // The group's own locations when it has any, else every active location.
+  const groupLocationOptions = useMemo(
+    () =>
+      selectedGroup?.locationIds.length
+        ? activeLocations.filter((l) => selectedGroup.locationIds.includes(l.id))
+        : activeLocations,
+    [selectedGroup, activeLocations]
+  );
+  const selectedGroupLocation = groupLocationOptions.find((l) => l.id === groupLocationId) ?? null;
+
   const scheduleLessLocations = useMemo(
     () =>
       (locationsData?.list ?? [])
@@ -142,15 +169,15 @@ export default function CreateSchedulePage(): ReactElement {
   const selectedProvider = providers.find((p) => p.userId === providerUserId) ?? null;
   const selectedProviderLocation = activeLocations.find((l) => l.id === providerLocationId) ?? null;
 
-  // Seed the schedule name from provider + location until the admin edits it.
+  // Seed the schedule name from provider (or group) + location until the admin edits it.
   useEffect(() => {
-    if (ownerType !== 'provider' || nameEditedManually) return;
-    const provName = selectedProvider?.name;
-    const locName = selectedProviderLocation?.name;
-    if (provName && locName) setScheduleName(`${provName} @ ${locName}`);
-    else if (provName) setScheduleName(`${provName} Schedule`);
+    if (ownerType === 'location' || nameEditedManually) return;
+    const ownerName = ownerType === 'group' ? selectedGroup?.name : selectedProvider?.name;
+    const locName = ownerType === 'group' ? selectedGroupLocation?.name : selectedProviderLocation?.name;
+    if (ownerName && locName) setScheduleName(`${ownerName} @ ${locName}`);
+    else if (ownerName) setScheduleName(`${ownerName} Schedule`);
     else setScheduleName('');
-  }, [ownerType, selectedProvider, selectedProviderLocation, nameEditedManually]);
+  }, [ownerType, selectedProvider, selectedProviderLocation, selectedGroup, selectedGroupLocation, nameEditedManually]);
 
   const submitProvider = async (): Promise<void> => {
     if (!oystehrZambda || !selectedProvider || !providerLocationId) return;
@@ -194,6 +221,31 @@ export default function CreateSchedulePage(): ReactElement {
     }
   };
 
+  // A group's own schedule: the Schedule's actor is the group; the office joins the group's locations.
+  const submitGroup = async (): Promise<void> => {
+    if (!oystehrZambda || !preselectedGroup || !groupLocationId) return;
+    setSubmitting(true);
+    try {
+      const schedule = await createSchedule(
+        {
+          scheduleId: 'new',
+          ownerId: preselectedGroup,
+          ownerType: 'HealthcareService',
+          schedule: BLANK_SCHEDULE_JSON_TEMPLATE.schedule,
+          timezone: providerTimezone,
+          displayName: scheduleName.trim() || undefined,
+          locationId: groupLocationId,
+        },
+        oystehrZambda
+      );
+      navigate(`/admin/schedule/id/${schedule.id}`);
+    } catch (err) {
+      console.error(err);
+      enqueueSnackbar(errMessage(err, 'Failed to create schedule.'), { variant: 'error' });
+      setSubmitting(false);
+    }
+  };
+
   return (
     <PageContainer>
       <Box marginX={12}>
@@ -209,8 +261,8 @@ export default function CreateSchedulePage(): ReactElement {
             Add schedule
           </Typography>
 
-          {/* Owner-type step — hidden when launched pre-filled for a provider. */}
-          {!preselectedProvider && !preselectedLocation && (
+          {/* Owner-type step — hidden when launched pre-filled for a provider, location or group. */}
+          {!preselectedProvider && !preselectedLocation && !preselectedGroup && (
             <FormControl sx={{ mb: 3 }}>
               <FormLabel>What owns this schedule?</FormLabel>
               <RadioGroup row value={ownerType} onChange={(e) => setOwnerType(e.target.value as OwnerType)}>
@@ -220,7 +272,50 @@ export default function CreateSchedulePage(): ReactElement {
             </FormControl>
           )}
 
-          {ownerType === 'provider' ? (
+          {ownerType === 'group' ? (
+            <Box
+              component="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitGroup();
+              }}
+              sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 520 }}
+            >
+              <TextField label="Group" required value={selectedGroup?.name ?? ''} disabled />
+              <Autocomplete
+                options={groupLocationOptions.map((l) => l.id)}
+                getOptionLabel={(id) => groupLocationOptions.find((l) => l.id === id)?.name ?? id}
+                value={groupLocationId}
+                onChange={(_e, v) => setGroupLocationId(v)}
+                isOptionEqualToValue={(a, b) => a === b}
+                renderInput={(params) => <TextField {...params} label="Location" required />}
+              />
+              <TextField
+                label="Name"
+                required
+                value={scheduleName}
+                onChange={(e) => {
+                  setScheduleName(e.target.value);
+                  setNameEditedManually(true);
+                }}
+              />
+              <Autocomplete
+                options={TIMEZONES}
+                value={providerTimezone}
+                onChange={(_e, v) => v && setProviderTimezone(v)}
+                renderInput={(params) => <TextField {...params} label="Timezone" />}
+              />
+              <LoadingButton
+                type="submit"
+                loading={submitting}
+                variant="contained"
+                sx={{ alignSelf: 'flex-start' }}
+                disabled={!selectedGroup || !groupLocationId || !scheduleName.trim()}
+              >
+                Create schedule
+              </LoadingButton>
+            </Box>
+          ) : ownerType === 'provider' ? (
             <Box
               component="form"
               onSubmit={(e) => {

@@ -3,6 +3,8 @@ import { CodeableConcept, HealthcareService } from 'fhir/r4b';
 import {
   isValidSlug,
   SCHEDULE_STRATEGY_SYSTEM,
+  ScheduleStrategy,
+  ScheduleStrategyCoding,
   SERVICE_CATEGORY_SYSTEM,
   SLUG_SYSTEM,
   SLUG_VALIDATION_MESSAGE,
@@ -15,10 +17,13 @@ import {
   isServiceCategoryHealthcareService,
   mergeOwnedCharacteristics,
 } from 'utils/lib/fhir/healthcareService';
+import { scheduleStrategyForHealthcareService } from 'utils/lib/fhir/helpers';
 import { Secrets } from 'utils/lib/secrets';
-import { INVALID_INPUT_ERROR, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
+import { AdminGroupStrategy } from 'utils/lib/types/api/schedules';
+import { RoleType } from 'utils/lib/types/api/user.types';
+import { APIErrorCode, INVALID_INPUT_ERROR, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
 import { z } from 'zod';
-import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { callerHasRole, checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -56,6 +61,8 @@ interface AdminUpdateGroupInput {
    *  active PR system-wide and .location[] is intentionally cleared even if
    *  locationIds was provided. Omit to leave untouched. */
   allLocations?: boolean;
+  /** Pool providers, or book on the group's own schedule. Omit to leave untouched. */
+  strategy?: AdminGroupStrategy;
 }
 
 const ZAMBDA_NAME = 'admin-update-group';
@@ -77,6 +84,7 @@ const UpdateGroupSchema = z
     supportedCategoryHsIds: z.array(z.string()).optional(),
     assignmentMode: z.enum(['anonymous', 'provider']).optional(),
     allLocations: z.boolean().optional(),
+    strategy: z.enum(['owns', 'pools-providers']).optional(),
   })
   .refine(
     (data) =>
@@ -85,10 +93,11 @@ const UpdateGroupSchema = z
       data.locationIds !== undefined ||
       data.supportedCategoryHsIds !== undefined ||
       data.assignmentMode !== undefined ||
-      data.allLocations !== undefined,
+      data.allLocations !== undefined ||
+      data.strategy !== undefined,
     {
       message:
-        'At least one of "name", "slug", "locationIds", "supportedCategoryHsIds", "assignmentMode", or "allLocations" must be provided',
+        'At least one of "name", "slug", "locationIds", "supportedCategoryHsIds", "assignmentMode", "allLocations", or "strategy" must be provided',
     }
   );
 
@@ -104,6 +113,7 @@ const validateRequestParameters = (input: ZambdaInput): AdminUpdateGroupInput =>
     supportedCategoryHsIds: parsed.supportedCategoryHsIds,
     assignmentMode: parsed.assignmentMode,
     allLocations: parsed.allLocations,
+    strategy: parsed.strategy,
   };
 };
 
@@ -135,6 +145,17 @@ const validateRequestParameters = (input: ZambdaInput): AdminUpdateGroupInput =>
  */
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const parsed = validateRequestParameters(input);
+  if (
+    !(await callerHasRole(input.headers?.Authorization, parsed.secrets, [
+      RoleType.Administrator,
+      RoleType.CustomerSupport,
+    ]))
+  ) {
+    throw {
+      code: APIErrorCode.NOT_AUTHORIZED,
+      message: 'You are not permitted to change provider groups.',
+    };
+  }
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, parsed.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, parsed.secrets);
 
@@ -261,15 +282,17 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
 
   // Characteristic handling. We only touch characteristics when the caller
-  // touched something that lives in them — either the assignmentMode
-  // toggle, the allLocations toggle, or (implicitly) the strategy which we
-  // always want to keep set to `pools-providers` for post-refactor Groups.
+  // touched something that lives in them — the assignmentMode toggle, the
+  // allLocations toggle or the strategy. The strategy is kept as it is unless
+  // the caller sets it, so saving an own-schedule group's page never turns it
+  // back into a pool; a group without one gets `pools-providers`.
   //
   // Non-group-owned characteristic codings (foreign systems) survive
   // untouched via mergeOwnedCharacteristics — the pre-existing
   // characteristic array might hold coverage-area codings, service-mode
   // markers, etc. that other code owns.
-  const touchingCharacteristics = parsed.assignmentMode !== undefined || parsed.allLocations !== undefined;
+  const touchingCharacteristics =
+    parsed.assignmentMode !== undefined || parsed.allLocations !== undefined || parsed.strategy !== undefined;
   if (touchingCharacteristics) {
     // Compute the effective assignmentMode + allLocations values. Caller
     // provides one xor both; the OTHER is read off the existing resource
@@ -281,6 +304,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     const effectiveAssignmentMode: 'anonymous' | 'provider' =
       parsed.assignmentMode ?? getGroupAssignmentMode(currentGroup) ?? 'anonymous';
     const effectiveAllLocations: boolean = parsed.allLocations ?? getGroupAllLocations(currentGroup) === true;
+    const effectiveStrategy: string =
+      parsed.strategy ?? scheduleStrategyForHealthcareService(currentGroup) ?? ScheduleStrategy.poolsProviders;
+    const strategyCoding =
+      Object.values(ScheduleStrategyCoding).find((c) => c.code === effectiveStrategy) ??
+      ScheduleStrategyCoding.poolsProviders;
 
     const ownedSystems = [...GROUP_OWNED_CHARACTERISTIC_SYSTEMS, SCHEDULE_STRATEGY_SYSTEM];
     const newCharacteristics = mergeOwnedCharacteristics(currentGroup.characteristic, ownedSystems, [
@@ -289,7 +317,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
         allLocations: effectiveAllLocations,
       }),
       {
-        coding: [{ system: SCHEDULE_STRATEGY_SYSTEM, code: 'pools-providers', display: 'Pools Providers' }],
+        coding: [{ system: strategyCoding.system, code: strategyCoding.code, display: strategyCoding.display }],
       },
     ]);
     operations.push({

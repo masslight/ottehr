@@ -2,6 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Address, HealthcareService, Location, Practitioner, PractitionerRole, Schedule } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { SCHEDULE_DISPLAY_NAME_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getPractitionerRoleAllCategories, isServiceCategoryHealthcareService } from 'utils/lib/fhir/healthcareService';
 import { getHoursOfOperationForToday } from 'utils/lib/fhir/location';
@@ -81,6 +82,8 @@ const performEffect = (input: EffectInput): ListScheduleOwnersResponse => {
         active = loc.status === 'active';
       } else if (owner.resourceType === 'Practitioner') {
         address = (owner as Practitioner).address?.[0];
+      } else if (owner.resourceType === 'HealthcareService') {
+        active = (owner as HealthcareService).active !== false;
       }
       const addressString = itemAddress ?? (address ? addressStringFromAddress(address) : '');
       return {
@@ -104,6 +107,9 @@ const performEffect = (input: EffectInput): ListScheduleOwnersResponse => {
             locationId: entry.locationId,
             locationName: entry.locationName,
             categoryLabels: entry.categoryLabels,
+            displayName: schedule.extension
+              ?.find((ext) => ext.url === SCHEDULE_DISPLAY_NAME_EXTENSION_URL)
+              ?.valueString?.trim(),
             // A PR schedule is live only if both the Schedule and its role are active.
             active: schedule.active !== false && entry.roleActive !== false,
           };
