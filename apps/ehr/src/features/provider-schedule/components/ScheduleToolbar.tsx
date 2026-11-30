@@ -52,7 +52,7 @@ interface ScheduleToolbarProps {
   /** 0 = Off; else one of FIND_ROOM_LENGTHS or the picked type's usual length. */
   fitLength: number;
   onFitChange: (length: number) => void;
-  /** Active services for the Find room "Visit type" pick (F2). */
+  /** Active services for the Find room "Service" pick (F2). */
   fitServices: { id: string; name: string; durationMinutes?: number }[];
   fitServiceId?: string;
   onFitServiceChange: (id?: string) => void;
@@ -226,7 +226,7 @@ export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
                   select
                   size="small"
                   id="schedule-fit-type"
-                  label="Visit type"
+                  label="Service"
                   value={fitServiceId ?? 'any'}
                   onChange={(e) => props.onFitServiceChange(e.target.value === 'any' ? undefined : e.target.value)}
                   sx={{ minWidth: 150 }}

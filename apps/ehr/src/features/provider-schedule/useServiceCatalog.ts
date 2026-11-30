@@ -33,7 +33,7 @@ export const useServiceCatalog = (): {
     enqueueSnackbar({
       message: isApiError(err)
         ? (err as APIError).message
-        : 'Services could not be loaded, so Find room has no visit types.',
+        : 'Services could not be loaded, so Find room has no services.',
       variant: 'error',
     });
   });

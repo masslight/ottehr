@@ -5,7 +5,7 @@ import { STEP } from '../scheduleModel';
 export const MIN_LENGTH_HINT = `Visits are at least ${STEP} minutes.`;
 
 interface LengthStepperProps {
-  /** Unset on the booking card until staff step it: the visit type picked on Add Visit sets the length. */
+  /** Unset on the booking card until staff step it: the service picked on Add Visit sets the length. */
   value?: number;
   onChange: (length: number) => void;
   /** e.g. "Well visit is usually 30 min" when the length differs from the service's Duration. */
@@ -34,7 +34,7 @@ export function LengthStepper({ value, onChange, note }: LengthStepperProps): Re
         shorter
       )}
       <Typography variant="body2" fontWeight={500} sx={{ minWidth: 52, textAlign: 'center' }}>
-        {value === undefined ? 'from visit type' : `${value} min`}
+        {value === undefined ? 'from service' : `${value} min`}
       </Typography>
       <IconButton size="small" aria-label="Longer" onClick={() => onChange(value === undefined ? STEP : value + STEP)}>
         +

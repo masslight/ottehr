@@ -269,7 +269,7 @@ describe('Find room by visit type (F2)', () => {
   it('offers Any and the active services, and says when the length differs from the usual one', async () => {
     const onFitServiceChange = vi.fn();
     wrap(toolbar(undefined, 0, onFitServiceChange));
-    await userEvent.click(screen.getByRole('combobox', { name: 'Visit type' }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Service' }));
     expect(screen.getByRole('option', { name: 'Any' })).toBeTruthy();
     await userEvent.click(screen.getByRole('option', { name: 'Well visit' }));
     expect(onFitServiceChange).toHaveBeenCalledWith(WELL_SERVICE.id);
@@ -630,7 +630,7 @@ describe('Visit length on the booking card (L2)', () => {
       />
     );
     // Untouched, the card leaves the length to the visit type picked on Add Visit and guesses no number.
-    expect(within(screen.getByTestId('visit-length')).getByText('from visit type')).toBeTruthy();
+    expect(within(screen.getByTestId('visit-length')).getByText('from service')).toBeTruthy();
     expect(screen.queryByText(/\d+ min$/)).toBeNull();
     expect(screen.queryByText('Check before booking')).toBeNull();
     const shorter = screen.getByRole('button', { name: 'Shorter' }) as HTMLButtonElement;
