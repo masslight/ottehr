@@ -51,9 +51,11 @@ interface ScheduleToolbarProps {
   scheduleOptions: ScheduleOption[];
   scheduleIds: string[];
   onSchedulesChange: (ids: string[]) => void;
-  /** 0 = Off; else one of FIND_ROOM_LENGTHS or the picked type's usual length. */
+  /** 0 = Off; else one of FIND_ROOM_LENGTHS or the picked service's usual length. */
   fitLength: number;
-  onFitChange: (length: number) => void;
+  /** The picked service's button is pressed (not a fixed one of the same length). */
+  fitServicePressed?: boolean;
+  onFitChange: (length: number | 'service') => void;
   /** Active services for the Find room "Service" pick (F2). */
   fitServices: { id: string; name: string; durationMinutes?: number }[];
   fitServiceId?: string;
@@ -70,14 +72,8 @@ const dateLabel = (view: ScheduleView): string => (view === 'day' ? 'Date' : vie
 export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
   const { view, date, onDateChange, scheduleOptions, scheduleIds, fitLength, fitServices } = props;
   const { fitServiceId, mode } = props;
-  const fitService = fitServices.find((s) => s.id === fitServiceId);
-  // A type whose usual length isn't a button (15, 60) gets one more, pressed, until another length is picked.
-  const fitLengths =
-    fitLength && !FIND_ROOM_LENGTHS.includes(fitLength) ? [...FIND_ROOM_LENGTHS, fitLength] : FIND_ROOM_LENGTHS;
-  const usualNote =
-    fitService?.durationMinutes && fitLength && fitLength !== fitService.durationMinutes
-      ? `${fitService.name} is usually ${fitService.durationMinutes} min`
-      : undefined;
+  // A picked service with a usual length gets one more button after the fixed ones, until Any or another service.
+  const fitService = fitServices.find((s) => s.id === fitServiceId && s.durationMinutes);
   const methods = useForm<{ location: { id: string }[] }>({
     defaultValues: { location: props.locationIds.map((id) => ({ id })) },
   });
@@ -244,24 +240,24 @@ export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
                 <ToggleButtonGroup
                   size="small"
                   exclusive
-                  value={fitLength}
+                  value={props.fitServicePressed ? 'service' : fitLength}
                   onChange={(_, value) => value !== null && props.onFitChange(value)}
                   aria-label="Find room for"
                 >
                   <ToggleButton value={0} sx={{ textTransform: 'none' }}>
                     Off
                   </ToggleButton>
-                  {fitLengths.map((len) => (
+                  {FIND_ROOM_LENGTHS.map((len) => (
                     <ToggleButton key={len} value={len} sx={{ textTransform: 'none' }}>
                       {len}m
                     </ToggleButton>
                   ))}
+                  {fitService && (
+                    <ToggleButton value="service" sx={{ textTransform: 'none' }}>
+                      {fitService.name} · {fitService.durationMinutes}m
+                    </ToggleButton>
+                  )}
                 </ToggleButtonGroup>
-                {usualNote && (
-                  <Typography variant="caption" sx={{ color: '#8D6E00' }}>
-                    {usualNote}
-                  </Typography>
-                )}
               </Stack>
             )}
             {props.showModeSwitch &&

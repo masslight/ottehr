@@ -100,12 +100,18 @@ export default function ProviderSchedulePage(): ReactElement {
   );
   const pickedService = fitServices.find((s) => s.id === params.get('fitType'));
   const fitServiceId = pickedService?.id;
-  // Only a button's length or the picked type's usual one; anything else is Off.
-  const fitParam = Number(params.get('fit'));
-  const fitLength =
-    FIND_ROOM_LENGTHS.includes(fitParam) || (fitParam > 0 && fitParam === pickedService?.durationMinutes)
-      ? fitParam
-      : 0;
+  // fit=service presses the picked service's button (as does an older link's fit=<its usual length> that isn't a
+  // fixed button); fitBack is the fixed length (or Off) that Any goes back to. Any other fit is Off.
+  const fitParam = params.get('fit');
+  const fitBackParam = Number(params.get('fitBack'));
+  const serviceLength = pickedService?.durationMinutes;
+  const fitServicePressed =
+    !!serviceLength &&
+    (fitParam === 'service' || (Number(fitParam) === serviceLength && !FIND_ROOM_LENGTHS.includes(serviceLength)));
+  const fixedLength = (length: number): number => (FIND_ROOM_LENGTHS.includes(length) ? length : 0);
+  const fitLength = fitServicePressed && serviceLength ? serviceLength : fixedLength(Number(fitParam));
+  // The fixed length (or Off) under the service button.
+  const fitBack = fitServicePressed ? fixedLength(fitBackParam) : fitLength;
   const locationIds = useMemo(() => {
     const fromUrl = params.get('location');
     return fromUrl !== null ? fromUrl.split(',').filter(isValidUUID) : readStoredIds(LOCATIONS_STORAGE_KEY);
@@ -245,14 +251,18 @@ export default function ProviderSchedulePage(): ReactElement {
     () => (view === 'day' ? groups.map((g) => buildGroupDay(g, date, allProviders, fitService)) : []),
     [view, groups, date, allProviders, fitService]
   );
+  // A service with a usual length presses its button; Any (or one without) goes back to the length before it.
   const onFitServiceChange = (id?: string): void => {
     const duration = fitServices.find((s) => s.id === id)?.durationMinutes;
-    // The type's usual length; else a button's length stays, and the last type's unusual one goes.
-    update({
-      fitType: id,
-      fit: duration ? String(duration) : FIND_ROOM_LENGTHS.includes(fitLength) ? String(fitLength) : undefined,
-    });
+    const back = fitBack ? String(fitBack) : undefined;
+    update(duration ? { fitType: id, fit: 'service', fitBack: back } : { fitType: id, fit: back, fitBack: undefined });
   };
+  const onFitChange = (length: number | 'service'): void =>
+    update(
+      length === 'service'
+        ? { fit: 'service', fitBack: fitLength ? String(fitLength) : undefined }
+        : { fit: length ? String(length) : undefined, fitBack: undefined }
+    );
   // With Find room on, the card starts at that length (L2).
   const onBook = (day: ProviderDay, minute: number): void =>
     setBooking({ day, minute, ...(fitLength > 0 && { length: fitLength }) });
@@ -532,7 +542,8 @@ export default function ProviderSchedulePage(): ReactElement {
             scheduleIds={scheduleIds}
             onSchedulesChange={onSchedulesChange}
             fitLength={fitLength}
-            onFitChange={(len) => update({ fit: len ? String(len) : undefined })}
+            fitServicePressed={fitServicePressed}
+            onFitChange={onFitChange}
             fitServices={fitServices}
             fitServiceId={fitServiceId}
             onFitServiceChange={onFitServiceChange}

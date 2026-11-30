@@ -287,52 +287,159 @@ describe('Find room by visit type (F2)', () => {
     />
   );
 
-  it('offers Any and the active services, and says when the length differs from the usual one', async () => {
+  it('offers Any and the active services, and Off, 10m, 20m, 30m and 40m for every practice', async () => {
     const onFitServiceChange = vi.fn();
     wrap(toolbar(undefined, 0, onFitServiceChange));
+    expect(lengthButtons()).toEqual(['Off', '10m', '20m', '30m', '40m']);
     await userEvent.click(screen.getByRole('combobox', { name: 'Service' }));
     expect(screen.getByRole('option', { name: 'Any' })).toBeTruthy();
     await userEvent.click(screen.getByRole('option', { name: 'Well visit' }));
     expect(onFitServiceChange).toHaveBeenCalledWith(WELL_SERVICE.id);
-    expect(screen.queryByText(/is usually/)).toBeNull();
-    wrap(toolbar(WELL_SERVICE.id, 20));
-    expect(screen.getByText('Well visit is usually 30 min')).toBeTruthy();
   });
 
-  it('offers Off, 10m, 20m, 30m and 40m for every practice, plus a pressed button for an unusual type length', () => {
-    wrap(toolbar(undefined, 0));
-    expect(lengthButtons()).toEqual(['Off', '10m', '20m', '30m', '40m']);
-    cleanup();
-    wrap(toolbar(MASSAGE.id, 60));
-    expect(lengthButtons()).toEqual(['Off', '10m', '20m', '30m', '40m', '60m']);
-    expect(screen.getByRole('button', { name: '60m' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByText(/is usually/)).toBeNull();
-    cleanup();
-    // Another length pressed: the 60m button goes, and the note says the usual length.
-    wrap(toolbar(MASSAGE.id, 20));
-    expect(lengthButtons()).toEqual(['Off', '10m', '20m', '30m', '40m']);
-    expect(screen.getByText('Massage: 60 minutes is usually 60 min')).toBeTruthy();
-  });
-
-  it("the page takes fit only from the buttons or the picked type's usual length", async () => {
-    api.listServiceCategories.mockResolvedValue({
-      serviceCategories: [
-        { id: MASSAGE.id, code: 'massage', name: MASSAGE.name, active: true, config: { durationMinutes: 60 } },
-      ],
+  describe('the service button on the page', () => {
+    const NO_LENGTH = { id: 'svc-no-length', name: 'Telehealth check' };
+    beforeEach(() => {
+      api.listServiceCategories.mockResolvedValue({
+        serviceCategories: [
+          { id: SICK_SERVICE.id, code: 'sick', name: 'Sick visit', active: true, config: { durationMinutes: 10 } },
+          { id: WELL_SERVICE.id, code: 'well', name: 'Well visit', active: true, config: { durationMinutes: 30 } },
+          { id: MASSAGE.id, code: 'massage', name: MASSAGE.name, active: true, config: { durationMinutes: 60 } },
+          { id: NO_LENGTH.id, code: 'tele', name: NO_LENGTH.name, active: true, config: {} },
+        ],
+      });
     });
-    const url = `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`;
-    wrap(<ProviderSchedulePage />, `${url}&fit=15`);
-    await screen.findByTestId('schedule-day-grid');
-    expect(screen.queryByText(/Room for/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true');
-    cleanup();
-    wrap(<ProviderSchedulePage />, `${url}&fit=60&fitType=${MASSAGE.id}`);
-    await screen.findByTestId('schedule-day-grid');
-    expect(await screen.findByText('Room for 60 min')).toBeTruthy();
-    cleanup();
-    wrap(<ProviderSchedulePage />, `${url}&fit=60`);
-    await screen.findByTestId('schedule-day-grid');
-    expect(screen.queryByText(/Room for/)).toBeNull();
+    const dayUrl = `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`;
+    function Url(): ReactNode {
+      const location = useLocation();
+      return <span data-testid="url">{location.pathname + location.search}</span>;
+    }
+    const open = async (search = ''): Promise<void> => {
+      wrap(
+        <>
+          <ProviderSchedulePage />
+          <Url />
+        </>,
+        dayUrl + search
+      );
+      await screen.findByTestId('schedule-day-grid');
+    };
+    const pick = async (name: string): Promise<void> => {
+      await userEvent.click(screen.getByRole('combobox', { name: 'Service' }));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    const pressed = (): string[] =>
+      screen
+        .getAllByRole('button', { name: /^(Off|\d+m|.+ · \d+m)$/ })
+        .filter((b) => b.getAttribute('aria-pressed') === 'true')
+        .map((b) => b.textContent ?? '');
+    const buttons = (): string[] =>
+      screen.getAllByRole('button', { name: /^(Off|\d+m|.+ · \d+m)$/ }).map((b) => b.textContent ?? '');
+    const link = (): string => screen.getByTestId('url').textContent!.split('?')[1];
+
+    it('Sick visit then Any restores the earlier button', async () => {
+      await open('&fit=10');
+      expect(pressed()).toEqual(['10m']);
+      await pick('Sick visit');
+      // Added and pressed even though 10m is a button too.
+      expect(buttons()).toEqual(['Off', '10m', '20m', '30m', '40m', 'Sick visit · 10m']);
+      expect(pressed()).toEqual(['Sick visit · 10m']);
+      await pick('Any');
+      expect(buttons()).toEqual(['Off', '10m', '20m', '30m', '40m']);
+      expect(pressed()).toEqual(['10m']);
+      cleanup();
+      await open();
+      await pick('Sick visit');
+      expect(pressed()).toEqual(['Sick visit · 10m']);
+      expect(screen.getByText('Room for 10 min')).toBeTruthy();
+      await pick('Any');
+      expect(pressed()).toEqual(['Off']);
+      expect(screen.queryByText(/Room for/)).toBeNull();
+    });
+
+    it('another button pressed keeps the service button until Any, which keeps that button', async () => {
+      await open('&fit=20');
+      await pick('Well visit');
+      expect(pressed()).toEqual(['Well visit · 30m']);
+      await userEvent.click(screen.getByRole('button', { name: '40m' }));
+      expect(pressed()).toEqual(['40m']);
+      expect(buttons()).toContain('Well visit · 30m');
+      // Pressing it again picks the service length again.
+      await userEvent.click(screen.getByRole('button', { name: 'Well visit · 30m' }));
+      expect(pressed()).toEqual(['Well visit · 30m']);
+      await userEvent.click(screen.getByRole('button', { name: 'Off' }));
+      await pick('Any');
+      expect(pressed()).toEqual(['Off']);
+      cleanup();
+      await open('&fit=20');
+      await pick('Well visit');
+      await userEvent.click(screen.getByRole('button', { name: '40m' }));
+      await pick('Any');
+      expect(pressed()).toEqual(['40m']);
+    });
+
+    it('another service replaces the button; a service with no length adds none and keeps the length', async () => {
+      await open('&fit=20');
+      await pick('Well visit');
+      await pick(MASSAGE.name);
+      expect(buttons()).toEqual(['Off', '10m', '20m', '30m', '40m', `${MASSAGE.name} · 60m`]);
+      expect(pressed()).toEqual([`${MASSAGE.name} · 60m`]);
+      // The length from before the first service still comes back on Any.
+      await pick('Any');
+      expect(pressed()).toEqual(['20m']);
+      await pick(NO_LENGTH.name);
+      expect(buttons()).toEqual(['Off', '10m', '20m', '30m', '40m']);
+      expect(pressed()).toEqual(['20m']);
+    });
+
+    it('a copied link reopens with the service button or a fixed button pressed', async () => {
+      await open('&fit=20');
+      await pick('Sick visit');
+      const serviceLink = link();
+      await userEvent.click(screen.getByRole('button', { name: '30m' }));
+      const fixedLink = link();
+      cleanup();
+      await open(
+        `&${serviceLink
+          .split('&')
+          .filter((p) => /^fit/.test(p))
+          .join('&')}`
+      );
+      expect(pressed()).toEqual(['Sick visit · 10m']);
+      await pick('Any');
+      expect(pressed()).toEqual(['20m']);
+      cleanup();
+      await open(
+        `&${fixedLink
+          .split('&')
+          .filter((p) => /^fit/.test(p))
+          .join('&')}`
+      );
+      expect(buttons()).toContain('Sick visit · 10m');
+      expect(pressed()).toEqual(['30m']);
+      cleanup();
+      // Older links: a button's length, or the picked type's usual length; anything else is Off.
+      await open(`&fit=60&fitType=${MASSAGE.id}`);
+      expect(pressed()).toEqual([`${MASSAGE.name} · 60m`]);
+      expect(await screen.findByText('Room for 60 min')).toBeTruthy();
+      cleanup();
+      await open('&fit=60');
+      expect(pressed()).toEqual(['Off']);
+      expect(screen.queryByText(/Room for/)).toBeNull();
+      cleanup();
+      await open('&fit=15');
+      expect(pressed()).toEqual(['Off']);
+    });
+
+    it("carries the service's length to the booking card", async () => {
+      const beforeMillis = DateTime.fromISO(`${BEFORE.date}T12:00`, { zone: 'America/Chicago' }).toMillis();
+      Settings.now = () => beforeMillis;
+      await open();
+      await pick(MASSAGE.name);
+      const column = screen.getByTestId(`schedule-column-${LIN}`);
+      fireEvent.click(column, { clientY: column.getBoundingClientRect().top + 12 * ROW_HEIGHT + 2 });
+      expect(within(await screen.findByTestId('visit-length')).getByText('60 min')).toBeTruthy();
+    });
   });
 
   it('counts only schedules that offer the type and fades the columns that do not', async () => {
