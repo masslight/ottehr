@@ -544,11 +544,14 @@ describe('describeVisit', () => {
 });
 
 describe('fetchVisits', () => {
+  const nurse: Practitioner = { resourceType: 'Practitioner', id: 'dr2', name: [{ given: ['Bo'], family: 'Kim' }] };
   const unlinkedFollowUp: Encounter = {
     ...encounter('e-fu'),
     subject: { reference: PATIENT },
     type: [{ coding: [{ system: FOLLOWUP_SYSTEMS.type.url, code: FOLLOWUP_SYSTEMS.type.code }] }],
     diagnosis: [{ condition: { reference: 'Condition/c1' } }],
+    participant: [{ type: [{ coding: PRACTITIONER_CODINGS.Attender }], individual: { reference: 'Practitioner/dr2' } }],
+    location: [{ location: { reference: `Location/${LOS_ANGELES.id}` } }],
   };
   const bundle = (matches: unknown[], includes: unknown[] = []): unknown => ({
     total: matches.length,
@@ -564,18 +567,17 @@ describe('fetchVisits', () => {
     async ({ resourceType, params }: { resourceType: string; params: { name: string; value: string }[] }) => {
       switch (resourceType) {
         case 'Appointment':
-          return bundle([appointments[0]], [encounters[0]]);
+          return bundle([appointments[0]], [encounters[0], practitioners[0]]);
         case 'Encounter':
           return bundle(
             has(params, 'subject', PATIENT) &&
               has(params, 'type', `${FOLLOWUP_SYSTEMS.type.url}|${FOLLOWUP_SYSTEMS.type.code}`)
               ? [unlinkedFollowUp]
-              : []
+              : [],
+            [nurse, LOS_ANGELES]
           );
         case 'Condition':
           return bundle(conditions);
-        case 'Practitioner':
-          return bundle(practitioners);
         default:
           return bundle([]);
       }
@@ -590,8 +592,21 @@ describe('fetchVisits', () => {
       appointmentId: undefined,
       isFollowUp: true,
       start: undefined,
+      timezone: 'America/Los_Angeles',
       primaryDiagnosis: 'J06.9: Acute upper respiratory infection, unspecified',
+      provider: 'Bo Kim',
     });
+  });
+
+  test('takes the providers from the visit searches', async () => {
+    search.mockClear();
+    const resources = await fetchVisits({ fhir: { search } } as unknown as Oystehr, 'p1');
+    expect(describeVisit('e1', resources).provider).toBe('Ann Lee');
+    expect(search.mock.calls.map(([request]) => request.resourceType).sort()).toEqual([
+      'Appointment',
+      'Condition',
+      'Encounter',
+    ]);
   });
 });
 

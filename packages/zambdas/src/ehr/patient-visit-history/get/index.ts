@@ -1,20 +1,12 @@
 import Oystehr, { SearchParam } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, Encounter, Location, Patient, Practitioner, Slot, Task } from 'fhir/r4b';
+import { Appointment, Encounter, Patient, Slot, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { appointmentTypeForAppointment, getReasonForVisitFromAppointment } from 'utils/lib/fhir/appointments';
-import {
-  RCM_TASK_SYSTEM,
-  RcmTaskCode,
-  SERVICE_CATEGORY_SYSTEM,
-  TIMEZONE_EXTENSION_URL,
-} from 'utils/lib/fhir/constants';
-import { FOLLOWUP_SUBTYPE_SYSTEM, FOLLOWUP_SYSTEMS, FollowupSubtype } from 'utils/lib/fhir/encounter';
+import { RCM_TASK_SYSTEM, RcmTaskCode } from 'utils/lib/fhir/constants';
+import { FOLLOWUP_SUBTYPE_SYSTEM } from 'utils/lib/fhir/encounter';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { getCoding } from 'utils/lib/fhir/helpers';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
-import { getFirstName, getLastName } from 'utils/lib/fhir/patient';
-import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import { Secrets } from 'utils/lib/secrets';
 import { AppointmentTypeOptions, AppointmentTypeSchema } from 'utils/lib/types/api/appointment.types';
 import {
@@ -46,6 +38,14 @@ import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { getFreeFormEncounterSearchParams, toFreeFormEncounterRows } from '../../shared/free-form-encounters';
+import {
+  fetchPatientVisits,
+  followUpVisitHistoryRowFromEncounter,
+  getAppointmentServiceCategory,
+  getFollowUpTypeFromEncounter,
+  getLocationTimezone,
+  getProviderFromEncounter,
+} from '../../shared/patient-visits';
 
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
 let oystehrM2MClientToken: string;
@@ -93,24 +93,8 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
 
   const params: SearchParam[] = [
     {
-      name: 'patient._id',
-      value: patientId,
-    },
-    {
-      name: '_revinclude',
-      value: 'Encounter:appointment',
-    },
-    {
       name: '_include:iterate',
       value: 'Appointment:patient',
-    },
-    {
-      name: '_include:iterate',
-      value: 'Encounter:participant:Practitioner',
-    },
-    {
-      name: '_include',
-      value: 'Appointment:location',
     },
     {
       name: '_include:iterate',
@@ -119,14 +103,6 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     {
       name: '_revinclude:iterate',
       value: 'Task:encounter',
-    },
-    {
-      name: '_revinclude:iterate',
-      value: 'Encounter:part-of',
-    },
-    {
-      name: '_include:iterate',
-      value: 'Encounter:location',
     },
     {
       name: '_sort',
@@ -140,64 +116,38 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     params.push({ name: 'date', value: `le${to}` });
   }
 
-  const [allResources, freeFormEncounterResources] = await Promise.all([
-    getAllFhirSearchPages<Appointment | Encounter | Practitioner | Location | Slot | Task>(
-      { resourceType: 'Appointment', params },
-      oystehr
-    ),
+  const [visitResources, freeFormEncounterResources] = await Promise.all([
+    fetchPatientVisits<Patient | Slot | Task>(oystehr, patientId, params),
     getAllFhirSearchPages<Encounter>(
       { resourceType: 'Encounter', params: getFreeFormEncounterSearchParams({ patientId, from, to }) },
       oystehr
     ),
   ]);
 
-  const appointments: Appointment[] = [];
+  const { appointments, practitioners, locations } = visitResources;
   const encounters: Encounter[] = [];
-  const practitioners: Practitioner[] = [];
-  const locations: Location[] = [];
-  const slots: Slot[] = [];
-  const tasks: Task[] = [];
+  const slots = visitResources.others.filter((res): res is Slot => res.resourceType === 'Slot');
+  const tasks = visitResources.others.filter((res): res is Task => res.resourceType === 'Task');
   const followUpMap: Record<string, Encounter[]> = {};
   // Track appointment IDs belonging to scheduled follow-up encounters so we can
   // exclude them from top-level appointment rows
   const scheduledFollowUpAppointmentIds = new Set<string>();
-  allResources.forEach((res) => {
-    switch (res.resourceType) {
-      case 'Appointment':
-        appointments.push(res as Appointment);
-        break;
-      case 'Encounter':
-        if (res.partOf && res.partOf.reference && getFollowUpTypeFromEncounter(res)) {
-          const parentEncounterId = res.partOf.reference.replace('Encounter/', '');
-          followUpMap[parentEncounterId] = followUpMap[parentEncounterId] || [];
-          followUpMap[parentEncounterId].push(res);
-          // For scheduled follow-ups (which have their own appointment), track the
-          // appointment ID so we can exclude it from top-level rows
-          const subtypeCoding = (res as Encounter).type
-            ?.flatMap((t) => t.coding ?? [])
-            .find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM);
-          if (subtypeCoding?.code === 'scheduled') {
-            const ownApptRef = res.appointment?.[0]?.reference?.replace('Appointment/', '');
-            if (ownApptRef) {
-              scheduledFollowUpAppointmentIds.add(ownApptRef);
-            }
-          }
-        } else {
-          encounters.push(res as Encounter);
+  visitResources.encounters.forEach((res) => {
+    if (res.partOf && res.partOf.reference && getFollowUpTypeFromEncounter(res)) {
+      const parentEncounterId = res.partOf.reference.replace('Encounter/', '');
+      followUpMap[parentEncounterId] = followUpMap[parentEncounterId] || [];
+      followUpMap[parentEncounterId].push(res);
+      // For scheduled follow-ups (which have their own appointment), track the
+      // appointment ID so we can exclude it from top-level rows
+      const subtypeCoding = res.type?.flatMap((t) => t.coding ?? []).find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM);
+      if (subtypeCoding?.code === 'scheduled') {
+        const ownApptRef = res.appointment?.[0]?.reference?.replace('Appointment/', '');
+        if (ownApptRef) {
+          scheduledFollowUpAppointmentIds.add(ownApptRef);
         }
-        break;
-      case 'Practitioner':
-        practitioners.push(res as Practitioner);
-        break;
-      case 'Location':
-        locations.push(res as Location);
-        break;
-      case 'Slot':
-        slots.push(res as Slot);
-        break;
-      case 'Task':
-        tasks.push(res as Task);
-        break;
+      }
+    } else {
+      encounters.push(res);
     }
   });
 
@@ -220,9 +170,7 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     );
     const provider = getProviderFromEncounter(encounter, practitioners);
 
-    const serviceCategory =
-      getCoding(appointment?.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.code ??
-      getCoding(appointment?.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.display;
+    const serviceCategory = getAppointmentServiceCategory(appointment);
 
     const followUps: FollowUpVisitHistoryRow[] | undefined = encounter
       ? followUpMap[encounter.id || '']
@@ -420,104 +368,4 @@ const validateRequestParameters = (input: ZambdaInput): EffectInput & { secrets:
       typeof maybeSupervisorApprovalEnabled === 'boolean' ? maybeSupervisorApprovalEnabled : false,
     secrets: input.secrets ?? null,
   };
-};
-
-export const getFollowUpTypeFromEncounter = (encounter: Encounter): string | undefined => {
-  const typeCoding = encounter.type?.find(
-    (t) => t.coding?.find((c) => c.system === FOLLOWUP_SYSTEMS.type.url && c.code === FOLLOWUP_SYSTEMS.type.code)
-  );
-  if (!typeCoding) return undefined;
-  let typeText = '-';
-  if (typeCoding.text) {
-    typeText = typeCoding.text;
-  }
-  return typeText;
-};
-
-interface FollowUpContext {
-  practitioners: Practitioner[];
-  locations: Location[];
-  originalEncounter: Encounter;
-  serviceCategory?: string;
-  appointments: Appointment[];
-}
-
-export const followUpVisitHistoryRowFromEncounter = (
-  encounter: Encounter,
-  context: FollowUpContext
-): FollowUpVisitHistoryRow | undefined => {
-  if (!encounter.id) {
-    return undefined;
-  }
-  const followUpType = getFollowUpTypeFromEncounter(encounter);
-  const { practitioners, locations, originalEncounter, serviceCategory, appointments } = context;
-
-  const location = locations.find(
-    (location) => encounter?.location?.some((loc) => loc.location?.reference?.replace('Location/', '') === location.id)
-  );
-  const office =
-    location?.address?.state && location?.name ? `${location.address.state.toUpperCase()} - ${location.name}` : '-';
-  const originalAppointmentId = originalEncounter.appointment?.[0]?.reference?.replace('Appointment/', '');
-
-  // Determine follow-up subtype from encounter type coding
-  const subtypeCoding = encounter.type
-    ?.flatMap((t) => t.coding ?? [])
-    .find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM);
-  const followupSubtype: FollowupSubtype = subtypeCoding?.code === 'scheduled' ? 'scheduled' : 'annotation';
-
-  // For scheduled follow-ups, get the encounter's own appointment ID and use its data
-  const ownAppointmentId =
-    followupSubtype === 'scheduled' ? encounter.appointment?.[0]?.reference?.replace('Appointment/', '') : undefined;
-
-  // For scheduled follow-ups, fall back to appointment data for date and reason
-  const ownAppointment = ownAppointmentId ? appointments.find((a) => a.id === ownAppointmentId) : undefined;
-
-  // A scheduled follow-up books its own Slot, so its Appointment carries the
-  // service category picked when the follow-up was created — which can differ
-  // from the parent visit's. Prefer it, and fall back to the parent's category
-  // only when the follow-up has none of its own (annotation follow-ups have no
-  // Appointment at all, so they always inherit).
-  const ownServiceCategory = ownAppointment
-    ? getCoding(ownAppointment.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.code ??
-      getCoding(ownAppointment.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.display
-    : undefined;
-
-  return {
-    encounterId: encounter.id,
-    dateTime: encounter.period?.start || ownAppointment?.start,
-    timezone: getLocationTimezone(location),
-    type: followUpType,
-    serviceCategory: ownServiceCategory ?? serviceCategory,
-    visitReason: encounter.reasonCode?.[0]?.text || ownAppointment?.description,
-    provider: getProviderFromEncounter(encounter, practitioners),
-    office,
-    status: encounter.status ?? '-',
-    originalEncounterId: originalEncounter.id,
-    originalAppointmentId,
-    followupSubtype,
-    appointmentId: ownAppointmentId,
-  };
-};
-
-const getLocationTimezone = (location: Location | undefined): string | undefined =>
-  location?.extension?.find((extension) => extension.url === TIMEZONE_EXTENSION_URL)?.valueString;
-
-const getProviderFromEncounter = (
-  encounter: Encounter | undefined,
-  practitioners: Practitioner[]
-): { name: string; id: string } | undefined => {
-  const practitionerId = encounter ? getAttendingPractitionerId(encounter) : undefined;
-  let providerResource: Practitioner | undefined;
-  if (practitionerId) {
-    providerResource = practitioners.find((practitioner) => practitioner.id === practitionerId);
-  }
-  let provider: { name: string; id: string } | undefined;
-
-  if (providerResource && providerResource.id) {
-    provider = {
-      name: `${getFirstName(providerResource)} ${getLastName(providerResource)}`,
-      id: providerResource.id,
-    };
-  }
-  return provider;
 };
