@@ -70,6 +70,11 @@ describe('getProviderFromEncounter', () => {
     expect(getProviderFromEncounter(encounter, [practitioner])).toEqual({ name: 'Ann Lee', id: 'dr1' });
   });
 
+  test('leaves out a name part the practitioner does not have', () => {
+    const lastNameOnly: Practitioner = { ...practitioner, name: [{ family: 'Lee' }] };
+    expect(getProviderFromEncounter(encounter, [lastNameOnly])).toEqual({ name: 'Lee', id: 'dr1' });
+  });
+
   test('is undefined when the attending practitioner was not loaded', () => {
     expect(getProviderFromEncounter(encounter, [])).toBeUndefined();
   });
