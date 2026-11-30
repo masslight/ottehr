@@ -108,7 +108,9 @@ describe('provider schedule model', () => {
     const other = buildProviderDay(providers[1], FIXTURE_DATE, false, { id: 'svc-other', name: 'Sports physical' });
     expect(other.fit).toEqual({ id: 'svc-other', name: 'Sports physical', offers: false });
     expect(fitGaps(other, BEFORE)).toEqual([]);
-    expect(noOfferText(other.fit!)).toBe("Doesn't offer sports physicals");
+    // The practice's visit type names keep their casing.
+    expect(noOfferText(other.fit!)).toBe("Doesn't offer Sports physicals");
+    expect(noOfferText({ id: 'svc-massage', name: 'Massage: 90 minutes' })).toBe("Doesn't offer Massage: 90 minutes");
     expect(lin.fit).toBeUndefined();
   });
 
@@ -188,7 +190,7 @@ describe('provider schedule model', () => {
   it('adds the length and service warnings on Add Visit (req 15, 43)', () => {
     expect(bookingWarnings(lin, H(11, 50), 20)).toEqual(['Runs 10 min into blocked time (12:00pm–1:50pm).']);
     expect(bookingWarnings(lin, H(16, 20), 20)).toEqual(["Ends at 4:40pm, 10 min past Avery Lin's hours."]);
-    expect(bookingWarnings(nair, H(13), 20, SICK_SERVICE.id)).toEqual(['1:00pm–5:00pm is for well visits only.']);
+    expect(bookingWarnings(nair, H(13), 20, SICK_SERVICE.id)).toEqual(['1:00pm–5:00pm is for Well visits only.']);
     expect(bookingWarnings(nair, H(13), 20, WELL_SERVICE.id)).toEqual([]);
   });
 

@@ -280,7 +280,7 @@ describe('Find room by visit type (F2)', () => {
       `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}&fit=30&fitType=${WELL_SERVICE.id}`
     );
     const grid = await screen.findByTestId('schedule-day-grid');
-    expect(within(grid).getByText("Doesn't offer well visits")).toBeTruthy();
+    expect(within(grid).getByText("Doesn't offer Well visits")).toBeTruthy();
     expect(getComputedStyle(within(grid).getByTestId(`schedule-column-${ORTEGA}`)).opacity).toBe('0.4');
     expect(getComputedStyle(within(grid).getByTestId(`schedule-column-${LIN}`)).opacity).toBe('1');
     // Nair's Well schedule opens at 8:00, so her first 30-minute opening is 8:00, not the merged day's 8:00–12:00 twice.

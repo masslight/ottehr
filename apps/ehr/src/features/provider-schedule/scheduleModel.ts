@@ -417,12 +417,13 @@ export const elsewhereAt = (day: ProviderDay, minute: number): string | undefine
 export const rangesOnDate = (schedule: ProviderScheduleItem, date: string): MinuteRange[] =>
   rangesToMinutes(schedule.days.find((d) => d.date === date)?.ranges ?? []);
 
+// The practice's visit type names keep their casing ("Massage: 90 minutes").
 const pluralService = (name: string): string => {
-  const lower = name.trim().toLowerCase();
-  return lower.endsWith('s') ? lower : `${lower}s`;
+  const trimmed = name.trim();
+  return trimmed.endsWith('s') ? trimmed : `${trimmed}s`;
 };
 
-/** ["Well visit"] → "well visits" */
+/** ["Well visit"] → "Well visits" */
 export const serviceListText = (names: string[]): string => {
   const plural = names.map(pluralService);
   return plural.length <= 1 ? plural.join('') : `${plural.slice(0, -1).join(', ')} and ${plural[plural.length - 1]}`;
@@ -620,7 +621,7 @@ export const bookingWarnings = (
   if (serviceId) {
     const window = day.serviceWindows.find((w) => w.label && start >= w.start && start < w.end);
     if (window?.label && !window.serviceIds.includes(serviceId)) {
-      warnings.push(`${formatTime(window.start)}–${formatTime(window.end)} is for ${window.label.toLowerCase()}.`);
+      warnings.push(`${formatTime(window.start)}–${formatTime(window.end)} is for ${window.label}.`);
     }
   }
   // The same line once (two visits by one patient at one time).
