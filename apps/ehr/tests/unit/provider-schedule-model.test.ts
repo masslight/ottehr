@@ -3,6 +3,7 @@ import { ProviderScheduleItem, ProviderScheduleVisit } from 'utils/lib/types/api
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   assignServiceColors,
+  bookedCount,
   bookingWarnings,
   buildGroupDay,
   buildProviderDay,
@@ -28,6 +29,7 @@ import {
   scheduleOverlapWarnings,
   SERVICE_PALETTE,
   timeKind,
+  visitsOutside,
 } from '../../src/features/provider-schedule/scheduleModel';
 import {
   FIXTURE_DATE,
@@ -189,7 +191,12 @@ describe('provider schedule model', () => {
     };
     const day = buildProviderDay(noShow, FIXTURE_DATE);
     expect(day.visits).toHaveLength(3);
+    expect(bookedCount(day)).toBe(2);
     expect(minutesOpen(day, BEFORE)).toBe(340);
+    // "N outside" (Month, Week, the editors) leaves the no-show out too: there is nothing to rebook.
+    expect(visitsOutside(day.visits, [{ start: H(10), end: H(12) }]).map((v) => v.visit.patientName)).toEqual([
+      'Leo Park',
+    ]);
     expect(layoutVisits(day.visits).map((v) => [v.visit.patientName, v.doubleBooked])).toEqual([
       ['Noah Diaz', false],
       ['Leo Park', false],
@@ -202,6 +209,7 @@ describe('provider schedule model', () => {
       schedules: [withVisits(providers[0].schedules[0], [visit('a', 'Noah Diaz', '09:40', 10, { status: 'no show' })])],
     };
     const open = buildProviderDay(onlyNoShow, FIXTURE_DATE);
+    expect(bookedCount(open)).toBe(0);
     expect(minutesOpen(open, BEFORE)).toBe(370);
     expect(bookingWarnings(open, H(9, 40))).toEqual([]);
     expect(fittingGaps(openGaps(open, BEFORE), 30).map((g) => [g.start, g.end])[0]).toEqual([H(8, 30), H(12)]);

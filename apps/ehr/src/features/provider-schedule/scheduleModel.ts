@@ -375,6 +375,9 @@ export const capacityAt = (day: ProviderDay, minute: number): number =>
 /** A no-show still shows (faded) but its time counts as open again, like a cancelled visit's (not shown at all). */
 export const holdsTime = (v: PlacedVisit): boolean => v.visit.status !== 'no show';
 
+/** "N booked": the day's visits that hold time. */
+export const bookedCount = (day: ProviderDay): number => day.visits.filter(holdsTime).length;
+
 /** Visits at `minute` (for a pooled group, members busy then). */
 export const busyAt = (day: ProviderDay, minute: number): number => {
   const overlapping = day.visits.filter((v) => holdsTime(v) && v.start <= minute && v.end > minute);
@@ -649,7 +652,7 @@ export const scheduleOverlapWarnings = (
 
 /** Visits left outside a day's hours (req 31). */
 export const visitsOutside = (visits: PlacedVisit[], ranges: MinuteRange[]): PlacedVisit[] =>
-  visits.filter((v) => !ranges.some((r) => v.start >= r.start && v.end <= r.end));
+  visits.filter((v) => holdsTime(v) && !ranges.some((r) => v.start >= r.start && v.end <= r.end));
 
 // ── Drawing ────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 import { alpha, Box, Chip, Tooltip, Typography, useTheme } from '@mui/material';
 import { ReactElement } from 'react';
 import {
+  bookedCount,
   elsewhereText,
   firstRow,
   fitCount,
@@ -42,7 +43,7 @@ export const daySummaryText = (day: ProviderDay, now: Now): string =>
     ? elsewhereText(day) || 'Not working'
     : [
         dayHoursText(day),
-        `${day.visits.length} booked`,
+        `${bookedCount(day)} booked`,
         ...(day.date < now.date ? [] : [`${minutesOpen(day, now)} min open`]),
       ].join(' · ');
 

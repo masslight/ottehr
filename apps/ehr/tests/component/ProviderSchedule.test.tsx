@@ -121,7 +121,7 @@ describe('Schedule page views', () => {
     );
     const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40am$/ });
     expect(getComputedStyle(noah).opacity).toBe('0.4');
-    expect(daySummaryText(day, BEFORE)).toBe('8:30–12:00, 1:50–4:30 · 1 booked · 370 min open');
+    expect(daySummaryText(day, BEFORE)).toBe('8:30–12:00, 1:50–4:30 · 0 booked · 370 min open');
   });
 
   it('colors visits and service-only hours by visit type, with a legend (C1)', async () => {

@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { Fragment, ReactElement } from 'react';
 import { ProviderScheduleProvider } from 'utils/lib/types/api/schedules/provider-schedule';
 import {
+  bookedCount,
   elsewhereText,
   fitCount,
   fitGaps,
@@ -111,7 +112,7 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
                           {dayHoursText(day)}
                         </Typography>
                         <Typography variant="caption" color="text.secondary">
-                          {day.visits.length} booked{past ? '' : ` · ${minutesOpen(day, now)} min open`}
+                          {bookedCount(day)} booked{past ? '' : ` · ${minutesOpen(day, now)} min open`}
                         </Typography>
                         {fit && (
                           <Typography

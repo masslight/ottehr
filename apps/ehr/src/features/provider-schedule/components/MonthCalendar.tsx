@@ -2,6 +2,7 @@ import { alpha, Box, Button, ButtonBase, Chip, Tooltip, Typography, useTheme } f
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
 import {
+  bookedCount,
   editDayHint,
   elsewhereText,
   fitGaps,
@@ -167,9 +168,9 @@ export function MonthCalendar({
                       {DateTime.fromISO(date).day}
                       {day.changed && CHANGED_CHIP}
                     </Typography>
-                    {!hoursMode && day.visits.length > 0 && (
+                    {!hoursMode && bookedCount(day) > 0 && (
                       <Typography variant="caption" color="text.secondary">
-                        {day.visits.length} booked
+                        {bookedCount(day)} booked
                       </Typography>
                     )}
                   </Box>
