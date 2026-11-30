@@ -3,6 +3,15 @@
  * `assembleProgressNoteInput` feeds it: the visit note read by the section builders, presented as the two
  * whole-chart shapes the composer reads (`chartData` and `additionalChartData`).
  */
+
+// Mock screening-questions with the base config that includes COVID and travel-usa fields so the
+// additionalQuestions composer picks them up. The overlay for this environment provides a
+// customer-specific config without those fields, which would cause the snapshot to diverge.
+vi.mock('utils/lib/ottehr-config/screening-questions', async () => {
+  const { baseScreeningQuestionsConfig } = await import('utils/lib/types/data/screening-questions/config');
+  return { patientScreeningQuestionsConfig: baseScreeningQuestionsConfig };
+});
+
 import { visitNoteToLegacyChartData } from 'utils/lib/helpers/visit-note/visit-note-to-chart-data.helper';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildVisitNote } from '../../src/shared/chart-sections/visit-note';
