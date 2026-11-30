@@ -18,6 +18,13 @@ import CardDisplay from './CardDisplay';
 import NonImageCardComponent from './NonImageCardComponent';
 import UploadComponent from './UploadComponent';
 
+const INSURANCE_CARD_SLOT_IDS: string[] = [
+  INSURANCE_CARD_FRONT_ID,
+  INSURANCE_CARD_BACK_ID,
+  INSURANCE_CARD_FRONT_2_ID,
+  INSURANCE_CARD_BACK_2_ID,
+];
+
 export type AttachmentType = 'image' | 'pdf';
 
 export const COMPRESS_THRESHOLD_MB = 1;
@@ -56,7 +63,8 @@ const FileInput: FC<FileInputProps> = ({
   const [pendingZ3Upload, setPendingZ3Upload] = useState<File | undefined>();
   const [z3UploadState, setZ3UploadState] = useState(UploadState.initial);
   const [compressingImage, setCompressingImage] = useState(false);
-  const { createZ3Object, getInsuranceCardSuggestions, getPhotoIdSuggestions } = paperworkComponentHelpers;
+  const { createZ3Object, getInsuranceCardSuggestions, clearInsuranceCardSuggestions, getPhotoIdSuggestions } =
+    paperworkComponentHelpers;
   // when the user clears an existing value, then uploads a different image, then deletes it, we set the value
   // back to the starting value in the form state since we won't actually be deleting the existing image in that case.
   // this prevents the upload button from appearing, because value exists. this additional state is a hack to make the upload button
@@ -86,6 +94,11 @@ const FileInput: FC<FileInputProps> = ({
   };
 
   const handleClearSelection = useCallback(async () => {
+    // a removed insurance card image must stop contributing suggestions (and any OCR still running
+    // for it must not land) — otherwise its member ID would merge into the next upload's suggestions
+    if (appointment?.id && INSURANCE_CARD_SLOT_IDS.includes(fileName)) {
+      clearInsuranceCardSuggestions?.({ appointmentID: appointment.id, cardSlot: fileName });
+    }
     setZ3UploadState(UploadState.initial);
     setPreviewUrl(null);
     setExistingValueCleared(true);
@@ -96,7 +109,7 @@ const FileInput: FC<FileInputProps> = ({
     } else {
       onChange(defaultVal);
     }
-  }, [attachmentType, defaultVal, onChange]);
+  }, [appointment?.id, attachmentType, clearInsuranceCardSuggestions, defaultVal, fileName, onChange]);
 
   const uploadDescription = useMemo(() => {
     const defaultVal = value; //((defaultValues ?? {})[name]);
@@ -155,12 +168,7 @@ const FileInput: FC<FileInputProps> = ({
           fileContentType: enrichedAttachment.contentType,
           cardSlot: fileName,
         };
-        if (
-          fileName === INSURANCE_CARD_FRONT_ID ||
-          fileName === INSURANCE_CARD_FRONT_2_ID ||
-          fileName === INSURANCE_CARD_BACK_ID ||
-          fileName === INSURANCE_CARD_BACK_2_ID
-        ) {
+        if (INSURANCE_CARD_SLOT_IDS.includes(fileName)) {
           getInsuranceCardSuggestions?.(suggestionsInput).catch((error) =>
             console.error('Failed to fetch insurance card suggestions:', error)
           );
