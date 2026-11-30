@@ -51,7 +51,7 @@ import { ScheduleType, ServiceMode, ServiceVisitType } from 'utils/lib/types/com
 import { GetScheduleRequestParams, GetScheduleResponse } from 'utils/lib/types/data/get-schedule.types';
 import { PatientInfo } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
 import { APIError, isApiError } from 'utils/lib/types/errors';
-import { getAppointmentDurationFromSlot, getTimezone } from 'utils/lib/utils/scheduleUtils';
+import { getAppointmentDurationFromSlot, getSlotAtLocationId, getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { createAppointment, createPatient, createSlot, getLocations, listServiceCategories } from '../api/api';
 import BookableSelect, { BookableMode, BookableTarget } from '../components/BookableSelect';
 import CustomBreadcrumbs from '../components/CustomBreadcrumbs';
@@ -710,6 +710,8 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
           serviceModality: ServiceMode['in-person'],
           walkin: false,
           serviceCategoryCode: serviceCategory,
+          // The office the visit is at, so it shows on that office's Tracking Board (create-slot checks it).
+          atLocationId: target.locationId,
         };
       } else {
         if (!slot) {
@@ -729,6 +731,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
           walkin: false,
           postTelemedLabOnly: visitType === VisitType.InPersonPostTelemed,
           serviceCategoryCode: serviceCategory,
+          atLocationId: getSlotAtLocationId(slot),
         };
       }
       console.log('slot input: ', createSlotInput);

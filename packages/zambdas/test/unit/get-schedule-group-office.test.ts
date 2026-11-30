@@ -172,3 +172,59 @@ describe("get-schedule: a group's own schedules at two offices", () => {
     expect(times.every((t) => t.endsWith(`Schedule/nurse-legacy @ ${RIVERSIDE}`))).toBe(true);
   });
 });
+
+describe("get-schedule: a group's own schedule books at the group's office", () => {
+  const offices = (times: string[]): string[] => [...new Set(times.map((t) => t.split(' @ ')[1]))];
+
+  it('the group link with one office tags every time with that office', async () => {
+    // The reported bug: visits booked through the link got no Location, so the Tracking Board never
+    // showed them.
+    seed(nurseGroup(NORTHSIDE), [schedule('nurse-legacy', hours(8, 10))]);
+    const { statusCode, times, response } = await book({});
+    expect(statusCode).toBe(200);
+    expect(times.length).toBeGreaterThan(0);
+    expect(offices(times)).toEqual([NORTHSIDE]);
+    expect(response.location?.name).toBe('northside');
+  });
+
+  it("uses the schedule's own office when the group lists more", async () => {
+    seed(nurseGroup(NORTHSIDE, RIVERSIDE), [schedule('nurse-riverside', hours(13, 15), RIVERSIDE)]);
+    const { times, response } = await book({});
+    expect(response.pickableLocations).toBeUndefined();
+    expect(offices(times)).toEqual([RIVERSIDE]);
+  });
+
+  it('asks the patient to pick an office when the group books at two', async () => {
+    seed(nurseGroup(NORTHSIDE, RIVERSIDE), [
+      schedule('nurse-northside', hours(8, 10), NORTHSIDE),
+      schedule('nurse-riverside', hours(13, 15), RIVERSIDE),
+    ]);
+    const { statusCode, times, response } = await book({});
+    expect(statusCode).toBe(200);
+    expect(times).toEqual([]);
+    expect(response.pickableLocations?.map((p) => p.slug)).toEqual(['northside', 'riverside']);
+  });
+
+  it("never offers a deactivated office's schedule under the other office", async () => {
+    store.locations = [office(NORTHSIDE, 'northside'), office(RIVERSIDE, 'riverside', 'inactive')];
+    seed(nurseGroup(NORTHSIDE, RIVERSIDE), [
+      schedule('nurse-northside', hours(8, 10), NORTHSIDE),
+      schedule('nurse-riverside', hours(13, 15), RIVERSIDE),
+    ]);
+    const { times } = await book({});
+    expect(times.length).toBeGreaterThan(0);
+    expect(times.every((t) => t.endsWith(`Schedule/nurse-northside @ ${NORTHSIDE}`))).toBe(true);
+  });
+
+  it('a provider schedule books as before', async () => {
+    const role: PractitionerRole = {
+      resourceType: 'PractitionerRole',
+      id: 'pr-1',
+      location: [{ reference: `Location/${NORTHSIDE}` }],
+    };
+    seed(role, [schedule('pr-schedule', hours(8, 10))]);
+    const { times, response } = await book({ scheduleType: 'provider' });
+    expect(response.pickableLocations).toBeUndefined();
+    expect(offices(times)).toEqual([NORTHSIDE]);
+  });
+});

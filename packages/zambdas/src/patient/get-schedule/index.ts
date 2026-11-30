@@ -40,7 +40,7 @@ import { createClinicalOystehrClient } from '../../shared/helpers';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
-import { isEntryAtBookableLocation, isEntryAtLocation } from './helpers';
+import { groupScheduleLocationIds, isEntryAtBookableLocation, isEntryAtLocation } from './helpers';
 import { validateRequestParameters } from './validateRequestParameters';
 
 /**
@@ -265,6 +265,9 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
         const id = getIdFromReference(ref.reference);
         if (id) pairedLocationIds.add(id);
       }
+    } else if (entry.owner.resourceType === 'HealthcareService') {
+      // A group's own schedule books at its office, so its times carry that office like a provider's.
+      for (const id of groupScheduleLocationIds(entry)) pairedLocationIds.add(id);
     }
   }
   if (pairedLocationIds.size > 0) {
@@ -346,19 +349,18 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
         }
         qualifyingLocationIds.add(id);
       }
+    } else if (entry.owner.resourceType === 'HealthcareService') {
+      for (const id of groupScheduleLocationIds(entry)) {
+        const loc = pairedLocationById.get(id);
+        if (!loc || (serviceMode && !locationSupportsServiceMode(loc, serviceMode))) continue;
+        qualifyingLocationIds.add(id);
+      }
     }
   }
 
-  if (atLocationId && atLocation) {
+  if (atLocationId) {
     const pickedLocationId = atLocationId;
-    // A group that books on its own schedule is at the Locations it lists. Only checked when a
-    // Location was picked, so booking the group without one behaves as before.
-    const groupOwnScheduleIsHere =
-      scheduleList.some(
-        (entry) => entry.owner.resourceType === 'HealthcareService' && isEntryAtLocation(entry, pickedLocationId)
-      ) &&
-      (!serviceMode || locationSupportsServiceMode(atLocation, serviceMode));
-    if (!qualifyingLocationIds.has(atLocationId) && !groupOwnScheduleIsHere) {
+    if (!qualifyingLocationIds.has(atLocationId)) {
       return {
         statusCode: 400,
         body: JSON.stringify({
@@ -408,6 +410,15 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
   // stamp and create-appointment falls back to its actor walk.
   const effectiveAtLocationId =
     atLocationId ?? (qualifyingLocationIds.size === 1 ? Array.from(qualifyingLocationIds)[0] : undefined);
+  if (!atLocationId && effectiveAtLocationId) {
+    // The one office left: a group schedule at a deactivated office, or one that can't serve this
+    // mode, mustn't have its times tagged with this office.
+    const atOffice = scheduleList.filter(
+      (entry) => entry.owner.resourceType !== 'HealthcareService' || isEntryAtLocation(entry, effectiveAtLocationId)
+    );
+    scheduleList.length = 0;
+    scheduleList.push(...atOffice);
+  }
 
   // Stamp the originating group on each vended Slot when this is a group
   // booking. The scheduleOwner is the group HS itself (slug → owner via

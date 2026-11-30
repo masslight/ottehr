@@ -14,7 +14,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataTestIds } from '../../src/constants/data-test-ids';
 import { CheckBeforeBooking } from '../../src/features/provider-schedule/addVisit/ScheduleBookingSummary';
 import AddPatient from '../../src/pages/AddPatient';
-import { FIXTURE_DATE, fixtureResponse, LIN, NORTHSIDE, WHITAKER } from '../unit/provider-schedule-fixture';
+import {
+  FIXTURE_DATE,
+  fixtureGroups,
+  fixtureResponse,
+  LAB_GROUP,
+  LIN,
+  NORTHSIDE,
+  WHITAKER,
+} from '../unit/provider-schedule-fixture';
 
 // `routerState` stands in for what ScheduledFollowupParentSelector passes through
 // `navigate(..., { state })`; MemoryRouter is the only way to seed it without
@@ -91,7 +99,7 @@ vi.mock('../../src/hooks/useAppClients', () => ({
   useApiClients: () => mockApiClients,
 }));
 // A booking started on the Schedule page loads the provider's day (L2 test below).
-const scheduleApi = vi.hoisted(() => ({ getProviderScheduleView: vi.fn() }));
+const scheduleApi = vi.hoisted(() => ({ getProviderScheduleView: vi.fn(), createSlot: vi.fn() }));
 vi.mock('../../src/api/api', async () => ({ ...(await vi.importActual('../../src/api/api')), ...scheduleApi }));
 
 describe('AddVisit', () => {
@@ -298,6 +306,63 @@ describe('AddVisit', () => {
         expect(within(dialog).getByText("Blocked on Avery Lin's schedule (12:00pm–1:50pm).")).toBeTruthy();
         expect(within(dialog).getByRole('button', { name: 'Book anyway' })).toBeTruthy();
         expect(within(dialog).getAllByText('Check before booking')).toHaveLength(1);
+      } finally {
+        mockApiClients.oystehrZambda = null;
+      }
+    }, 15000);
+
+    it("books a group's own schedule at the schedule's office, so the visit shows on that office's Tracking Board", async () => {
+      // The reported bug: the Slot carried no office, so the visit was saved with no Location.
+      const user = userEvent.setup();
+      mockApiClients.oystehrZambda = {};
+      const [lab] = fixtureGroups();
+      lab.schedules = lab.schedules.map((s) => ({ ...s, allServices: true }));
+      scheduleApi.getProviderScheduleView.mockResolvedValue({ ...fixtureResponse(), groups: [lab] });
+      scheduleApi.createSlot.mockRejectedValue(new Error('stop here'));
+      const params = new URLSearchParams({
+        scheduleGroup: LAB_GROUP,
+        scheduleLocation: NORTHSIDE,
+        scheduleStart: `${FIXTURE_DATE}T10:30:00.000-06:00`,
+      });
+      try {
+        render(
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <MemoryRouter initialEntries={[`/visits/add?${params.toString()}`]}>
+              <AddPatient />
+            </MemoryRouter>
+          </QueryClientProvider>
+        );
+        await screen.findByDisplayValue('Lab · Northside');
+
+        const phoneNumberInput = screen.getByTestId(dataTestIds.addPatientPage.mobilePhoneInput).querySelector('input');
+        await user.click(phoneNumberInput!);
+        await user.paste('1234567890');
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.searchForPatientsButton));
+        const notFoundButton = await screen.findByTestId(dataTestIds.addPatientPage.patientNotFoundButton);
+        await user.click(notFoundButton);
+        await waitForElementToBeRemoved(notFoundButton);
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.firstNameInput).querySelector('input')!);
+        await user.paste('John');
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.lastNameInput).querySelector('input')!);
+        await user.paste('Doe');
+        await user.click(await screen.findByPlaceholderText('MM/DD/YYYY'));
+        await user.paste('01/01/2000');
+        await user.click(
+          screen.getByTestId(dataTestIds.addPatientPage.sexAtBirthDropdown).querySelector('[role="combobox"]')!
+        );
+        await user.click(await screen.findByText('Male'));
+        await selectServiceCategory(user, screen);
+        await user.click(
+          screen.getByTestId(dataTestIds.addPatientPage.reasonForVisitDropdown).querySelector('[role="combobox"]')!
+        );
+        await user.click((await screen.findAllByRole('option'))[0]);
+
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
+        await waitFor(() => expect(scheduleApi.createSlot).toHaveBeenCalled());
+        expect(scheduleApi.createSlot.mock.calls[0][0]).toMatchObject({
+          scheduleId: lab.schedules[0].scheduleId,
+          atLocationId: NORTHSIDE,
+        });
       } finally {
         mockApiClients.oystehrZambda = null;
       }
