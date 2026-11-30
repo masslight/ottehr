@@ -1,6 +1,6 @@
 import { Alert, Box, Button, Chip, CircularProgress, Link, Paper, Stack, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
-import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import PageContainer from 'src/layout/PageContainer';
@@ -14,6 +14,7 @@ import { DOW } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { DayGrid, DayGridColumn, ScrollRequest } from '../components/DayGrid';
 import { daySummaryText } from '../components/DayHoverCard';
+import { EDIT_HOURS, EditHoursPen, PAST_DATE_PEN_HINT, SHOW_PEN_ON_HOVER } from '../components/EditHoursPen';
 import { DayHoursPanel, disabledHint, HoursPanelEmpty, WeekHoursPanel } from '../components/HoursPanels';
 import { CHANGED_CHIP, HoursSelection, MonthCalendar, OutsideChip } from '../components/MonthCalendar';
 import { MonthStrip, ProviderRow, WeekTable } from '../components/ProviderTables';
@@ -210,7 +211,15 @@ export default function ProviderSchedulePage(): ReactElement {
   const [visitCard, setVisitCard] = useState<{ visit: LaidOutVisit; day: ProviderDay }>();
   const [selection, setSelection] = useState<HoursSelection>();
   const [scrollTo, setScrollTo] = useState<ScrollRequest>();
-  useEffect(() => setSelection(undefined), [providerId, view, mode, startDate, locationIds.length]);
+  // A Day pencil opens its date's editor once the page has switched to that provider's Week in Hours.
+  const editOnSwitch = useRef<string>();
+  useEffect(() => {
+    setSelection(editOnSwitch.current ? { type: 'day', date: editOnSwitch.current } : undefined);
+    editOnSwitch.current = undefined;
+  }, [providerId, view, mode, startDate, locationIds.length]);
+  // The pencil by a name: that provider alone with Hours on, as if picked by hand.
+  const editHours = (practitionerId: string, patch: Record<string, string> = {}): void =>
+    onSchedulesChange([practitionerId], { mode: 'hours', ...patch });
 
   const openDay = (d: string): void => update({ view: 'day', date: d, mode: undefined });
   // Find room with a visit type counts only the schedules that offer it (F2).
@@ -277,10 +286,41 @@ export default function ProviderSchedulePage(): ReactElement {
       </Empty>
     );
   } else if (view === 'day') {
+    const pen = (day: ProviderDay): ReactNode => {
+      if (!canEditHours) return null;
+      if (day.group?.strategy === 'pools-providers') {
+        const names = day.group.members.map((m) => m.provider.name).join(', ');
+        return (
+          <EditHoursPen
+            disabled
+            title={`This group's hours come from its members: ${names}. Edit a member's hours from their column.`}
+          />
+        );
+      }
+      if (day.group) {
+        // One schedule at the picked locations opens it on its Schedule tab; several open the group's page.
+        const schedules = day.provider.schedules;
+        const to =
+          schedules.length === 1 ? `/admin/schedule/id/${schedules[0].scheduleId}` : `/admin/group/id/${day.group.id}`;
+        return <EditHoursPen title="Edit hours in Admin" to={to} />;
+      }
+      const past = day.date < now.date;
+      return (
+        <EditHoursPen
+          title={past ? PAST_DATE_PEN_HINT : EDIT_HOURS}
+          disabled={past}
+          onClick={() => {
+            if (!editDayHint(day, now)) editOnSwitch.current = day.date;
+            editHours(day.provider.practitionerId, { view: 'week' });
+          }}
+        />
+      );
+    };
     const header = (day: ProviderDay, kind?: string): ReactNode => (
       <>
-        <Typography variant="body2" fontWeight={500}>
+        <Typography variant="body2" fontWeight={500} sx={SHOW_PEN_ON_HOVER}>
           {day.provider.name}
+          {pen(day)}
           {day.changed && CHANGED_CHIP}
         </Typography>
         {kind && (
@@ -336,7 +376,15 @@ export default function ProviderSchedulePage(): ReactElement {
       </>
     );
   } else if (!single) {
-    const tableProps = { rows, dates, now, fitLength, showLocations: locationIds.length > 1, onOpenDay: openDay };
+    const tableProps = {
+      rows,
+      dates,
+      now,
+      fitLength,
+      showLocations: locationIds.length > 1,
+      onOpenDay: openDay,
+      onEditHours: canEditHours ? (id: string) => editHours(id) : undefined,
+    };
     body =
       view === 'week' ? (
         <WeekTable {...tableProps} />

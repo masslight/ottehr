@@ -16,6 +16,7 @@ import {
   totalMinutes,
 } from '../scheduleModel';
 import { dayHoursText, DayHoverCard, fitText } from './DayHoverCard';
+import { EDIT_HOURS, EditHoursPen, SHOW_PEN_ON_HOVER } from './EditHoursPen';
 
 export interface ProviderRow {
   provider: ProviderScheduleProvider;
@@ -29,13 +30,23 @@ interface TableProps {
   fitLength: number;
   showLocations: boolean;
   onOpenDay: (date: string) => void;
+  /** Only for users who can edit hours: the pencil by each name opens that provider alone in Hours. */
+  onEditHours?: (practitionerId: string) => void;
 }
 
 const locationsOf = (row: ProviderRow): string =>
   [...new Set(row.provider.schedules.map((s) => s.locationName))].join(', ');
 
 /** Week with all providers: one row per provider, a cell per day (req 20). */
-export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDay }: TableProps): ReactElement {
+export function WeekTable({
+  rows,
+  dates,
+  now,
+  fitLength,
+  showLocations,
+  onOpenDay,
+  onEditHours,
+}: TableProps): ReactElement {
   const theme = useTheme();
   return (
     <Box sx={{ overflowX: 'auto', p: 2 }}>
@@ -62,9 +73,12 @@ export function WeekTable({ rows, dates, now, fitLength, showLocations, onOpenDa
         <tbody>
           {rows.map((row) => (
             <tr key={row.provider.practitionerId}>
-              <Box component="td" sx={{ verticalAlign: 'top', pr: 1, whiteSpace: 'nowrap' }}>
+              <Box component="td" sx={{ verticalAlign: 'top', pr: 1, whiteSpace: 'nowrap', ...SHOW_PEN_ON_HOVER }}>
                 <Typography variant="body2" fontWeight={500}>
                   {row.provider.name}
+                  {onEditHours && (
+                    <EditHoursPen title={EDIT_HOURS} onClick={() => onEditHours(row.provider.practitionerId)} />
+                  )}
                 </Typography>
                 {showLocations && (
                   <Typography variant="caption" color="text.secondary">
@@ -161,6 +175,7 @@ export function MonthStrip({
   showLocations,
   onOpenDay,
   onOpenProvider,
+  onEditHours,
 }: MonthStripProps): ReactElement {
   const theme = useTheme();
   const weekStart = (d: string, i: number): boolean => i > 0 && DateTime.fromISO(d).weekday === 1;
@@ -189,7 +204,7 @@ export function MonthStrip({
         <tbody>
           {rows.map((row) => (
             <tr key={row.provider.practitionerId}>
-              <Box component="td" sx={{ pr: 1.5, whiteSpace: 'nowrap' }}>
+              <Box component="td" sx={{ pr: 1.5, whiteSpace: 'nowrap', ...SHOW_PEN_ON_HOVER }}>
                 <Link
                   component="button"
                   underline="hover"
@@ -200,6 +215,9 @@ export function MonthStrip({
                 >
                   {row.provider.name}
                 </Link>
+                {onEditHours && (
+                  <EditHoursPen title={EDIT_HOURS} onClick={() => onEditHours(row.provider.practitionerId)} />
+                )}
                 {showLocations && (
                   <Typography variant="caption" color="text.secondary" component="div">
                     {locationsOf(row)}

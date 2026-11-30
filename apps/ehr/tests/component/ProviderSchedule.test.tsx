@@ -5,7 +5,7 @@ import { Schedule } from 'fhir/r4b';
 import { DateTime, Settings } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { SCHEDULE_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
@@ -15,6 +15,7 @@ import { ScheduleOverridesComponent } from '../../src/components/schedule/Schedu
 import { scheduleReturnUrl } from '../../src/features/provider-schedule/addVisit/useScheduleBooking';
 import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/components/DayGrid';
 import { daySummaryText, fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
+import { PAST_DATE_PEN_HINT } from '../../src/features/provider-schedule/components/EditHoursPen';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
 import { LengthStepper, MIN_LENGTH_HINT } from '../../src/features/provider-schedule/components/LengthStepper';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
@@ -1204,5 +1205,122 @@ describe('Why-hovers, helper text and errors', () => {
     expect(screen.queryByText(/move them from the day view/)).toBeNull();
     expect(screen.queryByText(/Visit Details/)).toBeNull();
     expect(screen.getByText(/They stay booked; staff can cancel or rebook them if needed\./)).toBeTruthy();
+  });
+});
+
+describe('Edit hours pencil by a name', () => {
+  // Earlier tests' links leave a Schedules pick in this browser.
+  beforeEach(() => localStorage.removeItem('provider-schedule.schedules'));
+  afterEach(() => {
+    Settings.now = () => Date.now();
+    localStorage.removeItem('provider-schedule.schedules');
+  });
+  const withGroups = (): ReturnType<typeof fixtureResponse> => ({ ...fixtureResponse(), groups: fixtureGroups() });
+  const dayUrl = `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`;
+  // The fixture day is still ahead.
+  const beforeFixtureDay = (): void => {
+    const millis = DateTime.fromISO(`${BEFORE.date}T12:00`, { zone: 'America/Chicago' }).toMillis();
+    Settings.now = () => millis;
+  };
+  function Url(): ReactNode {
+    const location = useLocation();
+    return <span data-testid="url">{location.pathname + location.search}</span>;
+  }
+  const url = (): URL => new URL(screen.getByTestId('url').textContent!, 'http://x');
+  const nameBox = async (name: string): Promise<HTMLElement> => {
+    const grid = await screen.findByTestId('schedule-day-grid');
+    return within(grid).getByText(name);
+  };
+
+  it('is not there for staff who cannot edit hours', async () => {
+    user.roles = ['Staff'];
+    api.getProviderScheduleView.mockResolvedValue(withGroups());
+    wrap(<ProviderSchedulePage />, dayUrl);
+    await screen.findByTestId('schedule-day-grid');
+    expect(screen.queryByRole('button', { name: 'Edit hours' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit hours in Admin' })).toBeNull();
+    cleanup();
+    wrap(<ProviderSchedulePage />, `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+    await screen.findByTestId('schedule-month-strip');
+    expect(screen.queryByRole('button', { name: 'Edit hours' })).toBeNull();
+  });
+
+  it('Day: opens that provider alone in Week with Hours on and the date open in the day editor', async () => {
+    user.roles = ['Administrator'];
+    beforeFixtureDay();
+    wrap(
+      <>
+        <ProviderSchedulePage />
+        <Url />
+      </>,
+      dayUrl
+    );
+    await userEvent.click(within(await nameBox('Avery Lin')).getByRole('button', { name: 'Edit hours' }));
+    expect(url().searchParams.get('view')).toBe('week');
+    expect(url().searchParams.get('schedules')).toBe(LIN);
+    expect(url().searchParams.get('mode')).toBe('hours');
+    expect(url().searchParams.get('date')).toBe(FIXTURE_DATE);
+    const panel = await screen.findByTestId('schedule-hours-panel');
+    expect(within(panel).getByText(/^Avery Lin · normal Thu/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Hours' }) as HTMLElement).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Day: a past date has the pencil disabled and says why', async () => {
+    user.roles = ['Manager'];
+    wrap(<ProviderSchedulePage />, dayUrl);
+    const pen = within(await nameBox('Avery Lin')).getByRole('button', { name: PAST_DATE_PEN_HINT });
+    expect((pen as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.hover(pen.parentElement!);
+    expect(await screen.findByRole('tooltip')).toBeTruthy();
+  });
+
+  it('Month with all providers: opens that provider alone with Hours on', async () => {
+    user.roles = ['Customer Support'];
+    wrap(
+      <>
+        <ProviderSchedulePage />
+        <Url />
+      </>,
+      `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}`
+    );
+    const strip = await screen.findByTestId('schedule-month-strip');
+    const row = within(strip).getByText('Priya Nair').closest('td')!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Edit hours' }));
+    expect(url().searchParams.get('view')).toBe('month');
+    expect(url().searchParams.get('schedules')).toBe(NAIR);
+    expect(url().searchParams.get('mode')).toBe('hours');
+    expect(await screen.findByTestId('schedule-month-calendar')).toBeTruthy();
+    expect(screen.getByTestId('schedule-hours-panel')).toBeTruthy();
+  });
+
+  it("Day: a group's own schedule opens its Admin schedule page", async () => {
+    user.roles = ['Administrator'];
+    api.getProviderScheduleView.mockResolvedValue(withGroups());
+    wrap(
+      <>
+        <ProviderSchedulePage />
+        <Url />
+      </>,
+      dayUrl
+    );
+    const scheduleId = fixtureGroups()[0].schedules[0].scheduleId;
+    const link = within(await nameBox('Lab')).getByRole('link', { name: 'Edit hours in Admin' });
+    expect(link.getAttribute('href')).toBe(`/admin/schedule/id/${scheduleId}`);
+    await userEvent.click(link);
+    expect(url().pathname).toBe(`/admin/schedule/id/${scheduleId}`);
+  });
+
+  it("Day: a pooled group's pencil is disabled and names the members whose hours it uses", async () => {
+    user.roles = ['Administrator'];
+    beforeFixtureDay();
+    api.getProviderScheduleView.mockResolvedValue(withGroups());
+    wrap(<ProviderSchedulePage />, dayUrl);
+    const hint =
+      "This group's hours come from its members: Avery Lin, Priya Nair. Edit a member's hours from their column.";
+    const pen = within(await nameBox('Pediatrics group')).getByRole('button', { name: hint });
+    expect((pen as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.hover(pen.parentElement!);
+    expect(await screen.findByRole('tooltip')).toBeTruthy();
+    expect(screen.getAllByText(hint).length).toBeGreaterThan(0);
   });
 });
