@@ -13,6 +13,7 @@ import { FlowsheetVisitsCard } from './FlowsheetVisitsCard';
 interface FlowsheetsProps {
   patientId: string;
   currentEncounterId?: string;
+  includeFutureVisits?: boolean;
   unitSystem: VitalsHeaderUnitSystem;
 }
 
@@ -40,10 +41,20 @@ const FlowsheetBody = ({ definition, visits, currentEncounterId, unitSystem }: F
   );
 };
 
-export const Flowsheets = ({ patientId, currentEncounterId, unitSystem }: FlowsheetsProps): ReactElement => {
+export const Flowsheets = ({
+  patientId,
+  currentEncounterId,
+  includeFutureVisits,
+  unitSystem,
+}: FlowsheetsProps): ReactElement => {
   const [selectedId, setSelectedId] = useState<FlowsheetId>(FLOWSHEETS[0].id);
   const selected = FLOWSHEETS.find((flowsheet) => flowsheet.id === selectedId) ?? FLOWSHEETS[0];
-  const { data, isPending, error } = useGetFlowsheet({ patientId, flowsheetId: selected.id, currentEncounterId });
+  const { data, isPending, error } = useGetFlowsheet({
+    patientId,
+    flowsheetId: selected.id,
+    currentEncounterId,
+    includeFutureVisits,
+  });
 
   return (
     <Stack spacing={2}>

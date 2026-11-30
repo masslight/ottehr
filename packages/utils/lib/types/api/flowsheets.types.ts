@@ -11,6 +11,7 @@ export const GetFlowsheetInputSchema = z.object({
   patientId: z.string().uuid(),
   flowsheetId: z.enum(FLOWSHEET_IDS),
   currentEncounterId: z.string().uuid().optional(),
+  includeFutureVisits: z.boolean().optional(),
 });
 export type GetFlowsheetInput = z.infer<typeof GetFlowsheetInputSchema>;
 

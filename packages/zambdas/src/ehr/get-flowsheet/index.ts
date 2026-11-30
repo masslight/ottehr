@@ -29,13 +29,13 @@ const FLOWSHEETS: Record<
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   await requireUserWithRole(getUserToken(input), input.secrets, ALL_EHR_STAFF_ROLES);
-  const { patientId, flowsheetId, currentEncounterId, secrets } = validateWithSchema(GetFlowsheetInputSchema, input);
+  const { patientId, flowsheetId, secrets, ...columnOptions } = validateWithSchema(GetFlowsheetInputSchema, input);
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
   const output: GetFlowsheetOutput = {
-    visits: await FLOWSHEETS[flowsheetId](oystehr, patientId, { now: DateTime.now(), currentEncounterId }),
+    visits: await FLOWSHEETS[flowsheetId](oystehr, patientId, { now: DateTime.now(), ...columnOptions }),
   };
   return { statusCode: 200, body: JSON.stringify(output) };
 });

@@ -5,6 +5,7 @@ import { VitalAlertCriticality, VitalFieldNames } from 'utils/lib/types/api/char
 import { FlowsheetVisit, GetFlowsheetInput } from 'utils/lib/types/api/flowsheets.types';
 import { VitalsHeaderUnitSystem } from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PatientFlowsheets } from '../../src/features/flowsheets/components/PatientFlowsheets';
 import { VisitFlowsheets } from '../../src/features/flowsheets/pages/VisitFlowsheets';
 import { routesInPerson } from '../../src/features/visits/in-person/routing/routesInPerson';
 
@@ -150,6 +151,55 @@ describe('the visit Flowsheets page', () => {
     renderPage();
     expect(screen.getByText('Could not load the flowsheet. Please try again.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('the patient record Flowsheets tab', () => {
+  const renderTab = (): ReturnType<typeof render> =>
+    render(
+      <MemoryRouter>
+        <PatientFlowsheets patientId="p1" />
+      </MemoryRouter>
+    );
+
+  it('has the title with the Metric/Imperial switch next to it and opens on the Vitals tab', () => {
+    practiceSetting = 'imperial';
+    renderTab();
+    const title = screen.getByRole('heading', { name: 'Flowsheets' });
+    expect(within(title.parentElement!).getByRole('button', { name: 'Imperial' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('tab', { name: 'Vitals' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('asks for every visit, future ones included, and for no opened visit', () => {
+    renderTab();
+    expect(useGetFlowsheet).toHaveBeenCalledWith({
+      patientId: 'p1',
+      flowsheetId: 'vitals',
+      currentEncounterId: undefined,
+      includeFutureVisits: true,
+    });
+  });
+
+  it('marks no column as "This visit" and shows the same table, charts and Visits table', () => {
+    renderTab();
+    expect(screen.queryByText('This visit')).not.toBeInTheDocument();
+    expect(cellTexts(gridRow('Heart rate (/min)'))).toEqual(['92 + 1 more', '-', '182']);
+    expect(screen.getAllByTestId('chart')).toHaveLength(2);
+    expect(within(screen.getByRole('table', { name: 'Visits' })).getAllByRole('row')).toHaveLength(4);
+  });
+
+  it('switches units for the table without remembering the pick', async () => {
+    practiceSetting = 'imperial';
+    const { unmount } = renderTab();
+    expect(cellTexts(gridRow('Weight (lbs)'))).toEqual(['12.79', '-', '-']);
+    await userEvent.click(screen.getByRole('button', { name: 'Metric' }));
+    expect(cellTexts(gridRow('Weight (kg)'))).toEqual(['5.80', '-', '-']);
+    unmount();
+    renderTab();
+    expect(pressed('Imperial')).toBe('true');
   });
 });
 
