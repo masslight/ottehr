@@ -125,7 +125,6 @@ describe('removeFaceFromInsuranceCardSuggestions', () => {
     expect(afterBackRemoved?.fields).toMatchObject({ payer: 'TRICARE', memberFirstName: 'MARIAH', memberId: null });
     expect(afterBackRemoved?.faces).toEqual({ front });
 
-    // a front without a member ID uploaded afterwards must not pick up the removed back's ID
     const newFront = response({ payer: 'TRICARE', memberFirstName: 'MARIAH' });
     expect(addFaceToInsuranceCardSuggestions(afterBackRemoved, 'front', newFront).fields?.memberId).toBeNull();
   });

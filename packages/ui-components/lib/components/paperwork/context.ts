@@ -39,10 +39,7 @@ export interface PaperworkComponentHelpers {
   getInsuranceCardSuggestions:
     | ((input: CardSuggestionsInput) => Promise<GetInsuranceCardSuggestionsResponse>)
     | undefined;
-  /** FileInput: the patient removed an insurance card image — drop its suggestions and ignore any OCR still in flight for it */
-  clearInsuranceCardSuggestions:
-    | ((input: Pick<CardSuggestionsInput, 'appointmentID' | 'cardSlot'>) => void)
-    | undefined;
+  clearInsuranceCardSuggestions?: (input: Pick<CardSuggestionsInput, 'appointmentID' | 'cardSlot'>) => void;
   /** FileInput (photo ID front) */
   getPhotoIdSuggestions: ((input: CardSuggestionsInput) => Promise<GetPhotoIdSuggestionsResponse>) | undefined;
   /** AiInterview */

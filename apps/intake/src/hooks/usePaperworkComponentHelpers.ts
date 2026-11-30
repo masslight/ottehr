@@ -22,10 +22,6 @@ const insuranceOrdinalForCardSlot = (cardSlot: string): 1 | 2 => (cardSlot.endsW
 
 const insuranceFaceForCardSlot = (cardSlot: string): 'front' | 'back' => (cardSlot.includes('back') ? 'back' : 'front');
 
-// Bumped whenever a card slot is cleared or re-uploaded; an OCR response only lands in the cache if
-// its slot's counter is still the value it started with, so a response for a removed (or replaced)
-// image can't repopulate the suggestions. Module-level because several pages each call this hook,
-// while the clear and the in-flight OCR call may come from different instances.
 const insuranceCardRequestGenerations = new Map<string, number>();
 const bumpInsuranceCardRequestGeneration = (appointmentID: string, cardSlot: string): number => {
   const key = `${appointmentID}:${cardSlot}`;
@@ -99,14 +95,10 @@ export const usePaperworkComponentHelpers = (): PaperworkComponentHelpers => {
     const generation = bumpInsuranceCardRequestGeneration(input.appointmentID, cardSlot);
     const response = await api.getInsuranceCardSuggestions(zambdaInput, tokenlessZambdaClient);
     if (!isCurrentInsuranceCardRequest(input.appointmentID, cardSlot, generation)) {
-      // the image was cleared or replaced while OCR was running: its result must not be shown
       return response;
     }
     const ordinal = insuranceOrdinalForCardSlot(cardSlot);
     const face = insuranceFaceForCardSlot(cardSlot);
-    // Both faces are kept inside the observed cache entry (see InsuranceCardSuggestionsCacheEntry)
-    // so uploading one face never wipes the other's suggestions. The functional update reads the
-    // entry at write time, so two uploads resolving close together can't clobber each other.
     queryClient.setQueryData<InsuranceCardSuggestionsCacheEntry>(
       ['insurance-card-suggestions', input.appointmentID, ordinal],
       (existing) => addFaceToInsuranceCardSuggestions(existing, face, response)

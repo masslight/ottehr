@@ -94,8 +94,6 @@ const FileInput: FC<FileInputProps> = ({
   };
 
   const handleClearSelection = useCallback(async () => {
-    // a removed insurance card image must stop contributing suggestions (and any OCR still running
-    // for it must not land) — otherwise its member ID would merge into the next upload's suggestions
     if (appointment?.id && INSURANCE_CARD_SLOT_IDS.includes(fileName)) {
       clearInsuranceCardSuggestions?.({ appointmentID: appointment.id, cardSlot: fileName });
     }
