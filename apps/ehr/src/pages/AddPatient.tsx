@@ -24,6 +24,7 @@ import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { lengthRefusalWarning } from 'src/features/provider-schedule/addVisit/lengthRefusalWarning';
 import {
   CheckBeforeBooking,
   ScheduleBookingSummary,
@@ -754,9 +755,9 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
         },
         slotId: persistedSlot.id!,
         ...(followUpOptions && { followUpOptions }),
-        // Only after staff confirmed "Check before booking"; other Schedule bookings get the server's
+        // Only after staff confirmed "Check before booking"; other bookings get the server's
         // availability check. The server honours this for staff only (req 14).
-        ...(scheduleBooking && scheduleWarningsConfirmed && { overrideAvailability: true }),
+        ...(scheduleWarningsConfirmed && { overrideAvailability: true }),
       };
 
       let response;
@@ -765,6 +766,16 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
         response = await createAppointment(oystehrZambda, zambdaParams);
       } catch (error) {
         console.error(`Failed to add patient: ${error}`);
+        // A picked open time made longer than its service runs into taken time: warn, and let staff book anyway.
+        const longer = lengthOverride !== undefined && !scheduleBooking && !scheduleWarningsConfirmed && slot;
+        const warning = longer
+          ? lengthRefusalWarning(error, lengthOverride, getAppointmentDurationFromSlot(slot))
+          : undefined;
+        if (warning) {
+          setLoading(false);
+          setScheduleConfirm([warning]);
+          return;
+        }
         enqueueSnackbar('An unexpected error occurred, please try again.', { variant: 'error' });
         apiErr = true;
       }
