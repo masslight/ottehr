@@ -584,7 +584,7 @@ describe('Groups and the Schedules field', () => {
     localStorage.removeItem('provider-schedule.schedules');
   });
 
-  it('ticking a pooled group shows its column without the member columns, in Day only', async () => {
+  it('ticking a pooled group shows its column without the member columns', async () => {
     api.getProviderScheduleView.mockResolvedValue(withGroups());
     wrap(
       <ProviderSchedulePage />,
@@ -595,12 +595,6 @@ describe('Groups and the Schedules field', () => {
       el.getAttribute('data-testid')!.replace('schedule-column-', '')
     );
     expect(keys).toEqual([LAB_GROUP, PEDS_GROUP]);
-    cleanup();
-    wrap(
-      <ProviderSchedulePage />,
-      `/schedule?view=week&date=${FIXTURE_DATE}&location=${NORTHSIDE}&schedules=${PEDS_GROUP}`
-    );
-    expect(await screen.findByText('Groups show in Day only. Tick a provider, or switch to Day.')).toBeTruthy();
   });
 
   it('books a pooled group with a member free at that time, and a group’s own schedule without a provider', () => {
@@ -640,6 +634,193 @@ describe('Groups and the Schedules field', () => {
     const url = new URL(scheduleBookingUrl({ day: lab, minute: H(10) }), 'http://x');
     expect(url.searchParams.get('scheduleGroup')).toBe(LAB_GROUP);
     expect(url.searchParams.has('scheduleProvider')).toBe(false);
+  });
+});
+
+describe('Groups in Week and Month', () => {
+  const withGroups = (): ReturnType<typeof fixtureResponse> => ({ ...fixtureResponse(), groups: fixtureGroups() });
+  const groupRows = (): {
+    group: ReturnType<typeof fixtureGroups>[number];
+    days: ReturnType<typeof buildGroupDay>[];
+  }[] => {
+    const response = withGroups();
+    return response.groups.map((group) => ({
+      group,
+      days: [buildGroupDay(group, FIXTURE_DATE, response.providers)],
+    }));
+  };
+  const tableProps = {
+    rows: [{ provider: fixtureResponse().providers[0], days: [lin] }],
+    dates: [FIXTURE_DATE],
+    now: BEFORE,
+    showLocations: false,
+  };
+  // The fixture day is still ahead.
+  const beforeFixtureDay = (): void => {
+    const millis = DateTime.fromISO(`${BEFORE.date}T12:00`, { zone: 'America/Chicago' }).toMillis();
+    Settings.now = () => millis;
+  };
+  afterEach(() => {
+    Settings.now = () => Date.now();
+    localStorage.removeItem('provider-schedule.schedules');
+  });
+  function Url(): ReactNode {
+    const location = useLocation();
+    return <span data-testid="url">{location.pathname + location.search}</span>;
+  }
+
+  it('Week puts a Groups section above the providers: hours, booked and visits that still fit, or minutes open', async () => {
+    const onOpenDay = vi.fn();
+    wrap(<WeekTable {...tableProps} groupRows={groupRows()} fitLength={0} onOpenDay={onOpenDay} />);
+    const table = screen.getByTestId('schedule-week-table');
+    const labels = Array.from(table.querySelectorAll('tr'))
+      .map((tr) => tr.textContent)
+      .filter((t) => t === 'Groups' || t === 'Providers');
+    expect(labels).toEqual(['Groups', 'Providers']);
+    expect(screen.getByText('Own schedule · 2 at a time')).toBeTruthy();
+    expect(screen.getByText('Pooled · 2 providers')).toBeTruthy();
+    const lab = screen.getByRole('button', { name: 'Lab, Thu, Nov 19' });
+    expect(lab.textContent).toBe('8:00–12:00' + '3 booked · 30 more');
+    expect(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }).textContent).toBe(
+      '8:00–12:00, 1:00–5:00' + '2 providers · 820 min open'
+    );
+    await userEvent.click(lab);
+    expect(onOpenDay).toHaveBeenCalledWith(FIXTURE_DATE);
+  });
+
+  it('Week with Find room counts visits of the picked length and turns green', () => {
+    wrap(<WeekTable {...tableProps} groupRows={groupRows()} fitLength={30} onOpenDay={vi.fn()} />);
+    const lab = screen.getByRole('button', { name: 'Lab, Thu, Nov 19' });
+    expect(lab.textContent).toContain('3 booked · 14 more');
+    expect(lab.textContent).toContain('14 fit 30m · first 8:00am');
+    expect(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }).textContent).toContain(
+      '26 fit 30m · first 8:00am'
+    );
+  });
+
+  it('Month shows the visits that still fit, or minutes open, and the Find room count', () => {
+    const { rerender } = wrap(
+      <MonthStrip {...tableProps} groupRows={groupRows()} fitLength={0} onOpenDay={vi.fn()} onOpenProvider={vi.fn()} />
+    );
+    expect(screen.getByRole('button', { name: 'Lab, Thu, Nov 19' }).textContent).toBe('30');
+    expect(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }).textContent).toBe('820');
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <MonthStrip
+            {...tableProps}
+            groupRows={groupRows()}
+            fitLength={30}
+            onOpenDay={vi.fn()}
+            onOpenProvider={vi.fn()}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole('button', { name: 'Lab, Thu, Nov 19' }).textContent).toBe('14');
+    expect(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }).textContent).toBe('26');
+  });
+
+  it('hovering a group day draws it like its Day column', async () => {
+    wrap(<WeekTable {...tableProps} groupRows={groupRows()} fitLength={0} onOpenDay={vi.fn()} />);
+    await userEvent.hover(screen.getByRole('button', { name: 'Lab, Thu, Nov 19' }));
+    const lab = await screen.findByRole('tooltip');
+    expect(within(lab).getByText('Thu, Nov 19 · Northside · 2 at a time')).toBeTruthy();
+    expect(within(lab).getByText('8:00–12:00 · 3 booked · 30 more')).toBeTruthy();
+    expect(within(lab).getAllByText('2 open')).toHaveLength(2);
+    await userEvent.unhover(screen.getByRole('button', { name: 'Lab, Thu, Nov 19' }));
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    await userEvent.hover(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }));
+    const peds = await screen.findByRole('tooltip');
+    expect(within(peds).getByText('Thu, Nov 19 · Northside · Avery Lin, Priya Nair')).toBeTruthy();
+    expect(within(peds).getByText('8:00–12:00, 1:00–5:00 · 2 providers · 820 min open')).toBeTruthy();
+    expect(within(peds).getAllByText('AL').length).toBeGreaterThan(0);
+    expect(within(peds).getByText('PN')).toBeTruthy();
+  });
+
+  it('the page shows group rows with the same pencils as Day, for admins', async () => {
+    user.roles = ['Administrator'];
+    api.getProviderScheduleView.mockResolvedValue(withGroups());
+    wrap(<ProviderSchedulePage />, `/schedule?view=week&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+    const table = await screen.findByTestId('schedule-week-table');
+    const scheduleId = fixtureGroups()[0].schedules[0].scheduleId;
+    expect(within(table).getByRole('link', { name: 'Edit hours in Admin' }).getAttribute('href')).toBe(
+      `/admin/schedule/id/${scheduleId}`
+    );
+    const pooled = within(table).getByRole('button', {
+      name: "This group's hours come from its members: Avery Lin, Priya Nair. Edit a member's hours from their column.",
+    });
+    expect((pooled as HTMLButtonElement).disabled).toBe(true);
+    expect(within(table).getByText('Avery Lin')).toBeTruthy();
+    cleanup();
+    user.roles = [];
+    wrap(<ProviderSchedulePage />, `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
+    const strip = await screen.findByTestId('schedule-month-strip');
+    expect(within(strip).queryByRole('link', { name: 'Edit hours in Admin' })).toBeNull();
+    expect(screen.getByText('Groups: visits that still fit (own schedule) or minutes open (pooled)')).toBeTruthy();
+  });
+
+  it('one group ticked: Week shows its 7 days with times, and a day opens in Day', async () => {
+    beforeFixtureDay();
+    api.getProviderScheduleView.mockResolvedValue({ ...fixtureResponse(), groups: [fixtureGroups()[1]] });
+    wrap(
+      <>
+        <ProviderSchedulePage />
+        <Url />
+      </>,
+      `/schedule?view=week&date=${FIXTURE_DATE}&location=${NORTHSIDE}&schedules=${PEDS_GROUP}`
+    );
+    const grid = await screen.findByTestId('schedule-day-grid');
+    const keys = Array.from(grid.querySelectorAll('[data-testid^="schedule-column-"]')).map((el) =>
+      el.getAttribute('data-testid')!.replace('schedule-column-', '')
+    );
+    expect(keys).toEqual([
+      '2026-11-16',
+      '2026-11-17',
+      '2026-11-18',
+      FIXTURE_DATE,
+      '2026-11-20',
+      '2026-11-21',
+      '2026-11-22',
+    ]);
+    expect(within(grid).getByText('8:00–12:00, 1:00–5:00 · 3 booked · 820 min open')).toBeTruthy();
+    // Its column books like Day: the members' visits with initials, "N open" bands.
+    const day = within(grid).getByTestId(`schedule-column-${FIXTURE_DATE}`);
+    expect(within(day).getByRole('button', { name: /^Mia Chen, 10:00am$/ })).toBeTruthy();
+    expect(within(day).getAllByText('2 open').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('group', { name: /Visits|Hours/ })).toBeNull();
+    expect(screen.queryByText(/Groups show in Day only/)).toBeNull();
+    await userEvent.click(within(grid).getByRole('button', { name: 'Thu, Nov 19' }));
+    const url = new URL(screen.getByTestId('url').textContent!, 'http://x');
+    expect(url.searchParams.get('view')).toBe('day');
+    expect(url.searchParams.get('date')).toBe(FIXTURE_DATE);
+  });
+
+  it('one group ticked: Month shows its month with booked and what is left, and the day hover', async () => {
+    beforeFixtureDay();
+    api.getProviderScheduleView.mockResolvedValue({ ...fixtureResponse(), groups: [fixtureGroups()[0]] });
+    wrap(
+      <>
+        <ProviderSchedulePage />
+        <Url />
+      </>,
+      `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}&schedules=${LAB_GROUP}`
+    );
+    const calendar = await screen.findByTestId('schedule-month-calendar');
+    expect(api.getProviderScheduleView).toHaveBeenCalledWith(
+      clients.oystehrZambda,
+      expect.objectContaining({ startDate: '2026-10-26', endDate: '2026-12-06' })
+    );
+    const day = within(calendar).getByRole('button', { name: 'Open Thu, Nov 19' });
+    expect(within(day).getByText('3 booked')).toBeTruthy();
+    expect(within(day).getByText('8:00–12:00')).toBeTruthy();
+    expect(within(day).getByText('30 more')).toBeTruthy();
+    expect(within(day).queryByText(/Zoe Kim/)).toBeNull();
+    await userEvent.hover(day);
+    expect(await screen.findByText('8:00–12:00 · 3 booked · 30 more')).toBeTruthy();
+    await userEvent.click(day);
+    expect(new URL(screen.getByTestId('url').textContent!, 'http://x').searchParams.get('view')).toBe('day');
   });
 });
 

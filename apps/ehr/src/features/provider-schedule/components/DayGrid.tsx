@@ -248,15 +248,15 @@ interface Band {
 }
 
 /** Percent of a pooled group's column kept on the left for the "N open" bands; the members' lanes share the rest. */
-const POOL_BANDS_WIDTH = 33;
+export const POOL_BANDS_WIDTH = 33;
 
-type ColumnVisit = LaidOutVisit & { band?: Band };
+export type ColumnVisit = LaidOutVisit & { band?: Band };
 
 /**
  * A pooled group's visits, each in its member's narrow lane on the right so the open bands stay readable;
  * overlapping visits of one member share that lane. Double-booking is still judged against the whole group.
  */
-const poolLanes = (day: ProviderDay, laid: LaidOutVisit[]): ColumnVisit[] => {
+export const poolLanes = (day: ProviderDay, laid: LaidOutVisit[]): ColumnVisit[] => {
   const members = day.group?.strategy === 'pools-providers' ? day.group.members : [];
   if (!members.length) return laid;
   const doubleBooked = new Set(laid.filter((v) => v.doubleBooked).map((v) => v.visit.appointmentId));

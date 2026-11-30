@@ -10,7 +10,11 @@ import {
   formatDate,
   formatRanges,
   formatTime,
+  freeSegments,
   gridBounds,
+  groupCountText,
+  groupFitCount,
+  initials,
   isNotWorking,
   layoutVisits,
   minutesOpen,
@@ -20,7 +24,7 @@ import {
   STEP,
   subtractRanges,
 } from '../scheduleModel';
-import { cardTooltipProps } from './DayGrid';
+import { cardTooltipProps, POOL_BANDS_WIDTH, poolLanes } from './DayGrid';
 
 const ROW = 7;
 
@@ -47,6 +51,10 @@ export const daySummaryText = (day: ProviderDay, now: Now): string =>
         ...(day.date < now.date ? [] : [`${minutesOpen(day, now)} min open`]),
       ].join(' · ');
 
+/** A group's hover line: "8:00–5:00 · 45 booked · 19 more" or "8:00–5:00 · 3 providers · 340 min open". */
+const groupSummaryText = (day: ProviderDay, now: Now, fitLength: number): string =>
+  isNotWorking(day) ? daySummaryText(day, now) : `${dayHoursText(day)} · ${groupCountText(day, now, fitLength)}`;
+
 /** "3 fit 30m · first 9:10am", "No 30m room" or "Doesn't offer sick visits" (req 19, F2). */
 export const fitText = (day: ProviderDay, now: Now, fitLength: number): string | undefined => {
   if (!fitLength || day.date < now.date || isNotWorking(day)) return undefined;
@@ -54,7 +62,9 @@ export const fitText = (day: ProviderDay, now: Now, fitLength: number): string |
   const gaps = fitGaps(day, now);
   const fits = fittingGaps(gaps, fitLength);
   return fits.length
-    ? `${fitCount(gaps, fitLength)} fit ${fitLength}m · first ${formatTime(firstRow(fits[0]))}`
+    ? `${
+        day.group ? groupFitCount(day, now, fitLength) : fitCount(gaps, fitLength)
+      } fit ${fitLength}m · first ${formatTime(firstRow(fits[0]))}`
     : `No ${fitLength}m room`;
 };
 
@@ -74,6 +84,16 @@ function DayLayout({
   const bounds = gridBounds([day]);
   const y = (m: number): number => ((m - bounds.start) / STEP) * ROW;
   const fits = fittingGaps(fitGaps(day, now), fitLength);
+  // A group's day is drawn like its Day column: "N open" bands, and a pooled group's members in narrow lanes.
+  const members = day.group?.members ?? [];
+  const most = Math.max(0, ...(day.capacity ?? []).map((c) => c.count));
+  const groupKind =
+    day.group?.strategy === 'pools-providers'
+      ? members.map((m) => m.provider.name).join(', ')
+      : most > 1 && day.group
+      ? `${most} at a time`
+      : '';
+  const memberLane = (100 - POOL_BANDS_WIDTH) / Math.max(1, members.length);
   const abs = (top: number, height: number, sx: object, key: string, children?: ReactElement): ReactElement => (
     <Box key={key} sx={{ position: 'absolute', left: 0, right: 0, top, height, ...sx }}>
       {children}
@@ -83,15 +103,37 @@ function DayLayout({
     <Box sx={{ width: 300 }}>
       <Typography variant="subtitle2">{day.provider.name}</Typography>
       <Typography variant="caption" color="text.secondary" component="div">
-        {formatDate(day.date)} · {day.parts.map((p) => p.locationName).join(' & ')}
+        {[formatDate(day.date), day.parts.map((p) => p.locationName).join(' & '), groupKind]
+          .filter(Boolean)
+          .join(' · ')}
         {day.changed && (
           <Chip label="CHANGED" size="small" color="warning" sx={{ ml: 0.5, height: 16, fontSize: 10 }} />
         )}
       </Typography>
       <Typography variant="caption" component="div" sx={{ my: 0.5 }}>
-        {daySummaryText(day, now)}
+        {day.group ? groupSummaryText(day, now, fitLength) : daySummaryText(day, now)}
         {fitText(day, now, fitLength) && ` · ${fitText(day, now, fitLength)}`}
       </Typography>
+      {!notWorking && members.length > 0 && (
+        <Box sx={{ position: 'relative', height: 14, ml: 5 }}>
+          {['Open', ...members.map((m) => initials(m.provider.name))].map((label, i) => (
+            <Typography
+              key={`${label}${i}`}
+              sx={{
+                position: 'absolute',
+                left: i ? `${POOL_BANDS_WIDTH + (i - 1) * memberLane}%` : 0,
+                width: i ? `${memberLane}%` : 'auto',
+                textAlign: i ? 'center' : 'left',
+                fontSize: 10,
+                fontWeight: 600,
+              }}
+              color="text.secondary"
+            >
+              {label}
+            </Typography>
+          ))}
+        </Box>
+      )}
       {(!notWorking || day.elsewhere.length > 0) && (
         <Box
           sx={{ position: 'relative', ml: 5, borderLeft: `1px solid ${theme.palette.divider}`, height: y(bounds.end) }}
@@ -130,6 +172,23 @@ function DayLayout({
               )
             )
           )}
+          {!fitLength &&
+            freeSegments(day, now).map((f) =>
+              abs(
+                y(f.start),
+                y(f.end) - y(f.start),
+                {
+                  bgcolor: alpha(theme.palette.success.main, 0.08 + 0.12 * Math.min(f.count, 3)),
+                  fontSize: 9,
+                  px: 0.5,
+                  color: 'success.dark',
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                },
+                `g${f.start}`,
+                <>{y(f.end) - y(f.start) >= 11 ? `${f.count} open` : ''}</>
+              )
+            )}
           {fits.map((g) =>
             abs(
               y(g.start) + 1,
@@ -138,9 +197,12 @@ function DayLayout({
               `f${g.start}`
             )
           )}
-          {layoutVisits(day.visits).map((v) => {
+          {poolLanes(day, layoutVisits(day.visits, day)).map((v) => {
             const height = y(v.end) - y(v.start) - 1;
-            const width = `((100% - 4px) / ${v.lanes})`;
+            // The lanes split the whole day, or one member's lane of a pooled group.
+            const share = v.band ? memberLane : 100;
+            const left = v.band ? POOL_BANDS_WIDTH + v.band.index * memberLane : 0;
+            const width = `((${share}% - 4px) / ${v.lanes})`;
             return (
               <Box
                 key={v.visit.appointmentId}
@@ -148,7 +210,7 @@ function DayLayout({
                   position: 'absolute',
                   top: y(v.start),
                   height,
-                  left: `calc(2px + ${v.lane} * ${width})`,
+                  left: `calc(${left}% + 2px + ${v.lane} * ${width})`,
                   width: `calc(${width} - 2px)`,
                   bgcolor: '#E3F2FD',
                   borderLeft: `3px solid ${theme.palette.primary.main}`,
@@ -162,7 +224,7 @@ function DayLayout({
               >
                 {height >= 9 && (
                   <>
-                    <b>{v.visit.serviceAbbreviation}</b> {v.visit.patientName}
+                    <b>{v.member?.initials ?? v.visit.serviceAbbreviation}</b> {v.visit.patientName}
                     {v.lanes === 1 && v.visit.reasonForVisit ? ` – ${v.visit.reasonForVisit}` : ''}
                   </>
                 )}

@@ -18,6 +18,13 @@ import {
   formatRanges,
   freeSegments,
   gridBounds,
+  groupCountText,
+  groupFitCount,
+  groupFullness,
+  groupKindText,
+  groupLeftText,
+  groupMinutesOpen,
+  groupVisitLength,
   hasBadRanges,
   isArrived,
   isNotWorking,
@@ -36,6 +43,7 @@ import {
   FIXTURE_DATE,
   fixtureGroups,
   fixtureResponse,
+  LAB_SERVICE,
   SICK_SERVICE,
   visit,
   WELL_SERVICE,
@@ -345,7 +353,7 @@ describe('provider schedule model', () => {
     const peds = buildGroupDay(pedsGroup, FIXTURE_DATE, providers);
 
     it("a group's own schedule takes its per-hour count of visits at one time", () => {
-      expect(lab.group).toEqual({ id: labGroup.groupId, strategy: 'owns', members: [] });
+      expect(lab.group).toEqual({ id: labGroup.groupId, strategy: 'owns', members: [], visitLength: 15 });
       expect(lab.capacity).toEqual([{ start: H(8), end: H(12), count: 2 }]);
       expect(capacityAt(lab, H(9))).toBe(2);
       expect(busyAt(lab, H(9))).toBe(3);
@@ -452,6 +460,46 @@ describe('provider schedule model', () => {
       };
       const lab3 = buildGroupDay(labTwoLate, FIXTURE_DATE, providers);
       expect(layoutVisits(lab3.visits, lab3).map((v) => v.doubleBooked)).toEqual([false, false]);
+    });
+  });
+
+  describe('groups in Week and Month', () => {
+    const [labGroup, pedsGroup] = fixtureGroups();
+    const lab = buildGroupDay(labGroup, FIXTURE_DATE, providers);
+    const peds = buildGroupDay(pedsGroup, FIXTURE_DATE, providers);
+
+    it("counts a group's visits in the shortest usual length of the services it offers, else 15 min", () => {
+      const services = [
+        { id: LAB_SERVICE.id, durationMinutes: 20 },
+        { id: SICK_SERVICE.id, durationMinutes: 10 },
+      ];
+      expect(groupVisitLength(labGroup, services)).toBe(20);
+      expect(groupVisitLength(labGroup, [{ id: SICK_SERVICE.id, durationMinutes: 10 }])).toBe(15);
+      expect(groupVisitLength(labGroup, [{ id: LAB_SERVICE.id }])).toBe(15);
+      const offersAll = { ...labGroup, schedules: [{ ...labGroup.schedules[0], allServices: true }] };
+      expect(groupVisitLength(offersAll, services)).toBe(10);
+    });
+
+    it('own schedule: visits that still fit, per place, in its service length or the Find room length', () => {
+      // 2 places, each 8:00–9:00 and 9:10–12:00 free: 4 + 11 fifteen-minute visits each.
+      expect(groupFitCount(lab, BEFORE, 15)).toBe(30);
+      expect(groupFitCount(lab, BEFORE, 30)).toBe(14);
+      expect(groupCountText(lab, BEFORE, 0)).toBe('3 booked · 30 more');
+      expect(groupCountText(lab, BEFORE, 30)).toBe('3 booked · 14 more');
+      const twenty = buildGroupDay(labGroup, FIXTURE_DATE, providers, undefined, 20);
+      expect(groupLeftText(twenty, BEFORE, 0)).toBe('22 more');
+      // Past days leave out what's left, like providers' minutes open.
+      expect(groupCountText(lab, { date: '2026-11-20', minutes: 0 }, 0)).toBe('3 booked');
+      expect(groupFullness(lab, BEFORE, 0)).toBeCloseTo(1 - 30 / 32);
+      expect(groupKindText([lab])).toBe('Own schedule · 2 at a time');
+    });
+
+    it("pooled: the members' minutes open together, and Find room counts each member like a provider", () => {
+      expect(groupMinutesOpen(peds, BEFORE)).toBe(340 + 480);
+      expect(groupCountText(peds, BEFORE, 0)).toBe('2 providers · 820 min open');
+      expect(groupFitCount(peds, BEFORE, 30)).toBe(10 + 16);
+      expect(groupFullness(peds, BEFORE, 0)).toBeCloseTo(1 - 820 / 850);
+      expect(groupKindText([peds])).toBe('Pooled · 2 providers');
     });
   });
 });

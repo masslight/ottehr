@@ -17,11 +17,12 @@ import { daySummaryText } from '../components/DayHoverCard';
 import { EDIT_HOURS, EditHoursPen, PAST_DATE_PEN_HINT, SHOW_PEN_ON_HOVER } from '../components/EditHoursPen';
 import { DayHoursPanel, disabledHint, HoursPanelEmpty, WeekHoursPanel } from '../components/HoursPanels';
 import { CHANGED_CHIP, HoursSelection, MonthCalendar, OutsideChip } from '../components/MonthCalendar';
-import { MonthStrip, ProviderRow, WeekTable } from '../components/ProviderTables';
+import { GroupRow, MonthStrip, ProviderRow, WeekTable } from '../components/ProviderTables';
 import { BookingCard, BookingTarget, VisitCard } from '../components/ScheduleCards';
 import { ScheduleMode, ScheduleOption, ScheduleToolbar, ScheduleView } from '../components/ScheduleToolbar';
 import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
+  bookedCount,
   browserShift,
   buildGroupDay,
   buildProviderDay,
@@ -34,6 +35,8 @@ import {
   formatDate,
   formatRanges,
   formatTime,
+  groupLeftText,
+  groupVisitLength,
   LaidOutVisit,
   mergeRanges,
   noOfferText,
@@ -178,6 +181,9 @@ export default function ProviderSchedulePage(): ReactElement {
       ? scheduleIds[0]
       : undefined;
   const single = !!providerId;
+  // Exactly one group ticked = that group's own Week (its days with times) and Month; no Hours mode.
+  const oneGroup =
+    scheduleIds.length === 1 && scheduleOptions.some((o) => o.id === scheduleIds[0] && o.kind === 'group');
   const showModeSwitch = single && view !== 'day';
   const mode: ScheduleMode = showModeSwitch && canEditHours && params.get('mode') === 'hours' ? 'hours' : 'visits';
   const hoursMode = mode === 'hours';
@@ -190,7 +196,7 @@ export default function ProviderSchedulePage(): ReactElement {
       ? [date, date]
       : view === 'week'
       ? [monday.toISODate()!, monday.plus({ days: 6 }).toISODate()!]
-      : single
+      : single || oneGroup
       ? [monthStart.startOf('week').toISODate()!, monthStart.endOf('month').endOf('week').toISODate()!]
       : [monthStart.toISODate()!, monthStart.endOf('month').toISODate()!];
   const dates = useMemo(
@@ -245,11 +251,17 @@ export default function ProviderSchedulePage(): ReactElement {
       })),
     [providers, dates, fitService]
   );
-  // Groups get Day columns after the providers, A to Z (the server sorts them).
-  const groupDays = useMemo(
-    () => (view === 'day' ? groups.map((g) => buildGroupDay(g, date, allProviders, fitService)) : []),
-    [view, groups, date, allProviders, fitService]
+  // Groups get Day columns after the providers, and Week and Month rows above them, A to Z (the server sorts them).
+  const groupRows = useMemo(
+    () =>
+      groups.map((group) => {
+        const visitLength = groupVisitLength(group, fitServices);
+        return { group, days: dates.map((d) => buildGroupDay(group, d, allProviders, fitService, visitLength)) };
+      }),
+    [groups, dates, allProviders, fitService, fitServices]
   );
+  const groupDays = useMemo(() => (view === 'day' ? groupRows.map((r) => r.days[0]) : []), [view, groupRows]);
+  const oneGroupRow = oneGroup ? groupRows.find((r) => r.group.groupId === scheduleIds[0]) : undefined;
   // A service with a usual length presses its button; Any (or one without) goes back to the length before it.
   const onFitServiceChange = (id?: string): void => {
     const duration = fitServices.find((s) => s.id === id)?.durationMinutes;
@@ -274,6 +286,25 @@ export default function ProviderSchedulePage(): ReactElement {
 
   const pickedProviderName = scheduleOptions.find((p) => p.id === providerId)?.name ?? providers[0]?.name;
 
+  // A group's pencil (Day column, Week and Month row): its own schedule opens in Admin; a pooled group's is disabled.
+  const groupPen = (day: ProviderDay): ReactNode => {
+    if (!canEditHours || !day.group) return null;
+    if (day.group.strategy === 'pools-providers') {
+      const names = day.group.members.map((m) => m.provider.name).join(', ');
+      return (
+        <EditHoursPen
+          disabled
+          title={`This group's hours come from its members: ${names}. Edit a member's hours from their column.`}
+        />
+      );
+    }
+    // One schedule at the picked locations opens it on its Schedule tab; several open the group's page.
+    const schedules = day.provider.schedules;
+    const to =
+      schedules.length === 1 ? `/admin/schedule/id/${schedules[0].scheduleId}` : `/admin/group/id/${day.group.id}`;
+    return <EditHoursPen title="Edit hours in Admin" to={to} />;
+  };
+
   let body: ReactNode;
   if (!hasLocations) {
     body = <Empty>Pick at least one location.</Empty>;
@@ -285,37 +316,20 @@ export default function ProviderSchedulePage(): ReactElement {
         <CircularProgress />
       </Box>
     );
-  } else if (providers.length === 0 && (view !== 'day' || groupDays.length === 0)) {
+  } else if (providers.length === 0 && groupRows.length === 0) {
     body = (
       <Empty>
         {single
           ? `${pickedProviderName ?? 'This provider'} has no schedule at the picked location${
               locationIds.length > 1 ? 's' : ''
             }.`
-          : view !== 'day' && groups.length > 0
-          ? 'Groups show in Day only. Tick a provider, or switch to Day.'
           : 'No schedules at the picked locations.'}
       </Empty>
     );
   } else if (view === 'day') {
     const pen = (day: ProviderDay): ReactNode => {
       if (!canEditHours) return null;
-      if (day.group?.strategy === 'pools-providers') {
-        const names = day.group.members.map((m) => m.provider.name).join(', ');
-        return (
-          <EditHoursPen
-            disabled
-            title={`This group's hours come from its members: ${names}. Edit a member's hours from their column.`}
-          />
-        );
-      }
-      if (day.group) {
-        // One schedule at the picked locations opens it on its Schedule tab; several open the group's page.
-        const schedules = day.provider.schedules;
-        const to =
-          schedules.length === 1 ? `/admin/schedule/id/${schedules[0].scheduleId}` : `/admin/group/id/${day.group.id}`;
-        return <EditHoursPen title="Edit hours in Admin" to={to} />;
-      }
+      if (day.group) return groupPen(day);
       const past = day.date < now.date;
       return (
         <EditHoursPen
@@ -387,9 +401,66 @@ export default function ProviderSchedulePage(): ReactElement {
         />
       </>
     );
+  } else if (oneGroupRow) {
+    const days = oneGroupRow.days;
+    body =
+      view === 'month' ? (
+        <MonthCalendar
+          month={monthStart.toFormat('yyyy-MM')}
+          dates={dates}
+          days={new Map(days.map((d) => [d.date, d]))}
+          now={now}
+          fitLength={fitLength}
+          hoursMode={false}
+          canEditHours={canEditHours}
+          onOpenDay={openDay}
+          onEditDay={openDay}
+          onEditWeek={() => undefined}
+        />
+      ) : (
+        <DayGrid
+          columns={days.map((day) => ({
+            key: day.date,
+            day,
+            header: (
+              <>
+                <Link
+                  component="button"
+                  underline="hover"
+                  variant="body2"
+                  fontWeight={500}
+                  color={day.date === now.date ? 'primary' : 'text.primary'}
+                  onClick={() => openDay(day.date)}
+                >
+                  {formatDate(day.date)}
+                </Link>
+                {day.changed && CHANGED_CHIP}
+                <Typography variant="caption" color="text.secondary" display="block">
+                  {day.ranges.length
+                    ? [formatRanges(day.ranges), `${bookedCount(day)} booked`, groupLeftText(day, now, fitLength)]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : daySummaryText(day, now)}
+                </Typography>
+              </>
+            ),
+          }))}
+          now={now}
+          fitLength={fitLength}
+          interactive
+          onBook={onBook}
+          onVisitClick={onVisitClick}
+          serviceName={serviceName}
+          serviceColor={serviceColor}
+          serviceColorById={serviceColorById}
+          preview={preview}
+          minColumnWidth={140}
+        />
+      );
   } else if (!single) {
     const tableProps = {
       rows,
+      groupRows: groupRows.map((r): GroupRow => ({ ...r, pen: groupPen(r.days[0]) })),
       dates,
       now,
       fitLength,
@@ -552,7 +623,8 @@ export default function ProviderSchedulePage(): ReactElement {
           <Paper sx={{ overflow: 'hidden' }}>
             <Legend
               view={view}
-              single={single}
+              single={single || oneGroup}
+              groups={!single && !oneGroup && groupRows.length > 0}
               hoursMode={hoursMode}
               fitLength={hoursMode ? 0 : fitLength}
               services={categories.flatMap((c) => {
@@ -689,12 +761,15 @@ function NormalWeekLine({ provider }: { provider: ProviderScheduleProvider }): R
 function Legend({
   view,
   single,
+  groups,
   hoursMode,
   fitLength,
   services,
 }: {
   view: ScheduleView;
   single: boolean;
+  /** Group rows show in Week or Month. */
+  groups: boolean;
   hoursMode: boolean;
   fitLength: number;
   services: { name: string; color: ServiceColor }[];
@@ -727,6 +802,13 @@ function Legend({
       item(sw({ background: 'repeating-linear-gradient(135deg,#ECEEF1 0 4px,#F5F6F8 4px 8px)' }), 'Not working')
     );
   }
+  if (view === 'month' && groups)
+    items.push(
+      item(
+        sw({ bgcolor: 'rgba(33,105,245,.25)' }),
+        'Groups: visits that still fit (own schedule) or minutes open (pooled)'
+      )
+    );
   if (hoursMode) items.push(item(sw({ bgcolor: '#FFF8E1' }), 'Booked visits outside the hours'));
   if (fitLength)
     items.push(item(sw({ bgcolor: 'rgba(46,125,50,.3)', outline: '2px solid #2E7D32' }), `Room for ${fitLength} min`));

@@ -162,6 +162,8 @@ export interface GroupInfo {
   strategy: 'owns' | 'pools-providers';
   /** A pooled group's members' days (same date); empty for a group with its own schedule. */
   members: ProviderDay[];
+  /** A group with its own schedule: the visit length its "N more" counts in (groupVisitLength). */
+  visitLength?: number;
 }
 
 export interface ServiceWindow extends MinuteRange {
@@ -346,7 +348,8 @@ export const buildGroupDay = (
   group: ProviderScheduleGroup,
   date: string,
   providers: ProviderScheduleProvider[],
-  fitService?: FitService
+  fitService?: FitService,
+  visitLength = DEFAULT_GROUP_VISIT_LENGTH
 ): ProviderDay =>
   group.strategy === 'owns'
     ? {
@@ -356,7 +359,7 @@ export const buildGroupDay = (
           false,
           fitService
         ),
-        group: { id: group.groupId, strategy: 'owns', members: [] },
+        group: { id: group.groupId, strategy: 'owns', members: [], visitLength },
       }
     : buildPoolDay(
         group,
@@ -367,6 +370,25 @@ export const buildGroupDay = (
         }),
         fitService
       );
+
+/** When none of a group's services has a usual length ("Duration (minutes)") set, its visits count as 15 min. */
+export const DEFAULT_GROUP_VISIT_LENGTH = 15;
+
+/**
+ * The length a group's "N more" counts in: the shortest usual length among the services its schedules offer
+ * (every service when one offers all), else DEFAULT_GROUP_VISIT_LENGTH.
+ */
+export const groupVisitLength = (
+  group: ProviderScheduleGroup,
+  services: { id: string; durationMinutes?: number }[]
+): number => {
+  const lengths = services.flatMap((s) =>
+    s.durationMinutes && s.durationMinutes > 0 && group.schedules.some((sc) => scheduleOffers(sc, s.id))
+      ? [s.durationMinutes]
+      : []
+  );
+  return lengths.length ? Math.min(...lengths) : DEFAULT_GROUP_VISIT_LENGTH;
+};
 
 /** Visits the day takes at `minute`: a group's count there, 1 for a provider. */
 export const capacityAt = (day: ProviderDay, minute: number): number =>
@@ -568,6 +590,80 @@ export const fitStart = (gap: Gap, minute: number, length: number): number =>
 /** How many visits of `length` fit back to back in the open gaps, from each gap's first row (req 19). */
 export const fitCount = (gaps: Gap[], length: number): number =>
   length > 0 ? gaps.reduce((sum, g) => sum + Math.floor((g.end - firstRow(g)) / length), 0) : 0;
+
+// ── Groups in Week and Month ───────────────────────────────────────────────
+
+/** Visits of `length` that fit back to back in stretches taking `count` at a time, each place counted on its own. */
+const placesFit = (stretches: CapacityRange[], length: number): number => {
+  let sum = 0;
+  for (let place = 1; place <= Math.max(0, ...stretches.map((s) => s.count)); place++) {
+    sum += mergeRanges(stretches.filter((s) => s.count >= place).map(({ start, end }) => ({ start, end }))).reduce(
+      (n, r) => n + Math.floor((r.end - r.start) / length),
+      0
+    );
+  }
+  return sum;
+};
+
+/**
+ * Visits of `length` a group still takes from now on: its own schedule's free places, or the sum over a pooled
+ * group's members (each counted like a provider).
+ */
+export const groupFitCount = (day: ProviderDay, now: Now, length: number): number => {
+  if (length <= 0 || (day.fit && !day.fit.offers)) return 0;
+  if (day.group?.strategy === 'pools-providers')
+    return day.group.members.reduce((n, m) => n + fitCount(fitGaps(m, now), length), 0);
+  return placesFit(freeSegments(day, now), length);
+};
+
+/** A pooled group's minutes open: its members' together. */
+export const groupMinutesOpen = (day: ProviderDay, now: Now): number =>
+  (day.group?.members ?? []).reduce((n, m) => n + minutesOpen(m, now), 0);
+
+/** The length a group's own schedule counts in: Find room's when on, else its service length. */
+const groupLength = (day: ProviderDay, fitLength: number): number =>
+  fitLength || day.group?.visitLength || DEFAULT_GROUP_VISIT_LENGTH;
+
+const isPool = (day: ProviderDay): boolean => day.group?.strategy === 'pools-providers';
+
+/** What a group has left: "27 more" (visits that still fit) or "240 min open" (pooled); '' on past days. */
+export const groupLeftText = (day: ProviderDay, now: Now, fitLength: number): string =>
+  day.date < now.date
+    ? ''
+    : isPool(day)
+    ? `${groupMinutesOpen(day, now)} min open`
+    : `${groupFitCount(day, now, groupLength(day, fitLength))} more`;
+
+/** A group's Week cell: "45 booked · 27 more" or "3 providers · 240 min open". */
+export const groupCountText = (day: ProviderDay, now: Now, fitLength: number): string =>
+  [
+    isPool(day) ? `${day.group?.members.length ?? 0} providers` : `${bookedCount(day)} booked`,
+    groupLeftText(day, now, fitLength),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+/** A group's Month number: visits that still fit, or a pooled group's minutes open. */
+export const groupLeft = (day: ProviderDay, now: Now, fitLength: number): number =>
+  isPool(day) ? groupMinutesOpen(day, now) : groupFitCount(day, now, groupLength(day, fitLength));
+
+/** 0 (empty) to 1 (full), for a group's Month shade. */
+export const groupFullness = (day: ProviderDay, now: Now, fitLength: number): number => {
+  if (isPool(day)) {
+    const hours = (day.group?.members ?? []).reduce((n, m) => n + totalMinutes(m.ranges), 0);
+    return 1 - groupMinutesOpen(day, now) / Math.max(1, hours);
+  }
+  const length = groupLength(day, fitLength);
+  return 1 - groupFitCount(day, now, length) / Math.max(1, placesFit(day.capacity ?? [], length));
+};
+
+/** "Own schedule · 2 at a time" or "Pooled · 3 providers", under a group's name in Week and Month. */
+export const groupKindText = (days: ProviderDay[]): string => {
+  const pool = days[0]?.group?.strategy === 'pools-providers';
+  if (pool) return `Pooled · ${days[0].group!.members.length} providers`;
+  const most = Math.max(0, ...days.flatMap((d) => d.capacity ?? []).map((c) => c.count));
+  return `Own schedule${most > 1 ? ` · ${most} at a time` : ''}`;
+};
 
 /** "Doesn't offer sick visits" for a column or cell that Find room skips (F2). */
 export const noOfferText = (fit: FitService): string => `Doesn't offer ${serviceListText([fit.name])}`;

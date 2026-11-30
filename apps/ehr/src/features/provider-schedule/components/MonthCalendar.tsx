@@ -9,6 +9,7 @@ import {
   fittingGaps,
   formatShortDate,
   formatTime,
+  groupLeftText,
   holdsTime,
   isNotWorking,
   minutesOpen,
@@ -17,7 +18,7 @@ import {
   ProviderDay,
   visitsOutside,
 } from '../scheduleModel';
-import { fitText } from './DayHoverCard';
+import { DayHoverCard, fitText } from './DayHoverCard';
 import { disabledHint } from './HoursPanels';
 import { HOURS_ROLE_HINT } from './ScheduleToolbar';
 
@@ -55,7 +56,7 @@ export function OutsideChip({ count }: { count: number }): ReactElement {
   );
 }
 
-/** One provider's month (req 24) and its Hours mode (req 27, 31, 33). */
+/** One provider's month (req 24) and its Hours mode (req 27, 31, 33); also one group's month, with its hours. */
 export function MonthCalendar({
   month,
   dates,
@@ -73,6 +74,8 @@ export function MonthCalendar({
   const weeks = Array.from({ length: dates.length / 7 }, (_, i) => dates.slice(i * 7, i * 7 + 7));
   const border = `1px solid ${theme.palette.divider}`;
   const headerCell = { p: 0.75, borderRight: border, borderBottom: border, bgcolor: '#FAFBFC' };
+  // A group's month: its hours and what's left each day, with the day's hover; its hours are edited in Admin.
+  const forGroup = [...days.values()].some((d) => !!d.group);
   return (
     <Box sx={{ overflowX: 'auto', p: 2 }}>
       <Box
@@ -97,7 +100,13 @@ export function MonthCalendar({
             <Box key={`w${week[0]}`} sx={{ ...headerCell, p: 0, display: 'flex' }}>
               {disabledHint(
                 !hoursMode || week[6] < now.date,
-                hoursMode ? PAST_WEEK_HINT : canEditHours ? 'Switch to Hours to edit a week.' : HOURS_ROLE_HINT,
+                hoursMode
+                  ? PAST_WEEK_HINT
+                  : forGroup
+                  ? "A group's hours are edited in Admin."
+                  : canEditHours
+                  ? 'Switch to Hours to edit a week.'
+                  : HOURS_ROLE_HINT,
                 <Button
                   size="small"
                   disabled={!hoursMode || week[6] < now.date}
@@ -180,7 +189,7 @@ export function MonthCalendar({
                       {elsewhereText(day)}
                     </Typography>
                   )}
-                  {hoursMode ? (
+                  {hoursMode || day.group ? (
                     <>
                       {off
                         ? day.elsewhere.length === 0 && (
@@ -194,6 +203,21 @@ export function MonthCalendar({
                             </Typography>
                           ))}
                       {outside.length > 0 && <OutsideChip count={outside.length} />}
+                      {day.group && !off && !past && !fitLength && (
+                        <Typography variant="caption" color="text.secondary" sx={{ mt: 'auto' }}>
+                          {groupLeftText(day, now, 0)}
+                        </Typography>
+                      )}
+                      {day.group && fit && (
+                        <Typography
+                          variant="caption"
+                          sx={{ mt: 'auto' }}
+                          fontWeight={fits.length ? 500 : 400}
+                          color={fits.length ? 'success.dark' : 'text.disabled'}
+                        >
+                          {fit}
+                        </Typography>
+                      )}
                     </>
                   ) : (
                     <>
@@ -245,6 +269,12 @@ export function MonthCalendar({
                   )}
                 </ButtonBase>
               );
+              if (day.group)
+                return (
+                  <DayHoverCard key={date} day={day} now={now} fitLength={fitLength}>
+                    {cell}
+                  </DayHoverCard>
+                );
               return editHint ? (
                 <Tooltip key={date} title={editHint}>
                   <Box component="span" sx={{ display: 'flex', '& > *': { flex: 1 } }}>
