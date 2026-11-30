@@ -1265,6 +1265,22 @@ describe('Edit hours pencil by a name', () => {
     expect((screen.getByRole('button', { name: 'Hours' }) as HTMLElement).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('with 2 locations picked, narrows to the one location the provider works at', async () => {
+    user.roles = ['Administrator'];
+    wrap(
+      <>
+        <ProviderSchedulePage />
+        <Url />
+      </>,
+      `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE},${RIVERSIDE}`
+    );
+    const strip = await screen.findByTestId('schedule-month-strip');
+    const row = within(strip).getByText('Avery Lin').closest('td')!;
+    await userEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Edit hours' }));
+    expect(url().searchParams.get('location')).toBe(NORTHSIDE);
+    expect(url().searchParams.get('mode')).toBe('hours');
+  });
+
   it('Day: a past date has the pencil disabled and says why', async () => {
     user.roles = ['Manager'];
     wrap(<ProviderSchedulePage />, dayUrl);

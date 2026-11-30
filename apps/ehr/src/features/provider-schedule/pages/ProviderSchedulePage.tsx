@@ -217,9 +217,14 @@ export default function ProviderSchedulePage(): ReactElement {
     setSelection(editOnSwitch.current ? { type: 'day', date: editOnSwitch.current } : undefined);
     editOnSwitch.current = undefined;
   }, [providerId, view, mode, startDate, locationIds.length]);
-  // The pencil by a name: that provider alone with Hours on, as if picked by hand.
-  const editHours = (practitionerId: string, patch: Record<string, string> = {}): void =>
-    onSchedulesChange([practitionerId], { mode: 'hours', ...patch });
+  // The pencil by a name: that provider alone with Hours on, as if picked by hand. Hours needs one location, so
+  // with several picked it narrows to the provider's location when they work at only one of them.
+  const editHours = (practitionerId: string, patch: Record<string, string> = {}): void => {
+    const provider = allProviders.find((p) => p.practitionerId === practitionerId);
+    const providerLocations = [...new Set(provider?.schedules.map((s) => s.locationId))];
+    const location = locationIds.length !== 1 && providerLocations.length === 1 ? providerLocations[0] : undefined;
+    onSchedulesChange([practitionerId], { mode: 'hours', ...(location && { location }), ...patch });
+  };
 
   const openDay = (d: string): void => update({ view: 'day', date: d, mode: undefined });
   // Find room with a visit type counts only the schedules that offer it (F2).
