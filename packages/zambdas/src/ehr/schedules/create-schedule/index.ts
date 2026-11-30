@@ -8,7 +8,7 @@ import {
 } from 'utils/lib/fhir/constants';
 import { Secrets } from 'utils/lib/secrets';
 import { CreateScheduleParams } from 'utils/lib/types/api/schedules';
-import { RoleType } from 'utils/lib/types/api/user.types';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import {
   APIErrorCode,
   FHIR_RESOURCE_NOT_FOUND,
@@ -34,9 +34,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const validatedParameters = validateRequestParameters(input);
   console.groupEnd();
   const { secrets } = validatedParameters;
-  if (
-    !(await callerHasRole(input.headers?.Authorization, secrets, [RoleType.Administrator, RoleType.CustomerSupport]))
-  ) {
+  if (!(await callerHasRole(input.headers?.Authorization, secrets, ADMIN_TIER_ROLES))) {
     throw { code: APIErrorCode.NOT_AUTHORIZED, message: 'You are not permitted to create schedules.' };
   }
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);

@@ -20,7 +20,7 @@ import {
 import { scheduleStrategyForHealthcareService } from 'utils/lib/fhir/helpers';
 import { Secrets } from 'utils/lib/secrets';
 import { AdminGroupStrategy } from 'utils/lib/types/api/schedules';
-import { RoleType } from 'utils/lib/types/api/user.types';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { APIErrorCode, INVALID_INPUT_ERROR, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
 import { z } from 'zod';
 import { callerHasRole, checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -145,12 +145,7 @@ const validateRequestParameters = (input: ZambdaInput): AdminUpdateGroupInput =>
  */
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const parsed = validateRequestParameters(input);
-  if (
-    !(await callerHasRole(input.headers?.Authorization, parsed.secrets, [
-      RoleType.Administrator,
-      RoleType.CustomerSupport,
-    ]))
-  ) {
+  if (!(await callerHasRole(input.headers?.Authorization, parsed.secrets, ADMIN_TIER_ROLES))) {
     throw {
       code: APIErrorCode.NOT_AUTHORIZED,
       message: 'You are not permitted to change provider groups.',

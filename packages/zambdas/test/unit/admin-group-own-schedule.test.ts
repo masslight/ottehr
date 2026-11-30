@@ -5,6 +5,7 @@ import {
   SCHEDULE_DISPLAY_NAME_EXTENSION_URL,
   SCHEDULE_STRATEGY_SYSTEM,
 } from 'utils/lib/fhir/constants';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { BLANK_SCHEDULE_JSON_TEMPLATE } from 'utils/lib/utils/scheduleUtils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -127,6 +128,27 @@ describe('admin-update-group: the strategy the admin picked', () => {
     const result = await updateGroup(makeInput({ groupId: GROUP_ID, strategy: 'owns' }));
     expect(JSON.parse(result.body).code).toBe(APIErrorCode.NOT_AUTHORIZED);
     expect(fhir.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('group and schedule saves are open to the same roles as saving provider hours', () => {
+  it('admin-create-group, admin-update-group and create-schedule allow Administrator, Manager and Customer Support', async () => {
+    await createGroup(makeInput({ name: 'Lab', allLocations: false }));
+    await updateGroup(makeInput({ groupId: GROUP_ID, assignmentMode: 'provider' }));
+    await createSchedule(
+      makeInput({
+        scheduleId: 'new',
+        ownerId: GROUP_ID,
+        ownerType: 'HealthcareService',
+        schedule: BLANK_SCHEDULE_JSON_TEMPLATE.schedule,
+        timezone: 'America/New_York',
+        displayName: 'Lab',
+      })
+    );
+    expect(callerHasRole).toHaveBeenCalledTimes(3);
+    for (const call of callerHasRole.mock.calls) {
+      expect(call[2]).toEqual(ADMIN_TIER_ROLES);
+    }
   });
 });
 
