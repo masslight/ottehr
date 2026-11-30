@@ -23,6 +23,7 @@ import {
   buildProviderDay,
   datesFrom,
   editDayHint,
+  FIND_ROOM_LENGTHS,
   firstRow,
   fitGaps,
   fittingGaps,
@@ -82,18 +83,24 @@ export default function ProviderSchedulePage(): ReactElement {
   const [params, setParams] = useSearchParams();
   const user = useEvolveUser();
   const canEditHours = !!user?.hasRole(ADMIN_TIER_ROLES);
-  const { categories, fitLengths, serviceName, serviceColor, serviceColorById } = useServiceCatalog();
+  const { categories, serviceName, serviceColor, serviceColorById } = useServiceCatalog();
 
   const view: ScheduleView = isView(params.get('view')) ? (params.get('view') as ScheduleView) : 'day';
   const paramDate = params.get('date');
   const date = paramDate && DateTime.fromISO(paramDate).isValid ? paramDate : DateTime.now().toISODate()!;
-  const fitLength = Number(params.get('fit')) || 0;
   const fitServices = useMemo(
     () =>
       categories.flatMap((c) => (c.id ? [{ id: c.id, name: c.name, durationMinutes: c.config?.durationMinutes }] : [])),
     [categories]
   );
-  const fitServiceId = fitServices.find((s) => s.id === params.get('fitType'))?.id;
+  const pickedService = fitServices.find((s) => s.id === params.get('fitType'));
+  const fitServiceId = pickedService?.id;
+  // Only a button's length or the picked type's usual one; anything else is Off.
+  const fitParam = Number(params.get('fit'));
+  const fitLength =
+    FIND_ROOM_LENGTHS.includes(fitParam) || (fitParam > 0 && fitParam === pickedService?.durationMinutes)
+      ? fitParam
+      : 0;
   const locationIds = useMemo(() => {
     const fromUrl = params.get('location');
     return fromUrl !== null ? fromUrl.split(',').filter(isValidUUID) : readStoredIds(LOCATIONS_STORAGE_KEY);
@@ -215,7 +222,11 @@ export default function ProviderSchedulePage(): ReactElement {
   );
   const onFitServiceChange = (id?: string): void => {
     const duration = fitServices.find((s) => s.id === id)?.durationMinutes;
-    update({ fitType: id, ...(duration && { fit: String(duration) }) });
+    // The type's usual length; else a button's length stays, and the last type's unusual one goes.
+    update({
+      fitType: id,
+      fit: duration ? String(duration) : FIND_ROOM_LENGTHS.includes(fitLength) ? String(fitLength) : undefined,
+    });
   };
   // With Find room on, the card starts at that length (L2).
   const onBook = (day: ProviderDay, minute: number): void =>
@@ -452,7 +463,6 @@ export default function ProviderSchedulePage(): ReactElement {
             scheduleOptions={scheduleOptions}
             scheduleIds={scheduleIds}
             onSchedulesChange={onSchedulesChange}
-            fitLengths={fitLengths}
             fitLength={fitLength}
             onFitChange={(len) => update({ fit: len ? String(len) : undefined })}
             fitServices={fitServices}

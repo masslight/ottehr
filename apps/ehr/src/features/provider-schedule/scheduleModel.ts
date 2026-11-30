@@ -543,9 +543,8 @@ export const fitCount = (gaps: Gap[], length: number): number =>
 /** "Doesn't offer sick visits" for a column or cell that Find room skips (F2). */
 export const noOfferText = (fit: FitService): string => `Doesn't offer ${serviceListText([fit.name])}`;
 
-/** Distinct "Duration (minutes)" values of the practice's services (A12). */
-export const findRoomLengths = (durations: number[]): number[] =>
-  [...new Set(durations.filter((d) => Number.isFinite(d) && d > 0))].sort((a, b) => a - b);
+/** Find room's length buttons, the same for every practice; a picked type's other usual length joins them. */
+export const FIND_ROOM_LENGTHS = [10, 20, 30, 40];
 
 // ── Booking ────────────────────────────────────────────────────────────────
 

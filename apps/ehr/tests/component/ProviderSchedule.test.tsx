@@ -189,10 +189,14 @@ describe('Find room by visit type (F2)', () => {
   afterEach(() => {
     Settings.now = () => Date.now();
   });
+  const MASSAGE = { id: 'svc-massage', name: 'Massage: 60 minutes', durationMinutes: 60 };
   const services = [
     { id: SICK_SERVICE.id, name: 'Sick visit', durationMinutes: 20 },
     { id: WELL_SERVICE.id, name: 'Well visit', durationMinutes: 30 },
+    MASSAGE,
   ];
+  const lengthButtons = (): string[] =>
+    screen.getAllByRole('button', { name: /^(Off|\d+m)$/ }).map((b) => b.textContent ?? '');
   const toolbar = (fitServiceId: string | undefined, fitLength: number, onFitServiceChange = vi.fn()): ReactNode => (
     <ScheduleToolbar
       locationIds={[NORTHSIDE]}
@@ -204,7 +208,6 @@ describe('Find room by visit type (F2)', () => {
       scheduleOptions={[]}
       scheduleIds={[]}
       onSchedulesChange={vi.fn()}
-      fitLengths={[20, 30]}
       fitLength={fitLength}
       onFitChange={vi.fn()}
       fitServices={services}
@@ -227,6 +230,42 @@ describe('Find room by visit type (F2)', () => {
     expect(screen.queryByText(/is usually/)).toBeNull();
     wrap(toolbar(WELL_SERVICE.id, 20));
     expect(screen.getByText('Well visit is usually 30 min')).toBeTruthy();
+  });
+
+  it('offers Off, 10m, 20m, 30m and 40m for every practice, plus a pressed button for an unusual type length', () => {
+    wrap(toolbar(undefined, 0));
+    expect(lengthButtons()).toEqual(['Off', '10m', '20m', '30m', '40m']);
+    cleanup();
+    wrap(toolbar(MASSAGE.id, 60));
+    expect(lengthButtons()).toEqual(['Off', '10m', '20m', '30m', '40m', '60m']);
+    expect(screen.getByRole('button', { name: '60m' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText(/is usually/)).toBeNull();
+    cleanup();
+    // Another length pressed: the 60m button goes, and the note says the usual length.
+    wrap(toolbar(MASSAGE.id, 20));
+    expect(lengthButtons()).toEqual(['Off', '10m', '20m', '30m', '40m']);
+    expect(screen.getByText('Massage: 60 minutes is usually 60 min')).toBeTruthy();
+  });
+
+  it("the page takes fit only from the buttons or the picked type's usual length", async () => {
+    api.listServiceCategories.mockResolvedValue({
+      serviceCategories: [
+        { id: MASSAGE.id, code: 'massage', name: MASSAGE.name, active: true, config: { durationMinutes: 60 } },
+      ],
+    });
+    const url = `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`;
+    wrap(<ProviderSchedulePage />, `${url}&fit=15`);
+    await screen.findByTestId('schedule-day-grid');
+    expect(screen.queryByText(/Room for/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    wrap(<ProviderSchedulePage />, `${url}&fit=60&fitType=${MASSAGE.id}`);
+    await screen.findByTestId('schedule-day-grid');
+    expect(await screen.findByText('Room for 60 min')).toBeTruthy();
+    cleanup();
+    wrap(<ProviderSchedulePage />, `${url}&fit=60`);
+    await screen.findByTestId('schedule-day-grid');
+    expect(screen.queryByText(/Room for/)).toBeNull();
   });
 
   it('counts only schedules that offer the type and fades the columns that do not', async () => {
@@ -859,7 +898,6 @@ describe('Role gating', () => {
       scheduleOptions={[{ id: LIN, name: 'Avery Lin', kind: 'provider' }]}
       scheduleIds={[LIN]}
       onSchedulesChange={vi.fn()}
-      fitLengths={[20, 30]}
       fitLength={0}
       onFitChange={vi.fn()}
       fitServices={[]}

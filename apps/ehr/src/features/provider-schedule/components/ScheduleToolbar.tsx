@@ -24,6 +24,7 @@ import { ReactElement, useEffect } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { LocationSelectInput } from 'src/components/input/LocationSelectInput';
+import { FIND_ROOM_LENGTHS } from '../scheduleModel';
 
 export type ScheduleView = 'day' | 'week' | 'month';
 export type ScheduleMode = 'visits' | 'hours';
@@ -48,7 +49,7 @@ interface ScheduleToolbarProps {
   scheduleOptions: ScheduleOption[];
   scheduleIds: string[];
   onSchedulesChange: (ids: string[]) => void;
-  fitLengths: number[];
+  /** 0 = Off; else one of FIND_ROOM_LENGTHS or the picked type's usual length. */
   fitLength: number;
   onFitChange: (length: number) => void;
   /** Active services for the Find room "Visit type" pick (F2). */
@@ -65,9 +66,12 @@ const dateLabel = (view: ScheduleView): string => (view === 'day' ? 'Date' : vie
 
 /** Location, date with ‹ › and Today, Provider, + Visit; Day/Week/Month, Find room for, Visits/Hours (req 2, 3, 17, 25). */
 export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
-  const { view, date, onDateChange, scheduleOptions, scheduleIds, fitLengths, fitLength, fitServices } = props;
+  const { view, date, onDateChange, scheduleOptions, scheduleIds, fitLength, fitServices } = props;
   const { fitServiceId, mode } = props;
   const fitService = fitServices.find((s) => s.id === fitServiceId);
+  // A type whose usual length isn't a button (15, 60) gets one more, pressed, until another length is picked.
+  const fitLengths =
+    fitLength && !FIND_ROOM_LENGTHS.includes(fitLength) ? [...FIND_ROOM_LENGTHS, fitLength] : FIND_ROOM_LENGTHS;
   const usualNote =
     fitService?.durationMinutes && fitLength && fitLength !== fitService.durationMinutes
       ? `${fitService.name} is usually ${fitService.durationMinutes} min`
@@ -213,7 +217,7 @@ export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
               </ToggleButton>
             </ToggleButtonGroup>
             <Box sx={{ flex: 1 }} />
-            {mode !== 'hours' && fitLengths.length > 0 && (
+            {mode !== 'hours' && (
               <Stack direction="row" spacing={1} alignItems="center">
                 <Typography variant="body2" color="text.secondary">
                   Find room for
