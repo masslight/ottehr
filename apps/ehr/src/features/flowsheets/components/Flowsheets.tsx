@@ -41,6 +41,15 @@ const FlowsheetBody = ({ definition, visits, currentEncounterId, unitSystem }: F
   );
 };
 
+const FlowsheetMessage = ({ children }: { children: string }): ReactElement => (
+  <Box sx={{ p: 3, textAlign: 'center' }}>
+    <Typography variant="body1">{children}</Typography>
+  </Box>
+);
+
+const hasReadings = (visits: FlowsheetVisit[]): boolean =>
+  visits.some((visit) => Object.values(visit.values).some((readings) => readings.length > 0));
+
 export const Flowsheets = ({
   patientId,
   currentEncounterId,
@@ -81,9 +90,9 @@ export const Flowsheets = ({
       {isPending ? (
         <Loader height="300px" />
       ) : error || !data ? (
-        <Box sx={{ p: 3, textAlign: 'center' }}>
-          <Typography variant="body1">Could not load the flowsheet. Please try again.</Typography>
-        </Box>
+        <FlowsheetMessage>Could not load the flowsheet. Please try again.</FlowsheetMessage>
+      ) : !hasReadings(data.visits) ? (
+        <FlowsheetMessage>No data for this patient</FlowsheetMessage>
       ) : (
         <FlowsheetBody
           definition={selected}

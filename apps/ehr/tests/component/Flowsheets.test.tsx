@@ -203,6 +203,45 @@ describe('the patient record Flowsheets tab', () => {
   });
 });
 
+describe('a patient without any reading', () => {
+  const blankVisits = [
+    visit('2026-11-14T14:05:00', { appointmentId: 'a1', encounterId: 'e1' }),
+    visit('2026-09-03T10:00:00'),
+  ];
+
+  const expectOnlyTheMessage = (): void => {
+    expect(screen.getAllByText('No data for this patient')).toHaveLength(1);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+    expect(screen.queryByText('Heart rate (/min)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Visits')).not.toBeInTheDocument();
+  };
+
+  it('sees one message in the visit, with no table, trend charts or Visits table', () => {
+    query = { data: { visits: blankVisits }, isPending: false, error: null };
+    renderPage();
+    expectOnlyTheMessage();
+    expect(screen.getByRole('tab', { name: 'Vitals' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Metric' })).toBeInTheDocument();
+  });
+
+  it('sees the same on the patient record, also when the patient has no visits at all', () => {
+    query = { data: { visits: [] }, isPending: false, error: null };
+    render(
+      <MemoryRouter>
+        <PatientFlowsheets patientId="p1" />
+      </MemoryRouter>
+    );
+    expectOnlyTheMessage();
+  });
+
+  it('keeps blank visit columns as soon as one visit has a reading', () => {
+    renderPage();
+    expect(cellTexts(gridRow('Heart rate (/min)'))).toEqual(['92 + 1 more', '-', '182']);
+    expect(screen.getAllByText('No data for this patient')).toHaveLength(5);
+  });
+});
+
 describe('the values by visit table', () => {
   it('has a column per visit, timed when two share a day, with the opened visit marked', () => {
     renderPage();
