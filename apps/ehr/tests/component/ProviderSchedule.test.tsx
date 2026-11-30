@@ -1478,3 +1478,58 @@ describe('Edit hours pencil by a name', () => {
     expect(screen.getAllByText(hint).length).toBeGreaterThan(0);
   });
 });
+
+describe('Booking past times', () => {
+  afterEach(() => {
+    Settings.now = () => Date.now();
+  });
+  const dayUrl = `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`;
+  // Mid-afternoon on the fixture day: its morning is in the past.
+  const afternoonOfFixtureDay = (): void => {
+    const millis = DateTime.fromISO(`${FIXTURE_DATE}T15:00`, { zone: 'America/Chicago' }).toMillis();
+    Settings.now = () => millis;
+  };
+
+  it('Day: past open time books after a warning', async () => {
+    afternoonOfFixtureDay();
+    wrap(<ProviderSchedulePage />, dayUrl);
+    await screen.findByTestId('schedule-day-grid');
+    const column = screen.getByTestId(`schedule-column-${LIN}`);
+    const rowTop = column.getBoundingClientRect().top + 12 * ROW_HEIGHT + 2;
+    fireEvent.mouseMove(column, { clientY: rowTop });
+    expect(within(column).getByText('Past · click to book anyway')).toBeTruthy();
+    fireEvent.click(column, { clientY: rowTop });
+    const card = await screen.findByTestId('schedule-booking-card');
+    expect(within(card).getByText('This time is in the past.')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+  });
+
+  it('Double book on a past visit is enabled and its booking card warns', async () => {
+    afternoonOfFixtureDay();
+    wrap(<ProviderSchedulePage />, dayUrl);
+    const grid = await screen.findByTestId('schedule-day-grid');
+    await userEvent.click(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40am/ }));
+    const visitCard = await screen.findByTestId('schedule-visit-card');
+    const doubleBook = within(visitCard).getByRole('button', { name: 'Double book' });
+    expect(doubleBook).toBeEnabled();
+    expect(screen.queryByText("Past times can't be booked from the Schedule.")).toBeNull();
+    await userEvent.click(doubleBook);
+    const card = await screen.findByTestId('schedule-booking-card');
+    expect(within(card).getByText('This time is in the past.')).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+  });
+
+  it('later today has no past warning', () => {
+    wrap(
+      <BookingCard
+        target={{ day: lin, minute: H(11) }}
+        now={{ date: FIXTURE_DATE, minutes: H(10, 55) }}
+        onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('This time is in the past.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue to Add Visit' })).toBeTruthy();
+  });
+});

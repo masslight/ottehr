@@ -15,6 +15,7 @@ import {
   formatDate,
   formatTime,
   minutesOnDate,
+  nowIn,
   ProviderDay,
   rangesOnDate,
   scheduleOffers,
@@ -122,7 +123,8 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
         freshDay,
         minutesOnDate(startParam, date, freshDay.timezone),
         lengthMinutes,
-        serviceFhirId
+        serviceFhirId,
+        nowIn(freshDay.timezone)
       );
     },
     [refetch, ownerId, date, startParam]
@@ -147,7 +149,7 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
       found: !!provider && schedules.length > 0,
       offers: (serviceFhirId?: string) => schedules.some((s) => scheduleOffers(s, serviceFhirId)),
       warnings: (lengthMinutes: number, serviceFhirId?: string) =>
-        day ? bookingWarnings(day, minute, lengthMinutes, serviceFhirId) : [],
+        day ? bookingWarnings(day, minute, lengthMinutes, serviceFhirId, nowIn(day.timezone)) : [],
       scheduleFor: (lengthMinutes: number, serviceFhirId?: string) => {
         const offering = schedules.filter((s) => scheduleOffers(s, serviceFhirId));
         const fits = (s: ProviderScheduleItem, len: number): boolean =>

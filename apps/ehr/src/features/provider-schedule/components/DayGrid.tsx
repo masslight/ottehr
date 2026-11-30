@@ -15,6 +15,7 @@ import {
   holdsTime,
   isArrived,
   isNotWorking,
+  isPastTime,
   LaidOutVisit,
   layoutVisits,
   Now,
@@ -296,17 +297,12 @@ function DayColumn({
   // A group's column shows how many more visits it takes at each time ("2 open"), darker where more.
   const free = useMemo(() => freeSegments(day, now), [day, now]);
   const offTime = notWorking && !day.elsewhere.length ? [] : subtractRanges([bounds], day.ranges);
-  const earliestBookable =
-    day.date < now.date ? Infinity : day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : -Infinity;
-  // A day off books too, after the card's warning (like blocked or after-hours time).
-  const canBook = interactive && earliestBookable !== Infinity;
 
   const minuteAt = (event: MouseEvent<HTMLElement>): number => {
     const rect = event.currentTarget.getBoundingClientRect();
     const row = Math.floor((event.clientY - rect.top) / ROW_HEIGHT);
     return Math.min(bounds.end - STEP, Math.max(bounds.start, bounds.start + row * STEP));
   };
-  const bookable = (minute: number): boolean => canBook && minute >= earliestBookable;
 
   const box = (r: MinuteRange, sx: object, key: string, children?: ReactNode): ReactElement => (
     <Box
@@ -324,7 +320,8 @@ function DayColumn({
       onMouseLeave={() => setHover(undefined)}
       onClick={(e) => {
         const minute = minuteAt(e);
-        if (!bookable(minute)) return;
+        // A day off and past time book too, after the card's warning (like blocked or after-hours time).
+        if (!interactive) return;
         // Clicking in a gap that fits starts early enough to fit (req 18).
         const gap = fits.find((g) => minute >= g.start && minute < g.end);
         onBook(day, gap ? fitStart(gap, minute, fitLength) : minute);
@@ -334,7 +331,7 @@ function DayColumn({
         height,
         borderRight: `1px solid ${theme.palette.divider}`,
         backgroundImage: `repeating-linear-gradient(to bottom, ${theme.palette.divider} 0 1px, transparent 1px ${ROW_HEIGHT}px)`,
-        cursor: canBook ? 'pointer' : 'default',
+        cursor: interactive ? 'pointer' : 'default',
         opacity: noOffer ? 0.4 : 1,
       }}
     >
@@ -443,7 +440,7 @@ function DayColumn({
           </Typography>
         )}
       {hover !== undefined &&
-        bookable(hover) &&
+        interactive &&
         box(
           { start: hover, end: hover + STEP },
           {
@@ -457,7 +454,9 @@ function DayColumn({
             sx={{ fontSize: 11, fontWeight: 500, lineHeight: `${ROW_HEIGHT - 2}px`, px: 0.5 }}
             color="primary"
           >
-            {elsewhereAt(day, hover)
+            {isPastTime(day, hover, now)
+              ? 'Past · click to book anyway'
+              : elsewhereAt(day, hover)
               ? `At ${elsewhereAt(day, hover)} · click to book anyway`
               : notWorking
               ? 'Not working · click to book anyway'

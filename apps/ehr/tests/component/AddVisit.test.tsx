@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, waitForElementToBeRemoved, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { VisitType } from 'config-types/config/booking';
+import { DateTime, Settings } from 'luxon';
 import { ReactNode } from 'react';
 import { BrowserRouter, MemoryRouter, useNavigate } from 'react-router-dom';
 import {
@@ -321,6 +322,9 @@ describe('AddVisit', () => {
       lab.schedules = lab.schedules.map((s) => ({ ...s, allServices: true }));
       scheduleApi.getProviderScheduleView.mockResolvedValue({ ...fixtureResponse(), groups: [lab] });
       scheduleApi.createSlot.mockRejectedValue(new Error('stop here'));
+      // The fixture day is still ahead, so the time has no warning to confirm.
+      const millis = DateTime.fromISO(`${FIXTURE_DATE}T08:00`, { zone: 'America/Chicago' }).toMillis();
+      Settings.now = () => millis;
       const params = new URLSearchParams({
         scheduleGroup: LAB_GROUP,
         scheduleLocation: NORTHSIDE,
@@ -367,6 +371,71 @@ describe('AddVisit', () => {
         });
       } finally {
         mockApiClients.oystehrZambda = null;
+        Settings.now = () => Date.now();
+      }
+    }, 15000);
+
+    it('warns that a past time is in the past and books it once staff confirm', async () => {
+      const user = userEvent.setup();
+      mockApiClients.oystehrZambda = {};
+      scheduleApi.getProviderScheduleView.mockResolvedValue(fixtureResponse());
+      scheduleApi.createSlot.mockRejectedValue(new Error('stop here'));
+      // 11:00 is open on Lin's schedule; the clock is the next day.
+      const millis = DateTime.fromISO(`${FIXTURE_DATE}T12:00`, { zone: 'America/Chicago' })
+        .plus({ days: 1 })
+        .toMillis();
+      Settings.now = () => millis;
+      const startISO = `${FIXTURE_DATE}T11:00:00.000-06:00`;
+      const params = new URLSearchParams({
+        scheduleProvider: LIN,
+        scheduleLocation: NORTHSIDE,
+        scheduleStart: startISO,
+      });
+      try {
+        render(
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <MemoryRouter initialEntries={[`/visits/add?${params.toString()}`]}>
+              <AddPatient />
+            </MemoryRouter>
+          </QueryClientProvider>
+        );
+        await screen.findByDisplayValue('Avery Lin · Northside');
+        const summary = screen.getByTestId('schedule-booking-summary');
+        expect(within(summary).getByText('This time is in the past.')).toBeTruthy();
+
+        const phoneNumberInput = screen.getByTestId(dataTestIds.addPatientPage.mobilePhoneInput).querySelector('input');
+        await user.click(phoneNumberInput!);
+        await user.paste('1234567890');
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.searchForPatientsButton));
+        const notFoundButton = await screen.findByTestId(dataTestIds.addPatientPage.patientNotFoundButton);
+        await user.click(notFoundButton);
+        await waitForElementToBeRemoved(notFoundButton);
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.firstNameInput).querySelector('input')!);
+        await user.paste('John');
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.lastNameInput).querySelector('input')!);
+        await user.paste('Doe');
+        await user.click(await screen.findByPlaceholderText('MM/DD/YYYY'));
+        await user.paste('01/01/2000');
+        await user.click(
+          screen.getByTestId(dataTestIds.addPatientPage.sexAtBirthDropdown).querySelector('[role="combobox"]')!
+        );
+        await user.click(await screen.findByText('Male'));
+        await selectServiceCategory(user, screen);
+        await user.click(
+          screen.getByTestId(dataTestIds.addPatientPage.reasonForVisitDropdown).querySelector('[role="combobox"]')!
+        );
+        await user.click((await screen.findAllByRole('option'))[0]);
+
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText('This time is in the past.')).toBeTruthy();
+        expect(scheduleApi.createSlot).not.toHaveBeenCalled();
+        await user.click(within(dialog).getByRole('button', { name: 'Book anyway' }));
+        await waitFor(() => expect(scheduleApi.createSlot).toHaveBeenCalled());
+        expect(scheduleApi.createSlot.mock.calls[0][0]).toMatchObject({ startISO, walkin: false });
+      } finally {
+        mockApiClients.oystehrZambda = null;
+        Settings.now = () => Date.now();
       }
     }, 15000);
   });

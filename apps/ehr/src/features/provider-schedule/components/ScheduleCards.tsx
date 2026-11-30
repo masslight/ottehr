@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Link, MenuItem, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Link, MenuItem, TextField, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
@@ -109,7 +109,7 @@ export function BookingCard({
   const booked: BookingTarget = member ? { ...target, day: member.day } : target;
   const part = partForTime(booked.day, minute);
   // Until staff set a length the card checks the 10-minute row clicked, as before.
-  const warnings = bookingWarnings(booked.day, minute, length ?? STEP);
+  const warnings = bookingWarnings(booked.day, minute, length ?? STEP, undefined, now);
   return (
     <CustomDialog
       open
@@ -171,20 +171,12 @@ export function BookingCard({
 interface VisitCardProps {
   target: { visit: LaidOutVisit; day: ProviderDay } | undefined;
   serviceName?: string;
-  /** Booking past this time isn't allowed from the Schedule page (past days, earlier today). */
-  canDoubleBook: boolean;
   onDoubleBook: (target: BookingTarget) => void;
   onClose: () => void;
 }
 
 /** Clicking a booked visit opens a card about the visit, not a booking (req 11). */
-export function VisitCard({
-  target,
-  serviceName,
-  canDoubleBook,
-  onDoubleBook,
-  onClose,
-}: VisitCardProps): ReactElement | null {
+export function VisitCard({ target, serviceName, onDoubleBook, onClose }: VisitCardProps): ReactElement | null {
   const navigate = useNavigate();
   if (!target) return null;
   const { visit, day } = target;
@@ -200,16 +192,6 @@ export function VisitCard({
     ['Location', visit.schedule.locationName],
     ['Status', <InPersonAppointmentStatusChip key="status" status={status} />],
   ];
-  const doubleBook = (
-    <Button
-      variant="outlined"
-      sx={pill}
-      disabled={!canDoubleBook}
-      onClick={() => onDoubleBook({ day, minute: visit.start })}
-    >
-      Double book
-    </Button>
-  );
   return (
     <CustomDialog
       open
@@ -242,13 +224,9 @@ export function VisitCard({
           <Button variant="contained" sx={pill} onClick={() => navigate(getInPersonVisitDetailsUrl(appointmentId))}>
             Visit Details
           </Button>
-          {canDoubleBook ? (
-            doubleBook
-          ) : (
-            <Tooltip title="Past times can't be booked from the Schedule.">
-              <span>{doubleBook}</span>
-            </Tooltip>
-          )}
+          <Button variant="outlined" sx={pill} onClick={() => onDoubleBook({ day, minute: visit.start })}>
+            Double book
+          </Button>
           <Button sx={pill} onClick={onClose}>
             Close
           </Button>

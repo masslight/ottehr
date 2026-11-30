@@ -600,24 +600,33 @@ export const timeKind = (ranges: MinuteRange[], minute: number): TimeKind => {
   return 'blocked';
 };
 
+/** A time that has already started: past days, and earlier today. */
+export const isPastTime = (day: ProviderDay, minute: number, now: Now): boolean =>
+  day.date < now.date || (day.date === now.date && minute < now.minutes);
+
 /**
  * "Check before booking" warnings (req 13) for a visit at `start`. The booking card doesn't know the length,
- * so it checks the 10-minute row clicked; Add Visit passes the service's length (req 41, 43).
+ * so it checks the 10-minute row clicked; Add Visit passes the service's length (req 41, 43). With `now`, a
+ * past time warns too; staff may still book it.
  */
 export const bookingWarnings = (
   day: ProviderDay,
   start: number,
   length: number = STEP,
-  serviceId?: string
+  serviceId?: string,
+  now?: Now
 ): string[] => {
   const name = day.provider.name;
   const end = start + length;
   // A group with room for 2 isn't double-booked by its second visit.
   const steps = Array.from({ length: Math.ceil(length / STEP) }, (_, i) => start + i * STEP);
   const full = !day.capacity || steps.some((t) => busyAt(day, t) >= capacityAt(day, t));
-  const warnings = (full ? day.visits : [])
-    .filter((v) => holdsTime(v) && v.start < end && v.end > start)
-    .map((v) => `Overlaps ${v.visit.patientName}'s visit at ${formatTime(v.start)} (${v.end - v.start} min).`);
+  const warnings = [
+    ...(now && isPastTime(day, start, now) ? ['This time is in the past.'] : []),
+    ...(full ? day.visits : [])
+      .filter((v) => holdsTime(v) && v.start < end && v.end > start)
+      .map((v) => `Overlaps ${v.visit.patientName}'s visit at ${formatTime(v.start)} (${v.end - v.start} min).`),
+  ];
   const ranges = day.ranges;
   const kind = timeKind(ranges, start);
   if (isNotWorking(day)) {

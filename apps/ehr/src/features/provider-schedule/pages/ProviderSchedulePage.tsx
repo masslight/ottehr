@@ -43,7 +43,6 @@ import {
   scheduleLabel,
   ServiceColor,
   shiftRanges,
-  STEP,
   visitsOutside,
 } from '../scheduleModel';
 import { useServiceCatalog } from '../useServiceCatalog';
@@ -272,8 +271,6 @@ export default function ProviderSchedulePage(): ReactElement {
     ...(booking.length && { end: booking.minute + booking.length }),
   };
   const onVisitClick = (visit: LaidOutVisit, day: ProviderDay): void => setVisitCard({ visit, day });
-  const bookableAt = (day: ProviderDay, minute: number): boolean =>
-    day.date > now.date || (day.date === now.date && minute >= Math.ceil(now.minutes / STEP) * STEP);
 
   const pickedProviderName = scheduleOptions.find((p) => p.id === providerId)?.name ?? providers[0]?.name;
 
@@ -585,7 +582,6 @@ export default function ProviderSchedulePage(): ReactElement {
         <VisitCard
           target={visitCard}
           serviceName={serviceName(visitCard?.visit.visit.serviceCategoryCode)}
-          canDoubleBook={!!visitCard && bookableAt(visitCard.day, visitCard.visit.start)}
           onDoubleBook={(target) => {
             setVisitCard(undefined);
             setBooking(target);
