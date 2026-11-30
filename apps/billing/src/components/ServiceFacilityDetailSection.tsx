@@ -10,10 +10,10 @@ import {
   serviceFacilityToSaveInput,
 } from '../constants/serviceFacility';
 import { useApiClients } from '../hooks/useAppClients';
+import { addressLines } from '../utils/address';
 import { formatFacilityAddress, placeOfServiceLabel } from '../utils/format';
 import { AddressFields } from './AddressFields';
 import { EditableSection, TitleWithSourceLink } from './claim/EditableSection';
-import { Row } from './Row';
 import { ServiceFacilityFields } from './ServiceFacilityFields';
 
 export function ServiceFacilityDetailSection({
@@ -68,6 +68,21 @@ export function ServiceFacilityDetailForm({
   const handleSave = async (data: ServiceFacilityForm): Promise<string | null> => {
     return onSave(serviceFacilityToSaveInput(data, facility?.id));
   };
+  const posLabel = placeOfServiceLabel(facility?.posCode);
+  const detailSegments = [
+    facility?.npi ? `NPI ${facility.npi}` : '',
+    facility?.clia ? `CLIA ${facility.clia}` : '',
+    posLabel,
+  ].filter(Boolean);
+  const facilityAddressLines = facility
+    ? addressLines({
+        line1: facility.addressLine1,
+        line2: facility.addressLine2,
+        city: facility.city,
+        state: facility.state,
+        postalCode: facility.zip,
+      })
+    : [];
   return (
     <EditableSection
       title={
@@ -122,11 +137,31 @@ export function ServiceFacilityDetailForm({
         </Box>
       }
     >
-      <Row label="Name" value={facility?.name ?? ''} />
-      <Row label="NPI" value={facility?.npi ?? ''} />
-      <Row label="CLIA Number" value={facility?.clia ?? ''} />
-      <Row label="Place of Service" value={placeOfServiceLabel(facility?.posCode)} />
-      <Row label="Address" value={formatFacilityAddress(facility)} hideBorder />
+      {facility ? (
+        <>
+          <Typography variant="body2" fontWeight={500}>
+            {facility.name || '-'}
+          </Typography>
+          {detailSegments.length > 0 && (
+            <Typography variant="body2" sx={{ mt: 0.5 }}>
+              {detailSegments.join(' · ')}
+            </Typography>
+          )}
+          {facilityAddressLines.length > 0 && (
+            <Box sx={{ mt: 0.5 }}>
+              {facilityAddressLines.map((line) => (
+                <Typography key={line} variant="body2">
+                  {line}
+                </Typography>
+              ))}
+            </Box>
+          )}
+        </>
+      ) : (
+        <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
+          No facility selected
+        </Typography>
+      )}
     </EditableSection>
   );
 }

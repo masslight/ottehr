@@ -15,6 +15,7 @@ import {
   ChargeItemDefinition,
   ChargeItemDefinitionPropertyGroup,
   Claim,
+  ClaimCareTeam,
   ClaimItem,
   ClaimItemDetail,
   ClaimResponse,
@@ -99,7 +100,13 @@ import {
 import { zambdaApiUrlOverride } from 'utils/lib/helpers/zambda-api-url-override';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { STATE_CODES } from 'utils/lib/types/common';
-import { CLAIM_TAG_SYSTEM, ERA_SOURCE, EraSource, ndcToDigits } from 'utils/lib/types/data/billing/billing.constants';
+import {
+  CLAIM_TAG_SYSTEM,
+  ClaimOtherProviderRole,
+  ERA_SOURCE,
+  EraSource,
+  ndcToDigits,
+} from 'utils/lib/types/data/billing/billing.constants';
 import {
   BillingInsuranceType,
   BillingPolicyHolderInput,
@@ -890,6 +897,54 @@ export function setClaimRenderingProviderCareTeam(claim: Claim, provider: Refere
 
 const PROTECTED_OVERRIDE_KEYS = new Set(['id', 'meta', 'resourceType', 'extension']);
 
+// Claim-level "other" care team roles (CMS-1500 item 17), normalized from either the Oystehr RCM
+// role codes or the X12 entity codes cms1500ToFhir writes.
+const OTHER_PROVIDER_ROLE_BY_CODE: Record<string, ClaimOtherProviderRole> = {
+  referring: 'referring',
+  DN: 'referring',
+  ordering: 'ordering',
+  DK: 'ordering',
+  supervising: 'supervising',
+  DQ: 'supervising',
+};
+
+// The claim-level ordering/referring/supervising care team member, if any.
+export function claimOtherProviderCareTeam(claim: Claim): ClaimCareTeam | undefined {
+  return claim.careTeam?.find((member) => claimOtherProviderRole(member));
+}
+
+export function claimOtherProviderRole(member: ClaimCareTeam | undefined): ClaimOtherProviderRole | undefined {
+  const code = member?.role?.coding?.find((coding) => coding.code && OTHER_PROVIDER_ROLE_BY_CODE[coding.code])?.code;
+  return code ? OTHER_PROVIDER_ROLE_BY_CODE[code] : undefined;
+}
+
+/**
+ * Set, replace or remove (`other = null`) the claim-level ordering/referring/supervising care team
+ * member. A replacement reuses the existing member's sequence so item careTeamSequence references
+ * (e.g. on CMS-1500 imports) stay valid; a new member takes the next free sequence.
+ */
+export function setClaimOtherProviderCareTeam(
+  claim: Claim,
+  other: { role: ClaimOtherProviderRole; provider: Reference } | null
+): void {
+  const existing = claimOtherProviderCareTeam(claim);
+  const rest = (claim.careTeam ?? []).filter((member) => member !== existing);
+  if (!other) {
+    if (rest.length) claim.careTeam = rest;
+    else delete claim.careTeam;
+    return;
+  }
+  const sequence = existing?.sequence ?? Math.max(0, ...rest.map((member) => member.sequence)) + 1;
+  claim.careTeam = [
+    ...rest,
+    {
+      sequence,
+      provider: other.provider,
+      role: { coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code: other.role }] },
+    },
+  ];
+}
+
 export function sanitizeOverrides(overrides?: Record<string, unknown>): Record<string, unknown> | undefined {
   if (!overrides) return undefined;
   const clean: Record<string, unknown> = {};
@@ -1061,6 +1116,8 @@ export interface ClaimGraph {
   serviceFacility?: Location;
   coverages: Coverage[];
   renderingProvider?: Practitioner | Organization;
+  // Claim-level ordering/referring/supervising provider working copy, when one is attached.
+  otherProvider?: Practitioner | Organization;
   // Existing Practitioners the service lines reference as their ordering providers.
   orderingProviders: Practitioner[];
   // Working-copy subscriber RelatedPersons of the fetched coverages.
@@ -1094,12 +1151,21 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
     .map((entry) => entry.coverage?.reference)
     .filter((ref): ref is string => !!ref && ref.startsWith('Coverage/'));
   const renderingRef = claim.careTeam?.[0]?.provider?.reference;
+  const otherProviderRef = claimOtherProviderCareTeam(claim)?.provider?.reference;
 
   const queries = coverageRefs.map(
     (ref) => `/Coverage?_id=${ref.replace('Coverage/', '')}&_include=Coverage:subscriber`
   );
   if (renderingRef && (renderingRef.startsWith('Practitioner/') || renderingRef.startsWith('Organization/'))) {
     const [type, id] = renderingRef.split('/');
+    queries.push(`/${type}?_id=${id}`);
+  }
+  if (
+    otherProviderRef &&
+    otherProviderRef !== renderingRef &&
+    (otherProviderRef.startsWith('Practitioner/') || otherProviderRef.startsWith('Organization/'))
+  ) {
+    const [type, id] = otherProviderRef.split('/');
     queries.push(`/${type}?_id=${id}`);
   }
   const orderingIds = orderingProviderIds(claim);
@@ -1133,6 +1199,12 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
         (r) => r.id === renderingId && (r.resourceType === 'Practitioner' || r.resourceType === 'Organization')
       ) as Practitioner | Organization | undefined)
     : undefined;
+  const otherProviderId = getIdFromReference(otherProviderRef);
+  const otherProvider = otherProviderId
+    ? (followUp.find(
+        (r) => r.id === otherProviderId && (r.resourceType === 'Practitioner' || r.resourceType === 'Organization')
+      ) as Practitioner | Organization | undefined)
+    : undefined;
   const subscribers = followUp.filter((r): r is RelatedPerson => r.resourceType === 'RelatedPerson');
   const documentReferences = followUp.filter((r): r is DocumentReference => r.resourceType === 'DocumentReference');
   const orderingProviders = orderingIds
@@ -1146,6 +1218,7 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
     serviceFacility,
     coverages,
     renderingProvider,
+    otherProvider,
     orderingProviders,
     subscribers,
     documentReferences,

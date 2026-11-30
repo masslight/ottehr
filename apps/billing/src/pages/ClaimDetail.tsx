@@ -31,6 +31,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { DateTime } from 'luxon';
@@ -49,7 +50,13 @@ import {
 } from 'utils/lib/helpers/rcm/constants';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
 import { otherColors } from 'utils/lib/theme/billing-palette';
-import { DrugUnitCode, MEDICARE_SECONDARY_REASON_OPTIONS } from 'utils/lib/types/data/billing/billing.constants';
+import {
+  CLAIM_OTHER_PROVIDER_ROLE_LABELS,
+  CLAIM_OTHER_PROVIDER_ROLES,
+  ClaimOtherProviderRole,
+  DrugUnitCode,
+  MEDICARE_SECONDARY_REASON_OPTIONS,
+} from 'utils/lib/types/data/billing/billing.constants';
 import {
   CreateBillingProviderInput,
   SaveServiceFacilityInput,
@@ -74,6 +81,10 @@ import {
   formatClaimStatusValue,
 } from 'utils/lib/types/data/billing/claim-status';
 import {
+  NIO_COVERAGE_CATEGORY_LABELS,
+  NonInsuranceOrganizationItem,
+} from 'utils/lib/types/data/billing/non-insurance-org.types';
+import {
   RULES_ENGINES,
   RulesEngineDef,
   RulesEngineSubmissionType,
@@ -94,6 +105,7 @@ import {
   renameClaimAttachment,
   runBillingRulesEngine,
   saveBillingServiceFacility,
+  searchBillingNonInsuranceOrgs,
   searchBillingTags,
   tagBillingClaim,
   updateBillingCoverage,
@@ -155,6 +167,7 @@ import { useFacilityOptionsSearch, useProviderOptionsSearch } from '../hooks/use
 import { usePatient } from '../hooks/usePatient';
 import { useProvider } from '../hooks/useProvider';
 import { useServiceFacility } from '../hooks/useServiceFacility';
+import { addressLines } from '../utils/address';
 import { claimPayerNames } from '../utils/claimRemits';
 import { downloadBase64File } from '../utils/downloadFile';
 import { formatDate, formatDateTime } from '../utils/format';
@@ -439,10 +452,20 @@ export default function ClaimDetail(): ReactElement {
           <ArrowBackIcon />
         </IconButton>
         <Box sx={{ flexGrow: 1 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
             <Typography variant="h5" color="primary.dark" fontWeight={600}>
               {claim.patientName}
             </Typography>
+            <Typography variant="body1" color="text.secondary" fontWeight={500}>
+              DOB {claim.patientDob || '-'}
+            </Typography>
+            <Chip
+              label={arStageLabel || 'No AR Stage'}
+              color={arStageCode ? claimStatusValueColor(arStageCode) : 'default'}
+              variant="outlined"
+              size="small"
+              sx={{ borderRadius: '4px' }}
+            />
             {!editingHeader && (
               <Button size="small" startIcon={<EditIcon fontSize="small" />} onClick={startHeaderEdit}>
                 Edit
@@ -452,11 +475,10 @@ export default function ClaimDetail(): ReactElement {
           {!editingHeader ? (
             <Box sx={{ display: 'flex', gap: 3, mt: 0.5, flexWrap: 'wrap' }}>
               <Meta label="Date of Service" value={dos} />
-              <Meta label="Claim ID" value={claim.id} copyable={true} />
               <Meta label="Claim Type" value={formatAntCaseString(claim.type)} />
-              {claim.pcn && <Meta label="PCN" value={claim.pcn.toUpperCase()} copyable={true} />}
               <Meta label="Service" value={formatAntCaseString(claim.service)} />
-              <Meta label="Patient DOB" value={claim.patientDob} />
+              <Meta label="Claim ID" value={claim.id} copyable={true} truncate={true} />
+              {claim.pcn && <Meta label="PCN" value={claim.pcn.toUpperCase()} copyable={true} />}
             </Box>
           ) : (
             <>
@@ -467,7 +489,6 @@ export default function ClaimDetail(): ReactElement {
                   </Typography>
                   <DateInput size="small" value={serviceDate} onChange={(value) => setServiceDate(value)} />
                 </Box>
-                <Meta label="Claim ID" value={claim.id} />
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     Claim Type
@@ -485,7 +506,6 @@ export default function ClaimDetail(): ReactElement {
                     ))}
                   </Select>
                 </Box>
-                {claim.pcn && <Meta label="PCN" value={claim.pcn.toUpperCase()} />}
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     Service
@@ -513,7 +533,8 @@ export default function ClaimDetail(): ReactElement {
                     ))}
                   </Select>
                 </Box>
-                <Meta label="Patient DOB" value={claim.patientDob} />
+                <Meta label="Claim ID" value={claim.id} truncate={true} />
+                {claim.pcn && <Meta label="PCN" value={claim.pcn.toUpperCase()} />}
               </Box>
               {headerError && (
                 <Alert severity="error" sx={{ mt: 1.5, maxWidth: 680 }}>
@@ -594,13 +615,6 @@ export default function ClaimDetail(): ReactElement {
       />
 
       <Box sx={{ ml: 5, mb: 2, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Chip
-          label={arStageLabel || 'No AR Stage'}
-          color={arStageCode ? claimStatusValueColor(arStageCode) : 'default'}
-          variant="outlined"
-          size="small"
-          sx={{ borderRadius: '4px' }}
-        />
         {claim.tags.map((tag) => (
           <Chip
             key={tag}
@@ -613,33 +627,35 @@ export default function ClaimDetail(): ReactElement {
         <TagAdder claimId={claim.id} oystehrZambda={oystehrZambda} onAdded={fetchDetail} existingTags={claim.tags} />
       </Box>
 
-      <Card variant="outlined" sx={{ mb: 2, ml: 5 }}>
-        <CardContent>
-          <ClaimStatusFields values={claim.statuses} onChange={updateStatus} title="Claim Status" />
-        </CardContent>
-      </Card>
+      <Box sx={{ ml: 5, mb: 2, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'stretch' }}>
+        <Card variant="outlined" sx={{ flex: '1 1 360px', minWidth: 0 }}>
+          <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+            <ClaimStatusFields values={claim.statuses} onChange={updateStatus} compact={true} />
+          </CardContent>
+        </Card>
 
-      <Card variant="outlined" sx={{ mb: 2, ml: 5 }}>
-        <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
-          <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-            <Amount label="Billed" value={claim.billed} />
-            <Amount label="Allowed" value={claim.allowed} />
-            <Amount label="Payments" sublabel="Insurance Paid" value={claim.insurancePaid} />
-            <Amount label="Patient Paid" value={claim.patientPaid} />
-            {claim.nioPaid > 0 ? <Amount label="NIO Paid" value={claim.nioPaid} /> : <></>}
-            {claim.writeOffsTotal > 0 ? <Amount label="Write-offs" value={claim.writeOffsTotal} /> : <></>}
-            <Amount label="Balance" value={claim.balance} hint={provisionalBalanceHint(claim)} />
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                Responsible Party
-              </Typography>
-              <Typography variant="body2" fontWeight={500}>
-                {claim.responsibleParty}
-              </Typography>
+        <Card variant="outlined" sx={{ flex: '1 1 480px', minWidth: 0 }}>
+          <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+            <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <Amount label="Billed" value={claim.billed} />
+              <Amount label="Allowed" value={claim.allowed} />
+              <Amount label="Payments" sublabel="Insurance Paid" value={claim.insurancePaid} />
+              <Amount label="Patient Paid" value={claim.patientPaid} />
+              {claim.nioPaid > 0 ? <Amount label="NIO Paid" value={claim.nioPaid} /> : <></>}
+              {claim.writeOffsTotal > 0 ? <Amount label="Write-offs" value={claim.writeOffsTotal} /> : <></>}
+              <Amount label="Balance" value={claim.balance} hint={provisionalBalanceHint(claim)} />
+              <Box>
+                <Typography variant="caption" color="text.secondary">
+                  Responsible Party
+                </Typography>
+                <Typography variant="body2" fontWeight={500}>
+                  {claim.responsibleParty}
+                </Typography>
+              </Box>
             </Box>
-          </Box>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </Box>
 
       <Box sx={{ ml: 5 }}>
         <TabContext value={tab}>
@@ -659,77 +675,137 @@ export default function ClaimDetail(): ReactElement {
           </TabList>
 
           <TabPanel value="1" sx={{ px: 0, pt: 2 }}>
-            <PatientSection claim={claim} />
-            <InsuranceSection
-              coverageType="primary"
-              claim={claim}
-              updateResource={updateResource}
-              getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.coverageFhirId}
-              showAddButton={!showCoverageMap.secondary}
-              onAdd={() =>
-                setShowCoverageMap({
-                  primary: true,
-                  secondary: true,
-                  tertiary: !!claim.tertiaryCoverageFhirId,
-                  quaternary: !!claim.quaternaryCoverageFhirId,
-                })
-              }
-            />
-            {showCoverageMap.secondary ? (
-              <InsuranceSection
-                coverageType="secondary"
-                claim={claim}
-                updateResource={updateResource}
-                getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.secondaryCoverageFhirId}
-                showAddButton={!showCoverageMap.tertiary}
-                onAdd={() =>
-                  setShowCoverageMap({
-                    primary: true,
-                    secondary: true,
-                    tertiary: true,
-                    quaternary: !!claim.quaternaryCoverageFhirId,
-                  })
-                }
-              />
-            ) : (
-              <></>
-            )}
-            {showCoverageMap.tertiary ? (
-              <InsuranceSection
-                coverageType="tertiary"
-                claim={claim}
-                updateResource={updateResource}
-                getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.tertiaryCoverageFhirId}
-                showAddButton={!showCoverageMap.quaternary}
-                onAdd={() =>
-                  setShowCoverageMap({
-                    primary: true,
-                    secondary: true,
-                    tertiary: true,
-                    quaternary: true,
-                  })
-                }
-              />
-            ) : (
-              <></>
-            )}
-            {showCoverageMap.quaternary ? (
-              <InsuranceSection
-                coverageType="quaternary"
-                claim={claim}
-                updateResource={updateResource}
-                getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.quaternaryCoverageFhirId}
-                showAddButton={false}
-                onAdd={() => {}}
-              />
-            ) : (
-              <></>
-            )}
+            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'stretch' }}>
+              <Box
+                sx={{
+                  flex: '1 1 420px',
+                  minWidth: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  // Stretch the last card to match the coverages column height.
+                  '& > .MuiCard-root:last-of-type': { flexGrow: 1 },
+                }}
+              >
+                <PatientSection claim={claim} />
+                <NonInsurancePayerSection claim={claim} updateResource={updateResource} />
+              </Box>
+              <Box sx={{ flex: '1 1 420px', minWidth: 0 }}>
+                <InsuranceSection
+                  coverageType="primary"
+                  claim={claim}
+                  updateResource={updateResource}
+                  getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.coverageFhirId}
+                  showAddButton={!showCoverageMap.secondary}
+                  onAdd={() =>
+                    setShowCoverageMap({
+                      primary: true,
+                      secondary: true,
+                      tertiary: !!claim.tertiaryCoverageFhirId,
+                      quaternary: !!claim.quaternaryCoverageFhirId,
+                    })
+                  }
+                />
+                {showCoverageMap.secondary ? (
+                  <InsuranceSection
+                    coverageType="secondary"
+                    claim={claim}
+                    updateResource={updateResource}
+                    getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.secondaryCoverageFhirId}
+                    showAddButton={!showCoverageMap.tertiary}
+                    onAdd={() =>
+                      setShowCoverageMap({
+                        primary: true,
+                        secondary: true,
+                        tertiary: true,
+                        quaternary: !!claim.quaternaryCoverageFhirId,
+                      })
+                    }
+                  />
+                ) : (
+                  <></>
+                )}
+                {showCoverageMap.tertiary ? (
+                  <InsuranceSection
+                    coverageType="tertiary"
+                    claim={claim}
+                    updateResource={updateResource}
+                    getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.tertiaryCoverageFhirId}
+                    showAddButton={!showCoverageMap.quaternary}
+                    onAdd={() =>
+                      setShowCoverageMap({
+                        primary: true,
+                        secondary: true,
+                        tertiary: true,
+                        quaternary: true,
+                      })
+                    }
+                  />
+                ) : (
+                  <></>
+                )}
+                {showCoverageMap.quaternary ? (
+                  <InsuranceSection
+                    coverageType="quaternary"
+                    claim={claim}
+                    updateResource={updateResource}
+                    getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.quaternaryCoverageFhirId}
+                    showAddButton={false}
+                    onAdd={() => {}}
+                  />
+                ) : (
+                  <></>
+                )}
+              </Box>
+            </Box>
             <MedicareSecondaryReasonSection claim={claim} updateResource={updateResource} />
-            <NonInsurancePayerSection claim={claim} updateResource={updateResource} />
-            <RenderingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
-            <FacilitySection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
-            <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'stretch' }}>
+              <Box
+                sx={{
+                  flex: '1 1 420px',
+                  minWidth: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  '& > .MuiCard-root': { flexGrow: 1 },
+                }}
+              >
+                <RenderingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+              </Box>
+              <Box
+                sx={{
+                  flex: '1 1 420px',
+                  minWidth: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  '& > .MuiCard-root': { flexGrow: 1 },
+                }}
+              >
+                <OtherProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+              </Box>
+            </Box>
+            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'stretch' }}>
+              <Box
+                sx={{
+                  flex: '1 1 420px',
+                  minWidth: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  '& > .MuiCard-root': { flexGrow: 1 },
+                }}
+              >
+                <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+              </Box>
+              <Box
+                sx={{
+                  flex: '1 1 420px',
+                  minWidth: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  '& > .MuiCard-root': { flexGrow: 1 },
+                }}
+              >
+                <FacilitySection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+              </Box>
+            </Box>
             <AccidentInfoSection claim={claim} updateResource={updateResource} />
             {claim.type === 'institutional' && (
               <InstitutionalClaimAdditionalFieldsSection claim={claim} updateResource={updateResource} />
@@ -863,12 +939,15 @@ function PatientSection({ claim }: { claim: ClaimDetailResponse }): ReactElement
     return <EditableSectionSkeleton title="Patient" />;
   }
 
-  return <PatientDemographicsSection title="Patient" patient={patient} onSave={handleSave} showSourceLink />;
+  return <PatientDemographicsSection patient={patient} onSave={handleSave} showSourceLink />;
 }
 
 const PLAN_TYPE_OPTIONS = VALUE_SETS.insuranceTypeOptions;
 const planTypeLabel = (candidCode: string): string =>
   PLAN_TYPE_OPTIONS.find((option) => option.candidCode === candidCode)?.label ?? '';
+
+const formatPersonName = (person: { firstName: string; middleName?: string; lastName: string }): string =>
+  [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ').trim() || '-';
 
 /**
  * This needs to support several cases:
@@ -1024,10 +1103,9 @@ export function InsuranceSection({
     >
       {coverage ? (
         <>
-          <Row
-            label="Payer"
-            value={
-              coverage.payorId && coverage.payorFhirId ? (
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+            <Typography variant="body2" fontWeight={500}>
+              {coverage.payorId && coverage.payorFhirId ? (
                 <MuiLink
                   component={RouterLink}
                   to={
@@ -1039,21 +1117,55 @@ export function InsuranceSection({
                   {coverage.payorName || coverage.payorId}
                 </MuiLink>
               ) : (
-                coverage.payorName
-              )
-            }
-          />
-          <Row label="Payer ID" value={coverage.payorId} />
-          <Row label="Member ID" value={coverage.memberId ?? ''} />
-          <Row label="Group Number" value={coverage.groupNumber} />
-          <Row label="Relationship to insured" value={coverage.relationship ?? ''} />
-          {coverage.policyHolder && (
-            <Row
-              label="Policy holder"
-              value={`${coverage.policyHolder.firstName} ${coverage.policyHolder.lastName}`.trim()}
+                coverage.payorName || '-'
+              )}
+            </Typography>
+            {coverage.payorId ? (
+              <Typography variant="body2" color="text.secondary">
+                · {coverage.payorId}
+              </Typography>
+            ) : (
+              <></>
+            )}
+            <Chip
+              label="UNKNOWN"
+              sx={{
+                backgroundColor: '#EEEEEE',
+                color: '#616161',
+                borderRadius: '8px',
+                padding: '0 9px',
+                height: '24px',
+                '& .MuiChip-label': { padding: 0, fontWeight: 'bold', fontSize: '0.7rem' },
+              }}
             />
+          </Box>
+          <Typography variant="body2" sx={{ mt: 0.5 }}>
+            {[
+              coverage.memberId ? `Member ${coverage.memberId}` : '',
+              coverage.groupNumber ? `Group ${coverage.groupNumber}` : '',
+              planTypeLabel(coverage.planType ?? ''),
+            ]
+              .filter(Boolean)
+              .join(' · ') || '-'}
+          </Typography>
+          {coverage.relationship && coverage.relationship !== 'Self' && coverage.policyHolder ? (
+            <Box sx={{ mt: 0.5 }}>
+              <Typography variant="body2" color="text.secondary">
+                Policy holder ({coverage.relationship}): {formatPersonName(coverage.policyHolder)}
+              </Typography>
+              {addressLines(coverage.policyHolder.addressParts).map((line) => (
+                <Typography key={line} variant="body2" color="text.secondary">
+                  {line}
+                </Typography>
+              ))}
+            </Box>
+          ) : coverage.relationship ? (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              {coverage.relationship}
+            </Typography>
+          ) : (
+            <></>
           )}
-          <Row label="Plan type" value={planTypeLabel(coverage.planType ?? '')} hideBorder />
         </>
       ) : (
         <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
@@ -1189,9 +1301,29 @@ export function NonInsurancePayerSection({
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
 }): ReactElement {
+  const { oystehrZambda } = useApiClients();
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+
+  // NIO details (employer flag, coverage categories) are display-only enrichment.
+  const [nio, setNio] = useState<NonInsuranceOrganizationItem | null>(null);
+  useEffect(() => {
+    setNio(null);
+    if (!oystehrZambda || !claim.nonInsurancePayerFhirId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await searchBillingNonInsuranceOrgs(oystehrZambda, { nioId: claim.nonInsurancePayerFhirId });
+        if (!cancelled) setNio(res.organizations[0] ?? null);
+      } catch {
+        // Leave the enrichment off; the payer name still renders.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [oystehrZambda, claim.nonInsurancePayerFhirId]);
 
   const currentPayer = useMemo<NioOption | null>(
     () =>
@@ -1224,9 +1356,16 @@ export function NonInsurancePayerSection({
 
   const hasPayer = Boolean(claim.nonInsurancePayerFhirId || claim.nonInsurancePayerName);
 
+  const coverageTypes = (nio?.covers ?? [])
+    .map((coverage) =>
+      coverage.category === 'other' && coverage.name ? coverage.name : NIO_COVERAGE_CATEGORY_LABELS[coverage.category]
+    )
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <EditableSection
-      title="Non-insurance Payer"
+      title="Non-Insurance Coverage"
       onSave={handleSave}
       onCancel={() => setSelectedId(currentPayer?.id ?? '')}
       editForm={
@@ -1243,26 +1382,40 @@ export function NonInsurancePayerSection({
       }
     >
       {hasPayer ? (
-        <Box sx={{ display: 'flex', py: 0.75 }}>
-          <Typography variant="body2" color="primary.dark" sx={{ width: 180, flexShrink: 0 }}>
-            Payer
-          </Typography>
-          {claim.nonInsurancePayerFhirId ? (
-            <MuiLink
-              component={RouterLink}
-              to={`/non-insurance-organizations/${claim.nonInsurancePayerFhirId}`}
-              variant="body2"
-              sx={{ fontWeight: 500 }}
-            >
-              {claim.nonInsurancePayerName || claim.nonInsurancePayerFhirId}
-            </MuiLink>
-          ) : (
-            <Typography variant="body2">{claim.nonInsurancePayerName}</Typography>
+        <>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            {claim.nonInsurancePayerFhirId ? (
+              <MuiLink
+                component={RouterLink}
+                to={`/non-insurance-organizations/${claim.nonInsurancePayerFhirId}`}
+                variant="body2"
+                sx={{ fontWeight: 500 }}
+              >
+                {claim.nonInsurancePayerName || claim.nonInsurancePayerFhirId}
+              </MuiLink>
+            ) : (
+              <Typography variant="body2" fontWeight={500}>
+                {claim.nonInsurancePayerName}
+              </Typography>
+            )}
+            {nio?.employer && (
+              <Chip
+                label="Employer"
+                size="small"
+                variant="outlined"
+                sx={{ borderRadius: '4px', height: 20, '& .MuiChip-label': { px: 0.75, fontSize: '0.7rem' } }}
+              />
+            )}
+          </Box>
+          {coverageTypes && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+              {coverageTypes}
+            </Typography>
           )}
-        </Box>
+        </>
       ) : (
         <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
-          No non-insurance payer specified
+          No non-insurance coverage specified
         </Typography>
       )}
       {hasPayer && (
@@ -1405,6 +1558,208 @@ function RenderingProviderSection({
         fetchOptions: searchProviders,
       }}
       showSourceLink
+    />
+  );
+}
+
+/**
+ * Claim-level "other" care team provider (CMS-1500 item 17): an ordering, referring or supervising
+ * provider. Mirrors the rendering provider section — pick from the same provider list or enter the
+ * details by hand — plus the role picker.
+ */
+function OtherProviderSection({
+  claim,
+  updateResource,
+  refetchClaim,
+}: {
+  claim: ClaimDetailResponse;
+  updateResource: UpdateFn;
+  refetchClaim: () => Promise<void>;
+}): ReactElement {
+  const { oystehrZambda } = useApiClients();
+
+  const setLoading = useCallback(() => {}, []);
+  const setError = useCallback(() => {}, []);
+  const [claimProvider, refetchClaimProvider] = useProvider({
+    type: 'rendering',
+    id: claim.otherProviderId,
+    onLoading: setLoading,
+    onError: setError,
+  });
+
+  const { options, search: searchProviders } = useProviderOptionsSearch('rendering');
+  const [selectedProvider, setSelectedProvider] = useState<BillingProviderOption | null>(null);
+  const [role, setRole] = useState<ClaimOtherProviderRole>('referring');
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  const resetFields = useCallback((): void => {
+    setSelectedProvider(null);
+    setRole(claim.otherProviderRole || 'referring');
+  }, [claim]);
+
+  useEffect(() => {
+    resetFields();
+  }, [resetFields]);
+
+  const handleSave = async (
+    payload: CreateBillingProviderInput | UpdateBillingProviderInput
+  ): Promise<string | null> => {
+    if (!oystehrZambda) return null;
+    try {
+      // Same attach/swap semantics as the rendering provider, carrying the picked role along.
+      let providerId =
+        'providerId' in payload && payload.providerId && !selectedProvider ? payload.providerId : undefined;
+      if (!providerId) {
+        if (selectedProvider?.id) {
+          const attachError = await updateResource(
+            'Claim',
+            claim.id,
+            {
+              otherProvider: {
+                id: selectedProvider.id,
+                type: selectedProvider.kind === 'organization' ? 'Organization' : 'Practitioner',
+                role,
+              },
+            },
+            false
+          );
+          if (attachError) return attachError;
+          const updatedClaim = await getBillingClaimDetail(oystehrZambda, { claimId: claim.id });
+          providerId = updatedClaim.otherProviderId;
+          await updateBillingProvider(oystehrZambda, { ...payload, providerId, claimId: claim.id });
+          await refetchClaim();
+          resetFields();
+          return null;
+        } else {
+          // No base selected, make a new one and attach it, returning early
+          const result = await createBillingProvider(oystehrZambda, payload);
+          return updateResource('Claim', claim.id, {
+            otherProvider: {
+              id: result.id,
+              type: payload.kind === 'individual' ? 'Practitioner' : 'Organization',
+              role,
+            },
+          });
+        }
+      }
+      // Field edit of the current working copy; a role change is persisted on the claim first
+      // (the backend keeps the working copy when the provider reference is unchanged).
+      if (role !== claim.otherProviderRole) {
+        const roleError = await updateResource(
+          'Claim',
+          claim.id,
+          {
+            otherProvider: {
+              id: providerId,
+              type: claim.otherProviderType === 'Organization' ? 'Organization' : 'Practitioner',
+              role,
+            },
+          },
+          false
+        );
+        if (roleError) return roleError;
+      }
+      await updateBillingProvider(oystehrZambda, { ...payload, providerId, claimId: claim.id });
+      resetFields();
+      await refetchClaimProvider();
+      await refetchClaim();
+      return null;
+    } catch (err) {
+      return getApiError({ error: err, defaultError: 'Failed to save changes' });
+    }
+  };
+
+  const handleRemove = async (): Promise<void> => {
+    setRemoving(true);
+    setRemoveError(null);
+    const err = await updateResource('Claim', claim.id, { otherProvider: null });
+    setRemoving(false);
+    setConfirmingRemove(false);
+    if (err) setRemoveError(err);
+  };
+
+  const hasProvider = Boolean(claim.otherProviderId);
+
+  return (
+    <ProviderDetailForm
+      title="Other Provider"
+      provider={selectedProvider ?? claimProvider}
+      role="rendering"
+      onSave={handleSave}
+      onCancel={resetFields}
+      selector={{
+        options,
+        selectedOption: selectedProvider,
+        onSelectOption: setSelectedProvider,
+        fetchOptions: searchProviders,
+      }}
+      showSourceLink
+      extras={{
+        edit: (
+          <TextField
+            select
+            size="small"
+            label="Type"
+            value={role}
+            onChange={(e) => setRole(e.target.value as ClaimOtherProviderRole)}
+            sx={{ width: 200 }}
+          >
+            {CLAIM_OTHER_PROVIDER_ROLES.map((roleOption) => (
+              <MenuItem key={roleOption} value={roleOption}>
+                {CLAIM_OTHER_PROVIDER_ROLE_LABELS[roleOption]}
+              </MenuItem>
+            ))}
+          </TextField>
+        ),
+        read: (
+          <>
+            {claim.otherProviderRole && (
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                {CLAIM_OTHER_PROVIDER_ROLE_LABELS[claim.otherProviderRole]}
+              </Typography>
+            )}
+            {hasProvider && (
+              <Box sx={{ mt: 1.5 }}>
+                {removeError && (
+                  <Alert severity="error" sx={{ mb: 1 }}>
+                    {removeError}
+                  </Alert>
+                )}
+                {confirmingRemove ? (
+                  <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                    <Typography variant="body2" color="text.secondary">
+                      Remove provider?
+                    </Typography>
+                    <Button size="small" onClick={() => setConfirmingRemove(false)} disabled={removing}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="small"
+                      color="error"
+                      variant="contained"
+                      onClick={() => void handleRemove()}
+                      disabled={removing}
+                    >
+                      {removing ? 'Removing...' : 'Confirm'}
+                    </Button>
+                  </Box>
+                ) : (
+                  <Button
+                    size="small"
+                    color="error"
+                    startIcon={<DeleteOutlineIcon fontSize="small" />}
+                    onClick={() => setConfirmingRemove(true)}
+                  >
+                    Remove provider
+                  </Button>
+                )}
+              </Box>
+            )}
+          </>
+        ),
+      }}
     />
   );
 }
@@ -2095,12 +2450,31 @@ function NioPaymentsSection({ payments }: { payments: ClaimDetailResponse['nioPa
   );
 }
 
-export function Meta({ label, value, copyable }: { label: string; value: string; copyable?: boolean }): ReactElement {
-  const displayedValue = (
+function truncateMiddle(value: string, visibleChars = 8): string {
+  if (value.length <= visibleChars * 2 + 1) return value;
+  return `${value.slice(0, visibleChars)}…${value.slice(-visibleChars)}`;
+}
+
+export function Meta({
+  label,
+  value,
+  copyable,
+  truncate,
+}: {
+  label: string;
+  value: string;
+  copyable?: boolean;
+  truncate?: boolean;
+}): ReactElement {
+  const shownValue = truncate && value ? truncateMiddle(value) : value;
+  let displayedValue = (
     <Typography variant="body2" fontWeight={500}>
-      {value || '-'}
+      {shownValue || '-'}
     </Typography>
   );
+  if (shownValue !== value) {
+    displayedValue = <Tooltip title={value}>{displayedValue}</Tooltip>;
+  }
 
   return (
     <Box>

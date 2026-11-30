@@ -56,6 +56,8 @@ import { fetchClaimInvoices, getInvoiceStatusDatesAndAmount } from '../invoices'
 import { getCLIA } from '../service-facility.helpers';
 import {
   CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM,
+  claimOtherProviderCareTeam,
+  claimOtherProviderRole,
   CODE_SYSTEM_NUBC_REVENUE,
   copySourceId,
   createBillingClient,
@@ -120,8 +122,10 @@ export async function performEffect(
     billingProvider: provider,
     serviceFacility: facility,
     renderingProvider,
+    otherProvider,
     documentReferences,
   } = graph;
+  const otherProviderMember = claimOtherProviderCareTeam(claim);
 
   // Coverages come back focal-first: the focal coverage is the claim's primary insurance.
   const [coverage, secondaryCoverage, tertiaryCoverage, quaternaryCoverage] = graph.coverages;
@@ -343,6 +347,15 @@ export async function performEffect(
       : '',
     renderingNpi: renderingProvider ? getNPI(renderingProvider) ?? '' : '',
     renderingTaxonomy: renderingProvider ? getTaxonomy(renderingProvider) : '',
+    otherProviderId: otherProvider?.id ?? '',
+    otherProviderType: otherProvider?.resourceType ?? '',
+    otherProviderRole: claimOtherProviderRole(otherProviderMember) ?? '',
+    otherProviderName: otherProvider
+      ? otherProvider.resourceType === 'Practitioner'
+        ? fhirName(otherProvider)
+        : otherProvider.name ?? ''
+      : otherProviderMember?.provider?.display ?? '',
+    otherProviderNpi: otherProvider ? getNPI(otherProvider) ?? '' : '',
     billingProviderFhirId: provider?.id ?? '',
     billingProviderType: provider?.resourceType ?? '',
     billingProvider: provider

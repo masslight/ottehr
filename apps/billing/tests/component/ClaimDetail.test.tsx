@@ -17,6 +17,9 @@ import ClaimDetail, { InsuranceSection } from '../../src/pages/ClaimDetail';
 const {
   getBillingClaimDetailMock,
   getBillingCoverageMock,
+  getBillingProviderMock,
+  updateBillingProviderMock,
+  createBillingProviderMock,
   runBillingRulesEngineMock,
   getBillingClaimHistoryMock,
   addBillingClaimNoteMock,
@@ -28,6 +31,9 @@ const {
 } = vi.hoisted(() => ({
   getBillingClaimDetailMock: vi.fn(),
   getBillingCoverageMock: vi.fn(),
+  getBillingProviderMock: vi.fn(),
+  updateBillingProviderMock: vi.fn(),
+  createBillingProviderMock: vi.fn(),
   runBillingRulesEngineMock: vi.fn(),
   getBillingClaimHistoryMock: vi.fn(),
   addBillingClaimNoteMock: vi.fn(),
@@ -41,6 +47,9 @@ const {
 vi.mock('../../src/api/api', () => ({
   getBillingClaimDetail: getBillingClaimDetailMock,
   getBillingCoverage: getBillingCoverageMock,
+  getBillingProvider: getBillingProviderMock,
+  updateBillingProvider: updateBillingProviderMock,
+  createBillingProvider: createBillingProviderMock,
   runBillingRulesEngine: runBillingRulesEngineMock,
   getBillingClaimHistory: getBillingClaimHistoryMock,
   addBillingClaimNote: addBillingClaimNoteMock,
@@ -131,6 +140,11 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   renderingProvider: '',
   renderingNpi: '',
   renderingTaxonomy: '',
+  otherProviderId: '',
+  otherProviderType: '',
+  otherProviderRole: '',
+  otherProviderName: '',
+  otherProviderNpi: '',
   billingProviderFhirId: '',
   billingProviderType: '',
   billingProvider: '',
@@ -1477,6 +1491,111 @@ describe('ClaimDetail: timely filing report', () => {
   });
 });
 
+describe('ClaimDetail — other provider section', () => {
+  const otherProviderOption = {
+    id: 'prov-9',
+    kind: 'individual' as const,
+    name: 'Refer, Jane',
+    firstName: 'Jane',
+    lastName: 'Refer',
+    npi: '1234567893',
+    taxonomyCode: '207Q00000X',
+    address: '',
+    renders: true,
+    bills: false,
+    status: 'active' as const,
+    workingCopyReferenceResourceId: 'src-prov-1',
+  };
+
+  beforeEach(() => {
+    getBillingClaimDetailMock.mockReset();
+    getBillingProviderMock.mockReset();
+    updateBillingProviderMock.mockReset();
+    updateBillingResourceMock.mockReset();
+  });
+
+  it('shows the other provider with its role and a source link', async () => {
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      otherProviderId: 'prov-9',
+      otherProviderType: 'Practitioner',
+      otherProviderRole: 'referring',
+      otherProviderName: 'Refer, Jane',
+      otherProviderNpi: '1234567893',
+    });
+    getBillingProviderMock.mockResolvedValue(otherProviderOption);
+    renderDetail();
+
+    const section = (await screen.findByText('Other Provider')).closest('.MuiCard-root') as HTMLElement;
+    expect(await within(section).findByText('Refer, Jane')).toBeInTheDocument();
+    expect(within(section).getByText(/NPI 1234567893/)).toBeInTheDocument();
+    expect(within(section).getByText('Referring', { selector: 'span' })).toBeInTheDocument();
+    expect(within(section).getByRole('link', { name: 'Go to source' })).toHaveAttribute(
+      'href',
+      '/rendering-providers/src-prov-1'
+    );
+  });
+
+  it('saves a role-only change re-attaching the current provider', async () => {
+    const user = userEvent.setup();
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      otherProviderId: 'prov-9',
+      otherProviderType: 'Practitioner',
+      otherProviderRole: 'referring',
+      otherProviderName: 'Refer, Jane',
+      otherProviderNpi: '1234567893',
+    });
+    getBillingProviderMock.mockResolvedValue(otherProviderOption);
+    updateBillingProviderMock.mockResolvedValue({});
+    updateBillingResourceMock.mockResolvedValue({ id: 'claim-1' });
+    renderDetail();
+
+    const section = (await screen.findByText('Other Provider')).closest('.MuiCard-root') as HTMLElement;
+    await within(section).findByText('Refer, Jane');
+    await user.click(within(section).getByRole('button', { name: 'Edit' }));
+    await user.click(within(section).getByLabelText('Type'));
+    await user.click(await screen.findByRole('option', { name: 'Supervising' }));
+    await user.click(within(section).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(updateBillingResourceMock).toHaveBeenCalledWith(oystehrZambdaStub, {
+        resourceType: 'Claim',
+        resourceId: 'claim-1',
+        claimId: 'claim-1',
+        fields: { otherProvider: { id: 'prov-9', type: 'Practitioner', role: 'supervising' } },
+      })
+    );
+    await waitFor(() => expect(updateBillingProviderMock).toHaveBeenCalled());
+  });
+
+  it('removes the provider through the confirm flow', async () => {
+    const user = userEvent.setup();
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      otherProviderId: 'prov-9',
+      otherProviderType: 'Practitioner',
+      otherProviderRole: 'ordering',
+      otherProviderName: 'Refer, Jane',
+    });
+    getBillingProviderMock.mockResolvedValue(otherProviderOption);
+    updateBillingResourceMock.mockResolvedValue({ id: 'claim-1' });
+    renderDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'Remove provider' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() =>
+      expect(updateBillingResourceMock).toHaveBeenCalledWith(oystehrZambdaStub, {
+        resourceType: 'Claim',
+        resourceId: 'claim-1',
+        claimId: 'claim-1',
+        fields: { otherProvider: null },
+      })
+    );
+  });
+});
+
 describe('ClaimDetail — non-insurance payer section', () => {
   beforeEach(() => {
     getBillingClaimDetailMock.mockReset();
@@ -1492,17 +1611,44 @@ describe('ClaimDetail — non-insurance payer section', () => {
     });
     renderDetail();
 
-    expect(await screen.findByText('Non-insurance Payer')).toBeInTheDocument();
+    expect(await screen.findByText('Non-Insurance Coverage')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'FedEx' });
     expect(link).toHaveAttribute('href', '/non-insurance-organizations/nio-1');
+  });
+
+  it('shows the Employer chip and coverage types from the organization', async () => {
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.nonInsurancePayer),
+      nonInsurancePayerFhirId: 'nio-1',
+      nonInsurancePayerName: 'FedEx',
+    });
+    searchBillingNonInsuranceOrgsMock.mockResolvedValue({
+      organizations: [
+        {
+          id: 'nio-1',
+          name: 'FedEx',
+          employer: true,
+          active: true,
+          contacts: [],
+          covers: [{ category: 'workers-comp', billingMode: 'direct' }, { category: 'occupational-medicine' }],
+        },
+      ],
+      total: 1,
+      offset: 0,
+      pageSize: 100,
+    });
+    renderDetail();
+
+    expect(await screen.findByText('Employer')).toBeInTheDocument();
+    expect(screen.getByText('Workers Comp · Occupational Medicine')).toBeInTheDocument();
   });
 
   it('shows the empty state for a non-insurance AR claim whose visit had no employer', async () => {
     getBillingClaimDetailMock.mockResolvedValue(makeClaim(AR_STAGE.nonInsurancePayer));
     renderDetail();
 
-    expect(await screen.findByText('Non-insurance Payer')).toBeInTheDocument();
-    expect(screen.getByText('No non-insurance payer specified')).toBeInTheDocument();
+    expect(await screen.findByText('Non-Insurance Coverage')).toBeInTheDocument();
+    expect(screen.getByText('No non-insurance coverage specified')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove payer' })).not.toBeInTheDocument();
   });
 
@@ -1510,8 +1656,8 @@ describe('ClaimDetail — non-insurance payer section', () => {
     getBillingClaimDetailMock.mockResolvedValue(makeClaim(AR_STAGE.insurancePayer));
     renderDetail();
 
-    expect(await screen.findByText('Non-insurance Payer')).toBeInTheDocument();
-    expect(screen.getByText('No non-insurance payer specified')).toBeInTheDocument();
+    expect(await screen.findByText('Non-Insurance Coverage')).toBeInTheDocument();
+    expect(screen.getByText('No non-insurance coverage specified')).toBeInTheDocument();
   });
 
   it('sets a payer through the edit form', async () => {
@@ -1529,7 +1675,7 @@ describe('ClaimDetail — non-insurance payer section', () => {
     updateBillingResourceMock.mockResolvedValue({ id: 'claim-1' });
     renderDetail();
 
-    const section = (await screen.findByText('Non-insurance Payer')).closest('.MuiCard-root') as HTMLElement;
+    const section = (await screen.findByText('Non-Insurance Coverage')).closest('.MuiCard-root') as HTMLElement;
     await user.click(within(section).getByRole('button', { name: 'Edit' }));
     await user.click(within(section).getByLabelText('Choose payer'));
 
@@ -1570,7 +1716,7 @@ describe('ClaimDetail — non-insurance payer section', () => {
     updateBillingResourceMock.mockResolvedValue({ id: 'claim-1' });
     renderDetail();
 
-    const section = (await screen.findByText('Non-insurance Payer')).closest('.MuiCard-root') as HTMLElement;
+    const section = (await screen.findByText('Non-Insurance Coverage')).closest('.MuiCard-root') as HTMLElement;
     await user.click(within(section).getByRole('button', { name: 'Edit' }));
 
     const input = within(section).getByLabelText('Payer');

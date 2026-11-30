@@ -1,6 +1,23 @@
-import { ExpandLess as ExpandLessIcon, ExpandMore as ExpandMoreIcon } from '@mui/icons-material';
-import { Box, Button, FormControl, FormHelperText, InputLabel, MenuItem, Select, Typography } from '@mui/material';
-import { ReactElement, useState } from 'react';
+import {
+  ArrowDropDown as ArrowDropDownIcon,
+  ExpandLess as ExpandLessIcon,
+  ExpandMore as ExpandMoreIcon,
+} from '@mui/icons-material';
+import {
+  Box,
+  Button,
+  Chip,
+  FormControl,
+  FormHelperText,
+  IconButton,
+  InputLabel,
+  Menu,
+  MenuItem,
+  Select,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { ReactElement, useRef, useState } from 'react';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import {
   CLAIM_STATUS_FIELDS,
@@ -12,6 +29,7 @@ import {
   formatClaimStatusValue,
   getActiveStatusGroup,
 } from 'utils/lib/types/data/billing/claim-status';
+import { claimStatusValueColor } from '../../constants/claimStatus';
 
 interface ClaimStatusFieldsProps {
   // Current value per status field (use empty string for None).
@@ -22,6 +40,76 @@ interface ClaimStatusFieldsProps {
   title?: string;
   // When set, AR Stage is marked required (asterisk + error styling until chosen).
   requireArStage?: boolean;
+  // Single-line layout: no header row, the expand toggle sits inline with the fields.
+  compact?: boolean;
+}
+
+// Colored value chip shared by the compact pickers and the Select menus.
+function statusValueChip(field: ClaimStatusFieldDef, code: string): ReactElement {
+  return (
+    <Chip
+      label={formatClaimStatusValue(field, code)}
+      color={claimStatusValueColor(code)}
+      variant="outlined"
+      size="small"
+      sx={{ borderRadius: '4px', pointerEvents: 'none' }}
+    />
+  );
+}
+
+/**
+ * Boxless status picker for the compact layout: a caption label over a colored chip that opens a
+ * menu of the field's options, instead of a full outlined Select.
+ */
+function CompactStatusField({
+  field,
+  value,
+  onChange,
+  showError,
+}: {
+  field: ClaimStatusFieldDef;
+  value: string;
+  onChange: (field: ClaimStatusFieldKey, value: string) => void;
+  showError: boolean;
+}): ReactElement {
+  const chipRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  const pick = (code: string): void => {
+    setOpen(false);
+    if (code !== value) onChange(field.key, code);
+  };
+
+  return (
+    <Box>
+      <Typography variant="caption" color={showError ? 'error.main' : 'text.secondary'} sx={{ display: 'block' }}>
+        {field.shortLabel ?? field.label}
+      </Typography>
+      <Chip
+        ref={chipRef}
+        label={value ? formatClaimStatusValue(field, value) : showError ? 'Required' : 'None'}
+        color={showError ? 'error' : value ? claimStatusValueColor(value) : 'default'}
+        variant="outlined"
+        size="small"
+        onClick={() => setOpen(true)}
+        onDelete={() => setOpen(true)}
+        deleteIcon={<ArrowDropDownIcon />}
+        sx={{ borderRadius: '4px', mt: 0.25 }}
+      />
+      <Menu anchorEl={chipRef.current} open={open} onClose={() => setOpen(false)}>
+        {field.defaultCode === null && (
+          <MenuItem selected={!value} onClick={() => pick('')}>
+            <em>None</em>
+          </MenuItem>
+        )}
+        {field.options.map((o) => (
+          <MenuItem key={o.code} selected={o.code === value} onClick={() => pick(o.code)}>
+            {statusValueChip(field, o.code)}
+          </MenuItem>
+        ))}
+      </Menu>
+    </Box>
+  );
 }
 
 /**
@@ -30,13 +118,20 @@ interface ClaimStatusFieldsProps {
  * are hidden until expanded. Used by both the claim detail (persists each change) and the create
  * form (holds values in local state).
  */
-export function ClaimStatusFields({ values, onChange, title, requireArStage }: ClaimStatusFieldsProps): ReactElement {
+export function ClaimStatusFields({
+  values,
+  onChange,
+  title,
+  requireArStage,
+  compact,
+}: ClaimStatusFieldsProps): ReactElement {
   const [expanded, setExpanded] = useState(false);
 
   const renderField = (field: ClaimStatusFieldDef): ReactElement => {
     const value = values[field.key] ?? '';
     const showError = !!requireArStage && field.key === 'arStage' && !value;
-    const label = `${field.label}${field.key === 'arStage' ? ' *' : ''}`;
+    const isArStage = field.key === 'arStage';
+    const label = `${field.label}${isArStage ? ' *' : ''}`;
     return (
       <FormControl size="small" fullWidth>
         <InputLabel id={`${field.key}-label`} error={showError}>
@@ -53,7 +148,7 @@ export function ClaimStatusFields({ values, onChange, title, requireArStage }: C
           onChange={(e) => onChange(field.key, e.target.value)}
           renderValue={
             value
-              ? () => formatClaimStatusValue(field, value)
+              ? () => (isArStage ? statusValueChip(field, value) : formatClaimStatusValue(field, value))
               : () => (
                   <Box component="span" sx={{ color: showError ? 'error.main' : 'text.disabled' }}>
                     {showError ? 'Required' : 'None'}
@@ -69,7 +164,7 @@ export function ClaimStatusFields({ values, onChange, title, requireArStage }: C
           )}
           {field.options.map((o) => (
             <MenuItem key={o.code} value={o.code}>
-              {o.label}
+              {isArStage ? statusValueChip(field, o.code) : o.label}
             </MenuItem>
           ))}
         </Select>
@@ -84,11 +179,20 @@ export function ClaimStatusFields({ values, onChange, title, requireArStage }: C
     );
   };
 
-  const fieldBox = (field: ClaimStatusFieldDef, width = 240): ReactElement => (
-    <Box key={field.key} sx={{ width: { xs: '100%', sm: width } }}>
-      {renderField(field)}
-    </Box>
-  );
+  const fieldBox = (field: ClaimStatusFieldDef, width = 240): ReactElement =>
+    compact ? (
+      <CompactStatusField
+        key={field.key}
+        field={field}
+        value={values[field.key] ?? ''}
+        onChange={onChange}
+        showError={!!requireArStage && field.key === 'arStage' && !values[field.key]}
+      />
+    ) : (
+      <Box key={field.key} sx={{ width: { xs: '100%', sm: width } }}>
+        {renderField(field)}
+      </Box>
+    );
 
   // Inactive groups (revealed when expanded) get a labelled, de-emphasized panel.
   const renderGroupPanel = (group: ClaimStatusGroupDef): ReactElement => (
@@ -122,22 +226,35 @@ export function ClaimStatusFields({ values, onChange, title, requireArStage }: C
 
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, minHeight: 32 }}>
-        {title ? <Typography variant="h6">{title}</Typography> : <span />}
-        <Button
-          size="small"
-          onClick={() => setExpanded((prev) => !prev)}
-          endIcon={expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-          sx={{ textTransform: 'none' }}
-        >
-          {expanded ? 'Show active only' : 'Show all statuses'}
-        </Button>
-      </Box>
+      {!compact && (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, minHeight: 32 }}>
+          {title ? <Typography variant="h6">{title}</Typography> : <span />}
+          <Button
+            size="small"
+            onClick={() => setExpanded((prev) => !prev)}
+            endIcon={expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            sx={{ textTransform: 'none' }}
+          >
+            {expanded ? 'Show active only' : 'Show all statuses'}
+          </Button>
+        </Box>
+      )}
 
       {/* AR Stage + the active group's statuses share one row to keep things compact. */}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' }}>
         {arStageField && fieldBox(arStageField, 260)}
         {activeFields.map((field) => fieldBox(field))}
+        {compact && (
+          <Tooltip title={expanded ? 'Show fewer statuses' : 'Show more statuses'}>
+            <IconButton
+              size="small"
+              onClick={() => setExpanded((prev) => !prev)}
+              sx={{ ml: 'auto', alignSelf: 'center' }}
+            >
+              {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            </IconButton>
+          </Tooltip>
+        )}
       </Box>
 
       {!activeGroup && (

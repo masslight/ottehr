@@ -116,7 +116,7 @@ describe('InvoiceDetail', () => {
     expect(screen.getByText('Check #88123 - $180.00')).toBeInTheDocument();
     const claimRow = within(screen.getByRole('link', { name: 'Whitaker, Sam' }).closest('tr')!);
     expect(claimRow.getByText('08/04/2026')).toBeInTheDocument();
-    expect(claimRow.getByText('Non-insurance Payer AR')).toBeInTheDocument();
+    expect(claimRow.getByText('Non-Insurance')).toBeInTheDocument();
     expect(claimRow.getByText('Invoiced')).toBeInTheDocument();
     expect(claimRow.getByText('$180.00')).toBeInTheDocument();
   });

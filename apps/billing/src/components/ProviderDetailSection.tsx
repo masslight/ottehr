@@ -1,5 +1,5 @@
 import { Autocomplete, Box, TextField, Typography } from '@mui/material';
-import { ReactElement } from 'react';
+import { ReactElement, ReactNode } from 'react';
 import { formatBillingProviderLicense } from 'utils/lib/fhir/billing';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { CreateBillingProviderInput, UpdateBillingProviderInput } from 'utils/lib/types/data/billing/billing.schemas';
@@ -14,9 +14,9 @@ import {
   providerToUpdateInput,
 } from '../constants/provider';
 import { useApiClients } from '../hooks/useAppClients';
+import { addressLines } from '../utils/address';
 import { EditableSection, TitleWithSourceLink } from './claim/EditableSection';
 import { ProviderAddressFields, ProviderFields } from './ProviderFields';
-import { Row } from './Row';
 
 export function ProviderDetailSection({
   provider,
@@ -56,6 +56,7 @@ export function ProviderDetailForm({
   onCancel,
   selector,
   showSourceLink,
+  extras,
 }: {
   title?: string;
   provider: BillingProviderOption | null;
@@ -69,6 +70,8 @@ export function ProviderDetailForm({
     fetchOptions: (value?: string) => void;
   };
   showSourceLink?: boolean;
+  /** Section-specific additions: `edit` renders above the provider selector, `read` below the summary. */
+  extras?: { edit?: ReactNode; read?: ReactNode };
 }): ReactElement {
   const rolesLabel = [provider?.renders ? 'Rendering' : '', provider?.bills ? 'Billing' : '']
     .filter(Boolean)
@@ -78,6 +81,20 @@ export function ProviderDetailForm({
     if (!data.renders && !data.bills) return 'Provider must render or bill';
     return onSave(provider?.id ? providerToUpdateInput(data, provider.id) : providerToCreateInput(data));
   };
+  const license =
+    provider?.kind === 'individual' && provider.renders ? formatBillingProviderLicense(provider.license) : '';
+  const detailSegments = [
+    provider?.npi ? `NPI ${provider.npi}` : '',
+    provider?.taxonomyCode ? `Taxonomy ${provider.taxonomyCode}` : '',
+    provider?.taxId ? `Tax ID ${formatTaxId(provider.taxId)}` : '',
+    license ? `License ${license}` : '',
+    provider?.kind === 'organization' && provider.stripeAccountId ? `Stripe ${provider.stripeAccountId}` : '',
+  ].filter(Boolean);
+  const providerAddressLines = provider?.addressParts
+    ? addressLines(provider.addressParts)
+    : provider?.address
+    ? [provider.address]
+    : [];
   return (
     <EditableSection
       title={
@@ -92,6 +109,7 @@ export function ProviderDetailForm({
       onCancel={onCancel}
       editForm={
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+          {extras?.edit}
           {selector ? (
             <Autocomplete
               size="small"
@@ -136,16 +154,37 @@ export function ProviderDetailForm({
         </Box>
       }
     >
-      <Row label="Name" value={provider?.name ?? ''} />
-      <Row label="NPI" value={provider?.npi ?? ''} />
-      <Row label="Taxonomy Code" value={provider?.taxonomyCode ?? ''} />
-      {provider?.kind === 'individual' && provider.renders && (
-        <Row label="License" value={formatBillingProviderLicense(provider.license)} />
+      {provider ? (
+        <>
+          <Typography variant="body2" fontWeight={500}>
+            {provider.name || '-'}
+          </Typography>
+          {detailSegments.length > 0 && (
+            <Typography variant="body2" sx={{ mt: 0.5 }}>
+              {detailSegments.join(' · ')}
+            </Typography>
+          )}
+          {providerAddressLines.length > 0 && (
+            <Box sx={{ mt: 0.5 }}>
+              {providerAddressLines.map((line) => (
+                <Typography key={line} variant="body2">
+                  {line}
+                </Typography>
+              ))}
+            </Box>
+          )}
+          {rolesLabel && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              {rolesLabel}
+            </Typography>
+          )}
+        </>
+      ) : (
+        <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
+          No provider selected
+        </Typography>
       )}
-      <Row label="Tax ID / EIN" value={formatTaxId(provider?.taxId ?? '')} />
-      {provider?.kind === 'organization' && <Row label="Stripe Account ID" value={provider.stripeAccountId ?? ''} />}
-      <Row label="Address" value={provider?.address ?? ''} />
-      <Row label="Roles" value={rolesLabel} hideBorder />
+      {extras?.read}
     </EditableSection>
   );
 }

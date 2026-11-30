@@ -80,11 +80,15 @@ export function getActiveStatusGroup(arStageCode: string | undefined): ClaimStat
 export interface ClaimStatusOption {
   code: string;
   label: string;
+  // Former display labels; persisted history diffs store labels, so renames must keep the old ones here.
+  legacyLabels?: string[];
 }
 
 export interface ClaimStatusFieldDef {
   key: ClaimStatusFieldKey;
   label: string;
+  // Caption used by compact layouts where the group already gives context (e.g. "AR Status").
+  shortLabel?: string;
   system: string;
   options: ClaimStatusOption[];
   /**
@@ -110,14 +114,15 @@ export const CLAIM_STATUS_FIELDS: ClaimStatusFieldDef[] = [
     system: CLAIM_STATUS_TAG_SYSTEMS.arStage,
     defaultCode: null,
     options: [
-      { code: AR_STAGE.insurancePayer, label: 'Insurance Payer AR' },
-      { code: AR_STAGE.patient, label: 'Patient AR' },
-      { code: AR_STAGE.nonInsurancePayer, label: 'Non-insurance Payer AR' },
+      { code: AR_STAGE.insurancePayer, label: 'Insurance', legacyLabels: ['Insurance Payer AR'] },
+      { code: AR_STAGE.patient, label: 'Patient', legacyLabels: ['Patient AR'] },
+      { code: AR_STAGE.nonInsurancePayer, label: 'Non-Insurance', legacyLabels: ['Non-insurance Payer AR'] },
     ],
   },
   {
     key: 'insuranceArStatus',
     label: 'Insurance AR Status',
+    shortLabel: 'AR Status',
     system: CLAIM_STATUS_TAG_SYSTEMS.insuranceArStatus,
     group: 'insurance',
     defaultCode: null,
@@ -131,6 +136,7 @@ export const CLAIM_STATUS_FIELDS: ClaimStatusFieldDef[] = [
   {
     key: 'insurancePaidStatus',
     label: 'Insurance Paid Status',
+    shortLabel: 'Pay Status',
     system: CLAIM_STATUS_TAG_SYSTEMS.insurancePaidStatus,
     group: 'insurance',
     defaultCode: null,
@@ -139,6 +145,7 @@ export const CLAIM_STATUS_FIELDS: ClaimStatusFieldDef[] = [
   {
     key: 'adjudicationStatus',
     label: 'Adjudication Status',
+    shortLabel: 'Adjudication',
     system: CLAIM_STATUS_TAG_SYSTEMS.adjudicationStatus,
     group: 'insurance',
     defaultCode: null,
@@ -151,6 +158,7 @@ export const CLAIM_STATUS_FIELDS: ClaimStatusFieldDef[] = [
   {
     key: 'patientArStatus',
     label: 'Patient AR Status',
+    shortLabel: 'AR Status',
     system: CLAIM_STATUS_TAG_SYSTEMS.patientArStatus,
     group: 'patient',
     defaultCode: null,
@@ -164,6 +172,7 @@ export const CLAIM_STATUS_FIELDS: ClaimStatusFieldDef[] = [
   {
     key: 'patientPaidStatus',
     label: 'Patient Paid Status',
+    shortLabel: 'Pay Status',
     system: CLAIM_STATUS_TAG_SYSTEMS.patientPaidStatus,
     group: 'patient',
     defaultCode: null,
@@ -172,6 +181,7 @@ export const CLAIM_STATUS_FIELDS: ClaimStatusFieldDef[] = [
   {
     key: 'nonInsuranceArStatus',
     label: 'Non-insurance AR Status',
+    shortLabel: 'AR Status',
     system: CLAIM_STATUS_TAG_SYSTEMS.nonInsuranceArStatus,
     group: 'nonInsurance',
     defaultCode: null,
@@ -185,6 +195,7 @@ export const CLAIM_STATUS_FIELDS: ClaimStatusFieldDef[] = [
   {
     key: 'nonInsurancePaidStatus',
     label: 'Non-insurance Paid Status',
+    shortLabel: 'Pay Status',
     system: CLAIM_STATUS_TAG_SYSTEMS.nonInsurancePaidStatus,
     group: 'nonInsurance',
     defaultCode: null,

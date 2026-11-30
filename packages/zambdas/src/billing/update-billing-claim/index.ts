@@ -56,6 +56,7 @@ import {
   buildPayorReference,
   buildSubscriberRelatedPerson,
   claimHasRealCoverage,
+  claimOtherProviderCareTeam,
   CODE_SYSTEM_NUBC_REVENUE,
   createBillingClient,
   ensureClaimInsurance,
@@ -73,6 +74,7 @@ import {
   resolvePayersByRef,
   resourceDisplayName,
   setClaimItemOrderingProviders,
+  setClaimOtherProviderCareTeam,
   setClaimRenderingProviderCareTeam,
   setClia,
   setCoverageRelationship,
@@ -275,6 +277,25 @@ async function attachClaimResources(
       reference: `${fields.renderingProvider.type}/${copy.id}`,
       display: resourceDisplayName(copy),
     });
+  }
+
+  if (fields.otherProvider !== undefined) {
+    if (fields.otherProvider === null) {
+      setClaimOtherProviderCareTeam(claim, null);
+    } else {
+      const existing = claimOtherProviderCareTeam(claim);
+      const incomingRef = `${fields.otherProvider.type}/${fields.otherProvider.id}`;
+      if (existing?.provider?.reference === incomingRef) {
+        // Role-only change: keep the current working copy.
+        setClaimOtherProviderCareTeam(claim, { role: fields.otherProvider.role, provider: existing.provider });
+      } else {
+        const copy = await createCopy(oystehr, fields.otherProvider.type, fields.otherProvider.id);
+        setClaimOtherProviderCareTeam(claim, {
+          role: fields.otherProvider.role,
+          provider: { reference: `${fields.otherProvider.type}/${copy.id}`, display: resourceDisplayName(copy) },
+        });
+      }
+    }
   }
 
   if (fields.facilityId) {

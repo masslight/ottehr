@@ -263,3 +263,12 @@ export const MEDICARE_SECONDARY_REASON_OPTIONS: Record<string, string> = {
   '43': 'Disabled Beneficiary Under Age 65 with Large Group Health Plan (LGHP)',
   '47': 'Other Liability Insurance is Primary',
 } as const;
+
+// Claim-level "other" care team provider roles (CMS-1500 item 17).
+export const CLAIM_OTHER_PROVIDER_ROLES = ['ordering', 'referring', 'supervising'] as const;
+export type ClaimOtherProviderRole = (typeof CLAIM_OTHER_PROVIDER_ROLES)[number];
+export const CLAIM_OTHER_PROVIDER_ROLE_LABELS: Record<ClaimOtherProviderRole, string> = {
+  ordering: 'Ordering',
+  referring: 'Referring',
+  supervising: 'Supervising',
+};

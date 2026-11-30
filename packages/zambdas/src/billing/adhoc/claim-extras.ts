@@ -367,7 +367,15 @@ export function insurancePaymentsLayer(
 }
 
 const STATUS_CODE_BY_LABEL = new Map(
-  CLAIM_STATUS_FIELDS.map((field) => [field.key, new Map(field.options.map((option) => [option.label, option.code]))])
+  CLAIM_STATUS_FIELDS.map((field) => [
+    field.key,
+    new Map(
+      field.options.flatMap((option): [string, string][] => [
+        [option.label, option.code],
+        ...(option.legacyLabels ?? []).map((legacy): [string, string] => [legacy, option.code]),
+      ])
+    ),
+  ])
 );
 
 const statusCode = (key: ClaimStatusFieldKey, value: unknown): string =>

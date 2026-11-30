@@ -14,7 +14,7 @@ import {
 } from '@mui/material';
 import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { commaFormattedName } from 'utils/lib/fhir/billing';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
@@ -32,7 +32,7 @@ import { deleteBillingCoverage, getPatientCoverages, updateBillingCoverage, upda
 import { AddCoverageDialog } from '../components/AddCoverageDialog';
 import { AddressFields } from '../components/AddressFields';
 import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
-import { EditableSection, TitleWithSourceLink } from '../components/claim/EditableSection';
+import { EditableSection } from '../components/claim/EditableSection';
 import { CoverageFields } from '../components/CoverageFields';
 import { DemographicFields } from '../components/DemographicFields';
 import { PatientPaymentsTab } from '../components/PatientPaymentsTab';
@@ -42,6 +42,7 @@ import { CoverageForm, coverageToUpdateInput, defaultCoverageFormValues } from '
 import { defaultPatientFormValues, PatientForm, patientToUpdateInput } from '../constants/patient';
 import { useApiClients } from '../hooks/useAppClients';
 import { usePatient } from '../hooks/usePatient';
+import { addressLines } from '../utils/address';
 
 const INSURANCE_TYPE_ORDER: BillingInsuranceType[] = BILLING_INSURANCE_TYPE_OPTIONS.map((o) => o.value);
 const insuranceTypeRank = (type: BillingInsuranceType | undefined): number => {
@@ -255,17 +256,16 @@ export default function PatientDetail(): ReactElement {
 }
 
 export function PatientDemographicsSection({
-  title,
   patient,
   onSave,
   showSourceLink,
 }: {
-  title?: string;
   patient: PatientDetailResponse;
   onSave: (payload: UpdateBillingPatientInput) => Promise<string | null>;
   showSourceLink?: boolean;
 }): ReactElement {
   const defaultValues = useMemo<PatientForm>(() => defaultPatientFormValues(patient), [patient]);
+  const patientAddressLines = addressLines(patient.addressParts);
 
   const handleSave = async (data: PatientForm): Promise<string | null> => {
     return onSave(patientToUpdateInput(data, patient.id));
@@ -274,11 +274,21 @@ export function PatientDemographicsSection({
   return (
     <EditableSection
       title={
-        <TitleWithSourceLink
-          title={title ?? 'Demographics'}
-          sourceId={showSourceLink ? patient.workingCopyReferenceResourceId : undefined}
-          sourceRouteBase="/patients/"
-        />
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, flexWrap: 'wrap' }}>
+          <Typography variant="h6" color="primary.dark" fontWeight={600} fontSize={16}>
+            {commaFormattedName(patient)}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {[patient.dob, patient.gender].filter(Boolean).join(' · ')}
+          </Typography>
+          {showSourceLink && patient.workingCopyReferenceResourceId ? (
+            <Link to={`/patients/${patient.workingCopyReferenceResourceId}`}>
+              <Typography variant="caption">Go to source</Typography>
+            </Link>
+          ) : (
+            <></>
+          )}
+        </Box>
       }
       defaultValues={defaultValues}
       onSave={handleSave}
@@ -291,12 +301,18 @@ export function PatientDemographicsSection({
         </Box>
       }
     >
-      <Row label="Patient" value={commaFormattedName(patient)} />
-      <Row label="DOB" value={patient.dob} />
-      <Row label="Gender" value={patient.gender} />
-      <Row label="Phone" value={patient.phone} />
-      <Row label="Email" value={patient.email} />
-      <Row label="Address" value={patient.address} hideBorder />
+      {patientAddressLines.length > 0 ? (
+        patientAddressLines.map((line) => (
+          <Typography key={line} variant="body2">
+            {line}
+          </Typography>
+        ))
+      ) : (
+        <Typography variant="body2">-</Typography>
+      )}
+      <Typography variant="body2" sx={{ mt: 0.5 }}>
+        {[patient.email, patient.phone].filter(Boolean).join(' · ') || '-'}
+      </Typography>
     </EditableSection>
   );
 }

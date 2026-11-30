@@ -7,6 +7,7 @@ import type { PatientPaymentVisit } from '../../api/patient-payment-visits.types
 import type { ListOutreachTasksResponse, OutreachTaskSummary } from '../../api/scheduled-outreach.types';
 import type {
   BillingInvoiceListStatus,
+  ClaimOtherProviderRole,
   EraClaimStatusCode,
   EraSource,
   EraStatus,
@@ -607,6 +608,12 @@ export interface ClaimDetailResponse {
   renderingProvider: string;
   renderingNpi: string;
   renderingTaxonomy: string;
+  // Claim-level "other" care team provider (CMS-1500 item 17): ordering, referring or supervising.
+  otherProviderId: string;
+  otherProviderType: string;
+  otherProviderRole: ClaimOtherProviderRole | '';
+  otherProviderName: string;
+  otherProviderNpi: string;
   billingProviderFhirId: string;
   billingProviderType: string;
   billingProvider: string;

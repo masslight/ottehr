@@ -18,6 +18,7 @@ import {
   BILLING_INVOICE_PAYMENT_METHODS,
   BILLING_MANUAL_PAYMENT_METHODS,
   BILLING_TASK_STATUSES,
+  CLAIM_OTHER_PROVIDER_ROLES,
   DRUG_UNIT_CODE_VALUES,
   ERA_CLAIM_STATUS_CODES,
   ERA_PAYMENT_METHOD_CODES,
@@ -714,6 +715,11 @@ const updateBillingResourceUnion = z.discriminatedUnion('resourceType', [
         serviceDate: nonEmptyString.optional(),
         billingProvider: claimProviderRefSchema.optional(),
         renderingProvider: claimProviderRefSchema.optional(),
+        // Claim-level "other" care team provider (CMS-1500 item 17); null removes it.
+        otherProvider: claimProviderRefSchema
+          .extend({ role: z.enum(CLAIM_OTHER_PROVIDER_ROLES) })
+          .nullable()
+          .optional(),
         facilityId: nonEmptyString.optional(),
         coverageId: nonEmptyString.optional(),
         coverageType: z.enum(['primary', 'secondary', 'tertiary', 'quaternary']).optional(),
