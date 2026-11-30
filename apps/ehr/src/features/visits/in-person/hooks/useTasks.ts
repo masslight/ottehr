@@ -23,10 +23,17 @@ import { safelyCaptureException, safelyCaptureMessage } from 'utils/lib/frontend
 import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { PROVIDER_NOTIFICATION_TAG_SYSTEM } from 'utils/lib/types/api/practitioner.types';
+import {
+  REFERRAL_OVERDUE_DAYS,
+  REFERRAL_TASK,
+  REFERRAL_URGENCY_LABELS,
+  ReferralUrgency,
+} from 'utils/lib/types/api/referrals/referrals.types';
 import { SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { IN_HOUSE_LAB_TASK } from 'utils/lib/types/data/in-house/in-house.constants';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
+import { isTaskProgressNoteSection } from 'utils/lib/types/data/tasks/progress-note-sections';
 import {
   CreateManualTaskRequest,
   ERX_TASK,
@@ -39,8 +46,15 @@ import {
   Task,
   TaskAlertCode,
 } from 'utils/lib/types/data/tasks/types';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { inboundFaxMatchPath } from '../../../inbound-fax/routes';
-import { getDmeOrderDetailsUrl, getRadiologyOrderEditUrl, getVisitDocumentsUrl } from '../routing/helpers';
+import { patientReferralsPath, visitPlanPath } from '../../../referrals/referralPaths';
+import {
+  getDmeOrderDetailsUrl,
+  getImmunizationVaccineDetailsUrl,
+  getRadiologyOrderEditUrl,
+  getVisitDocumentsUrl,
+} from '../routing/helpers';
 
 export const GET_TASKS_KEY = 'get-tasks';
 export const OPEN_DOSESPOT = 'Open DoseSpot';
@@ -50,6 +64,7 @@ export const VIEW_FAX = 'View';
 const GO_TO_LAB_TEST = 'Go to Lab Test';
 const GO_TO_TASK = 'Go to task';
 const GO_TO_ORDER = 'Go to Order';
+const TASK_CHANGED_MESSAGE = 'This task was changed by someone else. Refresh the page and try again.';
 
 const PATIENT_REQUEST_ACTION: Record<string, { name: string; path: string }> = {
   [PATIENT_REQUEST_TASK.code.prescriptionRefill]: { name: 'eRX', path: 'erx' },
@@ -113,6 +128,11 @@ export interface AssignTaskRequest {
 
 export interface UnassignTaskRequest {
   taskId: string;
+}
+
+export interface ReopenTaskRequest {
+  taskId: string;
+  status: 'ready' | 'in-progress';
 }
 
 export interface CompleteTaskRequest {
@@ -422,6 +442,17 @@ export const useAssignTask = (): UseMutationResult<void, Error, AssignTaskReques
   });
 };
 
+const removeProviderNotificationTagOperations = (task: FhirTask): Operation[] => {
+  const tags = task.meta?.tag;
+  if (!tags) return [];
+  const remainingTags = tags.filter((tag) => tag.system !== PROVIDER_NOTIFICATION_TAG_SYSTEM);
+  return [
+    remainingTags.length
+      ? { op: 'replace', path: '/meta/tag', value: remainingTags }
+      : { op: 'remove', path: '/meta/tag' },
+  ];
+};
+
 export const useUnassignTask = (): UseMutationResult<void, Error, UnassignTaskRequest> => {
   const { oystehr } = useApiClients();
   const queryClient = useQueryClient();
@@ -443,18 +474,7 @@ export const useUnassignTask = (): UseMutationResult<void, Error, UnassignTaskRe
           value: 'ready',
         },
       ];
-
-      const taskMetaTags = taskResource.meta?.tag;
-      if (taskMetaTags) {
-        const updatedMetaTags = taskResource.meta?.tag?.filter(
-          (tag) => tag.system !== PROVIDER_NOTIFICATION_TAG_SYSTEM
-        );
-        operations.push({
-          op: updatedMetaTags?.length ? 'replace' : 'remove',
-          path: '/meta/tag',
-          value: updatedMetaTags?.length ? updatedMetaTags : undefined,
-        });
-      }
+      operations.push(...removeProviderNotificationTagOperations(taskResource));
       await oystehr.fhir.patch<FhirTask>({
         resourceType: 'Task',
         id: input.taskId,
@@ -462,6 +482,67 @@ export const useUnassignTask = (): UseMutationResult<void, Error, UnassignTaskRe
       });
     },
     onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [GET_TASKS_KEY],
+        exact: false,
+      });
+    },
+  });
+};
+
+const isReopenableTaskCategory = (category: string | undefined): boolean =>
+  !!category &&
+  (category.startsWith('manual') || category === ERX_TASK.category || category === PATIENT_REQUEST_TASK.category);
+
+export const reopenTaskVersionChecked = async (oystehr: Oystehr, input: ReopenTaskRequest): Promise<void> => {
+  const task = await oystehr.fhir.get<FhirTask>({ resourceType: 'Task', id: input.taskId });
+  if (!isReopenableTaskCategory(task.groupIdentifier?.value)) {
+    throw new Error('This task cannot be reopened.');
+  }
+  if (task.status !== 'completed') {
+    throw new Error(TASK_CHANGED_MESSAGE);
+  }
+  if (input.status === 'in-progress' && !getIdFromReference(task.owner?.reference, 'Practitioner')) {
+    throw new Error('This task has no assignee, so it can only be returned to Pending.');
+  }
+  const patchOperations: Operation[] =
+    input.status === 'in-progress'
+      ? [{ op: 'replace', path: '/status', value: 'in-progress' }]
+      : [
+          { op: 'replace', path: '/status', value: 'ready' },
+          ...(task.owner ? [{ op: 'remove' as const, path: '/owner' }] : []),
+          ...removeProviderNotificationTagOperations(task),
+        ];
+  const reopenRequest = getPatchBinary({
+    resourceType: 'Task',
+    resourceId: input.taskId,
+    patchOperations,
+    ifMatch: makeOptimisticLockIfMatchHeader(task),
+  });
+  try {
+    await oystehr.fhir.transaction<FhirTask>({ requests: [reopenRequest] });
+  } catch (error) {
+    if (error instanceof Oystehr.OystehrFHIRError && error.code === 412) {
+      throw new Error(TASK_CHANGED_MESSAGE);
+    }
+    throw error;
+  }
+};
+
+export const useReopenTask = (): UseMutationResult<void, Error, ReopenTaskRequest> => {
+  const { oystehr } = useApiClients();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ReopenTaskRequest) => {
+      if (!oystehr) throw new Error('oystehr not defined');
+      await reopenTaskVersionChecked(oystehr, input);
+    },
+    onSuccess: (_data, input) => {
+      enqueueSnackbar(`Task returned to ${input.status === 'ready' ? 'Pending' : 'In Progress'}.`, {
+        variant: 'success',
+      });
+    },
+    onSettled: async () => {
       await queryClient.invalidateQueries({
         queryKey: [GET_TASKS_KEY],
         exact: false,
@@ -530,7 +611,7 @@ export const completeTaskVersionChecked = async (oystehr: Oystehr, input: Comple
     await oystehr.fhir.transaction<FhirTask>({ requests: [completeRequest] });
   } catch (error) {
     if (error instanceof Oystehr.OystehrFHIRError && error.code === 412) {
-      throw new Error('This task was changed by someone else. Refresh the page and try again.');
+      throw new Error(TASK_CHANGED_MESSAGE);
     }
     throw error;
   }
@@ -562,6 +643,7 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
   let subtitle = '';
   let completable = false;
   let details: string | undefined = undefined;
+  let overdue: boolean | undefined = undefined;
 
   // Extract encounterId and check if it's a follow-up encounter
   const encounterId = getTaskEncounterId(task);
@@ -571,7 +653,7 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
   // Helper function to add encounterId query parameter if it's a follow-up
   const addEncounterIdToLink = (link: string | undefined): string | undefined => {
     if (!link || !isFollowUp || !encounterId) return link;
-    return `${link}?encounterId=${encounterId}`;
+    return `${link}${link.includes('?') ? '&' : '?'}encounterId=${encounterId}`;
   };
 
   if (category === LAB_ORDER_TASK.category) {
@@ -630,7 +712,13 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
         code === LAB_ORDER_TASK.code.reviewCorrectedResult ||
         code === LAB_ORDER_TASK.code.reviewPreliminaryResult)
     ) {
-      if (labTypeString === LabType.unsolicited && !serviceRequestId) {
+      // Solicited preliminary results are kept off the board, but unsolicited ones are shown. Even when matched to an order
+      // they go to their own report: the order page drops a preliminary result once that order has a final/corrected
+      // result for the same code (get-lab-orders), which would leave this task with nothing to review.
+      if (
+        labTypeString === LabType.unsolicited &&
+        (!serviceRequestId || code === LAB_ORDER_TASK.code.reviewPreliminaryResult)
+      ) {
         const receivedDate = getInputString(LAB_ORDER_TASK.input.receivedDate, task);
         title = `Review unsolicited test results for “${fullTestName}” for ${patientName}`;
         subtitle = `Received on ${receivedDate ? formatDate(receivedDate) : ''}`;
@@ -680,6 +768,7 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
     const patientReference = getInputReference(MANUAL_TASK.input.patient, task);
     const appointmentId = getInputString(MANUAL_TASK.input.appointmentId, task);
     const orderId = getInputString(MANUAL_TASK.input.orderId, task);
+    const progressNoteSection = getInputString(MANUAL_TASK.input.progressNoteSection, task);
     const documentReferenceId = getInputString(MANUAL_TASK.input.documentReferenceId, task);
     // Follow-up tasks emitted by completed practice-managed forms carry a
     // document-reference-id; use it as a signal to route to the patient docs
@@ -690,7 +779,7 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
     if (category === MANUAL_TASK.category.patientFollowUp && documentReferenceId && patientIdFromRef) {
       title =
         getInputString(MANUAL_TASK.input.title, task) ||
-        `Patient follow-up for ${patientReference?.display?.replaceAll(',', '') ?? ''}`;
+        `Patient follow-up for ${formatTaskPatientDisplay(patientReference?.display)}`;
       subtitle = `Form completed / ${task.location?.display ?? ''}`;
       details = '';
       completable = true;
@@ -716,12 +805,13 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
           : undefined,
         createdById: getIdFromReference(task.requester?.reference, 'Practitioner'),
         completable,
+        reopenable: isReopenableTaskCategory(category),
       };
     }
     title =
       getInputString(MANUAL_TASK.input.title, task) +
-      (patientReference ? ' for ' + patientReference.display?.replaceAll(',', '') : '');
-    subtitle = `Manual task by ${providerName} / ${task.location?.display ?? ''}`;
+      (patientReference ? ' for ' + formatTaskPatientDisplay(patientReference.display) : '');
+    subtitle = `Manual task by ${providerName}${task.location?.display ? ` / ${task.location.display}` : ''}`;
     details = getInputString(MANUAL_TASK.input.details, task) ?? '';
     completable = true;
     if (orderId) {
@@ -755,6 +845,24 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
           link: addEncounterIdToLink(`/in-person/${appointmentId}/procedures/${orderId}`),
         };
       }
+      if (category === MANUAL_TASK.category.immunization) {
+        action = {
+          name: GO_TO_TASK,
+          link: addEncounterIdToLink(`${getImmunizationVaccineDetailsUrl(appointmentId ?? '')}?scrollTo=${orderId}`),
+        };
+      }
+      if (category === MANUAL_TASK.category.dme) {
+        action = {
+          name: GO_TO_TASK,
+          link: addEncounterIdToLink(getDmeOrderDetailsUrl(appointmentId ?? '', orderId)),
+        };
+      }
+    } else if (appointmentId && isTaskProgressNoteSection(progressNoteSection)) {
+      const sectionLink = `/in-person/${appointmentId}/${progressNoteSection}`;
+      action = {
+        name: GO_TO_TASK,
+        link: encounterId ? `${sectionLink}?encounterId=${encounterId}` : sectionLink,
+      };
     } else if (appointmentId) {
       action = {
         name: GO_TO_TASK,
@@ -884,6 +992,30 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
       }
     }
   }
+  if (category === REFERRAL_TASK.category) {
+    const patientReference = getInputReference(REFERRAL_TASK.input.patient, task);
+    title = `${task.description ?? ''}${patientReference?.display ? ` for ${patientReference.display}` : ''}`;
+    overdue = isTaskOverdue(task);
+    const urgency = getInputString(REFERRAL_TASK.input.urgency, task) as ReferralUrgency | undefined;
+    const urgencyLabel = urgency ? REFERRAL_URGENCY_LABELS[urgency] : '';
+    const responseInput = getInput(REFERRAL_TASK.input.responseDocumentReferenceId, task);
+    if (responseInput?.valueString || responseInput?.valueReference?.reference) {
+      subtitle = [urgencyLabel, 'Response received'].filter(Boolean).join(': ');
+    } else if (overdue && urgency) {
+      subtitle = `${urgencyLabel}: no response after ${REFERRAL_OVERDUE_DAYS[urgency]} days`;
+    } else {
+      subtitle = urgencyLabel;
+    }
+    // Closing the referral (on the visit or patient record) completes the task, not the reverse.
+    completable = false;
+    const appointmentId = encounter?.appointment?.[0]?.reference?.split('/')?.[1];
+    const patientId = patientReference?.reference?.split('/')?.[1];
+    if (appointmentId) {
+      action = { name: GO_TO_TASK, link: addEncounterIdToLink(visitPlanPath(appointmentId)) };
+    } else if (patientId) {
+      action = { name: GO_TO_TASK, link: patientReferralsPath(patientId) };
+    }
+  }
 
   return {
     id: task.id ?? '',
@@ -904,6 +1036,8 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
     createdById: getIdFromReference(task.requester?.reference, 'Practitioner'),
     alert: getAlertCode(task),
     completable: completable,
+    reopenable: isReopenableTaskCategory(category),
+    overdue,
     chat:
       FEATURE_FLAGS.SUPPORT_CHAT_ENABLED && category === PATIENT_REQUEST_TASK.category
         ? {
@@ -913,6 +1047,13 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
           }
         : undefined,
   };
+}
+
+export function isTaskOverdue(task: FhirTask, now: DateTime = DateTime.now()): boolean {
+  const end = task.restriction?.period?.end;
+  if (!end || task.status === 'completed' || task.status === 'cancelled') return false;
+  const endDate = DateTime.fromISO(end);
+  return endDate.isValid && endDate < now;
 }
 
 function getInputString(code: string, task: FhirTask): string | undefined {
@@ -934,6 +1075,14 @@ function getInputReference(code: string, task: FhirTask): Reference | undefined 
 function getInput(code: string, task: FhirTask): TaskInput | undefined {
   return task.input?.find((input) => getCoding(input.type, TASK_INPUT_SYSTEM)?.code === code);
 }
+
+const ISO_BIRTH_DATE_SUFFIX = /\((\d{4}-\d{2}-\d{2})\)$/;
+
+const formatTaskPatientDisplay = (display: string | undefined): string =>
+  (display ?? '').replaceAll(',', '').replace(ISO_BIRTH_DATE_SUFFIX, (storedSuffix, isoDate: string) => {
+    const birthDate = formatDateForDisplay(isoDate);
+    return birthDate ? `(${birthDate})` : storedSuffix;
+  });
 
 export function formatDate(dateIso: string): string {
   return DateTime.fromISO(dateIso).toFormat('MM/dd/yyyy h:mm a', { locale: 'en-US' });

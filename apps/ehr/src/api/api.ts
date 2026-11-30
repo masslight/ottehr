@@ -55,6 +55,7 @@ import {
   ChangeInPersonVisitStatusResponse,
 } from 'utils/lib/types/api/change-in-person-visit-status/change-in-person-visit-status.types';
 import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
 import {
   CreateEmCodeInput,
   DeleteEmCodeInput,
@@ -62,7 +63,17 @@ import {
   UpdateEmCodeInput,
 } from 'utils/lib/types/api/config/em-codes';
 import {
+  AdjustMedicationInventoryInput,
+  AdjustMedicationInventoryResponse,
   CreateInHouseMedicationInput,
+  GetMedicationInventoryInput,
+  GetMedicationInventoryResponse,
+  ListMedicationInventoryInput,
+  ListMedicationInventoryResponse,
+  LookupNdcInput,
+  LookupNdcResponse,
+  ReceiveMedicationShipmentInput,
+  ReceiveMedicationShipmentResponse,
   UpdateInHouseMedicationInput,
 } from 'utils/lib/types/api/config/in-house-medications';
 import {
@@ -128,6 +139,7 @@ import {
   DeleteLocationResponse,
   GetLocationParams,
   GetLocationResponse,
+  ListActiveLocationsInput,
   ListActiveLocationsOutput,
   ToggleLocationActiveParams,
   UpdateLocationParams,
@@ -344,11 +356,7 @@ import {
   DeletePatientDocumentInput,
   DeletePatientDocumentOutput,
 } from 'utils/lib/types/data/delete-patient-document.types';
-import {
-  RotateInsuranceCardImageInput,
-  RotateInsuranceCardImageResponse,
-  VisitDocuments,
-} from 'utils/lib/types/data/documents';
+import { RotateCardImageInput, RotateCardImageResponse, VisitDocuments } from 'utils/lib/types/data/documents';
 import {
   GetMedicalRecordDateSpanInput,
   GetMedicalRecordExportStatusInput,
@@ -530,6 +538,11 @@ const DELETE_IN_HOUSE_LAB_ORDER = 'delete-in-house-lab-order';
 const CREATE_IN_HOUSE_MEDICATION = 'create-in-house-medication';
 const UPDATE_IN_HOUSE_MEDICATION = 'update-in-house-medication';
 const GET_IN_HOUSE_MEDICATIONS = 'get-in-house-medications';
+const RECEIVE_MEDICATION_SHIPMENT = 'receive-medication-shipment';
+const LOOKUP_NDC = 'lookup-ndc';
+const GET_MEDICATION_INVENTORY = 'get-medication-inventory';
+const LIST_MEDICATION_INVENTORY = 'list-medication-inventory';
+const ADJUST_MEDICATION_INVENTORY = 'adjust-medication-inventory';
 const GET_EM_CODES = 'get-em-codes';
 const CREATE_EM_CODE = 'create-em-code';
 const UPDATE_EM_CODE = 'update-em-code';
@@ -554,7 +567,7 @@ const VISIT_DETAILS_TO_PDF_ZAMBDA_ID = 'visit-details-to-pdf';
 const PENDING_SUPERVISOR_APPROVAL_ZAMBDA_ID = 'pending-supervisor-approval';
 const SEND_RECEIPT_BY_EMAIL_ZAMBDA_ID = 'send-receipt-by-email';
 const BULK_UPDATE_INSURANCE_STATUS_ZAMBDA_ID = 'bulk-update-insurance-status';
-const ROTATE_INSURANCE_CARD_IMAGE_ZAMBDA_ID = 'rotate-insurance-card-image';
+const ROTATE_CARD_IMAGE_ZAMBDA_ID = 'rotate-card-image';
 const ADMIN_GET_QUICK_PICKS_ZAMBDA_ID = 'admin-get-quick-picks';
 const ADMIN_CREATE_QUICK_PICK_ZAMBDA_ID = 'admin-create-quick-pick';
 const ADMIN_UPDATE_QUICK_PICK_ZAMBDA_ID = 'admin-update-quick-pick';
@@ -1261,6 +1274,19 @@ export const userActivation = async (
   }
 };
 
+export const getChatData = async (oystehr: Oystehr, parameters: GetChatDataInput): Promise<GetChatDataResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'get-chat-data',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const getConversation = async (
   oystehr: Oystehr,
   parameters: GetConversationInput
@@ -1470,8 +1496,11 @@ export const getLocation = async (params: GetLocationParams, oystehr: Oystehr): 
   return chooseJson(response);
 };
 
-export const listActiveLocations = async (oystehr: Oystehr): Promise<ListActiveLocationsOutput> => {
-  const response = await oystehr.zambda.execute({ id: LIST_ACTIVE_LOCATIONS_ZAMBDA_ID });
+export const listActiveLocations = async (
+  oystehr: Oystehr,
+  parameters: ListActiveLocationsInput = {}
+): Promise<ListActiveLocationsOutput> => {
+  const response = await oystehr.zambda.execute({ id: LIST_ACTIVE_LOCATIONS_ZAMBDA_ID, ...parameters });
   return chooseJson(response);
 };
 
@@ -2093,6 +2122,43 @@ export const getInHouseMedications = async (oystehr: Oystehr): Promise<Medicatio
   }
 };
 
+export const receiveMedicationShipment = async (
+  oystehr: Oystehr,
+  parameters: ReceiveMedicationShipmentInput
+): Promise<ReceiveMedicationShipmentResponse> => {
+  const response = await oystehr.zambda.execute({ id: RECEIVE_MEDICATION_SHIPMENT, ...parameters });
+  return chooseJson(response);
+};
+
+export const lookupNdc = async (oystehr: Oystehr, parameters: LookupNdcInput): Promise<LookupNdcResponse> => {
+  const response = await oystehr.zambda.execute({ id: LOOKUP_NDC, ...parameters });
+  return chooseJson(response);
+};
+
+export const getMedicationInventory = async (
+  oystehr: Oystehr,
+  parameters: GetMedicationInventoryInput
+): Promise<GetMedicationInventoryResponse> => {
+  const response = await oystehr.zambda.execute({ id: GET_MEDICATION_INVENTORY, ...parameters });
+  return chooseJson(response);
+};
+
+export const listMedicationInventory = async (
+  oystehr: Oystehr,
+  parameters: ListMedicationInventoryInput
+): Promise<ListMedicationInventoryResponse> => {
+  const response = await oystehr.zambda.execute({ id: LIST_MEDICATION_INVENTORY, ...parameters });
+  return chooseJson(response);
+};
+
+export const adjustMedicationInventory = async (
+  oystehr: Oystehr,
+  parameters: AdjustMedicationInventoryInput
+): Promise<AdjustMedicationInventoryResponse> => {
+  const response = await oystehr.zambda.execute({ id: ADJUST_MEDICATION_INVENTORY, ...parameters });
+  return chooseJson(response);
+};
+
 export const getEmCodes = async (oystehr: Oystehr): Promise<EmCodeOutput> => {
   try {
     const response = await oystehr.zambda.execute({ id: GET_EM_CODES });
@@ -2686,16 +2752,16 @@ export const bulkUpdateInsuranceStatus = async (
   }
 };
 
-export const rotateInsuranceCardImage = async (
+export const rotateCardImage = async (
   oystehr: Oystehr,
-  parameters: RotateInsuranceCardImageInput
-): Promise<RotateInsuranceCardImageResponse> => {
+  parameters: RotateCardImageInput
+): Promise<RotateCardImageResponse> => {
   try {
-    if (ROTATE_INSURANCE_CARD_IMAGE_ZAMBDA_ID == null) {
+    if (ROTATE_CARD_IMAGE_ZAMBDA_ID == null) {
       throw new Error('rotate insurance card image zambda environment variable could not be loaded');
     }
     const response = await oystehr.zambda.execute({
-      id: ROTATE_INSURANCE_CARD_IMAGE_ZAMBDA_ID,
+      id: ROTATE_CARD_IMAGE_ZAMBDA_ID,
       ...parameters,
     });
     return chooseJson(response);
@@ -3235,6 +3301,7 @@ export interface FileInboundFaxInput {
   folderId: string;
   internalName?: string;
   documentName: string;
+  referralId?: string;
   encounterId?: string;
   reviewTaskAssignee?: { id: string; name: string };
   // Note: the fax PDF url is intentionally not sent; the zambda reads the authoritative

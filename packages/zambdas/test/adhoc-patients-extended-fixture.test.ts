@@ -26,6 +26,7 @@ import {
 import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { AdHocBillingOutputSchema } from 'utils/lib/types/adhoc/datasets/billing';
+import { AdHocEncountersOutputSchema } from 'utils/lib/types/adhoc/datasets/encounters';
 import { AdHocPatientsOutputSchema } from 'utils/lib/types/adhoc/datasets/patients';
 import {
   PATIENT_HAS_MEDICAID_URL,
@@ -37,8 +38,11 @@ import {
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PATIENT_CONTAINED_PHARMACY_ID } from '../src/ehr/shared/harvest';
 import { fetchAdHocBillingRows } from '../src/shared/adhoc-datasets/billing';
+import { fetchAdHocEncounterRows } from '../src/shared/adhoc-datasets/encounters';
 import { fetchAdHocPatientRows } from '../src/shared/adhoc-datasets/patients';
 import { makeProcedureResource } from '../src/shared/chart-data';
+
+process.env.ADHOC_SYNC_PAGES = '0';
 
 // Fixture tests for the Patients layers that reuse app logic: the Recent Patients report's new-vs-existing
 // rule and the visit details face sheet's demographics / PCP / pharmacy composers.
@@ -120,6 +124,22 @@ const priorAppointment: Appointment = {
   status: 'cancelled',
   start: '2025-03-10T10:00:00.000Z',
   participant: [{ actor: { reference: 'Patient/pat-1' }, status: 'accepted' }],
+};
+
+const priorSeenVisit: Appointment = {
+  resourceType: 'Appointment',
+  id: 'appt-older',
+  status: 'fulfilled',
+  start: '2024-05-02T10:00:00.000Z',
+  participant: [{ actor: { reference: 'Patient/pat-1' }, status: 'accepted' }],
+};
+
+const longAgoSeenVisit: Appointment = {
+  resourceType: 'Appointment',
+  id: 'appt-long-ago',
+  status: 'fulfilled',
+  start: '2023-06-30T10:00:00.000Z',
+  participant: [{ actor: { reference: 'Patient/pat-2' }, status: 'accepted' }],
 };
 
 // pat-1's chart lists, tagged the way chart-data writes them. The untagged Condition is a visit diagnosis,
@@ -490,8 +510,9 @@ const resourcesByJob: Record<string, FhirResource[]> = {
       chartResources.filter((r) => r.resourceType === type && r.meta?.tag?.length),
     ])
   ),
-  'Appointment:prior': [priorAppointment],
+  'Appointment:prior': [priorAppointment, priorSeenVisit, longAgoSeenVisit],
 };
+resourcesByJob.Encounter ??= (resourcesByJob.Appointment ?? []).filter((r) => r.resourceType === 'Encounter');
 
 const jobIdFor = (resourceType: string, params: { name: string; value: string }[]): string => {
   if (resourceType === 'Appointment' && params.some((p) => p.name === 'patient')) return 'Appointment:prior';
@@ -775,6 +796,38 @@ describe('ad-hoc Patients: layers mapped with the app logic (fixture)', () => {
     expect(other).toMatchObject({ allergies: [], problemCount: 0, currentMedicationCount: 0, surgicalHistory: [] });
   });
 
+  it('foreign patient layers: the encounters and billing rows carry the patient layer columns by patientId', async () => {
+    const patientRows = await fetchAdHocPatientRows(fakeOystehr, {
+      dateRange,
+      includeAllergies: true,
+      includeVisitHistory: true,
+    });
+    const encounterRows = await fetchAdHocEncounterRows(fakeOystehr, {
+      dateRange,
+      'includePatients.allergies': true,
+      'includePatients.visitHistory': true,
+    });
+    expect(issuesOf(AdHocEncountersOutputSchema.safeParse({ encounters: encounterRows }))).toEqual([]);
+
+    for (const row of encounterRows) {
+      const patient = patientRows.find((p) => p.patientId === row.patientId)!;
+      expect(row.allergies).toEqual(patient.allergies);
+      expect(row.allergyDetails).toEqual(patient.allergyDetails);
+      expect(row.patientStatus).toBe(patient.patientStatus);
+    }
+    expect(encounterRows.find((r) => r.patientId === 'pat-1')?.allergies).toEqual(['Penicillin', 'Aspirin']);
+
+    expect(encounterRows.every((r) => !('totalVisits' in r))).toBe(true);
+
+    const billingRows = await fetchAdHocBillingRows(
+      fakeOystehr,
+      { dateRange, 'includePatients.allergies': true },
+      emptyBillingOystehr
+    );
+    expect(issuesOf(AdHocBillingOutputSchema.safeParse({ rows: billingRows }))).toEqual([]);
+    expect(billingRows.find((r) => r.patientId === 'pat-1')?.allergies).toEqual(['Penicillin', 'Aspirin']);
+  });
+
   it('rows parse against the schema', async () => {
     const rows = await fetchAdHocPatientRows(fakeOystehr, {
       dateRange,
@@ -798,14 +851,47 @@ describe('ad-hoc Patients: layers mapped with the app logic (fixture)', () => {
     expect(rows.find((r) => r.patientId === 'pat-2')).toMatchObject({ active: false, mergedIntoPatientId: 'pat-1' });
   });
 
-  it('visit history: new vs existing by any appointment before the range', async () => {
+  it('visit history: existing by a visit that took place; last appointment of any status', async () => {
     const rows = await fetchAdHocPatientRows(fakeOystehr, { dateRange, includeVisitHistory: true });
     const returning = rows.find((r) => r.patientId === 'pat-1')!;
     const fresh = rows.find((r) => r.patientId === 'pat-2')!;
     expect(returning.patientStatus).toBe('existing');
     expect(returning.lastAppointmentBeforeRange).toBe('2025-03-10T10:00:00.000Z');
     expect(fresh.patientStatus).toBe('new');
-    expect(fresh.lastAppointmentBeforeRange).toBeNull();
+    expect(fresh.lastAppointmentBeforeRange).toBe('2023-06-30T10:00:00.000Z');
+  });
+
+  it('visit history: without an earlier visit, the intake staff "seen in the last 3 years" answer decides', async () => {
+    const staffAnswer = (id: string, value: string, lastUpdated: string): FhirResource =>
+      ({
+        resourceType: 'Observation',
+        id,
+        status: 'final',
+        code: { text: 'seen-in-last-three-years' },
+        encounter: { reference: 'Encounter/enc-2' },
+        valueString: value,
+        meta: {
+          lastUpdated,
+          tag: [
+            { system: `${PRIVATE_EXTENSION_BASE_URL}/additional-questions-field`, code: 'seen-in-last-three-years' },
+          ],
+        },
+      }) as FhirResource;
+
+    try {
+      resourcesByJob.Observation = [staffAnswer('obs-seen', 'yes', '2026-07-01T10:00:00.000Z')];
+      const rows = await fetchAdHocPatientRows(fakeOystehr, { dateRange, includeVisitHistory: true });
+      expect(rows.find((r) => r.patientId === 'pat-2')?.patientStatus).toBe('existing');
+
+      resourcesByJob.Observation = [
+        staffAnswer('obs-new', 'no', '2026-07-02T10:00:00.000Z'),
+        staffAnswer('obs-old', 'yes', '2026-07-01T10:00:00.000Z'),
+      ].reverse();
+      const corrected = await fetchAdHocPatientRows(fakeOystehr, { dateRange, includeVisitHistory: true });
+      expect(corrected.find((r) => r.patientId === 'pat-2')?.patientStatus).toBe('new');
+    } finally {
+      delete resourcesByJob.Observation;
+    }
   });
 
   it('demographics: face-sheet details, PCP and pharmacy', async () => {

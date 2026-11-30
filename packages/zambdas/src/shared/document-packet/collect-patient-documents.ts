@@ -1,5 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { DocumentReference } from 'fhir/r4b';
+import { Secrets } from 'utils/lib/secrets';
 import { MedicalRecordDateRange } from 'utils/lib/types/data/get-patient-medical-record.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { getFileNameFromUrl, getMimeType, isFaxableAttachment } from 'utils/lib/utils/file';
@@ -9,12 +10,14 @@ import {
   isFaxPacket,
   isMedicalRecordExport,
 } from '../patient-documents';
+import { assertZ3UrlInProject } from '../presigned-file-urls/helpers';
+import { byVisitDateAscending, loadReferralDocuments } from '../referrals/referral-documents';
 import { DocumentPacketPart } from './collect-visit-documents';
 
 /**
- * Documents that are not scoped to a visit: the patient's whole record, or one row of their Docs
- * table. Formats a fax machine cannot render (zip archives, XML, …) are left out — the medical
- * record archive in particular is a zip of the very documents being faxed.
+ * Documents picked from the patient's record rather than a visit's package: the whole record, or
+ * one row of their Docs table. Formats a fax machine cannot render (zip archives, XML, …) are left
+ * out — the medical record archive in particular is a zip of the very documents being faxed.
  */
 const toParts = (documents: DocumentReference[]): DocumentPacketPart[] =>
   collectPatientRecordAttachments(documents)
@@ -40,11 +43,11 @@ export const collectMedicalRecordParts = async (
 };
 
 /** One document, after confirming it is the patient's. */
-export const collectDocumentParts = async (
+export const getPacketSourceDocument = async (
   oystehr: Oystehr,
   patientId: string,
   documentReferenceId: string
-): Promise<DocumentPacketPart[]> => {
+): Promise<DocumentReference> => {
   const document = await oystehr.fhir.get<DocumentReference>({
     resourceType: 'DocumentReference',
     id: documentReferenceId,
@@ -57,5 +60,19 @@ export const collectDocumentParts = async (
       'Generated medical record exports and sent packets cannot be used as packet source documents'
     );
   }
-  return toParts([document]);
+  return document;
+};
+
+export const collectDocumentParts = (document: DocumentReference): DocumentPacketPart[] => toParts([document]);
+
+export const collectReferralDocumentParts = async (
+  oystehr: Oystehr,
+  patientId: string,
+  documentReferenceIds: string[],
+  secrets: Secrets | null
+): Promise<DocumentPacketPart[]> => {
+  const documents = await loadReferralDocuments(oystehr, patientId, documentReferenceIds);
+  const parts = toParts([...documents].sort(byVisitDateAscending).map(({ documentReference }) => documentReference));
+  parts.forEach((part) => part.z3Url && assertZ3UrlInProject(part.z3Url, secrets));
+  return parts;
 };

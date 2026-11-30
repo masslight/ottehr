@@ -6,6 +6,7 @@ import {
   createOutboundDeliveryAttempt,
   failOutboundDeliveryAttempt,
 } from './outbound-delivery';
+import { sendLetterFax } from './send-letter-fax';
 
 export interface SendFaxAttemptInput {
   /** Absent when the packet does not belong to a single visit (a medical record, or one document). */
@@ -26,6 +27,9 @@ export interface SendFaxAttemptInput {
   /** Titles of the documents merged into the packet, in merge order. */
   packetParts?: string[];
   parentAttemptId?: string;
+  /** `ServiceRequest/<id>` when the fax sends a referral, so the attempt shows on the referral. */
+  basedOnReference?: string;
+  basedOnVersionId?: string;
   senderId: string;
 }
 
@@ -44,6 +48,8 @@ export async function sendFaxAttempt(input: SendFaxAttemptInput, oystehr: Oysteh
     packetPageCount,
     packetParts,
     parentAttemptId,
+    basedOnReference,
+    basedOnVersionId,
     senderId,
   } = input;
 
@@ -61,6 +67,8 @@ export async function sendFaxAttempt(input: SendFaxAttemptInput, oystehr: Oysteh
     requesterReference: userPractitioner.id ? `Practitioner/${userPractitioner.id}` : undefined,
     senderOrganizationReference: `Organization/${organizationId}`,
     parentAttemptId,
+    basedOnReference,
+    basedOnVersionId,
     senderId,
     senderDisplay: getFullestAvailableName(userPractitioner),
   });
@@ -78,12 +86,12 @@ export async function deliverFaxAttempt(input: SendFaxAttemptInput, oystehr: Oys
   let communicationId: string;
   try {
     console.log('Sending fax to', faxNumber);
-    const { communicationResource } = await oystehr.fax.send({
+    const communicationResource = await sendLetterFax({
+      oystehr,
       media,
-      quality: 'standard',
-      patient: `Patient/${patientId}`,
-      recipientNumber: faxNumber,
-      sender: `Organization/${organizationId}`,
+      patientId,
+      faxNumber,
+      organizationId,
     });
     if (!communicationResource.id) throw new Error('Fax service returned a Communication without an id');
     communicationId = communicationResource.id;

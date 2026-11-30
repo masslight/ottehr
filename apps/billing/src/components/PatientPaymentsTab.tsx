@@ -1,4 +1,5 @@
-import { Alert, Box, capitalize, Link, Typography } from '@mui/material';
+import { Add as AddIcon } from '@mui/icons-material';
+import { Alert, Box, Button, Link, Tooltip, Typography } from '@mui/material';
 import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { MouseEvent, ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
@@ -6,11 +7,16 @@ import { CreditCardBrandIcon } from 'ui-components/lib/components/CreditCardBran
 import { getRefundState, RefundChip } from 'ui-components/lib/components/PaymentRefundChip';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { paymentDayOf } from 'utils/lib/helpers/rcm/payment-day';
-import { BillingPatientAccountPayment, BillingPatientPaymentMethod } from 'utils/lib/types/data/billing/billing.types';
+import {
+  BillingPatientAccountPayment,
+  BillingPatientPaymentMethod,
+  BillingPatientVisit,
+} from 'utils/lib/types/data/billing/billing.types';
 import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
 import { listBillingPatientAccountPayments } from '../api/api';
 import { useApiClients } from '../hooks/useAppClients';
-import { formatDate } from '../utils/format';
+import { cardBrandName, formatDate } from '../utils/format';
+import { AddPatientPaymentDialog } from './AddPatientPaymentDialog';
 import { dataGridSlots, dataGridSx } from './BillingDataGrid';
 
 export const EHR_URL = import.meta.env.VITE_APP_EHR_URL;
@@ -23,13 +29,6 @@ export const METHOD_LABELS: Record<BillingPatientPaymentMethod, string> = {
   check: 'Check',
   invoice: 'Invoice',
   other: 'Other',
-};
-
-const CARD_BRAND_NAMES: Record<string, string> = {
-  visa: 'Visa',
-  mastercard: 'Mastercard',
-  amex: 'American Express',
-  discover: 'Discover',
 };
 
 const PAGE_SIZE = 25;
@@ -52,8 +51,7 @@ export const paymentDetailPath = (patientId: string, payment: BillingPatientAcco
 export const paymentMethodLabel = (payment: BillingPatientAccountPayment): string => {
   const label = METHOD_LABELS[payment.method];
   if (!payment.cardLast4) return label;
-  const brand = payment.cardBrand ? CARD_BRAND_NAMES[payment.cardBrand] ?? capitalize(payment.cardBrand) : 'Card';
-  return `${label} — ${brand} •••• ${payment.cardLast4}`;
+  return `${label} — ${cardBrandName(payment.cardBrand)} •••• ${payment.cardLast4}`;
 };
 
 // links inside a row must not also open the payment the row links to
@@ -97,7 +95,7 @@ const columns: GridColDef<PaymentRow>[] = [
     field: 'dateISO',
     headerName: 'Payment Date',
     width: 150,
-    valueFormatter: (params: { value: string }) => formatDate(paymentDayOf(params.value)),
+    valueFormatter: (value: string) => formatDate(paymentDayOf(value)),
     // Sort by the displayed practice-local day, not the raw ISO string: date-only manual payments and
     // UTC timestamps would otherwise interleave across day boundaries.
     sortComparator: (a: string, b: string) => paymentDayOf(a).localeCompare(paymentDayOf(b)),
@@ -108,12 +106,14 @@ const columns: GridColDef<PaymentRow>[] = [
     width: 320,
     align: 'right',
     headerAlign: 'right',
+    display: 'flex',
     renderCell: ({ row }) => <AmountCell payment={row} />,
   },
   {
     field: 'visitDateISO',
     headerName: 'Encounter',
     width: 150,
+    display: 'flex',
     renderCell: ({ row }) => {
       const visitDate = formatDate(row.visitDateISO);
       if (!EHR_URL || !row.appointmentId) return visitDate || EMPTY_CELL;
@@ -133,6 +133,7 @@ const columns: GridColDef<PaymentRow>[] = [
     field: 'claimServiceDate',
     headerName: 'Claim',
     width: 150,
+    display: 'flex',
     renderCell: ({ row }) =>
       row.claimId ? (
         <Link component={RouterLink} to={`/claims/${row.claimId}`} onClick={stopRowClick}>
@@ -147,14 +148,26 @@ const columns: GridColDef<PaymentRow>[] = [
     headerName: 'Method',
     flex: 1,
     minWidth: 280,
+    display: 'flex',
     renderCell: ({ row }) => <MethodCell payment={row} />,
   },
 ];
 
-export function PatientPaymentsTab({ patientId }: { patientId: string }): ReactElement {
+export function PatientPaymentsTab({
+  patientId,
+  clinicalPatientId,
+  onPaymentAdded,
+}: {
+  patientId: string;
+  // absent for a patient created in billing alone, who has no visits to take payments for
+  clinicalPatientId?: string;
+  onPaymentAdded?: () => Promise<void> | void;
+}): ReactElement {
   const { oystehrZambda } = useApiClients();
   const navigate = useNavigate();
   const [payments, setPayments] = useState<BillingPatientAccountPayment[]>([]);
+  const [visits, setVisits] = useState<BillingPatientVisit[]>([]);
+  const [addOpen, setAddOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -165,6 +178,7 @@ export function PatientPaymentsTab({ patientId }: { patientId: string }): ReactE
     try {
       const res = await listBillingPatientAccountPayments(oystehrZambda, { patientId });
       setPayments(res.payments);
+      setVisits(res.visits);
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to load payments' }));
     } finally {
@@ -186,8 +200,28 @@ export function PatientPaymentsTab({ patientId }: { patientId: string }): ReactE
     [payments]
   );
 
+  const handlePaymentAdded = useCallback(async (): Promise<void> => {
+    await Promise.all([fetchPayments(), onPaymentAdded?.()]);
+  }, [fetchPayments, onPaymentAdded]);
+
+  const canAddPayment = Boolean(clinicalPatientId) && visits.length > 0;
+
   return (
     <Box>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1.5 }}>
+        <Tooltip title={!loading && !canAddPayment ? 'The patient has no visits to record a payment for' : ''}>
+          <span>
+            <Button
+              variant="contained"
+              startIcon={<AddIcon />}
+              onClick={() => setAddOpen(true)}
+              disabled={loading || !canAddPayment}
+            >
+              Add Payment
+            </Button>
+          </span>
+        </Tooltip>
+      </Box>
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {error}
@@ -218,6 +252,16 @@ export function PatientPaymentsTab({ patientId }: { patientId: string }): ReactE
         slots={dataGridSlots()}
         sx={{ ...dataGridSx, '& .payment-row--linked': { cursor: 'pointer' } }}
       />
+      {clinicalPatientId && (
+        <AddPatientPaymentDialog
+          open={addOpen}
+          onClose={() => setAddOpen(false)}
+          onPaymentAdded={handlePaymentAdded}
+          billingPatientId={patientId}
+          clinicalPatientId={clinicalPatientId}
+          visits={visits}
+        />
+      )}
     </Box>
   );
 }

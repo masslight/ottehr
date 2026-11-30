@@ -16,6 +16,7 @@ import { Stripe } from 'stripe';
 import { InvoiceIssuerSource } from '../types/constants';
 import { INVALID_INPUT_ERROR } from '../types/errors';
 import { ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE_ACCOUNT } from './constants';
+import { getIdFromReference } from './reference';
 import { ottehrIdentifierSystem } from './systemUrls';
 
 export const INVOICE_CLAIM_EXTENSION_URL = 'https://fhir.ottehr.com/billing/invoice-claim';
@@ -23,13 +24,19 @@ export const INVOICE_CLAIM_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/invoice
 export const INVOICE_FACILITY_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/invoice-facility-id';
 export const INVOICE_DUE_DATE_EXTENSION_URL = 'https://fhir.ottehr.com/billing/invoice-due-date';
 export const INVOICE_HOSTED_URL_EXTENSION_URL = 'https://fhir.ottehr.com/billing/invoice-hosted-url';
+export const INVOICE_UNCOLLECTIBLE_EXTENSION_URL = 'https://fhir.ottehr.com/billing/invoice-uncollectible';
 export const INVOICE_NUMBER_IDENTIFIER_SYSTEM = 'https://fhir.ottehr.com/billing/invoice-number';
 export const BILLING_INVOICE_IDEMPOTENCY_KEY_SYSTEM = ottehrIdentifierSystem('billing-invoice-idempotency-key');
 export const INVOICE_PAYMENT_EXTENSION_URL = 'https://fhir.ottehr.com/billing/invoice-payment';
 export const INVOICE_PAYMENT_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/invoice-payment-id';
 // On the contained PaymentReconciliation of an invoice payment, for every payment method.
 export const PAYMENT_REFERENCE_IDENTIFIER_SYSTEM = ottehrIdentifierSystem('payment-reference');
+// Shared by a payment's per-claim notices and attachment. Patient payment readers skip it.
+export const NIO_INVOICE_PAYMENT_ID_SYSTEM = ottehrIdentifierSystem('nio-invoice-payment-id');
 export const STRIPE_INVOICE_ID_SYSTEM = 'https://api.stripe.com/v1/invoices';
+// A card payment being charged for the invoice. Other payments wait until it is recorded or released.
+export const INVOICE_CARD_PAYMENT_RESERVATION_EXTENSION_URL =
+  'https://fhir.ottehr.com/billing/invoice-card-payment-reservation';
 
 export interface BillingInvoiceClaim {
   claimId: string;
@@ -114,6 +121,24 @@ export function withHostedInvoiceUrl(invoice: Invoice, url: string): Invoice {
 export const getHostedInvoiceUrl = (invoice: Invoice): string | undefined =>
   invoice.extension?.find((ext) => ext.url === INVOICE_HOSTED_URL_EXTENSION_URL)?.valueUrl;
 
+// FHIR has no uncollectible status, so the invoice stays issued and this marker tells outreach to leave it alone.
+export function withInvoiceUncollectible(invoice: Invoice): Invoice {
+  if (isInvoiceUncollectible(invoice)) return invoice;
+  return {
+    ...invoice,
+    extension: [...(invoice.extension ?? []), { url: INVOICE_UNCOLLECTIBLE_EXTENSION_URL, valueBoolean: true }],
+  };
+}
+
+export const isInvoiceUncollectible = (invoice: Invoice): boolean =>
+  invoice.extension?.find((ext) => ext.url === INVOICE_UNCOLLECTIBLE_EXTENSION_URL)?.valueBoolean === true;
+
+// On a copy of an invoice the EHR sent. The EHR keeps running its outreach.
+export const INVOICE_ISSUED_FROM_EHR_TAG: Coding = {
+  system: 'https://fhir.ottehr.com/billing/invoice-issued-from',
+  code: 'ehr',
+};
+
 // The FHIR statuses billing invoices use; entered-in-error is never set.
 export const BILLING_INVOICE_STATUSES = ['draft', 'issued', 'balanced', 'cancelled'] as const;
 export type BillingInvoiceStatus = (typeof BILLING_INVOICE_STATUSES)[number];
@@ -148,6 +173,9 @@ export function formatInvoiceNumber(sequence: number): string {
 export const getInvoiceNumber = (invoice: Invoice): string | undefined =>
   invoice.identifier?.find((ident) => ident.system === INVOICE_NUMBER_IDENTIFIER_SYSTEM)?.value;
 
+export const getBillingInvoiceIdempotencyKey = (invoice: Invoice): string | undefined =>
+  invoice.identifier?.find((ident) => ident.system === BILLING_INVOICE_IDEMPOTENCY_KEY_SYSTEM)?.value;
+
 // Payments for an invoice are found by searching this tag.
 export const invoicePaymentTag = (invoiceId: string): Coding => ({
   system: INVOICE_PAYMENT_TAG_SYSTEM,
@@ -161,11 +189,63 @@ export const invoicePaymentExtension = (invoiceId: string): Extension => ({
   },
 });
 
-export function getPaymentNoticeInvoiceId(notice: PaymentNotice): string | undefined {
-  const reference = notice.extension?.find((ext) => ext.url === INVOICE_PAYMENT_EXTENSION_URL)?.valueReference
-    ?.reference;
-  return reference?.startsWith('Invoice/') ? reference.slice('Invoice/'.length) : undefined;
+// reservedAt stays fixed across retries; renewedAt is the lease each retry extends
+export interface InvoiceCardPaymentReservation {
+  paymentId: string;
+  reservedAt: string;
+  renewedAt: string;
 }
+
+export function getInvoiceCardPaymentReservation(invoice: Invoice): InvoiceCardPaymentReservation | undefined {
+  const parts = invoice.extension?.find((ext) => ext.url === INVOICE_CARD_PAYMENT_RESERVATION_EXTENSION_URL)?.extension;
+  const paymentId = parts?.find((ext) => ext.url === 'paymentId')?.valueString;
+  const reservedAt = parts?.find((ext) => ext.url === 'reservedAt')?.valueDateTime;
+  const renewedAt = parts?.find((ext) => ext.url === 'renewedAt')?.valueDateTime;
+  return paymentId && reservedAt && renewedAt
+    ? {
+        paymentId,
+        reservedAt,
+        renewedAt,
+      }
+    : undefined;
+}
+
+export function invoiceExtensionsWithCardPaymentReservation(
+  invoice: Invoice,
+  reservation: InvoiceCardPaymentReservation | undefined
+): Extension[] {
+  const others = (invoice.extension ?? []).filter((ext) => ext.url !== INVOICE_CARD_PAYMENT_RESERVATION_EXTENSION_URL);
+  if (!reservation) return others;
+  return [
+    ...others,
+    {
+      url: INVOICE_CARD_PAYMENT_RESERVATION_EXTENSION_URL,
+      extension: [
+        {
+          url: 'paymentId',
+          valueString: reservation.paymentId,
+        },
+        {
+          url: 'reservedAt',
+          valueDateTime: reservation.reservedAt,
+        },
+        {
+          url: 'renewedAt',
+          valueDateTime: reservation.renewedAt,
+        },
+      ],
+    },
+  ];
+}
+
+export const getNioInvoicePaymentId = (resource: { identifier?: Identifier[] }): string | undefined =>
+  resource.identifier?.find((identifier) => identifier.system === NIO_INVOICE_PAYMENT_ID_SYSTEM)?.value;
+
+export const getPaymentNoticeInvoiceId = (notice: PaymentNotice): string | undefined =>
+  getIdFromReference(
+    notice.extension?.find((ext) => ext.url === INVOICE_PAYMENT_EXTENSION_URL)?.valueReference?.reference,
+    'Invoice'
+  );
 
 export const BILLING_INVOICE_KINDS = ['patient', 'nio'] as const;
 export type BillingInvoiceKind = (typeof BILLING_INVOICE_KINDS)[number];

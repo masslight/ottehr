@@ -40,7 +40,6 @@ export interface VisitNoteResponse {
   externalLabResults: EncounterExternalLabResult;
   inHouseLabResults: EncounterInHouseLabResult;
   radiologyOrders: RadiologyDTO[];
-  /** The encounter's participating practitioners. */
   practitioners: Practitioner[];
   patientHasPreviousVisits: boolean;
 }

@@ -37,7 +37,7 @@ import { CoverageFields } from '../components/CoverageFields';
 import { DemographicFields } from '../components/DemographicFields';
 import { PatientPaymentsTab } from '../components/PatientPaymentsTab';
 import { Row } from '../components/Row';
-import { CLAIM_STATUS_COLORS } from '../constants/claimStatus';
+import { CLAIM_STATUS_COLORS, formatPatientResp } from '../constants/claimStatus';
 import { CoverageForm, coverageToUpdateInput, defaultCoverageFormValues } from '../constants/coverage';
 import { defaultPatientFormValues, PatientForm, patientToUpdateInput } from '../constants/patient';
 import { useApiClients } from '../hooks/useAppClients';
@@ -63,6 +63,7 @@ const claimColumns: GridColDef[] = [
     field: 'status',
     headerName: 'Status',
     width: 130,
+    display: 'flex',
     renderCell: ({ value }) => {
       const color = CLAIM_STATUS_COLORS[value as string] ?? 'default';
       return (
@@ -83,7 +84,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'insurancePaid',
@@ -91,7 +92,7 @@ const claimColumns: GridColDef[] = [
     width: 120,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'patientResp',
@@ -99,7 +100,7 @@ const claimColumns: GridColDef[] = [
     width: 120,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number | null) => formatPatientResp(value),
   },
   {
     field: 'patientPaid',
@@ -107,7 +108,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'writeOffsTotal',
@@ -115,7 +116,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'claimBalance',
@@ -123,7 +124,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
 ];
 
@@ -240,7 +241,12 @@ export default function PatientDetail(): ReactElement {
           </TabPanel>
 
           <TabPanel value="payments" sx={{ px: 0, pt: 2 }}>
-            <PatientPaymentsTab key={patient.id} patientId={patient.id} />
+            <PatientPaymentsTab
+              key={patient.id}
+              patientId={patient.id}
+              clinicalPatientId={patient.clinicalId || undefined}
+              onPaymentAdded={refetch}
+            />
           </TabPanel>
         </TabContext>
       </Box>
