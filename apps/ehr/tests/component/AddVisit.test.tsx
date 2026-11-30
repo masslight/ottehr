@@ -175,6 +175,8 @@ describe('AddVisit', () => {
         const length = screen.getByTestId('visit-length');
         expect(within(length).getByText('40 min')).toBeTruthy();
         await screen.findByDisplayValue('Avery Lin · Northside');
+        // The office's time, labelled with the office's timezone, whatever the browser's timezone is.
+        expect(screen.getByDisplayValue('Thu, Nov 19 at 9:00am CST')).toBeTruthy();
         await selectServiceCategory(user, screen);
         expect(within(length).getByText('40 min')).toBeTruthy();
         expect(within(length).getByText(/is usually 15 min/)).toBeTruthy();

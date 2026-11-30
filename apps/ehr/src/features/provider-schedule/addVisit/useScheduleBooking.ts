@@ -22,7 +22,7 @@ import {
 export interface ScheduleBooking {
   /** "Avery Lin · Northside" */
   whereLabel: string;
-  /** "Thu, Nov 19 at 9:40am" */
+  /** "Thu, Nov 19 at 9:40am CST" */
   whenLabel: string;
   startISO: string;
   date: string;
@@ -122,9 +122,14 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
   return useMemo(() => {
     if (!valid) return undefined;
     const schedules = provider?.schedules ?? [];
+    // The office's time, labelled with its timezone ("8:30am CST"), as Add Visit books in office time.
+    const timezone = schedules[0]?.timezone;
+    const at = timezone ? start.setZone(timezone) : start;
     return {
       whereLabel: provider ? `${provider.name} · ${schedules[0]?.locationName ?? ''}` : '',
-      whenLabel: `${formatDate(date)} at ${formatTime(start.hour * 60 + start.minute)}`,
+      whenLabel: `${formatDate(at.toISODate()!)} at ${formatTime(at.hour * 60 + at.minute)}${
+        timezone ? ` ${at.toFormat('ZZZZ')}` : ''
+      }`,
       startISO: startParam,
       date,
       ...(lengthMinutes && { lengthMinutes }),
