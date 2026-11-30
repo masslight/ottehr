@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Schedule } from 'fhir/r4b';
 import { DateTime, Settings } from 'luxon';
@@ -145,6 +145,30 @@ describe('Schedule page views', () => {
     wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     const grid = await screen.findByTestId('schedule-day-grid');
     expect(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40am.*, arrived$/ })).toBeTruthy();
+  });
+
+  it('a day off can be booked after a warning, like other closed time', () => {
+    const whitaker = days[3];
+    const onBook = vi.fn();
+    wrap(
+      <DayGrid
+        columns={[{ key: WHITAKER, day: whitaker, header: 'Sam Whitaker' }]}
+        now={BEFORE}
+        fitLength={0}
+        interactive
+        onBook={onBook}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+      />
+    );
+    const column = screen.getByTestId(`schedule-column-${WHITAKER}`);
+    expect(within(column).getByText('Not working')).toBeTruthy();
+    // The grid runs 8am–6pm when nobody works; the 12th row is 10:00.
+    const rowTop = column.getBoundingClientRect().top + 12 * ROW_HEIGHT + 2;
+    fireEvent.mouseMove(column, { clientY: rowTop });
+    expect(within(column).getByText('Not working · click to book anyway')).toBeTruthy();
+    fireEvent.click(column, { clientY: rowTop });
+    expect(onBook).toHaveBeenCalledWith(whitaker, H(10));
   });
 
   it('Week view with all providers loads Monday to Sunday and shows one row per provider', async () => {

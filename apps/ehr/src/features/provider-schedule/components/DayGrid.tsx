@@ -298,7 +298,8 @@ function DayColumn({
   const offTime = notWorking && !day.elsewhere.length ? [] : subtractRanges([bounds], day.ranges);
   const earliestBookable =
     day.date < now.date ? Infinity : day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : -Infinity;
-  const canBook = interactive && !notWorking && earliestBookable !== Infinity;
+  // A day off books too, after the card's warning (like blocked or after-hours time).
+  const canBook = interactive && earliestBookable !== Infinity;
 
   const minuteAt = (event: MouseEvent<HTMLElement>): number => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -458,6 +459,8 @@ function DayColumn({
           >
             {elsewhereAt(day, hover)
               ? `At ${elsewhereAt(day, hover)} · click to book anyway`
+              : notWorking
+              ? 'Not working · click to book anyway'
               : CUE[timeKind(day.ranges, hover)]}
           </Typography>
         )}

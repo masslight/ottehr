@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataTestIds } from '../../src/constants/data-test-ids';
 import { CheckBeforeBooking } from '../../src/features/provider-schedule/addVisit/ScheduleBookingSummary';
 import AddPatient from '../../src/pages/AddPatient';
-import { FIXTURE_DATE, fixtureResponse, LIN, NORTHSIDE } from '../unit/provider-schedule-fixture';
+import { FIXTURE_DATE, fixtureResponse, LIN, NORTHSIDE, WHITAKER } from '../unit/provider-schedule-fixture';
 
 // `routerState` stands in for what ScheduledFollowupParentSelector passes through
 // `navigate(..., { state })`; MemoryRouter is the only way to seed it without
@@ -190,6 +190,31 @@ describe('AddVisit', () => {
       const list = screen.getByRole('list');
       expect(screen.queryByText('Check before booking')).toBeNull();
       expect(getComputedStyle(list).marginTop).toBe('0px');
+    });
+
+    it("repeats that the provider isn't working at the office that day", async () => {
+      mockApiClients.oystehrZambda = {};
+      scheduleApi.getProviderScheduleView.mockResolvedValue(fixtureResponse());
+      const params = new URLSearchParams({
+        scheduleProvider: WHITAKER,
+        scheduleLocation: NORTHSIDE,
+        scheduleStart: `${FIXTURE_DATE}T10:00:00.000-06:00`,
+      });
+      try {
+        render(
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <MemoryRouter initialEntries={[`/visits/add?${params.toString()}`]}>
+              <AddPatient />
+            </MemoryRouter>
+          </QueryClientProvider>
+        );
+        await screen.findByDisplayValue('Sam Whitaker · Northside');
+        const summary = screen.getByTestId('schedule-booking-summary');
+        expect(within(summary).getByText("Sam Whitaker isn't working at Northside that day.")).toBeTruthy();
+        expect(within(summary).queryByText(/no schedule at this location/)).toBeNull();
+      } finally {
+        mockApiClients.oystehrZambda = null;
+      }
     });
 
     it('asks "Check before booking" once, as the dialog title, when the time still warns on save', async () => {

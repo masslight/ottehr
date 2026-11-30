@@ -18,6 +18,7 @@ import {
   gridBounds,
   hasBadRanges,
   isArrived,
+  isNotWorking,
   layoutVisits,
   minutesOpen,
   noOfferText,
@@ -174,7 +175,6 @@ describe('provider schedule model', () => {
     ]);
   });
 
-  it("shows and warns about the provider's time at an office that isn't picked", () => {
   it("a no-show's time counts as open, like a cancelled visit's, though it still shows", () => {
     // Lin's 9:40 double-booking: Noah Diaz didn't show.
     const noShow = {
@@ -225,6 +225,7 @@ describe('provider schedule model', () => {
     expect(bookingWarnings(day, H(9))).toEqual(["Marcus Ortega isn't working at Northside that day."]);
   });
 
+  it("shows and warns about the provider's time at an office that isn't picked", () => {
     const ortegaHere = {
       ...providers[2],
       schedules: providers[2].schedules.filter((s) => s.locationName === 'Northside'),

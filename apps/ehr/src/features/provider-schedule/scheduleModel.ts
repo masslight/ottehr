@@ -595,11 +595,15 @@ export const bookingWarnings = (
     .map((v) => `Overlaps ${v.visit.patientName}'s visit at ${formatTime(v.start)} (${v.end - v.start} min).`);
   const ranges = day.ranges;
   const kind = timeKind(ranges, start);
-  if (kind === 'blocked') {
+  if (isNotWorking(day)) {
+    // A day off, or a day at another office (the "is at <office>" line below says where).
+    const location = partForTime(day, start)?.locationName;
+    warnings.push(`${name} isn't working${location ? ` at ${location}` : ''} that day.`);
+  } else if (kind === 'blocked') {
     const before = [...ranges].reverse().find((r) => r.end <= start)!;
     const after = ranges.find((r) => r.start > start)!;
     warnings.push(`Blocked on ${name}'s schedule (${formatTime(before.end)}–${formatTime(after.start)}).`);
-  } else if (kind === 'before' && ranges.length) {
+  } else if (kind === 'before') {
     warnings.push(`Before ${name}'s hours (starts at ${formatTime(ranges[0].start)}).`);
   } else if (kind === 'after') {
     warnings.push(`After ${name}'s hours (ends at ${formatTime(ranges[ranges.length - 1].end)}).`);
