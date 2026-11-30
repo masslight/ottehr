@@ -3,7 +3,6 @@ import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { LoadingButton } from '@mui/lab';
 import {
   Autocomplete,
   Box,
@@ -947,7 +946,7 @@ function GroupPageContent(): ReactElement {
               )}
             </Box>
             <Box>
-              <LoadingButton
+              <Button
                 loading={loading}
                 type="submit"
                 variant="contained"
@@ -956,7 +955,7 @@ function GroupPageContent(): ReactElement {
                 disabled={slugError}
               >
                 Save
-              </LoadingButton>
+              </Button>
             </Box>
           </Box>
         </form>
@@ -981,14 +980,14 @@ function GroupPageContent(): ReactElement {
           <WarningNote lines={switchLines} />
         </DialogContent>
         <DialogActions sx={{ justifyContent: 'flex-start' }}>
-          <LoadingButton
+          <Button
             loading={loading}
             variant="contained"
             sx={{ fontWeight: 500, textTransform: 'none', borderRadius: 6 }}
             onClick={() => void save()}
           >
             Confirm change
-          </LoadingButton>
+          </Button>
           <Button
             variant="text"
             sx={{ fontWeight: 500, textTransform: 'none', borderRadius: 6 }}

@@ -1,5 +1,4 @@
-import { LoadingButton } from '@mui/lab';
-import { Autocomplete, Box, Paper, TextField, Typography } from '@mui/material';
+import { Autocomplete, Box, Button, Paper, TextField, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useMemo, useState } from 'react';
@@ -130,7 +129,7 @@ export default function CreateProviderGroupPage(): ReactElement {
               />
             )}
 
-            <LoadingButton
+            <Button
               type="submit"
               loading={loading}
               variant="contained"
@@ -138,7 +137,7 @@ export default function CreateProviderGroupPage(): ReactElement {
               disabled={!canSubmit}
             >
               Create group
-            </LoadingButton>
+            </Button>
             <Typography variant="caption" color="text.secondary">
               Services, members, and the booking link are configured on the next page.
             </Typography>
