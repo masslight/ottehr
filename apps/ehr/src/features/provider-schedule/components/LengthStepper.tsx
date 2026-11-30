@@ -14,7 +14,7 @@ interface LengthStepperProps {
 
 /** "Length − 30 min +" in 10-minute steps, for the booking card and Add Visit (L2). */
 export function LengthStepper({ value, onChange, note }: LengthStepperProps): ReactElement {
-  // Stepping an unset length starts from the shortest visit.
+  // Stepping an unset length starts from the shortest visit: − stays off, the first + sets it.
   const base = value ?? STEP;
   const shorter = (
     <IconButton size="small" aria-label="Shorter" disabled={base <= STEP} onClick={() => onChange(base - STEP)}>
@@ -36,7 +36,7 @@ export function LengthStepper({ value, onChange, note }: LengthStepperProps): Re
       <Typography variant="body2" fontWeight={500} sx={{ minWidth: 52, textAlign: 'center' }}>
         {value === undefined ? 'from visit type' : `${value} min`}
       </Typography>
-      <IconButton size="small" aria-label="Longer" onClick={() => onChange(base + STEP)}>
+      <IconButton size="small" aria-label="Longer" onClick={() => onChange(value === undefined ? STEP : value + STEP)}>
         +
       </IconButton>
       {note && (

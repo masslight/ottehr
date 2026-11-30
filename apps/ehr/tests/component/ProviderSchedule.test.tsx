@@ -579,8 +579,9 @@ describe('Visit length on the booking card (L2)', () => {
     expect(shorter.disabled).toBe(true);
     await userEvent.hover(shorter.parentElement!);
     expect(await screen.findByText(MIN_LENGTH_HINT)).toBeTruthy();
+    // The first + sets the shortest visit, not one step past it.
     await userEvent.click(screen.getByRole('button', { name: 'Longer' }));
-    expect(onLengthChange).toHaveBeenCalledWith(20);
+    expect(onLengthChange).toHaveBeenCalledWith(STEP);
 
     cleanup();
     wrap(
