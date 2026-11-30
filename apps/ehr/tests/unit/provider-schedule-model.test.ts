@@ -157,6 +157,21 @@ describe('provider schedule model', () => {
     expect(bookingWarnings(lin, H(11))).toEqual([]);
   });
 
+  it('says a warning once when it would repeat (two visits by one patient at one time)', () => {
+    const twice = {
+      ...providers[0],
+      schedules: [
+        withVisits(providers[0].schedules[0], [
+          visit('a', 'Noah Diaz', '09:40', 10),
+          visit('b', 'Noah Diaz', '09:40', 10),
+        ]),
+      ],
+    };
+    expect(bookingWarnings(buildProviderDay(twice, FIXTURE_DATE), H(9, 40))).toEqual([
+      "Overlaps Noah Diaz's visit at 9:40am (10 min).",
+    ]);
+  });
+
   it("shows and warns about the provider's time at an office that isn't picked", () => {
     const ortegaHere = {
       ...providers[2],

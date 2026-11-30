@@ -623,7 +623,8 @@ export const bookingWarnings = (
       warnings.push(`${formatTime(window.start)}–${formatTime(window.end)} is for ${window.label.toLowerCase()}.`);
     }
   }
-  return warnings;
+  // The same line once (two visits by one patient at one time).
+  return [...new Set(warnings)];
 };
 
 /** "Overlaps Priya Nair's Well hours (11:00am–12:00pm)." for each stretch `ranges` share with another schedule's. */
