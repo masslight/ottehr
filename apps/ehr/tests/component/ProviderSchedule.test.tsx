@@ -16,7 +16,7 @@ import { scheduleReturnUrl } from '../../src/features/provider-schedule/addVisit
 import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/components/DayGrid';
 import { daySummaryText, fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
-import { MIN_LENGTH_HINT } from '../../src/features/provider-schedule/components/LengthStepper';
+import { LengthStepper, MIN_LENGTH_HINT } from '../../src/features/provider-schedule/components/LengthStepper';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
 import { MonthStrip, WeekTable } from '../../src/features/provider-schedule/components/ProviderTables';
 import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
@@ -660,6 +660,19 @@ describe('Visit length on the booking card (L2)', () => {
     expect(
       new URL(scheduleBookingUrl({ day: lin, minute: H(9, 30) }), 'http://x').searchParams.has('scheduleLength')
     ).toBe(false);
+  });
+
+  it('never steps a visit under the shortest length (15 stops, it does not go to 5)', async () => {
+    const onChange = vi.fn();
+    wrap(<LengthStepper value={15} onChange={onChange} />);
+    const shorter = screen.getByRole('button', { name: 'Shorter' }) as HTMLButtonElement;
+    expect(shorter.disabled).toBe(true);
+    await userEvent.hover(shorter.parentElement!);
+    expect(await screen.findByText(MIN_LENGTH_HINT)).toBeTruthy();
+    cleanup();
+    wrap(<LengthStepper value={20} onChange={onChange} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Shorter' }));
+    expect(onChange).toHaveBeenCalledWith(STEP);
   });
 
   it('draws the visit being booked on the grid at its length', () => {

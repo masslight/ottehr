@@ -16,8 +16,10 @@ interface LengthStepperProps {
 export function LengthStepper({ value, onChange, note }: LengthStepperProps): ReactElement {
   // Stepping an unset length starts from the shortest visit: − stays off, the first + sets it.
   const base = value ?? STEP;
+  // One more step must not go under the shortest visit (15 stops, it doesn't go to 5).
+  const atShortest = base - STEP < STEP;
   const shorter = (
-    <IconButton size="small" aria-label="Shorter" disabled={base <= STEP} onClick={() => onChange(base - STEP)}>
+    <IconButton size="small" aria-label="Shorter" disabled={atShortest} onClick={() => onChange(base - STEP)}>
       −
     </IconButton>
   );
@@ -26,7 +28,7 @@ export function LengthStepper({ value, onChange, note }: LengthStepperProps): Re
       <Typography variant="body2" color="text.secondary">
         Length
       </Typography>
-      {base <= STEP ? (
+      {atShortest ? (
         <Tooltip title={MIN_LENGTH_HINT}>
           <span>{shorter}</span>
         </Tooltip>
