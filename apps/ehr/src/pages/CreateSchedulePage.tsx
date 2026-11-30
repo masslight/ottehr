@@ -305,7 +305,7 @@ export default function CreateSchedulePage(): ReactElement {
                 onChange={(_e, v) => v && setProviderTimezone(v)}
                 renderInput={(params) => <TextField {...params} label="Timezone" />}
               />
-              <LoadingButton
+              <Button
                 type="submit"
                 loading={submitting}
                 variant="contained"
@@ -313,7 +313,7 @@ export default function CreateSchedulePage(): ReactElement {
                 disabled={!selectedGroup || !groupLocationId || !scheduleName.trim()}
               >
                 Create schedule
-              </LoadingButton>
+              </Button>
             </Box>
           ) : ownerType === 'provider' ? (
             <Box

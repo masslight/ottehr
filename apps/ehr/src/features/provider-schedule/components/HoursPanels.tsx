@@ -1,4 +1,3 @@
-import { LoadingButton } from '@mui/lab';
 import {
   Alert,
   Box,
@@ -275,7 +274,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
         {disabledHint(
           bad,
           'Fix the times first.',
-          <LoadingButton
+          <Button
             variant="contained"
             disabled={bad}
             loading={save.isPending}
@@ -283,7 +282,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
             sx={{ borderRadius: 100, textTransform: 'none' }}
           >
             Save
-          </LoadingButton>
+          </Button>
         )}
         <Button onClick={onClose} sx={{ borderRadius: 100, textTransform: 'none' }}>
           Cancel
@@ -527,7 +526,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         {disabledHint(
           bad || !editableIdx.length,
           bad ? 'Fix the times first.' : 'Every day of this week is past or closed.',
-          <LoadingButton
+          <Button
             variant="contained"
             disabled={bad || !editableIdx.length}
             loading={save.isPending}
@@ -535,7 +534,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
             sx={{ borderRadius: 100, textTransform: 'none' }}
           >
             Save week
-          </LoadingButton>
+          </Button>
         )}
         <Button onClick={onClose} sx={{ borderRadius: 100, textTransform: 'none' }}>
           Cancel
@@ -597,7 +596,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         {disabledHint(
           bad,
           'Fix the times first.',
-          <LoadingButton
+          <Button
             variant="outlined"
             disabled={bad}
             loading={save.isPending}
@@ -605,7 +604,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
             sx={{ borderRadius: 100, textTransform: 'none' }}
           >
             Save and copy to {copyWeeks} week{copyWeeks > 1 ? 's' : ''}
-          </LoadingButton>
+          </Button>
         )}
       </Box>
     </PanelShell>

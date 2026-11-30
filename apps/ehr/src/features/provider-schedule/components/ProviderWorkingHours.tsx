@@ -1,5 +1,4 @@
-import { LoadingButton } from '@mui/lab';
-import { Alert, Box, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Tooltip, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useState } from 'react';
@@ -44,7 +43,7 @@ export function ProviderWorkingHours({ scheduleId, weekday, day }: ProviderWorki
   };
 
   const saveButton = (
-    <LoadingButton
+    <Button
       variant="contained"
       sx={{ borderRadius: '50px', textTransform: 'none', height: 36, fontWeight: 'bold' }}
       disabled={bad}
@@ -52,7 +51,7 @@ export function ProviderWorkingHours({ scheduleId, weekday, day }: ProviderWorki
       onClick={() => void onSave()}
     >
       Save Changes
-    </LoadingButton>
+    </Button>
   );
 
   return (
