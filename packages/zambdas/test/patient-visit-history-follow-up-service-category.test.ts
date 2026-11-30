@@ -2,7 +2,7 @@ import { Appointment, Encounter } from 'fhir/r4b';
 import { SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
 import { FOLLOWUP_SUBTYPE_SYSTEM, FOLLOWUP_SYSTEMS } from 'utils/lib/fhir/encounter';
 import { describe, expect, it } from 'vitest';
-import { followUpVisitHistoryRowFromEncounter } from '../src/ehr/patient-visit-history/get/index';
+import { followUpVisitHistoryRowFromEncounter } from '../src/ehr/shared/patient-visits';
 
 const parentEncounter: Encounter = {
   resourceType: 'Encounter',
