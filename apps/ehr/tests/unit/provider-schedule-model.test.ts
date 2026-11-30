@@ -81,12 +81,21 @@ describe('provider schedule model', () => {
     expect(bookingWarnings(day, H(9), 20, SICK_SERVICE.id)).toEqual([]);
   });
 
-  it('gives each service the next palette color in service order, cycling past the end', () => {
-    const colors = assignServiceColors(['sick', 'well', 'fu']);
-    expect(colors.get('sick')).toBe(SERVICE_PALETTE[0]);
-    expect(colors.get('well')).toBe(SERVICE_PALETTE[1]);
-    expect(colors.get('fu')).toBe(SERVICE_PALETTE[2]);
-    const many = assignServiceColors(Array.from({ length: SERVICE_PALETTE.length + 1 }, (_, i) => `s${i}`));
+  it('gives each service the next palette color A to Z by name (as Admin lists them), cycling past the end', () => {
+    // The server returns services in id order, so colors must not follow the input order.
+    const colors = assignServiceColors([
+      { id: 'c', code: 'well', name: 'Well visit' },
+      { id: 'd', code: 'fu2', name: 'Follow-up' },
+      { id: 'a', code: 'sick', name: 'sick visit' },
+      { id: 'b', code: 'fu', name: 'Follow-up' },
+    ]);
+    expect(colors.get('fu')).toBe(SERVICE_PALETTE[0]);
+    expect(colors.get('fu2')).toBe(SERVICE_PALETTE[1]);
+    expect(colors.get('sick')).toBe(SERVICE_PALETTE[2]);
+    expect(colors.get('well')).toBe(SERVICE_PALETTE[3]);
+    const many = assignServiceColors(
+      Array.from({ length: SERVICE_PALETTE.length + 1 }, (_, i) => ({ code: `s${i}`, name: `S${10 + i}` }))
+    );
     expect(many.get(`s${SERVICE_PALETTE.length}`)).toBe(SERVICE_PALETTE[0]);
   });
 

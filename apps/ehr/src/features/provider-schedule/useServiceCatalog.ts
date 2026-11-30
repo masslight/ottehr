@@ -42,7 +42,7 @@ export const useServiceCatalog = (): {
     (code?: string) => (code ? merged.find((m) => m.code === code)?.display : undefined),
     [merged]
   );
-  const colorsByCode = useMemo(() => assignServiceColors(categories.map((c) => c.code)), [categories]);
+  const colorsByCode = useMemo(() => assignServiceColors(categories), [categories]);
   const serviceColor = useCallback((code?: string) => (code ? colorsByCode.get(code) : undefined), [colorsByCode]);
   const serviceColorById = useCallback(
     (id?: string) => (id ? colorsByCode.get(categories.find((c) => c.id === id)?.code ?? '') : undefined),

@@ -489,7 +489,7 @@ export interface ServiceColor {
   fill: string;
 }
 
-/** Fixed palette for visit types, used in service order (C1); it cycles past the end. */
+/** Fixed palette for visit types, used in service name order (C1); it cycles past the end. */
 export const SERVICE_PALETTE: ServiceColor[] = [
   { edge: '#1976D2', fill: '#E3F2FD' },
   { edge: '#2E7D32', fill: '#E8F5E9' },
@@ -501,9 +501,17 @@ export const SERVICE_PALETTE: ServiceColor[] = [
   { edge: '#455A64', fill: '#ECEFF1' },
 ];
 
-/** Each key (service code or id) in order gets the next palette color. */
-export const assignServiceColors = (keys: string[]): Map<string, ServiceColor> =>
-  new Map(keys.map((key, i) => [key, SERVICE_PALETTE[i % SERVICE_PALETTE.length]]));
+/** Each service, A to Z by name (then id) as Admin lists them, gets the next palette color, keyed by code. */
+export const assignServiceColors = (
+  services: { id?: string; code: string; name: string }[]
+): Map<string, ServiceColor> =>
+  new Map(
+    [...services]
+      .sort(
+        (a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || (a.id ?? '').localeCompare(b.id ?? '')
+      )
+      .map((s, i) => [s.code, SERVICE_PALETTE[i % SERVICE_PALETTE.length]])
+  );
 
 // ── Open time and Find room ────────────────────────────────────────────────
 
