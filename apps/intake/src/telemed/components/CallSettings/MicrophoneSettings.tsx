@@ -7,6 +7,12 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import StopIcon from '@mui/icons-material/Stop';
 import { Box, Card, FormControl, IconButton, InputLabel, MenuItem, Select, Typography } from '@mui/material';
 import { FC, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  getMediaInputFailure,
+  MediaInputFailure,
+  reportMediaInputFailure,
+} from 'src/telemed/features/video-call/media-input-failure';
+import { MediaInputFailureAlert } from 'src/telemed/features/video-call/MediaInputFailureAlert';
 import { otherColors } from '../../../IntakeThemeProvider';
 
 type MicrophoneSettingsProps = {
@@ -16,6 +22,10 @@ type MicrophoneSettingsProps = {
 };
 
 const mimeType = 'audio/webm';
+
+const stopTracks = (stream: MediaStream | null): void => {
+  stream?.getTracks().forEach((track) => track.stop());
+};
 
 export const MicrophoneSettings: FC<MicrophoneSettingsProps> = (props) => {
   const { selectedAudioDevice, setSelectedAudioDevice, audioDevices } = props;
@@ -28,18 +38,44 @@ export const MicrophoneSettings: FC<MicrophoneSettingsProps> = (props) => {
   const audioPreviewRef = useRef<HTMLAudioElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
+  const [failure, setFailure] = useState<MediaInputFailure | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const isMountedRef = useRef(true);
 
-  useEffect(() => {
-    const getStream = async (): Promise<void> => {
+  const requestStream = useCallback(async (): Promise<void> => {
+    try {
       const streamData = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: false,
       });
+      if (!isMountedRef.current) {
+        stopTracks(streamData);
+        return;
+      }
+      stopTracks(streamRef.current);
+      streamRef.current = streamData;
       setStream(streamData);
-    };
-
-    void getStream();
+      setFailure(null);
+    } catch (error) {
+      if (!isMountedRef.current) {
+        return;
+      }
+      const nextFailure = getMediaInputFailure(error);
+      setFailure(nextFailure);
+      reportMediaInputFailure('microphone', nextFailure, error, 'settings');
+    }
   }, []);
+
+  // The test recording holds its own microphone stream; release it when the settings close.
+  useEffect(() => {
+    isMountedRef.current = true;
+    void requestStream();
+    return () => {
+      isMountedRef.current = false;
+      stopTracks(streamRef.current);
+      streamRef.current = null;
+    };
+  }, [requestStream]);
 
   const startRecording = async (): Promise<void> => {
     if (!stream) {
@@ -164,6 +200,15 @@ export const MicrophoneSettings: FC<MicrophoneSettingsProps> = (props) => {
         </Select>
       </FormControl>
 
+      {failure && (
+        <MediaInputFailureAlert
+          kind="microphone"
+          failure={failure}
+          context="settings"
+          onRetry={() => void requestStream()}
+        />
+      )}
+
       <audio
         ref={audioPreviewRef}
         onDurationChange={handleLoadedMetadata}
@@ -213,6 +258,7 @@ export const MicrophoneSettings: FC<MicrophoneSettingsProps> = (props) => {
             '&:hover': { backgroundColor: 'primary.main' },
           }}
           size="small"
+          disabled={recordingStatus === 'inactive' && !stream}
           onClick={
             recordingStatus === 'inactive' ? startRecording : recordingStatus === 'recording' ? stopRecording : rerun
           }

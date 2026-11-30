@@ -3,6 +3,12 @@ import { ConsoleLogger, DefaultDeviceController } from 'amazon-chime-sdk-js';
 import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { useIntakeCommonStore } from 'src/telemed/features/common/intake-common.store';
 import { useCallSettingsStore } from 'src/telemed/features/video-call/call-settings.store';
+import {
+  getMediaInputFailure,
+  MediaInputFailure,
+  reportMediaInputFailure,
+  resolveMediaInputDevice,
+} from 'src/telemed/features/video-call/media-input-failure';
 import { CustomDialog } from 'ui-components/lib/components/intake/CustomDialog';
 import { getSelectors } from 'utils/lib/store';
 import { CameraSettings } from './CameraSettings';
@@ -57,6 +63,7 @@ export const CallSettings: FC<CallSettingsProps> = ({ onClose }) => {
   const audioPreviewRef = useRef<HTMLAudioElement & { setSinkId: (value: string) => Promise<undefined> }>(null);
   const [deviceController, setDeviceController] = useState<DefaultDeviceController | null>(null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [cameraFailure, setCameraFailure] = useState<MediaInputFailure | null>(null);
 
   useEffect(() => {
     const logger = new ConsoleLogger('preview');
@@ -80,11 +87,23 @@ export const CallSettings: FC<CallSettingsProps> = ({ onClose }) => {
   }, []);
 
   const startVideoPreview = useCallback(async (): Promise<void> => {
-    if (deviceController && selectedVideoDevice && videoPreviewRef.current) {
-      await deviceController.startVideoInput(selectedVideoDevice);
-      deviceController.startVideoPreviewForVideoInput(videoPreviewRef.current);
+    // The saved camera as before; with none saved, the first listed camera or the browser's default.
+    const device = resolveMediaInputDevice('', videoDevices, selectedVideoDevice || undefined, true);
+    if (!deviceController || !device || !videoPreviewRef.current) {
+      return;
     }
-  }, [deviceController, selectedVideoDevice]);
+    try {
+      await deviceController.startVideoInput(device);
+    } catch (error) {
+      const nextFailure = getMediaInputFailure(error);
+      setCameraFailure(nextFailure);
+      reportMediaInputFailure('camera', nextFailure, error, 'settings');
+      setIsCameraOpen(false);
+      return;
+    }
+    setCameraFailure(null);
+    deviceController.startVideoPreviewForVideoInput(videoPreviewRef.current);
+  }, [deviceController, selectedVideoDevice, videoDevices]);
 
   const stopVideoPreview = useCallback(async (): Promise<void> => {
     if (deviceController) {
@@ -156,6 +175,7 @@ export const CallSettings: FC<CallSettingsProps> = ({ onClose }) => {
           videoPreviewRef={videoPreviewRef}
           isCameraOpen={isCameraOpen}
           setIsCameraOpen={setIsCameraOpen}
+          failure={cameraFailure}
         />
 
         <Typography>
