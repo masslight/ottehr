@@ -38,11 +38,13 @@ vi.mock('@sentry/node-core/light', async (importOriginal) => ({
 import { index as createGroupRaw } from '../../src/ehr/admin-create-group/index';
 import { index as updateGroupRaw } from '../../src/ehr/admin-update-group/index';
 import { index as createScheduleRaw } from '../../src/ehr/schedules/create-schedule/index';
+import { index as toggleScheduleActiveRaw } from '../../src/ehr/schedules/toggle-schedule-active/index';
 
 type Handler = (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
 const createGroup = createGroupRaw as unknown as Handler;
 const updateGroup = updateGroupRaw as unknown as Handler;
 const createSchedule = createScheduleRaw as unknown as Handler;
+const toggleScheduleActive = toggleScheduleActiveRaw as unknown as Handler;
 
 const GROUP_ID = '00000000-0000-4000-8000-0000000000c1';
 const LOCATION_ID = '00000000-0000-4000-8000-0000000000a1';
@@ -160,7 +162,7 @@ describe('admin-update-group: the strategy the admin picked', () => {
 });
 
 describe('group and schedule saves are open to the same roles as saving provider hours', () => {
-  it('admin-create-group, admin-update-group and create-schedule allow Administrator, Manager and Customer Support', async () => {
+  it('admin-create-group, admin-update-group, create-schedule and toggle-schedule-active allow Administrator, Manager and Customer Support', async () => {
     await createGroup(makeInput({ name: 'Lab', allLocations: false }));
     await updateGroup(makeInput({ groupId: GROUP_ID, assignmentMode: 'provider' }));
     await createSchedule(
@@ -173,7 +175,8 @@ describe('group and schedule saves are open to the same roles as saving provider
         displayName: 'Lab',
       })
     );
-    expect(callerHasRole).toHaveBeenCalledTimes(3);
+    await toggleScheduleActive(makeInput({ scheduleId: GROUP_ID, active: false }));
+    expect(callerHasRole).toHaveBeenCalledTimes(4);
     for (const call of callerHasRole.mock.calls) {
       expect(call[2]).toEqual(ADMIN_TIER_ROLES);
     }

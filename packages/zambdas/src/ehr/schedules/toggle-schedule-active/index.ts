@@ -1,6 +1,6 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Schedule } from 'fhir/r4b';
-import { RoleType } from 'utils/lib/types/api/user.types';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { APIErrorCode, FHIR_RESOURCE_NOT_FOUND, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
 import { z } from 'zod';
 import { callerHasRole, checkOrCreateM2MClientToken } from '../../../shared/auth';
@@ -28,9 +28,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const { scheduleId, active } = safeValidate(ToggleScheduleActiveSchema, safeJsonParse(input.body));
   const { secrets } = input;
 
-  if (
-    !(await callerHasRole(input.headers?.Authorization, secrets, [RoleType.Administrator, RoleType.CustomerSupport]))
-  ) {
+  if (!(await callerHasRole(input.headers?.Authorization, secrets, ADMIN_TIER_ROLES))) {
     throw {
       code: APIErrorCode.NOT_AUTHORIZED,
       message: "You are not permitted to change a schedule's active state.",
