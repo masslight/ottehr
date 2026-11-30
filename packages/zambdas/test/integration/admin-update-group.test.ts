@@ -22,8 +22,8 @@ import { setupIntegrationTest } from '../helpers/integration-test-seed-data-setu
 // used to live in GroupPage.tsx — every case here maps to a field the old
 // code touched via direct FHIR transaction. Focus is on the invariants that
 // would silently corrupt the persisted Group if the zambda ever regressed:
-// slug uniqueness, service-category HS gate, allLocations force-clearing
-// location[], foreign-characteristic preservation.
+// slug uniqueness, service-category HS gate, location[] kept through an
+// allLocations save, foreign-characteristic preservation.
 describe('admin-update-group', () => {
   let oystehrAdmin: Oystehr;
   let oystehrZambdas: Oystehr;
@@ -188,21 +188,18 @@ describe('admin-update-group', () => {
     expect(updated.location?.map((l) => l.reference)).toEqual([`Location/${locB.id}`]);
   });
 
-  it('force-clears location[] when allLocations=true regardless of locationIds passed', async () => {
+  it('keeps location[] as sent when allLocations=true', async () => {
     const locA = await makeLocation();
     const locB = await makeLocation();
     const group = await makeGroup({ location: [{ reference: `Location/${locA.id}` }] });
-    // Client can send both allLocations=true AND a locationIds list (e.g., a
-    // stale form state). The zambda MUST prefer the toggle — the persisted
-    // shape should reflect "pool everywhere" cleanly. If we honored
-    // locationIds here, toggling all-locations off later would silently
-    // re-attach whatever was in the form when it was toggled on.
+    // Every reader checks the all-locations flag before location[], so the offices stay for a later switch
+    // back (an own-schedule group's offices live only in location[]).
     const { group: updated } = await invoke({
       groupId: group.id,
       allLocations: true,
       locationIds: [locB.id],
     });
-    expect(updated.location ?? []).toEqual([]);
+    expect(updated.location?.map((l) => l.reference)).toEqual([`Location/${locB.id}`]);
     expect(getGroupAllLocations(updated)).toBe(true);
   });
 

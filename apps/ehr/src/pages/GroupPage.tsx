@@ -552,11 +552,9 @@ function GroupPageContent(): ReactElement {
       // form state:
       //   - name           straight through
       //   - slug           straight through (empty string clears the identifier)
-      //   - locationIds    from the picker; when allLocations=true the
-      //                    zambda will discard it and write an empty
-      //                    .location[] — we still forward the current
-      //                    selection so a later allLocations toggle-off
-      //                    saves without needing to re-pick.
+      //   - locationIds    from the picker (hidden for "all" and "own", so
+      //                    the loaded offices are sent back as they are;
+      //                    an own-schedule group's offices live only here).
       //   - supportedCategoryHsIds  the admin's curated allow-list; the
       //                             zambda expands each id to a coding
       //                             (code + display) after re-verifying

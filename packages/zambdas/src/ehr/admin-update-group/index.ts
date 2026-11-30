@@ -45,9 +45,7 @@ interface AdminUpdateGroupInput {
   /** URL slug (Group's SLUG_SYSTEM identifier). Omit to leave untouched.
    *  Empty string clears the slug (the Group becomes unbookable via URL). */
   slug?: string;
-  /** Full replacement for the Group's `.location[]`. Omit to leave untouched.
-   *  Ignored when `allLocations === true` because the "pool everywhere" path
-   *  intentionally clears .location[] regardless of what was configured. */
+  /** Full replacement for the Group's `.location[]`. Omit to leave untouched. */
   locationIds?: string[];
   /** Full replacement for the Group's `.type[]` — the service-category
    *  allow-list. Values are FHIR HealthcareService ids of category records
@@ -58,8 +56,9 @@ interface AdminUpdateGroupInput {
    *  untouched. Written to .characteristic[] under GROUP_ASSIGNMENT_MODE_SYSTEM. */
   assignmentMode?: 'anonymous' | 'provider';
   /** All-locations pooling toggle. When true, the group pools from every
-   *  active PR system-wide and .location[] is intentionally cleared even if
-   *  locationIds was provided. Omit to leave untouched. */
+   *  active PR system-wide; every reader checks this flag before .location[],
+   *  which is kept so a later switch back finds the offices (an own-schedule
+   *  group's offices live only there). Omit to leave untouched. */
   allLocations?: boolean;
   /** Pool providers, or book on the group's own schedule. Omit to leave untouched. */
   strategy?: AdminGroupStrategy;
@@ -128,9 +127,7 @@ const validateRequestParameters = (input: ZambdaInput): AdminUpdateGroupInput =>
  *                     Slug format is validated up-front; slug uniqueness is
  *                     checked against other HealthcareServices before writing
  *                     so two Groups can't collide on the same booking URL.
- *   - `.location[]`   replaced with the passed refs, OR intentionally
- *                     cleared when allLocations=true (the "pool everywhere"
- *                     path).
+ *   - `.location[]`   replaced with the passed refs.
  *   - `.type[]`       rebuilt from the passed HealthcareService ids —
  *                     zambda fetches each category HS to compose the coding
  *                     (code + display).
@@ -211,16 +208,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     }
   }
 
-  // Location handling. allLocations=true forces .location[] to []; otherwise
-  // if locationIds was provided we use it verbatim. Nothing supplied for
-  // either → preserve existing location[].
-  if (parsed.allLocations === true) {
-    operations.push({
-      op: currentGroup.location ? 'replace' : 'add',
-      path: '/location',
-      value: [],
-    });
-  } else if (parsed.locationIds !== undefined) {
+  // Location handling: locationIds replaces .location[] verbatim; nothing supplied preserves it.
+  if (parsed.locationIds !== undefined) {
     operations.push({
       op: currentGroup.location ? 'replace' : 'add',
       path: '/location',

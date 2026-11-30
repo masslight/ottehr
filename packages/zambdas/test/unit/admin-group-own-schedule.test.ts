@@ -129,6 +129,34 @@ describe('admin-update-group: the strategy the admin picked', () => {
     expect(JSON.parse(result.body).code).toBe(APIErrorCode.NOT_AUTHORIZED);
     expect(fhir.get).not.toHaveBeenCalled();
   });
+
+  it('an own-schedule group keeps its offices through a switch to all providers and back', async () => {
+    // The Chrome check: the group page sends the offices it loaded and reloads the group after each save.
+    let stored = ownGroup();
+    fhir.get.mockImplementation(async () => stored);
+    fhir.patch.mockImplementation(async ({ operations }: { operations: { path: string; value: unknown }[] }) => {
+      stored = { ...stored };
+      for (const op of operations) (stored as unknown as Record<string, unknown>)[op.path.slice(1)] = op.value;
+      return stored;
+    });
+    const pageSave = (composition: 'all' | 'own'): Promise<APIGatewayProxyResult> =>
+      updateGroup(
+        makeInput({
+          groupId: GROUP_ID,
+          name: 'Lab',
+          slug: 'lab',
+          locationIds: (stored.location ?? []).map((l) => l.reference!.replace('Location/', '')),
+          supportedCategoryHsIds: [],
+          assignmentMode: 'anonymous',
+          allLocations: composition === 'all',
+          strategy: composition === 'own' ? 'owns' : 'pools-providers',
+        })
+      );
+    expect((await pageSave('all')).statusCode).toBe(200);
+    expect((await pageSave('own')).statusCode).toBe(200);
+    expect(strategyOf(stored.characteristic)).toBe('owns');
+    expect(stored.location).toEqual([{ reference: `Location/${LOCATION_ID}` }]);
+  });
 });
 
 describe('group and schedule saves are open to the same roles as saving provider hours', () => {
