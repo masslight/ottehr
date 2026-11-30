@@ -1,7 +1,20 @@
 import Oystehr from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
-import { Appointment, Encounter, Location, Patient, Practitioner, Reference, Resource, Schedule, Task } from 'fhir/r4b';
+import {
+  Appointment,
+  Bundle,
+  Encounter,
+  FhirResource,
+  Location,
+  Patient,
+  Practitioner,
+  Reference,
+  Resource,
+  Schedule,
+  Task,
+} from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { chunkThings } from 'utils/lib/fhir/chat';
 import { TASK_INPUT_SYSTEM, TASK_LOCATION_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
@@ -16,6 +29,7 @@ import { TIMEZONES } from 'utils/lib/types/constants';
 import { getTaskInputValue, MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { getPractitionerRoles } from '../auth';
+import { mapWithConcurrency } from '../concurrency';
 import { createOwnerReference, createTask } from '../tasks';
 import { mapEncountersToAppointmentIds } from '../visits';
 import { PatientRequestCode } from './bot';
@@ -24,6 +38,8 @@ import { makeThreadTag, threadTagSearchParam } from './thread';
 const MAX_QUOTED_TITLE_LENGTH = 100;
 const VISIT_LOOKBACK_YEARS = 3;
 const VISITS_PER_PATIENT = 5;
+const VISIT_SEARCHES_PER_BATCH = 20;
+const VISIT_BATCH_CONCURRENCY = 4;
 const EXCLUDED_VISIT_STATUSES: Appointment['status'][] = ['entered-in-error'];
 
 export interface Visit {
@@ -45,6 +61,12 @@ export async function getVisits(
   const resources = await searchVisitResources(oystehr, patients, selectedAppointmentId);
 
   const encounters = mapEncountersToAppointmentIds(resources);
+  const patientsById = new Map(patients.map((patient) => [patient.id, patient]));
+
+  const places = resources.filter(
+    (resource): resource is Location | Schedule =>
+      resource.resourceType === 'Location' || resource.resourceType === 'Schedule'
+  );
 
   return resources
     .filter((resource): resource is Appointment => resource.resourceType === 'Appointment')
@@ -54,14 +76,14 @@ export async function getVisits(
     )
     .sort((a, b) => b.start!.localeCompare(a.start!))
     .flatMap((appointment) => {
-      const patient = patients.find((p) => p.id === getParticipantIdFromAppointment(appointment, 'Patient'));
+      const patient = patientsById.get(getParticipantIdFromAppointment(appointment, 'Patient'));
 
       if (!patient) return [];
 
       const encounter = encounters[appointment.id!];
       const locationId = encounter.location?.[0]?.location?.reference?.replace('Location/', '');
-      const location = resources.find((r): r is Location => r.resourceType === 'Location' && r.id === locationId);
-      const date = DateTime.fromISO(appointment.start!, { zone: getLocationTimezone(locationId, resources) });
+      const location = places.find((r): r is Location => r.resourceType === 'Location' && r.id === locationId);
+      const date = DateTime.fromISO(appointment.start!, { zone: getLocationTimezone(locationId, places) });
 
       return [
         {
@@ -86,23 +108,25 @@ async function searchVisitResources(
   const tags = [OTTEHR_MODULE.TM, OTTEHR_MODULE.IP].join(',');
   const excludedStatuses = EXCLUDED_VISIT_STATUSES.join(',');
 
-  const latest = await Promise.all(
-    patients.map(async (patient) =>
-      (
-        await oystehr.fhir.search<Appointment | Encounter>({
-          resourceType: 'Appointment',
-          params: [
-            { name: '_tag', value: tags },
-            { name: 'patient', value: `Patient/${patient.id}` },
-            { name: 'date', value: `ge${since}` },
-            { name: 'status:not', value: excludedStatuses },
-            { name: '_sort', value: '-date' },
-            { name: '_count', value: VISITS_PER_PATIENT },
-            { name: '_revinclude', value: 'Encounter:appointment' },
-          ],
-        })
-      ).unbundle()
-    )
+  const latest = await mapWithConcurrency(
+    chunkThings(patients, VISIT_SEARCHES_PER_BATCH),
+    VISIT_BATCH_CONCURRENCY,
+    async (group) => {
+      const bundle = await oystehr.fhir.batch<FhirResource>({
+        requests: group.map((patient) => ({
+          method: 'GET',
+          url: `/Appointment?_tag=${tags}&patient=Patient/${patient.id}&date=ge${since}&status:not=${excludedStatuses}&_sort=-date&_count=${VISITS_PER_PATIENT}&_revinclude=Encounter:appointment`,
+        })),
+      });
+
+      return (bundle.entry ?? []).flatMap((entry) => {
+        if (entry.response?.outcome?.id !== 'ok' || entry.resource?.resourceType !== 'Bundle') {
+          throw new Error(`Failed to load visits: ${JSON.stringify(entry.response)}`);
+        }
+
+        return ((entry.resource as Bundle<Appointment | Encounter>).entry ?? []).flatMap((item) => item.resource ?? []);
+      });
+    }
   );
 
   const visits = latest.flat();
@@ -117,7 +141,6 @@ async function searchVisitResources(
       params: [
         { name: '_id', value: selectedAppointmentId },
         { name: '_tag', value: tags },
-        { name: 'patient', value: patients.map((patient) => `Patient/${patient.id}`).join(',') },
         { name: 'status:not', value: excludedStatuses },
         { name: '_revinclude', value: 'Encounter:appointment' },
       ],
