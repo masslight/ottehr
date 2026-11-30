@@ -6,6 +6,8 @@ import { ChangeEvent, FC, useCallback, useEffect, useMemo, useRef, useState } fr
 import { useFormContext } from 'react-hook-form';
 import { addContentTypeToAttachment } from 'utils/lib/helpers/paperwork/files-docs';
 import {
+  INSURANCE_CARD_BACK_2_ID,
+  INSURANCE_CARD_BACK_ID,
   INSURANCE_CARD_FRONT_2_ID,
   INSURANCE_CARD_FRONT_ID,
   PHOTO_ID_FRONT_ID,
@@ -143,16 +145,22 @@ const FileInput: FC<FileInputProps> = ({
         setPendingZ3Upload(undefined);
         setSaveButtonDisabled(false);
 
-        // Suggestions are a nice-to-have on top of the upload, not part of its success/failure —
-        // only the front image carries the fields we currently have a use for (see
-        // extract-insurance-card/extract-photo-id: back images aren't OCR'd for photo ID either).
+        // Suggestions are a nice-to-have on top of the upload, not part of its success/failure.
+        // Insurance cards are OCR'd on BOTH faces (the caller merges front + back): some cards
+        // keep the member ID on the back — a TRICARE card's DoD Benefits Number, for one. Photo ID
+        // is OCR'd on the front only (the back has no fields we use).
         const suggestionsInput = {
           appointmentID: appointmentId,
           fileURL: z3URL,
           fileContentType: enrichedAttachment.contentType,
           cardSlot: fileName,
         };
-        if (fileName === INSURANCE_CARD_FRONT_ID || fileName === INSURANCE_CARD_FRONT_2_ID) {
+        if (
+          fileName === INSURANCE_CARD_FRONT_ID ||
+          fileName === INSURANCE_CARD_FRONT_2_ID ||
+          fileName === INSURANCE_CARD_BACK_ID ||
+          fileName === INSURANCE_CARD_BACK_2_ID
+        ) {
           getInsuranceCardSuggestions?.(suggestionsInput).catch((error) =>
             console.error('Failed to fetch insurance card suggestions:', error)
           );

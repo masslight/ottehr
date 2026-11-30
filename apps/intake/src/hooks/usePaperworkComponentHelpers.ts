@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { QuestionnaireItemAnswerOption, QuestionnaireResponse } from 'fhir/r4b';
 import api from 'src/api/ottehrApi';
+import { mergeInsuranceCardSuggestions } from 'src/helpers/mergeInsuranceCardSuggestions';
 import { useOystehrAPIClient } from 'src/telemed/utils/getOystehrAPI';
 import { CardSuggestionsInput, PaperworkComponentHelpers } from 'ui-components/lib/components/paperwork/context';
 import { HandleAnswerInput, StartInterviewInput } from 'utils/lib/types/api/ai-interview.types';
@@ -14,6 +15,8 @@ import { useUCZambdaClient } from './useUCZambdaClient';
 // cardSlot identifies which upload (e.g. 'insurance-card-front-2') a suggestions call is for; a
 // trailing '-2' means secondary insurance, so suggestions cache separately from primary.
 const insuranceOrdinalForCardSlot = (cardSlot: string): 1 | 2 => (cardSlot.endsWith('-2') ? 2 : 1);
+
+const insuranceFaceForCardSlot = (cardSlot: string): 'front' | 'back' => (cardSlot.includes('back') ? 'back' : 'front');
 
 export const usePaperworkComponentHelpers = (): PaperworkComponentHelpers => {
   const tokenfulZambdaClient = useUCZambdaClient({ tokenless: false });
@@ -76,9 +79,20 @@ export const usePaperworkComponentHelpers = (): PaperworkComponentHelpers => {
     if (tokenlessZambdaClient == null) throw new Error('error fetching suggestions, api client is undefined');
     const { cardSlot, ...zambdaInput } = input;
     const response = await api.getInsuranceCardSuggestions(zambdaInput, tokenlessZambdaClient);
+    const ordinal = insuranceOrdinalForCardSlot(cardSlot);
+    const face = insuranceFaceForCardSlot(cardSlot);
+    // Each face keeps its own response so uploading the back never wipes the front's suggestions
+    // (or vice versa); the merged result is what the paperwork fields read.
+    queryClient.setQueryData(['insurance-card-suggestions-face', input.appointmentID, ordinal, face], response);
+    const otherFace = queryClient.getQueryData<GetInsuranceCardSuggestionsResponse>([
+      'insurance-card-suggestions-face',
+      input.appointmentID,
+      ordinal,
+      face === 'front' ? 'back' : 'front',
+    ]);
     queryClient.setQueryData(
-      ['insurance-card-suggestions', input.appointmentID, insuranceOrdinalForCardSlot(cardSlot)],
-      response
+      ['insurance-card-suggestions', input.appointmentID, ordinal],
+      mergeInsuranceCardSuggestions(face === 'front' ? response : otherFace, face === 'back' ? response : otherFace)
     );
     return response;
   };
