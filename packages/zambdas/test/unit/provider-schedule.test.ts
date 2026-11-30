@@ -13,6 +13,7 @@ import {
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
+  SCHEDULE_AT_LOCATION_EXTENSION_URL,
   SCHEDULE_EXTENSION_URL,
   SCHEDULE_STRATEGY_SYSTEM,
   SERVICE_CATEGORY_SYSTEM,
@@ -854,6 +855,40 @@ describe('get-provider-schedule-view', () => {
       expect(param(appointmentSearch.params, 'actor')[0].split(',')).toContain(`HealthcareService/${LAB}`);
       const groupSearch = fakeSearch.mock.calls.find((c) => c[0].resourceType === 'HealthcareService')![0];
       expect(param(groupSearch.params, 'characteristic')[0]).toContain('|owns');
+    });
+
+    it("shows each of a group's schedules at the office it was set up at", async () => {
+      // The reported bug: with a Northside and a Riverside schedule, picking Northside showed both,
+      // because every group schedule was placed at the first picked office the group lists.
+      asUser('Staff');
+      seedGroups();
+      const RIVERSIDE_SCHEDULE = '00000000-0000-4000-8000-0000000000d5';
+      const at = (locationId: string): Schedule['extension'] => [
+        { url: SCHEDULE_AT_LOCATION_EXTENSION_URL, valueReference: { reference: `Location/${locationId}` } },
+      ];
+      const lab = all<HealthcareService>('HealthcareService').find((r) => r.id === LAB)!;
+      lab.location = [{ reference: `Location/${IDS.location}` }, { reference: `Location/${IDS.otherLocation}` }];
+      const labSchedule = all<Schedule>('Schedule').find((r) => r.id === LAB_SCHEDULE)!;
+      labSchedule.extension = [...labSchedule.extension!, ...at(IDS.location)!];
+      store.resources.push({
+        ...schedule(RIVERSIDE_SCHEDULE, 'unused', { schedule: weekOf(labDay) }),
+        actor: [{ reference: `HealthcareService/${LAB}` }],
+        extension: [
+          ...schedule(RIVERSIDE_SCHEDULE, 'unused', { schedule: weekOf(labDay) }).extension!,
+          ...at(IDS.otherLocation)!,
+        ],
+      });
+      const labSchedules = async (locationIds: string[]): Promise<string[][]> => {
+        const result = await view(makeInput({ startDate: day(0), endDate: day(0), locationIds }));
+        const body = JSON.parse(result.body) as GetProviderScheduleViewResponse;
+        return body.groups.find((g) => g.groupId === LAB)!.schedules.map((s) => [s.scheduleId, s.locationName]);
+      };
+      expect(await labSchedules([IDS.location])).toEqual([[LAB_SCHEDULE, 'Northside']]);
+      expect(await labSchedules([IDS.otherLocation])).toEqual([[RIVERSIDE_SCHEDULE, 'Riverside']]);
+      expect(await labSchedules([IDS.location, IDS.otherLocation])).toEqual([
+        [LAB_SCHEDULE, 'Northside'],
+        [RIVERSIDE_SCHEDULE, 'Riverside'],
+      ]);
     });
 
     it('scheduleOwnerIds: a pooled group alone keeps its members; a provider alone returns no groups', async () => {

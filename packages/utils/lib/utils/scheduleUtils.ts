@@ -19,6 +19,7 @@ import {
   makeBookingOriginExtensionEntry,
   makeSlotAtLocationExtensionEntry,
   makeSlotBookedViaGroupExtensionEntry,
+  SCHEDULE_AT_LOCATION_EXTENSION_URL,
   SCHEDULE_EXTENSION_URL,
   SCHEDULE_NUM_DAYS,
   ScheduleAndOwner,
@@ -2763,18 +2764,28 @@ export const getOriginalBookingUrlFromSlot = (slot: Slot): string | undefined =>
   return slot.extension?.find((ext) => ext.url === SLOT_BOOKING_FLOW_ORIGIN_EXTENSION_URL)?.valueString;
 };
 
+const locationIdFromExtension = (resource: Slot | Schedule, url: string): string | undefined => {
+  const ref = resource.extension?.find((ext) => ext.url === url)?.valueReference?.reference;
+  if (!ref) return undefined;
+  const [resourceType, id] = ref.split('/');
+  return resourceType === 'Location' && id ? id : undefined;
+};
+
 /**
  * Reads the Location id stamped onto a Slot via the slot-at-location
  * extension. Returns undefined for legacy slots created before the
  * extension was rolled out — callers in those cases fall back to walking
  * Slot.schedule → Schedule.actor.
  */
-export const getSlotAtLocationId = (slot: Slot): string | undefined => {
-  const ref = slot.extension?.find((ext) => ext.url === SLOT_AT_LOCATION_EXTENSION_URL)?.valueReference?.reference;
-  if (!ref) return undefined;
-  const [resourceType, id] = ref.split('/');
-  return resourceType === 'Location' && id ? id : undefined;
-};
+export const getSlotAtLocationId = (slot: Slot): string | undefined =>
+  locationIdFromExtension(slot, SLOT_AT_LOCATION_EXTENSION_URL);
+
+/**
+ * The office a group's own Schedule is at (the schedule-at-location extension). Undefined for a
+ * schedule made before the extension, which is at each office its group lists.
+ */
+export const getScheduleAtLocationId = (schedule: Schedule): string | undefined =>
+  locationIdFromExtension(schedule, SCHEDULE_AT_LOCATION_EXTENSION_URL);
 
 /**
  * Reads the group HealthcareService id stamped onto a Slot via the

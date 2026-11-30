@@ -25,7 +25,7 @@ import {
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
-import { getTimezone } from 'utils/lib/utils/scheduleUtils';
+import { getScheduleAtLocationId, getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { resolveFlowCanonicalForServiceMode } from '../../../ehr/paperwork-flow/shared';
 import { checkIsEHRUser, checkOrCreateM2MClientToken, getUser } from '../../../shared/auth';
@@ -175,8 +175,8 @@ const validateRequestParameters = async (input: ZambdaInput): Promise<BasicInput
       throw INVALID_INPUT_ERROR('"questionnaireCanonical.version" must be a string');
     }
   }
-  if (atLocationId != null && typeof atLocationId !== 'string') {
-    throw INVALID_INPUT_ERROR('"atLocationId" must be a string if provided');
+  if (atLocationId != null && (typeof atLocationId !== 'string' || !isValidUUID(atLocationId))) {
+    throw INVALID_INPUT_ERROR('"atLocationId" must be a valid UUID if provided');
   }
   if (bookedViaGroupId != null && typeof bookedViaGroupId !== 'string') {
     throw INVALID_INPUT_ERROR('"bookedViaGroupId" must be a string if provided');
@@ -333,6 +333,11 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
           throw INVALID_INPUT_ERROR(
             `"atLocationId" resolves to a Location that is not a member of the group: ${atLocationId}`
           );
+        }
+        // A group's schedule set up at one office books only there.
+        const scheduleOffice = getScheduleAtLocationId(schedule);
+        if (scheduleOffice && scheduleOffice !== atLocation.id) {
+          throw INVALID_INPUT_ERROR(`"atLocationId" is not the location this schedule is at: ${atLocationId}`);
         }
       } else {
         // PractitionerRole

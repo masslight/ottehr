@@ -43,7 +43,12 @@ import {
 } from 'utils/lib/types/api/schedules/provider-schedule';
 import { ALL_EHR_STAFF_ROLES } from 'utils/lib/types/api/user.types';
 import { toScheduleTimeRanges } from 'utils/lib/utils/scheduleRanges';
-import { getScheduleExtension, getTimezone, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
+import {
+  getScheduleAtLocationId,
+  getScheduleExtension,
+  getTimezone,
+  ScheduleExtension,
+} from 'utils/lib/utils/scheduleUtils';
 import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -221,8 +226,10 @@ export const performEffect = async (
       sortKeys.set(practitioner.id, [getLastName(practitioner) ?? '', getFirstName(practitioner) ?? '', provider.name]);
       provider.schedules.push(makeScheduleItem(item, location, byRef, dates, visits));
     } else if (item.group) {
-      // The group's schedule isn't tied to one office; it shows at the picked office the group lists first.
-      const locationRef = (item.group.location ?? []).find(
+      // A group's schedule shows at the office it was set up at. One made before that was stored shows
+      // at the picked office the group lists first.
+      const office = getScheduleAtLocationId(item.schedule);
+      const locationRef = (office ? [{ reference: `Location/${office}` }] : item.group.location ?? []).find(
         (l) => !!l.reference && (!pickedLocationRefs || pickedLocationRefs.has(l.reference))
       )?.reference;
       const location = locationRef ? (byRef.get(locationRef) as (Location & { id: string }) | undefined) : undefined;

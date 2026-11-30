@@ -1,9 +1,11 @@
-import { HealthcareService, Location, PractitionerRole } from 'fhir/r4b';
+import { HealthcareService, Location, PractitionerRole, Schedule } from 'fhir/r4b';
 import { isLocationBookable } from 'utils/lib/fhir/location';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { getScheduleAtLocationId } from 'utils/lib/utils/scheduleUtils';
 
 /** Just enough of a schedule-list entry to decide where it can be delivered. */
 interface ScheduleOwnerEntry {
+  schedule?: Schedule;
   owner: { resourceType: string; id?: string };
 }
 
@@ -43,14 +45,26 @@ export const isEntryAtBookableLocation = (
 };
 
 /**
+ * The offices a group's own schedule books at: the one Admin's Add schedule set it up at, or, for a
+ * schedule made before that was stored, each Location the group lists.
+ */
+export const groupScheduleLocationIds = (entry: ScheduleOwnerEntry): string[] => {
+  const office = entry.schedule && getScheduleAtLocationId(entry.schedule);
+  if (office) return [office];
+  return ((entry.owner as HealthcareService).location ?? [])
+    .map((ref) => getIdFromReference(ref.reference))
+    .filter((id): id is string => !!id);
+};
+
+/**
  * Whether a schedule operates at `locationId`. A provider is at each Location on its role, and a
- * group that books on its own schedule is at each Location the group lists, which is where Admin's
- * Add schedule records the group's office.
+ * group's own schedule is at its office (`groupScheduleLocationIds`).
  */
 export const isEntryAtLocation = (entry: ScheduleOwnerEntry, locationId: string): boolean => {
   if (entry.owner.resourceType === 'Location') return entry.owner.id === locationId;
-  if (entry.owner.resourceType === 'PractitionerRole' || entry.owner.resourceType === 'HealthcareService') {
-    return ((entry.owner as PractitionerRole | HealthcareService).location ?? []).some(
+  if (entry.owner.resourceType === 'HealthcareService') return groupScheduleLocationIds(entry).includes(locationId);
+  if (entry.owner.resourceType === 'PractitionerRole') {
+    return ((entry.owner as PractitionerRole).location ?? []).some(
       (ref) => getIdFromReference(ref.reference) === locationId
     );
   }

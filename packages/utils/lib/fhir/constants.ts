@@ -1163,6 +1163,10 @@ export const makeSlotAtLocationExtensionEntry = (
   };
 };
 
+// Extension recording the office a group's own Schedule is at, picked in Admin's Add schedule. The
+// Schedule's actor is the group, which can list several offices, so the actor can't say which one.
+export const SCHEDULE_AT_LOCATION_EXTENSION_URL = `${PRIVATE_EXTENSION_BASE_URL}/schedule-at-location`;
+
 // Extension recording the group HealthcareService a Slot was booked through.
 // Stamped at slot-vending time when the scheduleType is "group" — the
 // Slot's Schedule.actor under pools-providers is the member PR, so

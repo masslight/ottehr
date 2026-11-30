@@ -1,4 +1,5 @@
-import { HealthcareService, Location, PractitionerRole } from 'fhir/r4b';
+import { HealthcareService, Location, PractitionerRole, Schedule } from 'fhir/r4b';
+import { SCHEDULE_AT_LOCATION_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { describe, expect, it } from 'vitest';
 import { isEntryAtBookableLocation, isEntryAtLocation } from '../helpers';
 
@@ -107,5 +108,18 @@ describe('isEntryAtLocation', () => {
 
   it('passes Practitioner-owned schedules through, as before', () => {
     expect(isEntryAtLocation({ owner: { resourceType: 'Practitioner', id: 'p-1' } }, 'loc-1')).toBe(true);
+  });
+
+  it("places a group's schedule only at the office Admin set it up at", () => {
+    // The reported bug: a group with a Northside and a Riverside schedule offered both at Northside,
+    // so a 1:00 start from the Riverside schedule was booked as Northside.
+    const scheduleAt = (locationId: string): Schedule => ({
+      resourceType: 'Schedule',
+      actor: [{ reference: 'HealthcareService/hs-1' }],
+      extension: [{ url: SCHEDULE_AT_LOCATION_EXTENSION_URL, valueReference: { reference: `Location/${locationId}` } }],
+    });
+    const riverside = { ...groupAt('loc-1', 'loc-2'), schedule: scheduleAt('loc-2') };
+    expect(isEntryAtLocation(riverside, 'loc-1')).toBe(false);
+    expect(isEntryAtLocation(riverside, 'loc-2')).toBe(true);
   });
 });

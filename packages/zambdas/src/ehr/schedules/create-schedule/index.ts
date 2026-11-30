@@ -2,6 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Extension, HealthcareService, Location, Schedule } from 'fhir/r4b';
 import {
+  SCHEDULE_AT_LOCATION_EXTENSION_URL,
   SCHEDULE_DISPLAY_NAME_EXTENSION_URL,
   SCHEDULE_EXTENSION_URL,
   TIMEZONE_EXTENSION_URL,
@@ -174,6 +175,13 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
   }
   if (displayName) {
     extension.push({ url: SCHEDULE_DISPLAY_NAME_EXTENSION_URL, valueString: displayName });
+  }
+  if (locationId) {
+    // A group can have a schedule at each of its offices; this one is at the office picked for it.
+    extension.push({
+      url: SCHEDULE_AT_LOCATION_EXTENSION_URL,
+      valueReference: { reference: `Location/${locationId}` },
+    });
   }
   const schedule: Schedule = {
     resourceType: 'Schedule',

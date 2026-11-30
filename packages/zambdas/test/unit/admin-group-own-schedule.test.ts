@@ -2,6 +2,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { CodeableConcept, HealthcareService, Schedule } from 'fhir/r4b';
 import {
   GROUP_ALL_LOCATIONS_SYSTEM,
+  SCHEDULE_AT_LOCATION_EXTENSION_URL,
   SCHEDULE_DISPLAY_NAME_EXTENSION_URL,
   SCHEDULE_STRATEGY_SYSTEM,
 } from 'utils/lib/fhir/constants';
@@ -218,6 +219,10 @@ describe("create-schedule: a group's own schedule", () => {
     expect(created.extension?.find((e) => e.url === SCHEDULE_DISPLAY_NAME_EXTENSION_URL)?.valueString).toBe(
       'Lab @ New York'
     );
+    // The schedule keeps the office it was set up at, so booking and the Day view place it there only.
+    expect(created.extension?.find((e) => e.url === SCHEDULE_AT_LOCATION_EXTENSION_URL)?.valueReference).toEqual({
+      reference: `Location/${OTHER_LOCATION_ID}`,
+    });
     expect(fhir.patch).toHaveBeenCalledWith(
       expect.objectContaining({
         resourceType: 'HealthcareService',
