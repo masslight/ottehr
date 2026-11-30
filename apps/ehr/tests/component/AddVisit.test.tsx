@@ -12,6 +12,7 @@ import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
 import { ServiceMode, ServiceVisitType } from 'utils/lib/types/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataTestIds } from '../../src/constants/data-test-ids';
+import { CheckBeforeBooking } from '../../src/features/provider-schedule/addVisit/ScheduleBookingSummary';
 import AddPatient from '../../src/pages/AddPatient';
 import { FIXTURE_DATE, fixtureResponse, LIN, NORTHSIDE } from '../unit/provider-schedule-fixture';
 
@@ -184,6 +185,13 @@ describe('AddVisit', () => {
   });
 
   describe('Booking from the Schedule page', () => {
+    it('leaves no gap above the warnings where the alert has no heading of its own', () => {
+      render(<CheckBeforeBooking warnings={['Blocked.']} heading={false} />);
+      const list = screen.getByRole('list');
+      expect(screen.queryByText('Check before booking')).toBeNull();
+      expect(getComputedStyle(list).marginTop).toBe('0px');
+    });
+
     it('asks "Check before booking" once, as the dialog title, when the time still warns on save', async () => {
       const user = userEvent.setup();
       mockApiClients.oystehrZambda = {};

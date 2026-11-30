@@ -14,7 +14,7 @@ export function CheckBeforeBooking({
   return (
     <Alert severity="warning" icon={false} data-testid="check-before-booking">
       {heading && <b>Check before booking</b>}
-      <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+      <Box component="ul" sx={{ m: 0, mt: heading ? 0.5 : 0, pl: 2.5 }}>
         {warnings.map((w) => (
           <li key={w}>{w}</li>
         ))}
