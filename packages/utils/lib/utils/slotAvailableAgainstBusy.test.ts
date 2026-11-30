@@ -1,6 +1,7 @@
 import { Schedule, Slot } from 'fhir/r4b';
 import { describe, expect, it } from 'vitest';
 import { SCHEDULE_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from '../fhir/constants';
+import { makeProviderScheduleDay } from './scheduleRanges';
 import { Capacity, HourOfDay, ScheduleDay, slotAvailableAgainstBusy } from './scheduleUtils';
 
 // Fixed UTC date (Monday) for stable day-of-week + timezone math.
@@ -144,6 +145,76 @@ describe('slotAvailableAgainstBusy — invalid inputs', () => {
     const schedule = makeSchedule(9, 17, 1);
     const slot = makeSlot(10, 60);
     expect(slotAvailableAgainstBusy({ slot: { ...slot, end: '' }, schedule, busySlots: [] })).toBe(false);
+  });
+});
+
+describe("slotAvailableAgainstBusy — staff rows on a group's own schedule", () => {
+  // A group's own schedule (HealthcareService actor): 9–12 and 1–4, two visits at a time.
+  const groupSchedule = (actor = 'HealthcareService/hs-1'): Schedule => {
+    const day = makeProviderScheduleDay([
+      { start: 9 * 60, end: 12 * 60 },
+      { start: 13 * 60, end: 16 * 60 },
+    ]);
+    day.hours = day.hours.map((h) => ({ ...h, providers: 2 }));
+    return {
+      ...makeSchedule(9, 16, 2),
+      actor: [{ reference: actor }],
+      extension: [
+        {
+          url: SCHEDULE_EXTENSION_URL,
+          valueString: JSON.stringify({
+            schedule: {
+              sunday: day,
+              monday: day,
+              tuesday: day,
+              wednesday: day,
+              thursday: day,
+              friday: day,
+              saturday: day,
+            },
+            scheduleOverrides: {},
+          }),
+        },
+        { url: TIMEZONE_EXTENSION_URL, valueString: TIMEZONE },
+      ],
+    };
+  };
+  const H = (h: number, m = 0): number => h * 60 + m;
+  const at = (minutes: number, lengthMinutes: number, id?: string): Slot => {
+    const time = (m: number): string =>
+      `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    return {
+      resourceType: 'Slot',
+      id,
+      status: id ? 'busy' : 'free',
+      start: `${SLOT_DATE_NY}T${time(minutes)}:00.000-05:00`,
+      end: `${SLOT_DATE_NY}T${time(minutes + lengthMinutes)}:00.000-05:00`,
+      schedule: { reference: 'Schedule/sched-1' },
+    };
+  };
+
+  it('staff may start a 60-minute visit at 9:40, as the Schedule page offers; patients keep the grid', () => {
+    const schedule = groupSchedule();
+    expect(slotAvailableAgainstBusy({ slot: at(H(9, 40), 60), schedule, busySlots: [], staffRows: true })).toBe(true);
+    expect(slotAvailableAgainstBusy({ slot: at(H(9, 40), 60), schedule, busySlots: [] })).toBe(false);
+    expect(slotAvailableAgainstBusy({ slot: at(H(10), 60), schedule, busySlots: [] })).toBe(true);
+  });
+
+  it('the start must be a 10-minute row inside the hours with room left', () => {
+    const schedule = groupSchedule();
+    const staff = (slot: Slot, busySlots: Slot[] = []): boolean =>
+      slotAvailableAgainstBusy({ slot, schedule, busySlots, staffRows: true });
+    expect(staff(at(H(9, 45), 60))).toBe(false);
+    // 11:30–12:30 runs past 12:00.
+    expect(staff(at(H(11, 30), 60))).toBe(false);
+    // Two at a time: one overlapping visit leaves room, two don't.
+    expect(staff(at(H(9, 40), 60), [at(H(9, 30), 60, 'b1')])).toBe(true);
+    expect(staff(at(H(9, 40), 60), [at(H(9, 30), 60, 'b1'), at(H(10), 30, 'b2')])).toBe(false);
+  });
+
+  it('leaves Location schedules on their offered grid for staff too', () => {
+    const schedule = groupSchedule('Location/loc-1');
+    expect(slotAvailableAgainstBusy({ slot: at(H(9, 40), 60), schedule, busySlots: [], staffRows: true })).toBe(false);
   });
 });
 

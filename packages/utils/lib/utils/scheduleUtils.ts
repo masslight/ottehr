@@ -60,6 +60,10 @@ import {
 export const isPractitionerRoleSchedule = (schedule: Pick<Schedule, 'actor'>): boolean =>
   (schedule.actor ?? []).some((actor) => actor.reference?.startsWith('PractitionerRole/'));
 
+/** A group's own schedule (Schedule.actor is a HealthcareService). */
+export const isGroupSchedule = (schedule: Pick<Schedule, 'actor'>): boolean =>
+  (schedule.actor ?? []).some((actor) => actor.reference?.startsWith('HealthcareService/'));
+
 export interface WaitTimeRange {
   low: number;
   high: number;
@@ -362,7 +366,7 @@ export function getSlotCapacityMapForDayAndSchedule(
   cadenceMinutes?: number,
   /** True for PractitionerRole schedules: a day with `ranges` has capacity 1 (one person), not the hours table. */
   providerCapacity?: boolean,
-  /** EHR staff booking: on a provider (PractitionerRole) day, starts step every 10 minutes whatever the Cadence. */
+  /** EHR staff booking on a provider's or a group's own schedule: starts step every 10 minutes whatever the Cadence. */
   staffRows?: boolean
 ): SlotCapacityMap {
   let openingTime: HourOfDay | null = null;
@@ -432,13 +436,13 @@ export function getSlotCapacityMapForDayAndSchedule(
   // every 10 minutes so a visit can start when the hours do, but only when the length is a multiple of 10
   // (a 15-min visit on a 10-min step leaves 5-minute holes). An explicit Cadence still wins.
   // Staff booking from the Schedule page may start on any open 10-minute row, also on provider days still in
-  // whole hours.
+  // whole hours and on a group's own schedule (its per-hour count still applies).
   const dayCadenceMinutes =
-    providerCapacity &&
-    (staffRows ||
-      (dayRanges &&
-        !(cadenceMinutes && cadenceMinutes > 0) &&
-        (slotLength ?? DEFAULT_APPOINTMENT_LENGTH_MINUTES) % SCHEDULE_RANGE_STEP_MINUTES === 0))
+    staffRows ||
+    (providerCapacity &&
+      dayRanges &&
+      !(cadenceMinutes && cadenceMinutes > 0) &&
+      (slotLength ?? DEFAULT_APPOINTMENT_LENGTH_MINUTES) % SCHEDULE_RANGE_STEP_MINUTES === 0)
       ? SCHEDULE_RANGE_STEP_MINUTES
       : cadenceMinutes;
   timeSlots = convertCapacityListToBucketedTimeSlots(scheduleCapacityList, now, slotLength, dayCadenceMinutes);
@@ -629,7 +633,8 @@ export function getAvailableSlots(input: GetAvailableSlotsInput): string[] {
     slotLengthOverride: slotLengthMinutes,
     cadenceMinutes,
     providerCapacity: isPractitionerRoleSchedule(schedule),
-    staffRows,
+    // The Schedule page books providers and groups' own schedules; Location schedules keep their grid.
+    staffRows: staffRows && (isPractitionerRoleSchedule(schedule) || isGroupSchedule(schedule)),
   });
 
   // console.log('slotCapacityMap', JSON.stringify(slotCapacityMap, null, 2));
@@ -2196,8 +2201,8 @@ export const slotAvailableAgainstBusy = (input: {
    */
   cadenceMinutes?: number;
   /**
-   * Caller is EHR staff (checked server-side). On a provider (PractitionerRole) day, a start on any open 10-minute
-   * row also passes, whatever the Cadence. Patients keep the offered-slot grid.
+   * Caller is EHR staff (checked server-side). On a provider's or a group's own schedule, a start on any open
+   * 10-minute row also passes, whatever the Cadence. Patients keep the offered-slot grid.
    */
   staffRows?: boolean;
 }): boolean => {

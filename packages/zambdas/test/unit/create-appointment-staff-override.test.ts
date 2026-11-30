@@ -1,5 +1,5 @@
 import Oystehr, { User } from '@oystehr/sdk';
-import { PractitionerRole, Schedule, Slot } from 'fhir/r4b';
+import { HealthcareService, PractitionerRole, Schedule, Slot } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { SCHEDULE_EXTENSION_URL, SlotServiceCategory, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { APIErrorCode } from 'utils/lib/types/errors';
@@ -64,15 +64,16 @@ const slotAt = (hour: number, minute = 0, id = SLOT_ID, length = 15): Slot => ({
 const makeOystehr = (
   slot: Slot,
   otherBusy: Slot[],
-  sched: Schedule = schedule
+  sched: Schedule = schedule,
+  owner: PractitionerRole | HealthcareService = role
 ): Oystehr & { fhir: { delete: ReturnType<typeof vi.fn> } } =>
   ({
     fhir: {
       search: vi.fn(async ({ resourceType, params }: { resourceType: string; params: { name: string }[] }) => {
         const has = (name: string): boolean => params.some((p) => p.name === name);
-        if (resourceType === 'Slot' && has('_id')) return { unbundle: () => [slot, sched, role] };
+        if (resourceType === 'Slot' && has('_id')) return { unbundle: () => [slot, sched, owner] };
         if (resourceType === 'Slot') return { unbundle: () => [slot, ...otherBusy] };
-        if (resourceType === 'Schedule') return { unbundle: () => [sched, role] };
+        if (resourceType === 'Schedule') return { unbundle: () => [sched, owner] };
         if (resourceType === 'PractitionerRole') return { unbundle: () => [role, sched] };
         return { unbundle: () => [] };
       }),
@@ -269,6 +270,54 @@ describe('create-appointment: the 10-minute rows also apply to provider days sti
 
   it('refuses staff at 8:10 when it overlaps another visit', async () => {
     const oystehr = makeOystehr(slotAt(8, 10, SLOT_ID, 20), [slotAt(8, 20, 'other-booking', 20)], legacy);
+    await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).rejects.toMatchObject({
+      code: APIErrorCode.SLOT_UNAVAILABLE,
+    });
+  });
+});
+
+describe("create-appointment: the 10-minute rows also apply to a group's own schedule", () => {
+  // Own schedule 9–12 and 1–4, two visits at a time (the Schedule page's "Own schedule · 2 at a time").
+  const groupDay = makeProviderScheduleDay([
+    { start: 9 * 60, end: 12 * 60 },
+    { start: 13 * 60, end: 16 * 60 },
+  ]);
+  groupDay.hours = groupDay.hours.map((h) => ({ ...h, providers: 2 }));
+  const group: HealthcareService = { resourceType: 'HealthcareService', id: 'hs-1', name: 'Lab' };
+  const groupSchedule: Schedule = {
+    ...schedule,
+    actor: [{ reference: 'HealthcareService/hs-1' }],
+    extension: [
+      {
+        url: SCHEDULE_EXTENSION_URL,
+        valueString: JSON.stringify({
+          schedule: Object.fromEntries(
+            ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map((d) => [d, groupDay])
+          ),
+          scheduleOverrides: {},
+          closures: [],
+        }),
+      },
+      { url: TIMEZONE_EXTENSION_URL, valueString: TZ },
+    ],
+  };
+
+  it('accepts a staff booking of 60 minutes at 9:40, without override', async () => {
+    const oystehr = makeOystehr(slotAt(9, 40, SLOT_ID, 60), [], groupSchedule, group);
+    await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).resolves.toBeDefined();
+    expect(oystehr.fhir.delete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a patient at 9:40 (patients keep the offered-slot grid)', async () => {
+    const slot = { ...slotAt(9, 40, SLOT_ID, 60), status: 'busy-tentative' as const };
+    await expect(
+      createAppointmentComplexValidation(basicInput(patientUser), makeOystehr(slot, [], groupSchedule, group))
+    ).rejects.toMatchObject({ code: APIErrorCode.SLOT_UNAVAILABLE });
+  });
+
+  it('refuses staff at 9:40 once both places are taken', async () => {
+    const busy = [slotAt(9, 30, 'b1', 60), slotAt(10, 0, 'b2', 30)];
+    const oystehr = makeOystehr(slotAt(9, 40, SLOT_ID, 60), busy, groupSchedule, group);
     await expect(createAppointmentComplexValidation(basicInput(staffUser), oystehr)).rejects.toMatchObject({
       code: APIErrorCode.SLOT_UNAVAILABLE,
     });
