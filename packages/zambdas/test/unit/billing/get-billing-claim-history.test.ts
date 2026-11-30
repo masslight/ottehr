@@ -234,6 +234,25 @@ describe('get-billing-claim-history performEffect', () => {
       ],
     });
 
+    it('leaves a malformed (non-string) stored error as stored instead of failing the history', async () => {
+      const history = vi.fn();
+      const provenances = [errorAt(1, 42 as unknown as string), errorAt(2, raw)];
+      const oystehr = makeOystehr({ Provenance: () => pagedBundle(provenances, []) }, history);
+
+      const { entries } = await performEffect(oystehr, { claimId: 'c1', secrets: {} });
+
+      expect(entries.find((entry) => entry.id === 'prov1')?.changes[0]).toEqual({
+        field: CLAIM_SUBMISSION_ERROR_FIELD,
+        label: 'Error',
+        previousValue: null,
+        newValue: 42,
+      });
+      expect(entries.find((entry) => entry.id === 'prov2')?.changes[0]).toMatchObject({
+        newValue: 'Insurance with sequence 2: Plan Type is missing',
+        detail: raw,
+      });
+    });
+
     it('reads no claim version for errors whose description does not depend on the claim', async () => {
       const history = vi.fn();
       const provenances = [

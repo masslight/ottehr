@@ -131,8 +131,9 @@ function parseChanges(provenance: Provenance, environment: string): ClaimFieldCh
   }
 }
 
+// A malformed stored value (not a string) is left as stored rather than failing the whole history.
 const isSubmissionError = (change: ClaimFieldChange): boolean =>
-  change.field === CLAIM_SUBMISSION_ERROR_FIELD && !!change.newValue;
+  change.field === CLAIM_SUBMISSION_ERROR_FIELD && typeof change.newValue === 'string' && change.newValue !== '';
 
 // Claim-submission errors are stored as the claim service returned them (FHIR paths); rewrite them
 // for billers here, on read, so records written before this mapping existed read well too. The
