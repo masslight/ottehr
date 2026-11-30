@@ -272,6 +272,7 @@ const patientSection: PdfSection<DmeOrderFormData, DmeOrderFormData['patient']> 
 const billClassSection: PdfSection<DmeOrderFormData, DmeOrderFormData['insurance']> = {
   preferredWidth: 'full',
   dataSelector: (data) => data.insurance,
+  shouldRender: (insurance) => insurance.coverages.length > 0,
   render: (client, insurance, styles) => {
     client.drawSeparatedLine(styles.lineStyles.separator);
     drawFieldLine(client, styles, { label: 'Bill Class:', value: insurance.billClass });
