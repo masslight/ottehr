@@ -378,12 +378,19 @@ export const holdsTime = (v: PlacedVisit): boolean => v.visit.status !== 'no sho
 /** "N booked": the day's visits that hold time. */
 export const bookedCount = (day: ProviderDay): number => day.visits.filter(holdsTime).length;
 
-/** Visits at `minute` (for a pooled group, members busy then). */
+/**
+ * Visits at `minute` (for a pooled group, members busy then). A member with no hours then adds no capacity, so
+ * their visit (a day-off booking) takes none of the other members' room.
+ */
 export const busyAt = (day: ProviderDay, minute: number): number => {
   const overlapping = day.visits.filter((v) => holdsTime(v) && v.start <= minute && v.end > minute);
-  return day.group?.strategy === 'pools-providers'
-    ? new Set(overlapping.map((v) => v.member?.practitionerId ?? v.visit.appointmentId)).size
-    : overlapping.length;
+  if (day.group?.strategy !== 'pools-providers') return overlapping.length;
+  const working = (id: string | undefined): boolean =>
+    !!day.group?.members
+      .find((m) => m.provider.practitionerId === id)
+      ?.ranges.some((r) => minute >= r.start && minute < r.end);
+  return new Set(overlapping.filter((v) => working(v.member?.practitionerId)).map((v) => v.member!.practitionerId))
+    .size;
 };
 
 /** Stretches with how many more visits a group's column takes, from now on ("N open"). */

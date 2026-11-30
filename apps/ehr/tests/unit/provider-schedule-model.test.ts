@@ -389,6 +389,29 @@ describe('provider schedule model', () => {
       expect(bookingWarnings(peds, H(9, 40))).toEqual([]);
     });
 
+    it("a member's day-off booking takes none of the other members' room", () => {
+      // The Chrome check: Lin has no hours that day but a "Book anyway" visit 10:20–11:20; Nair works 8–12, 1–5.
+      const linOff = {
+        ...providers[0],
+        schedules: [
+          {
+            ...providers[0].schedules[0],
+            days: [{ date: FIXTURE_DATE, ranges: [], changed: false, visits: [visit('d', 'Ivy Hale', '10:20', 60)] }],
+          },
+        ],
+      };
+      const pool = buildGroupDay(pedsGroup, FIXTURE_DATE, [linOff, ...providers.slice(1)]);
+      expect(pool.visits.map((v) => [v.visit.patientName, v.member?.initials])).toEqual([['Ivy Hale', 'AL']]);
+      expect(busyAt(pool, H(10, 30))).toBe(0);
+      expect(freeSegments(pool, BEFORE)).toEqual([
+        { start: H(8), end: H(12), count: 1 },
+        { start: H(13), end: H(17), count: 1 },
+      ]);
+      expect(minutesOpen(pool, BEFORE)).toBe(480);
+      expect(bookingWarnings(pool, H(10, 30))).toEqual([]);
+      expect(layoutVisits(pool.visits, pool).map((v) => v.doubleBooked)).toEqual([false]);
+    });
+
     it('a visit that runs past the hours is not double-booked in a group column', () => {
       // Lin's 3:40 visit runs to 5:10; her hours end at 4:30 and the pool's at 5:00. Nobody else is booked then.
       const late = visit('v9', 'Ira Bell', '15:40', 90);
