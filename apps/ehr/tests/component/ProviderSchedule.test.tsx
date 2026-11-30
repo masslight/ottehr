@@ -12,6 +12,7 @@ import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/util
 import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
+import { scheduleReturnUrl } from '../../src/features/provider-schedule/addVisit/useScheduleBooking';
 import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/components/DayGrid';
 import { daySummaryText, fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
@@ -598,6 +599,18 @@ describe('Booking card', () => {
     expect(screen.getByRole('button', { name: 'Continue to Add Visit' })).toBeTruthy();
     const url = new URL(scheduleBookingUrl({ day: lin, minute: H(11) }), 'http://x');
     expect(url.pathname).toBe('/visits/add');
+    expect(url.searchParams.has('scheduleFit')).toBe(false);
+    // With Find room on, Add Visit learns the setting so Cancel can bring it back.
+    const withFit = new URL(
+      scheduleBookingUrl({ day: lin, minute: H(11) }, { length: 20, serviceId: WELL_SERVICE.id }),
+      'http://x'
+    );
+    expect(withFit.searchParams.get('scheduleFit')).toBe('20');
+    expect(withFit.searchParams.get('scheduleFitType')).toBe(WELL_SERVICE.id);
+    expect(scheduleReturnUrl(FIXTURE_DATE, { length: 20, serviceId: WELL_SERVICE.id })).toBe(
+      `/schedule?view=day&date=${FIXTURE_DATE}&fit=20&fitType=${WELL_SERVICE.id}`
+    );
+    expect(scheduleReturnUrl(FIXTURE_DATE)).toBe(`/schedule?view=day&date=${FIXTURE_DATE}`);
     expect(url.searchParams.get('scheduleProvider')).toBe(LIN);
     expect(url.searchParams.get('scheduleLocation')).toBe(NORTHSIDE);
     expect(url.searchParams.get('scheduleStart')).toBe(`${FIXTURE_DATE}T11:00:00.000-06:00`);

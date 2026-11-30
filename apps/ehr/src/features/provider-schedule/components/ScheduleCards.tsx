@@ -29,11 +29,17 @@ export interface BookingTarget {
   memberId?: string;
 }
 
+/** Find room as set on the Schedule page, so Add Visit can bring it back on Cancel. */
+export interface FindRoom {
+  length: number;
+  serviceId?: string;
+}
+
 /**
  * Add Visit route with the Schedule's provider (or the group whose own schedule is booked), location, date and
  * time (and length, L2) filled in (req 12).
  */
-export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget): string => {
+export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget, findRoom?: FindRoom): string => {
   const part = partForTime(day, minute);
   const timezone = part?.schedules[0]?.schedule.timezone ?? day.timezone;
   // The same moment, written in the location's timezone for Add Visit.
@@ -47,6 +53,8 @@ export const scheduleBookingUrl = ({ day, minute, length }: BookingTarget): stri
     scheduleLocation: part?.locationId ?? '',
     scheduleStart: start,
     ...(length && { scheduleLength: String(length) }),
+    ...(findRoom && { scheduleFit: String(findRoom.length) }),
+    ...(findRoom?.serviceId && { scheduleFitType: findRoom.serviceId }),
   });
   return `/visits/add?${params.toString()}`;
 };
@@ -68,6 +76,7 @@ export const poolMembers = (
 interface BookingCardProps {
   target: BookingTarget | undefined;
   now: Now;
+  findRoom?: FindRoom;
   onLengthChange: (length: number) => void;
   onMemberChange: (practitionerId: string) => void;
   onClose: () => void;
@@ -81,6 +90,7 @@ interface BookingCardProps {
 export function BookingCard({
   target,
   now,
+  findRoom,
   onLengthChange,
   onMemberChange,
   onClose,
@@ -147,7 +157,7 @@ export function BookingCard({
         </Box>
       }
       confirmText={warnings.length ? 'Continue anyway' : 'Continue to Add Visit'}
-      handleConfirm={() => navigate(scheduleBookingUrl(booked))}
+      handleConfirm={() => navigate(scheduleBookingUrl(booked, findRoom))}
       closeButtonText="Cancel"
     />
   );

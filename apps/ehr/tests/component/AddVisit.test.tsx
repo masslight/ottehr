@@ -192,6 +192,37 @@ describe('AddVisit', () => {
       expect(getComputedStyle(list).marginTop).toBe('0px');
     });
 
+    it('Cancel and the Schedule breadcrumb keep Find room as it was', async () => {
+      const user = userEvent.setup();
+      const navigateMock = vi.fn();
+      vi.mocked(useNavigate).mockReturnValue(navigateMock);
+      mockApiClients.oystehrZambda = {};
+      scheduleApi.getProviderScheduleView.mockResolvedValue(fixtureResponse());
+      const params = new URLSearchParams({
+        scheduleProvider: LIN,
+        scheduleLocation: NORTHSIDE,
+        scheduleStart: `${FIXTURE_DATE}T09:00:00.000-06:00`,
+        scheduleLength: '20',
+        scheduleFit: '20',
+        scheduleFitType: 'svc-sick',
+      });
+      try {
+        render(
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <MemoryRouter initialEntries={[`/visits/add?${params.toString()}`]}>
+              <AddPatient />
+            </MemoryRouter>
+          </QueryClientProvider>
+        );
+        const back = `/schedule?view=day&date=${FIXTURE_DATE}&fit=20&fitType=svc-sick`;
+        expect(screen.getByRole('link', { name: 'Schedule' })).toHaveAttribute('href', back);
+        await user.click(screen.getByTestId(dataTestIds.addPatientPage.cancelButton));
+        expect(navigateMock).toHaveBeenCalledWith(back);
+      } finally {
+        mockApiClients.oystehrZambda = null;
+      }
+    });
+
     it("repeats that the provider isn't working at the office that day", async () => {
       mockApiClients.oystehrZambda = {};
       scheduleApi.getProviderScheduleView.mockResolvedValue(fixtureResponse());

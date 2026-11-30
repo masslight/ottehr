@@ -39,7 +39,25 @@ export interface ScheduleBooking {
   scheduleFor: (lengthMinutes: number, serviceFhirId?: string) => ProviderScheduleItem | undefined;
   /** The same warnings from freshly reloaded hours and visits, right before saving. */
   freshWarnings: (lengthMinutes: number, serviceFhirId?: string) => Promise<string[]>;
+  /** Back to the Schedule with Find room as it was (Cancel, the Schedule breadcrumb). */
+  returnUrl: string;
+  /** Back to the Schedule with Find room off (after a saved visit). */
+  doneUrl: string;
 }
+
+/** The Schedule page's Day for `date`, with Find room set as given. */
+export const scheduleReturnUrl = (date: string, findRoom?: { length: number; serviceId?: string }): string => {
+  const params = new URLSearchParams({
+    view: 'day',
+    date,
+    ...(findRoom && { fit: String(findRoom.length) }),
+    ...(findRoom?.serviceId && { fitType: findRoom.serviceId }),
+  });
+  return `/schedule?${params.toString()}`;
+};
+
+// A service id (the Schedule page checks it against its catalog); nothing else rides along in the URL.
+const SERVICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The provider, or a group that owns its schedule shaped like one, so the same day model applies. */
 const findOwner = (
@@ -65,6 +83,12 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
   const startParam = searchParams.get('scheduleStart') ?? '';
   const lengthParam = Number(searchParams.get('scheduleLength'));
   const lengthMinutes = Number.isInteger(lengthParam) && lengthParam > 0 ? lengthParam : undefined;
+  const fitParam = Number(searchParams.get('scheduleFit'));
+  const fitType = searchParams.get('scheduleFitType') ?? '';
+  const findRoom =
+    Number.isInteger(fitParam) && fitParam > 0
+      ? { length: fitParam, ...(SERVICE_ID.test(fitType) && { serviceId: fitType }) }
+      : undefined;
   const start = DateTime.fromISO(startParam, { setZone: true });
   const valid = isValidUUID(ownerId) && isValidUUID(locationId) && start.isValid;
   const date = valid ? start.toISODate()! : '';
@@ -116,8 +140,10 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
         return offering.find((s) => fits(s, lengthMinutes)) ?? offering.find((s) => fits(s, 1)) ?? offering[0];
       },
       freshWarnings,
+      returnUrl: scheduleReturnUrl(date, findRoom),
+      doneUrl: scheduleReturnUrl(date),
     };
-    // `start` is derived from startParam
+    // `start` and `findRoom` are derived from the URL params
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [valid, provider, day, minute, date, startParam, lengthMinutes, loading, freshWarnings]);
+  }, [valid, provider, day, minute, date, startParam, lengthMinutes, loading, freshWarnings, fitParam, fitType]);
 };

@@ -490,6 +490,7 @@ export default function ProviderSchedulePage(): ReactElement {
         <BookingCard
           target={booking}
           now={now}
+          findRoom={fitLength > 0 ? { length: fitLength, serviceId: fitServiceId } : undefined}
           onLengthChange={(length) => setBooking((b) => b && { ...b, length })}
           onMemberChange={(memberId) => setBooking((b) => b && { ...b, memberId })}
           onClose={() => setBooking(undefined)}

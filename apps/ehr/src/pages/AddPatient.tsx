@@ -555,7 +555,8 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
     void fetchSlotData(params, oystehrZambda);
   }, [selectedBookable, serviceCategory, loadingSlotState, oystehrZambda]);
 
-  const scheduleReturnUrl = scheduleBooking ? `/schedule?view=day&date=${scheduleBooking.date}` : '/schedule';
+  // Cancel and the breadcrumb bring Find room back as it was; a saved visit turns it off.
+  const scheduleReturnUrl = scheduleBooking?.returnUrl ?? '/schedule';
 
   // handle functions
   const handleFormSubmit = async (
@@ -795,7 +796,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
           copyAttempted: (clientCopyFields?.length ?? 0) > 0,
         });
         enqueueSnackbar(message, { variant });
-        navigate(scheduleBooking ? scheduleReturnUrl : '/visits');
+        navigate(scheduleBooking ? scheduleBooking.doneUrl : '/visits');
       } else {
         setErrors({ submit: true });
       }
