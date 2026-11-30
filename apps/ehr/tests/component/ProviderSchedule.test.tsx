@@ -1043,7 +1043,10 @@ describe('Why-hovers, helper text and errors', () => {
         onOpenProvider={vi.fn()}
       />
     );
-    await userEvent.hover(screen.getByRole('button', { name: /Sam Whitaker, / }));
+    const cell = screen.getByRole('button', { name: /Sam Whitaker, / });
+    // A day with no hours reads "Off", as in Week.
+    expect(cell.textContent).toBe('Off');
+    await userEvent.hover(cell);
     expect(await screen.findByText('Click to open this date in Day.')).toBeTruthy();
   });
 

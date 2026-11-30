@@ -214,7 +214,7 @@ export function MonthStrip({
                 const fullness = off ? 0 : 1 - open / Math.max(1, totalMinutes(day.ranges));
                 const elsewhere = day.elsewhere.map((e) => `At ${e.locationName}`).join(', ');
                 const label = off
-                  ? elsewhere || '–'
+                  ? elsewhere || 'Off'
                   : past
                   ? ''
                   : fitLength
