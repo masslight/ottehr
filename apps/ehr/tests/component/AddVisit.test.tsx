@@ -40,6 +40,8 @@ const TestProviders = ({ children, routerState }: { children: ReactNode; routerS
   );
 };
 
+vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
+
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return {
