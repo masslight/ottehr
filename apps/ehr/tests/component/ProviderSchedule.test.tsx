@@ -210,6 +210,26 @@ describe('Schedule page views', () => {
     expect(api.getProviderScheduleView).not.toHaveBeenCalled();
   });
 
+  it('Select all locations asks for every location without listing them, past the 50-location limit', async () => {
+    const ids = Array.from({ length: 51 }, () => crypto.randomUUID());
+    const locations = ids.map((id, i) => ({ resourceType: 'Location', id, name: `Office ${i}` }));
+    clients.oystehr.fhir.search.mockResolvedValue({
+      entry: locations.map(() => ({ search: { mode: 'match' } })),
+      total: locations.length,
+      unbundle: () => locations,
+    });
+    try {
+      wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${ids.join(',')}`);
+      await screen.findByTestId('schedule-day-grid');
+      expect(api.getProviderScheduleView).toHaveBeenCalled();
+      for (const [, input] of api.getProviderScheduleView.mock.calls) expect(input).not.toHaveProperty('locationIds');
+      expect(screen.queryByText("The schedule couldn't be loaded. Please try again.")).toBeNull();
+    } finally {
+      clients.oystehr.fhir.search.mockResolvedValue({ entry: [], unbundle: () => [] });
+      localStorage.removeItem('provider-schedule.locations');
+    }
+  });
+
   it('one provider’s month calendar shows visits and the normal week', () => {
     wrap(
       <MonthCalendar

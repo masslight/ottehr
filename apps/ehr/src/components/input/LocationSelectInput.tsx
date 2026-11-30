@@ -15,6 +15,8 @@ type Props = {
   size?: 'small' | 'medium';
   type?: 'in-person' | 'virtual';
   dataTestId?: string;
+  /** Called with every option's id once the locations load (pass a stable function). */
+  onOptionsLoaded?: (ids: string[]) => void;
 };
 
 export const LocationSelectInput: React.FC<Props> = ({
@@ -27,6 +29,7 @@ export const LocationSelectInput: React.FC<Props> = ({
   size,
   type,
   dataTestId,
+  onOptionsLoaded,
 }) => {
   const { oystehr } = useApiClients();
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -72,6 +75,9 @@ export const LocationSelectInput: React.FC<Props> = ({
     }
     void loadLocationsOptions();
   }, [oystehr, type]);
+  useEffect(() => {
+    if (options) onOptionsLoaded?.(options.map((option) => option.id));
+  }, [options, onOptionsLoaded]);
   return (
     <AutocompleteInput
       name={name}

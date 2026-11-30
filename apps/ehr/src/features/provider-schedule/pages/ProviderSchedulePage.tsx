@@ -4,7 +4,10 @@ import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useState } fr
 import { useSearchParams } from 'react-router-dom';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import PageContainer from 'src/layout/PageContainer';
-import { ProviderScheduleProvider } from 'utils/lib/types/api/schedules/provider-schedule';
+import {
+  PROVIDER_SCHEDULE_VIEW_MAX_LOCATIONS,
+  ProviderScheduleProvider,
+} from 'utils/lib/types/api/schedules/provider-schedule';
 import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { rangesToMinutes } from 'utils/lib/utils/scheduleRanges';
 import { DOW } from 'utils/lib/utils/scheduleUtils';
@@ -141,9 +144,16 @@ export default function ProviderSchedulePage(): ReactElement {
   };
 
   const hasLocations = locationIds.length > 0;
+  // Every location picked (Location "Select all") asks for every location without listing them, which the server
+  // reads the same way and which keeps a long list under its limit. A list past the limit waits for the Location list.
+  const [allLocationIds, setAllLocationIds] = useState<string[]>();
+  const allPicked = !!allLocationIds?.length && allLocationIds.every((id) => locationIds.includes(id));
+  const canLoad =
+    hasLocations && (allLocationIds !== undefined || locationIds.length <= PROVIDER_SCHEDULE_VIEW_MAX_LOCATIONS);
+  const pickedLocations = allPicked ? {} : { locationIds };
   // Schedules choices: every provider and group at the picked locations (same key as Day with nothing picked).
   const optionsQuery = useProviderScheduleViewQuery(
-    hasLocations ? { startDate: date, endDate: date, locationIds } : undefined
+    canLoad ? { startDate: date, endDate: date, ...pickedLocations } : undefined
   );
   const scheduleOptions = useMemo<ScheduleOption[]>(
     () => [
@@ -183,8 +193,8 @@ export default function ProviderSchedulePage(): ReactElement {
   );
 
   const viewQuery = useProviderScheduleViewQuery(
-    hasLocations
-      ? { startDate, endDate, locationIds, ...(scheduleIds.length && { scheduleOwnerIds: scheduleIds }) }
+    canLoad
+      ? { startDate, endDate, ...pickedLocations, ...(scheduleIds.length && { scheduleOwnerIds: scheduleIds }) }
       : undefined
   );
   // The server also returns a pooled group's members for its column; only picked providers get columns.
@@ -460,6 +470,7 @@ export default function ProviderSchedulePage(): ReactElement {
           <ScheduleToolbar
             locationIds={locationIds}
             onLocationsChange={onLocationsChange}
+            onLocationOptionsLoaded={setAllLocationIds}
             view={view}
             onViewChange={(v) => update({ view: v, mode: undefined })}
             date={date}

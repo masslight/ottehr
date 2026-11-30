@@ -41,6 +41,8 @@ export const HOURS_ROLE_HINT = 'Only users with the Administrator, Manager or Cu
 interface ScheduleToolbarProps {
   locationIds: string[];
   onLocationsChange: (ids: string[]) => void;
+  /** Every location in the Location list, once loaded. */
+  onLocationOptionsLoaded?: (ids: string[]) => void;
   view: ScheduleView;
   onViewChange: (view: ScheduleView) => void;
   date: string;
@@ -131,6 +133,7 @@ export function ScheduleToolbar(props: ScheduleToolbarProps): ReactElement {
                 multiple
                 withSelectAll
                 limitTags={3}
+                onOptionsLoaded={props.onLocationOptionsLoaded}
               />
             </Box>
             <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flex: 1.2, minWidth: 300 }}>
