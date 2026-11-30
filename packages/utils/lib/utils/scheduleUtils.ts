@@ -2111,6 +2111,9 @@ export interface GetSlotsInWindowInput {
   filter?: (slot: Slot) => boolean;
 }
 
+/** A visit in one of these states no longer holds its Slot's time (a cancelled visit's Slot is usually deleted too). */
+const SLOT_RELEASING_APPOINTMENT_STATUSES: Appointment['status'][] = ['cancelled', 'noshow', 'entered-in-error'];
+
 export const getSlotsInWindow = async (input: GetSlotsInWindowInput, oystehr: Oystehr): Promise<Slot[]> => {
   const { scheduleIds, fromISO, toISO, status, filter } = input;
   const statusString = status.join(',');
@@ -2126,8 +2129,8 @@ export const getSlotsInWindow = async (input: GetSlotsInWindowInput, oystehr: Oy
       value: WALKIN_APPOINTMENT_TYPE_CODE,
     },
   ];
-  const slots = (
-    await oystehr.fhir.search<Slot>({
+  const resources = (
+    await oystehr.fhir.search<Slot | Appointment>({
       resourceType: 'Slot',
       params: [
         {
@@ -2144,9 +2147,22 @@ export const getSlotsInWindow = async (input: GetSlotsInWindowInput, oystehr: Oy
         },
         ...appointmentTypeParams,
         ...statusParams,
+        // The visits on the slots, so a no-show (or a cancelled visit whose Slot survived) frees its time.
+        { name: '_revinclude', value: 'Appointment:slot' },
       ],
     })
   ).unbundle();
+  const held = new Set<string>();
+  const released = new Set<string>();
+  for (const r of resources) {
+    if (r.resourceType !== 'Appointment') continue;
+    const slotRefs = (r.slot ?? []).flatMap((s) => (s.reference ? [s.reference] : []));
+    slotRefs.forEach((ref) => (SLOT_RELEASING_APPOINTMENT_STATUSES.includes(r.status) ? released : held).add(ref));
+  }
+  // A Slot with no visit yet (a reservation in progress) stays busy.
+  const slots = resources.filter(
+    (r): r is Slot => r.resourceType === 'Slot' && !(released.has(`Slot/${r.id}`) && !held.has(`Slot/${r.id}`))
+  );
   if (filter) {
     return slots.filter(filter);
   }

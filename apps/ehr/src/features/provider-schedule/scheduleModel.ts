@@ -372,9 +372,12 @@ export const buildGroupDay = (
 export const capacityAt = (day: ProviderDay, minute: number): number =>
   day.capacity ? day.capacity.find((c) => minute >= c.start && minute < c.end)?.count ?? 0 : 1;
 
+/** A no-show still shows (faded) but its time counts as open again, like a cancelled visit's (not shown at all). */
+export const holdsTime = (v: PlacedVisit): boolean => v.visit.status !== 'no show';
+
 /** Visits at `minute` (for a pooled group, members busy then). */
 export const busyAt = (day: ProviderDay, minute: number): number => {
-  const overlapping = day.visits.filter((v) => v.start <= minute && v.end > minute);
+  const overlapping = day.visits.filter((v) => holdsTime(v) && v.start <= minute && v.end > minute);
   return day.group?.strategy === 'pools-providers'
     ? new Set(overlapping.map((v) => v.member?.practitionerId ?? v.visit.appointmentId)).size
     : overlapping.length;
@@ -500,7 +503,7 @@ const gapsIn = (day: ProviderDay, now: Now, hours: (part: LocationPart) => Minut
         day.ranges,
         freeSegments(day, { date: day.date, minutes: 0 }).map(({ start, end }) => ({ start, end }))
       )
-    : day.visits.map((v) => ({ start: v.start, end: v.end }));
+    : day.visits.filter(holdsTime).map((v) => ({ start: v.start, end: v.end }));
   const earliest = day.date === now.date ? Math.ceil(now.minutes / STEP) * STEP : 0;
   return day.parts
     .flatMap((part) =>
@@ -588,7 +591,7 @@ export const bookingWarnings = (
   const steps = Array.from({ length: Math.ceil(length / STEP) }, (_, i) => start + i * STEP);
   const full = !day.capacity || steps.some((t) => busyAt(day, t) >= capacityAt(day, t));
   const warnings = (full ? day.visits : [])
-    .filter((v) => v.start < end && v.end > start)
+    .filter((v) => holdsTime(v) && v.start < end && v.end > start)
     .map((v) => `Overlaps ${v.visit.patientName}'s visit at ${formatTime(v.start)} (${v.end - v.start} min).`);
   const ranges = day.ranges;
   const kind = timeKind(ranges, start);
@@ -662,12 +665,14 @@ export const layoutVisits = (visits: PlacedVisit[], day?: ProviderDay): LaidOutV
   let cluster: PlacedVisit[] = [];
   let clusterEnd = -1;
   const over = (v: PlacedVisit): boolean =>
-    day?.capacity
+    !holdsTime(v)
+      ? false
+      : day?.capacity
       ? Array.from({ length: (v.end - v.start) / STEP }, (_, i) => v.start + i * STEP).some((t) => {
           const count = capacityAt(day, t);
           return count > 0 && busyAt(day, t) > count;
         })
-      : cluster.length > 1;
+      : cluster.filter(holdsTime).length > 1;
   const flush = (): void => {
     const laneEnds: number[] = [];
     const lanes = cluster.map((v) => {

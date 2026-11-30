@@ -175,6 +175,56 @@ describe('provider schedule model', () => {
   });
 
   it("shows and warns about the provider's time at an office that isn't picked", () => {
+  it("a no-show's time counts as open, like a cancelled visit's, though it still shows", () => {
+    // Lin's 9:40 double-booking: Noah Diaz didn't show.
+    const noShow = {
+      ...providers[0],
+      schedules: [
+        withVisits(providers[0].schedules[0], [
+          visit('a', 'Noah Diaz', '09:40', 10, { status: 'no show' }),
+          visit('b', 'Leo Park', '09:40', 10),
+          visit('c', 'Mia Chen', '10:00', 20),
+        ]),
+      ],
+    };
+    const day = buildProviderDay(noShow, FIXTURE_DATE);
+    expect(day.visits).toHaveLength(3);
+    expect(minutesOpen(day, BEFORE)).toBe(340);
+    expect(layoutVisits(day.visits).map((v) => [v.visit.patientName, v.doubleBooked])).toEqual([
+      ['Noah Diaz', false],
+      ['Leo Park', false],
+      ['Mia Chen', false],
+    ]);
+    expect(bookingWarnings(day, H(9, 40))).toEqual(["Overlaps Leo Park's visit at 9:40am (10 min)."]);
+    // Only the no-show at a time: fully open.
+    const onlyNoShow = {
+      ...providers[0],
+      schedules: [withVisits(providers[0].schedules[0], [visit('a', 'Noah Diaz', '09:40', 10, { status: 'no show' })])],
+    };
+    const open = buildProviderDay(onlyNoShow, FIXTURE_DATE);
+    expect(minutesOpen(open, BEFORE)).toBe(370);
+    expect(bookingWarnings(open, H(9, 40))).toEqual([]);
+    expect(fittingGaps(openGaps(open, BEFORE), 30).map((g) => [g.start, g.end])[0]).toEqual([H(8, 30), H(12)]);
+  });
+
+  it("warns that the provider isn't working at the picked office that day, and where they are instead", () => {
+    expect(bookingWarnings(whitaker, H(10))).toEqual(["Sam Whitaker isn't working at Northside that day."]);
+    expect(bookingWarnings(whitaker, H(10), 30)).toEqual(["Sam Whitaker isn't working at Northside that day."]);
+    // Ortega has a Northside schedule but no hours there that day; he is at Riverside in the afternoon.
+    const ortegaAway = {
+      ...providers[2],
+      schedules: [{ ...providers[2].schedules[0], days: [{ ...providers[2].schedules[0].days[0], ranges: [] }] }],
+      elsewhere: [{ date: FIXTURE_DATE, locationName: 'Riverside', ranges: [{ start: '13:00', end: '17:00' }] }],
+    };
+    const day = buildProviderDay(ortegaAway, FIXTURE_DATE);
+    expect(isNotWorking(day)).toBe(true);
+    expect(bookingWarnings(day, H(14))).toEqual([
+      "Marcus Ortega isn't working at Northside that day.",
+      'Marcus Ortega is at Riverside then (1:00pm–5:00pm).',
+    ]);
+    expect(bookingWarnings(day, H(9))).toEqual(["Marcus Ortega isn't working at Northside that day."]);
+  });
+
     const ortegaHere = {
       ...providers[2],
       schedules: providers[2].schedules.filter((s) => s.locationName === 'Northside'),

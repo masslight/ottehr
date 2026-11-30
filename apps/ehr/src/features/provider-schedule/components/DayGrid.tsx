@@ -12,6 +12,7 @@ import {
   freeSegments,
   Gap,
   gridBounds,
+  holdsTime,
   isArrived,
   isNotWorking,
   LaidOutVisit,
@@ -467,7 +468,7 @@ function DayColumn({
           day={day}
           top={y(v.start)}
           height={y(v.end) - y(v.start)}
-          faded={!interactive || fitLength > 0}
+          faded={!interactive || fitLength > 0 || !holdsTime(v)}
           interactive={interactive}
           onClick={() => onVisitClick(v, day)}
           serviceName={serviceName(v.visit.serviceCategoryCode)}

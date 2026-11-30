@@ -13,7 +13,7 @@ import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUt
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
 import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/components/DayGrid';
-import { fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
+import { daySummaryText, fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
 import { MIN_LENGTH_HINT } from '../../src/features/provider-schedule/components/LengthStepper';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
@@ -100,6 +100,27 @@ describe('Schedule page views', () => {
       clients.oystehrZambda,
       expect.objectContaining({ startDate: FIXTURE_DATE, endDate: FIXTURE_DATE, locationIds: [NORTHSIDE] })
     );
+  });
+
+  it('draws a no-show faded and counts its time as open', () => {
+    const resp = fixtureResponse();
+    const p = { ...resp.providers[0], schedules: [resp.providers[0].schedules[0]] };
+    p.schedules[0].days[0].visits = [visit('a', 'Noah Diaz', '09:40', 10, { status: 'no show' })];
+    const day = buildProviderDay(p, FIXTURE_DATE);
+    wrap(
+      <DayGrid
+        columns={[{ key: LIN, day, header: 'Avery Lin' }]}
+        now={BEFORE}
+        fitLength={0}
+        interactive
+        onBook={vi.fn()}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+      />
+    );
+    const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40am$/ });
+    expect(getComputedStyle(noah).opacity).toBe('0.4');
+    expect(daySummaryText(day, BEFORE)).toBe('8:30–12:00, 1:50–4:30 · 1 booked · 370 min open');
   });
 
   it('colors visits and service-only hours by visit type, with a legend (C1)', async () => {
