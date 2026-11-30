@@ -3,15 +3,22 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Extension, Schedule } from 'fhir/r4b';
 import { SCHEDULE_EXTENSION_URL, SLUG_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { ScheduleOwnerFhirResource } from 'utils/lib/types/api/schedules';
+import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { Closure } from 'utils/lib/types/common';
-import { MISSING_SCHEDULE_EXTENSION_ERROR, SCHEDULE_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import {
+  APIErrorCode,
+  INVALID_RESOURCE_ID_ERROR,
+  MISSING_SCHEDULE_EXTENSION_ERROR,
+  SCHEDULE_NOT_FOUND_ERROR,
+} from 'utils/lib/types/errors';
 import {
   DailySchedule,
   getScheduleExtension,
   ScheduleExtension,
   ScheduleOverrides,
 } from 'utils/lib/utils/scheduleUtils';
-import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { isValidUUID } from 'utils/lib/validation/helper';
+import { callerHasRole, checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -29,7 +36,15 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.group('validateRequestParameters');
   const validatedParameters = validateUpdateScheduleParameters(input);
   console.groupEnd();
-  const { secrets } = validatedParameters;
+  const { secrets, scheduleId } = validatedParameters;
+  // The shared validator skips the UUID check when ownerId/ownerType are sent (create mode).
+  if (!isValidUUID(scheduleId)) {
+    throw INVALID_RESOURCE_ID_ERROR('scheduleId');
+  }
+
+  if (!(await callerHasRole(input.headers?.Authorization, secrets, ADMIN_TIER_ROLES))) {
+    throw { code: APIErrorCode.NOT_AUTHORIZED, message: 'You are not permitted to change schedules.' };
+  }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
