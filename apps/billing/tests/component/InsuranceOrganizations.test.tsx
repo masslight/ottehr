@@ -83,6 +83,35 @@ describe('InsuranceOrganizationsList', () => {
     expect(screen.queryByText('Submission')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['yes', 'Yes', 'Payer accepts claim attachments'],
+    ['enrollment', 'Enrollment required', 'Payer accepts claim attachments after enrollment'],
+    ['no', 'No', 'Payer does not accept claim attachments'],
+  ] as const)('shows the "%s" attachments capability as a chip with a tooltip', async (attachments, label, tooltip) => {
+    const user = userEvent.setup();
+    searchBillingPayersMock.mockResolvedValue({
+      payers: [{ id: 'payer-1', name: 'RCM Payer Co', payerId: 'PAYER1', attachments }],
+    });
+    renderList();
+
+    const payerRow = within((await screen.findByText('RCM Payer Co')).closest('[role="row"]') as HTMLElement);
+    const chip = payerRow.getByText(label);
+    await user.hover(chip);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(tooltip);
+  });
+
+  it('shows a dash in the Attachments column for custom orgs and RCM payers without the capability', async () => {
+    renderList();
+
+    expect(await screen.findByRole('columnheader', { name: 'Attachments' })).toBeInTheDocument();
+    for (const name of ['Acme Insurance', 'RCM Payer Co']) {
+      const row = within((await screen.findByText(name)).closest('[role="row"]') as HTMLElement);
+      expect(row.getByText('—')).toBeInTheDocument();
+      // An unknown capability must not read as an explicit "No".
+      expect(row.queryByText('No')).not.toBeInTheDocument();
+    }
+  });
+
   it('opens RCM payer details using the payer ID and returns to the list', async () => {
     const user = userEvent.setup();
     searchBillingPayersMock.mockResolvedValue({
