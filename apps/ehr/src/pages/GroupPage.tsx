@@ -640,7 +640,7 @@ function GroupPageContent(): ReactElement {
       </Typography>
       <Typography variant="body1" sx={{ maxWidth: 820 }}>
         {ownSchedule
-          ? "This group books on its own schedule. Patients booking through its link get a time on the group's schedule, limited to the locations and services configured below."
+          ? "This group books on its own schedule. Patients booking through its link get a time on the group's schedule, limited to the services configured below."
           : 'This provider group pools availability across multiple providers into a single bookable option. Patients booking through its link are matched to any available provider in the pool — limited to the locations and services configured below.'}
       </Typography>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2 }}>

@@ -142,7 +142,10 @@ describe("Group page: a group's own schedule", () => {
 
   it('says the group books on its own schedule, hides the provider controls and shows the Schedules card', async () => {
     wrap(<GroupPage />, url, path);
-    await screen.findByText(/This group books on its own schedule/);
+    // Group Locations is hidden here, so the intro doesn't point to locations below.
+    await screen.findByText(
+      "This group books on its own schedule. Patients booking through its link get a time on the group's schedule, limited to the services configured below."
+    );
     expect(screen.getByLabelText('No one: the group has its own schedule')).toBeChecked();
     expect(screen.getByLabelText('Group Locations')).not.toBeVisible();
     expect(screen.queryByText('Include all locations')).toBeNull();
