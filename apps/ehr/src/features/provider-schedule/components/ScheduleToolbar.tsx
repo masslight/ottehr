@@ -36,7 +36,7 @@ export interface ScheduleOption {
   kind: 'group' | 'provider';
 }
 
-export const HOURS_ROLE_HINT = 'Only Administrator, Manager and Customer Support users can edit hours.';
+export const HOURS_ROLE_HINT = 'Only users with the Administrator, Manager or Customer Support role can edit hours.';
 
 interface ScheduleToolbarProps {
   locationIds: string[];
