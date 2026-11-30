@@ -40,7 +40,7 @@ import { createClinicalOystehrClient } from '../../shared/helpers';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
-import { isEntryAtBookableLocation } from './helpers';
+import { isEntryAtBookableLocation, isEntryAtLocation } from './helpers';
 import { validateRequestParameters } from './validateRequestParameters';
 
 /**
@@ -349,8 +349,16 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
     }
   }
 
-  if (atLocationId) {
-    if (!qualifyingLocationIds.has(atLocationId)) {
+  if (atLocationId && atLocation) {
+    const pickedLocationId = atLocationId;
+    // A group that books on its own schedule is at the Locations it lists. Only checked when a
+    // Location was picked, so booking the group without one behaves as before.
+    const groupOwnScheduleIsHere =
+      scheduleList.some(
+        (entry) => entry.owner.resourceType === 'HealthcareService' && isEntryAtLocation(entry, pickedLocationId)
+      ) &&
+      (!serviceMode || locationSupportsServiceMode(atLocation, serviceMode));
+    if (!qualifyingLocationIds.has(atLocationId) && !groupOwnScheduleIsHere) {
       return {
         statusCode: 400,
         body: JSON.stringify({
@@ -359,17 +367,7 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
         }),
       };
     }
-    const narrowed = scheduleList.filter((entry) => {
-      if (entry.owner.resourceType === 'Location') return entry.owner.id === atLocationId;
-      if (entry.owner.resourceType === 'PractitionerRole') {
-        return ((entry.owner as PractitionerRole).location ?? []).some(
-          (ref) => getIdFromReference(ref.reference) === atLocationId
-        );
-      }
-      // Practitioner / HealthcareService owners pass through (rare in the
-      // current model). They have no Location of their own to filter on.
-      return true;
-    });
+    const narrowed = scheduleList.filter((entry) => isEntryAtLocation(entry, pickedLocationId));
     scheduleList.length = 0;
     scheduleList.push(...narrowed);
   } else if (qualifyingLocationIds.size > 1) {

@@ -1,6 +1,6 @@
 import { HealthcareService, Location, PractitionerRole } from 'fhir/r4b';
 import { describe, expect, it } from 'vitest';
-import { isEntryAtBookableLocation } from '../helpers';
+import { isEntryAtBookableLocation, isEntryAtLocation } from '../helpers';
 
 const bookable = (id: string): Location => ({ resourceType: 'Location', id, status: 'active' });
 const deactivated = (id: string): Location => ({ resourceType: 'Location', id, status: 'inactive' });
@@ -71,5 +71,41 @@ describe('isEntryAtBookableLocation', () => {
     // judge; the surrounding narrowing logic treats them the same way.
     const hs: { owner: HealthcareService } = { owner: { resourceType: 'HealthcareService', id: 'hs-1' } };
     expect(isEntryAtBookableLocation(hs, mapOf())).toBe(true);
+  });
+});
+
+describe('isEntryAtLocation', () => {
+  const groupAt = (...locationIds: string[]): { owner: HealthcareService } => ({
+    owner: {
+      resourceType: 'HealthcareService',
+      id: 'hs-1',
+      location: locationIds.map((id) => ({ reference: `Location/${id}` })),
+    },
+  });
+
+  it('places a Location-owned schedule only at that Location', () => {
+    expect(isEntryAtLocation({ owner: bookable('loc-1') }, 'loc-1')).toBe(true);
+    expect(isEntryAtLocation({ owner: bookable('loc-1') }, 'loc-2')).toBe(false);
+  });
+
+  it('places a provider schedule at each Location the provider lists', () => {
+    expect(isEntryAtLocation(prAt('loc-1', 'loc-2'), 'loc-2')).toBe(true);
+    expect(isEntryAtLocation(prAt('loc-1'), 'loc-2')).toBe(false);
+    expect(isEntryAtLocation(prAt(), 'loc-1')).toBe(false);
+  });
+
+  it("places a group's own schedule at each Location the group lists", () => {
+    // The reported bug: Add Visit's "Where to book" sent the group's office and got
+    // NO_SCHEDULES_AT_LOCATION, because only Location and provider schedules counted as being there.
+    expect(isEntryAtLocation(groupAt('loc-1', 'loc-2'), 'loc-1')).toBe(true);
+  });
+
+  it("does not place a group's own schedule at a Location the group doesn't list", () => {
+    expect(isEntryAtLocation(groupAt('loc-1'), 'loc-2')).toBe(false);
+    expect(isEntryAtLocation(groupAt(), 'loc-1')).toBe(false);
+  });
+
+  it('passes Practitioner-owned schedules through, as before', () => {
+    expect(isEntryAtLocation({ owner: { resourceType: 'Practitioner', id: 'p-1' } }, 'loc-1')).toBe(true);
   });
 });

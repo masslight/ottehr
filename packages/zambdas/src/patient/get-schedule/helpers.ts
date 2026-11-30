@@ -1,4 +1,4 @@
-import { Location, PractitionerRole } from 'fhir/r4b';
+import { HealthcareService, Location, PractitionerRole } from 'fhir/r4b';
 import { isLocationBookable } from 'utils/lib/fhir/location';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 
@@ -39,5 +39,21 @@ export const isEntryAtBookableLocation = (
 
   // HealthcareService / Practitioner owners have no Location of their own to judge, so they pass
   // through — the same treatment the surrounding narrowing logic gives them.
+  return true;
+};
+
+/**
+ * Whether a schedule operates at `locationId`. A provider is at each Location on its role, and a
+ * group that books on its own schedule is at each Location the group lists, which is where Admin's
+ * Add schedule records the group's office.
+ */
+export const isEntryAtLocation = (entry: ScheduleOwnerEntry, locationId: string): boolean => {
+  if (entry.owner.resourceType === 'Location') return entry.owner.id === locationId;
+  if (entry.owner.resourceType === 'PractitionerRole' || entry.owner.resourceType === 'HealthcareService') {
+    return ((entry.owner as PractitionerRole | HealthcareService).location ?? []).some(
+      (ref) => getIdFromReference(ref.reference) === locationId
+    );
+  }
+  // Practitioner owners have no Location of their own to filter on, so they pass through.
   return true;
 };
