@@ -2,13 +2,14 @@ import { alpha, Box, Button, ButtonBase, Chip, Tooltip, Typography, useTheme } f
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
 import {
-  bookedCount,
+  bookedText,
   editDayHint,
   elsewhereText,
   fitGaps,
   fittingGaps,
   formatShortDate,
   formatTime,
+  holdsTime,
   isNotWorking,
   minutesOpen,
   Now,
@@ -168,9 +169,9 @@ export function MonthCalendar({
                       {DateTime.fromISO(date).day}
                       {day.changed && CHANGED_CHIP}
                     </Typography>
-                    {!hoursMode && bookedCount(day) > 0 && (
+                    {!hoursMode && day.visits.length > 0 && (
                       <Typography variant="caption" color="text.secondary">
-                        {bookedCount(day)} booked
+                        {bookedText(day)}
                       </Typography>
                     )}
                   </Box>
@@ -205,7 +206,13 @@ export function MonthCalendar({
                         <Typography
                           key={v.visit.appointmentId}
                           variant="caption"
-                          sx={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                          sx={{
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            // A no-show stays listed, faded as in Day.
+                            ...(!holdsTime(v) && { opacity: 0.4 }),
+                          }}
                         >
                           <Box component="span" color="text.secondary" sx={{ mr: 0.5 }}>
                             {formatTime(v.start).slice(0, -2)}

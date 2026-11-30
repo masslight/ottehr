@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   assignServiceColors,
   bookedCount,
+  bookedText,
   bookingWarnings,
   buildGroupDay,
   buildProviderDay,
@@ -192,6 +193,8 @@ describe('provider schedule model', () => {
     const day = buildProviderDay(noShow, FIXTURE_DATE);
     expect(day.visits).toHaveLength(3);
     expect(bookedCount(day)).toBe(2);
+    // One provider's Month lists the no-show too, so its count names it and the numbers add up.
+    expect(bookedText(day)).toBe('2 booked · 1 no-show');
     expect(minutesOpen(day, BEFORE)).toBe(340);
     // "N outside" (Month, Week, the editors) leaves the no-show out too: there is nothing to rebook.
     expect(visitsOutside(day.visits, [{ start: H(10), end: H(12) }]).map((v) => v.visit.patientName)).toEqual([
@@ -210,6 +213,7 @@ describe('provider schedule model', () => {
     };
     const open = buildProviderDay(onlyNoShow, FIXTURE_DATE);
     expect(bookedCount(open)).toBe(0);
+    expect(bookedText(open)).toBe('1 no-show');
     expect(minutesOpen(open, BEFORE)).toBe(370);
     expect(bookingWarnings(open, H(9, 40))).toEqual([]);
     expect(fittingGaps(openGaps(open, BEFORE), 30).map((g) => [g.start, g.end])[0]).toEqual([H(8, 30), H(12)]);

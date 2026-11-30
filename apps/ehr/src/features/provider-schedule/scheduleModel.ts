@@ -378,6 +378,13 @@ export const holdsTime = (v: PlacedVisit): boolean => v.visit.status !== 'no sho
 /** "N booked": the day's visits that hold time. */
 export const bookedCount = (day: ProviderDay): number => day.visits.filter(holdsTime).length;
 
+/** One provider's Month: "15 booked · 1 no-show", so the count matches the visits it lists ("" with none). */
+export const bookedText = (day: ProviderDay): string => {
+  const booked = bookedCount(day);
+  const noShows = day.visits.length - booked;
+  return [booked > 0 && `${booked} booked`, noShows > 0 && `${noShows} no-show`].filter(Boolean).join(' · ');
+};
+
 /**
  * Visits at `minute` (for a pooled group, members busy then). A member with no hours then adds no capacity, so
  * their visit (a day-off booking) takes none of the other members' room.
