@@ -18,9 +18,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { DataTableColumn, DataTablePaginationModel } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ClaimsQueueItemStatuses } from 'utils/lib/types/api/rcm-claims/claim.types';
 import { ERA_SOURCE, EraStatus } from 'utils/lib/types/data/billing/billing.constants';
@@ -30,7 +30,7 @@ import { formatAntCaseString } from 'utils/lib/types/data/billing/claim-status';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { searchBillingEras } from '../api/api';
 import { AddMenuButton } from '../components/AddMenuButton';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { DateRangeInput } from '../components/DateInput';
 import { ImportEraDialog } from '../components/ImportEraDialog';
 import { usePayerSearch } from '../components/PayerSelect';
@@ -43,7 +43,7 @@ type Filters = Omit<SearchErasInput, 'offset' | 'pageSize'>;
 const claimsMatchedLabel = (row: EraListItem): string =>
   row.claimCount === 0 ? 'No claims' : `${row.matchedCount}/${row.claimCount} matched`;
 
-const columns: GridColDef<EraListItem>[] = [
+const columns: DataTableColumn<EraListItem>[] = [
   { field: 'checkNumber', headerName: 'Check No.', width: 170 },
   { field: 'paymentDate', headerName: 'Check Date', width: 120 },
   {
@@ -67,7 +67,6 @@ const columns: GridColDef<EraListItem>[] = [
     headerName: 'Source',
     width: 170,
     valueGetter: (_value: unknown, row: EraListItem) => ERA_SOURCE_LABELS[row.source] ?? row.source,
-    display: 'flex',
     renderCell: ({ row }) => (
       <Chip
         label={ERA_SOURCE_LABELS[row.source] ?? row.source}
@@ -85,7 +84,6 @@ const columns: GridColDef<EraListItem>[] = [
     align: 'right',
     headerAlign: 'right',
     valueGetter: (_value: unknown, row: EraListItem) => claimsMatchedLabel(row),
-    display: 'flex',
     renderCell: ({ row }) => (
       <Typography
         variant="body2"
@@ -105,7 +103,7 @@ export default function ERAList(): ReactElement {
   const [totalRows, setTotalRows] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
+  const [paginationModel, setPaginationModel] = useState<DataTablePaginationModel>({ page: 0, pageSize: 25 });
   const [showImportDialog, setShowImportDialog] = useState(false);
 
   // ERA-level filters
@@ -128,7 +126,7 @@ export default function ERAList(): ReactElement {
   const latestRequest = useRef(0);
 
   const fetchEras = useCallback(
-    async (filters: Filters, pagination: GridPaginationModel): Promise<void> => {
+    async (filters: Filters, pagination: DataTablePaginationModel): Promise<void> => {
       if (!oystehrZambda) return;
       clear();
       const requestId = ++latestRequest.current;
@@ -209,7 +207,7 @@ export default function ERAList(): ReactElement {
     [fetchEras, currentFilters, paginationModel]
   );
 
-  const handlePaginationChange = (model: GridPaginationModel): void => {
+  const handlePaginationChange = (model: DataTablePaginationModel): void => {
     setPaginationModel(model);
     void fetchEras(currentFilters(), model);
   };
@@ -413,7 +411,7 @@ export default function ERAList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={eras}
         columns={columns}
         loading={loading}
@@ -422,12 +420,9 @@ export default function ERAList(): ReactElement {
         paginationModel={paginationModel}
         onPaginationModelChange={handlePaginationChange}
         onRowClick={(params) => navigate(`/eras/${params.id}`)}
-        disableRowSelectionOnClick
-        disableColumnMenu
         pageSizeOptions={[25, 50, 100]}
-        slots={dataGridSlots({ showCsvExport: true, csvFileName: 'eras' })}
-        pagination={true}
-        sx={{ ...dataGridSx, height: 'calc(100vh - 430px)' }}
+        csvExportFileName="eras"
+        sx={{ height: 'calc(100vh - 430px)' }}
       />
       {showImportDialog && (
         <ImportEraDialog

@@ -1,72 +1,37 @@
 import { FileDownloadOutlined as FileDownloadOutlinedIcon, NorthEast as DrilldownIcon } from '@mui/icons-material';
-import { Box, Button, CircularProgress, Typography } from '@mui/material';
-import { DataGridProProps, GridColDef, GridPagination, GridToolbarExport } from '@mui/x-data-grid-pro';
-import { ReactElement } from 'react';
+import { Button, CircularProgress, SxProps, Theme } from '@mui/material';
+import { ReactElement, useRef } from 'react';
+import { dataTableClasses } from 'ui-components/lib/components/data-table/classes';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableApi, DataTableColumn, DataTableProps } from 'ui-components/lib/components/data-table/types';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 
 // trailing column marking rows that open a drilldown — same arrow language as CardActionHint
-export const drilldownIndicatorColumn: GridColDef = {
+export const drilldownIndicatorColumn: DataTableColumn = {
   field: 'drilldownIndicator',
   headerName: '',
   width: 44,
   sortable: false,
   filterable: false,
-  disableColumnMenu: true,
+  hideable: false,
+  resizable: false,
+  disableReorder: true,
+  disableExport: true,
   align: 'center',
-  display: 'flex',
   renderCell: () => <DrilldownIcon className="row-drilldown-hint" sx={{ fontSize: 15, color: 'text.disabled' }} />,
 };
 
-export const dataGridSx = {
+const billingTableSx: SxProps<Theme> = {
+  '--DataTable-borderColor': otherColors.lightDivider,
+  '--DataTable-headerBackground': '#FAFAFA',
+  '--DataTable-rowHoverBackground': otherColors.apptHover,
   bgcolor: 'background.paper',
-  border: `1px solid ${otherColors.lightDivider}`,
   borderRadius: 1,
   fontSize: 14,
-  // the header row paints this over `.MuiDataGrid-columnHeaders`, so the colour is set here too
-  '--DataGrid-containerBackground': '#FAFAFA',
-  '& .MuiDataGrid-columnHeaders': {
-    backgroundColor: '#FAFAFA',
-    borderBottom: `1px solid ${otherColors.lightDivider}`,
-  },
-  // column dividers show only while the header is hovered
-  '& .MuiDataGrid-columnSeparator': { visibility: 'hidden' },
-  '& .MuiDataGrid-columnHeaders:hover .MuiDataGrid-columnSeparator': { visibility: 'visible' },
-  '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 500, fontSize: 13, color: 'text.secondary' },
-  '& .MuiDataGrid-cell': {
-    borderBottom: `1px solid ${otherColors.lightDivider}`,
-    fontSize: 14,
-    color: 'text.primary',
-  },
-  '& .MuiDataGrid-row': { cursor: 'pointer' },
-  '& .MuiDataGrid-row:hover': { bgcolor: otherColors.apptHover },
-  // pinned cells paint their own background, so they are given the row's hover colour as well
-  '& .MuiDataGrid-virtualScrollerContent .MuiDataGrid-row:hover': {
-    '& .MuiDataGrid-cell--pinnedLeft, & .MuiDataGrid-cell--pinnedRight': { bgcolor: otherColors.apptHover },
-  },
-  '& .MuiDataGrid-row:hover .row-drilldown-hint': {
-    color: 'primary.main',
-  },
-} as const;
-
-function NoRowsOverlay(): ReactElement {
-  return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-      <Typography color="text.secondary">No results found.</Typography>
-    </Box>
-  );
-}
-
-function LoadingOverlay(): ReactElement {
-  return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-      <CircularProgress size={32} />
-    </Box>
-  );
-}
-
-function CustomToolbar(props?: { fileName?: string }): ReactElement {
-  return <GridToolbarExport csvOptions={{ fileName: props?.fileName ?? 'data-export' }} />;
-}
+  [`& .${dataTableClasses.columnHeaderTitle}`]: { fontWeight: 500, fontSize: 13, color: 'text.secondary' },
+  [`& .${dataTableClasses.row}`]: { cursor: 'pointer' },
+  [`& .${dataTableClasses.row}:hover .row-drilldown-hint`]: { color: 'primary.main' },
+};
 
 function ExportCsvButton({ onExport, exporting }: { onExport: () => void; exporting?: boolean }): ReactElement {
   return (
@@ -81,19 +46,39 @@ function ExportCsvButton({ onExport, exporting }: { onExport: () => void; export
   );
 }
 
-export const dataGridSlots = (props?: {
-  showCsvExport?: boolean;
-  csvFileName?: string;
+export interface BillingDataTableProps<R> extends DataTableProps<R> {
+  // adds an Export button that downloads the table's rows under this file name
+  csvExportFileName?: string;
+  // adds an Export button that runs the page's own export
   onExportCsv?: () => void;
   exporting?: boolean;
-}): DataGridProProps['slots'] => ({
-  noRowsOverlay: NoRowsOverlay,
-  loadingOverlay: LoadingOverlay,
-  pagination: () => (
-    <>
-      {props?.onExportCsv ? <ExportCsvButton onExport={props.onExportCsv} exporting={props.exporting} /> : <></>}
-      {props?.showCsvExport ? <CustomToolbar fileName={props?.csvFileName} /> : <></>}
-      <GridPagination />
-    </>
-  ),
-});
+}
+
+// The billing app's table: the shared data table in the billing look, with the Export button in the
+// footer beside the pagination.
+export function BillingDataTable<R = any>({
+  csvExportFileName,
+  onExportCsv,
+  exporting,
+  sx,
+  ...props
+}: BillingDataTableProps<R>): ReactElement {
+  const ownApiRef = useRef<DataTableApi>(null);
+  const apiRef = props.apiRef ?? ownApiRef;
+  const exportRows = (): void => {
+    if (onExportCsv) onExportCsv();
+    else if ('current' in apiRef) apiRef.current?.exportDataAsCsv({ fileName: csvExportFileName });
+  };
+
+  return (
+    <DataTable
+      noRowsLabel="No results found."
+      footerActions={
+        onExportCsv || csvExportFileName ? <ExportCsvButton onExport={exportRows} exporting={exporting} /> : undefined
+      }
+      {...props}
+      apiRef={apiRef}
+      sx={[billingTableSx, ...(Array.isArray(sx) ? sx : [sx])] as SxProps<Theme>}
+    />
+  );
+}

@@ -1,10 +1,9 @@
-import { GridPaginationModel } from '@mui/x-data-grid-pro';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { EraListItem } from 'utils/lib/types/data/billing/billing.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ERAList from '../../src/pages/ERAList';
+import { findTableRow, getTableRow, queryTableRow, tableHeaders } from './dataTableQueries';
 
 const { searchBillingErasMock } = vi.hoisted(() => ({ searchBillingErasMock: vi.fn() }));
 
@@ -14,47 +13,6 @@ vi.mock('../../src/api/api', () => ({
   importEra: vi.fn(),
 }));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {} }) }));
-
-// DataGridPro doesn't lay out rows under jsdom; render every cell the way the grid would.
-vi.mock('@mui/x-data-grid-pro', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@mui/x-data-grid-pro')>()),
-  DataGridPro: ({
-    rows = [],
-    columns = [],
-    paginationModel,
-    onPaginationModelChange,
-  }: {
-    paginationModel: GridPaginationModel;
-    onPaginationModelChange: (model: GridPaginationModel) => void;
-    rows: Record<string, unknown>[];
-    columns: {
-      field: string;
-      headerName?: string;
-      renderCell?: (params: unknown) => ReactNode;
-      valueFormatter?: (value: unknown) => ReactNode;
-    }[];
-  }) => (
-    <div>
-      <div data-testid="grid-headers">{columns.map((column) => column.headerName).join('|')}</div>
-      <button onClick={() => onPaginationModelChange({ ...paginationModel, page: paginationModel.page + 1 })}>
-        Next page
-      </button>
-      {rows.map((row) => (
-        <div key={String(row.id)} data-testid={`row-${row.id}`}>
-          {columns.map((column) => (
-            <span key={column.field}>
-              {column.renderCell
-                ? column.renderCell({ value: row[column.field], row })
-                : column.valueFormatter
-                ? column.valueFormatter(row[column.field])
-                : (row[column.field] as ReactNode)}
-            </span>
-          ))}
-        </div>
-      ))}
-    </div>
-  ),
-}));
 
 const era = (overrides: Partial<EraListItem>): EraListItem => ({
   id: 'era',
@@ -117,28 +75,27 @@ describe('ERAList', () => {
           unmatchedCount: 1,
         }),
       ],
-      total: 3,
+      // more than one page, so the table offers the next one
+      total: 30,
     });
   });
 
   it('lists each ERA with its billing provider, source and matched claims', async () => {
     renderList();
-    expect(await screen.findByTestId('row-m')).toBeInTheDocument();
-    expect(screen.getByTestId('grid-headers')).toHaveTextContent(
-      'Check No.|Check Date|Amount|Payer|Billing Provider|Source|Claims'
-    );
+    expect(await findTableRow('m')).toBeInTheDocument();
+    expect(tableHeaders()).toBe('Check No.|Check Date|Amount|Payer|Billing Provider|Source|Claims');
 
-    const manual = within(screen.getByTestId('row-m'));
+    const manual = within(getTableRow('m'));
     expect(manual.getByText('Brightside Pediatrics LLC')).toBeInTheDocument();
     expect(manual.getByText('Manual')).toBeInTheDocument();
     expect(manual.getByText('3/3 matched')).toBeInTheDocument();
 
-    const imported = within(screen.getByTestId('row-x'));
+    const imported = within(getTableRow('x'));
     expect(imported.getByText('Imported X12/835')).toBeInTheDocument();
     expect(imported.getByText('4/5 matched')).toBeInTheDocument();
     expect(imported.getByText('-')).toBeInTheDocument();
 
-    expect(within(screen.getByTestId('row-c')).getByText('Clearing House')).toBeInTheDocument();
+    expect(within(getTableRow('c')).getByText('Clearing House')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'ERA Status' })).toHaveTextContent('Active');
     expect(searchBillingErasMock).toHaveBeenLastCalledWith(expect.anything(), {
       status: 'active',
@@ -149,21 +106,21 @@ describe('ERAList', () => {
 
   it('resets pagination on status changes and keeps the status on later pages', async () => {
     renderList();
-    await screen.findByTestId('row-m');
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await findTableRow('m');
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
     expect(searchBillingErasMock).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ status: 'active', offset: 25 })
     );
     searchBillingErasMock.mockResolvedValue({ eras: [era({ id: 'voided' })], total: 30 });
     selectStatus('Voided');
-    expect(await screen.findByTestId('row-voided')).toBeInTheDocument();
-    expect(screen.queryByTestId('row-m')).not.toBeInTheDocument();
+    expect(await findTableRow('voided')).toBeInTheDocument();
+    expect(queryTableRow('m')).not.toBeInTheDocument();
     expect(searchBillingErasMock).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ status: 'voided', offset: 0 })
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
     expect(searchBillingErasMock).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ status: 'voided', offset: 25 })
@@ -179,7 +136,7 @@ describe('ERAList', () => {
 
   it('keeps the selected status when closing the import dialog', async () => {
     renderList();
-    await screen.findByTestId('row-m');
+    await findTableRow('m');
     selectStatus('Voided');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     fireEvent.click(await screen.findByText('Import 835'));
@@ -200,15 +157,15 @@ describe('ERAList', () => {
     searchBillingErasMock.mockResolvedValue({ eras: [era({ id: 'voided' })], total: 1 });
     renderList();
     selectStatus('Voided');
-    await screen.findByTestId('row-voided');
+    await findTableRow('voided');
     await act(async () => resolveActive({ eras: [era({ id: 'active' })], total: 1 }));
-    expect(screen.getByTestId('row-voided')).toBeInTheDocument();
-    expect(screen.queryByTestId('row-active')).not.toBeInTheDocument();
+    expect(getTableRow('voided')).toBeInTheDocument();
+    expect(queryTableRow('active')).not.toBeInTheDocument();
   });
 
   it('cancels a pending text search when changing status or clearing filters', async () => {
     renderList();
-    await screen.findByTestId('row-m');
+    await findTableRow('m');
     vi.useFakeTimers();
     fireEvent.change(screen.getByRole('textbox', { name: 'Check Number' }), { target: { value: 'CHK-1' } });
     selectStatus('Voided');
@@ -235,7 +192,7 @@ describe('ERAList', () => {
 
   it('applies both text filters when they are edited within the debounce window', async () => {
     renderList();
-    await screen.findByTestId('row-m');
+    await findTableRow('m');
     vi.useFakeTimers();
     fireEvent.change(screen.getByRole('textbox', { name: 'Check Number' }), { target: { value: 'CHK-1' } });
     await act(async () => {
