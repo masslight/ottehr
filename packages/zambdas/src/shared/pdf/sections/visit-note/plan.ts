@@ -21,6 +21,7 @@ import { drawRegularText } from '../../helpers/render/regularText';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
 import { AddendumEntry, PdfSection, PlanData } from '../../types';
 import { AllChartData, FullAppointmentResourcePackage } from '../../visit-details-pdf/types';
+import { drawTitledLines } from '../titledLines';
 
 const formatAddendumTimestamp = (timestamp: string | undefined, timezone: string | undefined): string => {
   if (!timestamp) return '';
@@ -212,10 +213,7 @@ export const createPlanSection = <TData extends { plan?: PlanData }>(): PdfSecti
 
       if (hasReferrals(data)) {
         drawBlockHeader(client, styles, 'Referrals', styles.textStyles.blockSubHeader);
-        data.referrals?.forEach((referral) => {
-          drawRegularText(client, styles, referral.title);
-          referral.lines.forEach((line) => drawRegularText(client, styles, line));
-        });
+        drawTitledLines(client, styles, data.referrals ?? []);
         client.drawSeparatedLine(styles.lineStyles.separator);
       }
 

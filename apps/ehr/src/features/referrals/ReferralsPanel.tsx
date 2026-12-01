@@ -1,10 +1,12 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Chip, Skeleton, Typography, useTheme } from '@mui/material';
-import { FC, ReactNode, useState } from 'react';
+import { FC, ReactNode, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { ReferralForm } from './ReferralForm';
+import { REFERRAL_ID_PARAM, referralElementId } from './referralPaths';
 import { ReferralFaxDialog, useReferralFax } from './useReferralFax';
 
 export interface ReferralListState {
@@ -37,11 +39,23 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
   children,
 }) => {
   const theme = useTheme();
+  const [searchParams] = useSearchParams();
+  const linkedId = searchParams.get(REFERRAL_ID_PARAM) ?? undefined;
   const [adding, setAdding] = useState(false);
-  const [expandedId, setExpandedId] = useState<string>();
+  const [expandedId, setExpandedId] = useState(linkedId);
+  const revealedId = useRef<string | undefined>(undefined);
   const { controller, sendFax } = useReferralFax();
   const toggle = (referralId: string): void =>
     setExpandedId((current) => (current === referralId ? undefined : referralId));
+
+  useEffect(() => {
+    if (!linkedId || revealedId.current === linkedId || !referrals.some((referral) => referral.id === linkedId)) {
+      return;
+    }
+    revealedId.current = linkedId;
+    setExpandedId(linkedId);
+    document.getElementById(referralElementId(linkedId))?.scrollIntoView({ block: 'center' });
+  }, [linkedId, referrals]);
 
   return (
     <AccordionCard
@@ -72,8 +86,6 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
     >
       <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
         {isLoading && <Skeleton variant="rounded" height={36} />}
-        {referrals.length > 0 && children({ expandedId, toggle, sendFax })}
-        {!isLoading && referrals.length === 0 && !adding && <Typography color="text.secondary">{emptyText}</Typography>}
         {adding && patientId && (
           <Box sx={{ border: 1, borderColor: 'primary.main', borderRadius: 1 }}>
             {newReferralHeader}
@@ -90,6 +102,8 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
             />
           </Box>
         )}
+        {referrals.length > 0 && children({ expandedId, toggle, sendFax })}
+        {!isLoading && referrals.length === 0 && !adding && <Typography color="text.secondary">{emptyText}</Typography>}
       </Box>
       <ReferralFaxDialog controller={controller} />
     </AccordionCard>
