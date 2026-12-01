@@ -179,6 +179,7 @@ export interface ReferralRecipient {
   personName?: string;
   fax?: string;
   phone?: string;
+  email?: string;
   address?: string;
 }
 
