@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import {
   PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
@@ -179,6 +179,44 @@ describe('ReferralsCard', () => {
     ).not.toBeInTheDocument();
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
     expect(scrollIntoView.mock.contexts[0]).toBe(linked);
+  });
+
+  it('reopens the linked referral when its link is followed again, but not when the list refreshes', async () => {
+    const link = `/in-person/appointment-1/plan?referralId=${referrals[1].id}`;
+    const FollowLink = (): JSX.Element => {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(link)}>Follow the link again</button>;
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[link]}>
+          <ReferralsCard />
+          <FollowLink />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const toggle = await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[1].id));
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    api.listReferrals.mockResolvedValue({
+      referrals: referrals.map((referral) =>
+        referral.id === referrals[1].id ? { ...referral, status: 'sent' } : referral
+      ),
+    });
+    await act(() => client.invalidateQueries());
+    const row = screen.getByTestId(dataTestIds.referrals.row(referrals[1].id));
+    expect(await within(row).findByText('SENT')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Follow the link again' }));
+
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
 
   it('expands a referral into its form, offering the fax when the recipient has a fax number', async () => {

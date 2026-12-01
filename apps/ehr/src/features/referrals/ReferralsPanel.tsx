@@ -1,7 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Chip, Skeleton, Typography, useTheme } from '@mui/material';
 import { FC, ReactNode, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
@@ -40,22 +40,27 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
 }) => {
   const theme = useTheme();
   const [searchParams] = useSearchParams();
+  const { key: navigationKey } = useLocation();
   const linkedId = searchParams.get(REFERRAL_ID_PARAM) ?? undefined;
   const [adding, setAdding] = useState(false);
   const [expandedId, setExpandedId] = useState(linkedId);
-  const revealedId = useRef<string | undefined>(undefined);
+  const revealedNavigation = useRef<string | undefined>(undefined);
   const { controller, sendFax } = useReferralFax();
   const toggle = (referralId: string): void =>
     setExpandedId((current) => (current === referralId ? undefined : referralId));
 
   useEffect(() => {
-    if (!linkedId || revealedId.current === linkedId || !referrals.some((referral) => referral.id === linkedId)) {
+    if (
+      !linkedId ||
+      revealedNavigation.current === navigationKey ||
+      !referrals.some((referral) => referral.id === linkedId)
+    ) {
       return;
     }
-    revealedId.current = linkedId;
+    revealedNavigation.current = navigationKey;
     setExpandedId(linkedId);
     document.getElementById(referralElementId(linkedId))?.scrollIntoView({ block: 'center' });
-  }, [linkedId, referrals]);
+  }, [linkedId, navigationKey, referrals]);
 
   return (
     <AccordionCard
