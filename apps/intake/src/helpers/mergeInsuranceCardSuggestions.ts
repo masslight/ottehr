@@ -1,12 +1,5 @@
 import { GetInsuranceCardSuggestionsResponse } from 'utils/lib/types/api/get-insurance-card-suggestions.types';
 
-/**
- * Combines the OCR suggestions of an insurance card's front and back image field-wise, with front
- * precedence (the same rule the EHR applies in useInsuranceCardExtraction): the back only fills
- * fields the front left empty — e.g. a TRICARE card's Benefits Number, which is printed on the
- * back only. A face that is missing or not a card contributes nothing; when neither face has
- * usable fields the front's (else the back's) response is returned as-is.
- */
 export const mergeInsuranceCardSuggestions = (
   front: GetInsuranceCardSuggestionsResponse | undefined,
   back: GetInsuranceCardSuggestionsResponse | undefined
