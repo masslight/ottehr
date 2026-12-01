@@ -156,10 +156,6 @@ const FileInput: FC<FileInputProps> = ({
         setPendingZ3Upload(undefined);
         setSaveButtonDisabled(false);
 
-        // Suggestions are a nice-to-have on top of the upload, not part of its success/failure.
-        // Insurance cards are OCR'd on BOTH faces (the caller merges front + back): some cards
-        // keep the member ID on the back — a TRICARE card's DoD Benefits Number, for one. Photo ID
-        // is OCR'd on the front only (the back has no fields we use).
         const suggestionsInput = {
           appointmentID: appointmentId,
           fileURL: z3URL,
