@@ -11,6 +11,7 @@ import {
   SaveReferralInput,
 } from 'utils/lib/types/api/referrals/referrals.types';
 import { toAddressBookTag } from 'utils/lib/types/data/address-book';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 
 export const specialtyTag = (specialty: string): string | undefined =>
   specialty && specialty !== OTHER_SPECIALTY_TRANSFER_OPTION ? toAddressBookTag(specialty) || undefined : undefined;
@@ -88,4 +89,11 @@ export const NO_RECIPIENT_SEND_TEXT = 'Pick a recipient with a fax number to sen
 export const faxBlockedReason = (hasRecipient: boolean, fax: string | undefined): string => {
   if (!hasRecipient) return NO_RECIPIENT_SEND_TEXT;
   return fax?.trim() ? '' : NO_FAX_SEND_TEXT;
+};
+
+export const faxStatusText = ({ lastFax, responseDocumentReferenceIds }: ReferralDTO): string | undefined => {
+  if (!lastFax) return undefined;
+  if (lastFax.status === 'sent') return `Fax sent ${lastFax.sentAt ? formatDateForDisplay(lastFax.sentAt) : ''}`.trim();
+  if (responseDocumentReferenceIds.length) return undefined;
+  return lastFax.status === 'failed' ? 'Fax failed, see Fax Logs' : 'Fax pending';
 };

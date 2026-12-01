@@ -55,6 +55,7 @@ import { CloseReferralDialog } from './CloseReferralDialog';
 import { ReferralDocumentsPickerDialog } from './ReferralDocumentsPickerDialog';
 import {
   faxBlockedReason,
+  faxStatusText,
   ReferralFormValues,
   specialtyTag,
   toReferralFormValues,
@@ -277,13 +278,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     if (savedId) void printReferralForm(savedId);
   };
 
-  const lastFaxText = referral?.lastFax
-    ? referral.lastFax.status === 'failed'
-      ? 'Fax failed, see Fax Logs'
-      : referral.lastFax.status === 'sent'
-      ? `Fax sent ${referral.lastFax.sentAt ? formatDateForDisplay(referral.lastFax.sentAt) : ''}`.trim()
-      : 'Fax pending'
-    : undefined;
+  const lastFaxText = referral && faxStatusText(referral);
 
   return (
     <>
