@@ -335,6 +335,33 @@ describe('history rows are written as the DTOs the tabs write', () => {
     expect(unknown.saved[0].allergies?.[0].reactions).toEqual(['hives']);
   });
 
+  it('two suggestions for the same current allergy in one plan keep both sets of reactions', async () => {
+    const charted = { resourceId: 'al-1', name: 'Penicillin', id: '777', current: true, reactions: [] };
+    const h = harness({ chart: { allergies: [charted] } });
+    await runPlan(
+      [
+        { kind: 'add-allergy', display: 'Penicillin', reactions: ['hives'] },
+        { kind: 'add-allergy', display: 'Penicillin', reactions: ['rash'] },
+      ],
+      h.context
+    );
+    expect(h.saved.map((fields) => fields.allergies?.[0].reactions)).toEqual([['hives'], ['hives', 'rash']]);
+  });
+
+  it('a second suggestion for an allergy the same plan added updates that allergy', async () => {
+    const h = harness({
+      matches: { allergies: [{ ...match('a1', 'Penicillin', 1), payload: { id: 777, name: 'Penicillin' } }] },
+    });
+    await runPlan(
+      [
+        { kind: 'add-allergy', display: 'Penicillin', reactions: ['hives'] },
+        { kind: 'add-allergy', display: 'Penicillin', reactions: ['rash'] },
+      ],
+      h.context
+    );
+    expect(h.saved[1].allergies?.[0]).toMatchObject({ resourceId: 'res-1', reactions: ['hives', 'rash'] });
+  });
+
   it('skips an allergy already current on the chart with every suggested reaction', async () => {
     const h = harness({
       chart: { allergies: [{ resourceId: 'al-1', name: 'Penicillin', current: true, reactions: ['hives'] }] },

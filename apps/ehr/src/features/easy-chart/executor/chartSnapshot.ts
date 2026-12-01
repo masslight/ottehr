@@ -62,6 +62,13 @@ export function advanceSnapshot(
   for (const fields of saved) {
     for (const row of fields.examObservations ?? []) next.examRows[row.field] = withCreatedId(row);
     if (fields.emCode) next.emCode = withCreatedId(fields.emCode);
+    // A second suggestion for the same allergy merges into what the first one saved.
+    for (const row of fields.allergies ?? []) {
+      const resourceId = withCreatedId(row).resourceId;
+      if (!resourceId) continue;
+      const others = next.allergies.filter((item) => item.resourceId !== resourceId);
+      next.allergies = row.current ? [...others, { ...row, resourceId }] : others;
+    }
   }
 
   switch (action.kind) {
