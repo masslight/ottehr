@@ -1776,6 +1776,13 @@
       "src": "src/ehr/chart-data/vitals/get-for-list-of-encounters/index",
       "zip": ".dist/zips/get-vitals-for-list-of-encounters.zip"
     },
+    "GET-FLOWSHEET": {
+      "name": "get-flowsheet",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/get-flowsheet/index",
+      "zip": ".dist/zips/get-flowsheet.zip"
+    },
     "CREATE-UPDATE-IMMUNIZATION_ORDER": {
       "name": "create-update-immunization-order",
       "type": "http_auth",
@@ -2198,6 +2205,13 @@
       "runtime": "nodejs22.x",
       "src": "src/ehr/create-patient/index",
       "zip": ".dist/zips/create-patient.zip"
+    },
+    "CHECK-DUPLICATE-PATIENTS": {
+      "name": "check-duplicate-patients",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/check-duplicate-patients/index",
+      "zip": ".dist/zips/check-duplicate-patients.zip"
     },
     "CREATE-FEE-SCHEDULE": {
       "name": "create-fee-schedule",
