@@ -151,7 +151,8 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                   selected={unknownPicked}
                   onClick={() => {
                     setDraft(unknownPicked ? [] : [ALLERGY_REACTION_UNKNOWN]);
-                    close();
+                    // Only picking it closes the list: staff who unpick it go on to pick what they now know.
+                    if (!unknownPicked) close();
                   }}
                 >
                   {ALLERGY_REACTION_UNKNOWN}

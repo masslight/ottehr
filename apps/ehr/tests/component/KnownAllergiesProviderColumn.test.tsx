@@ -383,6 +383,26 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
+    it('unpicking "unknown / patient unsure" keeps the list open and saves nothing yet', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy(['unknown / patient unsure'])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      await user.click(option('unknown / patient unsure'));
+
+      expect(screen.getByRole('listbox', { name: 'Reactions' })).toBeInTheDocument();
+      expect(option('unknown / patient unsure')).toHaveAttribute('aria-selected', 'false');
+      expect(mockSaveMutate).not.toHaveBeenCalled();
+
+      await user.click(option('hives'));
+      await user.click(document.body);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ reactions: ['hives'] })] },
+        expect.any(Object)
+      );
+    });
+
     it('typing narrows the list and "Use …" adds a typed reaction, kept as typed', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy([])] };
