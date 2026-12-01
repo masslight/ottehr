@@ -15,20 +15,18 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import {
-  DataGridPro,
-  GridColDef,
-  GridFilterItem,
-  GridFilterOperator,
-  GridRenderCellParams,
-  GridToolbarContainer,
-  GridToolbarExport,
-} from '@mui/x-data-grid-pro';
 import { useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ROUTER_PATH } from 'src/features/visits/in-person/routing/routesInPerson';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import {
+  DataTableCellParams,
+  DataTableColumn,
+  DataTableFilterItem,
+  DataTableFilterOperator,
+} from 'ui-components/lib/components/data-table/types';
 import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import { getEncountersReport } from '../../api/api';
@@ -65,8 +63,8 @@ function SingleDateFilterInput({
   item,
   applyValue,
 }: {
-  item: GridFilterItem;
-  applyValue: (value: GridFilterItem) => void;
+  item: DataTableFilterItem;
+  applyValue: (value: DataTableFilterItem) => void;
 }): React.ReactElement {
   return (
     <TextField
@@ -85,8 +83,8 @@ function DateRangeFilterInput({
   item,
   applyValue,
 }: {
-  item: GridFilterItem;
-  applyValue: (value: GridFilterItem) => void;
+  item: DataTableFilterItem;
+  applyValue: (value: DataTableFilterItem) => void;
 }): React.ReactElement {
   const [start, end] = Array.isArray(item.value) ? item.value : ['', ''];
   return (
@@ -111,11 +109,11 @@ function DateRangeFilterInput({
   );
 }
 
-const appointmentDateFilterOperators: GridFilterOperator[] = [
+const appointmentDateFilterOperators: DataTableFilterOperator[] = [
   {
     label: 'is',
     value: 'dateIs',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       if (!filterItem.value) return null;
       return (value: unknown) => {
         const iso = value as string;
@@ -124,12 +122,11 @@ const appointmentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: SingleDateFilterInput,
-    getValueAsString: (value: string) => value,
   },
   {
     label: 'is before',
     value: 'dateBefore',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       if (!filterItem.value) return null;
       return (value: unknown) => {
         const iso = value as string;
@@ -138,12 +135,11 @@ const appointmentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: SingleDateFilterInput,
-    getValueAsString: (value: string) => value,
   },
   {
     label: 'is after',
     value: 'dateAfter',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       if (!filterItem.value) return null;
       return (value: unknown) => {
         const iso = value as string;
@@ -152,12 +148,11 @@ const appointmentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: SingleDateFilterInput,
-    getValueAsString: (value: string) => value,
   },
   {
     label: 'is between',
     value: 'dateBetween',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       const [start, end] = Array.isArray(filterItem.value) ? filterItem.value : [null, null];
       if (!start || !end) return null;
       return (value: unknown) => {
@@ -168,8 +163,6 @@ const appointmentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: DateRangeFilterInput,
-    getValueAsString: (value: [string, string]) =>
-      Array.isArray(value) ? `${value[0] ?? ''} – ${value[1] ?? ''}` : '',
   },
 ];
 
@@ -414,24 +407,14 @@ export default function CompleteEncounters(): React.ReactElement {
     void refetch();
   };
 
-  // Custom toolbar component with export and filter functionality
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'complete-encounters-report' }} />
-      </GridToolbarContainer>
-    );
-  };
-
-  const columns: GridColDef[] = useMemo(
+  const columns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'appointmentId',
         headerName: 'Appointment ID',
         width: 320,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const appointmentId = params.value;
 
           const linkPath = `/in-person/${appointmentId}/${ROUTER_PATH.REVIEW_AND_SIGN}`;
@@ -457,8 +440,7 @@ export default function CompleteEncounters(): React.ReactElement {
         headerName: 'Status',
         width: 160,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => (
+        renderCell: (params: DataTableCellParams) => (
           <Chip
             label={params.value}
             color={getStatusColor(params.value as VisitStatusLabel)}
@@ -473,8 +455,7 @@ export default function CompleteEncounters(): React.ReactElement {
         width: 180,
         sortable: true,
         filterOperators: appointmentDateFilterOperators,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const visitType = params.row.visitType;
           const locationId = params.row.locationId;
           const appointmentTime = params.value
@@ -637,7 +618,7 @@ export default function CompleteEncounters(): React.ReactElement {
         </Box>
 
         <Paper sx={{ height: 600, width: '100%' }}>
-          <DataGridPro
+          <DataTable
             rows={encounters}
             columns={columns}
             getRowId={(row) => row.appointmentId}
@@ -651,16 +632,13 @@ export default function CompleteEncounters(): React.ReactElement {
               },
             }}
             pageSizeOptions={[10, 25, 50, 100]}
-            slots={{
-              toolbar: CustomToolbar,
-            }}
-            disableRowSelectionOnClick
+            toolbar={{ columns: true, filters: true, csvExport: { fileName: 'complete-encounters-report' } }}
             sx={{
-              '& .MuiDataGrid-cell': {
+              '& .DataTable-cell': {
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               },
-              '& .MuiDataGrid-columnHeaderTitle': {
+              '& .DataTable-columnHeaderTitle': {
                 fontWeight: 600,
               },
             }}
