@@ -18,6 +18,7 @@ import {
 const emptyChart = (): ChartSnapshot => ({
   diagnoses: [],
   conditions: [],
+  allergies: [],
   examRows: {},
   noteFields: {},
 });
@@ -310,6 +311,40 @@ describe('history rows are written as the DTOs the tabs write', () => {
     const saved = h.saved[0].allergies ?? [];
     expect(saved[0]).toMatchObject({ name: 'Penicillin', id: '777', current: true });
     expect(typeof saved[0].lastUpdated).toBe('string');
+  });
+
+  it('writes a new allergy with its suggested reactions', async () => {
+    const h = harness({
+      matches: { allergies: [{ ...match('a1', 'Penicillin', 1), payload: { id: 777, name: 'Penicillin' } }] },
+    });
+    await runPlan([{ kind: 'add-allergy', display: 'penicillin', reactions: ['hives', 'rash'] }], h.context);
+    expect(h.saved[0].allergies?.[0]).toMatchObject({ name: 'Penicillin', reactions: ['hives', 'rash'] });
+  });
+
+  it('adds new reactions to an allergy already current on the chart, keeping its own and clearing unknown', async () => {
+    const charted = { resourceId: 'al-1', name: 'Penicillin', id: '777', current: true, reactions: ['swollen lips'] };
+    const h = harness({ chart: { allergies: [charted] } });
+    const { steps } = await runPlan([{ kind: 'add-allergy', display: 'penicillin', reactions: ['hives'] }], h.context);
+    expect(steps[0].outcome?.status).toBe('applied');
+    expect(h.saved).toEqual([{ allergies: [{ ...charted, reactions: ['hives', 'swollen lips'] }] }]);
+
+    const unknown = harness({
+      chart: { allergies: [{ ...charted, reactions: ['unknown / patient unsure'] }] },
+    });
+    await runPlan([{ kind: 'add-allergy', display: 'Penicillin', reactions: ['hives'] }], unknown.context);
+    expect(unknown.saved[0].allergies?.[0].reactions).toEqual(['hives']);
+  });
+
+  it('skips an allergy already current on the chart with every suggested reaction', async () => {
+    const h = harness({
+      chart: { allergies: [{ resourceId: 'al-1', name: 'Penicillin', current: true, reactions: ['hives'] }] },
+    });
+    const { steps } = await runPlan([{ kind: 'add-allergy', display: 'penicillin', reactions: ['hives'] }], h.context);
+    expect(steps[0].outcome).toMatchObject({
+      status: 'skipped',
+      reason: expect.stringMatching(/already on the chart/),
+    });
+    expect(h.saved).toEqual([]);
   });
 
   it('charts a past medical history item from its validated code without a catalogue', async () => {

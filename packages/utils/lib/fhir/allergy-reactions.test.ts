@@ -6,7 +6,9 @@ import {
   allergyReactionsToFhir,
   formatAllergyWithReactions,
   isDangerousAllergyReaction,
+  mergeAllergyReactions,
   normalizeAllergyReactions,
+  suggestedAllergyReactions,
 } from './allergy-reactions';
 
 const SNOMED = 'http://snomed.info/sct';
@@ -117,5 +119,21 @@ describe('formatAllergyWithReactions', () => {
     expect(formatAllergyWithReactions('Aspirin', [ALLERGY_REACTION_UNKNOWN])).toBe('Aspirin (reaction unknown)');
     expect(formatAllergyWithReactions('Tree Nuts', [])).toBe('Tree Nuts');
     expect(formatAllergyWithReactions('Tree Nuts', undefined)).toBe('Tree Nuts');
+  });
+});
+
+describe('AI suggestions', () => {
+  it('suggestedAllergyReactions keeps list reactions only, in list order, never unknown', () => {
+    expect(
+      suggestedAllergyReactions(['Rash', 'swollen lips', ALLERGY_REACTION_UNKNOWN, 'hives', 7, { code: 'x' }])
+    ).toEqual(['hives', 'rash']);
+    expect(suggestedAllergyReactions('hives')).toEqual([]);
+    expect(suggestedAllergyReactions(undefined)).toEqual([]);
+  });
+
+  it('mergeAllergyReactions keeps the existing reactions and clears unknown', () => {
+    expect(mergeAllergyReactions(['swollen lips', 'rash'], ['hives'])).toEqual(['hives', 'rash', 'swollen lips']);
+    expect(mergeAllergyReactions([ALLERGY_REACTION_UNKNOWN], ['hives'])).toEqual(['hives']);
+    expect(mergeAllergyReactions(undefined, ['hives'])).toEqual(['hives']);
   });
 });

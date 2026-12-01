@@ -2,6 +2,7 @@
 // text and the runtime validation of every action kind. Pinned by registry.test.ts.
 
 import { z } from 'zod';
+import { ALLERGY_REACTIONS, suggestedAllergyReactions } from '../fhir/allergy-reactions';
 import {
   Action,
   ACTION_KINDS,
@@ -130,6 +131,16 @@ export const CAPABILITIES = {
     shape: z.object({
       display: field.display('The allergen ("Penicillin", "Peanuts").'),
       searchTerms: field.searchTerms(),
+      // The model may only pick from the reaction list; a name not on it is dropped, never charted as text.
+      reactions: z
+        .preprocess(
+          suggestedAllergyReactions,
+          z.array(z.enum(ALLERGY_REACTIONS.map((reaction) => reaction.label) as [string, ...string[]]))
+        )
+        .describe(
+          'The reactions the patient had to this allergen, ONLY as stated, ONLY from the listed values. Empty when no reaction is stated.'
+        )
+        .optional(),
     }),
     promptDoc: `an allergy the provider states the patient HAS, or
   directs to be added to the allergy list. REQUIRED whenever one is stated, and SEPARATE from any
@@ -139,7 +150,10 @@ export const CAPABILITIES = {
   entry. "sulfa"/"sulfonamide" alone collides with sulfonamide DIURETICS and with the salt word
   "sulfate", so a sulfa ANTIBIOTIC reaction is display "Sulfonamide Antibiotics", searchTerms
   ["sulfonamide antibiotic","sulfamethoxazole","sulfa antibiotic"] — NOT display "Sulfa".
-  Prefer the specific agent or class for other drug allergies ("penicillin" → Penicillins).`,
+  Prefer the specific agent or class for other drug allergies ("penicillin" → Penicillins).
+  REACTIONS: list each reaction stated for this allergen ("penicillin gave her hives" → reactions
+  ["hives"]), picked from the listed values only; leave it out when no reaction is stated. An allergen
+  already on the chart with a newly stated reaction is still an add-allergy, carrying that reaction.`,
   },
 
   'add-condition': {

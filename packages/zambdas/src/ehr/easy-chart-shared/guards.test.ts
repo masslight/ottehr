@@ -141,6 +141,31 @@ describe('model output normalization', () => {
   });
 });
 
+describe('allergy reactions', () => {
+  it('keeps only reactions on the reaction list, by their list names, and never "unknown"', async () => {
+    const { actions } = await run(
+      [
+        {
+          kind: 'add-allergy',
+          display: 'Penicillins',
+          reactions: ['Rash', 'hives', 'swollen lips', 'unknown / patient unsure', 'http://snomed.info/sct|39579001'],
+        },
+      ],
+      'penicillin gave her hives and a rash'
+    );
+    expect(actions[0]).toMatchObject({ kind: 'add-allergy', display: 'Penicillins', reactions: ['hives', 'rash'] });
+  });
+
+  it('keeps the allergy when none of its reactions is on the list', async () => {
+    const { actions } = await run(
+      [{ kind: 'add-allergy', display: 'Penicillins', reactions: ['swollen lips'] }],
+      'penicillin allergy'
+    );
+    expect(actions).toHaveLength(1);
+    expect(actions[0].reactions ?? []).toEqual([]);
+  });
+});
+
 describe('numeric coercion (digit-loop guard undo)', () => {
   it('restores a numeric field the schema declared as a string', async () => {
     const { actions } = await run(

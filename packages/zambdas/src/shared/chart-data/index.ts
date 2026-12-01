@@ -28,7 +28,11 @@ import {
   Task,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { allergyReactionsFromFhir, allergyReactionsToFhir } from 'utils/lib/fhir/allergy-reactions';
+import {
+  allergyReactionsFromFhir,
+  allergyReactionsToFhir,
+  suggestedAllergyReactions,
+} from 'utils/lib/fhir/allergy-reactions';
 import { getCptBillableUnitsFromCoding } from 'utils/lib/fhir/billing';
 import {
   ACCIDENT_STATE_EXTENSION,
@@ -1431,7 +1435,8 @@ export function makeObservationDTO(observation: Observation): null | Observation
               Array.isArray(parsed.searchTerms) && parsed.searchTerms.every((t: unknown) => typeof t === 'string')
                 ? parsed.searchTerms
                 : [];
-            return { display: parsed.display, searchTerms };
+            const reactions = suggestedAllergyReactions(parsed.reactions);
+            return { display: parsed.display, searchTerms, ...(reactions.length ? { reactions } : {}) };
           }
         } catch {
           // Legacy plain-string component — use as display, leave searchTerms empty

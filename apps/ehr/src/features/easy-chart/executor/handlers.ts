@@ -5,6 +5,7 @@
 import { buildExamLeafCatalogue, ExamLeaf } from 'utils/lib/config-helpers/exam-leaves';
 import { chartableFollowUpDays, PlannableVitalField } from 'utils/lib/easy-chart/actions';
 import { chartKeyForNoteField, NOTE_FIELD_LABELS } from 'utils/lib/easy-chart/note-fields';
+import { mergeAllergyReactions, normalizeAllergyReactions } from 'utils/lib/fhir/allergy-reactions';
 import { HeightMeasurement } from 'utils/lib/helpers/vitals/vitals-height.helper';
 import { fahrenheitToCelsius } from 'utils/lib/helpers/vitals/vitals-temperature.helper';
 import { lbsToKg } from 'utils/lib/helpers/vitals/vitals-weight.helper';
@@ -208,9 +209,20 @@ export const HANDLERS: HandlerTable = {
     return applied([], { note: 'suggested only — not applied', matchedId: action.templateId });
   },
 
-  // The same row the Allergies tab writes for an eRx pick.
-  'add-allergy': async (action, context) =>
-    addFromCatalogue(action, context, {
+  // The same row the Allergies tab writes for an eRx pick. An allergy already current on the chart gets the
+  // new reactions instead (keeping its own); an inactive one does not count, so a new allergy is added.
+  'add-allergy': async (action, context) => {
+    const reactions = action.reactions ?? [];
+    const name = action.display.trim().toLowerCase();
+    const charted = context.chart.allergies.find((allergy) => (allergy.name ?? '').trim().toLowerCase() === name);
+    if (charted) {
+      const merged = mergeAllergyReactions(charted.reactions, reactions);
+      if (merged.join('\n') === normalizeAllergyReactions(charted.reactions).join('\n')) {
+        return skipped(`"${charted.name}" is already on the chart`);
+      }
+      return applied(await context.writer.save({ allergies: [{ ...charted, reactions: merged }] }));
+    }
+    return addFromCatalogue(action, context, {
       search: withErxId(context.catalogue.allergies),
       noun: 'allergy',
       write: (match) =>
@@ -219,12 +231,14 @@ export const HANDLERS: HandlerTable = {
             {
               name: match.display,
               id: erxId(match.payload),
+              ...(reactions.length ? { reactions } : {}),
               current: true,
               lastUpdated: new Date().toISOString(),
             },
           ],
         }),
-    }),
+    });
+  },
 
   // No catalogue: the server already confirmed the ICD-10 code, exactly as for add-diagnosis.
   'add-condition': async (action, context) => {

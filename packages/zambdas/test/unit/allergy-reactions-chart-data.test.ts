@@ -2,7 +2,7 @@ import { ALLERGY_REACTION_UNKNOWN } from 'utils/lib/fhir/allergy-reactions';
 import { AllergyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { describe, expect, it } from 'vitest';
 import { validateRequestParameters } from '../../src/ehr/save-chart-data/validateRequestParameters';
-import { makeAllergyDTO, makeAllergyResource } from '../../src/shared/chart-data';
+import { makeAllergyDTO, makeAllergyResource, makeObservationDTO } from '../../src/shared/chart-data';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
 const roundTrip = (data: AllergyDTO): AllergyDTO =>
@@ -63,5 +63,33 @@ describe('save-chart-data validation: allergy reactions', () => {
     expect(() => validateRequestParameters(createMockZambdaInput(body([{ system: 'x', code: 'y' }])))).toThrow();
     expect(() => validateRequestParameters(createMockZambdaInput(body('hives')))).toThrow();
     expect(() => validateRequestParameters(createMockZambdaInput(body(['x'.repeat(201)])))).toThrow();
+  });
+});
+
+describe('Oystehr AI allergy items: reactions', () => {
+  it('reads back only reactions on the reaction list, never "unknown"', () => {
+    const dto = makeObservationDTO({
+      resourceType: 'Observation',
+      id: 'obs-1',
+      status: 'final',
+      code: { text: 'ai-allergies' },
+      meta: { tag: [{ code: 'ai-allergies' }] },
+      valueString: 'Allergic to penicillin (hives).',
+      component: [
+        {
+          code: { text: 'ai-allergies' },
+          valueString: JSON.stringify({
+            display: 'penicillin',
+            searchTerms: ['penicillin'],
+            reactions: ['Hives', 'swollen lips', ALLERGY_REACTION_UNKNOWN, { code: '39579001' }],
+          }),
+        },
+        { code: { text: 'ai-allergies' }, valueString: JSON.stringify({ display: 'tree nuts', searchTerms: [] }) },
+      ],
+    });
+    expect(dto && 'items' in dto ? dto.items : undefined).toEqual([
+      { display: 'penicillin', searchTerms: ['penicillin'], reactions: ['hives'] },
+      { display: 'tree nuts', searchTerms: [] },
+    ]);
   });
 });

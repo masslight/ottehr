@@ -100,6 +100,19 @@ export const allergyReactionsFromFhir = (reactions: readonly AllergyIntoleranceR
   return normalizeAllergyReactions(names);
 };
 
+/** AI suggestions (AutoChart, Oystehr AI): only reactions on the list, by their list name, in list order.
+ * Anything else the model returns is dropped, and "unknown / patient unsure" is never suggested. */
+export const suggestedAllergyReactions = (raw: unknown): string[] =>
+  Array.isArray(raw)
+    ? ALLERGY_REACTIONS.filter((reaction) =>
+        raw.some((name) => typeof name === 'string' && sameText(name, reaction.label))
+      ).map((reaction) => reaction.label)
+    : [];
+
+/** A suggestion added to an allergy keeps the reactions it has; a new reaction clears "unknown". */
+export const mergeAllergyReactions = (current: readonly string[] | undefined, added: readonly string[]): string[] =>
+  normalizeAllergyReactions([...(current ?? []), ...added]);
+
 /** Review & Sign and the PDFs: "Aspirin (hives, itching)", "Aspirin (reaction unknown)", or the name only. */
 export const formatAllergyWithReactions = (name: string, reactions: readonly string[] | undefined): string => {
   const list = normalizeAllergyReactions(reactions);

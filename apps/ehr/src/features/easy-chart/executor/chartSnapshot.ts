@@ -21,6 +21,7 @@ export function buildChartSnapshot(chartData: GetChartDataResponse | undefined):
     conditions: withId(chartData?.conditions)
       .map((condition) => ({ resourceId: condition.resourceId, display: condition.display ?? condition.code ?? '' }))
       .filter((condition) => condition.display.trim().length > 0),
+    allergies: withId(chartData?.allergies).filter((allergy) => allergy.current),
     examRows: Object.fromEntries((chartData?.examObservations ?? []).map((row) => [row.field, row])),
     emCode: chartData?.emCode,
     // By storage key, the key a note write uses.

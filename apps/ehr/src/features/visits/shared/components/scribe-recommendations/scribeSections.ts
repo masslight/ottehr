@@ -127,7 +127,11 @@ export const describeRecommendation = (rec: ScribeRecommendation): Recommendatio
         detail: detailOf(rec),
       };
     case 'allergy':
-      return { primary: rec.name, detail: detailOf(rec) };
+      return {
+        primary: rec.name,
+        secondary: rec.reactions?.length ? rec.reactions.join(', ') : undefined,
+        detail: detailOf(rec),
+      };
     case 'medication': {
       const details = [rec.strength, rec.doseForm].filter(Boolean);
       return {

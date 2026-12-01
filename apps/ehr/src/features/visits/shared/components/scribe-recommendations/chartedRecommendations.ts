@@ -18,8 +18,8 @@ import { ScribeRecommendation } from './types';
 
 export interface ChartedState {
   diagnosisCodes: Set<string>;
-  /** Current allergies only; an inactive one does not count as charted. */
-  allergyNames: Set<string>;
+  /** Current allergies only, by name, with their reactions; an inactive one does not count as charted. */
+  allergyReactions: Map<string, string[]>;
   /** Active medications only. */
   medicationNames: Set<string>;
   /** ROS fields recorded as true, keyed the way the ROS table keys them. */
@@ -48,8 +48,10 @@ export const buildChartedState = ({
   vitals: GetVitalsResponseData | undefined;
 }): ChartedState => ({
   diagnosisCodes: new Set((chartData?.diagnosis ?? []).map((diagnosis) => diagnosis.code)),
-  allergyNames: new Set(
-    (chartData?.allergies ?? []).filter((allergy) => allergy.current).map((allergy) => normalizeName(allergy.name))
+  allergyReactions: new Map(
+    (chartData?.allergies ?? [])
+      .filter((allergy) => allergy.current)
+      .map((allergy) => [normalizeName(allergy.name), allergy.reactions ?? []])
   ),
   medicationNames: new Set(
     (chartData?.medications ?? [])
@@ -94,8 +96,11 @@ export const isAlreadyCharted = (recommendation: ScribeRecommendation, snapshot:
       );
     case 'diagnosis':
       return snapshot.diagnosisCodes.has(recommendation.code);
-    case 'allergy':
-      return snapshot.allergyNames.has(normalizeName(recommendation.name));
+    case 'allergy': {
+      // Charted only while it already has every suggested reaction: a new one is added to that allergy.
+      const reactions = snapshot.allergyReactions.get(normalizeName(recommendation.name));
+      return reactions !== undefined && (recommendation.reactions ?? []).every((name) => reactions.includes(name));
+    }
     case 'medication':
       return snapshot.medicationNames.has(normalizeName(recommendation.name));
     case 'vital-weight':

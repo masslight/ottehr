@@ -20,8 +20,11 @@ import { HospitalizationOptions } from 'src/features/visits/in-person/components
 import { AiSectionHeader } from 'src/features/visits/shared/components/AiSection';
 import { SURGICAL_HISTORY_OPTIONS } from 'src/features/visits/shared/components/medical-history-tab/SurgicalHistory/surgicalHistoryOptions';
 import { getSource } from 'src/features/visits/shared/components/OttehrAi';
+import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useChartDataArrayValue } from 'src/features/visits/shared/hooks/useChartDataArrayValue';
+import { useSaveChartData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { mergeAllergyReactions, normalizeAllergyReactions } from 'utils/lib/fhir/allergy-reactions';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { AiObservationField } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import {
@@ -320,6 +323,8 @@ export default function AiSuggestion({
   const { onSubmit: addMedication } = useChartDataArrayValue('medications');
 
   const { onSubmit: addAllergy } = useChartDataArrayValue('allergies');
+  const { mutateAsync: saveChartData } = useSaveChartData();
+  const { chartDataSetState } = useChartData({ refetchOnMount: false });
   const { onSubmit: addCondition } = useChartDataArrayValue('conditions');
   const { onSubmit: addSurgicalHistory } = useChartDataArrayValue('surgicalHistory');
   const { onSubmit: addHospitalization } = useChartDataArrayValue('episodeOfCare');
@@ -455,12 +460,41 @@ export default function AiSuggestion({
             status: 'active',
           } as MedicationDTO);
         } else if (fieldType === 'allergies') {
-          await addAllergy({
-            name: result.name,
-            id: result.id?.toString(),
-            current: true,
-            lastUpdated: new Date().toISOString(),
-          } as AllergyDTO);
+          // The item's reactions were filtered to the reaction list on the server.
+          const reactions =
+            content
+              ?.flatMap((observation) => ('items' in observation && observation.items) || [])
+              .find((item) => item.display === itemDisplay)?.reactions ?? [];
+          const name = result.name.trim().toLowerCase();
+          const charted = chartData?.allergies?.find(
+            (allergy) => allergy.current && allergy.resourceId && (allergy.name ?? '').trim().toLowerCase() === name
+          );
+          if (charted) {
+            // Already current on the chart: add the new reactions to it (keeping its own), or nothing.
+            const merged = mergeAllergyReactions(charted.reactions, reactions);
+            if (merged.join('\n') !== normalizeAllergyReactions(charted.reactions).join('\n')) {
+              const response = await saveChartData({ allergies: [{ ...charted, reactions: merged }] });
+              const updated = response.chartData.allergies?.[0];
+              if (updated) {
+                chartDataSetState((previous) => ({
+                  chartData: {
+                    ...previous.chartData!,
+                    allergies: previous.chartData?.allergies?.map((allergy) =>
+                      allergy.resourceId === updated.resourceId ? updated : allergy
+                    ),
+                  },
+                }));
+              }
+            }
+          } else {
+            await addAllergy({
+              name: result.name,
+              id: result.id?.toString(),
+              ...(reactions.length ? { reactions } : {}),
+              current: true,
+              lastUpdated: new Date().toISOString(),
+            } as AllergyDTO);
+          }
         } else if (fieldType === 'conditions') {
           await addCondition({
             code: result.code,
@@ -487,7 +521,17 @@ export default function AiSuggestion({
         }
       }
     },
-    [addMedication, addAllergy, addCondition, addSurgicalHistory, addHospitalization]
+    [
+      addMedication,
+      addAllergy,
+      addCondition,
+      addSurgicalHistory,
+      addHospitalization,
+      content,
+      chartData,
+      saveChartData,
+      chartDataSetState,
+    ]
   );
 
   function getDocumentReferenceSource(
