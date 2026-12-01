@@ -1,21 +1,17 @@
 import { otherColors } from '@ehrTheme/colors';
 import {
-  Autocomplete,
   Box,
-  Card,
   CircularProgress,
   debounce,
   Divider,
   FormControlLabel,
-  Stack,
   Switch,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
-import { ErxSearchAllergensResponse } from '@oystehr/sdk';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo, useRef, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
 import { RoundedButton } from 'src/components/RoundedButton';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { sortByRecencyAndStatus } from 'src/helpers';
@@ -26,14 +22,15 @@ import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { AllergyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { AllergyQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { DeleteIconButton } from '../../../../../components/DeleteIconButton';
+import {
+  MEDICATION_MENU_PAPER_SX,
+  MedicationMenu,
+} from '../../../in-person/components/medication-administration/medication-editable-card/OrderSentences';
+import { PopoverBlank, Sentence, TextBlank } from '../../../in-person/components/procedures/narrative/InlineBlanks';
 import { useChartData } from '../../hooks/useChartData';
 import { useChartDataArrayValue } from '../../hooks/useChartDataArrayValue';
 import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
-import {
-  ExtractObjectType,
-  useGetAllergiesSearch,
-  useTriggerErxPatientSync,
-} from '../../stores/appointment/appointment.queries';
+import { useGetAllergiesSearch, useTriggerErxPatientSync } from '../../stores/appointment/appointment.queries';
 import {
   ChartDataState,
   useAppointmentData,
@@ -41,7 +38,6 @@ import {
   useSaveChartData,
 } from '../../stores/appointment/appointment.store';
 import { ProviderSideListSkeleton } from '../ProviderSideListSkeleton';
-import { QuickPicksButton } from '../QuickPicksButton';
 
 export const KnownAllergiesProviderColumn: FC = () => {
   const { chartData, isLoading: isChartDataLoading } = useChartData();
@@ -63,7 +59,7 @@ export const KnownAllergiesProviderColumn: FC = () => {
 
       {length > 0 && !isChartDataLoading && (
         <Box
-          sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
+          sx={{ display: 'flex', flexDirection: 'column', gap: isReadOnly ? 1 : 0 }}
           data-testid={dataTestIds.allergies.knownAllergiesList}
         >
           {allergies.map((value, index) => (
@@ -202,24 +198,33 @@ const AllergyListItem: FC<{
     );
   };
 
+  const nameSx = { fontWeight: 600, color: !value.current ? 'text.secondary' : undefined };
   return (
     <Box
-      sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1,
+        ...(isReadOnly ? {} : { py: '10px', borderBottom: `1px solid ${otherColors.solidLine}` }),
+      }}
       data-testid={dataTestIds.allergies.knownAllergiesListItem}
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography
-          sx={{
-            color: (theme) => (!value.current ? theme.palette.text.secondary : undefined),
-          }}
-        >
+      {isReadOnly ? (
+        <Typography sx={{ color: (theme) => (!value.current ? theme.palette.text.secondary : undefined) }}>
           {value.name}
-          {isReadOnly &&
-            ` | ${value.current ? 'Current' : 'Inactive now'}${value.note ? ' | Note: ' + value.note : ''}`}
+          {` | ${value.current ? 'Current' : 'Inactive now'}${value.note ? ' | Note: ' + value.note : ''}`}
         </Typography>
-
-        {!isReadOnly && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+      ) : (
+        <Box sx={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
+          <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
+            <Sentence>
+              <Box component="strong" sx={nameSx}>
+                {value.name}
+              </Box>
+              .
+            </Sentence>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pt: '2px' }}>
             <FormControlLabel
               control={<Switch checked={value.current} onChange={(e) => updateCurrent(e.target.checked)} />}
               label={value.current ? 'Current' : 'Inactive now'}
@@ -239,8 +244,8 @@ const AllergyListItem: FC<{
               dataTestId={dataTestIds.allergies.knownAllergiesListItemDeleteButton}
             />
           </Box>
-        )}
-      </Box>
+        </Box>
+      )}
 
       {!value.current && !isReadOnly && (
         <TextField
@@ -264,46 +269,47 @@ const AllergyListItem: FC<{
         />
       )}
 
-      {index + 1 !== length && <Divider />}
+      {isReadOnly && index + 1 !== length && <Divider />}
     </Box>
   );
 };
+
+const OTHER_ALLERGY = 'Other';
+const QUICK_PICK_LIMIT = 10;
+const SEARCH_MIN_LENGTH = 3;
+
+interface PickedAllergen {
+  name: string;
+  id?: string;
+}
 
 const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange }) => {
   const { quickPicks: allergyQuickPicks, loading: allergyQuickPicksLoading } = useMergedAllergyQuickPicks();
   const { chartData, isChartDataLoading, setPartialChartData } = useChartData();
   const { onSubmit, isLoading } = useChartDataArrayValue('allergies');
 
-  const methods = useForm<{ value: ExtractObjectType<ErxSearchAllergensResponse> | null; otherAllergyName: string }>({
-    defaultValues: { value: null, otherAllergyName: '' },
-  });
-
-  const { control, reset, handleSubmit } = methods;
+  const [picked, setPicked] = useState<PickedAllergen | null>(null);
+  // "Other" picked: the blank becomes a text box for the allergy's name.
+  const [otherName, setOtherName] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
-  const [isOtherOptionSelected, setIsOtherOptionSelected] = useState(false);
   const { isFetching: isSearching, data } = useGetAllergiesSearch(debouncedSearchTerm);
 
-  const allergiesSearchOptions = useMemo(() => {
+  const allergiesSearchResults = useMemo(() => {
     if (!data || isSearching) return [];
-
-    // Process the data to include brand name
-    const allergiesWithBrand = data.map((allergy) => {
-      const brandName = allergy.brandName;
-      if (brandName && brandName !== allergy.name) {
-        return {
-          ...allergy,
-          name: `${allergy.name} (${brandName})`,
-        };
-      }
-      return allergy;
-    });
-
-    return [...allergiesWithBrand, { name: 'Other' } as unknown as ExtractObjectType<ErxSearchAllergensResponse>];
+    // A brand name different from the name shows in parentheses, and that is the saved name.
+    return data.map((allergy) => ({
+      name:
+        allergy.brandName && allergy.brandName !== allergy.name
+          ? `${allergy.name} (${allergy.brandName})`
+          : allergy.name,
+      id: allergy.id?.toString(),
+    }));
   }, [data, isSearching]);
 
   const debouncedHandleInputChange = useMemo(
     () =>
-      debounce((data) => {
+      debounce((data: string) => {
         if (data.length > 2) {
           setDebouncedSearchTerm(data);
         }
@@ -311,47 +317,46 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
     []
   );
 
-  const handleSelectOption = async (data: ExtractObjectType<ErxSearchAllergensResponse> | null): Promise<void> => {
-    if (data) {
-      const newValue = {
-        name: data.name,
-        id: data.id?.toString(),
-        current: true,
-        lastUpdated: new Date().toISOString(),
-      };
-      const prevAllergies = [...(chartData?.allergies ?? [])];
+  const resetDraft = (): void => {
+    setPicked(null);
+    setOtherName(null);
+  };
 
-      try {
-        setPartialChartData(
-          {
-            allergies: [...(chartData?.allergies || []), newValue],
-          },
-          { invalidateQueries: false }
-        );
-        await onSubmit(newValue);
-        onAllergyChange();
-        reset({ value: null, otherAllergyName: '' });
-        setIsOtherOptionSelected(false);
-      } catch {
-        // Rollback to previous state
-        setPartialChartData({
-          allergies: prevAllergies,
-        });
-      }
+  const handleSelectOption = async (allergen: PickedAllergen): Promise<void> => {
+    const newValue = {
+      name: allergen.name,
+      id: allergen.id,
+      current: true,
+      lastUpdated: new Date().toISOString(),
+    };
+    const prevAllergies = [...(chartData?.allergies ?? [])];
+
+    try {
+      setPartialChartData(
+        {
+          allergies: [...(chartData?.allergies || []), newValue],
+        },
+        { invalidateQueries: false }
+      );
+      await onSubmit(newValue);
+      onAllergyChange();
+      resetDraft();
+    } catch {
+      // Rollback to previous state
+      setPartialChartData({
+        allergies: prevAllergies,
+      });
     }
   };
 
   const handleQuickPickSelect = async (quickPick: (typeof allergyQuickPicks)[number]): Promise<void> => {
-    const quickPickAsAllergy = {
-      name: quickPick.name,
-      id: quickPick.allergyId,
-    } as ExtractObjectType<ErxSearchAllergensResponse>;
-    await handleSelectOption(quickPickAsAllergy);
+    await handleSelectOption({ name: quickPick.name, id: quickPick.allergyId?.toString() });
   };
 
   const handleQuickPickSelectRef = useRef(handleQuickPickSelect);
   handleQuickPickSelectRef.current = handleQuickPickSelect;
 
+  // The search bar's "Add Allergy" is a quick add from any screen of the visit: it saves straight away.
   const commandPaletteItems = useMemo(
     () =>
       allergyQuickPicks.map((quickPick) => ({
@@ -369,110 +374,125 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   }, []);
   usePendingQuickPick('allergies', handlePendingQuickPick);
 
-  const onSubmitForm = async (data: {
-    value: ExtractObjectType<ErxSearchAllergensResponse> | null;
-    otherAllergyName: string;
-  }): Promise<void> => {
-    if (data.value) {
-      const allergyData = {
-        ...data.value,
-        name: 'Other' + (data.otherAllergyName ? ` (${data.otherAllergyName})` : ''),
-      };
-      await handleSelectOption(allergyData);
-    }
-  };
+  const otherTyped = otherName?.trim();
+  const draftAllergen: PickedAllergen | null =
+    otherName !== null ? (otherTyped ? { name: `${OTHER_ALLERGY} (${otherTyped})` } : null) : picked;
+
+  const busyReason = isLoading ? 'Saving…' : isChartDataLoading ? 'Loading…' : undefined;
+  const addDisabledReason =
+    busyReason ??
+    (draftAllergen ? undefined : otherName !== null ? 'Type the allergy name first' : 'Pick an agent/substance first');
+
+  const searchReady = query.length >= SEARCH_MIN_LENGTH;
+  const searchSettled = searchReady && query === debouncedSearchTerm && !isSearching;
+  const searchItems = searchSettled
+    ? [
+        ...allergiesSearchResults.map((result, index) => ({ value: String(index), label: result.name })),
+        { value: OTHER_ALLERGY, label: OTHER_ALLERGY },
+      ]
+    : [];
+  const searchMessage = !searchReady
+    ? 'Type to search medications, foods and other substances'
+    : !searchSettled
+    ? 'Loading…'
+    : allergiesSearchResults.length === 0
+    ? 'Nothing found for this search'
+    : undefined;
+
+  const agentBlank = (
+    <Tooltip title={busyReason ?? ''}>
+      <span>
+        {otherName !== null ? (
+          <TextBlank
+            label="agent/substance"
+            placeholder="Please specify"
+            value={otherName}
+            onChange={(raw) => setOtherName(raw === '' ? null : raw)}
+            readOnly={false}
+            autoFocus
+            disabled={Boolean(busyReason)}
+            dataTestId={dataTestIds.allergies.knownAllergiesInput}
+          />
+        ) : (
+          <PopoverBlank
+            label="agent/substance"
+            title="Agent/Substance"
+            hideTitle
+            paperSx={MEDICATION_MENU_PAPER_SX}
+            value={picked?.name}
+            readOnly={false}
+            disabled={Boolean(busyReason)}
+            dataTestId={dataTestIds.allergies.knownAllergiesInput}
+            onClose={() => setQuery('')}
+          >
+            {(close) => (
+              <MedicationMenu
+                label="Agent/Substance"
+                medicationsHeading="Agents/Substances"
+                quickPicksHeading="Quick picks"
+                quickPicksFirst
+                quickPickLimit={QUICK_PICK_LIMIT}
+                medications={searchItems}
+                medicationsLoading={false}
+                medicationsMessage={searchMessage}
+                onQueryChange={(value) => {
+                  setQuery(value);
+                  debouncedHandleInputChange(value);
+                }}
+                quickPicks={allergyQuickPicks.map((quickPick) => ({
+                  key: quickPick.id ?? quickPick.name,
+                  label: quickPick.name,
+                  onSelect: () => {
+                    setPicked({ name: quickPick.name, id: quickPick.allergyId?.toString() });
+                    close();
+                  },
+                }))}
+                quickPicksLoading={allergyQuickPicksLoading}
+                onMedication={(value) => {
+                  if (value === OTHER_ALLERGY) {
+                    setPicked(null);
+                    setOtherName('');
+                  } else {
+                    const result = allergiesSearchResults[Number(value)];
+                    if (result) setPicked(result);
+                  }
+                  close();
+                }}
+              />
+            )}
+          </PopoverBlank>
+        )}
+      </span>
+    </Tooltip>
+  );
 
   return (
-    <form onSubmit={handleSubmit(onSubmitForm)}>
-      <Card
-        elevation={0}
-        sx={{
-          p: 3,
-          backgroundColor: otherColors.formCardBg,
-          borderRadius: 2,
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 2,
-        }}
-      >
-        <QuickPicksButton
-          quickPicks={allergyQuickPicks}
-          loading={allergyQuickPicksLoading}
-          getLabel={(quickPick) => quickPick.name}
-          onSelect={handleQuickPickSelect}
-          disabled={isChartDataLoading || isLoading}
-        />
-        <Controller
-          name="value"
-          control={control}
-          rules={{ required: true }}
-          render={({ field: { value, onChange } }) => (
-            <Autocomplete
-              value={value || null}
-              onChange={(_e, data) => {
-                onChange((data || '') as any);
-                if (data?.name === 'Other') {
-                  setIsOtherOptionSelected(true);
-                } else {
-                  setIsOtherOptionSelected(false);
-                  void handleSelectOption(data);
-                }
-              }}
-              getOptionLabel={(option) => (typeof option === 'string' ? option : option.name || '')}
-              fullWidth
-              size="small"
-              loading={isSearching}
-              filterOptions={(options) => options}
-              isOptionEqualToValue={(option, value) => option.name === value.name}
-              disablePortal
-              blurOnSelect
-              disabled={isChartDataLoading || isLoading}
-              options={allergiesSearchOptions}
-              noOptionsText={
-                debouncedSearchTerm && debouncedSearchTerm.length > 2 && allergiesSearchOptions.length === 0
-                  ? 'Nothing found for this search criteria'
-                  : 'Start typing to load results'
-              }
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  onChange={(e) => debouncedHandleInputChange(e.target.value)}
-                  data-testid={dataTestIds.allergies.knownAllergiesInput}
-                  label="Agent/Substance"
-                  placeholder="Search"
-                  InputLabelProps={{ shrink: true }}
-                  sx={{
-                    '& .MuiInputLabel-root': {
-                      fontWeight: 'bold',
-                    },
-                  }}
-                />
-              )}
-            />
-          )}
-        />
-        {isOtherOptionSelected && (
-          <Stack direction="row" spacing={2} alignItems="center">
-            <Controller
-              name="otherAllergyName"
-              control={control}
-              render={({ field: { value, onChange } }) => (
-                <TextField
-                  value={value || ''}
-                  onChange={(e) => onChange(e.target.value)}
-                  label="Other allergy"
-                  placeholder="Please specify"
-                  fullWidth
-                  size="small"
-                />
-              )}
-            />
-            <RoundedButton type="submit" disabled={isLoading}>
-              Add
-            </RoundedButton>
-          </Stack>
-        )}
-      </Card>
-    </form>
+    <Box
+      sx={{
+        backgroundColor: otherColors.formCardBg,
+        borderRadius: '4px',
+        p: '16px 18px',
+        display: 'flex',
+        gap: 2,
+        alignItems: 'center',
+        flexWrap: 'wrap',
+      }}
+    >
+      <Box sx={{ flex: '1 1 360px', minWidth: 0 }}>
+        <Sentence>{agentBlank}.</Sentence>
+      </Box>
+      <Tooltip title={addDisabledReason ?? ''}>
+        <span>
+          <RoundedButton
+            variant="contained"
+            disabled={Boolean(addDisabledReason)}
+            data-testid={dataTestIds.allergies.knownAllergiesAddButton}
+            onClick={() => draftAllergen && void handleSelectOption(draftAllergen)}
+          >
+            Add
+          </RoundedButton>
+        </span>
+      </Tooltip>
+    </Box>
   );
 };

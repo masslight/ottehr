@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { dataTestIds } from '../../src/constants/data-test-ids';
 import { KnownAllergiesProviderColumn } from '../../src/features/visits/shared/components/known-allergies/KnownAllergiesProviderColumn';
 import { CurrentMedicationsProviderColumn } from '../../src/features/visits/shared/components/medical-history-tab/CurrentMedications/CurrentMedicationsProviderColumn';
 import { MedicalConditionsProviderColumn } from '../../src/features/visits/shared/components/medical-history-tab/MedicalConditions/MedicalConditionsProviderColumn';
@@ -82,10 +84,12 @@ vi.mock('../../src/hooks/usePendingQuickPick', () => ({
 }));
 
 describe('shared quick pick loading propagation', () => {
-  it('passes the loading state to allergy quick picks', () => {
+  it('passes the loading state to allergy quick picks', async () => {
     render(<KnownAllergiesProviderColumn />);
 
-    expect(screen.getByTestId('quick-picks-button')).toHaveTextContent('true');
+    // Allergy quick picks sit inside the agent/substance menu.
+    await userEvent.click(screen.getByTestId(dataTestIds.allergies.knownAllergiesInput));
+    expect(await screen.findByText('Loading…')).toBeInTheDocument();
   });
 
   it('passes the loading state to current medication quick picks', () => {

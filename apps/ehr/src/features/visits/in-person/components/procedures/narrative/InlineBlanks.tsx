@@ -106,6 +106,8 @@ interface BlankButtonProps {
   /** Marks the blank invalid for assistive tech; `describedBy` points at the error text. */
   invalid?: boolean;
   describedBy?: string;
+  /** Not clickable, in the disabled text colour (the caller's tooltip says why). */
+  disabled?: boolean;
 }
 
 /** The clickable value inside a sentence. Read-only surfaces get the same words as plain text. */
@@ -122,6 +124,7 @@ export const BlankButton: FC<BlankButtonProps> = ({
   popupId,
   invalid,
   describedBy,
+  disabled,
 }) => {
   if (readOnly) return <ReadOnlyBlank label={label} value={value} dataTestId={dataTestId} />;
   // An inline span rather than <button>: a long value then wraps across lines like the surrounding text.
@@ -129,7 +132,8 @@ export const BlankButton: FC<BlankButtonProps> = ({
     <Box
       component="span"
       role="button"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled || undefined}
       aria-expanded={expanded}
       aria-controls={expanded ? popupId : undefined}
       aria-haspopup={popupId ? 'dialog' : undefined}
@@ -139,9 +143,9 @@ export const BlankButton: FC<BlankButtonProps> = ({
       aria-describedby={describedBy}
       data-testid={dataTestId}
       data-needed={!value && need ? true : undefined}
-      onClick={(event: MouseEvent<HTMLElement>) => onClick(event.currentTarget)}
+      onClick={(event: MouseEvent<HTMLElement>) => !disabled && onClick(event.currentTarget)}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (!disabled && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           onClick(event.currentTarget);
         }
@@ -156,6 +160,9 @@ export const BlankButton: FC<BlankButtonProps> = ({
         boxDecorationBreak: 'clone',
         WebkitBoxDecorationBreak: 'clone',
         ...(value ? filledSx(theme) : ghost ? ghostSx(theme) : emptySx(theme, need ?? false)),
+        ...(disabled
+          ? { color: theme.palette.text.disabled, borderColor: theme.palette.text.disabled, cursor: 'default' }
+          : {}),
         '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
       })}
     >
@@ -588,6 +595,8 @@ interface TextBlankProps {
   dataTestId?: string;
   invalid?: boolean;
   describedBy?: string;
+  autoFocus?: boolean;
+  disabled?: boolean;
 }
 
 /** Borderless input that sits in the sentence: numbers and short free text. */
@@ -606,6 +615,8 @@ export const TextBlank: FC<TextBlankProps> = ({
   dataTestId,
   invalid,
   describedBy,
+  autoFocus,
+  disabled,
 }) => {
   const text = value === undefined ? '' : String(value);
   if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} />;
@@ -615,6 +626,8 @@ export const TextBlank: FC<TextBlankProps> = ({
       type={kind}
       value={text}
       placeholder={placeholder}
+      autoFocus={autoFocus}
+      disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
       inputProps={{
         'aria-label': label,

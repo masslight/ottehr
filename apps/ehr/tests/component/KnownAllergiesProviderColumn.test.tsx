@@ -81,8 +81,9 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: (...args: any[]) => mockEnqueueSnackbar(...args),
 }));
 
+let mockQuickPicks: { id?: string; name: string; allergyId?: number }[] = [];
 vi.mock('../../src/hooks/useMergedQuickPicks', () => ({
-  useMergedAllergyQuickPicks: () => ({ quickPicks: [], loading: false, refetch: vi.fn() }),
+  useMergedAllergyQuickPicks: () => ({ quickPicks: mockQuickPicks, loading: false, refetch: vi.fn() }),
 }));
 
 import { dataTestIds } from 'src/constants/data-test-ids';
@@ -125,6 +126,7 @@ describe('KnownAllergiesProviderColumn', () => {
     vi.clearAllMocks();
     mockChartDataArrayValueIsLoadingThunk = () => false;
     mockChartData = {};
+    mockQuickPicks = [];
     capturedDeleteCallbacks = {};
 
     mockSaveMutate = vi.fn();
@@ -144,24 +146,38 @@ describe('KnownAllergiesProviderColumn', () => {
     } as any);
   });
 
+  const agentBlank = (): HTMLElement => screen.getByTestId(dataTestIds.allergies.knownAllergiesInput);
+  const addButton = (): HTMLElement => screen.getByRole('button', { name: 'Add' });
+
+  const searchAndPick = async (
+    user: ReturnType<typeof userEvent.setup>,
+    text: string,
+    option: string
+  ): Promise<void> => {
+    await user.click(agentBlank());
+    await user.type(screen.getByRole('combobox', { name: 'Agent/Substance' }), text);
+    await user.click(await screen.findByRole('option', { name: option }, { timeout: 5_000 }));
+  };
+
   describe('rendering', () => {
-    it('should render autocomplete field', () => {
+    it('shows the empty agent/substance blank and a disabled Add', () => {
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      expect(screen.getByRole('combobox')).toBeInTheDocument();
-      expect(screen.getByLabelText(/Agent\/Substance/i)).toBeInTheDocument();
+      expect(agentBlank()).toHaveTextContent('agent/substance');
+      expect(addButton()).toBeDisabled();
+      expect(screen.getByLabelText('Pick an agent/substance first')).toBeInTheDocument();
     });
 
-    it('should display existing allergy value', () => {
+    it('shows each allergy as a sentence with its name in bold', () => {
       mockChartData = {
         allergies: [{ name: 'Banana', current: true, lastUpdated: new Date().toISOString() }],
       };
 
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      expect(
-        screen.getAllByTestId(dataTestIds.allergies.knownAllergiesListItem)[0].querySelector('p')
-      ).toHaveTextContent('Banana');
+      const item = screen.getAllByTestId(dataTestIds.allergies.knownAllergiesListItem)[0];
+      expect(item.querySelector('strong')).toHaveTextContent('Banana');
+      expect(item).toHaveTextContent(/^Banana\u2060?\./);
     });
 
     it('should show empty field when no allergy selected', () => {
@@ -173,44 +189,52 @@ describe('KnownAllergiesProviderColumn', () => {
     });
   });
 
-  describe('selecting allergy', () => {
-    it('should call onSubmit with selected allergy', { timeout: 30_000 }, async () => {
+  describe('agent/substance menu', () => {
+    it('lists the first 10 quick picks, then "Type to search more"', async () => {
       const user = userEvent.setup();
+      mockQuickPicks = Array.from({ length: 12 }, (_, i) => ({
+        id: `qp${i}`,
+        name: `Pick ${String(i).padStart(2, '0')}`,
+      }));
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      const combobox = screen.getByRole('combobox');
-      await user.click(combobox);
-      await user.type(combobox, 'Bana');
+      await user.click(agentBlank());
 
-      await waitFor(
-        async () => {
-          const dropdown = await screen.findByRole('presentation');
-          const option = await within(dropdown).findAllByText(/Banana/);
-          await user.click(option[0]);
-        },
-        { timeout: 30_000 }
-      );
-
-      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Banana' }));
+      const quickPicks = screen.getByRole('listbox', { name: 'Quick picks' });
+      expect(within(quickPicks).getAllByRole('option')).toHaveLength(10);
+      expect(screen.getByText('Type to search more')).toBeInTheDocument();
+      expect(screen.getByText('Type to search medications, foods and other substances')).toBeInTheDocument();
     });
 
-    it('should update local state with selected code', async () => {
+    it('picking a quick pick fills the blank without saving; Add saves it', async () => {
+      const user = userEvent.setup();
+      mockQuickPicks = [{ id: 'qp1', name: 'Latex', allergyId: 42 }];
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(agentBlank());
+      await user.click(screen.getByRole('option', { name: 'Latex' }));
+
+      expect(agentBlank()).toHaveTextContent('Latex');
+      expect(mockChartDataArrayValueOnSubmit).not.toHaveBeenCalled();
+
+      await user.click(addButton());
+      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Latex', id: '42' })
+      );
+    });
+
+    it('picking a search result fills the blank; Add saves it', { timeout: 30_000 }, async () => {
       const user = userEvent.setup();
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      const combobox = screen.getByRole('combobox');
-      await user.click(combobox);
-      await user.type(combobox, 'Bana');
+      await searchAndPick(user, 'Bana', 'Banana');
+      expect(agentBlank()).toHaveTextContent('Banana');
 
-      await waitFor(
-        async () => {
-          const dropdown = await screen.findByRole('presentation');
-          const option = await within(dropdown).findAllByText(/Banana/);
-          await user.click(option[0]);
-        },
-        { timeout: 30_000 }
+      await user.click(addButton());
+
+      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Banana', id: '12345' })
       );
-
       expect(mockSetPartialChartData).toHaveBeenCalledWith(
         expect.objectContaining({
           allergies: expect.arrayContaining([expect.objectContaining({ name: 'Banana' })]),
@@ -219,33 +243,44 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
-    it('should show error and rollback on save failure', { timeout: 30_000 }, async () => {
+    it('"Other" turns the blank into a text box; Add waits for a name', { timeout: 30_000 }, async () => {
       const user = userEvent.setup();
-      mockChartData = {
-        allergies: [],
-      };
-
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      // Simulate server error
+      await searchAndPick(user, 'Bana', 'Other');
+
+      const otherInput = screen.getByPlaceholderText('Please specify');
+      expect(addButton()).toBeDisabled();
+      expect(screen.getByLabelText('Type the allergy name first')).toBeInTheDocument();
+
+      await user.type(otherInput, 'Kiwi');
+      await user.click(addButton());
+      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Other (Kiwi)' }));
+    });
+
+    it('clearing the "Other" text returns the empty blank', { timeout: 30_000 }, async () => {
+      const user = userEvent.setup();
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await searchAndPick(user, 'Bana', 'Other');
+      const otherInput = screen.getByPlaceholderText('Please specify');
+      await user.type(otherInput, 'K');
+      await user.clear(otherInput);
+
+      expect(screen.queryByPlaceholderText('Please specify')).not.toBeInTheDocument();
+      expect(agentBlank()).toHaveTextContent('agent/substance');
+    });
+
+    it('should rollback on save failure', { timeout: 30_000 }, async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [] };
       mockChartDataArrayValueOnSubmit.mockRejectedValueOnce(new Error('Server error'));
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      const combobox = screen.getByRole('combobox');
-      await user.click(combobox);
-      await user.type(combobox, 'Bana');
+      await searchAndPick(user, 'Bana', 'Banana');
+      await user.click(addButton());
 
-      await waitFor(
-        async () => {
-          const dropdown = await screen.findByRole('presentation');
-          const option = await within(dropdown).findAllByText(/Banana/);
-          await user.click(option[0]);
-        },
-        { timeout: 30_000 }
-      );
-
-      expect(mockSetPartialChartData).toHaveBeenLastCalledWith({
-        allergies: [],
-      });
+      await waitFor(() => expect(mockSetPartialChartData).toHaveBeenLastCalledWith({ allergies: [] }));
     });
   });
 
@@ -316,26 +351,20 @@ describe('KnownAllergiesProviderColumn', () => {
   });
 
   describe('disabled state', () => {
-    it('should disable field while saving', () => {
+    it('disables the blank and Add while a new allergy saves, with the "Saving…" hover', () => {
       mockChartDataArrayValueIsLoadingThunk = () => true;
 
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      expect(screen.getByRole('combobox')).toBeDisabled();
+      expect(agentBlank()).toHaveAttribute('aria-disabled', 'true');
+      expect(addButton()).toBeDisabled();
+      expect(screen.getAllByLabelText('Saving…')).toHaveLength(2);
     });
 
-    it('should disable field while deleting', () => {
-      mockChartDataArrayValueIsLoadingThunk = () => true;
-
+    it('enables the blank when not loading', () => {
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      expect(screen.getByRole('combobox')).toBeDisabled();
-    });
-
-    it('should enable field when not loading', () => {
-      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
-
-      expect(screen.getByRole('combobox')).not.toBeDisabled();
+      expect(agentBlank()).not.toHaveAttribute('aria-disabled');
     });
   });
 });
