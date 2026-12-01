@@ -469,6 +469,7 @@ describe('KnownAllergiesProviderColumn', () => {
 
       await user.click(agentBlank());
       await user.click(screen.getByRole('option', { name: 'Latex' }));
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Reaction' })).toHaveFocus());
       await user.click(await screen.findByRole('option', { name: 'hives' }));
       await user.click(addButton());
 

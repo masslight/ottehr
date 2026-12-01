@@ -1,5 +1,5 @@
 import { Autocomplete, TextField } from '@mui/material';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
 import { ReactElement, useState } from 'react';
@@ -177,6 +177,26 @@ describe('inline blanks', () => {
     await user.click(screen.getByRole('option', { name: '12042' }));
     expect(outsidePick).toHaveBeenCalled();
     expect(screen.queryByRole('dialog', { name: 'procedure' })).not.toBeInTheDocument();
+  });
+
+  it('opens when openSignal changes, not on the first render', async () => {
+    const Opener = (): ReactElement => {
+      const [signal, setSignal] = useState(0);
+      return (
+        <>
+          <button onClick={() => setSignal((n) => n + 1)}>open it</button>
+          <PopoverBlank label="reaction" readOnly={false} openSignal={signal}>
+            {() => <TextField label="Reaction search" />}
+          </PopoverBlank>
+        </>
+      );
+    };
+    const user = userEvent.setup();
+    render(<Opener />);
+    expect(screen.queryByRole('dialog', { name: 'reaction' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'open it' }));
+    expect(screen.getByRole('dialog', { name: 'reaction' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Reaction search' })).toHaveFocus());
   });
 
   it('renders plain text when read-only', () => {

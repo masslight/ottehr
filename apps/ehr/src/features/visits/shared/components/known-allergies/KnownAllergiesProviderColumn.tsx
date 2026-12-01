@@ -335,16 +335,9 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
 
   const [picked, setPicked] = useState<PickedAllergen | null>(null);
   const [reactions, setReactions] = useState<string[]>([]);
-  const draftRow = useRef<HTMLDivElement>(null);
   // Picking an agent/substance opens its reaction list straight away.
-  const openReactions = (): void => {
-    window.setTimeout(
-      () =>
-        draftRow.current
-          ?.querySelector<HTMLElement>(`[data-testid="${dataTestIds.allergies.knownAllergiesReactionBlank}"]`)
-          ?.click()
-    );
-  };
+  const [reactionsOpenSignal, setReactionsOpenSignal] = useState(0);
+  const openReactions = (): void => setReactionsOpenSignal((signal) => signal + 1);
   // "Other" picked: the blank becomes a text box for the allergy's name.
   const [otherName, setOtherName] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -543,12 +536,13 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
         flexWrap: 'wrap',
       }}
     >
-      <Box sx={{ flex: '1 1 360px', minWidth: 0 }} ref={draftRow}>
+      <Box sx={{ flex: '1 1 360px', minWidth: 0 }}>
         <Sentence>
           {agentBlank} — reaction:{' '}
           <ReactionBlank
             value={reactions}
             onCommit={setReactions}
+            openSignal={reactionsOpenSignal}
             disabledReason={busyReason}
             dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
           />

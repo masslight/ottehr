@@ -29,6 +29,7 @@ import {
   KeyboardEvent,
   MouseEvent,
   ReactNode,
+  Ref,
   useCallback,
   useEffect,
   useId,
@@ -110,6 +111,7 @@ interface BlankButtonProps {
   disabled?: boolean;
   /** A filled value that needs attention (a life-threatening allergy reaction): the theme's dark error colour. */
   danger?: boolean;
+  buttonRef?: Ref<HTMLElement>;
 }
 
 /** The clickable value inside a sentence. Read-only surfaces get the same words as plain text. */
@@ -128,11 +130,13 @@ export const BlankButton: FC<BlankButtonProps> = ({
   describedBy,
   disabled,
   danger,
+  buttonRef,
 }) => {
   if (readOnly) return <ReadOnlyBlank label={label} value={value} dataTestId={dataTestId} />;
   // An inline span rather than <button>: a long value then wraps across lines like the surrounding text.
   return (
     <Box
+      ref={buttonRef}
       component="span"
       role="button"
       tabIndex={disabled ? -1 : 0}
@@ -175,13 +179,15 @@ export const BlankButton: FC<BlankButtonProps> = ({
   );
 };
 
-interface PopoverBlankProps extends Omit<BlankButtonProps, 'onClick'> {
+interface PopoverBlankProps extends Omit<BlankButtonProps, 'onClick' | 'buttonRef'> {
   /** Popover heading; defaults to the blank's label. */
   title?: string;
   hideTitle?: boolean;
   paperSx?: SxProps<Theme>;
   children: (close: () => void) => ReactNode;
   onClose?: () => void;
+  /** Opens the popover each time it changes (not on the first render): a pick in another blank opens this one. */
+  openSignal?: number;
 }
 
 /** Start with the search input or selected option when the popover has been positioned. */
@@ -222,9 +228,24 @@ const POPOVER_MODIFIERS = [{ name: 'preventOverflow', options: { padding: 8 } }]
 
 /** Non-modal on purpose: a modal popover's backdrop swallowed the first click on Save / Clear Form /
  * another blank. Here the click away closes the popover and still reaches its target. */
-export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx, children, onClose, ...blank }) => {
+export const PopoverBlank: FC<PopoverBlankProps> = ({
+  title,
+  hideTitle,
+  paperSx,
+  children,
+  onClose,
+  openSignal,
+  ...blank
+}) => {
   const popupId = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const buttonEl = useRef<HTMLElement | null>(null);
+  const seenSignal = useRef(openSignal);
+  useEffect(() => {
+    if (openSignal === seenSignal.current) return;
+    seenSignal.current = openSignal;
+    if (!blank.disabled) setAnchor(buttonEl.current);
+  }, [openSignal, blank.disabled]);
   // Focus moves into the paper only after Popper has placed it: focusing earlier opens an autocomplete
   // list (openOnFocus) while the paper still sits at the top-left corner, and that list stays there.
   const paperEl = useRef<HTMLDivElement | null>(null);
@@ -262,6 +283,7 @@ export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx,
       <BlankButton
         {...blank}
         onClick={anchor ? () => close() : setAnchor}
+        buttonRef={buttonEl}
         expanded={Boolean(anchor)}
         popupId={popupId}
       />
