@@ -148,7 +148,7 @@ import {
   extractRemitAdjustments,
   fetchClaimEraLinks,
   fetchClaimResponsesByClaimIds,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
 } from './claim-amounts';
 import {
   getCustomInsuranceOrgBusinessId,
@@ -1177,7 +1177,7 @@ export async function fetchErasForClaim(
   paymentReconciliationById: Map<string, PaymentReconciliation>;
 }> {
   const erasByClaimId = await fetchClaimResponsesByClaimIds(oystehr, [claimId]);
-  const claimResponses = sortClaimResponsesByRecency(erasByClaimId.get(claimId) ?? []);
+  const claimResponses = sortClaimResponsesByOldestFirst(erasByClaimId.get(claimId) ?? []);
   const { paymentReconciliations, paymentReconciliationIdByClaimResponseId } = await fetchClaimEraLinks(
     oystehr,
     claimResponses

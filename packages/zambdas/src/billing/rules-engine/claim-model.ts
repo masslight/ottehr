@@ -498,7 +498,7 @@ const ERA_SERVICE_LINE_READERS: Record<string, EraServiceLineReader> = {
       ? line.adjudication.find((adj) => getCoding(adj.category, OYSTEHR_ADJUDICATION_SYSTEM)?.code === 'allowed')
           ?.amount?.value
       : undefined;
-    return value ? String(value) : undefined;
+    return value != null ? String(value) : undefined;
   },
   coinsurance: (line) => {
     const value = line
@@ -509,7 +509,7 @@ const ERA_SERVICE_LINE_READERS: Record<string, EraServiceLineReader> = {
             getCoding(adj.reason, CARC_REASON_SYSTEM)?.code === PATIENT_RESP_CARC.coinsurance
         )?.amount?.value
       : undefined;
-    return value ? String(value) : undefined;
+    return value != null ? String(value) : undefined;
   },
   copay: (line) => {
     const value = line
@@ -520,7 +520,7 @@ const ERA_SERVICE_LINE_READERS: Record<string, EraServiceLineReader> = {
             getCoding(adj.reason, CARC_REASON_SYSTEM)?.code === PATIENT_RESP_CARC.copay
         )?.amount?.value
       : undefined;
-    return value ? String(value) : undefined;
+    return value != null ? String(value) : undefined;
   },
   deductible: (line) => {
     const value = line
@@ -531,24 +531,25 @@ const ERA_SERVICE_LINE_READERS: Record<string, EraServiceLineReader> = {
             getCoding(adj.reason, CARC_REASON_SYSTEM)?.code === PATIENT_RESP_CARC.deductible
         )?.amount?.value
       : undefined;
-    return value ? String(value) : undefined;
+    return value != null ? String(value) : undefined;
   },
   paid: (line) => {
     const value = line
       ? line.adjudication.find((adj) => getCoding(adj.category, OYSTEHR_ADJUDICATION_SYSTEM)?.code === 'paid')?.amount
           ?.value
       : undefined;
-    return value ? String(value) : undefined;
+    return value != null ? String(value) : undefined;
   },
   patientResponsibility: (line) => {
-    const value = line
-      ? line.adjudication.find(
-          (adj) =>
-            getCoding(adj.category, X12_ADJUSTMENT_GROUP_SYSTEM)?.code ===
-            X12_ADJUSTMENT_GROUP_CODE.patientResponsibility
-        )?.amount?.value
-      : undefined;
-    return value ? String(value) : undefined;
+    const prAdjudications = line.adjudication.filter(
+      (adj) =>
+        getCoding(adj.category, X12_ADJUSTMENT_GROUP_SYSTEM)?.code === X12_ADJUSTMENT_GROUP_CODE.patientResponsibility
+    );
+    if (!prAdjudications.length) {
+      return undefined;
+    }
+    const value = prAdjudications.reduce((sum, line) => (sum += line.amount?.value ?? 0), 0);
+    return value != null ? String(value) : undefined;
   },
   rarc: (line) => {
     return getExtensionValue(line, ERA_ITEM_REMARK_CODE_EXTENSION, 'valueString');
@@ -764,7 +765,8 @@ const READERS: Record<string, FieldReader> = {
 
   tags: (m) => getClaimTagCodes(m.claim),
 
-  ...eraReaders((m) => ({ claim: m.claim, coverages: m.coverages, cr: m.claimResponses?.[0] })),
+  // Newest ERA
+  ...eraReaders((m) => ({ claim: m.claim, coverages: m.coverages, cr: m.claimResponses?.reverse()?.[0] })),
   eraCount: (m) => {
     return String((m.claimResponses ?? []).length);
   },
@@ -1468,7 +1470,7 @@ export type ValidCatalogModel = RulesEngineClaimModel | ValidCatalogSubModel;
  * For `itemMatches` comparisons, the claim model matches if any of the items match, so this function
  * needs to return an array of items.
  * @param model full model
- * @param catalog chose catalog
+ * @param catalog chosen catalog
  * @returns
  */
 export function getCatalogModel(catalog: FieldCatalogType, model: ValidCatalogModel): any[] {
@@ -1493,7 +1495,12 @@ export function getCatalogModel(catalog: FieldCatalogType, model: ValidCatalogMo
     case 'eraServiceLineCarc':
       // this case runs from the context of the service line
       if (!('adjudication' in model)) throw new Error(`Internal Error: getting ${catalog} model from wrong base model`);
-      return model ? model.adjudication ?? [] : [];
+      // filtered to adjustments with a CARC category
+      return model
+        ? (model.adjudication ?? []).filter(
+            (adj) => adj.category.coding?.some((cod) => cod.system === X12_ADJUSTMENT_GROUP_SYSTEM)
+          )
+        : [];
     default:
       throw catalog satisfies never;
   }

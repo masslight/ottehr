@@ -26,7 +26,7 @@ import {
   patientRespRemit,
   readRemitAmounts,
   remitWriteOffsBeyondAllowed,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
   summarizeClaimPayments,
   summarizePatientBalance,
   sumPatientPayments,
@@ -1504,7 +1504,7 @@ describe('sortClaimResponsesByRecency', () => {
       totalPaid: 3,
       lastUpdated: '2026-02-02T08:00:00Z',
     });
-    const sorted = sortClaimResponsesByRecency([febLate, jan, febEarly]);
+    const sorted = sortClaimResponsesByOldestFirst([febLate, jan, febEarly]);
     expect(sorted.map((cr) => cr.total?.[0]?.amount?.value)).toEqual([1, 2, 3]);
   });
 
@@ -1512,7 +1512,7 @@ describe('sortClaimResponsesByRecency', () => {
     const a = claimResponse('2026-02-01', { totalPaid: 1 });
     const b = claimResponse('2026-01-01', { totalPaid: 2 });
     const input = [a, b];
-    sortClaimResponsesByRecency(input);
+    sortClaimResponsesByOldestFirst(input);
     expect(input).toEqual([a, b]);
   });
 });

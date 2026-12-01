@@ -181,7 +181,7 @@ export function extractLineAmounts(adjudications: ClaimResponseItemAdjudication[
   };
 }
 
-export function sortClaimResponsesByRecency(claimResponses: ClaimResponse[]): ClaimResponse[] {
+export function sortClaimResponsesByOldestFirst(claimResponses: ClaimResponse[]): ClaimResponse[] {
   return [...claimResponses].sort(
     (a, b) =>
       (a.created ?? '').localeCompare(b.created ?? '') ||
@@ -316,7 +316,7 @@ export interface ClaimBalanceStep {
 export function claimBalanceSteps(claimResponses: ClaimResponse[], billed: number): ClaimBalanceStep[] {
   const steps: ClaimBalanceStep[] = [];
   let balances = initialClaimBalances();
-  for (const claimResponse of sortClaimResponsesByRecency(claimResponses)) {
+  for (const claimResponse of sortClaimResponsesByOldestFirst(claimResponses)) {
     const remit = readRemitAmounts(claimResponse, billed);
     balances = applyRemit(balances, remit);
     steps.push({ claimResponseId: claimResponse.id, remit, balances });
@@ -327,7 +327,7 @@ export function claimBalanceSteps(claimResponses: ClaimResponse[], billed: numbe
 // The remit patient responsibility comes from (see applyRemit): the latest one that isn't a denial,
 // undefined while every remit is. Its lines say which procedures the patient owes for.
 export function patientRespRemit(claimResponses: ClaimResponse[]): ClaimResponse | undefined {
-  return sortClaimResponsesByRecency(claimResponses).findLast(
+  return sortClaimResponsesByOldestFirst(claimResponses).findLast(
     (claimResponse) => !isDenial(readRemitAmounts(claimResponse))
   );
 }

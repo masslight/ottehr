@@ -1151,7 +1151,6 @@ export const RULE_FIELD_CATALOG: RuleFieldDef[] = [
 
 export const RULE_FIELD_IDS: string[] = RULE_FIELD_CATALOG.map((f) => f.id);
 
-const CATALOG_BY_ID = new Map(RULE_FIELD_CATALOG.map((f) => [f.id, f]));
 export const getFieldDef = <T extends FieldCatalogType>(
   id: string,
   catalog: T
@@ -1774,7 +1773,8 @@ export function collectSetNioIds(rule: { conditional: RuleConditional }): string
 export function collectSetPayerIds(rule: { conditional: RuleConditional }): string[] {
   const ids: string[] = [];
   forEachRuleAction(rule, (action) => {
-    if (action.type !== 'setField' || CATALOG_BY_ID.get(action.field)?.valueType !== 'payer') return;
+    // This is an action, so it is hard-coded to top-level field catalog
+    if (action.type !== 'setField' || getFieldDef(action.field, 'claim')?.valueType !== 'payer') return;
     const id = action.value?.trim();
     if (id && !ids.includes(id)) ids.push(id);
   });
@@ -1786,7 +1786,8 @@ export function collectSetResourceRefs(rule: { conditional: RuleConditional }): 
   const seen = new Set<string>();
   forEachRuleAction(rule, (action) => {
     if (action.type !== 'setField') return;
-    const def = CATALOG_BY_ID.get(action.field);
+    // This is an action, so it is hard-coded to top-level field catalog
+    const def = getFieldDef(action.field, 'claim');
     if (def?.valueType !== 'provider' && def?.valueType !== 'facility') return;
     const ref = action.value?.trim();
     const key = `${action.field}|${ref}`;
@@ -1808,9 +1809,9 @@ export function collectSetResourceRefs(rule: { conditional: RuleConditional }): 
 export function validateRuleFieldReferences(rule: { name: string; conditional: RuleConditional }): string[] {
   const problems: string[] = [];
 
-  const visitCondition = (condition: RuleCondition): void => {
+  const visitCondition = (condition: RuleCondition, catalog: FieldCatalogType): void => {
     if (condition.type === 'field') {
-      const def = CATALOG_BY_ID.get(condition.field);
+      const def = getFieldDef(condition.field, catalog);
       if (!def) {
         problems.push(`rule "${rule.name}" has a condition on unknown property "${condition.field}"`);
       } else if (!def.operators.includes(condition.operator)) {
@@ -1818,6 +1819,17 @@ export function validateRuleFieldReferences(rule: { name: string; conditional: R
           `rule "${rule.name}" has a condition on "${condition.field}" with unsupported operator "${condition.operator}"`
         );
       } else {
+        // nested condition
+        if (condition.operator === 'itemMatches') {
+          if (!condition.itemCondition) {
+            problems.push(`rule "${rule.name} has an "itemMatches" condition with no "itemCondition" property`);
+          } else if (!def || !('itemCatalog' in def) || !def.itemCatalog) {
+            problems.push(`rule "${rule.name} has an "itemMatches" condition for a field with no catalog`);
+          } else {
+            visitCondition(condition.itemCondition, def.itemCatalog);
+          }
+        }
+        // scalar comparison
         const problem = ruleConditionValueProblem(def, condition.operator, condition.value);
         if (problem) {
           problems.push(
@@ -1826,7 +1838,7 @@ export function validateRuleFieldReferences(rule: { name: string; conditional: R
         }
       }
     }
-    if (condition.type === 'group') condition.conditions.forEach(visitCondition);
+    if (condition.type === 'group') condition.conditions.forEach((cond) => visitCondition(cond, catalog));
   };
 
   const visitServiceLineMatch = (match: ServiceLineMatch): void => {
@@ -1850,7 +1862,8 @@ export function validateRuleFieldReferences(rule: { name: string; conditional: R
 
   const visitAction = (action: RuleAction): void => {
     if (action.type === 'setField') {
-      const def = CATALOG_BY_ID.get(action.field);
+      // This is an action, so it is hard-coded to top-level field catalog
+      const def = getFieldDef(action.field, 'claim');
       if (!def) {
         problems.push(`rule "${rule.name}" sets unknown property "${action.field}"`);
       } else if (!def.settable) {
@@ -1901,7 +1914,8 @@ export function validateRuleFieldReferences(rule: { name: string; conditional: R
 
   const visitConditional = (conditional: RuleConditional): void => {
     for (const branch of conditional.branches) {
-      visitCondition(branch.condition);
+      // This is the top-level entrypoint so it uses the `claim` field catalog
+      visitCondition(branch.condition, 'claim');
       visitOutcome(branch.outcome);
     }
     if (conditional.otherwise) visitOutcome(conditional.otherwise);
