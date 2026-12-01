@@ -159,5 +159,20 @@ describe('call settings media failures', () => {
       expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.getByRole('button', { name: 'Hide video' })).toBeTruthy();
     });
+
+    test('tests a listed camera when the saved one is no longer connected', async () => {
+      useCallSettingsStore.setState({ videoInput: 'unplugged-cam' });
+      previewController.listVideoInputDevices.mockResolvedValue([
+        { deviceId: 'cam-1', label: 'Camera' },
+        { deviceId: 'cam-2', label: 'Other camera' },
+      ]);
+      render(<CallSettings onClose={vi.fn()} />);
+
+      await userEvent.click(screen.getByTestId('VideocamIcon'));
+
+      await waitFor(() => expect(previewController.startVideoInput).toHaveBeenLastCalledWith('cam-1'));
+      expect(previewController.startVideoInput).not.toHaveBeenCalledWith('unplugged-cam');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
 });

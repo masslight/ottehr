@@ -90,8 +90,12 @@ export const VideoControls: FC = () => {
     setIsSettingsOpen(true);
   };
 
+  // The settings test the microphone with their own stream, so access allowed there only reaches the call on a retry.
   const closeSettings = (): void => {
     setIsSettingsOpen(false);
+    if (microphoneFailure) {
+      retry('microphone');
+    }
   };
 
   const handleModalOpen = (): void => {

@@ -46,6 +46,13 @@ vi.mock('utils/lib/frontend/sentry', () => ({ safelyCaptureException: vi.fn() })
 vi.mock('src/App', () => ({ intakeFlowPageRoute: { VideoCall: { path: '/video-call' } } }));
 vi.mock('src/telemed/components/SideCardList', () => ({ SideCardList: () => null }));
 vi.mock('src/telemed/features/video-call/ConfirmEndCallDialog', () => ({ ConfirmEndCallDialog: () => null }));
+vi.mock('src/telemed/components/CallSettings/CallSettings', async () => {
+  const { createElement } = await import('react');
+  return {
+    CallSettings: ({ onClose }: { onClose: () => void }) =>
+      createElement('button', { onClick: onClose }, 'Close settings'),
+  };
+});
 
 const browserDenial = (): PermissionDeniedError =>
   new PermissionDeniedError(new DOMException('Permission denied', 'NotAllowedError'), 'Permission denied by browser');
@@ -56,6 +63,12 @@ const renderControls = (): ReturnType<typeof render> =>
       <VideoControls />
     </MemoryRouter>
   );
+
+const openAndCloseSettings = async (): Promise<void> => {
+  await userEvent.click(screen.getByTestId('SettingsIcon'));
+  await userEvent.click(await screen.findByText('Setting'));
+  await userEvent.click(await screen.findByRole('button', { name: 'Close settings' }));
+};
 
 describe('VideoControls', () => {
   beforeEach(() => {
@@ -204,6 +217,26 @@ describe('VideoControls', () => {
 
     expect(chime.audioVideo.startAudioInput).toHaveBeenCalledTimes(1);
     expect((await screen.findByRole('alert')).textContent).toContain('Microphone access is blocked');
+  });
+
+  test('retries a failed microphone when the settings close, so access allowed there reaches the call', async () => {
+    useVideoCallStore.setState({ mediaInputFailures: { microphone: getMediaInputFailure(browserDenial()) } });
+    renderControls();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    await openAndCloseSettings();
+
+    expect(chime.audioVideo.startAudioInput).toHaveBeenCalledWith('mic-1');
+    await waitFor(() => expect(useVideoCallStore.getState().mediaInputFailures.microphone).toBeUndefined());
+    expect(screen.getByTestId('MicIcon')).toBeTruthy();
+  });
+
+  test('leaves a working microphone alone when the settings close', async () => {
+    renderControls();
+
+    await openAndCloseSettings();
+
+    expect(chime.audioVideo.startAudioInput).not.toHaveBeenCalled();
   });
 
   test('shows a closed alert again when the same failure returns after the device recovered', async () => {
