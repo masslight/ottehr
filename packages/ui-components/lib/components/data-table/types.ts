@@ -123,18 +123,22 @@ export interface DataTableToolbarOptions {
   filters?: boolean;
   density?: boolean;
   // a button downloading the rows as CSV
-  csvExport?: boolean | { fileName?: string };
+  csvExport?: boolean | DataTableCsvOptions;
   // extra controls, after the built-in ones
   actions?: ReactNode;
 }
 
 export interface DataTableCsvOptions {
   fileName?: string;
+  // include the columns the user has hidden
+  allColumns?: boolean;
+  // start the file with a byte order mark, which Excel needs to read non-ASCII text as UTF-8
+  utf8WithBom?: boolean;
 }
 
 export interface DataTableApi {
   // every row that passes the filters, in sorted order, for the visible columns
-  getDataAsCsv: () => string;
+  getDataAsCsv: (options?: Pick<DataTableCsvOptions, 'allColumns'>) => string;
   exportDataAsCsv: (options?: DataTableCsvOptions) => void;
 }
 

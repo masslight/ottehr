@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, ReactElement, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { DataTable } from './DataTable';
 import { DataTableApi, DataTableColumn, DataTableProps } from './types';
@@ -71,6 +71,23 @@ describe('DataTable', () => {
         value: 120,
         formattedValue: '$120.00',
       });
+    });
+
+    it('keeps the state inside a cell when the page hands over rebuilt columns', () => {
+      const Counter = (): ReactElement => {
+        const [count, setCount] = useState(0);
+        return <button onClick={() => setCount(count + 1)}>clicked {count}</button>;
+      };
+      // a page that declares its columns inline makes new ones on every render
+      const Page = (): ReactElement => (
+        <DataTable rows={CLAIMS.slice(0, 1)} columns={[{ field: 'patient', renderCell: () => <Counter /> }]} />
+      );
+      const { rerender } = render(<Page />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'clicked 0' }));
+      rerender(<Page />);
+
+      expect(screen.getByRole('button', { name: 'clicked 1' })).toBeInTheDocument();
     });
 
     it('reads row ids through getRowId', () => {

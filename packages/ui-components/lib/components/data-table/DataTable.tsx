@@ -271,15 +271,6 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
           id: column.field,
           accessorFn: (row) => valueOf(column, row),
           header: column.headerName ?? column.field,
-          cell: (context) => {
-            const row = context.row.original as R;
-            const value = context.getValue();
-            const formattedValue = column.valueFormatter ? column.valueFormatter(value, row) : value;
-            if (column.renderCell) {
-              return column.renderCell({ id: rowIdOf(row), field: column.field, row, value, formattedValue });
-            }
-            return <span className={classes.cellContent}>{displayText(column, formattedValue)}</span>;
-          },
           enableSorting: column.sortable !== false,
           enableColumnFilter: column.filterable !== false,
           enableHiding: column.hideable !== false,
@@ -289,8 +280,18 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
           filterFn,
         };
       }),
-    [columns, rowIdOf]
+    [columns]
   );
+
+  // A cell's content. `renderCell` is called as a function, not mounted as a component, so a page
+  // that builds its columns inline does not remount every cell each time it renders.
+  const cellContent = (column: DataTableColumn<R>, row: R, value: unknown): ReactNode => {
+    const formattedValue = column.valueFormatter ? column.valueFormatter(value, row) : value;
+    if (column.renderCell) {
+      return column.renderCell({ id: rowIdOf(row), field: column.field, row, value, formattedValue });
+    }
+    return <span className={classes.cellContent}>{displayText(column, formattedValue)}</span>;
+  };
 
   const isRowSelectableRef = useRef(isRowSelectable);
   isRowSelectableRef.current = isRowSelectable;
@@ -389,24 +390,20 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
   ].join(' ');
 
   // where each pinned column sticks: after the pinned columns before it, or before the ones after
-  const pinnedStyles = useMemo(() => {
-    const styles = new Map<string, CSSProperties>();
-    let left = checkboxWidth;
-    visibleColumns.forEach((column, index) => {
-      if (column.getIsPinned() !== 'start') return;
-      styles.set(column.id, { left });
-      left += tracks[index].width ?? tracks[index].minWidth;
-    });
-    let right = 0;
-    [...visibleColumns].reverse().forEach((column, reversedIndex) => {
-      if (column.getIsPinned() !== 'end') return;
-      const track = tracks[visibleColumns.length - 1 - reversedIndex];
-      styles.set(column.id, { right });
-      right += track.width ?? track.minWidth;
-    });
-    return styles;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `template` stands for the columns and their widths
-  }, [template, checkboxWidth, columnPinning]);
+  const pinnedStyles = new Map<string, CSSProperties>();
+  let pinnedLeftOffset = checkboxWidth;
+  visibleColumns.forEach((column, index) => {
+    if (column.getIsPinned() !== 'start') return;
+    pinnedStyles.set(column.id, { left: pinnedLeftOffset });
+    pinnedLeftOffset += tracks[index].width ?? tracks[index].minWidth;
+  });
+  let pinnedRightOffset = 0;
+  for (let index = visibleColumns.length - 1; index >= 0; index -= 1) {
+    const column = visibleColumns[index];
+    if (column.getIsPinned() !== 'end') continue;
+    pinnedStyles.set(column.id, { right: pinnedRightOffset });
+    pinnedRightOffset += tracks[index].width ?? tracks[index].minWidth;
+  }
   const hasPinnedLeft = columnPinning.start.length > 0;
 
   const pinnedClass = (columnId: string): string | undefined => {
@@ -440,8 +437,8 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
   if (bodyRows.length === 0) bodyStyle.minHeight = rowHeightPx * 2;
 
   // ---- export
-  const getDataAsCsv = (): string => {
-    const exported = visibleColumns
+  const getDataAsCsv = (options?: Pick<DataTableCsvOptions, 'allColumns'>): string => {
+    const exported = (options?.allColumns ? table.getAllLeafColumns() : visibleColumns)
       .map((column) => columnByField.get(column.id)!)
       .filter((column) => !column.disableExport);
     return buildCsv(
@@ -457,14 +454,14 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
     );
   };
   const exportDataAsCsv = (options?: DataTableCsvOptions): void =>
-    downloadCsv(getDataAsCsv(), options?.fileName ?? 'data-export');
+    downloadCsv(getDataAsCsv(options), options?.fileName ?? 'data-export', options?.utf8WithBom);
   const api: DataTableApi = { getDataAsCsv, exportDataAsCsv };
   const apiLatest = useRef(api);
   apiLatest.current = api;
   useImperativeHandle(
     apiRef,
     () => ({
-      getDataAsCsv: () => apiLatest.current.getDataAsCsv(),
+      getDataAsCsv: (options) => apiLatest.current.getDataAsCsv(options),
       exportDataAsCsv: (options) => apiLatest.current.exportDataAsCsv(options),
     }),
     []
@@ -753,21 +750,20 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       </td>
                     )}
                     {visibleColumns.map((tableColumn) => {
-                      const cell = tableRow.getVisibleCellsByColumnId()[tableColumn.id];
                       const column = columnByField.get(tableColumn.id)!;
                       return (
                         <td
-                          key={cell.id}
+                          key={tableColumn.id}
                           role="cell"
-                          data-field={cell.column.id}
+                          data-field={tableColumn.id}
                           className={classNames(
                             classes.cell,
                             alignClass(column.align ?? (column.type === 'number' ? 'right' : undefined)),
-                            pinnedClass(cell.column.id)
+                            pinnedClass(tableColumn.id)
                           )}
-                          style={pinnedStyles.get(cell.column.id)}
+                          style={pinnedStyles.get(tableColumn.id)}
                         >
-                          <table.FlexRender cell={cell} />
+                          {cellContent(column, row, tableRow.getValue(tableColumn.id))}
                         </td>
                       );
                     })}
