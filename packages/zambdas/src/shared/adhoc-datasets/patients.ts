@@ -466,7 +466,12 @@ export async function fetchAdHocPatientRows(oystehr: Oystehr, params: AdHocPatie
       const allergies = (chart.allergies ?? []).filter((a) => a.name);
       row.allergies = uniq(allergies.map((a) => a.name ?? ''));
       row.allergyCount = row.allergies.length;
-      row.allergyDetails = allergies.map((a) => ({ name: a.name ?? '', current: !!a.current, note: a.note ?? '' }));
+      row.allergyDetails = allergies.map((a) => ({
+        name: a.name ?? '',
+        current: !!a.current,
+        note: a.note ?? '',
+        reactions: a.reactions ?? [],
+      }));
     }
 
     if (includeProblems) {

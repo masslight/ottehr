@@ -11,6 +11,7 @@ import {
   Patient,
   Practitioner,
 } from 'fhir/r4b';
+import { ALLERGY_REACTION_UNKNOWN, allergyReactionsToFhir } from 'utils/lib/fhir/allergy-reactions';
 import {
   ATTORNEY_FIRM_EXTENSION_URL,
   CASE_RATE_CODE,
@@ -149,6 +150,8 @@ const chartResources: FhirResource[] = [
     patient: { reference: 'Patient/pat-1' },
     code: { coding: [{ code: '7980', display: 'Penicillin' }] },
     clinicalStatus: { coding: [{ code: 'active' }] },
+    // Saved as makeAllergyResource writes them: "runny nose / sneezing" is two codes, read back as one name.
+    reaction: allergyReactionsToFhir(['swollen lips', 'runny nose / sneezing', 'hives']),
     ...tag('known-allergy'),
   },
   {
@@ -157,6 +160,7 @@ const chartResources: FhirResource[] = [
     patient: { reference: 'Patient/pat-1' },
     code: { coding: [{ code: '1191', display: 'Aspirin' }] },
     clinicalStatus: { coding: [{ code: 'inactive' }] },
+    reaction: allergyReactionsToFhir([ALLERGY_REACTION_UNKNOWN]),
     ...tag('known-allergy'),
   },
   {
@@ -773,8 +777,8 @@ describe('ad-hoc Patients: layers mapped with the app logic (fixture)', () => {
     const row = rows.find((r) => r.patientId === 'pat-1')!;
     expect(row.allergies).toEqual(['Penicillin', 'Aspirin']);
     expect(row.allergyDetails).toEqual([
-      { name: 'Penicillin', current: true, note: '' },
-      { name: 'Aspirin', current: false, note: '' },
+      { name: 'Penicillin', current: true, note: '', reactions: ['hives', 'runny nose / sneezing', 'swollen lips'] },
+      { name: 'Aspirin', current: false, note: '', reactions: ['unknown / patient unsure'] },
     ]);
     expect(row.problems).toEqual(['Asthma']);
     expect(row.problemCodes).toEqual(['J45.909']);
