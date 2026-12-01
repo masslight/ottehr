@@ -15,6 +15,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { DocumentReference } from 'fhir/r4b';
+import { enqueueSnackbar } from 'notistack';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HospitalizationOptions } from 'src/features/visits/in-person/components/hospitalization/hospitalizationOptions';
 import { AiSectionHeader } from 'src/features/visits/shared/components/AiSection';
@@ -473,7 +474,15 @@ export default function AiSuggestion({
             // Already current on the chart: add the new reactions to it (keeping its own), or nothing.
             if (addsAllergyReactions(charted.reactions, reactions)) {
               const merged = mergeAllergyReactions(charted.reactions, reactions);
-              const response = await saveChartData({ allergies: [{ ...charted, reactions: merged }] });
+              const response = await saveChartData(
+                { allergies: [{ ...charted, reactions: merged }] },
+                {
+                  onError: () =>
+                    enqueueSnackbar('An error has occurred while updating allergy reactions. Please try again.', {
+                      variant: 'error',
+                    }),
+                }
+              );
               const updated = response.chartData.allergies?.[0];
               if (updated) {
                 chartDataSetState((previous) => ({
