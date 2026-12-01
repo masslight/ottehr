@@ -406,6 +406,23 @@ describe('DataTable', () => {
       expect(onRowClick.mock.calls[1][0]).toEqual({ id: 'c3', row: CLAIMS[2] });
     });
 
+    it('puts one row in the tab order and moves between rows with the arrow keys', () => {
+      renderTable({ onRowClick: vi.fn() });
+      const rows = bodyRows();
+      expect(rows.map((row) => row.tabIndex)).toEqual([0, -1, -1, -1]);
+
+      rows[0].focus();
+      fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+      expect(rows[1]).toHaveFocus();
+      // Tab now comes back to the row the user left
+      expect(bodyRows().map((row) => row.tabIndex)).toEqual([-1, 0, -1, -1]);
+
+      fireEvent.keyDown(rows[1], { key: 'End' });
+      expect(rows[3]).toHaveFocus();
+      fireEvent.keyDown(rows[3], { key: 'ArrowUp' });
+      expect(rows[2]).toHaveFocus();
+    });
+
     it('leaves keys pressed inside a cell to the control they were pressed on', () => {
       const onRowClick = vi.fn();
       renderTable({ onRowClick, columns: [{ field: 'patient', renderCell: () => <a href="/patient">open</a> }] });

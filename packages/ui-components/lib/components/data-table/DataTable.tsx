@@ -217,6 +217,7 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
   const [density, setDensity] = useState<DataTableDensity>(props.density ?? initialState?.density ?? 'standard');
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [activeRowId, setActiveRowId] = useState<string | null>(null);
 
   // ---- the same state, in the shape TanStack Table keeps it
   const sorting = useMemo(() => sortModel.map((item) => ({ id: item.field, desc: item.sort === 'desc' })), [sortModel]);
@@ -533,9 +534,25 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
 
   const paramsOf = (row: R): DataTableRowParams<R> => ({ id: rowIdOf(row), row });
 
+  // Rows that open something are reachable from the keyboard as one tab stop: Tab lands on the row
+  // last focused (the first to begin with), and the arrow keys move between rows.
+  const tabStopRowId =
+    activeRowId !== null && renderedRows.some((row) => row.id === activeRowId) ? activeRowId : renderedRows[0]?.id;
+
   const handleRowKeyDown = (event: KeyboardEvent<HTMLElement>, row: R): void => {
     // keys pressed on a link or button inside the row are that control's own
     if (event.target !== event.currentTarget) return;
+    const neighbour: Record<string, Element | null | undefined> = {
+      ArrowDown: event.currentTarget.nextElementSibling,
+      ArrowUp: event.currentTarget.previousElementSibling,
+      Home: event.currentTarget.parentElement?.firstElementChild,
+      End: event.currentTarget.parentElement?.lastElementChild,
+    };
+    if (event.key in neighbour) {
+      event.preventDefault();
+      (neighbour[event.key] as HTMLElement | null | undefined)?.focus();
+      return;
+    }
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     onRowClick?.(paramsOf(row), event);
@@ -724,7 +741,12 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       selected && classes.rowSelected,
                       getRowClassName?.(paramsOf(row))
                     )}
-                    tabIndex={onRowClick ? 0 : undefined}
+                    tabIndex={onRowClick ? (tableRow.id === tabStopRowId ? 0 : -1) : undefined}
+                    onFocus={
+                      onRowClick
+                        ? (event) => event.target === event.currentTarget && setActiveRowId(tableRow.id)
+                        : undefined
+                    }
                     onClick={onRowClick ? (event) => onRowClick(paramsOf(row), event) : undefined}
                     onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
                   >
