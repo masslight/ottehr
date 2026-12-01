@@ -5,6 +5,7 @@ import {
   SectionHeading,
   useNoteSectionTitleInCardHeader,
 } from 'src/features/visits/shared/components/NoteSectionHeading';
+import { formatAllergyWithReactions } from 'utils/lib/fhir/allergy-reactions';
 import { NoteDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { AssessmentTitle } from '../../../../../../components/AssessmentTitle';
 import { useVisitNote } from '../../../hooks/useVisitNote';
@@ -27,7 +28,7 @@ export const AllergiesContainer: FC<{ notes?: NoteDTO[] }> = ({ notes }) => {
       {!titleInCardHeader && <SectionHeading>Allergies</SectionHeading>}
       {allergies?.length ? (
         allergies.map((allergy) => {
-          const row = <Typography>{allergy.name}</Typography>;
+          const row = <Typography>{formatAllergyWithReactions(allergy.name ?? '', allergy.reactions)}</Typography>;
           const fromAi = findAiAddedFor(aiAdded, { kind: 'allergy', name: allergy.name });
           return fromAi ? (
             <AiAddedMark key={allergy.resourceId} recommendation={fromAi}>
