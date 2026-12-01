@@ -9,6 +9,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (hoisted before imports) ─────────────────────────────────────────────
 
+// Neutralise overlay-replaced feature flags so tests run correctly on all instances.
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({
+  FEATURE_FLAGS_CONFIG: {
+    customOrganizationsEnabled: false,
+    ottehrBillingInvoicingEnabled: true,
+    automatedPatientOutreachEnabled: false,
+  },
+}));
+
 vi.mock('../../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 vi.mock('../../../src/shared/auth', () => ({
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('token'),

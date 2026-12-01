@@ -1,6 +1,5 @@
 import { createQuestionnaireItemFromConfig } from 'utils/lib/config-helpers/shared-questionnaire';
 import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
-import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork';
 import { VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork-virtual';
 import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
@@ -12,7 +11,7 @@ import VirtualIntakePaperworkQuestionnaire from './data/virtual-intake-paperwork
 
 describe('testing Questionnaire generation from config objects', () => {
   test
-    .skipIf(BRANDING_CONFIG.projectName !== 'Ottehr')
+    .skipIf(Boolean(process.env.REPO && process.env.REPO !== 'ottehr'))
     .concurrent('patient record questionnaire config generates expected questionnaire items', async () => {
       const questionnaireItems = createQuestionnaireItemFromConfig(PATIENT_RECORD_CONFIG);
       expect(questionnaireItems).toBeDefined();
@@ -20,7 +19,7 @@ describe('testing Questionnaire generation from config objects', () => {
     });
 
   test
-    .skipIf(BRANDING_CONFIG.projectName !== 'Ottehr')
+    .skipIf(Boolean(process.env.REPO && process.env.REPO !== 'ottehr'))
     .concurrent('booking questionnaire config generates expected questionnaire items', async () => {
       const questionnaireItems = createQuestionnaireItemFromConfig(BOOKING_CONFIG.formConfig);
       expect(questionnaireItems).toBeDefined();
@@ -28,7 +27,7 @@ describe('testing Questionnaire generation from config objects', () => {
     });
 
   test
-    .skipIf(BRANDING_CONFIG.projectName !== 'Ottehr')
+    .skipIf(Boolean(process.env.REPO && process.env.REPO !== 'ottehr'))
     .concurrent('intake paperwork questionnaire generates expected questionnaire', async () => {
       const generatedQuestionnaire = IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE();
       expect(generatedQuestionnaire).toBeDefined();
@@ -104,7 +103,7 @@ describe('testing Questionnaire generation from config objects', () => {
     });
 
   test
-    .skipIf(BRANDING_CONFIG.projectName !== 'Ottehr')
+    .skipIf(Boolean(process.env.REPO && process.env.REPO !== 'ottehr'))
     .concurrent('virtual intake paperwork questionnaire generates expected questionnaire', async () => {
       const generatedQuestionnaire = VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE();
       expect(generatedQuestionnaire).toBeDefined();

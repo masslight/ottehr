@@ -33,6 +33,15 @@ import {
 import { WRITE_OFF_SYSTEM } from '../../../src/billing/write-offs';
 import { adjudication, casAdjustment, claimResponse, eraItem } from './era-fixtures';
 
+// Neutralise overlay-replaced feature flags so tests run correctly on all instances.
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({
+  FEATURE_FLAGS_CONFIG: {
+    ottehrBillingInvoicingEnabled: true,
+    customOrganizationsEnabled: false,
+    automatedPatientOutreachEnabled: false,
+  },
+}));
+
 vi.mock('../../../src/billing/shared', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchClaimGraph: vi.fn(),
