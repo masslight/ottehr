@@ -20,6 +20,7 @@ import {
   ValueSet,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { LOINC_SYSTEM } from 'utils/lib/fhir/vitals';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_CPT_MODIFIER, EXTENSION_URL_CPT_MODIFIER } from 'utils/lib/helpers/rcm/constants';
 import {
   DEFAULT_OBSERVATION_DEFINITION_CODING,
@@ -694,16 +695,28 @@ const getUnitForCodeableConceptType = (item: CodeableConceptComponent): Codeable
   return makeUnitCoding(item.unit);
 };
 
+const makeLoincCodings = (loincCodes: string[] | undefined): Coding[] =>
+  (loincCodes ?? []).map((code) => ({ system: LOINC_SYSTEM, code }));
+
+// a result carries the test's in-house and CPT codes plus its own LOINC codes, never the test-level LOINC
+export const makeInHouseObservationCode = (
+  testCode: CodeableConcept,
+  obsDef: ObservationDefinition
+): CodeableConcept => ({
+  ...testCode,
+  coding: [
+    ...(testCode.coding ?? []).filter((coding) => coding.system !== LOINC_SYSTEM),
+    ...(obsDef.code?.coding ?? []).filter((coding) => coding.system === LOINC_SYSTEM),
+  ],
+});
+
 const getComponentObservationDefinition = (
   item: TestItemComponent
 ): { obsDef: ObservationDefinition; contained: (ValueSet | ObservationDefinition)[] } => {
-  const { componentName, loincCode } = item;
+  const { componentName } = item;
 
-  const observationDefCodeCoding = loincCode
-    ? loincCode.map((loincCode) => {
-        return { system: 'http://loinc.org', code: loincCode } as Coding;
-      })
-    : [DEFAULT_OBSERVATION_DEFINITION_CODING];
+  const observationDefCodeCoding = makeLoincCodings(item.loincCode);
+  if (!observationDefCodeCoding.length) observationDefCodeCoding.push(DEFAULT_OBSERVATION_DEFINITION_CODING);
 
   const obsDef: ObservationDefinition = {
     // changing these ids will create a backwards compatibility issue for the results page
@@ -959,11 +972,7 @@ export function convertAdminInHouseLabItemDefinitionToActivityDefinition(
             ...(cptCode.modifier ? { extension: [makeCptModifierExtension(cptCode.modifier)] } : {}),
           };
         }),
-        ...(testConfig.loincCode
-          ? testConfig.loincCode.map((loinc): Coding => {
-              return { system: 'http://loinc.org', code: loinc };
-            })
-          : []),
+        ...makeLoincCodings(testConfig.loincCode),
       ],
     },
     title: testConfig.name,
@@ -1025,7 +1034,7 @@ export function parseActivityDefinitionToAdminInHouseLabItemDef(ad: ActivityDefi
 
 function parseLoincCodes(resource: ActivityDefinition | ObservationDefinition): string[] | undefined {
   return resource.code?.coding
-    ?.filter((c) => c.system === 'http://loinc.org')
+    ?.filter((c) => c.system === LOINC_SYSTEM)
     .map((c) => c.code)
     .filter((elm) => elm !== undefined);
 }

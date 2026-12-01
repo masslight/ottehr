@@ -5,7 +5,24 @@ import { REFLEX_TEST_CONDITION_LANGUAGES } from './in-house.constants';
 
 const nonEmptyString = (message?: string): z.ZodString => z.string().trim().nonempty(message);
 
-const reflexLanguages = Object.values(REFLEX_TEST_CONDITION_LANGUAGES) as [string, ...string[]];
+export const LOINC_CODE_REGEX = /^\d{1,7}-\d$/;
+export const LOINC_CODE_ERROR_MESSAGE = 'Enter a LOINC code: numbers, a hyphen, then one digit (for example 2350-7)';
+
+// the admin form edits the codes as one comma-separated text value
+const normalizeLoincCodes = (codes: string[] | undefined): string[] | undefined => {
+  const normalized = codes
+    ?.flatMap((code) => code.split(','))
+    .map((code) => code.trim())
+    .filter(Boolean);
+
+  return normalized?.length ? [...new Set(normalized)] : undefined;
+};
+
+const LoincCodesSchema = z
+  .array(z.string())
+  .optional()
+  .transform(normalizeLoincCodes)
+  .refine((codes) => !codes || codes.every((code) => LOINC_CODE_REGEX.test(code)), LOINC_CODE_ERROR_MESSAGE);
 
 const ReflexLogicSchema = z.object({
   testToRun: z.object({
@@ -15,14 +32,14 @@ const ReflexLogicSchema = z.object({
   triggerAlert: nonEmptyString('Trigger alert is required'),
   condition: z.object({
     description: z.string(),
-    language: z.enum(reflexLanguages),
+    language: z.nativeEnum(REFLEX_TEST_CONDITION_LANGUAGES),
     expression: nonEmptyString('Expression is required'),
   }),
 });
 
 const BaseComponentSchema = z.object({
   componentName: nonEmptyString('Test component name required'),
-  loincCode: z.array(z.string()).optional(),
+  loincCode: LoincCodesSchema,
   reflexLogic: z
     .union([
       ReflexLogicSchema,
@@ -69,7 +86,7 @@ const QuantityComponentSchema = BaseComponentSchema.extend({
           (unit) => unit === '' || FHIR_CODE_REGEX.test(unit),
           'Unit must not have leading, trailing, or consecutive spaces'
         )
-        .optional(),
+        .default(''),
     })
     .superRefine((val, ctx) => {
       if (val.low >= val.high) {
@@ -115,7 +132,7 @@ const TestItemComponentSchema = z.discriminatedUnion('dataType', [
   StringComponentSchema,
 ]);
 
-const ProcedureModifierEnum = z.enum(Object.values(ProcedureModifier) as [string, ...string[]]);
+const ProcedureModifierEnum = z.nativeEnum(ProcedureModifier);
 
 const CptCodeInHouseLabDefinitionSchema = z.object({
   code: nonEmptyString('CPT Code required'),
@@ -148,11 +165,7 @@ export const AdminInHouseLabItemDefinitionSchema = z.object({
     })
     .optional(),
   cptCode: z.array(CptCodeInHouseLabDefinitionSchema).min(1, 'Definition must contain at least one CPT Code'),
-  loincCode: z
-    .array(nonEmptyString('LOINC must be non-empty if provided'))
-    .min(1, 'At least on LOINC code required when provided')
-    .transform((loincArr) => (loincArr?.length ? loincArr : undefined)) // make sure we don't get empty arrays
-    .optional(),
+  loincCode: LoincCodesSchema,
   repeatTest: z.boolean(),
   components: z.array(TestItemComponentSchema).min(1, 'Test must contain at least one component'),
   note: nonEmptyString('Note must be non-empty if provided').optional(),

@@ -71,6 +71,7 @@ import { ZambdaInput } from '../../../../shared/types/common';
 import {
   getInHouseLabTestUrlAndVersionForADFromServiceRequest,
   getRelatedServiceRequests,
+  makeInHouseObservationCode,
   provenanceIsInHouseLabResultEntry,
 } from '../../shared/in-house-labs';
 import { validateRequestParameters } from './validateRequestParameters';
@@ -557,12 +558,15 @@ const makeObservationPostRequests = (
   nonNormalResultRecorded: NonNormalResult[];
   reflexTestTriggered: Extension | undefined;
 } => {
-  if (!activityDefinition.code) throw new Error('activityDefinition.code is missing and is required');
+  const testCode = activityDefinition.code;
+
+  if (!testCode) throw new Error('activityDefinition.code is missing and is required');
 
   const activityDefContained = activityDefinition.contained;
+
   if (!activityDefContained) throw new Error('activityDefinition.contained is missing and is required');
 
-  const obsConfig: Observation = {
+  const obsConfig: Omit<Observation, 'code'> = {
     resourceType: 'Observation',
     basedOn: [
       {
@@ -581,7 +585,6 @@ const makeObservationPostRequests = (
         display: curUser.name,
       },
     ],
-    code: activityDefinition.code,
   };
 
   const obsRefs: Reference[] = [];
@@ -608,6 +611,7 @@ const makeObservationPostRequests = (
     }
     const obsFinalConfig: Observation = {
       ...obsConfig,
+      code: makeInHouseObservationCode(testCode, obsDef),
       ...obsValue,
       ...obsInterpretation,
       extension: [
@@ -618,7 +622,7 @@ const makeObservationPostRequests = (
       ],
     };
 
-    reflexTestTriggered = checkIfReflexIsTriggered(activityDefinition, obsFinalConfig);
+    reflexTestTriggered ??= checkIfReflexIsTriggered(activityDefinition, obsFinalConfig);
 
     const request: BatchInputPostRequest<Observation> = {
       method: 'POST',

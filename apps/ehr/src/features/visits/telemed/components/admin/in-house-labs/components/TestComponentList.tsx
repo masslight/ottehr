@@ -22,6 +22,7 @@ import { Control, Controller, useFieldArray, useFormContext, useWatch } from 're
 import { AccordionCard } from 'src/components/AccordionCard';
 import { InputMask } from 'ui-components/lib/components/InputMask';
 import { AdminInHouseLabItemDefinition, TestItemComponent } from 'utils/lib/types/data/in-house/in-house.types';
+import LoincCodeField, { formatLoincCodes } from './LoincCodeField';
 import { FieldArrayListItemProps } from './shared.types';
 
 interface TestComponentListProps {
@@ -87,7 +88,6 @@ const COMPONENT_TYPE_CONFIG: Record<ComponentDataType, ComponentTypeConfig> = {
     getDefault: () => ({
       dataType: 'CodeableConcept',
       componentName: '',
-      loincCode: [],
       valueSet: [
         {
           code: 'Detected',
@@ -110,7 +110,6 @@ const COMPONENT_TYPE_CONFIG: Record<ComponentDataType, ComponentTypeConfig> = {
     getDefault: () => ({
       dataType: 'Quantity',
       componentName: '',
-      loincCode: [],
       normalRange: { low: 0, high: 1, unit: '', precision: 0 },
       display: { type: 'Numeric', nullOption: false },
     }),
@@ -122,7 +121,6 @@ const COMPONENT_TYPE_CONFIG: Record<ComponentDataType, ComponentTypeConfig> = {
     getDefault: () => ({
       dataType: 'string',
       componentName: '',
-      loincCode: [],
       display: { type: 'Free Text' },
     }),
     // labs todo: in the future we may support validations but for the moment there are none and this is a placeholder
@@ -139,18 +137,21 @@ function TestComponentFormItem(props: TestComponentFormItemProps): ReactElement 
   const { control, setValue, formState, getValues } = useFormContext<AdminInHouseLabItemDefinition>();
   const { errors } = formState;
 
-  const defaultHeaderLabel = 'New Component';
-  const makeFullHeaderLabel = (headerName: string, componentType: ComponentDataType): string =>
-    `${headerName}: ${COMPONENT_TYPE_CONFIG[componentType].label}`;
-
-  const [sectionHeaderLabel, setSectionHeaderLabel] = useState(
-    componentData && componentData.componentName
-      ? makeFullHeaderLabel(componentData.componentName, componentData.dataType)
-      : defaultHeaderLabel
-  );
   const [selectedComponentType, setSelectedComponentType] = useState<ComponentDataType>(
     componentData.dataType || DEFAULT_COMPONENT_DATATYPE
   );
+
+  const [watchedName, watchedLoincCode] = useWatch({
+    control,
+    name: [`components.${componentIndex}.componentName`, `components.${componentIndex}.loincCode`],
+  });
+
+  const loincText = formatLoincCodes(watchedLoincCode).trim();
+  const loincLabel = loincText ? `LOINC ${loincText}` : 'No LOINC code';
+
+  const sectionHeaderLabel = `${watchedName || 'New Component'} - ${
+    COMPONENT_TYPE_CONFIG[selectedComponentType].label
+  } · ${loincLabel}`;
 
   const [isCollapsed, setIsCollapsed] = useState(false);
 
@@ -199,6 +200,7 @@ function TestComponentFormItem(props: TestComponentFormItemProps): ReactElement 
                             setValue(`components.${componentIndex}`, {
                               ...COMPONENT_TYPE_CONFIG[newType].getDefault(),
                               componentName: formValues.components[componentIndex].componentName,
+                              loincCode: formValues.components[componentIndex].loincCode,
                             });
                             setSelectedComponentType(newType);
                           }}
@@ -225,25 +227,20 @@ function TestComponentFormItem(props: TestComponentFormItemProps): ReactElement 
                         label="Component Name"
                         required
                         value={value || ''}
-                        onChange={(e) => {
-                          onChange(e);
-                          const newValue = e.target.value;
-                          setSectionHeaderLabel((): string => {
-                            switch (true) {
-                              case !!newValue && !!selectedComponentType:
-                                return makeFullHeaderLabel(newValue, selectedComponentType);
-                              case !!selectedComponentType:
-                                return COMPONENT_TYPE_CONFIG[selectedComponentType].label;
-                              default:
-                                return defaultHeaderLabel;
-                            }
-                          });
-                        }}
+                        onChange={onChange}
                         sx={{ width: '100%' }}
                         error={!!fieldState.error}
                         helperText={fieldState.error?.message}
                       />
                     )}
+                  />
+                </Grid>
+                <Grid item width="100%">
+                  <LoincCodeField
+                    name={`components.${componentIndex}.loincCode`}
+                    id={`result-loinc-code-${componentIndex}`}
+                    label="Result LOINC Code"
+                    helperText="Code for this result"
                   />
                 </Grid>
 

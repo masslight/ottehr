@@ -1,11 +1,20 @@
-import { ActivityDefinition } from 'fhir/r4b';
+import { ActivityDefinition, ObservationDefinition } from 'fhir/r4b';
+import { DEFAULT_OBSERVATION_DEFINITION_CODING } from 'utils/lib/types/data/in-house/in-house.constants';
+import {
+  AdminInHouseLabItemDefinitionSchema,
+  LOINC_CODE_ERROR_MESSAGE,
+} from 'utils/lib/types/data/in-house/in-house.schema';
 import { AdminInHouseLabItemDefinition } from 'utils/lib/types/data/in-house/in-house.types';
+import { validateRequestParameters as validateAddParameters } from '../../src/ehr/lab/in-house/admin-add-in-house-lab/validateRequestParameters';
+import { validateRequestParameters as validateUpdateParameters } from '../../src/ehr/lab/in-house/admin-update-in-house-lab/validateRequestParameters';
 import {
   convertAdminInHouseLabItemDefinitionToActivityDefinition,
   getInHouseLabTestUrlAndVersion,
+  makeInHouseObservationCode,
   parseActivityDefinitionToAdminInHouseLabItemDef,
   sanitizeForId,
 } from '../../src/ehr/lab/shared/in-house-labs';
+import { ZambdaInput } from '../../src/shared/types/common';
 import activityDefinitions from '../data/in-house-lab-activity-definitions.json';
 import { adminTestItemConfigs } from '../data/in-house-lab-admin-test-config';
 
@@ -171,5 +180,96 @@ describe('getInHouseLabTestUrlAndVersion — URL segment generation', () => {
   it('preserves dots in the URL segment', () => {
     const { url } = getInHouseLabTestUrlAndVersion(makeItem('Test v1.2'), {});
     expect(url).toContain('/Testv1.2');
+  });
+});
+
+describe('In-house LOINC codes', () => {
+  const urinalysis = adminTestItemConfigs.urinalysis;
+  const withCodes = (testCodes: string[] | undefined, resultCodes: string[] | undefined): unknown => ({
+    ...urinalysis,
+    loincCode: testCodes,
+    components: urinalysis.components.map((component, index) =>
+      index === 0 ? { ...component, loincCode: resultCodes } : component
+    ),
+  });
+
+  it('trims codes and drops blank ones', () => {
+    const parsed = AdminInHouseLabItemDefinitionSchema.parse(withCodes([' 24356-8 '], ['  ']));
+    expect(parsed.loincCode).toEqual(['24356-8']);
+    expect(parsed.components[0].loincCode).toBeUndefined();
+  });
+
+  it('keeps every comma-separated code', () => {
+    const parsed = AdminInHouseLabItemDefinitionSchema.parse(withCodes(undefined, ['2350-7, 58941-6']));
+    expect(parsed.components[0].loincCode).toEqual(['2350-7', '58941-6']);
+  });
+
+  it('rejects a malformed code on the field it was entered in', () => {
+    const result = AdminInHouseLabItemDefinitionSchema.safeParse(withCodes(['abc'], ['2350-77']));
+    expect(result.success).toBe(false);
+    const issues = result.success ? [] : result.error.issues;
+    expect(issues.map((issue) => issue.path.join('.')).sort()).toEqual(['components.0.loincCode', 'loincCode']);
+    issues.forEach((issue) => expect(issue.message).toBe(LOINC_CODE_ERROR_MESSAGE));
+  });
+
+  it('gives a component without a code the default coding', () => {
+    const parsed = AdminInHouseLabItemDefinitionSchema.parse(withCodes(undefined, []));
+    const activityDef = convertAdminInHouseLabItemDefinitionToActivityDefinition(
+      parsed as AdminInHouseLabItemDefinition
+    );
+    const obsDef = activityDef.contained?.find(
+      (resource): resource is ObservationDefinition => resource.resourceType === 'ObservationDefinition'
+    );
+    expect(obsDef?.code.coding).toEqual([DEFAULT_OBSERVATION_DEFINITION_CODING]);
+  });
+
+  it('hands the admin zambdas the normalized test, not the request as it came', () => {
+    const newData = withCodes([' 24356-8 ', ''], [' 2350-7, 58941-6 ']);
+    const input = (data: unknown): ZambdaInput =>
+      ({
+        body: JSON.stringify({ userId: 'user-id', data }),
+        headers: { Authorization: 'Bearer token' },
+        secrets: null,
+      }) as ZambdaInput;
+
+    const added = validateAddParameters(input(newData)).data;
+    const edited = validateUpdateParameters(
+      input({
+        updateType: 'edit',
+        data: { activityDefinitionIdToRetire: 'ad-id', canonicalUrl: 'url', versionToRetire: '1', newData },
+      })
+    ).data;
+
+    [added, edited.updateType === 'edit' ? edited.data.newData : undefined].forEach((test) => {
+      expect(test?.loincCode).toEqual(['24356-8']);
+      expect(test?.components[0].loincCode).toEqual(['2350-7', '58941-6']);
+    });
+  });
+
+  it("puts the result's own LOINC on the Observation code, not the test's", () => {
+    const activityDef = activityDefinitions.urinalysis.resource as ActivityDefinition;
+    const obsDefs = (activityDef.contained ?? []).filter(
+      (resource): resource is ObservationDefinition => resource.resourceType === 'ObservationDefinition'
+    );
+    const glucose = obsDefs.find((obsDef) => obsDef.code.text === 'Glucose')!;
+
+    const code = makeInHouseObservationCode(activityDef.code!, glucose);
+
+    const nonLoinc = activityDef.code!.coding!.filter((coding) => coding.system !== 'http://loinc.org');
+    expect(nonLoinc.length).toBeGreaterThan(0);
+    expect(code.coding).toEqual([...nonLoinc, { system: 'http://loinc.org', code: '2350-7' }]);
+  });
+
+  it('carries no LOINC on the Observation when the result has none', () => {
+    const code = makeInHouseObservationCode(
+      {
+        coding: [
+          { system: 'http://loinc.org', code: '24356-8' },
+          { system: 'cpt', code: '81002' },
+        ],
+      },
+      { resourceType: 'ObservationDefinition', code: { coding: [DEFAULT_OBSERVATION_DEFINITION_CODING] } }
+    );
+    expect(code.coding).toEqual([{ system: 'cpt', code: '81002' }]);
   });
 });

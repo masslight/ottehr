@@ -17,6 +17,7 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { CODE_SYSTEM_CPT } from 'utils/lib/helpers/rcm/constants';
 import {
+  DEFAULT_OBSERVATION_DEFINITION_CODING,
   IN_HOUSE_LAB_LATEST_TAG_DEFINITION,
   IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG,
   IN_HOUSE_PARTICIPANT_ROLE_SYSTEM,
@@ -236,11 +237,11 @@ const getComponentObservationDefinition = (
     )}-component-${item.dataType.toLowerCase()}-observationDef-id`,
     resourceType: 'ObservationDefinition',
     code: {
-      coding: [
-        ...item.loincCode.map((loincCode) => {
-          return { system: 'http://loinc.org', code: loincCode };
-        }),
-      ],
+      coding: item.loincCode.length
+        ? item.loincCode.map((loincCode) => {
+            return { system: 'http://loinc.org', code: loincCode };
+          })
+        : [DEFAULT_OBSERVATION_DEFINITION_CODING],
       text: componentName,
     },
     permittedDataType: [item.dataType],
