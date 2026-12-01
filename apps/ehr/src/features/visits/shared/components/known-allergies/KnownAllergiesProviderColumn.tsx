@@ -379,7 +379,12 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
     setReactions([]);
   };
 
-  const handleSelectOption = async (allergen: PickedAllergen, reactions?: string[]): Promise<void> => {
+  // Only the grey box's own Add empties it: the search bar's quick add leaves a half-filled sentence alone.
+  const handleSelectOption = async (
+    allergen: PickedAllergen,
+    reactions?: string[],
+    onSaved?: () => void
+  ): Promise<void> => {
     const newValue = {
       name: allergen.name,
       id: allergen.id,
@@ -398,7 +403,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
       );
       await onSubmit(newValue);
       onAllergyChange();
-      resetDraft();
+      onSaved?.();
     } catch {
       // Rollback to previous state
       setPartialChartData({
@@ -556,7 +561,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
             variant="contained"
             disabled={Boolean(addDisabledReason)}
             data-testid={dataTestIds.allergies.knownAllergiesAddButton}
-            onClick={() => draftAllergen && void handleSelectOption(draftAllergen, reactions)}
+            onClick={() => draftAllergen && void handleSelectOption(draftAllergen, reactions, resetDraft)}
           >
             Add
           </RoundedButton>

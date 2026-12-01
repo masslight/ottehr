@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
@@ -88,6 +88,7 @@ vi.mock('../../src/hooks/useMergedQuickPicks', () => ({
 }));
 
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useCommandPaletteStore } from 'src/state/command-palette.store';
 import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
 import { KnownAllergiesProviderColumn } from '../../src/features/visits/shared/components/known-allergies/KnownAllergiesProviderColumn';
 import {
@@ -453,6 +454,31 @@ describe('KnownAllergiesProviderColumn', () => {
 
       expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Latex', reactions: ['hives'] })
+      );
+    });
+
+    it("the search bar's Add Allergy saves its pick and keeps the grey box's half-filled sentence", async () => {
+      const user = userEvent.setup();
+      mockQuickPicks = [
+        { id: 'qp1', name: 'Latex', allergyId: 42 },
+        { id: 'qp2', name: 'Peanut', allergyId: 43 },
+      ];
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(agentBlank());
+      await user.click(screen.getByRole('option', { name: 'Latex' }));
+      await user.click(await screen.findByRole('option', { name: 'hives' }));
+      await user.click(document.body);
+
+      const peanut = useCommandPaletteStore
+        .getState()
+        .sources['allergy-quick-picks'].items.find((item) => item.label === 'Peanut');
+      await act(async () => peanut?.onSelect());
+
+      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Peanut' }));
+      expect(agentBlank()).toHaveTextContent('Latex');
+      expect(screen.getAllByTestId(dataTestIds.allergies.knownAllergiesReactionBlank).at(-1)).toHaveTextContent(
+        'hives'
       );
     });
 
