@@ -39,7 +39,8 @@ const UNKNOWN_CODING: Coding = {
   display: 'Unknown',
 };
 
-const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** The same words, ignoring capitals and spaces around them. */
+export const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export const findAllergyReaction = (name: string): AllergyReactionOption | undefined =>
   ALLERGY_REACTIONS.find((reaction) => sameText(reaction.label, name));
@@ -112,6 +113,24 @@ export const suggestedAllergyReactions = (raw: unknown): string[] =>
 /** A suggestion added to an allergy keeps the reactions it has; a new reaction clears "unknown". */
 export const mergeAllergyReactions = (current: readonly string[] | undefined, added: readonly string[]): string[] =>
   normalizeAllergyReactions([...(current ?? []), ...added]);
+
+/** Whether adding these reactions changes the allergy's list (a suggestion with nothing new saves nothing). */
+export const addsAllergyReactions = (current: readonly string[] | undefined, added: readonly string[]): boolean =>
+  mergeAllergyReactions(current, added).join('\n') !== normalizeAllergyReactions(current).join('\n');
+
+/** The current allergy a suggestion is for (AutoChart, Oystehr AI): the same eRx allergen id when both
+ * have one, otherwise the same name. An inactive allergy never matches, so a new one is added. */
+export const findCurrentAllergy = <T extends { id?: string; name?: string; current?: boolean }>(
+  allergies: readonly T[] | undefined,
+  target: { id?: string; name?: string }
+): T | undefined =>
+  allergies?.find(
+    (allergy) =>
+      allergy.current &&
+      (allergy.id && target.id
+        ? allergy.id === target.id
+        : Boolean(target.name?.trim()) && sameText(allergy.name ?? '', target.name ?? ''))
+  );
 
 /** Review & Sign and the PDFs: "Aspirin (hives, itching)", "Aspirin (reaction unknown)", or the name only. */
 export const formatAllergyWithReactions = (name: string, reactions: readonly string[] | undefined): string => {

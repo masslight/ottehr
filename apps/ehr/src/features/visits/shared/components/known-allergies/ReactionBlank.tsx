@@ -9,12 +9,11 @@ import {
   isDangerousAllergyReaction,
   isUnknownAllergyReaction,
   normalizeAllergyReactions,
+  sameText,
 } from 'utils/lib/fhir/allergy-reactions';
 import { PopoverBlank } from '../../../in-person/components/procedures/narrative/InlineBlanks';
 
 const sameReactions = (a: readonly string[], b: readonly string[]): boolean => a.join('\n') === b.join('\n');
-
-const sameText = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** "hives, itching and rash"; "unknown" when the patient didn't know. */
 export const reactionBlankText = (reactions: readonly string[]): string | undefined => {

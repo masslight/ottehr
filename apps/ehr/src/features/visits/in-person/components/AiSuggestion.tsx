@@ -24,7 +24,7 @@ import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useChartDataArrayValue } from 'src/features/visits/shared/hooks/useChartDataArrayValue';
 import { useSaveChartData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { mergeAllergyReactions, normalizeAllergyReactions } from 'utils/lib/fhir/allergy-reactions';
+import { addsAllergyReactions, findCurrentAllergy, mergeAllergyReactions } from 'utils/lib/fhir/allergy-reactions';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { AiObservationField } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import {
@@ -465,14 +465,14 @@ export default function AiSuggestion({
             content
               ?.flatMap((observation) => ('items' in observation && observation.items) || [])
               .find((item) => item.display === itemDisplay)?.reactions ?? [];
-          const name = result.name.trim().toLowerCase();
-          const charted = chartData?.allergies?.find(
-            (allergy) => allergy.current && allergy.resourceId && (allergy.name ?? '').trim().toLowerCase() === name
-          );
+          const charted = findCurrentAllergy(chartData?.allergies?.filter((allergy) => allergy.resourceId), {
+            id: result.id?.toString(),
+            name: result.name,
+          });
           if (charted) {
             // Already current on the chart: add the new reactions to it (keeping its own), or nothing.
-            const merged = mergeAllergyReactions(charted.reactions, reactions);
-            if (merged.join('\n') !== normalizeAllergyReactions(charted.reactions).join('\n')) {
+            if (addsAllergyReactions(charted.reactions, reactions)) {
+              const merged = mergeAllergyReactions(charted.reactions, reactions);
               const response = await saveChartData({ allergies: [{ ...charted, reactions: merged }] });
               const updated = response.chartData.allergies?.[0];
               if (updated) {

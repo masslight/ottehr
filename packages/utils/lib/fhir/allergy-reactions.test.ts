@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addsAllergyReactions,
   ALLERGY_REACTION_UNKNOWN,
   ALLERGY_REACTIONS,
   allergyReactionsFromFhir,
   allergyReactionsToFhir,
+  findCurrentAllergy,
   formatAllergyWithReactions,
   isDangerousAllergyReaction,
   mergeAllergyReactions,
@@ -135,5 +137,36 @@ describe('AI suggestions', () => {
     expect(mergeAllergyReactions(['swollen lips', 'rash'], ['hives'])).toEqual(['hives', 'rash', 'swollen lips']);
     expect(mergeAllergyReactions([ALLERGY_REACTION_UNKNOWN], ['hives'])).toEqual(['hives']);
     expect(mergeAllergyReactions(undefined, ['hives'])).toEqual(['hives']);
+  });
+
+  it('addsAllergyReactions is true only when the merge changes the list', () => {
+    expect(addsAllergyReactions(['hives'], ['Hives'])).toBe(false);
+    expect(addsAllergyReactions(['hives'], [])).toBe(false);
+    expect(addsAllergyReactions(['hives'], ['rash'])).toBe(true);
+    expect(addsAllergyReactions([ALLERGY_REACTION_UNKNOWN], ['hives'])).toBe(true);
+    expect(addsAllergyReactions(undefined, ['hives'])).toBe(true);
+  });
+});
+
+describe('findCurrentAllergy', () => {
+  const allergies = [
+    { resourceId: 'a', name: 'Penicillin (Pen VK)', id: '777', current: true },
+    { resourceId: 'b', name: 'Latex', current: true },
+    { resourceId: 'c', name: 'Aspirin', id: '12', current: false },
+  ];
+
+  it('matches on the allergen id when both have one, whatever the names', () => {
+    expect(findCurrentAllergy(allergies, { id: '777', name: 'Penicillins' })?.resourceId).toBe('a');
+    expect(findCurrentAllergy(allergies, { id: '999', name: 'Penicillin (Pen VK)' })).toBeUndefined();
+  });
+
+  it('falls back to the name, ignoring capitals and spaces, when either side has no id', () => {
+    expect(findCurrentAllergy(allergies, { name: ' penicillin (pen vk) ' })?.resourceId).toBe('a');
+    expect(findCurrentAllergy(allergies, { id: '5', name: 'LATEX' })?.resourceId).toBe('b');
+    expect(findCurrentAllergy(allergies, { name: '' })).toBeUndefined();
+  });
+
+  it('never matches an inactive allergy', () => {
+    expect(findCurrentAllergy(allergies, { id: '12', name: 'Aspirin' })).toBeUndefined();
   });
 });

@@ -1,9 +1,10 @@
 import { useEffect, useMemo } from 'react';
 import { normalizeExamComment } from 'src/features/easy-chart/executor/examComment';
+import { addsAllergyReactions, findCurrentAllergy } from 'utils/lib/fhir/allergy-reactions';
 import { getRosFindingFieldKeys } from 'utils/lib/ottehr-config/review-of-systems';
 import { RosFindingState } from 'utils/lib/ottehr-config/review-of-systems/in-person.config';
 import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
-import { ExamObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { AllergyDTO, ExamObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
 import { GetVitalsResponseData } from 'utils/lib/types/api/chart-data/get-vitals.types';
 import { useChartData } from '../../hooks/useChartData';
@@ -18,8 +19,8 @@ import { ScribeRecommendation } from './types';
 
 export interface ChartedState {
   diagnosisCodes: Set<string>;
-  /** Current allergies only, by name, with their reactions; an inactive one does not count as charted. */
-  allergyReactions: Map<string, string[]>;
+  /** An inactive allergy does not count as charted (findCurrentAllergy skips it). */
+  allergies: AllergyDTO[];
   /** Active medications only. */
   medicationNames: Set<string>;
   /** ROS fields recorded as true, keyed the way the ROS table keys them. */
@@ -48,11 +49,7 @@ export const buildChartedState = ({
   vitals: GetVitalsResponseData | undefined;
 }): ChartedState => ({
   diagnosisCodes: new Set((chartData?.diagnosis ?? []).map((diagnosis) => diagnosis.code)),
-  allergyReactions: new Map(
-    (chartData?.allergies ?? [])
-      .filter((allergy) => allergy.current)
-      .map((allergy) => [normalizeName(allergy.name), allergy.reactions ?? []])
-  ),
+  allergies: chartData?.allergies ?? [],
   medicationNames: new Set(
     (chartData?.medications ?? [])
       .filter((medication) => medication.status === 'active')
@@ -97,9 +94,10 @@ export const isAlreadyCharted = (recommendation: ScribeRecommendation, snapshot:
     case 'diagnosis':
       return snapshot.diagnosisCodes.has(recommendation.code);
     case 'allergy': {
-      // Charted only while it already has every suggested reaction: a new one is added to that allergy.
-      const reactions = snapshot.allergyReactions.get(normalizeName(recommendation.name));
-      return reactions !== undefined && (recommendation.reactions ?? []).every((name) => reactions.includes(name));
+      // Charted only while it already has every suggested reaction: a new one is added to that allergy. The
+      // suggestion has no allergen id until the executor's catalogue search, so this matches by name.
+      const charted = findCurrentAllergy(snapshot.allergies, { name: recommendation.name });
+      return charted !== undefined && !addsAllergyReactions(charted.reactions, recommendation.reactions ?? []);
     }
     case 'medication':
       return snapshot.medicationNames.has(normalizeName(recommendation.name));
