@@ -20,7 +20,7 @@ import {
   ClaimEraLinks,
   extractClaimResponseAmounts,
   extractRemitAdjustments,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
   toClaimPatientPayment,
 } from '../claim-amounts';
 import {
@@ -632,7 +632,7 @@ function remitsLayer(
   AdHocBillingClaimsRow,
   'remitCount' | 'lastRemitDate' | 'adjustmentReasonCodes' | 'remits' | 'remitAdjustments'
 > {
-  const sorted = sortClaimResponsesByRecency(claimResponses).sort((a, b) => compareInstants(a.created, b.created));
+  const sorted = sortClaimResponsesByOldestFirst(claimResponses).sort((a, b) => compareInstants(a.created, b.created));
 
   const remits = sorted.map((claimResponse) => {
     const amounts = extractClaimResponseAmounts(claimResponse);
