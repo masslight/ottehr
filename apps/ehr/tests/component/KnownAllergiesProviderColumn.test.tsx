@@ -21,6 +21,7 @@ vi.mock('react-router-dom', async () => {
 const mockSetPartialChartData = vi.fn();
 const mockChartDataSetState = vi.fn();
 let mockChartData: Pick<GetChartDataResponse, 'allergies'> = {};
+let mockIsChartDataLoading = false;
 
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
   useSaveChartData: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store',
 vi.mock('../../src/features/visits/shared/hooks/useChartData', () => ({
   useChartData: () => ({
     chartData: mockChartData,
+    isChartDataLoading: mockIsChartDataLoading,
     setPartialChartData: mockSetPartialChartData,
     chartDataSetState: mockChartDataSetState,
   }),
@@ -127,6 +129,7 @@ describe('KnownAllergiesProviderColumn', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockChartDataArrayValueIsLoadingThunk = () => false;
+    mockIsChartDataLoading = false;
     mockChartData = {};
     mockQuickPicks = [];
     mockReadOnly = false;
@@ -610,6 +613,19 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(addButton()).toBeDisabled();
       // The agent/substance blank, the reaction blank and Add.
       expect(screen.getAllByLabelText('Saving…')).toHaveLength(3);
+    });
+
+    it('shows the "Loading…" hover, not "Saving…", while the allergies first load', () => {
+      // On page entry the visit note and the history section load together, so both flags are true.
+      mockIsChartDataLoading = true;
+      mockChartDataArrayValueIsLoadingThunk = () => true;
+
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      expect(agentBlank()).toHaveAttribute('aria-disabled', 'true');
+      expect(addButton()).toBeDisabled();
+      expect(screen.getAllByLabelText('Loading…')).toHaveLength(3);
+      expect(screen.queryByLabelText('Saving…')).toBeNull();
     });
 
     it('enables the blank when not loading', () => {

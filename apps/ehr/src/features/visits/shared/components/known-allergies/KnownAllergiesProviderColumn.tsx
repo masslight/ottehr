@@ -434,7 +434,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   const draftAllergen: PickedAllergen | null =
     otherName !== null ? (otherTyped ? { name: `${OTHER_ALLERGY} (${otherTyped})` } : null) : picked;
 
-  const busyReason = isLoading ? 'Saving…' : isChartDataLoading ? 'Loading…' : undefined;
+  const busyReason = isChartDataLoading ? 'Loading…' : isLoading ? 'Saving…' : undefined;
   const addDisabledReason =
     busyReason ??
     (draftAllergen ? undefined : otherName !== null ? 'Type the allergy name first' : 'Pick an agent/substance first');
