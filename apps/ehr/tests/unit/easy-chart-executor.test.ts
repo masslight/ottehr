@@ -384,6 +384,23 @@ describe('history rows are written as the DTOs the tabs write', () => {
     expect(nothingNew.saved).toEqual([]);
   });
 
+  it('adds a new allergy with its reactions when the names differ and the search finds a different allergen', async () => {
+    const charted = { resourceId: 'al-1', name: 'Penicillins', id: '777', current: true, reactions: ['swollen lips'] };
+    const h = harness({
+      chart: { allergies: [charted] },
+      matches: { allergies: [{ ...match('a1', 'Amoxicillin', 1), payload: { id: 723, name: 'Amoxicillin' } }] },
+    });
+    const { steps } = await runPlan([{ kind: 'add-allergy', display: 'amoxicillin', reactions: ['hives'] }], h.context);
+    expect(steps[0].outcome?.status).toBe('applied');
+    expect(h.saved).toHaveLength(1);
+    expect(h.saved[0].allergies).toHaveLength(1);
+    const added = h.saved[0].allergies?.[0];
+    expect(added).toMatchObject({ name: 'Amoxicillin', id: '723', current: true, reactions: ['hives'] });
+    expect(added?.resourceId).toBeUndefined();
+    // The charted allergy is never written, so it keeps its own reactions.
+    expect(h.saved.flatMap((fields) => fields.allergies ?? []).some((a) => a.resourceId === 'al-1')).toBe(false);
+  });
+
   it('skips an allergy already current on the chart with every suggested reaction', async () => {
     const h = harness({
       chart: { allergies: [{ resourceId: 'al-1', name: 'Penicillin', current: true, reactions: ['hives'] }] },

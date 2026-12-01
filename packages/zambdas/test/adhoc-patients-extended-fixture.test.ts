@@ -795,6 +795,33 @@ describe('ad-hoc Patients: layers mapped with the app logic (fixture)', () => {
     expect(other).toMatchObject({ allergies: [], problemCount: 0, currentMedicationCount: 0, surgicalHistory: [] });
   });
 
+  it('chart lists: an allergy with no reactions has an empty reactions list', async () => {
+    const allergies = resourcesByJob.AllergyIntolerance;
+
+    // Saved as allergies were before reactions existed: no reaction element at all.
+    resourcesByJob.AllergyIntolerance = [
+      ...allergies,
+      {
+        resourceType: 'AllergyIntolerance',
+        id: 'al-3',
+        patient: { reference: 'Patient/pat-2' },
+        code: { coding: [{ code: '2670', display: 'Codeine' }] },
+        clinicalStatus: { coding: [{ code: 'active' }] },
+        ...tag('known-allergy'),
+      },
+    ];
+
+    try {
+      const rows = await fetchAdHocPatientRows(fakeOystehr, { dateRange, includeAllergies: true });
+      expect(issuesOf(AdHocPatientsOutputSchema.safeParse({ patients: rows }))).toEqual([]);
+      expect(rows.find((r) => r.patientId === 'pat-2')?.allergyDetails).toEqual([
+        { name: 'Codeine', current: true, note: '', reactions: [] },
+      ]);
+    } finally {
+      resourcesByJob.AllergyIntolerance = allergies;
+    }
+  });
+
   it('rows parse against the schema', async () => {
     const rows = await fetchAdHocPatientRows(fakeOystehr, {
       dateRange,
