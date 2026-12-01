@@ -54,9 +54,10 @@ vi.mock('../../src/features/visits/shared/stores/appointment/appointment.queries
   }),
 }));
 
+let mockReadOnly = false;
 vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility', () => ({
   useGetAppointmentAccessibility: () => ({
-    isAppointmentReadOnly: false,
+    isAppointmentReadOnly: mockReadOnly,
   }),
 }));
 
@@ -127,6 +128,7 @@ describe('KnownAllergiesProviderColumn', () => {
     mockChartDataArrayValueIsLoadingThunk = () => false;
     mockChartData = {};
     mockQuickPicks = [];
+    mockReadOnly = false;
     capturedDeleteCallbacks = {};
 
     mockSaveMutate = vi.fn();
@@ -177,7 +179,7 @@ describe('KnownAllergiesProviderColumn', () => {
 
       const item = screen.getAllByTestId(dataTestIds.allergies.knownAllergiesListItem)[0];
       expect(item.querySelector('strong')).toHaveTextContent('Banana');
-      expect(item).toHaveTextContent(/^Banana\u2060?\./);
+      expect(item).toHaveTextContent(/^Banana — reaction: reaction\u2060?\./);
     });
 
     it('should show empty field when no allergy selected', () => {
@@ -284,6 +286,207 @@ describe('KnownAllergiesProviderColumn', () => {
     });
   });
 
+  describe('reactions', () => {
+    const savedAllergy = (
+      reactions?: string[],
+      current = true
+    ): NonNullable<typeof mockChartData.allergies>[number] => ({
+      resourceId: 'server-id-123',
+      name: 'Aspirin',
+      current,
+      reactions,
+      lastUpdated: new Date().toISOString(),
+    });
+    const reactionBlank = (index = 0): HTMLElement =>
+      screen.getAllByTestId(dataTestIds.allergies.knownAllergiesReactionBlank)[index];
+    const option = (name: string | RegExp): HTMLElement => screen.getByRole('option', { name });
+
+    it('shows the empty "reaction" blank, filled ones in dark blue, and red for a life-threatening reaction', () => {
+      mockChartData = {
+        allergies: [
+          savedAllergy(['itching', 'hives', 'rash']),
+          { ...savedAllergy(['anaphylaxis', 'hives']), resourceId: 'b' },
+        ],
+      };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      expect(reactionBlank(0)).toHaveTextContent('hives, itching and rash');
+      expect(reactionBlank(0)).toHaveStyle({ color: 'rgb(21, 101, 192)' });
+      expect(reactionBlank(1)).toHaveTextContent('anaphylaxis and hives');
+      expect(reactionBlank(1)).toHaveStyle({ color: 'rgb(198, 40, 40)' });
+      // The grey box's blank is empty.
+      expect(reactionBlank(2)).toHaveTextContent(/^reaction$/);
+      expect(reactionBlank(2)).toHaveStyle({ borderStyle: 'dashed' });
+    });
+
+    it('lists the reactions alphabetically, red rows for the dangerous ones, "unknown" last', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy(['hives'])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      const rows = within(screen.getByRole('listbox', { name: 'Reactions' })).getAllByRole('option');
+      expect(rows.map((row) => row.textContent)).toEqual([
+        'anaphylaxis',
+        'diarrhea',
+        'hives',
+        'itching',
+        'nausea / vomiting',
+        'rash',
+        'runny nose / sneezing',
+        'shortness of breath / wheezing',
+        'swelling (angioedema)',
+        'unknown / patient unsure',
+      ]);
+      expect(option('hives')).toHaveAttribute('aria-selected', 'true');
+      expect(within(option('anaphylaxis')).getByText('anaphylaxis')).toHaveStyle({ color: 'rgb(198, 40, 40)' });
+    });
+
+    it('saves the whole allergy with its reactions when the list closes', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy(['hives'], false)] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      await user.click(option('rash'));
+      await user.click(option('itching'));
+      expect(mockSaveMutate).not.toHaveBeenCalled();
+      expect(reactionBlank()).toHaveTextContent('hives, itching and rash');
+
+      await user.click(document.body);
+
+      expect(mockSaveMutate).toHaveBeenCalledTimes(1);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        {
+          allergies: [
+            expect.objectContaining({ name: 'Aspirin', current: false, reactions: ['hives', 'itching', 'rash'] }),
+          ],
+        },
+        expect.any(Object)
+      );
+    });
+
+    it('"unknown / patient unsure" clears every other reaction and closes the list', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy(['hives', 'swollen lips'])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      await user.click(option('unknown / patient unsure'));
+
+      expect(screen.queryByRole('listbox', { name: 'Reactions' })).not.toBeInTheDocument();
+      expect(reactionBlank()).toHaveTextContent(/^unknown$/);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ reactions: ['unknown / patient unsure'] })] },
+        expect.any(Object)
+      );
+    });
+
+    it('typing narrows the list and "Use …" adds a typed reaction, kept as typed', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      await user.type(search, 'hiv');
+      expect(option('hives')).toBeInTheDocument();
+      expect(option('Use “hiv”')).toBeInTheDocument();
+
+      await user.clear(search);
+      await user.type(search, 'Hives');
+      expect(screen.queryByRole('option', { name: /^Use/ })).not.toBeInTheDocument();
+
+      await user.clear(search);
+      await user.type(search, 'Swollen Lips');
+      await user.click(option('Use “Swollen Lips”'));
+      expect(search).toHaveValue('');
+      expect(option('Swollen Lips')).toHaveAttribute('aria-selected', 'true');
+
+      await user.click(document.body);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ reactions: ['Swollen Lips'] })] },
+        expect.any(Object)
+      );
+    });
+
+    it('the note box saves the reactions the allergy has now, not those from when the switch last changed', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([], false)] };
+      const { rerender } = render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      mockChartData = { allergies: [savedAllergy(['rash'], false)] };
+      rerender(<KnownAllergiesProviderColumn />);
+      await user.type(screen.getByLabelText('Notes for inactive allergy'), 'x');
+
+      await waitFor(
+        () =>
+          expect(mockSaveMutate).toHaveBeenCalledWith(
+            { allergies: [expect.objectContaining({ note: 'x', reactions: ['rash'] })] },
+            expect.any(Object)
+          ),
+        { timeout: 3_000 }
+      );
+    });
+
+    it('the switch keeps the reactions', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy(['rash'])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(screen.getByRole('switch'));
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ current: false, reactions: ['rash'] })] },
+        expect.any(Object)
+      );
+    });
+
+    it('in the grey box, picking an agent opens its reaction list and Add saves the reactions with it', async () => {
+      const user = userEvent.setup();
+      mockQuickPicks = [{ id: 'qp1', name: 'Latex', allergyId: 42 }];
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(agentBlank());
+      await user.click(screen.getByRole('option', { name: 'Latex' }));
+      await user.click(await screen.findByRole('option', { name: 'hives' }));
+      await user.click(addButton());
+
+      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Latex', reactions: ['hives'] })
+      );
+    });
+
+    it('disables the reaction blank while its allergy saves, with the "Saving…" hover', () => {
+      vi.mocked(useSaveChartData).mockReturnValue({ mutate: mockSaveMutate, isPending: true } as any);
+      mockChartData = { allergies: [savedAllergy(['rash'])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      expect(reactionBlank()).toHaveAttribute('aria-disabled', 'true');
+      expect(reactionBlank().closest('[aria-label="Saving…"]')).not.toBeNull();
+    });
+
+    it('read-only shows the reactions in parentheses, "(reaction unknown)", or the name only', () => {
+      mockReadOnly = true;
+      mockChartData = {
+        allergies: [
+          savedAllergy(['itching', 'hives']),
+          { ...savedAllergy(['unknown / patient unsure'], false), resourceId: 'b', note: 'old' },
+          { ...savedAllergy(undefined), resourceId: 'c', name: 'Tree Nuts' },
+        ],
+      };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      const items = screen.getAllByTestId(dataTestIds.allergies.knownAllergiesListItem).map((item) => item.textContent);
+      expect(items).toEqual(
+        expect.arrayContaining([
+          'Aspirin (hives, itching) | Current',
+          'Aspirin (reaction unknown) | Inactive now | Note: old',
+          'Tree Nuts | Current',
+        ])
+      );
+    });
+  });
+
   describe('removing allergy', () => {
     it('should call deleteChartData when clearing', async () => {
       const user = userEvent.setup();
@@ -358,7 +561,8 @@ describe('KnownAllergiesProviderColumn', () => {
 
       expect(agentBlank()).toHaveAttribute('aria-disabled', 'true');
       expect(addButton()).toBeDisabled();
-      expect(screen.getAllByLabelText('Saving…')).toHaveLength(2);
+      // The agent/substance blank, the reaction blank and Add.
+      expect(screen.getAllByLabelText('Saving…')).toHaveLength(3);
     });
 
     it('enables the blank when not loading', () => {

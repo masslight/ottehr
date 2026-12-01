@@ -18,6 +18,7 @@ import { sortByRecencyAndStatus } from 'src/helpers';
 import { useCommandPaletteSource } from 'src/hooks/useCommandPaletteSource';
 import { useMergedAllergyQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
+import { formatAllergyWithReactions } from 'utils/lib/fhir/allergy-reactions';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { AllergyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { AllergyQuickPickData } from 'utils/lib/types/api/quick-picks.types';
@@ -38,6 +39,7 @@ import {
   useSaveChartData,
 } from '../../stores/appointment/appointment.store';
 import { ProviderSideListSkeleton } from '../ProviderSideListSkeleton';
+import { ReactionBlank } from './ReactionBlank';
 
 export const KnownAllergiesProviderColumn: FC = () => {
   const { chartData, isLoading: isChartDataLoading } = useChartData();
@@ -115,13 +117,17 @@ const AllergyListItem: FC<{
   const isLoading = isUpdateLoading || isDeleteLoading;
   const isLoadingOrAwaiting = isLoading || !areNotesEqual;
   const isAlreadySaved = !!value.resourceId;
+  // The server rewrites the whole allergy, so the debounced note save reads the allergy as it is now
+  // (its reactions included), not as it was when the save function was made.
+  const latestValue = useRef(value);
+  latestValue.current = value;
 
   const updateNote = useMemo(
     () =>
       debounce((input: string) => {
         updateChartData(
           {
-            allergies: [{ ...value, note: input.trim() || undefined }],
+            allergies: [{ ...latestValue.current, note: input.trim() || undefined }],
           },
           {
             onSuccess: (data) => {
@@ -158,6 +164,38 @@ const AllergyListItem: FC<{
           enqueueSnackbar('An error has occurred while updating allergy status. Please try again.', {
             variant: 'error',
           });
+        },
+      }
+    );
+  };
+
+  const replaceAllergy = (allergy: AllergyDTO): void =>
+    chartDataSetState(
+      (prevState) => ({
+        chartData: {
+          ...prevState.chartData!,
+          allergies: prevState.chartData?.allergies?.map((item) =>
+            item.resourceId === allergy.resourceId ? allergy : item
+          ),
+        },
+      }),
+      { invalidateQueries: false }
+    );
+
+  const updateReactions = (reactions: string[]): void => {
+    const previous = value;
+    const updated = { ...value, reactions };
+    // Optimistic, so a note or switch save right after sends these reactions.
+    replaceAllergy(updated);
+    updateChartData(
+      { allergies: [updated] },
+      {
+        onSuccess: (data) => setUpdatedAllergy(chartDataSetState, data.chartData.allergies?.[0]),
+        onError: () => {
+          enqueueSnackbar('An error has occurred while updating allergy reactions. Please try again.', {
+            variant: 'error',
+          });
+          replaceAllergy(previous);
         },
       }
     );
@@ -211,7 +249,7 @@ const AllergyListItem: FC<{
     >
       {isReadOnly ? (
         <Typography sx={{ color: (theme) => (!value.current ? theme.palette.text.secondary : undefined) }}>
-          {value.name}
+          {formatAllergyWithReactions(value.name ?? '', value.reactions)}
           {` | ${value.current ? 'Current' : 'Inactive now'}${value.note ? ' | Note: ' + value.note : ''}`}
         </Typography>
       ) : (
@@ -220,7 +258,14 @@ const AllergyListItem: FC<{
             <Sentence>
               <Box component="strong" sx={nameSx}>
                 {value.name}
-              </Box>
+              </Box>{' '}
+              — reaction:{' '}
+              <ReactionBlank
+                value={value.reactions ?? []}
+                onCommit={updateReactions}
+                disabledReason={isLoading || !isAlreadySaved ? 'Saving…' : undefined}
+                dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
+              />
               .
             </Sentence>
           </Box>
@@ -289,6 +334,17 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   const { onSubmit, isLoading } = useChartDataArrayValue('allergies');
 
   const [picked, setPicked] = useState<PickedAllergen | null>(null);
+  const [reactions, setReactions] = useState<string[]>([]);
+  const draftRow = useRef<HTMLDivElement>(null);
+  // Picking an agent/substance opens its reaction list straight away.
+  const openReactions = (): void => {
+    window.setTimeout(
+      () =>
+        draftRow.current
+          ?.querySelector<HTMLElement>(`[data-testid="${dataTestIds.allergies.knownAllergiesReactionBlank}"]`)
+          ?.click()
+    );
+  };
   // "Other" picked: the blank becomes a text box for the allergy's name.
   const [otherName, setOtherName] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -320,12 +376,14 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   const resetDraft = (): void => {
     setPicked(null);
     setOtherName(null);
+    setReactions([]);
   };
 
-  const handleSelectOption = async (allergen: PickedAllergen): Promise<void> => {
+  const handleSelectOption = async (allergen: PickedAllergen, reactions?: string[]): Promise<void> => {
     const newValue = {
       name: allergen.name,
       id: allergen.id,
+      reactions: reactions?.length ? reactions : undefined,
       current: true,
       lastUpdated: new Date().toISOString(),
     };
@@ -445,6 +503,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
                   onSelect: () => {
                     setPicked({ name: quickPick.name, id: quickPick.allergyId?.toString() });
                     close();
+                    openReactions();
                   },
                 }))}
                 quickPicksLoading={allergyQuickPicksLoading}
@@ -457,6 +516,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
                     if (result) setPicked(result);
                   }
                   close();
+                  if (value !== OTHER_ALLERGY) openReactions();
                 }}
               />
             )}
@@ -478,8 +538,17 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
         flexWrap: 'wrap',
       }}
     >
-      <Box sx={{ flex: '1 1 360px', minWidth: 0 }}>
-        <Sentence>{agentBlank}.</Sentence>
+      <Box sx={{ flex: '1 1 360px', minWidth: 0 }} ref={draftRow}>
+        <Sentence>
+          {agentBlank} — reaction:{' '}
+          <ReactionBlank
+            value={reactions}
+            onCommit={setReactions}
+            disabledReason={busyReason}
+            dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
+          />
+          .
+        </Sentence>
       </Box>
       <Tooltip title={addDisabledReason ?? ''}>
         <span>
@@ -487,7 +556,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
             variant="contained"
             disabled={Boolean(addDisabledReason)}
             data-testid={dataTestIds.allergies.knownAllergiesAddButton}
-            onClick={() => draftAllergen && void handleSelectOption(draftAllergen)}
+            onClick={() => draftAllergen && void handleSelectOption(draftAllergen, reactions)}
           >
             Add
           </RoundedButton>

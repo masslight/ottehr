@@ -28,6 +28,7 @@ import {
   Task,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { allergyReactionsFromFhir, allergyReactionsToFhir } from 'utils/lib/fhir/allergy-reactions';
 import { getCptBillableUnitsFromCoding } from 'utils/lib/fhir/billing';
 import {
   ACCIDENT_STATE_EXTENSION,
@@ -234,6 +235,7 @@ export function makeAllergyResource(
     // category: allergyType ? [allergyType] : undefined,
     meta: getMetaWFieldName(fieldName),
     note: data.note ? [{ text: data.note }] : undefined,
+    reaction: allergyReactionsToFhir(data.reactions),
     clinicalStatus:
       typeof data.current === 'boolean'
         ? {
@@ -271,6 +273,7 @@ export function makeAllergyDTO(allergy: AllergyIntolerance): AllergyDTO {
   //   (allergy.category?.[0] &&
   //     (allergy.category[0] !== 'food' && allergy.category[0] !== 'medication' ? 'other' : allergy.category[0])) ??
   //   'other';
+  const reactions = allergyReactionsFromFhir(allergy.reaction);
   return {
     resourceId: allergy.id,
     // type: allergyDTOType,
@@ -279,6 +282,7 @@ export function makeAllergyDTO(allergy: AllergyIntolerance): AllergyDTO {
     note: allergy.note?.[0]?.text,
     current: allergy.clinicalStatus?.coding?.[0]?.code === 'active',
     lastUpdated: allergy.meta?.lastUpdated || undefined,
+    ...(reactions.length ? { reactions } : {}),
   };
 }
 
