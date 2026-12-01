@@ -349,6 +349,18 @@ describe('get-document-packet-preview for a referral', () => {
     }),
     id: CONTACT_ID,
   };
+  const contactWithEmail: Organization = {
+    ...buildAddressBookOrganization({
+      firstName: 'Jane',
+      lastName: 'Doe',
+      credential: 'MD',
+      organizationName: 'Cardiology',
+      fax: '(212) 555-4321',
+      phone: '2125551234',
+      email: 'jane.doe@example.com',
+    }),
+    id: CONTACT_ID,
+  };
 
   const referral = (over: Partial<ServiceRequest> = {}): ServiceRequest =>
     withReferralDetails(
@@ -456,6 +468,20 @@ describe('get-document-packet-preview for a referral', () => {
       name: 'Jane Doe, MD',
       organization: 'Springfield Cardiology',
       faxNumber: '',
+      phoneNumber: '2125551234',
+    });
+  });
+
+  it("prefills the contact's email beside its fax number, so choosing Email in the dialog needs no typing", async () => {
+    mockReads(referral({ performer: [{ reference: `Organization/${CONTACT_ID}` }] }), contactWithEmail);
+
+    const output = await runReferralPreview();
+
+    expect(output.recipient).toEqual({
+      name: 'Jane Doe, MD',
+      organization: 'Cardiology',
+      faxNumber: '2125554321',
+      email: 'jane.doe@example.com',
       phoneNumber: '2125551234',
     });
   });

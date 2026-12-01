@@ -18,6 +18,7 @@ export const mapReferralRecipient = (organization: Organization): ReferralRecipi
     personName,
     fax: contact.fax,
     phone: contact.phone,
+    email: contact.email,
     address: getAddressString(organization.address?.[0]) || undefined,
   };
 };

@@ -8,6 +8,7 @@ import { toTenDigitPhoneNumber } from 'utils/lib/helpers/helpers';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import {
   DocumentPacketRecipient,
+  DocumentPacketRecipientPrefill,
   GetDocumentPacketPreviewInput,
   GetDocumentPacketPreviewOutput,
   PacketDocumentAvailability,
@@ -86,14 +87,15 @@ export const mapPcpToRecipient = (pcp: Practitioner | undefined): DocumentPacket
   };
 };
 
-export const mapReferralRecipientToFax = (
+export const mapReferralRecipientToPrefill = (
   recipient: ReferralRecipient | undefined
-): DocumentPacketRecipient | undefined => {
+): DocumentPacketRecipientPrefill | undefined => {
   if (!recipient) return undefined;
   return {
     ...(recipient.personName ? { name: recipient.personName } : {}),
     ...(recipient.organizationName ? { organization: recipient.organizationName } : {}),
     faxNumber: toTenDigitPhoneNumber(recipient.fax) ?? '',
+    ...(recipient.email ? { email: recipient.email } : {}),
     phoneNumber: toTenDigitPhoneNumber(recipient.phone),
   };
 };
@@ -114,7 +116,7 @@ const previewReferral = async (
   const includeDocuments = getReferralDetails(serviceRequest)?.includeDocuments ?? [];
 
   const [recipient, visitDocuments, earlierDocuments] = await Promise.all([
-    loadReferralRecipient(oystehr, serviceRequest).then(mapReferralRecipientToFax),
+    loadReferralRecipient(oystehr, serviceRequest).then(mapReferralRecipientToPrefill),
     appointmentId && encounterId && includeDocuments.length
       ? resolvePacketDocumentAvailability({ oystehr, appointmentId, encounterId })
       : ([] as PacketDocumentAvailability[]),
