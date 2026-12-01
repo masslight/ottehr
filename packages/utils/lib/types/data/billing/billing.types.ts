@@ -166,6 +166,10 @@ export interface BillingProviderOption {
 
 // Payer option from the Oystehr RCM service. id is the RCM payer id (used in payer URLs);
 // payerId is the clearinghouse payer id shown to users.
+// Whether an RCM payer accepts claim attachments: 'enrollment' means only after the provider enrolls.
+export const PAYER_ATTACHMENTS_SUPPORT_VALUES = ['yes', 'enrollment', 'no'] as const;
+export type PayerAttachmentsSupport = (typeof PAYER_ATTACHMENTS_SUPPORT_VALUES)[number];
+
 export interface BillingPayerOption {
   id: string;
   name: string;
@@ -173,6 +177,7 @@ export interface BillingPayerOption {
   alternateNames?: string[];
   alternatePayerIds?: string[];
   addresses?: Address[];
+  attachments?: PayerAttachmentsSupport;
 }
 
 // A diagnosis (ICD-10) or procedure (CPT/HCPCS) code option from terminology search.

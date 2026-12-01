@@ -1,9 +1,14 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Organization } from 'fhir/r4b';
-import { OYSTEHR_RCM_PAYER_ID_SYSTEM } from 'utils/lib/fhir/constants';
+import { OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL, OYSTEHR_RCM_PAYER_ID_SYSTEM } from 'utils/lib/fhir/constants';
 import { getPayerId } from 'utils/lib/helpers/helpers';
-import { BillingPayerOption, SearchBillingPayersResponse } from 'utils/lib/types/data/billing/billing.types';
+import {
+  BillingPayerOption,
+  PAYER_ATTACHMENTS_SUPPORT_VALUES,
+  PayerAttachmentsSupport,
+  SearchBillingPayersResponse,
+} from 'utils/lib/types/data/billing/billing.types';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -85,5 +90,13 @@ function mapPayer(payer: Organization): BillingPayerOption {
       .filter((identifier) => identifier.system === OYSTEHR_RCM_PAYER_ID_SYSTEM && identifier.use === 'old')
       .flatMap((identifier) => (identifier.value ? [identifier.value] : [])),
     addresses: payer.address ?? [],
+    attachments: getAttachmentsSupport(payer),
   };
+}
+
+function getAttachmentsSupport(payer: Organization): PayerAttachmentsSupport | undefined {
+  const value = payer.extension?.find((e) => e.url === OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL)?.valueString;
+  return (PAYER_ATTACHMENTS_SUPPORT_VALUES as readonly string[]).includes(value ?? '')
+    ? (value as PayerAttachmentsSupport)
+    : undefined;
 }
