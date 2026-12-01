@@ -1124,10 +1124,12 @@ export function buildCategoryNotificationMessage(uiCategory: UiTaskCategoryId, t
  */
 export function buildTaskNotificationAbout(task: Task): Reference[] | undefined {
   if (task.groupIdentifier?.value === REFERRAL_TASK.category) {
-    const patientReference = task.input?.find(
-      (input) => input.type?.coding?.some((coding) => coding.code === REFERRAL_TASK.input.patient)
-    )?.valueReference?.reference;
-    return patientReference ? [{ reference: patientReference }] : undefined;
+    const inputReference = (code: string): string | undefined =>
+      task.input?.find((input) => input.type?.coding?.some((coding) => coding.code === code))?.valueReference
+        ?.reference;
+    const references = [inputReference(REFERRAL_TASK.input.patient), inputReference(REFERRAL_TASK.input.referralId)];
+    const about = references.flatMap((reference) => (reference ? [{ reference }] : []));
+    return about.length ? about : undefined;
   }
   if (task.groupIdentifier?.value !== FAX_TASK.category) return undefined;
   const faxCommunicationId = getTaskInputValue(task, FAX_TASK.input.communicationId);

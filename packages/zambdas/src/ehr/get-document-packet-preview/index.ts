@@ -92,7 +92,9 @@ export const mapReferralRecipientToPrefill = (
 ): DocumentPacketRecipientPrefill | undefined => {
   if (!recipient) return undefined;
   return {
-    ...(recipient.personName ? { name: recipient.personName } : {}),
+    ...(recipient.personName
+      ? { name: recipient.personName, ...(recipient.credential ? { credential: recipient.credential } : {}) }
+      : {}),
     ...(recipient.organizationName ? { organization: recipient.organizationName } : {}),
     faxNumber: toTenDigitPhoneNumber(recipient.fax) ?? '',
     ...(recipient.email ? { email: recipient.email } : {}),

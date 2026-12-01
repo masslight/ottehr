@@ -34,6 +34,7 @@ import {
   PACKET_DOCUMENT_LABELS,
   PACKET_DOCUMENT_ORDER,
   PACKET_DOCUMENT_UNAVAILABLE_REASONS,
+  PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
 } from 'utils/lib/types/api/document-packet.types';
 import {
   isReferralEditable,
@@ -55,6 +56,7 @@ import { CloseReferralDialog } from './CloseReferralDialog';
 import { ReferralDocumentsPickerDialog } from './ReferralDocumentsPickerDialog';
 import {
   faxBlockedReason,
+  faxStatusText,
   ReferralFormValues,
   specialtyTag,
   toReferralFormValues,
@@ -154,6 +156,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const recipientContactId = useWatch({ control, name: 'recipientContactId' });
   const recipientFax = useWatch({ control, name: 'recipientFax' });
   const earlierDocuments = useWatch({ control, name: 'earlierDocuments' });
+  const includeDocuments = useWatch({ control, name: 'includeDocuments' });
 
   const contactFields = useContactFields({
     organizationName: 'recipientName',
@@ -190,17 +193,19 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     visitAppointmentId ? { appointmentId: visitAppointmentId } : undefined,
     hasVisit && editable
   );
+  const sendsDischargeSummary = includeDocuments.includes('discharge-summary');
   const unavailableDocuments = useMemo(
     () =>
       new Map(
         (packetPreview?.documents ?? []).flatMap((document) => {
           const kind = PACKET_DOCUMENT_ORDER.find((item) => item === document.kind);
-          return kind && !document.available && !document.title
+          const inSummary = document.unavailableReason === PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON;
+          return kind && !document.available && !document.title && (!inSummary || sendsDischargeSummary)
             ? [[kind, document.unavailableReason || PACKET_DOCUMENT_UNAVAILABLE_REASONS[kind]] as const]
             : [];
         })
       ),
-    [packetPreview?.documents]
+    [packetPreview?.documents, sendsDischargeSummary]
   );
 
   const save = async (values: ReferralFormValues): Promise<ReferralDTO | undefined> => {
@@ -277,13 +282,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     if (savedId) void printReferralForm(savedId);
   };
 
-  const lastFaxText = referral?.lastFax
-    ? referral.lastFax.status === 'failed'
-      ? 'Fax failed, see Fax Logs'
-      : referral.lastFax.status === 'sent'
-      ? `Fax sent ${referral.lastFax.sentAt ? formatDateForDisplay(referral.lastFax.sentAt) : ''}`.trim()
-      : 'Fax pending'
-    : undefined;
+  const lastFaxText = referral && faxStatusText(referral);
 
   return (
     <>
@@ -364,6 +363,8 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
           rules={{ validate: requiredText('Reason for referral is required') }}
           variant="outlined"
           size="small"
+          multiline
+          minRows={2}
           label="Reason for referral"
           disabled={disabled}
           inputProps={{ 'data-testid': dataTestIds.referrals.reason }}

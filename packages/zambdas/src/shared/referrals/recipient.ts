@@ -10,12 +10,13 @@ import { getAddressBookOrganizationOrThrow, mapAddressBookContact } from '../../
 
 export const mapReferralRecipient = (organization: Organization): ReferralRecipient => {
   const contact = mapAddressBookContact(organization);
-  const personName = formatAddressBookPersonName(contact) || undefined;
+  const personName = formatAddressBookPersonName({ ...contact, credential: undefined }) || undefined;
   return {
     contactId: contact.id,
-    name: contact.organizationName || personName || '',
+    name: contact.organizationName || formatAddressBookPersonName(contact) || '',
     organizationName: contact.organizationName,
     personName,
+    credential: contact.credential,
     fax: contact.fax,
     phone: contact.phone,
     email: contact.email,

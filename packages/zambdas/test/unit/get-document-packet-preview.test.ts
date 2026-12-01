@@ -428,9 +428,10 @@ describe('get-document-packet-preview for a referral', () => {
     expect(mockResolvePacketDocumentAvailability).toHaveBeenCalledWith(
       expect.objectContaining({ appointmentId: APPOINTMENT_ID, encounterId: ENCOUNTER_ID })
     );
-    // The same recipient mapping every referral surface uses: the person name carries the credential.
+    // The name and the credential fill their own fields, as they do when a contact is picked in the dialog.
     expect(output.recipient).toEqual({
-      name: 'Jane Doe, MD',
+      name: 'Jane Doe',
+      credential: 'MD',
       organization: 'Springfield Cardiology',
       faxNumber: '2125554321',
       phoneNumber: '2125551234',
@@ -452,7 +453,8 @@ describe('get-document-packet-preview for a referral', () => {
 
     // The contact's own fax is +1 212 555 4321; the referral faxes to the number typed at save.
     expect(output.recipient).toEqual({
-      name: 'Jane Doe, MD',
+      name: 'Jane Doe',
+      credential: 'MD',
       organization: 'Springfield Cardiology',
       faxNumber: '5550102000',
       phoneNumber: '2125551234',
@@ -465,7 +467,8 @@ describe('get-document-packet-preview for a referral', () => {
     const output = await runReferralPreview();
 
     expect(output.recipient).toEqual({
-      name: 'Jane Doe, MD',
+      name: 'Jane Doe',
+      credential: 'MD',
       organization: 'Springfield Cardiology',
       faxNumber: '',
       phoneNumber: '2125551234',
@@ -478,7 +481,8 @@ describe('get-document-packet-preview for a referral', () => {
     const output = await runReferralPreview();
 
     expect(output.recipient).toEqual({
-      name: 'Jane Doe, MD',
+      name: 'Jane Doe',
+      credential: 'MD',
       organization: 'Cardiology',
       faxNumber: '2125554321',
       email: 'jane.doe@example.com',
