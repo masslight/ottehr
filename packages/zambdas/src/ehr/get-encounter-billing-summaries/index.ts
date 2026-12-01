@@ -23,7 +23,6 @@ import {
 } from '../../billing/shared';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
-import { lambdaResponse } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
@@ -41,7 +40,14 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-  return lambdaResponse(200, await performEffect(oystehr, encounterIds, patientIds));
+  const response = await performEffect(oystehr, encounterIds, patientIds);
+  // Not lambdaResponse, which logs the body: these summaries carry patient names and visit dates.
+  console.log(
+    `Summarized ${Object.keys(response.encounters).length} encounters, named ${
+      Object.keys(response.patientNames).length
+    } patients`
+  );
+  return { statusCode: 200, body: JSON.stringify(response) };
 });
 
 export const performEffect = async (
