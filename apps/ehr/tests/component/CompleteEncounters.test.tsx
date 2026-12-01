@@ -168,8 +168,7 @@ describe('CompleteEncounters page', () => {
       </Wrapper>
     );
 
-    // The date range select comes first; the table's rows-per-page select follows it
-    expect(screen.getAllByRole('combobox')[0]).toHaveTextContent('Today');
+    expect(screen.getByRole('combobox', { name: /Date Range/ })).toHaveTextContent('Today');
   });
 
   it('shows custom date picker when custom date range is selected', async () => {
@@ -183,7 +182,7 @@ describe('CompleteEncounters page', () => {
     );
 
     // Open the date range select
-    const select = screen.getAllByRole('combobox')[0];
+    const select = screen.getByRole('combobox', { name: /Date Range/ });
     await user.click(select);
 
     // Click "Custom Date Range"

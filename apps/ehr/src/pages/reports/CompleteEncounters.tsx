@@ -560,8 +560,13 @@ export default function CompleteEncounters(): React.ReactElement {
         {/* Date Filter */}
         <Box sx={{ mb: 3, display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
           <FormControl size="small" sx={{ minWidth: 200 }}>
-            <InputLabel>Date Range</InputLabel>
-            <Select value={dateRange} label="Date Range" onChange={handleDateRangeChange}>
+            <InputLabel id="complete-encounters-date-range-label">Date Range</InputLabel>
+            <Select
+              labelId="complete-encounters-date-range-label"
+              value={dateRange}
+              label="Date Range"
+              onChange={handleDateRangeChange}
+            >
               <MenuItem value="today">Today</MenuItem>
               <MenuItem value="yesterday">Yesterday</MenuItem>
               <MenuItem value="last-7-days">Last 7 Days</MenuItem>
