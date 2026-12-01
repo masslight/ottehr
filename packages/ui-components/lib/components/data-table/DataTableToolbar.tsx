@@ -4,7 +4,7 @@ import {
   FilterList as FilterIcon,
   ViewColumnOutlined as ColumnsIcon,
 } from '@mui/icons-material';
-import { Badge, Box, Button, Checkbox, FormControlLabel, Menu, MenuItem, Popover } from '@mui/material';
+import { Box, Button, Checkbox, FormControlLabel, Menu, MenuItem, Popover } from '@mui/material';
 import { ReactElement, useState } from 'react';
 import { dataTableClasses as classes } from './classes';
 import { DataTableFilterPanel } from './DataTableFilterPanel';
@@ -55,6 +55,7 @@ export function DataTableToolbar({
   const hideable = columns.filter((column) => column.hideable !== false);
   const allShown = hideable.every((column) => columnVisibility[column.field] !== false);
   const csvOptions = typeof options.csvExport === 'object' ? options.csvExport : undefined;
+  const filterCount = filterModel.items.length;
 
   return (
     <div className={classes.toolbar}>
@@ -70,14 +71,13 @@ export function DataTableToolbar({
       {options.filters && !disableColumnFilter && (
         <Button
           size="small"
-          startIcon={
-            <Badge badgeContent={filterModel.items.length} color="primary">
-              <FilterIcon />
-            </Badge>
-          }
+          startIcon={<FilterIcon />}
+          aria-label={filterCount > 0 ? `Filters, ${filterCount} applied` : undefined}
           onClick={(event) => setOpen({ panel: 'filters', anchor: event.currentTarget })}
         >
           Filters
+          {/* beside the label, not on the icon's corner, where it covered the label and was clipped */}
+          {filterCount > 0 && <span className={classes.toolbarCount}>{filterCount}</span>}
         </Button>
       )}
       {options.density && (

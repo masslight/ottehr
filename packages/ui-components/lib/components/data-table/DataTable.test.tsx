@@ -302,6 +302,20 @@ describe('DataTable', () => {
       expect(column('patient')).toEqual(['Abara', 'Baker']);
     });
 
+    it('shows how many filters are applied on the Filters button', () => {
+      renderTable({
+        toolbar: { filters: true },
+        filterModel: {
+          items: [
+            { field: 'payer', operator: 'equals', value: 'aetna' },
+            { field: 'billed', operator: '>', value: '100' },
+          ],
+        },
+      });
+
+      expect(screen.getByRole('button', { name: 'Filters, 2 applied' })).toHaveTextContent('Filters2');
+    });
+
     it('leaves filtering to the server in server mode', () => {
       renderTable({
         filterMode: 'server',

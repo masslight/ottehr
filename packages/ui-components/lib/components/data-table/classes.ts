@@ -2,6 +2,7 @@
 export const dataTableClasses = {
   root: 'DataTable-root',
   toolbar: 'DataTable-toolbar',
+  toolbarCount: 'DataTable-toolbarCount',
   main: 'DataTable-main',
   scroller: 'DataTable-scroller',
   table: 'DataTable-table',

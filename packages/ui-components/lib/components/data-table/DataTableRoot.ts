@@ -41,6 +41,23 @@ export const DataTableRoot = styled('div')(({ theme }) => {
       padding: theme.spacing(0.5, 0.5, 0),
     },
 
+    [`& .${classes.toolbarCount}`]: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      boxSizing: 'border-box',
+      minWidth: 18,
+      height: 18,
+      marginLeft: theme.spacing(0.75),
+      padding: '0 5px',
+      borderRadius: 9,
+      backgroundColor: theme.palette.primary.main,
+      color: theme.palette.primary.contrastText,
+      fontSize: 11,
+      fontWeight: theme.typography.fontWeightMedium,
+      lineHeight: 1,
+    },
+
     [`& .${classes.main}`]: {
       position: 'relative',
       display: 'flex',
