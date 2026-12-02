@@ -85,6 +85,8 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
   };
 
   const handleRenameSubmit = async (): Promise<void> => {
+    // The field itself shows "Document name cannot be empty." as soon as it is emptied.
+    if (!newName.trim()) return;
     setRenameLoading(true);
 
     try {
@@ -192,7 +194,6 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
           label: 'Save',
           onClick: () => void handleRenameSubmit(),
           loading: renameLoading,
-          disabled: !newName.trim(),
         }}
       >
         <TextField

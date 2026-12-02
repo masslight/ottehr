@@ -6,7 +6,7 @@ export default defineStory({
   title: 'Unlock signed appointment',
   source: 'apps/ehr/src/features/visits/shared/components/review-tab/UnlockAppointmentButton.tsx',
   base: 'AppDialog',
-  kind: 'destructive-confirm',
+  kind: 'confirm',
   where: 'Visit → Review & Sign tab of a signed (locked) visit → "Unlock" button',
   ...visitRoute,
   mocks: visitMocks({ locked: true }),

@@ -59,15 +59,9 @@ export default function SendReceiptByEmailDialog({
       // This dialog never closed on Esc or a backdrop click, which would discard what was entered.
       disableOutsideClose
       title={title}
-      onSubmit={(e) => {
-        // The shell's form is `noValidate`; keep the browser's own check of the required fields.
-        if (!e.currentTarget.reportValidity()) {
-          e.preventDefault();
-          return;
-        }
-        void handleSubmit(onSubmit)(e);
-      }}
-      primary={{ label: submitButtonName, loading: isSubmitting, disabled: isSubmitting }}
+      // The fields' own rules report what is missing or invalid, under each field.
+      onSubmit={(e) => void handleSubmit(onSubmit)(e)}
+      primary={{ label: submitButtonName, loading: isSubmitting }}
     >
       <Box sx={{ mt: 2 }}>
         <Controller

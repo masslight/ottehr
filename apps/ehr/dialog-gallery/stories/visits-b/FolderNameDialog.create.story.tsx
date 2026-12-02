@@ -7,7 +7,7 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Patient → Documents → New folder',
-  notes: 'Opens empty, as in the product; Create stays disabled until a name is typed.',
+  notes: 'Opens empty, as in the product.',
   render: () => (
     <FolderNameDialog
       open

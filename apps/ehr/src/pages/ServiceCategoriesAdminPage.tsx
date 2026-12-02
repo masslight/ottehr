@@ -79,9 +79,12 @@ const ServiceCategoryDialog: FC<{
   // Parse to the structured array only on save.
   const [reasonsText, setReasonsText] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  // Set by the first Save attempt; the required-field errors show only from then on.
+  const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     if (open) {
+      setSubmitted(false);
       const seed = initial || DEFAULT_NEW_SERVICE_CATEGORY;
       setValue(seed);
       setReasonsText((seed.config.reasonsForVisit || []).map((r) => r.label).join('\n'));
@@ -90,22 +93,15 @@ const ServiceCategoryDialog: FC<{
 
   const codeIsTaken = useMemo(() => !!value.code.trim() && COMPILED_SERVICE_CODES.has(value.code.trim()), [value.code]);
 
+  const nameMissing = !value.name.trim();
+  const abbreviationMissing = !value.abbreviation?.trim();
+  const codeMissing = !value.code.trim();
+  const durationInvalid = value.config.durationMinutes < 1;
+
   const handleSave = useCallback(async () => {
-    const missing: string[] = [];
-    if (!value.name.trim()) missing.push('name');
-    if (!value.abbreviation?.trim()) missing.push('abbreviation');
-    if (!value.code.trim()) missing.push('code');
-    if (value.config.durationMinutes < 1) missing.push('duration');
-    if (missing.length > 0) {
-      enqueueSnackbar(`Missing required field(s): ${missing.join(', ')}`, { variant: 'warning' });
-      return;
-    }
-    if (codeIsTaken) {
-      enqueueSnackbar(`A service with the code "${value.code}" already exists. Choose a different code.`, {
-        variant: 'warning',
-      });
-      return;
-    }
+    // Each of these is shown on its own field below.
+    setSubmitted(true);
+    if (nameMissing || abbreviationMissing || codeMissing || durationInvalid || codeIsTaken) return;
     setSaving(true);
     try {
       const reasons = reasonsText
@@ -120,7 +116,7 @@ const ServiceCategoryDialog: FC<{
     } finally {
       setSaving(false);
     }
-  }, [onSubmit, value, reasonsText, codeIsTaken]);
+  }, [onSubmit, value, reasonsText, codeIsTaken, nameMissing, abbreviationMissing, codeMissing, durationInvalid]);
 
   return (
     <AppDialog
@@ -129,7 +125,7 @@ const ServiceCategoryDialog: FC<{
       open={open}
       onClose={onClose}
       title={initial?.id ? 'Edit Service' : 'New Service'}
-      primary={{ label: 'Save', onClick: handleSave, loading: saving, disabled: codeIsTaken }}
+      primary={{ label: 'Save', onClick: handleSave, loading: saving }}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
         <TextField
@@ -139,7 +135,12 @@ const ServiceCategoryDialog: FC<{
           required
           size="small"
           fullWidth
-          helperText="Shown to patients — e.g., 'Urgent Care', 'Workers Comp'"
+          error={submitted && nameMissing}
+          helperText={
+            submitted && nameMissing
+              ? 'Display name is required'
+              : "Shown to patients — e.g., 'Urgent Care', 'Workers Comp'"
+          }
         />
         <TextField
           label="Abbreviation/Short Name (2-3 symbols)"
@@ -148,8 +149,12 @@ const ServiceCategoryDialog: FC<{
           required
           size="small"
           fullWidth
-          error={!value.abbreviation?.trim()}
-          helperText="Shown on the Tracking Board and patients' visits list - e.g., 'UC', 'WC'"
+          error={submitted && abbreviationMissing}
+          helperText={
+            submitted && abbreviationMissing
+              ? 'Abbreviation is required'
+              : "Shown on the Tracking Board and patients' visits list - e.g., 'UC', 'WC'"
+          }
         />
         <TextField
           label="Code"
@@ -163,10 +168,12 @@ const ServiceCategoryDialog: FC<{
           required
           size="small"
           fullWidth
-          error={codeIsTaken}
+          error={codeIsTaken || (submitted && codeMissing)}
           helperText={
             codeIsTaken
               ? `A service with the code "${value.code}" already exists. Choose a different code.`
+              : submitted && codeMissing
+              ? 'Code is required'
               : "URL-safe identifier — e.g., 'urgent-care', 'workers-comp'"
           }
         />
@@ -182,8 +189,8 @@ const ServiceCategoryDialog: FC<{
               config: { ...v.config, durationMinutes: isNaN(n) ? 0 : n },
             }));
           }}
-          error={value.config.durationMinutes < 1}
-          helperText={value.config.durationMinutes < 1 ? 'Must be at least 1 minute' : undefined}
+          error={durationInvalid}
+          helperText={durationInvalid ? 'Must be at least 1 minute' : undefined}
           size="small"
           fullWidth
         />

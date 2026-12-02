@@ -96,6 +96,7 @@ export default function PayerAssociations({
   const [searchText, setSearchText] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [selectedOrgs, setSelectedOrgs] = React.useState<Organization[]>([]);
+  const [associateSubmitted, setAssociateSubmitted] = React.useState(false);
   const [dialogSearch, setDialogSearch] = React.useState('');
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
 
@@ -193,6 +194,7 @@ export default function PayerAssociations({
   };
 
   const handleAssociate = async (): Promise<void> => {
+    setAssociateSubmitted(true);
     if (!feeSchedule?.id || selectedOrgs.length === 0) return;
     try {
       for (const org of selectedOrgs) {
@@ -259,7 +261,10 @@ export default function PayerAssociations({
             variant="contained"
             startIcon={<AddIcon />}
             sx={{ textTransform: 'none', whiteSpace: 'nowrap', borderRadius: 28 }}
-            onClick={() => setDialogOpen(true)}
+            onClick={() => {
+              setAssociateSubmitted(false);
+              setDialogOpen(true);
+            }}
           >
             Add payer
           </Button>
@@ -365,7 +370,7 @@ export default function PayerAssociations({
         primary={{
           label: `Associate${selectedOrgs.length > 0 ? ` (${selectedOrgs.length})` : ''}`,
           onClick: handleAssociate,
-          disabled: selectedOrgs.length === 0 || associating,
+          loading: associating,
         }}
         dismiss={{
           onClick: () => {
@@ -425,6 +430,11 @@ export default function PayerAssociations({
                 );
               })}
             </List>
+          )}
+          {associateSubmitted && selectedOrgs.length === 0 && (
+            <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+              Select at least one payer
+            </Typography>
           )}
         </Box>
       </AppDialog>

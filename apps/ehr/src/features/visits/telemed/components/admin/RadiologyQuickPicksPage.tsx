@@ -31,12 +31,14 @@ const RadiologyQuickPicksPage: React.FC = () => {
   const navigate = useNavigate();
   const [renameTarget, setRenameTarget] = useState<RadiologyQuickPickData | null>(null);
   const [renameName, setRenameName] = useState('');
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
 
   const { data: quickPicks = [], isLoading } = useRadiologyQuickPicksQuery();
   const renameMutation = useRenameRadiologyQuickPickMutation();
   const removeMutation = useRemoveRadiologyQuickPickMutation();
 
   const handleRename = (): void => {
+    setRenameSubmitted(true);
     if (!renameTarget || !renameName.trim()) return;
     renameMutation.mutate(
       { quickPick: renameTarget, newName: renameName.trim() },
@@ -121,6 +123,7 @@ const RadiologyQuickPicksPage: React.FC = () => {
                         onClick={() => {
                           setRenameTarget(qp);
                           setRenameName(qp.name);
+                          setRenameSubmitted(false);
                         }}
                       >
                         <EditIcon fontSize="small" />
@@ -149,7 +152,6 @@ const RadiologyQuickPicksPage: React.FC = () => {
           label: 'Rename',
           onClick: handleRename,
           loading: renameMutation.isPending,
-          disabled: !renameName.trim(),
         }}
         dismiss={{}}
       >
@@ -160,6 +162,8 @@ const RadiologyQuickPicksPage: React.FC = () => {
           value={renameName}
           onChange={(e) => setRenameName(e.target.value)}
           autoFocus
+          error={renameSubmitted && !renameName.trim()}
+          helperText={renameSubmitted && !renameName.trim() ? 'Name is required' : undefined}
         />
       </AppDialog>
     </Box>

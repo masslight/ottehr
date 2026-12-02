@@ -12,7 +12,7 @@ function Host(): ReactElement {
 export default defineStory({
   title: 'Internal notes',
   source: 'apps/ehr/src/features/visits/in-person/hooks/useInternalNotes.tsx',
-  base: 'MUI Dialog',
+  base: 'AppDialog',
   kind: 'form',
   where: 'In-person visit header → "Internal notes" button',
   ...visitRoute,

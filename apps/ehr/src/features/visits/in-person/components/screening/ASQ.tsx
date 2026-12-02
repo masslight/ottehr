@@ -139,7 +139,8 @@ export const ASQ: React.FC = () => {
       </Grid>
 
       <AppDialog
-        variant="confirm"
+        // A positive ASQ (suicide-risk screening) puts a red alert on the patient on the tracking board.
+        variant="destructive"
         open={isModalOpen}
         onClose={handleModalClose}
         title="Confirm ASQ Positive"

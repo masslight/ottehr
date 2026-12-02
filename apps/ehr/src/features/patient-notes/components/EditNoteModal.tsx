@@ -17,8 +17,19 @@ export const EditNoteModal: React.FC<EditNoteModalProps> = ({ note, target, onCl
   const { mutateAsync: save, isPending } = useUpdateNote(target);
   const label = noteKind(target) === 'task' ? 'Task Note' : 'Patient Note';
 
+  // The error shows only once Save has been tried; the modal is mounted per edit, so it starts clean.
+  const [saveAttempted, setSaveAttempted] = useState(false);
+  const textError = saveAttempted && !text.trim() ? 'Note is required' : undefined;
+
   const handleSave = async (): Promise<void> => {
-    if (!text.trim() || !note.resourceId) return;
+    setSaveAttempted(true);
+    if (!text.trim()) return;
+    // Nothing changed: there is nothing to save, so Save just closes.
+    if (text.trim() === note.text) {
+      onClose();
+      return;
+    }
+    if (!note.resourceId) return;
     const payload: UpdateNoteRequest = {
       resourceId: note.resourceId,
       ...target,
@@ -43,7 +54,6 @@ export const EditNoteModal: React.FC<EditNoteModalProps> = ({ note, target, onCl
         label: 'Save',
         onClick: handleSave,
         loading: isPending,
-        disabled: !text.trim() || text.trim() === note.text,
       }}
     >
       <TextFieldStyled
@@ -59,6 +69,8 @@ export const EditNoteModal: React.FC<EditNoteModalProps> = ({ note, target, onCl
         value={text}
         onChange={(e) => setText(e.target.value)}
         disabled={isPending}
+        error={Boolean(textError)}
+        helperText={textError}
         sx={{ mt: 2 }}
       />
     </AppDialog>

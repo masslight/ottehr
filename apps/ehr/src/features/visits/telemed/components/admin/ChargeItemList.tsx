@@ -52,6 +52,7 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
   const [showInactive, setShowInactive] = React.useState(false);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [newFeeSchedule, setNewFeeSchedule] = React.useState({ name: '', effectiveDate: '' });
+  const [createSubmitted, setCreateSubmitted] = React.useState(false);
   const createFeeScheduleMutation = useCreateFeeScheduleMutation();
   const createChargeMasterMutation = useCreateChargeMasterMutation();
   const createMutation = isChargeMaster ? createChargeMasterMutation : createFeeScheduleMutation;
@@ -80,6 +81,7 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
 
   const handleOpenDialog = (): void => {
     setNewFeeSchedule({ name: '', effectiveDate: '' });
+    setCreateSubmitted(false);
     setDialogOpen(true);
   };
 
@@ -88,6 +90,8 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
   };
 
   const handleCreate = async (): Promise<void> => {
+    setCreateSubmitted(true);
+    if (!newFeeSchedule.name || !newFeeSchedule.effectiveDate) return;
     try {
       await createMutation.mutateAsync({ ...newFeeSchedule, description: '' });
       enqueueSnackbar(`${label} created successfully`, { variant: 'success' });
@@ -298,7 +302,7 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
         primary={{
           label: 'Create',
           onClick: handleCreate,
-          disabled: !newFeeSchedule.name || !newFeeSchedule.effectiveDate || createMutation.isPending,
+          loading: createMutation.isPending,
         }}
         dismiss={{}}
       >
@@ -310,6 +314,8 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
             fullWidth
             required
             margin="dense"
+            error={createSubmitted && !newFeeSchedule.name}
+            helperText={createSubmitted && !newFeeSchedule.name ? 'Name is required' : undefined}
           />
           <TextField
             label="Effective Date"
@@ -319,6 +325,8 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
             fullWidth
             required
             margin="dense"
+            error={createSubmitted && !newFeeSchedule.effectiveDate}
+            helperText={createSubmitted && !newFeeSchedule.effectiveDate ? 'Effective date is required' : undefined}
             InputLabelProps={{ shrink: true }}
           />
         </Box>

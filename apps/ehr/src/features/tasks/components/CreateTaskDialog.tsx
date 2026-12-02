@@ -236,8 +236,8 @@ export const CreateTaskDialog: React.FC<Props> = ({
       title="New Task"
       primary={{
         label: 'Create New Task',
-        onClick: handleConfirm,
-        disabled: !formValue.category || !formValue.taskTitle || !formValue.location,
+        // Category, Title and Location are required: `handleSubmit` marks the empty ones instead of creating.
+        onClick: methods.handleSubmit(handleConfirm),
       }}
     >
       <FormProvider {...methods}>

@@ -17,6 +17,6 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Patient Notes dialog → pencil icon on a note',
-  notes: 'Rendered directly with a mock note. Save is disabled until the text changes (normal initial state).',
+  notes: 'Rendered directly with a mock note, text unchanged (normal initial state).',
   render: () => <EditNoteModal note={note} target={{ patientId: 'patient-1' }} onClose={() => undefined} />,
 });

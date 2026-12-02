@@ -16,5 +16,5 @@ export default defineStory({
     await screen.findByRole('dialog');
   },
   notes:
-    'Same Dialog as the edit story, in its empty create state. The required Abbreviation field renders in its error style while empty — that is the component\'s own initial state, not a triggered validation. The header slot the "New Service" button portals into is supplied by a bare AdminHeaderSlotProvider.',
+    'Same Dialog as the edit story, in its empty create state. The header slot the "New Service" button portals into is supplied by a bare AdminHeaderSlotProvider.',
 });

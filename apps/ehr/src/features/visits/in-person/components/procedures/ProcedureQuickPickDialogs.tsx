@@ -1,5 +1,5 @@
 import { Autocomplete, TextField } from '@mui/material';
-import { FC, useState } from 'react';
+import { FC, useEffect, useState } from 'react';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { ProcedureQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 
@@ -23,6 +23,10 @@ export const ProcedureQuickPickDialogs: FC<ProcedureQuickPickDialogsProps> = ({
   onSave,
 }) => {
   const [overwriteTarget, setOverwriteTarget] = useState<ProcedureQuickPickData | null>(null);
+  // Set by a Save click with no name; cleared whenever the dialog opens or closes.
+  const [showNameError, setShowNameError] = useState(false);
+  useEffect(() => setShowNameError(false), [open]);
+  const nameError = showNameError && !name.trim();
 
   return (
     <>
@@ -35,8 +39,11 @@ export const ProcedureQuickPickDialogs: FC<ProcedureQuickPickDialogsProps> = ({
         primary={{
           label: 'Save Quick Pick',
           loading: saving,
-          disabled: !name.trim(),
           onClick: () => {
+            if (!name.trim()) {
+              setShowNameError(true);
+              return;
+            }
             const existing = existingQuickPicks.find(
               (quickPick) => quickPick.name.toLowerCase() === name.trim().toLowerCase()
             );
@@ -62,6 +69,8 @@ export const ProcedureQuickPickDialogs: FC<ProcedureQuickPickDialogsProps> = ({
               sx={{ mt: 1 }}
               autoFocus
               placeholder="Enter a name or select an existing quick pick"
+              error={nameError}
+              helperText={nameError ? 'Quick pick name is required' : undefined}
             />
           )}
         />

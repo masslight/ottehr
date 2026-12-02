@@ -41,18 +41,29 @@ describe('FolderNameDialog', () => {
     expect((screen.getByLabelText(/Folder Name/i) as HTMLInputElement).value).toBe(EXISTING_CUSTOM_NAME);
   });
 
-  it('disables submit when the field is empty', () => {
-    render(<FolderNameDialog {...baseProps} />);
-    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+  it('shows a required error, without submitting, when Create is clicked with the field empty', async () => {
+    const onSubmit = vi.fn();
+    const user = userEvent.setup();
+    render(<FolderNameDialog {...baseProps} onSubmit={onSubmit} />);
+    // Nothing is flagged until the user tries to submit.
+    expect(screen.queryByText('Folder name is required')).not.toBeInTheDocument();
+    const create = screen.getByRole('button', { name: 'Create' });
+    expect(create).toBeEnabled();
+    await user.click(create);
+    expect(screen.getByText('Folder name is required')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('shows a length error when over 60 characters', async () => {
     const user = userEvent.setup();
-    render(<FolderNameDialog {...baseProps} />);
+    const onSubmit = vi.fn();
+    render(<FolderNameDialog {...baseProps} onSubmit={onSubmit} />);
     const input = screen.getByLabelText(/Folder Name/i);
     await user.type(input, 'a'.repeat(61));
     expect(screen.getByText(/60 characters or fewer/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(screen.getByText(/60 characters or fewer/i)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('shows an allowed-chars error when invalid characters are entered', async () => {

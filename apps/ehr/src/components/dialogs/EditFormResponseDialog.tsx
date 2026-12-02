@@ -182,8 +182,13 @@ export const EditFormResponseDialog: FC<EditFormResponseDialogProps> = ({ form, 
   );
 
   const submitFromActions = useCallback((): void => {
-    void formRef.current?.handleSubmit(handleValidSubmit)();
-  }, [handleValidSubmit]);
+    // Nothing was changed, so there is nothing to save: just close.
+    if (!isDirty || !formRef.current) {
+      onClose();
+      return;
+    }
+    void formRef.current.handleSubmit(handleValidSubmit)();
+  }, [handleValidSubmit, isDirty, onClose]);
 
   // seems like maybe theres a refactor that could happen to consolidate the submit handlers (not sure though)
   const handleFormSubmit = useCallback(
@@ -213,7 +218,6 @@ export const EditFormResponseDialog: FC<EditFormResponseDialogProps> = ({ form, 
         label: 'Save',
         onClick: submitFromActions,
         loading: saving,
-        disabled: !isDirty,
         'data-testid': dataTestIds.visitDetailsPage.editFormResponseSaveButton,
       }}
     >

@@ -69,7 +69,7 @@ export const DmeOrderActionDialog = ({
       open={open}
       onClose={handleClose}
       title={copy.title}
-      primary={{ label: copy.confirmText, onClick: handleConfirm, disabled: isPending }}
+      primary={{ label: copy.confirmText, onClick: handleConfirm, loading: isPending }}
     >
       {copy.description(order.itemName)}
       {serverError && (

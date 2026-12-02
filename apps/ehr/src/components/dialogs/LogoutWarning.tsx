@@ -48,14 +48,16 @@ export default function LogoutWarning({
 
   // Esc and a backdrop click have always ended the session here, and still do. The ✕ is new with the
   // standard shell; it keeps the session, since a close button should never log anyone out.
+  // Continuing is the safe choice, so it is the primary; End Session is the dismiss, on the left.
   return (
     <AppDialog
       variant="alert"
       open={modalOpen}
       onClose={(reason) => (reason === 'closeButton' ? handleContinue() : onEnd())}
       title="Your Session Is About to Expire"
-      primary={{ label: 'End Session', onClick: onEnd }}
-      dismiss={{ label: 'Continue Session', onClick: handleContinue }}
+      primary={{ label: 'Continue Session', onClick: handleContinue }}
+      primaryIsSafe
+      dismiss={{ label: 'End Session', onClick: onEnd }}
     >
       You will be logged out in {countdown} seconds due to inactivity.
     </AppDialog>

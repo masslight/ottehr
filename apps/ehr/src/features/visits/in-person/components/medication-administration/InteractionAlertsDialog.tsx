@@ -2,6 +2,7 @@ import { otherColors } from '@ehrTheme/colors';
 import PriorityHighOutlinedIcon from '@mui/icons-material/PriorityHighOutlined';
 import {
   FormControl,
+  FormHelperText,
   InputLabel,
   MenuItem,
   Select,
@@ -53,6 +54,8 @@ export const InteractionAlertsDialog: React.FC<Props> = ({
   readonly,
 }) => {
   const [interactions, setInteractions] = useState<MedicationInteractions>(structuredClone(initialInteractions));
+  // Set by the first Continue click with a reason missing; from then on each empty reason is marked.
+  const [showErrors, setShowErrors] = useState(false);
 
   const allReasonsValid: boolean = [...interactions.drugInteractions, ...interactions.allergyInteractions].reduce(
     (acc, val) => {
@@ -108,11 +111,13 @@ export const InteractionAlertsDialog: React.FC<Props> = ({
         return undefined;
       }
     }
+    // `undefined` is "nothing chosen yet"; an empty string is "Other" with its text still to be typed.
+    const hasError = showErrors && value == null;
     if (value != null && !OVERRIDE_REASON.includes(value)) {
       value = OTHER;
     }
     return (
-      <FormControl fullWidth sx={{ backgroundColor: 'white' }} size="small">
+      <FormControl fullWidth sx={{ backgroundColor: 'white' }} size="small" error={hasError}>
         <InputLabel id={id}>Override reason</InputLabel>
         <Select
           label="Override reason"
@@ -131,6 +136,7 @@ export const InteractionAlertsDialog: React.FC<Props> = ({
             );
           })}
         </Select>
+        {hasError && <FormHelperText>Override reason is required</FormHelperText>}
       </FormControl>
     );
   };
@@ -153,6 +159,8 @@ export const InteractionAlertsDialog: React.FC<Props> = ({
         fullWidth
         onChange={(e: any) => onChange(e.target.value)}
         style={{ marginTop: '8px' }}
+        error={showErrors && value.trim().length === 0}
+        helperText={showErrors && value.trim().length === 0 ? 'Specify the reason' : undefined}
       />
     );
   };
@@ -338,7 +346,16 @@ export const InteractionAlertsDialog: React.FC<Props> = ({
       dismiss={{ label: readonly ? 'Close' : 'Cancel' }}
       primary={
         onContinue && !readonly
-          ? { label: 'Continue', onClick: () => onContinue(interactions), disabled: !allReasonsValid }
+          ? {
+              label: 'Continue',
+              onClick: () => {
+                if (!allReasonsValid) {
+                  setShowErrors(true);
+                  return;
+                }
+                onContinue(interactions);
+              },
+            }
           : undefined
       }
     >

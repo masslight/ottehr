@@ -298,6 +298,8 @@ export default function Reports(): React.ReactElement {
   const [renameTarget, setRenameTarget] = useState<SavedAdHocReport | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [descriptionValue, setDescriptionValue] = useState('');
+  // Set by the first Save attempt; the name's error shows only from then on.
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const refreshSaved = useCallback(async (): Promise<void> => {
@@ -340,6 +342,7 @@ export default function Reports(): React.ReactElement {
   }, [oystehrZambda, deleteTarget]);
 
   const handleSaveEdit = useCallback(async (): Promise<void> => {
+    setRenameSubmitted(true);
     if (!oystehrZambda || !renameTarget || !renameValue.trim()) return;
     setBusy(true);
     try {
@@ -413,6 +416,7 @@ export default function Reports(): React.ReactElement {
                         onOpen={() => navigate(`/reports/ad-hoc?saved=${encodeURIComponent(report.id)}`)}
                         onRename={() => {
                           setRenameValue(report.name);
+                          setRenameSubmitted(false);
                           setDescriptionValue(report.description ?? '');
                           setRenameTarget(report);
                         }}
@@ -448,7 +452,6 @@ export default function Reports(): React.ReactElement {
             label: 'Save',
             onClick: () => void handleSaveEdit(),
             loading: busy,
-            disabled: !renameValue.trim(),
           }}
         >
           <TextField
@@ -458,8 +461,10 @@ export default function Reports(): React.ReactElement {
             label="Report name"
             value={renameValue}
             onChange={(e) => setRenameValue(e.target.value)}
+            error={renameSubmitted && !renameValue.trim()}
+            helperText={renameSubmitted && !renameValue.trim() ? 'Report name is required' : undefined}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && renameValue.trim() && !busy) {
+              if (e.key === 'Enter' && !busy) {
                 e.preventDefault();
                 void handleSaveEdit();
               }

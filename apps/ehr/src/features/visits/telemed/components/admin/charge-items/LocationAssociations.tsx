@@ -97,6 +97,7 @@ export default function LocationAssociations({
   const [searchText, setSearchText] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [selectedLocations, setSelectedLocations] = React.useState<Location[]>([]);
+  const [associateSubmitted, setAssociateSubmitted] = React.useState(false);
   const [dialogSearch, setDialogSearch] = React.useState('');
 
   const queryClient = useQueryClient();
@@ -166,6 +167,7 @@ export default function LocationAssociations({
   };
 
   const handleAssociate = async (): Promise<void> => {
+    setAssociateSubmitted(true);
     if (!feeSchedule?.id || selectedLocations.length === 0) return;
     try {
       for (const loc of selectedLocations) {
@@ -236,7 +238,10 @@ export default function LocationAssociations({
             variant="contained"
             startIcon={<AddIcon />}
             sx={{ textTransform: 'none', whiteSpace: 'nowrap', borderRadius: 28 }}
-            onClick={() => setDialogOpen(true)}
+            onClick={() => {
+              setAssociateSubmitted(false);
+              setDialogOpen(true);
+            }}
           >
             Add location
           </Button>
@@ -318,7 +323,7 @@ export default function LocationAssociations({
         primary={{
           label: `Associate${selectedLocations.length > 0 ? ` (${selectedLocations.length})` : ''}`,
           onClick: handleAssociate,
-          disabled: selectedLocations.length === 0 || associating,
+          loading: associating,
         }}
         dismiss={{
           onClick: () => {
@@ -382,6 +387,11 @@ export default function LocationAssociations({
                 );
               })}
             </List>
+          )}
+          {associateSubmitted && selectedLocations.length === 0 && (
+            <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+              Select at least one location
+            </Typography>
           )}
         </Box>
       </AppDialog>

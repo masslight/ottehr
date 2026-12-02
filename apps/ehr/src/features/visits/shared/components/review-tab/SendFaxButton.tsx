@@ -25,6 +25,14 @@ export const SendFaxButton: FC<SendFaxButtonProps> = ({ onSend, initialFaxNumber
   const [faxNumber, setFaxNumber] = useState(initialFaxNumber ?? '');
   const [faxError, setFaxError] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // Set by a Send click with no number; a malformed number is already flagged as it is typed.
+  const [showRequiredError, setShowRequiredError] = useState(false);
+  const requiredError = showRequiredError && faxNumber === '';
+
+  const closeDialog = (): void => {
+    setDialogOpen(false);
+    setShowRequiredError(false);
+  };
   // Once the user types a number, a late-arriving prefill must not overwrite it — the user could
   // miss the swap and fax PHI to the prefilled number instead of the one they entered.
   const userEditedFaxNumber = useRef(false);
@@ -64,19 +72,21 @@ export const SendFaxButton: FC<SendFaxButtonProps> = ({ onSend, initialFaxNumber
         variant="form"
         size="s"
         open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
+        onClose={closeDialog}
         title="Send Fax"
         primary={{
           label: 'Send',
           // Closes whether or not the send succeeded, as before; the snackbar carries the result.
-          onClick: async () => {
-            await handleSendFax();
-            setDialogOpen(false);
+          onClick: () => {
+            if (faxNumber === '' || faxError) {
+              setShowRequiredError(true);
+              return;
+            }
+            return handleSendFax().then(closeDialog);
           },
-          disabled: faxNumber === '' || faxError,
         }}
       >
-        <FormControl variant="outlined" fullWidth error={faxError} sx={{ mt: 1 }}>
+        <FormControl variant="outlined" fullWidth error={faxError || requiredError} sx={{ mt: 1 }}>
           <InputLabel shrink required htmlFor="fax-number">
             Fax number
           </InputLabel>
@@ -104,8 +114,10 @@ export const SendFaxButton: FC<SendFaxButtonProps> = ({ onSend, initialFaxNumber
               }
             }}
           />
-          <FormHelperText error sx={{ visibility: faxError ? 'visible' : 'hidden' }}>
-            Fax number must be 10 digits in the format (xxx) xxx-xxxx and a valid number
+          <FormHelperText error sx={{ visibility: faxError || requiredError ? 'visible' : 'hidden' }}>
+            {requiredError
+              ? 'Fax number is required'
+              : 'Fax number must be 10 digits in the format (xxx) xxx-xxxx and a valid number'}
           </FormHelperText>
         </FormControl>
       </AppDialog>

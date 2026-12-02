@@ -99,6 +99,8 @@ export const EditableMedicationCard: React.FC<{
   // Which status the open confirmation is for: "administered" is a plain confirm, the others also ask for a reason.
   const [confirmationModalStatus, setConfirmationModalStatus] = useState<MedicationOrderStatusesType>();
   const [isReasonSelected, setIsReasonSelected] = useState(true);
+  // Set by a confirm click with the reason missing; cleared whenever the confirmation closes.
+  const [showReasonErrors, setShowReasonErrors] = useState(false);
   const { mappedData, resources } = useAppointmentData();
   const selectsOptions = useFieldsSelectsOptions();
   const encounterId = resources.encounter?.id ?? '';
@@ -181,6 +183,7 @@ export const EditableMedicationCard: React.FC<{
 
   const closeConfirmSaveModal = (): void => {
     setIsConfirmSaveModalOpen(false);
+    setShowReasonErrors(false);
     confirmedMedicationUpdateRequestRef.current = {};
     typeRef.current = typeFromProps;
   };
@@ -575,7 +578,8 @@ export const EditableMedicationCard: React.FC<{
     isErxLoading ||
     hasInprogressOrUnresolvedInteractions ||
     isReadOnly;
-  const isModalSaveButtonDisabled =
+  // `isReasonSelected` is true while the reason is still missing (see ReasonSelect).
+  const isConfirmReasonMissing =
     confirmedMedicationUpdateRequestRef.current.newStatus === 'administered' ? false : isReasonSelected;
 
   useEffect(() => {
@@ -804,15 +808,17 @@ export const EditableMedicationCard: React.FC<{
           dismiss={{ label: confirmationModalConfig.closeButtonText }}
           primary={{
             label: confirmationModalConfig.confirmText,
-            disabled: isModalSaveButtonDisabled,
-            onClick: async () => {
-              await handleConfirmSave(confirmedMedicationUpdateRequestRef);
-              closeConfirmSaveModal();
+            onClick: () => {
+              if (isConfirmReasonMissing) {
+                setShowReasonErrors(true);
+                return;
+              }
+              return handleConfirmSave(confirmedMedicationUpdateRequestRef).then(closeConfirmSaveModal);
             },
           }}
         >
           <Box data-testid={dataTestIds.dialog.inPersonModalContent}>
-            {confirmationModalConfig.ContentComponent?.({})}
+            {confirmationModalConfig.ContentComponent?.({ showErrors: showReasonErrors })}
           </Box>
         </AppDialog>
       ) : null}

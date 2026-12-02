@@ -32,10 +32,13 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
   const [message, setMessage] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [initialized, setInitialized] = useState(false);
+  // Date errors show only once the confirm button has been tried, and are forgotten when the dialog closes.
+  const [confirmAttempted, setConfirmAttempted] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setInitialized(false);
+      setConfirmAttempted(false);
       return;
     }
     if (initialized) return;
@@ -53,8 +56,17 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
   }, [open, initialized, loading, loadFailed, recordDates]);
 
   const isValid = !!from?.isValid && !!to?.isValid && from.startOf('day') <= to.startOf('day');
+  const fromError = !confirmAttempted
+    ? undefined
+    : !from?.isValid
+    ? 'Enter a valid from date'
+    : to?.isValid && !isValid
+    ? 'From date must be on or before the to date'
+    : undefined;
+  const toError = confirmAttempted && !to?.isValid ? 'Enter a valid to date' : undefined;
   const confirm = async (): Promise<void> => {
-    if (!from?.isValid || !to?.isValid) return;
+    setConfirmAttempted(true);
+    if (!from?.isValid || !to?.isValid || !isValid) return;
 
     setSubmitting(true);
     setMessage(undefined);
@@ -81,7 +93,8 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
     label: string,
     value: DateTime | null,
     onChange: (value: DateTime | null) => void,
-    testId: string
+    testId: string,
+    error: string | undefined
   ): JSX.Element => (
     <DesktopDatePicker
       label={label}
@@ -92,7 +105,14 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
       }}
       format="MM/dd/yyyy"
       disabled={!initialized}
-      slotProps={{ textField: { fullWidth: true, inputProps: { 'data-testid': testId } } }}
+      slotProps={{
+        textField: {
+          fullWidth: true,
+          inputProps: { 'data-testid': testId },
+          // Only when there is an error, so the picker's own error state is otherwise left alone.
+          ...(error ? { error: true, helperText: error } : {}),
+        },
+      }}
     />
   );
 
@@ -109,15 +129,17 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
         onClick: () => void confirm(),
         // Not loading while the record dates load: the shell would then also block closing.
         loading: submitting,
-        disabled: !initialized || !isValid,
+        // Disabled only until the record dates have loaded (or if they failed to): nothing to fix here then.
+        // An invalid range leaves it enabled; `confirm` shows what is wrong.
+        disabled: !initialized,
         'data-testid': dataTestIds.medicalRecordDateRangeDialog.confirmButton,
       }}
     >
       <Typography variant="body1">Dates predefined to include all available records.</Typography>
       <LocalizationProvider dateAdapter={AdapterLuxon}>
         <Box sx={{ display: 'flex', gap: 2, mt: 2 }}>
-          {datePicker('From', from, setFrom, dataTestIds.medicalRecordDateRangeDialog.fromInput)}
-          {datePicker('To', to, setTo, dataTestIds.medicalRecordDateRangeDialog.toInput)}
+          {datePicker('From', from, setFrom, dataTestIds.medicalRecordDateRangeDialog.fromInput, fromError)}
+          {datePicker('To', to, setTo, dataTestIds.medicalRecordDateRangeDialog.toInput, toError)}
         </Box>
       </LocalizationProvider>
       {!initialized && loadFailed && !loading && (

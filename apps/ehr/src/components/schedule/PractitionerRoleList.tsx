@@ -67,6 +67,8 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
   // muddles the role's identity, so a different config means a new schedule.
   const [renameRow, setRenameRow] = useState<ScheduleRow | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  // Set by the first Save attempt; the name's error shows only from then on.
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
 
   const listQueryKey = ['practitioner-role-list', practitionerId];
 
@@ -275,6 +277,13 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
     }
   };
 
+  const renameNameMissing = !renameValue.trim();
+  const submitRename = (): void => {
+    setRenameSubmitted(true);
+    if (renameNameMissing || renameRole.isPending) return;
+    if (renameRow?.role.id) renameRole.mutate({ roleId: renameRow.role.id, displayName: renameValue.trim() });
+  };
+
   if (isLoading || !data) {
     return (
       <Paper sx={{ padding: 3, marginTop: 3 }}>
@@ -356,6 +365,7 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
                         onClick={() => {
                           setRenameRow(row);
                           setRenameValue(row.displayLabel);
+                          setRenameSubmitted(false);
                         }}
                       >
                         <DriveFileRenameOutlineIcon fontSize="small" />
@@ -396,14 +406,7 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
         open={!!renameRow}
         onClose={() => setRenameRow(null)}
         title="Rename Schedule"
-        busy={renameRole.isPending}
-        primary={{
-          label: 'Save',
-          disabled: renameRole.isPending || !renameValue.trim(),
-          onClick: () => {
-            if (renameRow?.role.id) renameRole.mutate({ roleId: renameRow.role.id, displayName: renameValue.trim() });
-          },
-        }}
+        primary={{ label: 'Save', loading: renameRole.isPending, onClick: submitRename }}
       >
         <TextField
           autoFocus
@@ -411,11 +414,11 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
           label="Name"
           value={renameValue}
           onChange={(e) => setRenameValue(e.target.value)}
+          error={renameSubmitted && renameNameMissing}
+          helperText={renameSubmitted && renameNameMissing ? 'Name is required' : undefined}
           sx={{ mt: 1 }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && renameValue.trim() && renameRow?.role.id) {
-              renameRole.mutate({ roleId: renameRow.role.id, displayName: renameValue.trim() });
-            }
+            if (e.key === 'Enter') submitRename();
           }}
         />
       </AppDialog>
@@ -425,10 +428,9 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
         open={!!pendingDeactivate}
         onClose={() => setPendingDeactivate(null)}
         title="Deactivate Schedule?"
-        busy={setActive.isPending}
         primary={{
           label: 'Deactivate Schedule',
-          disabled: setActive.isPending,
+          loading: setActive.isPending,
           onClick: () => {
             if (pendingDeactivate?.role.id) setActive.mutate({ roleId: pendingDeactivate.role.id, active: false });
           },

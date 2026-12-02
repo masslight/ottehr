@@ -1,5 +1,6 @@
 import {
   FormControl,
+  FormHelperText,
   InputLabel,
   ListItemText,
   MenuItem,
@@ -41,6 +42,8 @@ export default function CancellationReasonDialog({
   const [cancellationReasonAdditional, setCancellationReasonAdditional] = useState<string>('');
   const [cancelLoading, setCancelLoading] = useState<boolean>(false);
   const [error, setError] = useState<boolean>(false);
+  const [submitted, setSubmitted] = useState<boolean>(false);
+  const reasonMissing = submitted && !cancellationReason;
   const ITEM_HEIGHT = 34;
   const ITEM_PADDING_Y = 16;
 
@@ -59,11 +62,15 @@ export default function CancellationReasonDialog({
 
   const handleCancel = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
+    setSubmitted(true);
+    if (!cancellationReason) return;
     setCancelLoading(true);
     if (!(cancellationReason && encounter && encounter.id && encounter.statusHistory)) {
       console.error(
         'one of cancellationReason, encounter, encounter.id, or encounter.statusHistory is null or undefined'
       );
+      setCancelLoading(false);
+      setError(true);
       return;
     }
 
@@ -94,6 +101,7 @@ export default function CancellationReasonDialog({
         }
         handleClose();
         setError(false);
+        setSubmitted(false);
       } else {
         setError(true);
       }
@@ -114,6 +122,7 @@ export default function CancellationReasonDialog({
   const handleDialogClose = (): void => {
     handleClose();
     setError(false);
+    setSubmitted(false);
   };
 
   return (
@@ -127,13 +136,12 @@ export default function CancellationReasonDialog({
       primary={{
         label: 'Cancel Visit',
         loading: cancelLoading,
-        disabled: !cancellationReason,
         'data-testid': dataTestIds.visitDetailsPage.cancelVisitDialogue,
       }}
       dismiss={{ label: 'Keep' }}
     >
       <div>
-        <FormControl required sx={{ mt: 2, width: '100%' }}>
+        <FormControl required error={reasonMissing} sx={{ mt: 2, width: '100%' }}>
           <InputLabel id="select-label">Cancelation reason</InputLabel>
           <Select
             data-testid={dataTestIds.visitDetailsPage.cancelationReasonDropdown}
@@ -151,6 +159,7 @@ export default function CancellationReasonDialog({
               </MenuItem>
             ))}
           </Select>
+          {reasonMissing && <FormHelperText>Cancelation reason is required</FormHelperText>}
           {cancellationReason === 'Other' && (
             <TextField
               fullWidth

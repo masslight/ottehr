@@ -9,7 +9,7 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Tasks board → ⋮ on a task row → "Assign to someone else"',
-  notes: 'Rendered directly with a mock inbound-fax task; no assignee picked yet, so "Assign" is disabled.',
+  notes: 'Rendered directly with a mock inbound-fax task; no assignee picked yet.',
   route: '/tasks',
   mocks: userMocks,
   render: () => <AssignTaskDialog task={fhirTaskToTask(mockFaxTask)} handleClose={() => undefined} />,

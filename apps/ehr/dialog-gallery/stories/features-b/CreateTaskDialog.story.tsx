@@ -8,7 +8,7 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Tasks board → "New Task" (also from the chart header and patient page)',
-  notes: 'Shown as opened from the Tasks board: empty form, no visit context, so "Create New Task" is disabled.',
+  notes: 'Shown as opened from the Tasks board: empty form, no visit context.',
   route: '/tasks',
   mocks: userMocks,
   render: () => <CreateTaskDialog open handleClose={() => undefined} />,

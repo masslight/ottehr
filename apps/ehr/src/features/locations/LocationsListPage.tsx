@@ -40,15 +40,23 @@ export default function LocationsListPage(): ReactElement {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
+  // The name error shows only once Create has been tried, and is forgotten when the dialog closes.
+  const [createAttempted, setCreateAttempted] = useState(false);
+  const nameError = createAttempted && !newName.trim() ? 'Name is required' : undefined;
+  const closeAdd = (): void => {
+    setAddOpen(false);
+    setCreateAttempted(false);
+  };
 
   const handleCreate = (): void => {
     const name = newName.trim();
+    setCreateAttempted(true);
     if (!name) return;
     createMutation.mutate(
       { name },
       {
         onSuccess: (created) => {
-          setAddOpen(false);
+          closeAdd();
           setNewName('');
           if (created.id) navigate(`/admin/locations/${created.id}`);
         },
@@ -157,13 +165,12 @@ export default function LocationsListPage(): ReactElement {
         variant="form"
         size="s"
         open={addOpen}
-        onClose={() => setAddOpen(false)}
+        onClose={closeAdd}
         title="Add Location"
         primary={{
           label: 'Create',
           onClick: handleCreate,
           loading: createMutation.isPending,
-          disabled: !newName.trim(),
         }}
       >
         <TextField
@@ -178,6 +185,8 @@ export default function LocationsListPage(): ReactElement {
             }
           }}
           fullWidth
+          error={Boolean(nameError)}
+          helperText={nameError}
           sx={{ mt: 1 }}
         />
         <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>

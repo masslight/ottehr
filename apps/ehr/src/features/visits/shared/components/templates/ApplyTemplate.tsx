@@ -37,6 +37,9 @@ export const ApplyTemplate: React.FC = () => {
   const [createDialogOpen, setCreateDialogOpen] = useState<boolean>(false);
   const [newTemplateName, setNewTemplateName] = useState<string>('');
   const [isCreatingTemplate, setIsCreatingTemplate] = useState<boolean>(false);
+  // Set by a Save click with no name; cleared when the dialog closes.
+  const [showTemplateNameError, setShowTemplateNameError] = useState<boolean>(false);
+  const templateNameError = showTemplateNameError && !newTemplateName.trim();
   const { oystehrZambda } = useApiClients();
   const { encounter } = useAppointmentData();
   const queryClient = useQueryClient();
@@ -177,12 +180,17 @@ export const ApplyTemplate: React.FC = () => {
   const handleCreateDialogClose = (): void => {
     setCreateDialogOpen(false);
     setNewTemplateName('');
+    setShowTemplateNameError(false);
     setShowOverwriteConfirm(false);
     setOverwriteTemplateName('');
   };
 
   const handleSaveTemplate = async (): Promise<void> => {
-    if (!oystehrZambda || !encounter.id || !newTemplateName.trim()) return;
+    if (!newTemplateName.trim()) {
+      setShowTemplateNameError(true);
+      return;
+    }
+    if (!oystehrZambda || !encounter.id) return;
 
     const trimmedName = newTemplateName.trim();
 
@@ -317,7 +325,6 @@ export const ApplyTemplate: React.FC = () => {
             label: 'Replace',
             onClick: () => void handleSaveTemplate(),
             loading: isCreatingTemplate,
-            disabled: !newTemplateName.trim(),
           }}
         >
           A template named <strong>{overwriteTemplateName}</strong> already exists. Do you want to replace it with the
@@ -334,7 +341,6 @@ export const ApplyTemplate: React.FC = () => {
             label: 'Save',
             onClick: () => void handleSaveTemplate(),
             loading: isCreatingTemplate,
-            disabled: !newTemplateName.trim(),
           }}
         >
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -357,6 +363,8 @@ export const ApplyTemplate: React.FC = () => {
                 fullWidth
                 required
                 placeholder="Type a new name or select existing..."
+                error={templateNameError}
+                helperText={templateNameError ? 'Template name is required' : undefined}
               />
             )}
             sx={{ mb: 2 }}

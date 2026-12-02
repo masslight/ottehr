@@ -51,6 +51,7 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
   const [selectedId, setSelectedId] = useState('');
   const [questionnaireResponseId, setQuestionnaireResponseId] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const { active, isLoading: loading, error: loadError } = usePracticeManagedQuestionnaires();
   const [formType, setFormType] = useState<FormPlacement>(placement);
@@ -69,6 +70,7 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
   }, [formUrl]);
 
   const handleSend = useCallback(async () => {
+    setSubmitted(true);
     if (!oystehrZambda || !selectedId) return;
 
     setSending(true);
@@ -94,12 +96,17 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
     setSelectedId('');
     setQuestionnaireResponseId(undefined);
     setFormType(placement);
+    setSubmitted(false);
   };
+
+  const formMissing = submitted && !selectedId;
+  // Nothing can be chosen while the forms are loading or after they failed to load.
+  const formsUnavailable = loading || Boolean(loadError);
 
   return (
     <AppDialog
       variant="form"
-      size="m"
+      size="s"
       open={open}
       onClose={handleClose}
       title={onFillOut ? 'Add Form' : 'Send Form to Patient'}
@@ -112,10 +119,12 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
                   {
                     label: 'Fill Out Now',
                     onClick: () => {
+                      setSubmitted(true);
+                      if (!selectedId) return;
                       onFillOut(selectedId, formType);
                       handleClose();
                     },
-                    disabled: !selectedId || sending || loading,
+                    disabled: formsUnavailable,
                   },
                 ]
               : undefined,
@@ -123,7 +132,7 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
               label: 'Send via SMS',
               onClick: handleSend,
               loading: sending,
-              disabled: !selectedId || loading,
+              disabled: formsUnavailable,
               startIcon: <SendIcon />,
             },
           })}
@@ -157,7 +166,14 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
       ) : loadError ? (
         <Typography color="error">Could not load forms. Close and reopen to retry.</Typography>
       ) : questionnaires.length === 0 ? (
-        <Typography color="text.secondary">No forms of this type yet.</Typography>
+        <>
+          <Typography color="text.secondary">No forms of this type yet.</Typography>
+          {formMissing && (
+            <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+              Select a form
+            </Typography>
+          )}
+        </>
       ) : (
         <>
           <Autocomplete
@@ -169,7 +185,15 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
             onChange={(_, value) => setSelectedId(value?.id || '')}
             disabled={sending}
             autoHighlight
-            renderInput={(params) => <TextField {...params} label="Form" placeholder="Type to filter…" />}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Form"
+                placeholder="Type to filter…"
+                error={formMissing}
+                helperText={formMissing ? 'Select a form' : undefined}
+              />
+            )}
           />
           {formUrl && (
             <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1 }}>

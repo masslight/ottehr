@@ -83,6 +83,9 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
   // Loading state for save operation
   const [isSaving, setIsSaving] = useState(false);
 
+  // Set by the first Save attempt; "nothing scanned yet" shows only from then on.
+  const [saveAttempted, setSaveAttempted] = useState(false);
+
   // Initialize scanner when modal opens
   useEffect(() => {
     if (open && !isInitialized) {
@@ -101,6 +104,7 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
       // Reset fileName with new timestamp when modal opens
       const timestamp = DateTime.now().toFormat('yyyyLLdd-HHmmss');
       setFileName(`scan-${timestamp}`);
+      setSaveAttempted(false);
     } else {
       // Cleanup and destroy Dynamsoft object when modal closes
       cleanup();
@@ -118,14 +122,10 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
   };
 
   const handleSaveAndClose = async (): Promise<void> => {
-    if (imageCount === 0) {
-      onClose();
-      return;
-    }
-
-    // Validate fileName
-    if (!fileName.trim()) {
-      console.error('File name is required');
+    setSaveAttempted(true);
+    // Nothing scanned, or no file name: both are shown in the body (under the Scan button and on
+    // the File Name field).
+    if (imageCount === 0 || !fileName.trim()) {
       return;
     }
 
@@ -200,7 +200,8 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
         label: imageCount > 0 ? `Save (${imageCount})` : 'Save',
         onClick: () => void handleSaveAndClose(),
         loading: isSaving,
-        disabled: imageCount === 0 || isScanning || !fileName.trim(),
+        // A scan in progress is the only thing that still disables Save.
+        disabled: isScanning,
       }}
     >
       <Stack spacing={3}>
@@ -353,6 +354,11 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
             >
               {isScanning ? 'Scanning...' : 'Scan Document'}
             </Button>
+            {saveAttempted && imageCount === 0 && (
+              <Typography color="error" variant="body2" sx={{ mt: -2 }}>
+                Scan at least one page
+              </Typography>
+            )}
           </Box>
 
           {/* Right Column: Viewer and Image Controls */}

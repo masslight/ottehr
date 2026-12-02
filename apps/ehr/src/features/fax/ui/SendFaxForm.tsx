@@ -12,7 +12,7 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { FC, useEffect } from 'react';
+import { FC } from 'react';
 import { Controller, FormProvider, useFieldArray, useForm } from 'react-hook-form';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
@@ -34,8 +34,6 @@ interface SendFaxFormProps {
   onSubmit: (values: FaxFormValues) => void;
   /** The `id` of the `<form>`: the dialog's Send Fax button, which lives in the dialog footer, submits it. */
   formId: string;
-  /** Tells the dialog whether the form can be sent as it stands, for that button's disabled state. */
-  onCanSendChange: (canSend: boolean) => void;
 }
 
 export const SendFaxForm: FC<SendFaxFormProps> = ({
@@ -45,7 +43,6 @@ export const SendFaxForm: FC<SendFaxFormProps> = ({
   isSending,
   onSubmit,
   formId,
-  onCanSendChange,
 }) => {
   const theme = useTheme();
 
@@ -66,8 +63,13 @@ export const SendFaxForm: FC<SendFaxFormProps> = ({
   const sendEnabled =
     canSend(recipients, preview ? included.length > 0 : true) && visitSelectionValid && !tooManyVisits;
 
+  // The Send Fax button is never disabled for incomplete input. A submit first lets the fields show
+  // their own errors (`handleSubmit`), and is then dropped here while anything else is missing; the
+  // visit picker already says what, under its checkboxes.
   const canSendNow = sendEnabled && !(preview ? hasNothingToSend(preview.documents) : false);
-  useEffect(() => onCanSendChange(canSendNow), [canSendNow, onCanSendChange]);
+  const submitIfComplete = (values: FaxFormValues): void => {
+    if (canSendNow) onSubmit(values);
+  };
 
   const documentsTooltip = (
     <Box>
@@ -104,7 +106,7 @@ export const SendFaxForm: FC<SendFaxFormProps> = ({
 
   return (
     <FormProvider {...methods}>
-      <form id={formId} onSubmit={handleSubmit(onSubmit)}>
+      <form id={formId} onSubmit={handleSubmit(submitIfComplete)}>
         {preview && (
           <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
             <Typography>Fax all visit-related documents</Typography>
@@ -199,8 +201,8 @@ export const SendFaxForm: FC<SendFaxFormProps> = ({
         )}
 
         {/* The visible Send Fax button is in the dialog footer, outside this form. This one keeps Enter in a
-            field sending the fax under the same conditions as before. */}
-        <button type="submit" hidden disabled={!canSendNow || isSending} />
+            field submitting the form, under the same conditions as that button. */}
+        <button type="submit" hidden disabled={isSending} />
       </form>
     </FormProvider>
   );

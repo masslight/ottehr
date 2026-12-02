@@ -13,13 +13,19 @@ export const EditNoteModal: React.FC<{
 }> = ({ onClose, entity, onEdit, locales }) => {
   const [editedText, setEditedText] = useState(entity.text);
   const [isSaving, setIsSaving] = useState(false);
+  // Set by a Save click with the note emptied; the modal is mounted per edit, so it starts clear.
+  const [showRequiredError, setShowRequiredError] = useState(false);
+  const requiredError = showRequiredError && !editedText;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
     setEditedText(e.target.value);
   };
 
   const handleSave = async (): Promise<void> => {
-    if (!editedText) return;
+    if (!editedText) {
+      setShowRequiredError(true);
+      return;
+    }
     setIsSaving(true);
     try {
       await onEdit(entity, editedText);
@@ -44,7 +50,6 @@ export const EditNoteModal: React.FC<{
         label: locales.getSaveButtonText(false),
         onClick: handleSave,
         loading: isSaving,
-        disabled: !editedText,
         'data-testid': dataTestIds.editNoteDialog.proceedButton,
       }}
     >
@@ -61,6 +66,8 @@ export const EditNoteModal: React.FC<{
         variant="outlined"
         value={editedText}
         onChange={handleChange}
+        error={requiredError}
+        helperText={requiredError ? 'Note is required' : undefined}
       />
     </AppDialog>
   );

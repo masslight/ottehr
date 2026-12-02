@@ -30,6 +30,9 @@ export const PatientEducationCard: FC = () => {
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
   const [educationModalOpen, setEducationModalOpen] = useState(false);
   const [selectedDiagnoses, setSelectedDiagnoses] = useState<string[]>([]);
+  // Set by a Generate click with nothing selected; cleared when the dialog is opened or closed.
+  const [showSelectionError, setShowSelectionError] = useState(false);
+  const selectionError = showSelectionError && selectedDiagnoses.length === 0;
   const {
     prefetchAllDiagnoses,
     generateDiagnoses,
@@ -65,6 +68,7 @@ export const PatientEducationCard: FC = () => {
   }, [generatedSections]);
 
   const resetEducationFlow = useCallback(() => {
+    setShowSelectionError(false);
     draftSectionsRef.current = {};
     setEditableSections([]);
     setSelectedDiagnoses([]);
@@ -219,13 +223,20 @@ export const PatientEducationCard: FC = () => {
         variant="form"
         size="s"
         open={educationModalOpen && !generatedSections}
-        onClose={() => setEducationModalOpen(false)}
+        onClose={() => {
+          setShowSelectionError(false);
+          setEducationModalOpen(false);
+        }}
         busy={isEducationLoading}
         title="Generate Patient Education Materials"
         primary={{
           label: `Generate (${selectedDiagnoses.length})`,
           // Not returned: the button keeps its own disabled + spinner-icon state, as before.
           onClick: () => {
+            if (selectedDiagnoses.length === 0) {
+              setShowSelectionError(true);
+              return;
+            }
             void (async () => {
               const selected = selectedDiagnoses
                 .map((code) => allDiagnoses.find((diagnosis) => diagnosis.code === code))
@@ -237,7 +248,7 @@ export const PatientEducationCard: FC = () => {
               }
             })();
           },
-          disabled: selectedDiagnoses.length === 0 || isEducationLoading || isEducationSaving,
+          disabled: isEducationLoading || isEducationSaving,
           startIcon: isEducationLoading || isEducationSaving ? <CircularProgress size={16} /> : <SchoolIcon />,
         }}
       >
@@ -306,6 +317,11 @@ export const PatientEducationCard: FC = () => {
               />
             ))}
           </Box>
+        )}
+        {selectionError && (
+          <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+            Select at least one diagnosis
+          </Typography>
         )}
         {educationProgress && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2 }}>

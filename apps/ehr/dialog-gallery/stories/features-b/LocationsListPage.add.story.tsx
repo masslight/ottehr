@@ -8,7 +8,7 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Admin → Locations → "Add location" button',
-  notes: 'Opened via the real button; a name was typed so the Create button shows its enabled state.',
+  notes: 'Opened via the real button, with a name typed in.',
   route: '/admin/locations',
   mocks: [
     {

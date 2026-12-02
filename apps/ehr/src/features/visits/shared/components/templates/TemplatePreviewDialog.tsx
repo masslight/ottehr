@@ -739,6 +739,8 @@ const ExternalLabsApplyControls: React.FC<{
   paymentMethod: CreateLabPaymentMethod | '';
   onPaymentMethodChange: (method: CreateLabPaymentMethod) => void;
   disabled: boolean;
+  /** Mark the payment method as missing; set once Apply has been clicked without one. */
+  paymentMethodError?: boolean;
 }> = ({
   resourcesLoading,
   resourcesError,
@@ -749,6 +751,7 @@ const ExternalLabsApplyControls: React.FC<{
   paymentMethod,
   onPaymentMethodChange,
   disabled,
+  paymentMethodError,
 }) => {
   if (resourcesLoading) {
     return (
@@ -795,6 +798,7 @@ const ExternalLabsApplyControls: React.FC<{
             value={paymentMethod}
             onChange={(e) => onPaymentMethodChange(e.target.value as CreateLabPaymentMethod)}
             disabled={disabled}
+            error={paymentMethodError}
             sx={{ minWidth: 180 }}
             data-testid="template-external-labs-payment-method"
             renderValue={(value) =>
@@ -851,6 +855,8 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
     ...TEMPLATE_SECTION_DEFAULT_ACTIONS,
   });
   const [externalLabPaymentMethod, setExternalLabPaymentMethod] = useState<CreateLabPaymentMethod | ''>('');
+  // Set by an Apply click that could not go ahead; cleared each time the dialog opens.
+  const [showErrors, setShowErrors] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['admin-get-template-detail', templateId],
@@ -865,6 +871,7 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
     if (open) {
       setActions({ ...TEMPLATE_SECTION_DEFAULT_ACTIONS });
       setExternalLabPaymentMethod('');
+      setShowErrors(false);
     }
   }, [open, templateId]);
 
@@ -917,6 +924,10 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
   };
 
   const handleApply = (): void => {
+    if (applyError) {
+      setShowErrors(true);
+      return;
+    }
     // Build a complete action map covering every known section key. Sections the
     // template doesn't carry content for - and therefore weren't shown to the user -
     // are explicitly set to 'skip'. Without this, the server's default action map
@@ -943,11 +954,23 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
   // When the office isn't lab-configured there's nothing to require - the
   // orders are skipped server-side with a warning.
   const externalLabsAppendSelected = hasExternalLabs && actions.externalLabs === 'append';
-  const externalLabsRequirementUnmet =
+  const externalLabsLoading = externalLabsAppendSelected && externalLabResourcesQuery.isLoading;
+  const externalLabsUnavailable = externalLabsAppendSelected && externalLabResourcesQuery.isError;
+  const paymentMethodMissing =
     externalLabsAppendSelected &&
-    (externalLabResourcesQuery.isLoading ||
-      externalLabResourcesQuery.isError ||
-      (Boolean(orderingOfficeName) && !externalLabPaymentMethod));
+    !externalLabResourcesQuery.isLoading &&
+    !externalLabResourcesQuery.isError &&
+    Boolean(orderingOfficeName) &&
+    !externalLabPaymentMethod;
+
+  // What stops Apply that the user can put right in this dialog. Shown once Apply has been clicked.
+  const applyError = allSkipped
+    ? 'Select at least one section to apply'
+    : externalLabsUnavailable
+    ? 'Payment options for external labs could not be loaded. Set that section to Skip to apply the rest'
+    : paymentMethodMissing
+    ? 'Select a payment method for external labs, or set that section to Skip'
+    : undefined;
 
   // Echo the payment selection in the card's header summary so the user gets
   // a reminder of what the orders will use without expanding the card (the
@@ -975,12 +998,10 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
         label: 'Apply Template',
         onClick: handleApply,
         loading: isApplying,
+        // Only what the user cannot fix here: the preview (or the lab ordering options it needs) is
+        // still loading or failed to load, or the template is empty.
         disabled:
-          detailQuery.isLoading ||
-          !!detailQuery.error ||
-          sectionsWithContent.length === 0 ||
-          allSkipped ||
-          externalLabsRequirementUnmet,
+          detailQuery.isLoading || !!detailQuery.error || sectionsWithContent.length === 0 || externalLabsLoading,
       }}
     >
       <Typography variant="body1" sx={{ color: 'text.primary', mb: 2 }}>
@@ -1021,6 +1042,7 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
                         paymentMethod={externalLabPaymentMethod}
                         onPaymentMethodChange={setExternalLabPaymentMethod}
                         disabled={isApplying || actions.externalLabs === 'skip'}
+                        paymentMethodError={showErrors && paymentMethodMissing}
                       />
                     </Box>
                     <ExternalLabPlansList
@@ -1034,6 +1056,11 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
               }
             />
           ))}
+          {showErrors && applyError && (
+            <Typography color="error" variant="body2" data-testid="template-apply-error">
+              {applyError}
+            </Typography>
+          )}
         </Stack>
       )}
     </AppDialog>

@@ -20,15 +20,21 @@ export default function EMCodeDialog({ open, onClose, existingCode }: EMCodeDial
 
   const [codeInput, setCodeInput] = useState('');
   const [displayInput, setDisplayInput] = useState('');
+  const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     if (open) {
       setCodeInput(existingCode?.code ?? '');
       setDisplayInput(existingCode?.display ?? '');
+      setSubmitted(false);
     }
   }, [open, existingCode]);
 
+  const codeMissing = submitted && !codeInput.trim();
+  const displayMissing = submitted && !displayInput.trim();
+
   const handleSave = (): void => {
+    setSubmitted(true);
     if (!codeInput.trim() || !displayInput.trim()) return;
     const mutation = isEditing ? updateMutation : createMutation;
     mutation.mutate({ code: codeInput.trim(), display: displayInput.trim() }, { onSuccess: onClose });
@@ -46,7 +52,6 @@ export default function EMCodeDialog({ open, onClose, existingCode }: EMCodeDial
         label: 'Save',
         onClick: handleSave,
         loading: isSaving,
-        disabled: !codeInput.trim() || !displayInput.trim(),
         'data-testid': dataTestIds.emCodesAdminPage.saveButton,
       }}
       dismiss={{}}
@@ -58,6 +63,8 @@ export default function EMCodeDialog({ open, onClose, existingCode }: EMCodeDial
           onChange={(e) => setCodeInput(e.target.value)}
           disabled={isEditing}
           fullWidth
+          error={codeMissing}
+          helperText={codeMissing ? 'Code is required' : undefined}
           inputProps={{ 'data-testid': dataTestIds.emCodesAdminPage.codeField }}
         />
         <TextField
@@ -65,6 +72,8 @@ export default function EMCodeDialog({ open, onClose, existingCode }: EMCodeDial
           value={displayInput}
           onChange={(e) => setDisplayInput(e.target.value)}
           fullWidth
+          error={displayMissing}
+          helperText={displayMissing ? 'Display is required' : undefined}
           inputProps={{ 'data-testid': dataTestIds.emCodesAdminPage.displayField }}
         />
       </Box>

@@ -6,7 +6,7 @@ export default defineStory({
   title: 'Confirm ASQ Positive',
   source: 'apps/ehr/src/features/visits/in-person/components/screening/ASQ.tsx',
   base: 'AppDialog',
-  kind: 'confirm',
+  kind: 'destructive-confirm',
   where: 'In-person visit → Screening → ASQ dropdown → select "Positive"',
   ...visitRoute,
   mocks: visitMocks(),

@@ -1,5 +1,5 @@
 import { Box, Stack, Typography } from '@mui/material';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { SelectInput } from 'src/components/input/SelectInput';
@@ -36,13 +36,23 @@ export const AdministrationConfirmationDialog: React.FC<Props> = ({
 }) => {
   const methods = useFormContext();
   const reason = methods.watch('reason');
-  const otherReason = methods.watch('otherReason');
   const needsReason = administrationType !== ADMINISTERED;
+  // The reason fields live in the caller's form: a reason error left by one attempt must not be
+  // waiting in the dialog the next time it opens.
+  useEffect(() => {
+    if (!open) methods.clearErrors(['reason', 'otherReason']);
+  }, [open, methods]);
   const title = 'Order ' + administrationType.label;
   const primary = {
     label: 'Mark as ' + administrationType.label,
     // Waits for the caller's handler, then closes; a failed handler leaves the dialog open.
     onClick: async (): Promise<void> => {
+      // A missing reason is shown on its field instead of disabling the button. It is checked here,
+      // before the caller's handler, which would otherwise resolve without submitting and close the dialog.
+      if (needsReason) {
+        const reasonFields = reason === ReasonListCodes.OTHER ? ['reason', 'otherReason'] : ['reason'];
+        if (!(await methods.trigger(reasonFields))) return;
+      }
       try {
         await handleConfirm();
         handleClose();
@@ -50,7 +60,6 @@ export const AdministrationConfirmationDialog: React.FC<Props> = ({
         // The caller's handler reports its own failure.
       }
     },
-    disabled: needsReason && (!reason || (reason === ReasonListCodes.OTHER && !otherReason)),
   };
   const content = (
     <Box display="flex" flexDirection="column" gap={1}>

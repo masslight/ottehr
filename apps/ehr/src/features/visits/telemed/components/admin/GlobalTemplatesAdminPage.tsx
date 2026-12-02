@@ -38,6 +38,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
   const [selectedTemplate, setSelectedTemplate] = useState<TemplateInfo | null>(null);
   const [newName, setNewName] = useState('');
   const [isRenaming, setIsRenaming] = useState(false);
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [isScanning, setIsScanning] = useState(false);
@@ -113,6 +114,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
   const handleOpenRenameDialog = (template: TemplateInfo): void => {
     setSelectedTemplate(template);
     setNewName(template.title);
+    setRenameSubmitted(false);
     setRenameDialogOpen(true);
   };
 
@@ -125,8 +127,11 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
   const handleRename = async (): Promise<void> => {
     if (!oystehrZambda) throw new Error('oystehrZambda was null');
     if (!selectedTemplate) throw new Error('selectedTemplate was undefined');
-    if (!newName.trim()) {
-      enqueueSnackbar('Template name is required', { variant: 'warning' });
+    setRenameSubmitted(true);
+    if (!newName.trim()) return;
+    // Nothing changed: close without sending a request.
+    if (newName.trim() === selectedTemplate.title) {
+      handleCloseRenameDialog();
       return;
     }
 
@@ -314,7 +319,6 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
           label: 'Rename',
           onClick: handleRename,
           loading: isRenaming,
-          disabled: !newName.trim() || newName.trim() === selectedTemplate?.title,
         }}
         dismiss={{}}
       >
@@ -326,6 +330,8 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           disabled={isRenaming}
+          error={renameSubmitted && !newName.trim()}
+          helperText={renameSubmitted && !newName.trim() ? 'Template name is required' : undefined}
         />
       </AppDialog>
 

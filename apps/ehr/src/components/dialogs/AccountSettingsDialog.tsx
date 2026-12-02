@@ -3,7 +3,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import { Button, IconButton, Typography } from '@mui/material';
 import { Box, Stack } from '@mui/system';
 import { enqueueSnackbar } from 'notistack';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { FormProvider, useFieldArray, useForm } from 'react-hook-form';
 import { getPatientLoginPhoneNumbers, updatePatientLoginPhoneNumbers } from 'src/api/api';
 import { dataTestIds } from 'src/constants/data-test-ids';
@@ -25,12 +25,15 @@ export const AccountSettingsDialog: React.FC<Props> = ({ patientId, handleClose 
   });
 
   const formValue = methods.watch();
+  const [submitted, setSubmitted] = useState(false);
+  const noPhones = !formValue.phones || formValue.phones.length === 0;
 
   const { oystehrZambda } = useApiClients();
 
   const handleConfirm = async (): Promise<void> => {
+    setSubmitted(true);
     const valid = await methods.trigger();
-    if (valid) {
+    if (valid && !noPhones) {
       try {
         if (oystehrZambda) {
           await updatePatientLoginPhoneNumbers(oystehrZambda, {
@@ -75,7 +78,8 @@ export const AccountSettingsDialog: React.FC<Props> = ({ patientId, handleClose 
       primary={{
         label: 'Save',
         onClick: handleConfirm,
-        disabled: !formValue.phones || formValue.phones.length === 0,
+        // Until the patient's numbers have loaded there is nothing to save.
+        disabled: !formValue.phones,
       }}
     >
       <Box data-testid={dataTestIds.dialog.inPersonModalContent}>
@@ -92,6 +96,11 @@ export const AccountSettingsDialog: React.FC<Props> = ({ patientId, handleClose 
                 </Stack>
               );
             })}
+            {submitted && noPhones && (
+              <Typography color="error" variant="body2">
+                Add at least one phone number
+              </Typography>
+            )}
             <Box>
               <Button
                 variant="text"

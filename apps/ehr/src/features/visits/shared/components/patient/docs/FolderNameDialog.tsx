@@ -83,8 +83,6 @@ export const FolderNameDialog: FC<FolderNameDialogProps> = ({
     }
   };
 
-  const isValid = !validate(value);
-
   return (
     <AppDialog
       variant="form"
@@ -96,7 +94,6 @@ export const FolderNameDialog: FC<FolderNameDialogProps> = ({
         label: displayMode === 'create' ? 'Create' : 'Save',
         onClick: () => void handleSubmit(),
         loading: isSubmitting,
-        disabled: !isValid,
       }}
     >
       <TextField
@@ -110,7 +107,7 @@ export const FolderNameDialog: FC<FolderNameDialogProps> = ({
         error={Boolean(error || serverError)}
         helperText={error ?? serverError ?? ' '}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && isValid && !isSubmitting) {
+          if (e.key === 'Enter' && !isSubmitting) {
             void handleSubmit();
           }
         }}

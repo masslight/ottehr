@@ -37,5 +37,6 @@ export default defineStory({
       onContinue={() => undefined}
     />
   ),
-  notes: 'Editable mode with mock drug and allergy interactions; override reasons left empty so Continue is disabled.',
+  notes:
+    'Editable mode with mock drug and allergy interactions; override reasons left empty, as when the dialog opens.',
 });

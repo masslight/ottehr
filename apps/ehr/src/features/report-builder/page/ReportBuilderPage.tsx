@@ -42,6 +42,17 @@ export default function ReportBuilderPage(): React.ReactElement {
   const navigate = useNavigate();
   const rb = useReportBuilder();
   const [showRawData, setShowRawData] = React.useState(false);
+  // The report-name error shows only once a save has been tried, and is forgotten when the dialog closes.
+  const [saveAttempted, setSaveAttempted] = React.useState(false);
+  const saveDialogOpen = rb.saveDialogOpen;
+  React.useEffect(() => {
+    if (!saveDialogOpen) setSaveAttempted(false);
+  }, [saveDialogOpen]);
+  const savedNameError = saveAttempted && !rb.savedName.trim() ? 'Report name is required' : undefined;
+  const saveReport = (mode: 'update' | 'new'): void => {
+    setSaveAttempted(true);
+    if (rb.savedName.trim()) void rb.handleSave(mode);
+  };
 
   if (!rb.canView) {
     return (
@@ -433,17 +444,15 @@ export default function ReportBuilderPage(): React.ReactElement {
               ? [
                   {
                     label: 'Save as New',
-                    onClick: () => void rb.handleSave('new'),
-                    disabled: rb.saving || !rb.savedName.trim(),
+                    onClick: () => saveReport('new'),
                   },
                 ]
               : undefined
           }
           primary={{
             label: rb.loadedSavedId ? 'Update' : 'Save',
-            onClick: () => void rb.handleSave(rb.loadedSavedId ? 'update' : 'new'),
+            onClick: () => saveReport(rb.loadedSavedId ? 'update' : 'new'),
             loading: rb.saving,
-            disabled: !rb.savedName.trim(),
           }}
         >
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -458,10 +467,12 @@ export default function ReportBuilderPage(): React.ReactElement {
             label="Report name"
             value={rb.savedName}
             onChange={(e) => rb.setSavedName(e.target.value)}
+            error={Boolean(savedNameError)}
+            helperText={savedNameError}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && rb.savedName.trim() && !rb.saving) {
+              if (e.key === 'Enter' && !rb.saving) {
                 e.preventDefault();
-                void rb.handleSave(rb.loadedSavedId ? 'update' : 'new');
+                saveReport(rb.loadedSavedId ? 'update' : 'new');
               }
             }}
           />

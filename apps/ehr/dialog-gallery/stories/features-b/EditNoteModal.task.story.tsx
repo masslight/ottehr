@@ -17,6 +17,6 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Tasks board → task notes dialog → pencil icon on a note',
-  notes: 'Rendered directly with a mock note. Save is disabled until the text changes (normal initial state).',
+  notes: 'Rendered directly with a mock note, text unchanged (normal initial state).',
   render: () => <EditNoteModal note={note} target={{ taskId: 'task-1' }} onClose={() => undefined} />,
 });

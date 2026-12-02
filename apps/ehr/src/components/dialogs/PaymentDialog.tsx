@@ -158,9 +158,14 @@ export default function ({
   const isConfiguredReaderPayment = paymentMethod === 'card-reader' && isTerminalConfigured;
   const submitButtonLabel =
     paymentMethod === 'card' || isConfiguredReaderPayment ? 'Process Payment' : 'Record Payment';
-  const shouldDisableSubmit =
-    (isConfiguredReaderPayment && !isTerminalReaderConnected) ||
-    (paymentMethod === 'card-reader' && isTerminalConfigLoading);
+  // Nothing to submit to until the terminal's configuration has loaded.
+  const shouldDisableSubmit = paymentMethod === 'card-reader' && isTerminalConfigLoading;
+  // A configured terminal needs a reader chosen (in the panel below) before it can take a payment.
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const readerMissing = isConfiguredReaderPayment && !isTerminalReaderConnected;
+  useEffect(() => {
+    if (!open) setSubmitAttempted(false);
+  }, [open]);
 
   const structureDataAndSubmit = async (data: any): Promise<void> => {
     const amount = parseFloat(data.amount);
@@ -216,7 +221,10 @@ export default function ({
       open={open}
       onClose={handleDialogClose}
       title="Payment"
-      onSubmit={handleSubmit(structureDataAndSubmit)}
+      onSubmit={(e) => {
+        setSubmitAttempted(true);
+        void handleSubmit(structureDataAndSubmit)(e);
+      }}
       primary={{
         label: submitButtonLabel,
         loading: isSubmitting || isTerminalPaymentSubmitting,
@@ -312,6 +320,11 @@ export default function ({
               onReaderConnectionChange={setIsTerminalReaderConnected}
               onConfigLoadingChange={setIsTerminalConfigLoading}
             />
+            {submitAttempted && readerMissing && (
+              <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+                Select a card reader to process the payment
+              </Typography>
+            )}
           </Box>
         )}
       </Grid>

@@ -1,5 +1,5 @@
 import { Alert, Box, CircularProgress } from '@mui/material';
-import { FC, useId, useState } from 'react';
+import { FC, useId } from 'react';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { UseSendFaxResult } from '../hooks/useSendFax';
@@ -24,7 +24,6 @@ export const SendFaxDialog: FC<SendFaxDialogProps> = ({ controller, title = 'Sen
   const showForm = preview ? !nothingToSend : !controller.isLoadingPreview && !controller.previewError;
 
   const formId = useId();
-  const [canSend, setCanSend] = useState(false);
 
   return (
     <>
@@ -43,8 +42,9 @@ export const SendFaxDialog: FC<SendFaxDialogProps> = ({ controller, title = 'Sen
                 label: 'Send Fax',
                 onClick: () => (document.getElementById(formId) as HTMLFormElement | null)?.requestSubmit(),
                 // Not `loading`: that would lock the dialog, and closing it while the fax is still being
-                // sent is allowed (the job carries on in the background).
-                disabled: !canSend || controller.isSending,
+                // sent is allowed (the job carries on in the background). Incomplete input does not
+                // disable the button: the form shows what is missing when it is submitted.
+                disabled: controller.isSending,
                 startIcon: controller.isSending ? <CircularProgress size={16} color="inherit" /> : undefined,
                 'data-testid': dataTestIds.faxDialog.sendButton,
               }
@@ -71,7 +71,6 @@ export const SendFaxDialog: FC<SendFaxDialogProps> = ({ controller, title = 'Sen
             isSending={controller.isSending}
             onSubmit={controller.send}
             formId={formId}
-            onCanSendChange={setCanSend}
           />
         )}
       </AppDialog>

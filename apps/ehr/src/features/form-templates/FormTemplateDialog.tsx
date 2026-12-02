@@ -54,7 +54,6 @@ export const FormTemplateDialog: FC<DialogProps> = ({ open, onClose }) => {
   });
 
   const isBusy = saveMutation.isPending;
-  const canSubmit = !isBusy && !!oystehrZambda;
   const titleError = submitAttempted && !title.trim() ? 'This field is required' : undefined;
   const fileError = submitAttempted && !file ? 'A PDF file is required' : undefined;
 
@@ -76,7 +75,8 @@ export const FormTemplateDialog: FC<DialogProps> = ({ open, onClose }) => {
       primary={{
         label: 'Upload',
         onClick: handleSubmit,
-        disabled: !canSubmit,
+        // Without the API client there is nothing the user can do here to make the upload work.
+        disabled: !oystehrZambda,
         loading: isBusy,
         startIcon: <UploadFileIcon />,
       }}

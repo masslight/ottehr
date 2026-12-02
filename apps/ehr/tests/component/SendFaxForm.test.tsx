@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FAX_RECIPIENT_CREDENTIAL_NEEDS_NAME_MESSAGE, FaxDocumentAvailability } from 'utils/lib/types/api/fax.types';
 import { describe, expect, it, vi } from 'vitest';
@@ -46,7 +46,6 @@ const renderForm = (
         isSending={false}
         onSubmit={vi.fn()}
         formId="fax-form"
-        onCanSendChange={vi.fn()}
       />
     </QueryClientProvider>
   );
@@ -114,6 +113,64 @@ describe('SendFaxForm credential', () => {
 
     expect(await screen.findByText(FAX_RECIPIENT_CREDENTIAL_NEEDS_NAME_MESSAGE)).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('SendFaxDialog validation', () => {
+  it('leaves Send Fax enabled and asks for the fax number instead of sending without one', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const controller: UseSendFaxResult = {
+      isOpen: true,
+      open: vi.fn(),
+      close: vi.fn(),
+      isLoadingPreview: false,
+      previewError: false,
+      isSending: false,
+      send: onSubmit,
+      failures: [],
+      dismissFailures: vi.fn(),
+    };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SendFaxDialog controller={controller} />
+      </QueryClientProvider>
+    );
+
+    const send = screen.getByRole('button', { name: /send/i });
+    expect(send).toBeEnabled();
+    expect(screen.queryByText('This field is required')).toBeNull();
+
+    await user.click(send);
+
+    expect(await screen.findByText('This field is required')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Recipient Fax/), '2125550000');
+    await user.click(send);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps Send Fax disabled while a fax is being sent', () => {
+    const controller: UseSendFaxResult = {
+      isOpen: true,
+      open: vi.fn(),
+      close: vi.fn(),
+      isLoadingPreview: false,
+      previewError: false,
+      isSending: true,
+      send: vi.fn(),
+      failures: [],
+      dismissFailures: vi.fn(),
+    };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SendFaxDialog controller={controller} />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByRole('button', { name: /send/i })).toBeDisabled();
   });
 });
 

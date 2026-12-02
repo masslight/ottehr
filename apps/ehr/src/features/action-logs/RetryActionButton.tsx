@@ -56,7 +56,6 @@ export const RetryActionButton: FC<RetryActionButtonProps> = ({ log, onResent })
             await handleResend();
             setOpen(false);
           },
-          disabled: isPending,
           loading: isPending,
         }}
       >

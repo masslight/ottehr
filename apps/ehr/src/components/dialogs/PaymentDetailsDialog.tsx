@@ -19,6 +19,7 @@ import { useMutation } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useState } from 'react';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { CreditCardBrandIcon } from 'ui-components/lib/components/CreditCardBrandIcon';
 import {
@@ -135,13 +136,18 @@ function PaymentActionDialog({
   // stable per dialog open so a retry resumes the same refund instead of recording a second one
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
+  // set by the first attempt to submit; until then an untouched field shows no error
+  const [submitted, setSubmitted] = useState(false);
+
   const parsedAmountCents = Math.round(Number(amountText) * 100);
   const amountValid =
     !isRefund || (Number.isFinite(parsedAmountCents) && parsedAmountCents > 0 && parsedAmountCents <= remainingCents);
   const amountError =
-    isRefund && amountText.trim() !== '' && !amountValid
+    isRefund && (submitted || amountText.trim() !== '') && !amountValid
       ? `Enter an amount between $0.01 and ${formatCents(remainingCents)}`
       : undefined;
+  const reasonMissing = submitted && !reason;
+  const mediumMissing = submitted && action === 'external-refund' && !medium;
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -186,9 +192,12 @@ function PaymentActionDialog({
     action === 'external-refund' ? 'Record External Refund' : action === 'refund' ? 'Refund Payment' : 'Void Payment';
   const primary: AppDialogPrimary = {
     label: action === 'external-refund' ? 'Record Refund' : action === 'refund' ? 'Issue Refund' : 'Void Payment',
-    onClick: () => mutation.mutate(),
+    onClick: () => {
+      setSubmitted(true);
+      if (!reason || !amountValid || (action === 'external-refund' && !medium)) return;
+      mutation.mutate();
+    },
     loading: processing,
-    disabled: !reason || !amountValid || (action === 'external-refund' && !medium),
   };
   const content = (
     <>
@@ -230,6 +239,8 @@ function PaymentActionDialog({
           value={medium}
           onChange={(e) => setMedium(e.target.value as PaymentRefundMedium)}
           disabled={processing}
+          error={mediumMissing}
+          helperText={mediumMissing ? 'Select how the refund was made' : undefined}
           sx={{ mb: 2, mt: 0.5 }}
         >
           {PAYMENT_REFUND_MEDIUMS.map((option) => (
@@ -247,6 +258,8 @@ function PaymentActionDialog({
         value={reason}
         onChange={(e) => setReason(e.target.value as PaymentRefundVoidReason)}
         disabled={processing}
+        error={reasonMissing}
+        helperText={reasonMissing ? 'Reason is required' : undefined}
         sx={{ mb: 2, mt: 0.5 }}
       >
         {PAYMENT_REFUND_VOID_REASONS.map((option) => (
@@ -392,7 +405,9 @@ export default function PaymentDetailsDialog({
         open={open}
         onClose={handleClose}
         title="Payment Details"
-        dismiss={{ label: 'Close' }}
+        // A viewer: Close is the filled primary on the far right, after the red outlined actions.
+        dismiss={false}
+        primary={{ label: 'Close', onClick: handleClose, 'data-testid': dataTestIds.dialog.cancelButton }}
         actions={actions}
         footerNote={roleNote}
       >

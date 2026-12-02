@@ -25,5 +25,5 @@ export default defineStory({
     await new Promise((resolve) => setTimeout(resolve, 2000));
     await user.click(await waitFor(findButton, { timeout: 15000 }));
   },
-  notes: 'Reason select left empty, so the confirm button is disabled (its initial state).',
+  notes: 'Reason select left empty, as when the dialog opens.',
 });

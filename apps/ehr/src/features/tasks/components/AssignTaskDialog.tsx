@@ -40,7 +40,7 @@ export const AssignTaskDialog: React.FC<Props> = ({ task, handleClose, refetchDa
       open={true}
       onClose={handleClose}
       title="Assign Task"
-      primary={{ label: 'Assign', onClick: handleConfirm, disabled: !assignee }}
+      primary={{ label: 'Assign', onClick: methods.handleSubmit(handleConfirm) }}
     >
       <FormProvider {...methods}>
         <Stack spacing={1}>
@@ -56,7 +56,7 @@ export const AssignTaskDialog: React.FC<Props> = ({ task, handleClose, refetchDa
           <Typography variant="body2" display="inline">
             {task.subtitle}
           </Typography>
-          <EmployeeSelectInput name="assignee" label="Assignee" />
+          <EmployeeSelectInput name="assignee" label="Assignee" required />
         </Stack>
       </FormProvider>
     </AppDialog>

@@ -143,6 +143,10 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
   } = useMergedRadiologyQuickPicks();
   const [quickPickDialogOpen, setQuickPickDialogOpen] = useState(false);
   const [quickPickName, setQuickPickName] = useState('');
+  // The name error shows only once Save has been tried in the dialog; opening the dialog forgets it.
+  const [quickPickSaveAttempted, setQuickPickSaveAttempted] = useState(false);
+  const quickPickNameError =
+    quickPickSaveAttempted && !quickPickName.trim() ? 'Quick pick name is required' : undefined;
   const [existingQuickPicks, setExistingQuickPicks] = useState<RadiologyQuickPickData[]>([]);
   const [quickPickSaving, setQuickPickSaving] = useState(false);
   const [overwriteTarget, setOverwriteTarget] = useState<RadiologyQuickPickData | null>(null);
@@ -205,6 +209,7 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
     if (laterality) parts.push(LATERALITY_SELECTORS[laterality].uiDisplay);
     setQuickPickName(parts.join(' | '));
     setOverwriteTarget(null);
+    setQuickPickSaveAttempted(false);
     setQuickPickDialogOpen(true);
   };
 
@@ -414,8 +419,9 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
         primary={{
           label: 'Save Quick Pick',
           loading: quickPickSaving,
-          disabled: !quickPickName.trim(),
           onClick: () => {
+            setQuickPickSaveAttempted(true);
+            if (!quickPickName.trim()) return;
             const existing = existingQuickPicks.find(
               (qp) => qp.name.toLowerCase() === quickPickName.trim().toLowerCase()
             );
@@ -441,6 +447,8 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
               fullWidth
               sx={{ mt: 1 }}
               autoFocus
+              error={Boolean(quickPickNameError)}
+              helperText={quickPickNameError}
               placeholder="Enter a name or select an existing quick pick"
             />
           )}

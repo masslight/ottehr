@@ -36,11 +36,15 @@ export default function ReportIssueDialog({
   const [reportIssueLoading, setReportIssueLoading] = useState<boolean>(false);
   const [issueDetails, setIssueDetails] = useState<string>('');
   const [error, setError] = useState<boolean>(false);
+  const [submitted, setSubmitted] = useState<boolean>(false);
+  const detailsMissing = submitted && issueDetails.trim() === '';
 
   const user = useEvolveUser();
 
   const handleReportIssue = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
+    setSubmitted(true);
+    if (issueDetails.trim() === '') return;
     setError(false);
     setReportIssueLoading(true);
 
@@ -106,12 +110,14 @@ export default function ReportIssueDialog({
     }
     setReportIssueLoading(false);
     setIssueDetails('');
+    setSubmitted(false);
   };
 
   const handleDialogClose = (): void => {
     handleClose();
     setIssueDetails('');
     setError(false);
+    setSubmitted(false);
   };
 
   return (
@@ -119,10 +125,13 @@ export default function ReportIssueDialog({
       variant="form"
       size="s"
       open={open}
-      onClose={handleClose}
+      onClose={() => {
+        handleClose();
+        setSubmitted(false);
+      }}
       title="Report Issue"
       onSubmit={(e) => void handleReportIssue(e)}
-      primary={{ label: 'Submit Issue', loading: reportIssueLoading, disabled: issueDetails.trim() === '' }}
+      primary={{ label: 'Submit Issue', loading: reportIssueLoading }}
       dismiss={{ onClick: handleDialogClose }}
     >
       <div>
@@ -137,6 +146,8 @@ export default function ReportIssueDialog({
           placeholder={'Enter issue details here...'}
           value={issueDetails}
           onChange={(e) => setIssueDetails(e.target.value)}
+          error={detailsMissing}
+          helperText={detailsMissing ? 'Issue details are required' : undefined}
           sx={{ marginTop: 1, width: '100%' }}
         />
       </div>

@@ -1,5 +1,5 @@
 import { Autocomplete, TextField } from '@mui/material';
-import { FC, useState } from 'react';
+import { FC, useEffect, useState } from 'react';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { DmeQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 
@@ -23,6 +23,12 @@ export const DmeQuickPickDialogs: FC<DmeQuickPickDialogsProps> = ({
   onSave,
 }) => {
   const [overwriteTarget, setOverwriteTarget] = useState<DmeQuickPickData | null>(null);
+  // The name error shows only once Save has been tried, and is forgotten when the dialog closes.
+  const [saveAttempted, setSaveAttempted] = useState(false);
+  useEffect(() => {
+    if (!open) setSaveAttempted(false);
+  }, [open]);
+  const nameError = saveAttempted && !name.trim() ? 'Quick pick name is required' : undefined;
 
   return (
     <>
@@ -34,9 +40,10 @@ export const DmeQuickPickDialogs: FC<DmeQuickPickDialogsProps> = ({
         title="Add to Quick Picks"
         primary={{
           label: 'Save Quick Pick',
-          disabled: !name.trim(),
           loading: saving,
           onClick: () => {
+            setSaveAttempted(true);
+            if (!name.trim()) return;
             const existing = existingQuickPicks.find(
               (quickPick) => quickPick.name.toLowerCase() === name.trim().toLowerCase()
             );
@@ -61,6 +68,8 @@ export const DmeQuickPickDialogs: FC<DmeQuickPickDialogsProps> = ({
               fullWidth
               sx={{ mt: 1 }}
               autoFocus
+              error={Boolean(nameError)}
+              helperText={nameError}
               placeholder="Enter a name or select an existing quick pick"
             />
           )}

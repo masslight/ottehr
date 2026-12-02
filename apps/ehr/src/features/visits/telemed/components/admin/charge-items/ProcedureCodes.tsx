@@ -202,6 +202,8 @@ export default function ProcedureCodes({
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editIndex, setEditIndex] = React.useState<number | null>(null);
   const [formData, setFormData] = React.useState({ code: '', description: '', modifier: '', amount: '' });
+  // Set by the first Add/Update click, so the required-field errors only show after an attempt.
+  const [saveSubmitted, setSaveSubmitted] = React.useState(false);
 
   // CPT/HCPCS search for autocomplete
   const [cptSearchTerm, setCptSearchTerm] = useState('');
@@ -271,6 +273,7 @@ export default function ProcedureCodes({
     setFormData({ code: '', description: '', modifier: '', amount: '' });
     setCptSearchTerm('');
     setCptInputValue('');
+    setSaveSubmitted(false);
     setDialogOpen(true);
   };
 
@@ -284,11 +287,13 @@ export default function ProcedureCodes({
     });
     setCptSearchTerm('');
     setCptInputValue('');
+    setSaveSubmitted(false);
     setDialogOpen(true);
   }, []);
 
   const closeDialog = (): void => {
     setDialogOpen(false);
+    setSaveSubmitted(false);
     setEditIndex(null);
     setFormData({ code: '', description: '', modifier: '', amount: '' });
     setCptSearchTerm('');
@@ -296,6 +301,8 @@ export default function ProcedureCodes({
   };
 
   const handleSave = async (): Promise<void> => {
+    setSaveSubmitted(true);
+    if (!formData.code || !formData.amount) return;
     if (!feeSchedule?.id) return;
     const amountNum = parseFloat(formData.amount);
     if (isNaN(amountNum)) return;
@@ -511,6 +518,8 @@ export default function ProcedureCodes({
 
   const [downloadDialogOpen, setDownloadDialogOpen] = useState(false);
   const [downloadMode, setDownloadMode] = useState<'latest' | 'delta'>('latest');
+  // Set when Download is clicked in delta mode with nothing to download.
+  const [downloadSubmitted, setDownloadSubmitted] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState('');
   const currentVersionId = feeSchedule?.meta?.versionId;
 
@@ -546,11 +555,17 @@ export default function ProcedureCodes({
 
   const closeDownloadDialog = (): void => {
     setDownloadDialogOpen(false);
+    setDownloadSubmitted(false);
     setDownloadMode('latest');
     setSelectedVersionId('');
   };
 
   const handleDownloadDelta = (): void => {
+    if (deltaRows.length === 0) {
+      // No version chosen, the version failed to load, or it has no changes: the body says which.
+      setDownloadSubmitted(true);
+      return;
+    }
     const rows = [['Status', 'Procedure Code', 'Modifier', 'Old Amount', 'New Amount']];
     for (const dr of deltaRows) {
       rows.push([
@@ -752,7 +767,7 @@ export default function ProcedureCodes({
         primary={{
           label: editIndex != null ? 'Update' : 'Add',
           onClick: handleSave,
-          disabled: !formData.code || !formData.amount || isSaving,
+          loading: isSaving,
           'data-testid': dataTestIds.procedureCodes.saveButton,
         }}
         dismiss={{}}
@@ -815,7 +830,14 @@ export default function ProcedureCodes({
               required={!formData.code}
               margin="dense"
               placeholder="Search or enter a custom code..."
-              helperText={!formData.code ? 'Search for a standard code or type any code and press Enter' : undefined}
+              error={saveSubmitted && !formData.code}
+              helperText={
+                !formData.code
+                  ? saveSubmitted
+                    ? 'Code is required: search for a standard code or type any code and press Enter'
+                    : 'Search for a standard code or type any code and press Enter'
+                  : undefined
+              }
               InputProps={{
                 ...params.InputProps,
                 endAdornment: (
@@ -866,6 +888,8 @@ export default function ProcedureCodes({
           required
           margin="dense"
           type="number"
+          error={saveSubmitted && !formData.amount}
+          helperText={saveSubmitted && !formData.amount ? 'Amount is required' : undefined}
           InputProps={{
             startAdornment: <InputAdornment position="start">$</InputAdornment>,
           }}
@@ -881,7 +905,8 @@ export default function ProcedureCodes({
         primary={{
           label: 'Download',
           onClick: downloadMode === 'latest' ? handleDownloadFeeSchedule : handleDownloadDelta,
-          disabled: downloadMode === 'delta' && (loadingDelta || deltaRows.length === 0),
+          // Still disabled while the chosen version loads: there is nothing to act on or correct yet.
+          disabled: downloadMode === 'delta' && loadingDelta,
         }}
         dismiss={{}}
       >
@@ -922,6 +947,8 @@ export default function ProcedureCodes({
               fullWidth
               size="small"
               sx={{ mb: 1 }}
+              error={downloadSubmitted && !selectedVersionId}
+              helperText={downloadSubmitted && !selectedVersionId ? 'Select a version to compare against' : undefined}
             >
               {versionHistory.map((v) => (
                 <MenuItem key={v.versionId} value={v.versionId}>
@@ -946,7 +973,7 @@ export default function ProcedureCodes({
             )}
 
             {!loadingDelta && selectedVersion && deltaRows.length === 0 && (
-              <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+              <Typography variant="body2" color={downloadSubmitted ? 'error' : 'text.secondary'} sx={{ py: 1 }}>
                 No changes found between the selected version and the current version.
               </Typography>
             )}
@@ -1046,16 +1073,15 @@ export default function ProcedureCodes({
         actions={[
           {
             label: 'Import Delta',
+            // With nothing added or changed, this closes the dialog without a request.
             onClick: handleImportDelta,
-            disabled:
-              bulkAdding || uploadDelta.filter((d) => d.status === 'Added' || d.status === 'Changed').length === 0,
             'data-testid': dataTestIds.procedureCodes.importDeltaButton,
           },
         ]}
         primary={{
           label: 'Replace All',
+          // Both handlers return a promise: the shell shows the clicked button loading and locks the other.
           onClick: handleReplaceAll,
-          disabled: bulkAdding,
           'data-testid': dataTestIds.procedureCodes.replaceAllButton,
         }}
         dismiss={{}}
