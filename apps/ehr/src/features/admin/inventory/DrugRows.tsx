@@ -33,16 +33,14 @@ const ExpandButton = ({ open, onClick, indent }: ExpandButtonProps): ReactElemen
 interface DrugHeaderCellsProps {
   drug: InventoryDrugRow;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (() => void) | undefined;
   onHandMarkers: InventoryMarker[];
 }
 
 const DrugHeaderCells = ({ drug, open, onToggle, onHandMarkers }: DrugHeaderCellsProps): ReactElement => {
   return (
     <>
-      <TableCell>
-        <ExpandButton open={open} onClick={onToggle} />
-      </TableCell>
+      <TableCell>{onToggle && <ExpandButton open={open} onClick={onToggle} />}</TableCell>
       <TableCell sx={{ fontWeight: 500 }}>
         <Link component={RouterLink} to={`/admin/medication/${drug.medicationId}`} underline="hover">
           {drug.name}
@@ -111,19 +109,26 @@ export const LocationDrugRows = ({ drug, locationName, open, onToggle }: Locatio
   const [showEmptyLots, setShowEmptyLots] = useState(false);
   const emptyLotCount = drug.lots.filter((lot) => lot.onHand === 0).length;
   const visibleLots = showEmptyLots ? drug.lots : drug.lots.filter((lot) => lot.onHand !== 0);
+  const expandable = drug.lots.length > 0;
+  const expanded = expandable && open;
 
   return (
     <>
       <TableRow
-        sx={{ backgroundColor: open ? otherColors.apptHover : undefined }}
+        sx={{ backgroundColor: expanded ? otherColors.apptHover : undefined }}
         data-testid={dataTestIds.inventoryPage.medicationRow(drug.medicationId)}
       >
-        <DrugHeaderCells drug={drug} open={open} onToggle={onToggle} onHandMarkers={['low', 'below-zero']} />
+        <DrugHeaderCells
+          drug={drug}
+          open={expanded}
+          onToggle={expandable ? onToggle : undefined}
+          onHandMarkers={['low', 'below-zero']}
+        />
         <TableCell>{reorderLabel(drug.reorderLevel)}</TableCell>
         <TableCell />
         <TableCell />
       </TableRow>
-      {open &&
+      {expanded &&
         visibleLots.map((lot) => (
           <Fragment key={lot.id}>
             <TableRow data-testid={dataTestIds.inventoryPage.lotRow(lot.id)}>
@@ -171,7 +176,7 @@ export const LocationDrugRows = ({ drug, locationName, open, onToggle }: Locatio
             )}
           </Fragment>
         ))}
-      {open && emptyLotCount > 0 && (
+      {expanded && emptyLotCount > 0 && (
         <TableRow>
           <TableCell />
           <TableCell colSpan={5}>

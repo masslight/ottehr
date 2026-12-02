@@ -1,3 +1,4 @@
+import { otherColors } from '@ehrTheme/colors';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -14,7 +15,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataTestIds } from '../../src/constants/data-test-ids';
 import InventoryAdminPage from '../../src/features/admin/inventory/InventoryAdminPage';
 
-const locations = { isSuccess: true, data: [{ id: 'loc-a', name: 'Main Street' }] };
+const locations = {
+  isSuccess: true,
+  data: [
+    { id: 'loc-a', name: 'Main Street' },
+    { id: 'loc-b', name: 'Oak Avenue' },
+  ],
+};
 
 vi.mock('src/api/api', () => ({ listMedicationInventory: vi.fn(), adjustMedicationInventory: vi.fn() }));
 vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {} }) }));
@@ -184,6 +191,71 @@ describe('Inventory admin page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Show 1 empty lot' }));
     expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a'), inventoryPage.lotRow('lot-empty')]);
+  });
+
+  describe('expanding a medication', () => {
+    const buttonIn = (rowTestId: string): HTMLElement | null =>
+      within(screen.getByTestId(rowTestId)).queryByRole('button');
+
+    it('offers to expand a medication of a clinic that has lots there, and not one that has none', async () => {
+      renderPage();
+      await screen.findByTestId(inventoryPage.medicationRow('med-a'));
+
+      expect(buttonIn(inventoryPage.medicationRow('med-a'))).toHaveAccessibleName('Expand');
+      expect(buttonIn(inventoryPage.medicationRow('med-o'))).not.toBeInTheDocument();
+      expect(onHandCell(inventoryPage.medicationRow('med-o'))).toHaveTextContent(/^0 vials$/);
+    });
+
+    it('expands a medication whose lots are all empty, to Count and Adjust on them', async () => {
+      renderPage(() => ({
+        drugs: [drug({ lots: [lot({ id: 'lot-empty', lotNumber: 'OLD1', onHand: 0, status: 'inactive' })] })],
+        entries: [],
+      }));
+      await expandAlbuterol();
+      await userEvent.click(screen.getByRole('button', { name: 'Show 1 empty lot' }));
+
+      expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a'), inventoryPage.lotRow('lot-empty')]);
+      expect(screen.getByTestId(inventoryPage.countButton('lot-empty'))).toBeEnabled();
+      expect(screen.getByTestId(inventoryPage.adjustButton('lot-empty'))).toBeEnabled();
+    });
+
+    it('does not leave a medication expanded after switching to a clinic where it has no lots', async () => {
+      renderPage((view) => ({
+        drugs: [view.view === 'location' && view.locationId === 'loc-a' ? albuterol : drug({})],
+        entries: [],
+      }));
+      await expandAlbuterol();
+      expect(screen.getByTestId(inventoryPage.medicationRow('med-a'))).toHaveStyle({
+        backgroundColor: otherColors.apptHover,
+      });
+
+      await userEvent.click(within(screen.getByTestId(inventoryPage.locationSelect)).getByRole('combobox'));
+      await userEvent.click(await screen.findByRole('option', { name: 'Oak Avenue' }));
+
+      await waitFor(() => expect(buttonIn(inventoryPage.medicationRow('med-a'))).not.toBeInTheDocument());
+      expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a')]);
+      expect(screen.getByTestId(inventoryPage.medicationRow('med-a'))).not.toHaveStyle({
+        backgroundColor: otherColors.apptHover,
+      });
+    });
+
+    it('expands a medication with no stock at any clinic to its clinics in the all clinics view', async () => {
+      localStorage.removeItem('selectedLocation');
+      renderPage(() => ({
+        drugs: [
+          {
+            ...ondansetron,
+            locations: [{ locationId: 'loc-a', locationName: 'Main Street', onHand: 0, reorderLevel: 5, markers: [] }],
+          },
+        ],
+        entries: [],
+      }));
+      await userEvent.click(
+        within(await screen.findByTestId(inventoryPage.medicationRow('med-o'))).getByRole('button', { name: 'Expand' })
+      );
+
+      expect(screen.getByRole('row', { name: /Main Street/ })).toHaveTextContent('reorder at 5');
+    });
   });
 
   it('totals each medication across all clinics, where lots cannot be searched', async () => {
