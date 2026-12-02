@@ -1,6 +1,7 @@
 import { Coding, Extension, Medication, Observation } from 'fhir/r4b';
 import { CODE_SYSTEM_NDC } from '../helpers/rcm/constants';
 import {
+  CatalogMedicationType,
   InHouseMedicationInventory,
   InHouseMedicationInventorySchema,
   INVENTORY_ENTRY_COMPONENTS,
@@ -13,7 +14,9 @@ import {
   InventoryStockEntry,
 } from '../types/api/config/in-house-medications';
 import {
+  CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_ADMINISTRATION_UNITS_SYSTEM,
   MEDICATION_CATALOG_ID_IDENTIFIER_SYSTEM,
   MEDICATION_ORDER_INVENTORY_LOT_IDENTIFIER_SYSTEM,
@@ -116,6 +119,22 @@ export const isCatalogMedication = (medication: Medication): boolean =>
   medication.identifier?.some(
     (identifier) => identifier.system === MEDICATION_TYPE_SYSTEM && identifier.value === INVENTORY_MEDICATION_TYPE_CODE
   ) ?? false;
+
+export const getMedicationCvx = (medication: Medication | undefined): string | undefined =>
+  medication?.code?.coding?.find((coding) => coding.system === CVX_CODE_SYSTEM_URL)?.code;
+
+export const isVaccineCatalogMedication = (medication: Medication): boolean =>
+  Boolean(getMedicationCvx(medication)) &&
+  (medication.identifier?.some(
+    (identifier) => identifier.system === MEDICATION_TYPE_SYSTEM && identifier.value === INVENTORY_VACCINE_TYPE_CODE
+  ) ??
+    false);
+
+export const getCatalogMedicationType = (medication: Medication): CatalogMedicationType | undefined => {
+  if (isCatalogMedication(medication)) return 'medication';
+  if (isVaccineCatalogMedication(medication)) return 'vaccine';
+  return undefined;
+};
 
 export const getOrderCatalogMedicationId = (contained: Medication | undefined): string | undefined =>
   contained?.identifier?.find((identifier) => identifier.system === MEDICATION_CATALOG_ID_IDENTIFIER_SYSTEM)?.value;
