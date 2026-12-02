@@ -96,6 +96,12 @@ export const VoidEraInputSchema = z.object({
   eraId: nonEmptyString,
 });
 
+// How a tag filter's included tags match: 'any' keeps a record with at least one of them, 'all'
+// only one with every one. Shared by the claim and ERA searches.
+export const CLAIM_TAG_MATCH_MODES = ['any', 'all'] as const;
+export const ClaimTagMatchSchema = z.enum(CLAIM_TAG_MATCH_MODES);
+export type ClaimTagMatch = z.output<typeof ClaimTagMatchSchema>;
+
 export const SearchErasInputSchema = z.object({
   // ERA-level filters (work for matched + unmatched)
   status: z.enum(ERA_STATUSES).optional(),
@@ -107,6 +113,11 @@ export const SearchErasInputSchema = z.object({
   payerId: nonEmptyString.optional(),
   payerName: nonEmptyString.optional(),
   matchingStatus: nonEmptyString.optional(),
+  // ERA tags, matched the way the claim search matches claim tags
+  tag: oneOrMany(nonEmptyString).optional(),
+  tagMatch: ClaimTagMatchSchema.optional(),
+  // ERAs carrying any of these tags are left out.
+  excludeTag: oneOrMany(nonEmptyString).optional(),
   // Claim-level filters (only ERAs with matched claims satisfying these)
   claimStatus: nonEmptyString.optional(),
   dosFrom: nonEmptyString.optional(),
@@ -133,6 +144,12 @@ export const DeleteBillingTagInputSchema = z.object({
 
 export const TagBillingClaimInputSchema = z.object({
   claimId: z.string().uuid(),
+  action: z.enum(['add', 'remove']),
+  tagName: nonEmptyString,
+});
+
+export const TagBillingEraInputSchema = z.object({
+  eraId: nonEmptyString,
   action: z.enum(['add', 'remove']),
   tagName: nonEmptyString,
 });
@@ -191,10 +208,6 @@ export const ClaimSortSchema = z.object({
   field: z.enum(CLAIM_SORT_FIELDS),
   direction: z.enum(['asc', 'desc']),
 });
-
-export const CLAIM_TAG_MATCH_MODES = ['any', 'all'] as const;
-export const ClaimTagMatchSchema = z.enum(CLAIM_TAG_MATCH_MODES);
-export type ClaimTagMatch = z.output<typeof ClaimTagMatchSchema>;
 
 export const SearchBillingClaimsInputSchema = z.object({
   searchText: nonEmptyString.optional(),
@@ -609,6 +622,7 @@ export const CreateBillingClaimFromEncounterInputSchema = z.object({
 
 export const CreateBillingClaimTaskInputSchema = z.object({
   encounterId: z.string().uuid(),
+  patientId: z.string().uuid(),
 });
 
 export const UpdateBillingClaimTaskInputSchema = z.object({
@@ -1341,6 +1355,7 @@ export type SearchErasInput = z.output<typeof SearchErasInputSchema>;
 export type SaveBillingTagInput = z.output<typeof SaveBillingTagInputSchema>;
 export type DeleteBillingTagInput = z.output<typeof DeleteBillingTagInputSchema>;
 export type TagBillingClaimInput = z.output<typeof TagBillingClaimInputSchema>;
+export type TagBillingEraInput = z.output<typeof TagBillingEraInputSchema>;
 export type SetClaimStatusInput = z.output<typeof SetClaimStatusInputSchema>;
 export type GetPatientDetailInput = z.output<typeof GetPatientDetailInputSchema>;
 export type GetPatientCoveragesInput = z.output<typeof GetPatientCoveragesInputSchema>;

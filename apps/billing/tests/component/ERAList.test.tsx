@@ -67,6 +67,7 @@ const era = (overrides: Partial<EraListItem>): EraListItem => ({
   claimCount: 1,
   matchedCount: 1,
   unmatchedCount: 0,
+  tags: [],
   ...overrides,
 });
 

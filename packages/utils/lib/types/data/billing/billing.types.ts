@@ -166,6 +166,10 @@ export interface BillingProviderOption {
 
 // Payer option from the Oystehr RCM service. id is the RCM payer id (used in payer URLs);
 // payerId is the clearinghouse payer id shown to users.
+// Whether an RCM payer accepts claim attachments: 'enrollment' means only after the provider enrolls.
+export const PAYER_ATTACHMENTS_SUPPORT_VALUES = ['yes', 'enrollment', 'no'] as const;
+export type PayerAttachmentsSupport = (typeof PAYER_ATTACHMENTS_SUPPORT_VALUES)[number];
+
 export interface BillingPayerOption {
   id: string;
   name: string;
@@ -173,6 +177,7 @@ export interface BillingPayerOption {
   alternateNames?: string[];
   alternatePayerIds?: string[];
   addresses?: Address[];
+  attachments?: PayerAttachmentsSupport;
 }
 
 // A diagnosis (ICD-10) or procedure (CPT/HCPCS) code option from terminology search.
@@ -194,6 +199,7 @@ export interface EraListItem {
   claimCount: number;
   matchedCount: number;
   unmatchedCount: number;
+  tags: string[];
 }
 
 // One adjudicated ERA service line (835 SVC loop), joined back to the submitted claim's line via
@@ -328,6 +334,7 @@ export interface EraDetailResponse {
   x12: string;
   claims: EraClaimListItem[];
   attachments: EraAttachment[];
+  tags: string[];
   // manual remits only: the remit as keyed in, and who keyed it
   manualEntry?: ManualEraEntry;
 }

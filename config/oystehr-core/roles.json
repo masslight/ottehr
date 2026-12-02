@@ -340,6 +340,7 @@
             "Zambda:Function:search-billing-eras",
             "Zambda:Function:create-billing-coverage",
             "Zambda:Function:tag-billing-claim",
+            "Zambda:Function:tag-billing-era",
             "Zambda:Function:delete-billing-coverage",
             "Zambda:Function:save-billing-service-facility",
             "Zambda:Function:update-billing-provider",
