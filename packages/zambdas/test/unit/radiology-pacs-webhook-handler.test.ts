@@ -10,6 +10,7 @@ const { mockOystehr } = vi.hoisted(() => ({
     fhir: {
       search: vi.fn(),
       transaction: vi.fn(),
+      patch: vi.fn(),
     },
   },
 }));
@@ -43,7 +44,12 @@ vi.mock('@sentry/node-core/light', async (importOriginal) => {
   };
 });
 
-import { ADVAPACS_FHIR_RESOURCE_ID_CODE_SYSTEM } from 'utils/lib/fhir/radiology';
+import {
+  ACCESSION_NUMBER_CODE_SYSTEM,
+  ADVAPACS_FHIR_RESOURCE_ID_CODE_SYSTEM,
+  HL7_IDENTIFIER_TYPE_CODE_SYSTEM,
+  HL7_IDENTIFIER_TYPE_CODE_SYSTEM_ACCESSION_NUMBER,
+} from 'utils/lib/fhir/radiology';
 import { index as pacsWebhookRaw } from '../../src/ehr/radiology/pacs-webhook/index';
 
 const pacsWebhook = pacsWebhookRaw as unknown as ZambdaHandler;
@@ -139,5 +145,76 @@ describe('radiology-pacs-webhook - DiagnosticReport callback', () => {
       path: '/status',
       value: 'preliminary',
     });
+  });
+});
+
+describe('radiology-pacs-webhook - ServiceRequest callback', () => {
+  const ACCESSION_NUMBER = '2026120208350901';
+
+  const serviceRequestCallback = (status: ServiceRequest['status']): ZambdaInput => ({
+    headers: { Authorization: `Bearer ${WEBHOOK_SECRET}` },
+    body: JSON.stringify({
+      resourceType: 'ServiceRequest',
+      id: 'advapacs-service-request-1',
+      status,
+      intent: 'order',
+      subject: { reference: 'Patient/advapacs-patient-1' },
+      identifier: [
+        {
+          type: {
+            coding: [
+              { system: HL7_IDENTIFIER_TYPE_CODE_SYSTEM, code: HL7_IDENTIFIER_TYPE_CODE_SYSTEM_ACCESSION_NUMBER },
+            ],
+          },
+          system: ACCESSION_NUMBER_CODE_SYSTEM,
+          value: ACCESSION_NUMBER,
+        },
+      ],
+    }),
+    secrets,
+  });
+
+  const storedServiceRequestIs = (status: ServiceRequest['status']): void => {
+    mockOystehr.fhir.search.mockResolvedValue({
+      unbundle: () => [
+        {
+          resourceType: 'ServiceRequest',
+          id: 'service-request-1',
+          status,
+          intent: 'order',
+          subject: { reference: 'Patient/patient-1' },
+          extension: [],
+        } as ServiceRequest,
+      ],
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockOystehr.fhir.patch.mockResolvedValue({});
+  });
+
+  it('does not bring back an order deleted here when AdvaPACS reports it completed', async () => {
+    storedServiceRequestIs('revoked');
+
+    const response = await pacsWebhook(serviceRequestCallback('completed'));
+
+    expect(response.statusCode).toBe(200);
+    expect(mockOystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('syncs the status of an order that is not deleted', async () => {
+    storedServiceRequestIs('active');
+
+    const response = await pacsWebhook(serviceRequestCallback('completed'));
+
+    expect(response.statusCode).toBe(200);
+    expect(mockOystehr.fhir.patch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resourceType: 'ServiceRequest',
+        id: 'service-request-1',
+        operations: expect.arrayContaining([{ op: 'replace', path: '/status', value: 'completed' }]),
+      })
+    );
   });
 });
