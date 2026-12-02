@@ -1,15 +1,27 @@
 import { GridPaginationModel } from '@mui/x-data-grid-pro';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { EraListItem } from 'utils/lib/types/data/billing/billing.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ERAList from '../../src/pages/ERAList';
 
-const { searchBillingErasMock } = vi.hoisted(() => ({ searchBillingErasMock: vi.fn() }));
+const { searchBillingErasMock, tagBillingEraMock } = vi.hoisted(() => ({
+  searchBillingErasMock: vi.fn(),
+  tagBillingEraMock: vi.fn(),
+}));
 
 vi.mock('../../src/api/api', () => ({
   searchBillingEras: searchBillingErasMock,
+  searchBillingTags: vi.fn().mockResolvedValue({
+    tags: [
+      { id: '', name: 'Hold', description: '', usage: 0, updatedAt: '', isSystemTag: true },
+      { id: 't1', name: 'needs-review', description: '', usage: 0, updatedAt: '', isSystemTag: false },
+      { id: 't2', name: 'deposited', description: '', usage: 0, updatedAt: '', isSystemTag: false },
+    ],
+  }),
+  tagBillingEra: tagBillingEraMock,
   searchBillingPayers: vi.fn().mockResolvedValue({ payers: [] }),
   importEra: vi.fn(),
 }));
@@ -23,9 +35,11 @@ vi.mock('@mui/x-data-grid-pro', async (importOriginal) => ({
     columns = [],
     paginationModel,
     onPaginationModelChange,
+    onRowSelectionModelChange,
   }: {
     paginationModel: GridPaginationModel;
     onPaginationModelChange: (model: GridPaginationModel) => void;
+    onRowSelectionModelChange?: (ids: string[]) => void;
     rows: Record<string, unknown>[];
     columns: {
       field: string;
@@ -39,6 +53,7 @@ vi.mock('@mui/x-data-grid-pro', async (importOriginal) => ({
       <button onClick={() => onPaginationModelChange({ ...paginationModel, page: paginationModel.page + 1 })}>
         Next page
       </button>
+      <button onClick={() => onRowSelectionModelChange?.(rows.map((row) => String(row.id)))}>Select all rows</button>
       {rows.map((row) => (
         <div key={String(row.id)} data-testid={`row-${row.id}`}>
           {columns.map((column) => (
@@ -126,7 +141,7 @@ describe('ERAList', () => {
     renderList();
     expect(await screen.findByTestId('row-m')).toBeInTheDocument();
     expect(screen.getByTestId('grid-headers')).toHaveTextContent(
-      'Check No.|Check Date|Amount|Payer|Billing Provider|Source|Claims'
+      'Check No.|Check Date|Amount|Payer|Billing Provider|Source|Claims|Tags'
     );
 
     const manual = within(screen.getByTestId('row-m'));
@@ -271,5 +286,63 @@ describe('ERAList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     fireEvent.click(await screen.findByText('Import 835'));
     expect(within(await screen.findByRole('dialog')).getByText('Import ERA')).toBeInTheDocument();
+  });
+
+  it("shows each ERA's tags", async () => {
+    searchBillingErasMock.mockResolvedValue({
+      eras: [era({ id: 't', tags: ['needs-review', 'deposited'] })],
+      total: 1,
+    });
+    renderList();
+
+    const row = within(await screen.findByTestId('row-t'));
+    expect(row.getByText('needs-review')).toBeInTheDocument();
+    expect(row.getByText('deposited')).toBeInTheDocument();
+  });
+
+  it('filters by ERA tags, offering only user-defined tags', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    const tagsField = await screen.findByLabelText('Tags');
+    await waitFor(() => expect(tagsField).not.toBeDisabled());
+    await user.click(tagsField);
+    await user.click(await screen.findByLabelText('Include'));
+    expect(screen.queryByRole('option', { name: 'Hold' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'needs-review' }));
+    await user.click(screen.getByLabelText('Exclude'));
+    await user.click(await screen.findByRole('option', { name: 'deposited' }));
+
+    await waitFor(() =>
+      expect(searchBillingErasMock).toHaveBeenLastCalledWith(
+        {},
+        expect.objectContaining({ tag: ['needs-review'], excludeTag: ['deposited'] })
+      )
+    );
+    expect(searchBillingErasMock.mock.lastCall?.[1]).not.toHaveProperty('tagMatch');
+  });
+
+  it('adds a tag to every selected ERA', async () => {
+    tagBillingEraMock.mockReset().mockResolvedValue({ ok: true });
+    const user = userEvent.setup();
+    renderList();
+    await screen.findByTestId('row-m');
+
+    expect(screen.queryByRole('button', { name: 'Actions' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Select all rows' }));
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Add tag' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Add tag to ERAs')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('combobox', { name: 'Tag' }));
+    expect(screen.queryByRole('option', { name: /^Hold/ })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: /needs-review/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add tag' }));
+
+    await waitFor(() => expect(tagBillingEraMock).toHaveBeenCalledTimes(3));
+    ['m', 'x', 'c'].forEach((eraId) =>
+      expect(tagBillingEraMock).toHaveBeenCalledWith({}, { eraId, action: 'add', tagName: 'needs-review' })
+    );
   });
 });

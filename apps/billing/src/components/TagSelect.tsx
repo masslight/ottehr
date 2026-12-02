@@ -14,6 +14,7 @@ import { useApiClients } from '../hooks/useAppClients';
 interface TagOption {
   name: string;
   description: string;
+  isSystemTag?: boolean;
 }
 
 interface TagSelectProps {
@@ -25,11 +26,14 @@ interface TagSelectProps {
   helperText?: ReactNode;
   // react-hook-form field ref, so shouldFocusError can focus this input on a failed submit.
   inputRef?: Ref<HTMLInputElement>;
+  // System-managed tags describe claims; a picker for another kind of record leaves them out.
+  includeSystemTags?: boolean;
 }
 
 const SYSTEM_TAG_FALLBACK_OPTIONS: TagOption[] = SYSTEM_MANAGED_TAGS.map((tag) => ({
   name: tag.name,
   description: tag.description,
+  isSystemTag: true,
 }));
 
 export function TagSelect({
@@ -40,6 +44,7 @@ export function TagSelect({
   error,
   helperText,
   inputRef,
+  includeSystemTags = true,
 }: TagSelectProps): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [fetched, setFetched] = useState<TagOption[] | undefined>(undefined);
@@ -48,7 +53,9 @@ export function TagSelect({
     if (fetched || !oystehrZambda) return;
     try {
       const res = await searchBillingTags(oystehrZambda);
-      setFetched((res.tags ?? []).map((tag) => ({ name: tag.name, description: tag.description })));
+      setFetched(
+        (res.tags ?? []).map((tag) => ({ name: tag.name, description: tag.description, isSystemTag: tag.isSystemTag }))
+      );
     } catch {
       setFetched([]);
     }
@@ -68,6 +75,7 @@ export function TagSelect({
     ...SYSTEM_TAG_FALLBACK_OPTIONS,
     ...(stored ? [{ name: stored, description: '' }] : []),
   ].filter((option) => {
+    if (!includeSystemTags && option.isSystemTag) return false;
     if (seen.has(option.name)) return false;
     seen.add(option.name);
     return true;

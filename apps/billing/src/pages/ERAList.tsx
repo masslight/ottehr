@@ -1,6 +1,7 @@
 import {
   Clear as ClearIcon,
   EditNote as EditNoteIcon,
+  KeyboardArrowDown as KeyboardArrowDownIcon,
   NoteAddOutlined as NoteAddIcon,
   Search as SearchIcon,
 } from '@mui/icons-material';
@@ -13,24 +14,27 @@ import {
   FormControl,
   InputAdornment,
   InputLabel,
+  Menu,
   MenuItem,
   Select,
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
+import { DataGridPro, GridColDef, GridPaginationModel, GridRowSelectionModel } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ClaimsQueueItemStatuses } from 'utils/lib/types/api/rcm-claims/claim.types';
 import { ERA_SOURCE, EraStatus } from 'utils/lib/types/data/billing/billing.constants';
-import { SearchErasInput } from 'utils/lib/types/data/billing/billing.schemas';
+import { ClaimTagMatch, SearchErasInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingPatientOption, BillingPayerOption, EraListItem } from 'utils/lib/types/data/billing/billing.types';
 import { formatAntCaseString } from 'utils/lib/types/data/billing/claim-status';
 import { formatCurrency } from 'utils/lib/utils/convert';
-import { searchBillingEras } from '../api/api';
+import { searchBillingEras, searchBillingTags, tagBillingEra } from '../api/api';
 import { AddMenuButton } from '../components/AddMenuButton';
 import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BulkTagAction, BulkTagDialog } from '../components/BulkTagDialog';
+import { ClaimTagFilter } from '../components/ClaimTagFilter';
 import { DateRangeInput } from '../components/DateInput';
 import { ImportEraDialog } from '../components/ImportEraDialog';
 import { usePayerSearch } from '../components/PayerSelect';
@@ -95,6 +99,22 @@ const columns: GridColDef<EraListItem>[] = [
       </Typography>
     ),
   },
+  {
+    field: 'tags',
+    headerName: 'Tags',
+    flex: 1,
+    minWidth: 160,
+    sortable: false,
+    valueGetter: (_value: unknown, row: EraListItem) => row.tags.join('; '),
+    display: 'flex',
+    renderCell: ({ row }) => (
+      <Box sx={{ display: 'flex', gap: 0.5, overflow: 'hidden' }}>
+        {row.tags.map((tag) => (
+          <Chip key={tag} label={tag} size="small" sx={{ borderRadius: '4px', fontSize: 12 }} />
+        ))}
+      </Box>
+    ),
+  },
 ];
 
 export default function ERAList(): ReactElement {
@@ -116,6 +136,16 @@ export default function ERAList(): ReactElement {
   const [selectedPayer, setSelectedPayer] = useState<BillingPayerOption | null>(null);
   const { options: payerOptions, search: searchPayers } = usePayerSearch();
   const [matchingStatus, setMatchingStatus] = useState('');
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
+  const [excludeTagFilter, setExcludeTagFilter] = useState<string[]>([]);
+  const [tagMatch, setTagMatch] = useState<ClaimTagMatch>('any');
+  // ERAs take user-defined tags only
+  const [tagOptions, setTagOptions] = useState<string[]>([]);
+
+  const [selected, setSelected] = useState<GridRowSelectionModel>([]);
+  const [actionsAnchorEl, setActionsAnchorEl] = useState<HTMLElement | null>(null);
+  const [bulkTagOpen, setBulkTagOpen] = useState(false);
+  const [bulkTagAction, setBulkTagAction] = useState<BulkTagAction>('add');
 
   // Claim-level filters
   const [searchText, setSearchText] = useState('');
@@ -145,6 +175,9 @@ export default function ERAList(): ReactElement {
         if (filters.eraDateTo) params.eraDateTo = filters.eraDateTo;
         if (filters.payerId) params.payerId = filters.payerId;
         if (filters.matchingStatus) params.matchingStatus = filters.matchingStatus;
+        if (filters.tag?.length) params.tag = filters.tag;
+        if (filters.tag?.length && filters.tagMatch === 'all') params.tagMatch = 'all';
+        if (filters.excludeTag?.length) params.excludeTag = filters.excludeTag;
         if (filters.searchText) params.searchText = filters.searchText;
         if (filters.claimStatus) params.claimStatus = filters.claimStatus;
         if (filters.dosFrom) params.dosFrom = filters.dosFrom;
@@ -172,6 +205,18 @@ export default function ERAList(): ReactElement {
     void fetchEras({}, paginationModel);
   }, [oystehrZambda, fetchEras, paginationModel]);
 
+  const tagsLoaded = useRef(false);
+  useEffect(() => {
+    if (!oystehrZambda || tagsLoaded.current) return;
+    tagsLoaded.current = true;
+    searchBillingTags(oystehrZambda)
+      .then((res) => setTagOptions((res.tags ?? []).filter((tag) => !tag.isSystemTag).map((tag) => tag.name)))
+      .catch((err) => {
+        console.error('Failed to load tags:', err);
+        setTagOptions([]);
+      });
+  }, [oystehrZambda]);
+
   const currentFilters = useCallback(
     (overrides?: Filters): Filters => ({
       status: overrides?.status ?? status,
@@ -180,6 +225,9 @@ export default function ERAList(): ReactElement {
       eraDateTo: overrides?.eraDateTo ?? eraDateTo,
       payerId: overrides?.payerId ?? selectedPayer?.payerId,
       matchingStatus: overrides?.matchingStatus ?? matchingStatus,
+      tag: overrides?.tag ?? tagFilter,
+      tagMatch: overrides?.tagMatch ?? tagMatch,
+      excludeTag: overrides?.excludeTag ?? excludeTagFilter,
       searchText: overrides?.searchText ?? searchText,
       claimStatus: overrides?.claimStatus ?? claimStatus,
       dosFrom: overrides?.dosFrom ?? dosFrom,
@@ -193,6 +241,9 @@ export default function ERAList(): ReactElement {
       eraDateTo,
       selectedPayer,
       matchingStatus,
+      tagFilter,
+      tagMatch,
+      excludeTagFilter,
       searchText,
       claimStatus,
       dosFrom,
@@ -207,6 +258,14 @@ export default function ERAList(): ReactElement {
       void fetchEras(currentFilters(overrides), { ...paginationModel, page: 0 });
     },
     [fetchEras, currentFilters, paginationModel]
+  );
+
+  const applyEraTag = useCallback(
+    async (eraId: string, action: BulkTagAction, tagName: string): Promise<unknown> => {
+      if (!oystehrZambda) return;
+      return tagBillingEra(oystehrZambda, { eraId, action, tagName });
+    },
+    [oystehrZambda]
   );
 
   const handlePaginationChange = (model: GridPaginationModel): void => {
@@ -227,6 +286,9 @@ export default function ERAList(): ReactElement {
     setEraDateFrom('');
     setEraDateTo('');
     setSelectedPayer(null);
+    setTagFilter([]);
+    setExcludeTagFilter([]);
+    setTagMatch('any');
     setSearchText('');
     setClaimStatus('');
     setDosFrom('');
@@ -244,6 +306,8 @@ export default function ERAList(): ReactElement {
     eraDateTo ||
     selectedPayer ||
     matchingStatus ||
+    tagFilter.length ||
+    excludeTagFilter.length ||
     searchText ||
     claimStatus ||
     dosFrom ||
@@ -256,22 +320,57 @@ export default function ERAList(): ReactElement {
         <Typography variant="h4" color="primary.dark" fontWeight={600}>
           ERAs
         </Typography>
-        <AddMenuButton
-          options={[
-            {
-              label: 'Import 835',
-              description: 'Paste an ERA in X12 format',
-              icon: <NoteAddIcon fontSize="small" />,
-              onSelect: () => setShowImportDialog(true),
-            },
-            {
-              label: 'Enter Manually',
-              description: 'Key in a paper or PDF remit',
-              icon: <EditNoteIcon fontSize="small" />,
-              onSelect: () => navigate('/eras/new'),
-            },
-          ]}
-        />
+        <Box sx={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+          {selected.length > 0 && (
+            <>
+              <Button
+                variant="outlined"
+                onClick={(event) => setActionsAnchorEl(event.currentTarget)}
+                endIcon={<KeyboardArrowDownIcon />}
+              >
+                Actions
+              </Button>
+              <Menu anchorEl={actionsAnchorEl} open={!!actionsAnchorEl} onClose={() => setActionsAnchorEl(null)}>
+                <MenuItem
+                  onClick={() => {
+                    setBulkTagAction('add');
+                    setBulkTagOpen(true);
+                    setActionsAnchorEl(null);
+                  }}
+                  disableRipple
+                >
+                  Add tag
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    setBulkTagAction('remove');
+                    setBulkTagOpen(true);
+                    setActionsAnchorEl(null);
+                  }}
+                  disableRipple
+                >
+                  Remove tag
+                </MenuItem>
+              </Menu>
+            </>
+          )}
+          <AddMenuButton
+            options={[
+              {
+                label: 'Import 835',
+                description: 'Paste an ERA in X12 format',
+                icon: <NoteAddIcon fontSize="small" />,
+                onSelect: () => setShowImportDialog(true),
+              },
+              {
+                label: 'Enter Manually',
+                description: 'Key in a paper or PDF remit',
+                icon: <EditNoteIcon fontSize="small" />,
+                onSelect: () => navigate('/eras/new'),
+              },
+            ]}
+          />
+        </Box>
       </Box>
 
       <TextField
@@ -349,6 +448,17 @@ export default function ERAList(): ReactElement {
             <MenuItem value="anyUnmatched">Any Unmatched</MenuItem>
           </Select>
         </FormControl>
+        <ClaimTagFilter
+          options={tagOptions}
+          value={{ include: tagFilter, exclude: excludeTagFilter, match: tagMatch }}
+          disabled={tagOptions.length === 0 && !tagFilter.length && !excludeTagFilter.length}
+          onChange={({ include, exclude, match }) => {
+            setTagFilter(include);
+            setExcludeTagFilter(exclude);
+            setTagMatch(match);
+            applyFilters({ tag: include, excludeTag: exclude, tagMatch: match });
+          }}
+        />
         <DateRangeInput
           label="ERA Date"
           valueFrom={eraDateFrom}
@@ -423,11 +533,25 @@ export default function ERAList(): ReactElement {
         onPaginationModelChange={handlePaginationChange}
         onRowClick={(params) => navigate(`/eras/${params.id}`)}
         disableRowSelectionOnClick
+        checkboxSelection
+        checkboxSelectionVisibleOnly
+        rowSelectionModel={selected}
+        onRowSelectionModelChange={setSelected}
         disableColumnMenu
         pageSizeOptions={[25, 50, 100]}
         slots={dataGridSlots({ showCsvExport: true, csvFileName: 'eras' })}
         pagination={true}
         sx={{ ...dataGridSx, height: 'calc(100vh - 430px)' }}
+      />
+      <BulkTagDialog
+        open={bulkTagOpen}
+        setOpen={setBulkTagOpen}
+        action={bulkTagAction}
+        ids={selected.map(String)}
+        recordLabel="ERAs"
+        applyTag={applyEraTag}
+        refetch={() => fetchEras(currentFilters(), paginationModel)}
+        includeSystemTags={false}
       />
       {showImportDialog && (
         <ImportEraDialog
