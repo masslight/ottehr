@@ -345,4 +345,35 @@ describe('ERAList', () => {
       expect(tagBillingEraMock).toHaveBeenCalledWith({}, { eraId, action: 'add', tagName: 'needs-review' })
     );
   });
+
+  it('waits for every ERA when one fails, refreshes the list, then reports the failure', async () => {
+    let resolveSlow!: () => void;
+    tagBillingEraMock.mockReset().mockImplementation(async (_client: unknown, { eraId }: { eraId: string }) => {
+      if (eraId === 'x') throw new Error('version conflict');
+      if (eraId === 'c') await new Promise<void>((resolve) => (resolveSlow = resolve));
+      return { ok: true };
+    });
+    const user = userEvent.setup();
+    renderList();
+    await screen.findByTestId('row-m');
+
+    await user.click(screen.getByRole('button', { name: 'Select all rows' }));
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Add tag' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Tag' }));
+    await user.click(await screen.findByRole('option', { name: /needs-review/ }));
+    const searchesBefore = searchBillingErasMock.mock.calls.length;
+    await user.click(within(dialog).getByRole('button', { name: 'Add tag' }));
+
+    // the failure alone neither refreshes nor reports while another ERA is still being tagged
+    await waitFor(() => expect(tagBillingEraMock).toHaveBeenCalledTimes(3));
+    expect(searchBillingErasMock).toHaveBeenCalledTimes(searchesBefore);
+    expect(within(dialog).queryByText(/Failed to update/)).not.toBeInTheDocument();
+
+    await act(async () => resolveSlow());
+
+    expect(await within(dialog).findByText('Failed to update 1 of 3 ERAs: version conflict')).toBeInTheDocument();
+    expect(searchBillingErasMock).toHaveBeenCalledTimes(searchesBefore + 1);
+  });
 });

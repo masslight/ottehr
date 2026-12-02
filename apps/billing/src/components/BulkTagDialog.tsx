@@ -38,18 +38,25 @@ export function BulkTagDialog({
   const handleSubmit = useCallback(async (): Promise<void> => {
     if (ids.length === 0 || !value) return;
     setSubmitting(true);
-    try {
-      await Promise.all(ids.map((id) => tagRecord(id, action, value)));
-      void refetch();
+    setError(undefined);
+    // Wait for every update: one failing doesn't stop the others from committing, so the dialog
+    // stays busy until all have settled and the list is refreshed either way.
+    const results = await Promise.allSettled(ids.map((id) => tagRecord(id, action, value)));
+    void refetch();
+    setSubmitting(false);
+
+    const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (failures.length === 0) {
       enqueueSnackbar(`Tag ${value} ${action === 'add' ? 'added to' : 'removed from'} selected ${recordLabel}.`, {
         variant: 'success',
       });
       setOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : JSON.stringify(err));
-    } finally {
-      setSubmitting(false);
+      return;
     }
+    // Adding or removing a tag is idempotent, so confirming again retries just the failed ones.
+    const reason = failures[0].reason;
+    const reasonText = reason instanceof Error ? reason.message : JSON.stringify(reason);
+    setError(`Failed to update ${failures.length} of ${ids.length} ${recordLabel}: ${reasonText}`);
   }, [ids, value, tagRecord, action, refetch, recordLabel, setOpen]);
 
   return (
