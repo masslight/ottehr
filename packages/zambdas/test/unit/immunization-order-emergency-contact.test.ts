@@ -197,7 +197,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
 
     const { administration } = await administer({
       medicationAdministration: order('completed', [recorded]),
-      medicationId: '03',
+      medicationId: '115',
     });
 
     expect(recordedContacts(administration)).toEqual([recorded]);

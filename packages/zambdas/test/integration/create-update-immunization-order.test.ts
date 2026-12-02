@@ -8,11 +8,8 @@ import {
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
 
-// A vaccine from the vaccine list (CVX_VACCINES): its id is its CVX code.
-const VACCINE = { id: '115', name: 'Tdap' };
-
 // Happy path for create-update-immunization-order: create an immunization order
-// (MedicationAdministration) for an encounter, for a vaccine from the vaccine list and
+// (MedicationAdministration) for an encounter, for a vaccine from the CVX list and
 // the ordering practitioner. The order is removed afterwards.
 describe('create-update-immunization-order integration — happy path', () => {
   let oystehrAdmin: Oystehr;
@@ -32,14 +29,8 @@ describe('create-update-immunization-order integration — happy path', () => {
   }, 60_000);
 
   afterAll(async () => {
-    for (const del of [
-      () => (orderId ? oystehrAdmin.fhir.delete({ resourceType: 'MedicationAdministration', id: orderId }) : undefined),
-    ]) {
-      try {
-        await del();
-      } catch {
-        // best-effort
-      }
+    if (orderId) {
+      await oystehrAdmin.fhir.delete({ resourceType: 'MedicationAdministration', id: orderId }).catch(() => undefined);
     }
     await cleanup();
   });
@@ -49,7 +40,7 @@ describe('create-update-immunization-order integration — happy path', () => {
       id: 'create-update-immunization-order',
       encounterId: base.encounter.id,
       details: {
-        medication: VACCINE,
+        medication: { id: '115', name: 'Tdap' },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },

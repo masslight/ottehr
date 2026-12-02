@@ -1,4 +1,4 @@
-import { Grid, Typography, useTheme } from '@mui/material';
+import { GridLegacy as Grid, Typography, useTheme } from '@mui/material';
 import React from 'react';
 import { AutocompleteInput } from 'src/components/input/AutocompleteInput';
 import { EmployeeSelectInput } from 'src/components/input/EmployeeSelectInput';
@@ -13,8 +13,7 @@ import { BASE_ROUTE_OPTIONS, LOCATION_OPTIONS } from 'src/shared/utils/options';
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
 import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 
-// Every vaccine that can be ordered. An option's id is the vaccine's CVX code.
-const VACCINE_OPTIONS = CVX_VACCINES.map((vaccine) => ({ id: vaccine.cvx, name: vaccine.name }));
+const VACCINE_OPTIONS = CVX_VACCINES.map(({ cvx, name }) => ({ id: cvx, name }));
 
 export const OrderDetailsSection: React.FC = () => {
   const theme = useTheme();

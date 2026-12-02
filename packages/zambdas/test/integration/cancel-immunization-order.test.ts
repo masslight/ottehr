@@ -8,9 +8,6 @@ import {
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
 
-// A vaccine from the vaccine list (CVX_VACCINES): its id is its CVX code.
-const VACCINE = { id: '115', name: 'Tdap' };
-
 // Happy path for cancel-immunization-order: cancel an existing immunization
 // order. The order is created in setup and removed afterwards.
 describe('cancel-immunization-order integration — happy path', () => {
@@ -32,7 +29,7 @@ describe('cancel-immunization-order integration — happy path', () => {
       id: 'create-update-immunization-order',
       encounterId: base.encounter.id,
       details: {
-        medication: VACCINE,
+        medication: { id: '115', name: 'Tdap' },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },
@@ -43,14 +40,8 @@ describe('cancel-immunization-order integration — happy path', () => {
   }, 60_000);
 
   afterAll(async () => {
-    for (const del of [
-      () => (orderId ? oystehrAdmin.fhir.delete({ resourceType: 'MedicationAdministration', id: orderId }) : undefined),
-    ]) {
-      try {
-        await del();
-      } catch {
-        // best-effort
-      }
+    if (orderId) {
+      await oystehrAdmin.fhir.delete({ resourceType: 'MedicationAdministration', id: orderId }).catch(() => undefined);
     }
     await cleanup();
   });

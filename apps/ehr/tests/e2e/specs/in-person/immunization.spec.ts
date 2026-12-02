@@ -18,7 +18,7 @@ import {
   medicationApplianceLocations,
   medicationApplianceRoutes,
 } from 'utils/lib/types/api/medication-administration.types';
-import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 
 interface VaccineInfo {
   vaccine: string;
@@ -43,16 +43,16 @@ interface AdministrationDetails {
   visGivenDate: string;
 }
 
-// Three vaccines from the vaccine list (Tdap, MMR, varicella), by CVX code. The MAR locators match a row by a
-// substring of the vaccine name, so none of these names may contain another.
-const TEST_VACCINE_CVX = ['115', '03', '21'];
-const vaccineNameAt = (index: number): string => {
-  const vaccine = CVX_VACCINES.find((candidate) => candidate.cvx === TEST_VACCINE_CVX[index]);
-  if (!vaccine) throw new Error(`CVX ${TEST_VACCINE_CVX[index]} is not in the vaccine list`);
+const vaccineName = (cvx: string): string => {
+  const vaccine = findCvxVaccine(cvx);
+  if (!vaccine) throw new Error(`CVX ${cvx} is not in the vaccine list`);
   return vaccine.name;
 };
 
-const vaccine = vaccineNameAt(0);
+// MAR rows are matched by a substring of the vaccine name, so none of these names may contain another
+const [TDAP, VARICELLA, HEP_A_ADULT] = ['115', '21', '52'].map(vaccineName);
+
+const vaccine = TDAP;
 
 const DIAGNOSIS_CODE_ONE = 'J45.901';
 const DIAGNOSIS_CODE_TWO = 'J45.991';
@@ -81,9 +81,9 @@ const EDITED_VACCINE: VaccineInfo = {
 
 // The administration tests share one appointment, so the orders they leave behind accumulate on the
 // MAR and the progress note. Each uses a distinct vaccine, which keeps the list entries unique.
-const ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: vaccineNameAt(0) };
-const PARTLY_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: vaccineNameAt(1) };
-const NOT_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: vaccineNameAt(2) };
+const ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: TDAP };
+const PARTLY_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: VARICELLA };
+const NOT_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: HEP_A_ADULT };
 
 const ADMINISTRATION_DETAILS: AdministrationDetails = {
   lotNumber: '1234567',

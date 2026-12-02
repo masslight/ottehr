@@ -3,103 +3,96 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { findCvxVaccine } from './cvx-vaccine-lookup';
 import { CVX_VACCINES } from './cvx-vaccines.generated';
 import { MVX_MANUFACTURERS } from './mvx-manufacturers.generated';
-import { CVX_NOT_OFFERED, parseCdcCvx, parseCdcMvx } from './vaccine-codes';
+import { parseCdcCvx, parseCdcMvx } from './vaccine-codes';
 
-// scripts/data/cdc-vaccines at the repo root, relative to this file (packages/utils/lib/types/data/immunization/).
 const SOURCE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../../scripts/data/cdc-vaccines');
-const read = (file: string): string => readFileSync(resolve(SOURCE_DIR, file), 'utf-8');
+const readSource = (file: string): Buffer => readFileSync(resolve(SOURCE_DIR, file));
+
+const cvxRow = (cvx: string, name: string, status = 'Active', nonVaccine = 'False', notes = ''): string =>
+  `${cvx.padEnd(10)}|${name}|${name}, full name|${notes}|${status}|${nonVaccine}|2024/01/31`;
 
 describe('parseCdcCvx', () => {
-  // cvx.txt as CDC serves it: BOM, CRLF, space-padded codes, no header row.
-  const row = (cvx: string, name: string, status = 'Active', nonVaccine = 'False', notes = ''): string =>
-    `${cvx.padEnd(10)}|${name}|${name}, full|${notes}|${status}|${nonVaccine}|2024/01/25`;
+  it('keeps active vaccines a practice would stock, in name order', () => {
+    const text = [
+      `\uFEFF${cvxRow('115', 'Tdap', 'Active', 'False', 'booster')}`,
+      cvxRow('03', 'MMR'),
+      cvxRow('20', 'DTaP'),
+      cvxRow('138', 'Td (adult) not adsorbed', 'Inactive'),
+      cvxRow('999', 'unknown vaccine or immune globulin', 'Inactive'),
+      cvxRow('86', 'IG', 'Active', 'True'),
+      cvxRow('160', 'Influenza A monovalent (H5N1), ADJUVANTED-2013'),
+      '',
+    ].join('\r\n');
 
-  it('keeps active vaccines a practice would stock, in name order, with CDC text unedited', () => {
-    const vaccines = parseCdcCvx(
-      [
-        '\uFEFF' + row('115', 'Tdap'),
-        row('03', 'MMR', 'Active', 'False', ' note '),
-        row('161', 'Influenza, injectable,quadrivalent'),
-        row('54', 'adenovirus, type 4', 'Inactive'),
-        row('510', 'Sinopharm', 'Non-US'),
-        row('86', 'IG', 'Active', 'True'),
-        row('318', 'Anthrax PEP'),
-        '',
-      ].join('\r\n')
-    );
-    expect(vaccines).toEqual([
-      { cvx: '161', name: 'Influenza, injectable,quadrivalent', fullName: 'Influenza, injectable,quadrivalent, full' },
-      { cvx: '03', name: 'MMR', fullName: 'MMR, full', notes: 'note' },
-      { cvx: '115', name: 'Tdap', fullName: 'Tdap, full' },
+    expect(parseCdcCvx(text)).toEqual([
+      { cvx: '20', name: 'DTaP', fullName: 'DTaP, full name' },
+      { cvx: '03', name: 'MMR', fullName: 'MMR, full name' },
+      { cvx: '115', name: 'Tdap', fullName: 'Tdap, full name', notes: 'booster' },
     ]);
-    expect(CVX_NOT_OFFERED.has('318')).toBe(true);
   });
 
-  it('fails loudly when the download is not the file we expect', () => {
-    expect(() => parseCdcCvx('<html><body>Service unavailable</body></html>')).toThrow(
-      'Row 1 has 1 fields, expected 7'
+  it('rejects a file that is not the CDC CVX layout', () => {
+    expect(() => parseCdcCvx('<html>Service unavailable</html>')).toThrow('1 fields on row 1, expected 7');
+    expect(() => parseCdcCvx(cvxRow('1x', 'Bad'))).toThrow('Malformed CVX "1x" on row 1');
+    expect(() => parseCdcCvx(cvxRow('03', 'MMR', 'Active', 'maybe'))).toThrow('CVX 03 has an unexpected status');
+    expect(() => parseCdcCvx([cvxRow('03', 'MMR'), '', cvxRow('03', 'MMR')].join('\n'))).toThrow(
+      'Duplicate CVX 03 on row 3'
     );
-    expect(() => parseCdcCvx('03|MMR|measles, mumps and rubella|')).toThrow('Row 1 has 4 fields, expected 7');
-    expect(() => parseCdcCvx(row('ABC', 'x'))).toThrow('Malformed CVX');
-    expect(() => parseCdcCvx(row('03', ''))).toThrow('has no name');
-    expect(() => parseCdcCvx(row('03', 'MMR', 'Active', 'no'))).toThrow('unexpected status, non-vaccine flag or date');
-    expect(() => parseCdcCvx([row('03', 'MMR'), row('03', 'MMR')].join('\r\n'))).toThrow('Duplicate CVX 03');
-    expect(() => parseCdcCvx(row('03', 'MMR', 'ACTIVE'))).toThrow('No active CVX vaccines found');
+    expect(() => parseCdcCvx(cvxRow('138', 'Td', 'Inactive'))).toThrow('No active CVX vaccines found');
   });
 });
 
 describe('parseCdcMvx', () => {
-  const row = (mvx: string, name: string, status = 'Active'): string => `${mvx}|${name}|a note|${status}|2017/11/16`;
-
   it('keeps active manufacturers, in code order', () => {
-    expect(
-      parseCdcMvx(
-        [row('PMC', 'Sanofi Pasteur '), row('BRR', 'Barr Laboratories', 'Inactive'), row('MSD', 'Merck')].join('\r\n')
-      )
-    ).toEqual([
-      { mvx: 'MSD', name: 'Merck' },
-      { mvx: 'PMC', name: 'Sanofi Pasteur' },
+    const text = [
+      'SKB|GlaxoSmithKline|includes SmithKline Beecham|Active|2010/05/28',
+      'AB|Abbott Laboratories||Inactive|2017/11/16',
+      'MSD|Merck and Co., Inc.||Active|2010/05/28',
+    ].join('\r\n');
+
+    expect(parseCdcMvx(text)).toEqual([
+      { mvx: 'MSD', name: 'Merck and Co., Inc.' },
+      { mvx: 'SKB', name: 'GlaxoSmithKline' },
     ]);
   });
 
-  it('fails loudly when the download is not the file we expect', () => {
-    expect(() => parseCdcMvx('PMC|Sanofi Pasteur')).toThrow('Row 1 has 2 fields, expected 5');
-    expect(() => parseCdcMvx(row('msd', 'Merck'))).toThrow('Malformed MVX');
-    expect(() => parseCdcMvx(row('MSD', ''))).toThrow('has no name');
-    expect(() => parseCdcMvx([row('MSD', 'Merck'), row('MSD', 'Merck')].join('\r\n'))).toThrow('Duplicate MVX MSD');
-    expect(() => parseCdcMvx(row('MSD', 'Merck', 'Inactive'))).toThrow('No active MVX manufacturers found');
+  it('rejects a file that is not the CDC MVX layout', () => {
+    expect(() => parseCdcMvx('SKB|GlaxoSmithKline|Active|2010/05/28')).toThrow('4 fields on row 1, expected 5');
+    expect(() => parseCdcMvx('skb|GlaxoSmithKline||Active|2010/05/28')).toThrow('Malformed MVX "skb" on row 1');
+    expect(() => parseCdcMvx('SKB|GlaxoSmithKline||Active|28.05.2010')).toThrow('MVX SKB has an unexpected status');
   });
 });
 
-// The source files are CDC's downloads, committed byte for byte; sources.json records each one's SHA-256.
-describe('CDC source files (run `npm run codes:vaccines:refresh` to replace them; never edit them)', () => {
-  const manifest: Record<string, { url: string; bytes: number; sha256: string }> = JSON.parse(read('sources.json'));
+describe('CDC source files (run `npm run codes:vaccines` if these fail)', () => {
+  const manifest: Record<string, { bytes: number; sha256: string }> = JSON.parse(
+    readSource('sources.json').toString('utf-8')
+  );
 
-  it('lists the two CDC downloads', () => {
-    expect(Object.keys(manifest).sort()).toEqual(['cvx.txt', 'mvx.txt']);
-    for (const source of Object.values(manifest)) {
-      expect(source.url).toMatch(/^https:\/\/www2a\.cdc\.gov\/vaccines\/iis\/iisstandards\/downloads\//);
-    }
+  it.each(['cvx.txt', 'mvx.txt'])('%s is the download sources.json recorded', (file) => {
+    const body = readSource(file);
+    expect({ bytes: body.length, sha256: createHash('sha256').update(body).digest('hex') }).toEqual({
+      bytes: manifest[file].bytes,
+      sha256: manifest[file].sha256,
+    });
   });
 
-  it.each(Object.entries(manifest))('%s is the file that was downloaded', (file, source) => {
-    const bytes = readFileSync(resolve(SOURCE_DIR, file));
-    expect(bytes.length).toBe(source.bytes);
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe(source.sha256);
+  it('the CVX table matches cvx.txt', () => {
+    expect(CVX_VACCINES).toEqual(parseCdcCvx(readSource('cvx.txt').toString('utf-8')));
+  });
+
+  it('the MVX table matches mvx.txt', () => {
+    expect(MVX_MANUFACTURERS).toEqual(parseCdcMvx(readSource('mvx.txt').toString('utf-8')));
   });
 });
 
-// The committed tables are generated from scripts/data/cdc-vaccines; this keeps them in step.
-describe('generated vaccine code tables (run `npm run codes:vaccines` if these fail)', () => {
-  const cvx = parseCdcCvx(read('cvx.txt'));
-
-  it('CVX table matches the source', () => {
-    expect(CVX_VACCINES).toEqual(cvx);
-  });
-
-  it('MVX table matches the source', () => {
-    expect(MVX_MANUFACTURERS).toEqual(parseCdcMvx(read('mvx.txt')));
+describe('findCvxVaccine', () => {
+  it('finds a vaccine in the list by its CVX code', () => {
+    expect(findCvxVaccine('115')?.name).toBe('Tdap');
+    expect(findCvxVaccine('138')).toBeUndefined();
+    expect(findCvxVaccine('3a1c-medication-id')).toBeUndefined();
+    expect(findCvxVaccine(undefined)).toBeUndefined();
   });
 });

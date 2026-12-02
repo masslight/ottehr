@@ -1,25 +1,27 @@
 import { Secrets } from 'utils/lib/secrets';
+import { getAuth0Token } from '../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../shared/helpers';
 import { deleteImmunizationQuickPicks } from './delete-immunization-quick-picks.helpers';
-import { createOystehrClientFromConfig, performEffectWithEnvFile } from './helpers';
+import { performEffectWithEnvFile } from './helpers';
 
-// One-time cleanup for the vaccine list (CVX_VACCINES) that replaced config/oystehr/vaccines.json: deletes every
-// immunization quick pick. They were saved against the retired config vaccines, which the list does not have, so
-// applying one would leave the vaccine for the user to pick. Practices make their quick picks again from the
-// list. The retired Medications and existing orders are left as they are. Safe to re-run: it deletes whatever
-// immunization quick picks exist, so run it once, when the release reaches the environment.
-//   npm run delete-immunization-quick-picks -- <env> [--dry-run]
-async function cleanup(config: Secrets): Promise<void> {
-  const oystehr = await createOystehrClientFromConfig(config);
+// npm run delete-immunization-quick-picks -- <env> [--dry-run]
+async function run(config: Secrets & { env: string }): Promise<void> {
   const dryRun = process.argv.includes('--dry-run');
-  const stats = await deleteImmunizationQuickPicks(oystehr, dryRun);
+  const token = await getAuth0Token(config);
+  if (!token) throw new Error('Failed to fetch auth token.');
+  const oystehr = createClinicalOystehrClient(token, config);
+
+  const { found, kept, deleted, failed } = await deleteImmunizationQuickPicks(oystehr, dryRun);
+  const toDelete = found - kept;
   console.log(
-    `Immunization quick pick cleanup ${dryRun ? 'dry run ' : ''}complete: ${stats.quickPicks} quick picks found, ` +
-      `${stats.deleted} ${dryRun ? 'would be ' : ''}deleted, ${stats.failed} failed`
+    dryRun
+      ? `[${config.env}] dry run: ${toDelete} of ${found} immunization quick picks are not on a CVX vaccine and would be deleted`
+      : `[${config.env}] deleted ${deleted} of ${toDelete} immunization quick picks not on a CVX vaccine; kept ${kept}`
   );
-  if (stats.failed) throw new Error(`Immunization quick pick cleanup failed for ${stats.failed} quick picks`);
+  if (failed) throw new Error(`${failed} immunization quick picks could not be deleted`);
 }
 
-performEffectWithEnvFile(cleanup).catch((error) => {
+performEffectWithEnvFile(run).catch((error) => {
   console.error(error);
   process.exit(1);
 });

@@ -34,10 +34,10 @@ import { OrderDetailsSection } from '../../src/features/immunization/components/
 const CURRENT_ENCOUNTER_DX = { resourceId: 'cond-current', code: 'J45.909', display: 'Asthma' };
 const MAIN_ENCOUNTER_DX = { resourceId: 'cond-main', code: 'O29.011', display: 'Anesthesia complication' };
 
-const renderWithForm = (): void => {
+const renderWithForm = (defaultValues?: Record<string, unknown>): void => {
   const queryClient = new QueryClient();
   const Wrapper: React.FC = () => {
-    const methods = useForm();
+    const methods = useForm({ defaultValues });
     return (
       <QueryClientProvider client={queryClient}>
         <FormProvider {...methods}>
@@ -90,7 +90,7 @@ describe('OrderDetailsSection — Immunization options', () => {
     mockUseMainEncounterChartData.mockReturnValue({ data: undefined });
   });
 
-  it('offers every vaccine in the vaccine list', async () => {
+  it('offers every vaccine in the CVX list', async () => {
     renderWithForm();
 
     const user = userEvent.setup();
@@ -98,5 +98,11 @@ describe('OrderDetailsSection — Immunization options', () => {
 
     const options = await screen.findAllByRole('option');
     expect(options.map((option) => option.textContent)).toEqual(CVX_VACCINES.map((vaccine) => vaccine.name));
+  });
+
+  it('shows the vaccine an older order was placed with, which is not in the list', async () => {
+    renderWithForm({ details: { medication: { id: 'config-medication-tdap', name: 'Tdap (Adacel/Boostrix)' } } });
+
+    expect(screen.getByLabelText(/^Immunization/)).toHaveValue('Tdap (Adacel/Boostrix)');
   });
 });
