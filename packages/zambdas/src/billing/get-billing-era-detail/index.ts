@@ -42,6 +42,7 @@ import {
   findRef,
   getEraCheckNumber,
   getEraSource,
+  getEraTagNames,
   resolvePayersByRef,
   sortClaimInsurance,
 } from '../shared';
@@ -251,6 +252,7 @@ export async function performEffect(oystehr: Oystehr, params: GetEraDetailParams
     x12: getExtension(pr, RAW_X12_EXTENSION_URL)?.valueString ?? '',
     claims: claimItems,
     attachments,
+    tags: getEraTagNames(pr),
     ...(manual ? { manualEntry: manualEraEntryFromFhir(pr, claimResponses, provenance) } : {}),
   };
 }
