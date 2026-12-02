@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import {
+  PACKET_DOCUMENT_ORDER,
   PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
   PacketDocumentAvailability,
 } from 'utils/lib/types/api/document-packet.types';
@@ -73,6 +74,7 @@ const faxOpen = vi.hoisted(() => vi.fn());
 const accessibility = vi.hoisted(() => ({ isAppointmentReadOnly: false }));
 const packetPreview = vi.hoisted(() => ({
   current: undefined as { documents: PacketDocumentAvailability[] } | undefined,
+  loading: false,
   calls: [] as { input: unknown; enabled: boolean }[],
 }));
 const progressNoteConfig = vi.hoisted(() => ({
@@ -93,7 +95,8 @@ vi.mock('src/hooks/useProgressNoteConfig', () => ({ useProgressNoteConfig: () =>
 vi.mock('src/features/send-documents/hooks/useDocumentPacketPreview', () => ({
   useDocumentPacketPreview: (input: unknown, enabled: boolean) => {
     packetPreview.calls.push({ input, enabled });
-    return { data: enabled ? packetPreview.current : undefined };
+    const runs = enabled && !!input;
+    return { data: runs ? packetPreview.current : undefined, isPending: !runs || packetPreview.loading };
   },
 }));
 vi.mock('src/features/send-documents/hooks/useSendDocuments', () => ({
@@ -567,6 +570,7 @@ describe('ReferralsCard: documents this visit does not have', () => {
     vi.clearAllMocks();
     accessibility.isAppointmentReadOnly = false;
     packetPreview.calls = [];
+    packetPreview.loading = false;
     progressNoteConfig.current = { data: undefined, isLoading: false };
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
@@ -678,7 +682,38 @@ describe('ReferralsCard: documents this visit does not have', () => {
     });
   });
 
-  it('keeps the chosen kinds as they are until availability has loaded', async () => {
+  it('offers the visit documents, and saving, only once their availability has loaded', async () => {
+    packetPreview.current = undefined;
+    packetPreview.loading = true;
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(within(form).getByTestId(dataTestIds.referrals.includeDocumentsLoading)).toBeInTheDocument();
+    PACKET_DOCUMENT_ORDER.forEach((kind) =>
+      expect(within(form).queryByTestId(dataTestIds.referrals.includeDocument(kind))).not.toBeInTheDocument()
+    );
+    [
+      dataTestIds.referrals.saveButton,
+      dataTestIds.referrals.previewButton,
+      dataTestIds.referrals.sendMenuButton,
+    ].forEach((action) => expect(within(form).getByTestId(action)).toBeDisabled());
+
+    packetPreview.current = { documents: noLabsOrImaging };
+    packetPreview.loading = false;
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.specialty)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'ENT' }));
+
+    expect(within(form).queryByTestId(dataTestIds.referrals.includeDocumentsLoading)).not.toBeInTheDocument();
+    expect(includeBox(form, 'progress-note')).toBeChecked();
+    expect(includeBox(form, 'progress-note')).toBeEnabled();
+    expect(includeBox(form, 'lab-results')).toBeDisabled();
+    expect(includeBox(form, 'lab-results')).not.toBeChecked();
+    expect(within(form).getByTestId(dataTestIds.referrals.saveButton)).toBeEnabled();
+  });
+
+  it('keeps the chosen kinds as they are when availability cannot be loaded', async () => {
     packetPreview.current = undefined;
     const user = userEvent.setup();
     renderCard();
