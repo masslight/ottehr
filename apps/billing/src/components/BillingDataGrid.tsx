@@ -1,4 +1,8 @@
-import { FileDownloadOutlined as FileDownloadOutlinedIcon, NorthEast as DrilldownIcon } from '@mui/icons-material';
+import {
+  FileDownloadOutlined as FileDownloadOutlinedIcon,
+  NorthEast as DrilldownIcon,
+  ViewColumnOutlined as ViewColumnOutlinedIcon,
+} from '@mui/icons-material';
 import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import { DataGridProProps, GridColDef, GridPagination, GridToolbarExport } from '@mui/x-data-grid-pro';
 import { ReactElement } from 'react';
@@ -72,16 +76,27 @@ function ExportCsvButton({ onExport, exporting }: { onExport: () => void; export
   );
 }
 
+function ChooseColumnsButton({ onClick }: { onClick: () => void }): ReactElement {
+  return (
+    <Button size="small" startIcon={<ViewColumnOutlinedIcon />} onClick={onClick}>
+      Columns
+    </Button>
+  );
+}
+
 export const dataGridSlots = (props?: {
   showCsvExport?: boolean;
   csvFileName?: string;
   onExportCsv?: () => void;
   exporting?: boolean;
+  // Opens the page's own dialog for choosing which columns the grid shows.
+  onChooseColumns?: () => void;
 }): DataGridProProps['slots'] => ({
   noRowsOverlay: NoRowsOverlay,
   loadingOverlay: LoadingOverlay,
   pagination: () => (
     <>
+      {props?.onChooseColumns ? <ChooseColumnsButton onClick={props.onChooseColumns} /> : <></>}
       {props?.onExportCsv ? <ExportCsvButton onExport={props.onExportCsv} exporting={props.exporting} /> : <></>}
       {props?.showCsvExport ? <CustomToolbar fileName={props?.csvFileName} /> : <></>}
       <GridPagination />

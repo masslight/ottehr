@@ -36,6 +36,7 @@ import {
   ClaimStatusFieldKey,
   isValidClaimStatusValue,
 } from './claim-status';
+import { CLAIMS_LIST_COLUMN_IDS } from './claims-list-columns';
 import { RULES_ENGINE_INSURANCES, RULES_ENGINE_SUBMISSION_TYPES } from './rules-engine.constants';
 
 const nonEmptyString = z.string().trim().min(1);
@@ -224,6 +225,13 @@ export const ExportBillingClaimsInputSchema = SearchBillingClaimsInputSchema.omi
   sort: true,
   offset: true,
   pageSize: true,
+}).extend({
+  // The columns to write, in order: the ones the claims list shows. Unset writes every column.
+  columns: z
+    .array(z.enum(CLAIMS_LIST_COLUMN_IDS))
+    .min(1)
+    .refine((columns) => new Set(columns).size === columns.length, 'A column can only be exported once')
+    .optional(),
 });
 
 export const GetBillingClaimsExportStatusInputSchema = z.object({
