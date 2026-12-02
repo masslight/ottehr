@@ -968,6 +968,11 @@ export function InsuranceSection({
         ...coverageToUpdateInput({ ...data, insuranceType: undefined }, coverageId),
         claimId: claim.id,
       });
+      // Clear medicare secondary reason, which is a claim property
+      if (!isMedicarePlanType(data.planType)) {
+        const err = await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: '' });
+        if (err) return err;
+      }
       resetFields();
       await refetchCoverage();
       return null;
@@ -1138,9 +1143,7 @@ function MedicareSecondaryReasonSection({
   });
   const isMedicareSecondary = useMemo(
     () =>
-      [secondaryCoverage?.planType, tertiaryCoverage?.planType, quaternaryCoverage?.planType].some((type) =>
-        ['MA', 'MB'].includes(type ?? '')
-      ),
+      [secondaryCoverage?.planType, tertiaryCoverage?.planType, quaternaryCoverage?.planType].some(isMedicarePlanType),
     [secondaryCoverage, tertiaryCoverage, quaternaryCoverage]
   );
   const handleSave = useCallback(async () => {
@@ -2197,4 +2200,8 @@ function TagAdder({
       )}
     </>
   );
+}
+
+function isMedicarePlanType(type?: string): boolean {
+  return ['MA', 'MB'].includes(type ?? '');
 }
