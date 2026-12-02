@@ -4,13 +4,11 @@ import { ADDRESS_BOOK_TAG_CODE, ADDRESS_BOOK_TAG_SYSTEM } from 'utils/lib/types/
 import { describe, expect, it, vi } from 'vitest';
 import { createClinicalDocumentStyles } from '../../src/shared/pdf/clinical-document-theme';
 import { composeReferralFormData, ReferralFormInput } from '../../src/shared/pdf/referral-form-pdf';
-import {
-  composeReferralsForDischargeSummary,
-  createReferralsSectionForDischargeSummary,
-} from '../../src/shared/pdf/sections/discharge-summary/referrals';
-import { composePlanData, createPlanSection } from '../../src/shared/pdf/sections/visit-note/plan';
+import { composeReferralsForDischargeSummary } from '../../src/shared/pdf/sections/discharge-summary/referrals';
+import { createReferralsSection } from '../../src/shared/pdf/sections/referrals';
+import { createPlanSection } from '../../src/shared/pdf/sections/visit-note/plan';
+import { composeReferrals } from '../../src/shared/pdf/sections/visit-note/referrals';
 import { PdfAssets, PdfClient, PdfStyles, PlanData, ReferralsData } from '../../src/shared/pdf/types';
-import { AllChartData } from '../../src/shared/pdf/visit-details-pdf/types';
 import { EncounterReferral, mapEncounterReferral } from '../../src/shared/referrals/load-encounter-referrals';
 import { mapReferralRecipient } from '../../src/shared/referrals/recipient';
 import { referralOverdueAt } from '../../src/shared/referrals/referral-task';
@@ -52,11 +50,6 @@ const serviceRequest = (recipientContactId?: string): ServiceRequest =>
     ),
     { status: 'sent', sentAt: '2026-10-23T15:05:00.000Z' }
   );
-
-const allChartData: AllChartData = {
-  chartData: { patientId: 'pat-1' } as AllChartData['chartData'],
-  additionalChartData: { patientId: 'pat-1' } as AllChartData['additionalChartData'],
-};
 
 describe('mapEncounterReferral', () => {
   it('reads the referral fields and the address-book recipient', () => {
@@ -168,10 +161,10 @@ const twoReferrals: ReferralsData['referrals'] = [
   { title: 'Cardiology', lines: ['Reason: Palpitations'] },
 ];
 
-describe('createReferralsSectionForDischargeSummary', () => {
+describe('createReferralsSection', () => {
   it('draws each referral as a titled block with a gap before the next, and is omitted when there are none', () => {
     const { client, drawn, titles } = recordDrawing();
-    const section = createReferralsSectionForDischargeSummary<{ referrals?: ReferralsData }>();
+    const section = createReferralsSection<{ referrals?: ReferralsData }>();
     const data: ReferralsData = { referrals: twoReferrals };
 
     section.render(client, data, styles, {} as PdfAssets);
@@ -198,7 +191,7 @@ describe('createReferralsSectionForDischargeSummary', () => {
     } as unknown as PdfAssets);
     const { client, styleOf } = recordDrawing();
 
-    createReferralsSectionForDischargeSummary<{ referrals?: ReferralsData }>().render(
+    createReferralsSection<{ referrals?: ReferralsData }>().render(
       client,
       { referrals: twoReferrals },
       discharge,
@@ -210,23 +203,15 @@ describe('createReferralsSectionForDischargeSummary', () => {
   });
 });
 
-describe('createPlanSection referrals', () => {
-  it('draws each visit-note referral as a titled block under the Referrals heading, with a gap between them', () => {
-    const { client, drawn, titles } = recordDrawing();
+describe('createPlanSection', () => {
+  it('has no referrals block, which is a section of its own', () => {
+    const { client, drawn } = recordDrawing();
+    const plan = { referrals: twoReferrals, disposition: {} } as unknown as PlanData;
 
-    createPlanSection().render(client, { referrals: twoReferrals } as unknown as PlanData, styles, {} as PdfAssets);
+    expect(createPlanSection().shouldRender?.(plan)).toBe(false);
+    createPlanSection().render(client, plan, styles, {} as PdfAssets);
 
-    expect(drawn).toEqual([
-      'Referrals',
-      'Orthopedics',
-      'Reason: Knee',
-      'Urgency: Urgent',
-      '<gap>',
-      'Cardiology',
-      'Reason: Palpitations',
-      '<separator>',
-    ]);
-    expect(titles).toEqual(['Orthopedics', 'Cardiology']);
+    expect(drawn).toEqual([]);
   });
 });
 
@@ -250,11 +235,11 @@ describe('composeReferralFormData', () => {
   });
 });
 
-describe('composePlanData referrals', () => {
+describe('composeReferrals', () => {
   it('lists each referral with recipient, reason, urgency and what is asked', () => {
     const referral = mapEncounterReferral(serviceRequest('org-1'), new Map([['org-1', organization]]));
-    const plan = composePlanData({ allChartData, referrals: [referral, { ...referral, recipient: undefined }] });
-    expect(plan.referrals).toEqual([
+    const data = composeReferrals({ referrals: [referral, { ...referral, recipient: undefined }] });
+    expect(data.referrals).toEqual([
       {
         title: 'Orthopedics',
         lines: [
@@ -274,6 +259,6 @@ describe('composePlanData referrals', () => {
         ],
       },
     ]);
-    expect(composePlanData({ allChartData }).referrals).toEqual([]);
+    expect(composeReferrals({}).referrals).toEqual([]);
   });
 });

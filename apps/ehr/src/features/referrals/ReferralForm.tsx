@@ -189,10 +189,13 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const visitAppointmentId = appointmentId ?? referral?.appointmentId;
   const specialtySelectOptions = getSpecialtyTransferSelectOptions(specialtyOptions);
 
-  const { data: packetPreview } = useDocumentPacketPreview(
+  const asksAvailability = hasVisit && editable && !!visitAppointmentId;
+  const { data: packetPreview, isPending: availabilityPending } = useDocumentPacketPreview(
     visitAppointmentId ? { appointmentId: visitAppointmentId } : undefined,
     hasVisit && editable
   );
+  const availabilityLoading = asksAvailability && availabilityPending;
+  const cannotSave = busy || availabilityLoading;
   const sendsDischargeSummary = includeDocuments.includes('discharge-summary');
   const unavailableDocuments = useMemo(
     () =>
@@ -452,37 +455,46 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
             <Controller
               name="includeDocuments"
               control={control}
-              render={({ field: { value, onChange } }) => (
-                <>
-                  {PACKET_DOCUMENT_ORDER.map((kind) => {
-                    const unavailableReason = unavailableDocuments.get(kind);
-                    const unavailable = unavailableDocuments.has(kind);
-                    return (
-                      <Tooltip key={kind} title={unavailableReason ?? ''}>
-                        <span>
-                          <FormControlLabel
-                            label={PACKET_DOCUMENT_LABELS[kind]}
-                            control={
-                              <Checkbox
-                                checked={value.includes(kind) && !unavailable}
-                                disabled={disabled || unavailable}
-                                onChange={(event) =>
-                                  onChange(
-                                    event.target.checked
-                                      ? PACKET_DOCUMENT_ORDER.filter((item) => item === kind || value.includes(item))
-                                      : value.filter((item) => item !== kind)
-                                  )
-                                }
-                                data-testid={dataTestIds.referrals.includeDocument(kind)}
-                              />
-                            }
-                          />
-                        </span>
-                      </Tooltip>
-                    );
-                  })}
-                </>
-              )}
+              render={({ field: { value, onChange } }) =>
+                availabilityLoading ? (
+                  <Skeleton
+                    variant="rounded"
+                    height={42}
+                    sx={{ flex: 1, maxWidth: 760 }}
+                    data-testid={dataTestIds.referrals.includeDocumentsLoading}
+                  />
+                ) : (
+                  <>
+                    {PACKET_DOCUMENT_ORDER.map((kind) => {
+                      const unavailableReason = unavailableDocuments.get(kind);
+                      const unavailable = unavailableDocuments.has(kind);
+                      return (
+                        <Tooltip key={kind} title={unavailableReason ?? ''}>
+                          <span>
+                            <FormControlLabel
+                              label={PACKET_DOCUMENT_LABELS[kind]}
+                              control={
+                                <Checkbox
+                                  checked={value.includes(kind) && !unavailable}
+                                  disabled={disabled || unavailable}
+                                  onChange={(event) =>
+                                    onChange(
+                                      event.target.checked
+                                        ? PACKET_DOCUMENT_ORDER.filter((item) => item === kind || value.includes(item))
+                                        : value.filter((item) => item !== kind)
+                                    )
+                                  }
+                                  data-testid={dataTestIds.referrals.includeDocument(kind)}
+                                />
+                              }
+                            />
+                          </span>
+                        </Tooltip>
+                      );
+                    })}
+                  </>
+                )
+              }
             />
           </Box>
         )}
@@ -617,12 +629,16 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                   Discard
                 </RoundedButton>
               )}
-              <RoundedButton disabled={busy} onClick={onPreview} data-testid={dataTestIds.referrals.previewButton}>
+              <RoundedButton
+                disabled={cannotSave}
+                onClick={onPreview}
+                data-testid={dataTestIds.referrals.previewButton}
+              >
                 Preview form
               </RoundedButton>
               <RoundedButton
                 loading={saveMutation.isPending}
-                disabled={busy}
+                disabled={cannotSave}
                 onClick={onSave}
                 data-testid={dataTestIds.referrals.saveButton}
               >
@@ -633,7 +649,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                   <span>
                     <Button
                       variant="contained"
-                      disabled={busy || !canFax}
+                      disabled={cannotSave || !canFax}
                       onClick={onSendFaxNow}
                       data-testid={dataTestIds.referrals.sendFaxButton}
                       sx={{ borderRadius: '100px', textTransform: 'none' }}
@@ -645,7 +661,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                 <Button
                   variant="contained"
                   size="small"
-                  disabled={busy}
+                  disabled={cannotSave}
                   onClick={(event) => setSendMenuAnchor(event.currentTarget)}
                   data-testid={dataTestIds.referrals.sendMenuButton}
                   sx={{ borderRadius: '100px' }}
