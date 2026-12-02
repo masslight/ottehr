@@ -3,6 +3,7 @@ import {
   Clear as ClearIcon,
   KeyboardArrowDown as KeyboardArrowDownIcon,
   Search as SearchIcon,
+  ViewColumnOutlined as ViewColumnOutlinedIcon,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -1222,6 +1223,16 @@ export function ClaimsListView({
         ) : (
           <></>
         )}
+
+        <Button
+          variant="outlined"
+          startIcon={<ViewColumnOutlinedIcon />}
+          onClick={() => setColumnsDialogOpen(true)}
+          // As tall as the filter fields beside it.
+          sx={{ ml: 'auto', height: 40 }}
+        >
+          Columns
+        </Button>
       </Box>
 
       {error && (
@@ -1268,7 +1279,6 @@ export function ClaimsListView({
         rowSelectionModel={selected}
         onRowSelectionModelChange={setSelected}
         slots={dataGridSlots({
-          onChooseColumns: () => setColumnsDialogOpen(true),
           onExportCsv: () => void handleExport(),
           exporting,
         })}

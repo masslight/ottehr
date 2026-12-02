@@ -68,9 +68,7 @@ vi.mock('notistack', () => ({
 }));
 
 vi.mock('../../src/components/BillingDataGrid', () => ({
-  dataGridSlots: (props?: { onExportCsv?: () => void; exporting?: boolean; onChooseColumns?: () => void }) => ({
-    exportSlot: props,
-  }),
+  dataGridSlots: (props?: { onExportCsv?: () => void; exporting?: boolean }) => ({ exportSlot: props }),
   dataGridSx: {},
 }));
 
@@ -139,7 +137,7 @@ vi.mock('@mui/x-data-grid-pro', () => ({
     paginationModel?: { page: number; pageSize: number };
     onPaginationModelChange?: (model: { page: number; pageSize: number }) => void;
     onSortModelChange?: (model: { field: string; sort: 'asc' | 'desc' }[]) => void;
-    slots?: { exportSlot?: { onExportCsv?: () => void; exporting?: boolean; onChooseColumns?: () => void } };
+    slots?: { exportSlot?: { onExportCsv?: () => void; exporting?: boolean } };
   }) => (
     <div>
       <div>
@@ -151,11 +149,6 @@ vi.mock('@mui/x-data-grid-pro', () => ({
             </span>
           ))}
       </div>
-      {slots?.exportSlot?.onChooseColumns && (
-        <button type="button" onClick={slots.exportSlot.onChooseColumns}>
-          Columns
-        </button>
-      )}
       {slots?.exportSlot?.onExportCsv && (
         <button type="button" onClick={slots.exportSlot.onExportCsv} disabled={slots.exportSlot.exporting}>
           Export
