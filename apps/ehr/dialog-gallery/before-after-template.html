@@ -143,12 +143,13 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 // The chip shows the type the dialog is actually built as now, read from the rendered dialog.
 const TYPE = { confirm: 'Confirm', destructive: 'Destructive confirm', alert: 'Alert', form: 'Form' };
-const STATUS = { migrated: 'Migrated', new: 'Was a browser prompt', kept: 'Kept as is', 'not-migrated': 'Not migrated', removed: 'Wrapper removed' };
+const STATUS = { migrated: 'Migrated', new: 'Was a browser prompt', validation: 'Validation state', kept: 'Kept as is', 'not-migrated': 'Not migrated', removed: 'Wrapper removed' };
 const SHOWS = [
   ['all', 'All', () => true],
   ['title', 'Title changed', (i) => i.titleChanged],
   ['buttons', 'Buttons changed', (i) => i.buttonsChanged],
   ['new', 'Was a browser prompt', (i) => i.status === 'new'],
+  ['validation', 'Validation states', (i) => i.status === 'validation'],
   ['open', 'Kept or removed', (i) => i.status === 'kept' || i.status === 'not-migrated' || i.status === 'removed'],
 ];
 const state = { show: 'all', group: 'area', q: '' };
@@ -187,6 +188,7 @@ function card(i) {
   else if (i.prompt) pair.push(el('div', { class: 'prompt', style: 'flex:1 1 0;max-width:320px' }, el('div', { class: 'eyebrow' }, 'Before · browser prompt'), el('q', {}, i.prompt), el('div', {}, 'Buttons: OK | Cancel')));
   if (i.after && i.status !== 'kept') pair.push(figure(i.after, 'After', i));
   const note = i.keptWhy ? el('div', { class: 'note' }, el('b', {}, 'Kept as is. '), i.keptWhy)
+    : i.status === 'validation' ? el('div', { class: 'note' }, el('b', {}, 'Validation state. '), 'What the dialog shows after its primary button is clicked with required input missing. Buttons are no longer disabled for missing input.')
     : i.status === 'not-migrated' ? el('div', { class: 'note' }, el('b', {}, 'Not migrated. '), 'This dialog still uses its old base.')
     : i.status === 'removed' ? el('div', { class: 'note' }, el('b', {}, 'Wrapper removed. '), 'Nothing uses this shared wrapper any more; its callers render the standard shell directly.') : null;
   return el('article', {},
@@ -228,7 +230,7 @@ $('groupby').onchange = (e) => { state.group = e.target.value; render(); };
 $('q').oninput = (e) => { state.q = e.target.value.trim(); render(); };
 
 const n = (s) => items.filter((i) => i.status === s).length;
-$('lede').replaceChildren(el('b', {}, `${items.length} dialogs`), `: ${n('migrated')} moved to the standard shell, ${n('new')} that used to be browser prompts, ${n('kept')} deliberately kept as they are, and ${n('removed')} shared wrappers that were deleted` + (n('not-migrated') ? `; ${n('not-migrated')} are not migrated yet` : '') + `. Each row states the title and button changes in words, then shows the old and new dialog at the same scale. Title or button text was changed on ${items.filter((i) => i.titleChanged || i.buttonsChanged).length} of them. Captured ${DATA.builtAt}.`);
+$('lede').replaceChildren(el('b', {}, `${items.length - n('validation')} dialogs`), `: ${n('migrated')} moved to the standard shell, ${n('new')} that used to be browser prompts, ${n('kept')} deliberately kept as they are, and ${n('removed')} shared wrappers that were deleted. ${n('validation')} extra entries show a dialog’s validation state` + (n('not-migrated') ? `; ${n('not-migrated')} are not migrated yet` : '') + `. Each row states the title and button changes in words, then shows the old and new dialog at the same scale. Title or button text was changed on ${items.filter((i) => i.titleChanged || i.buttonsChanged).length} of them. Captured ${DATA.builtAt}.`);
 $('foot').textContent = 'Titles and button labels are read from the rendered dialogs. Button outlines: solid = filled or outlined button, dashed = text button. Select a picture to see it at full size.';
 render();
 </script>

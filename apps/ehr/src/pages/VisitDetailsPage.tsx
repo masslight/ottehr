@@ -600,8 +600,8 @@ export default function VisitDetailsPage(): ReactElement {
         serviceCategory: editDialogConfig.values.serviceCategory,
       };
     } else {
-      // type === reason-for-visit; "Other" persists the free text as the reason. The Update button is
-      // disabled while that text is blank/whitespace (see submitDisabled), so it's non-empty here.
+      // type === reason-for-visit; "Other" persists the free text as the reason. The dialog does not
+      // submit while that text is blank/whitespace (see submitDisabled), so it's non-empty here.
       const { reasonForVisit: selectedReason, otherReason, additionalDetails: details } = editDialogConfig.values;
       const isOther = selectedReason === SCHEDULED_FOLLOWUP_OTHER_REASON;
       bookingDetails = {
@@ -1865,6 +1865,7 @@ export default function VisitDetailsPage(): ReactElement {
             editDialogConfig.values.reasonForVisit === SCHEDULED_FOLLOWUP_OTHER_REASON &&
             !(editDialogConfig.values.otherReason ?? '').trim()
           }
+          submitDisabledMessage="Enter the reason for the visit"
           error={bookingDetailsMutation.isError}
           errorMessage={bookingDetailsMutation.error?.message}
           loading={bookingDetailsMutation.isPending || visitDetailsAreRefreshing}

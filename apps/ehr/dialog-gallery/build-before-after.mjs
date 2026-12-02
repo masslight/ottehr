@@ -84,7 +84,19 @@ for (const id of ids) {
   const as = kept[id] && b ? null : side(a, afterDir, 'after', seq);
   const labels = (s) => (s ? s.buttons.map((x) => x.label).join(' | ') : '');
   const migrated = Boolean(as && as.variant);
-  const status = kept[id] ? 'kept' : !bs ? 'new' : !as ? 'removed' : migrated ? 'migrated' : 'not-migrated';
+  // A `.validation` story shows what a dialog looks like after submitting with input missing; it has
+  // no "before", because the old dialogs disabled the button instead.
+  const status = kept[id]
+    ? 'kept'
+    : !bs
+      ? id.endsWith('.validation')
+        ? 'validation'
+        : 'new'
+      : !as
+        ? 'removed'
+        : migrated
+          ? 'migrated'
+          : 'not-migrated';
   items.push({
     id,
     area: AREA[id.split('/')[0]] ?? id.split('/')[0],
@@ -114,6 +126,6 @@ for (let n = 0; n * 240 < files.length; n++) {
 }
 const count = (s) => items.filter((i) => i.status === s).length;
 console.log(
-  `${items.length} dialogs: ${count('migrated')} migrated, ${count('new')} new, ${count('kept')} kept, ` +
+  `${items.length} entries: ${count('migrated')} migrated, ${count('new')} new, ${count('validation')} validation states, ${count('kept')} kept, ` +
     `${count('not-migrated')} not migrated, ${count('removed')} removed; ${files.length} images → ${outDir}`
 );
