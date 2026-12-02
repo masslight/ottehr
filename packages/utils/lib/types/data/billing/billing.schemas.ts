@@ -609,6 +609,7 @@ export const CreateBillingClaimFromEncounterInputSchema = z.object({
 
 export const CreateBillingClaimTaskInputSchema = z.object({
   encounterId: z.string().uuid(),
+  patientId: z.string().uuid(),
 });
 
 export const UpdateBillingClaimTaskInputSchema = z.object({

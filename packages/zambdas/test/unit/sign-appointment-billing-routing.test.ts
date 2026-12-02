@@ -89,21 +89,33 @@ describe('sign-appointment billing routing', () => {
     expect(createdTaskCodes()).toContain(TaskIndicator.visitNotePDFAndEmail.code);
     expect(client.zambda.execute).toHaveBeenCalledTimes(billing ? 1 : 0);
     if (billing) {
-      expect(client.zambda.execute).toHaveBeenCalledWith({ id: 'create-billing-claim-task', encounterId });
+      expect(client.zambda.execute).toHaveBeenCalledWith({
+        id: 'create-billing-claim-task',
+        encounterId,
+        patientId: 'patient-1',
+      });
     }
   });
 
   it('still queues billing when the encounter already has a Candid claim', async () => {
     visit.encounter.identifier = [{ system: CANDID_ENCOUNTER_ID_IDENTIFIER_SYSTEM, value: 'candid-claim-1' }];
     await sign('all');
-    expect(client.zambda.execute).toHaveBeenCalledWith({ id: 'create-billing-claim-task', encounterId });
+    expect(client.zambda.execute).toHaveBeenCalledWith({
+      id: 'create-billing-claim-task',
+      encounterId,
+      patientId: 'patient-1',
+    });
   });
 
   it('still starts billing task creation if creating the Candid task fails', async () => {
     const error = INVALID_INPUT_ERROR('Candid task could not be created');
     client.fhir.create.mockRejectedValueOnce(error);
     await expect(sign('all')).rejects.toEqual(error);
-    expect(client.zambda.execute).toHaveBeenCalledWith({ id: 'create-billing-claim-task', encounterId });
+    expect(client.zambda.execute).toHaveBeenCalledWith({
+      id: 'create-billing-claim-task',
+      encounterId,
+      patientId: 'patient-1',
+    });
     expect(createdTaskCodes()).toContain(TaskIndicator.visitNotePDFAndEmail.code);
   });
 

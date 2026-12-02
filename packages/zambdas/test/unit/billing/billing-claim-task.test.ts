@@ -36,6 +36,7 @@ vi.mock('../../../src/billing/create-billing-claim-from-encounter/handler', () =
 vi.mock('../../../src/shared/errors', () => ({ sendErrors: vi.fn() }));
 
 const encounterId = 'ed184c50-8001-4e45-89b9-ef848dfda958';
+const patientId = '3f0c8a2e-6b1d-4c7a-9e2f-5d4b7a1c9e30';
 const task: Task = {
   resourceType: 'Task',
   id: '6e13dbad-28d0-4d5b-8554-59ed0077ca35',
@@ -74,25 +75,26 @@ describe('billing claim tasks', () => {
 
   it('creates a billing-owned task with clinical references and a creation timestamp', async () => {
     billing.fhir.search.mockResolvedValue({ unbundle: () => [] });
-    const response = await invoke(createTask, { encounterId });
+    const response = await invoke(createTask, { encounterId, patientId });
     expect(response.statusCode).toBe(200);
     expect(billing.fhir.create.mock.calls[0][0]).toEqual(
       expect.objectContaining({
         resourceType: 'Task',
         status: 'requested',
         code: { coding: [BILLING_CLAIM_TASK_CODING] },
-        for: { reference: 'Patient/patient-1' },
+        for: { reference: `Patient/${patientId}` },
         encounter: task.encounter,
         authoredOn: expect.any(String),
       })
     );
     const { ifNoneExist } = billing.fhir.create.mock.calls[0][1];
     expect(ifNoneExist).toContainEqual({ name: 'encounter', value: task.encounter?.reference });
+    expect(clinical.fhir.search).not.toHaveBeenCalled();
     expect(createClaim).not.toHaveBeenCalled();
   });
 
   it('reuses the failed task when the encounter is signed again', async () => {
-    expect(JSON.parse((await invoke(createTask, { encounterId })).body)).toEqual({ taskId: task.id });
+    expect(JSON.parse((await invoke(createTask, { encounterId, patientId })).body)).toEqual({ taskId: task.id });
     const filters = billing.fhir.search.mock.lastCall![0].params;
     expect(filters.find(({ name }: { name: string }) => name === 'status').value.split(',')).toContain('failed');
     expect(billing.fhir.create).not.toHaveBeenCalled();
@@ -110,7 +112,7 @@ describe('billing claim tasks', () => {
     billing.fhir.search.mockImplementation(async ({ resourceType }) => ({
       unbundle: () => (resourceType === type ? [{ resourceType, id: 'existing' }] : []),
     }));
-    const response = await invoke(createTask, { encounterId });
+    const response = await invoke(createTask, { encounterId, patientId });
     expect(JSON.parse(response.body)).toEqual({ [type === 'Claim' ? 'claimId' : 'taskId']: 'existing' });
     expect(billing.fhir.create).not.toHaveBeenCalled();
   });
