@@ -40,6 +40,11 @@ vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.f
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
 vi.mock('../../../src/shared/chart-data', () => ({ chartDataResourceHasMetaTagByCode: vi.fn() }));
+// These tests describe candid-only refund paths, which exist only with non-insurance
+// organizations off — with the flag on, shouldUseCandid throws on candid-routing configs.
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({
+  FEATURE_FLAGS_CONFIG: { customOrganizationsEnabled: false },
+}));
 
 // ── Imports ────────────────────────────────────────────────────────────────────
 
