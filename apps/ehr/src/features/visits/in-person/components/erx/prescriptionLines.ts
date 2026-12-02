@@ -45,6 +45,8 @@ import {
   OrderPrescriptionInput,
   PrescriptionAllergy,
   PrescriptionVitals,
+  PRODUCT_QUALIFIER_BY_RXNORM_TERM_TYPE,
+  ProductCode,
   QUANTITY_UNITS,
   QuantityUnit,
 } from 'utils/lib/types/api/order-prescription.types';
@@ -213,6 +215,7 @@ export const compoundLineOf = ({ description, dosageForm, ingredients }: Compoun
             ndc: ingredient.ndc,
             description: ingredient.description,
             ...(ingredient.rxcui ? { rxcui: ingredient.rxcui } : {}),
+            ...(ingredient.tty ? { tty: ingredient.tty } : {}),
             ...(ingredient.schedule !== undefined ? { schedule: ingredient.schedule } : {}),
           },
         }
@@ -689,11 +692,13 @@ export const productOf = (drug: MedicationSearchDrug, strength: MedicationStreng
 /** A product's structured details, those it has. */
 export const productDetailsOf = ({
   rxcui,
+  tty,
   doseForm,
   ingredients,
   schedule,
 }: MedicationProductDetails): MedicationProductDetails => ({
   ...(rxcui !== undefined ? { rxcui } : {}),
+  ...(tty !== undefined ? { tty } : {}),
   ...(doseForm !== undefined ? { doseForm } : {}),
   ...(ingredients !== undefined ? { ingredients } : {}),
   ...(schedule !== undefined ? { schedule } : {}),
@@ -1102,11 +1107,18 @@ export const prescriptionLineToOrder = (line: PrescriptionLine, context: OrderCo
   return {
     ...common,
     ndc: medication.ndc,
+    ...productCodesOf(medication),
     medicationDescription: medication.description.trim(),
     substitutionAllowed: line.substitutionAllowed,
     // The blanks, kept on the prescription for a re-fill, also when the directions were typed over them.
     ...(hasDirectionsBlanks(line) ? { metadata: prescriptionLineMetadata(line) } : {}),
   };
+};
+
+const productCodesOf = ({ rxcui, tty }: { rxcui?: string; tty?: string }): { productCodes?: ProductCode[] } => {
+  const qualifier =
+    tty && PRODUCT_QUALIFIER_BY_RXNORM_TERM_TYPE[tty as keyof typeof PRODUCT_QUALIFIER_BY_RXNORM_TERM_TYPE];
+  return rxcui && qualifier ? { productCodes: [{ code: rxcui, qualifier }] } : {};
 };
 
 /** The compound as entered (as a quick pick saves it, and as the order converts it), for one that passed
@@ -1224,6 +1236,7 @@ export const compoundOrderIngredients = (
       return {
         description: ingredient.description,
         ...(ingredient.ndc ? { ndc: ingredient.ndc } : {}),
+        ...(ingredient.ndc ? productCodesOf(ingredient) : {}),
         ...(strength ? { strength } : {}),
         quantityValue: sent[i].value,
         quantityUnit: sent[i].unit,
@@ -1242,6 +1255,7 @@ const compoundIngredientToOrder = (ingredient: CompoundIngredientLine): Compound
           description: product.description.trim(),
           ndc: product.ndc,
           ...(product.rxcui ? { rxcui: product.rxcui } : {}),
+          ...(product.tty ? { tty: product.tty } : {}),
           ...(product.schedule !== undefined ? { schedule: product.schedule } : {}),
         }
       : { description: ingredient.typed?.trim() ?? '', typedNotControlled: true as const }),

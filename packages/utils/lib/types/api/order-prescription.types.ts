@@ -109,6 +109,8 @@ export interface CompoundIngredientInput {
   description: string;
   ndc?: string;
   rxcui?: string;
+  /** RxNorm's term type of the RxCUI (`MedicationProductDetails`), for sending it as the ingredient's RxNorm code. */
+  tty?: string;
   /** The picked product's DEA schedule (`MedicationProductDetails`), so a quick pick's controlled ingredient stays so. */
   schedule?: number;
   /** Set on a typed-in ingredient (no NDC): the prescriber confirmed it is not a controlled substance. */
@@ -136,6 +138,8 @@ export interface CompoundInput {
 export interface CompoundOrderIngredient {
   description: string;
   ndc?: string;
+  /** The ingredient's product codes, sent with its NDC (at most 5). */
+  productCodes?: ProductCode[];
   strength?: { value?: string; form?: string; unit?: string };
   quantityValue: number;
   quantityUnit: QuantityUnit;
@@ -184,8 +188,16 @@ interface OrderPrescriptionCommonInput {
 }
 
 /** A prescription for one product. */
+export const PRODUCT_QUALIFIER_BY_RXNORM_TERM_TYPE = { SCD: 'SCD', SBD: 'SBD', GPCK: 'GPK', BPCK: 'BPK' } as const;
+
+export interface ProductCode {
+  code: string;
+  qualifier: (typeof PRODUCT_QUALIFIER_BY_RXNORM_TERM_TYPE)[keyof typeof PRODUCT_QUALIFIER_BY_RXNORM_TERM_TYPE];
+}
+
 export interface OrderProductPrescriptionInput extends OrderPrescriptionCommonInput {
   ndc: string;
+  productCodes?: ProductCode[];
   compound?: never;
   /** The blanks the directions were written from, kept on the prescription for a re-fill (at most 10000 characters as
    * JSON); none when the directions were typed. A compound's are always typed. */

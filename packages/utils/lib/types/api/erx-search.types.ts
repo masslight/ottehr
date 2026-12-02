@@ -14,6 +14,8 @@ export interface MedicationIngredient {
 export interface MedicationProductDetails {
   /** Its RxNorm RxCUI (generic or brand), for looking the product up in dosing or suggestion data. */
   rxcui?: string;
+  /** RxNorm's term type of the RxCUI: SCD or SBD for a drug, GPCK or BPCK for a pack. */
+  tty?: string;
   /** The RxNorm dose form name, exactly as RxNorm spells it. */
   doseForm?: string;
   ingredients?: MedicationIngredient[];

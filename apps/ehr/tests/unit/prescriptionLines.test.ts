@@ -1021,6 +1021,35 @@ describe('prescriptionLineToOrder', () => {
     });
   });
 
+  describe('RxNorm code of the product', () => {
+    const context = {
+      patientId: 'patient-1',
+      practitionerId: 'practitioner-1',
+      encounterId: 'encounter-1',
+      pharmacy: PHARMACY,
+    };
+    const withProduct = (details: { rxcui?: string; tty?: string }): PrescriptionLine => ({
+      ...complete(),
+      medication: { ...complete().medication!, ...details },
+    });
+
+    it('sends the RxCUI with its term type when the product is a prescribable RxNorm drug', () => {
+      expect(prescriptionLineToOrder(withProduct({ rxcui: '308189', tty: 'SCD' }), context)).toMatchObject({
+        ndc: '00093310901',
+        productCodes: [{ code: '308189', qualifier: 'SCD' }],
+      });
+    });
+
+    it.each([
+      ['no term type, as a product picked before the search returned one', { rxcui: '308189' }],
+      ['a term type that is not a prescribable product', { rxcui: '723', tty: 'IN' }],
+      ['no RxCUI', { rxcui: undefined, tty: 'SCD' }],
+    ])('sends the NDC alone for a product with %s', (_name, details) => {
+      const order = prescriptionLineToOrder(withProduct(details), context);
+      expect(order).not.toHaveProperty('productCodes');
+    });
+  });
+
   // A half in words on screen and to the pharmacy (ISMP lists "1/2 tablet" as read as 1 or 2 tablets, decision 78);
   // other parts ASCII to the pharmacy.
   it('writes a half in words on the line and in the directions sent, and other fractions in ASCII', () => {
