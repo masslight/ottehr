@@ -8,7 +8,7 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Visit details page → "Report Issue" button',
-  notes: 'Initial empty state (submit disabled until details are typed).',
+  notes: 'Initial empty state.',
   render: () => (
     <ReportIssueDialog
       open

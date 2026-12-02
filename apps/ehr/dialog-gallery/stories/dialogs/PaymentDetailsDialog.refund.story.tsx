@@ -9,7 +9,7 @@ export default defineStory({
   kind: 'form',
   where: 'Payment Details dialog → "Refund Payment"',
   notes:
-    'PaymentActionDialog (file-private) stacked on top of Payment Details; card payment, refund amount prefilled with the full remaining amount, reason not yet chosen (submit disabled). canManagePayments=true (Billing Admin).',
+    'PaymentActionDialog (file-private) stacked on top of Payment Details; card payment, refund amount prefilled with the full remaining amount, reason not yet chosen. canManagePayments=true (Billing Admin).',
   render: () => (
     <PaymentDetailsDialog
       open

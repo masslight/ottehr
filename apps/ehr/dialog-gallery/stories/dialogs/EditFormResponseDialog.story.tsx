@@ -54,7 +54,7 @@ export default defineStory({
   kind: 'form',
   where: 'Visit details page / patient forms card → edit a submitted form',
   notes:
-    'Mock three-question practice-managed form with submitted answers; body is the shared PagedQuestionnaire (patient-paperwork inputs). Untouched, so Save is disabled.',
+    'Mock three-question practice-managed form with submitted answers; body is the shared PagedQuestionnaire (patient-paperwork inputs). Untouched; Save on an untouched form just closes it.',
   render: () => (
     <EditFormResponseDialog form={form} patientId="patient-1" onClose={() => undefined} onSaved={() => undefined} />
   ),
