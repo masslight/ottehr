@@ -42,6 +42,21 @@ const syncCommentState = (): void => {
 const restoreComment = (field: string, entry: ExamObservationDTO | undefined): void =>
   rollbackObservations(useRosObservationsStore, { [field]: entry });
 
+/**
+ * Loads the server's copy of the ROS into the store, as the visit layout does each time the exam
+ * section is read — what `update(observations, true)` does, without the hook, so a caller that
+ * only hydrates (useChartData) doesn't subscribe to the ROS and pending-field stores.
+ */
+export const hydrateRosObservations = (observations: ExamObservationDTO[]): void => {
+  syncCommentState();
+  // A server copy must not overwrite a comment that is being edited or saved.
+  const { counts } = usePendingObservationFieldsStore.getState();
+  const incoming = observations.filter((o) => !(COMMENT_FIELDS.has(o.field) && counts[o.field]));
+  incoming.filter((o) => COMMENT_FIELDS.has(o.field)).forEach((o) => committedComments.set(o.field, o));
+  useRosObservationsStore.setState(arrayToObject(incoming));
+  useRosObservationsInitializationStore.setState({ hasInitialData: true });
+};
+
 export function useRosObservations(): {
   update: (observations: ExamObservationDTO[], noFetch?: boolean) => void;
   /** `generation` is the store generation the edit was made in; a stale edit is dropped. */
@@ -70,12 +85,7 @@ export function useRosObservations(): {
       const generation = getRosStoreGeneration();
 
       if (noFetch) {
-        // A server copy must not overwrite a comment that is being edited or saved.
-        const { counts } = usePendingObservationFieldsStore.getState();
-        const incoming = observations.filter((o) => !(COMMENT_FIELDS.has(o.field) && counts[o.field]));
-        incoming.filter((o) => COMMENT_FIELDS.has(o.field)).forEach((o) => committedComments.set(o.field, o));
-        useRosObservationsStore.setState(arrayToObject(incoming));
-        useRosObservationsInitializationStore.setState({ hasInitialData: true });
+        hydrateRosObservations(observations);
         return Promise.resolve(true);
       }
 

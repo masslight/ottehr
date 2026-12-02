@@ -43,10 +43,10 @@ vi.mock('../stores/appointment/appointment.store', () => ({
 }));
 
 vi.mock('../../telemed/hooks/useExamObservations', () => ({
-  useExamObservations: () => ({ update: vi.fn() }),
+  hydrateExamObservations: vi.fn(),
 }));
 vi.mock('./useRosObservations', () => ({
-  useRosObservations: () => ({ update: vi.fn() }),
+  hydrateRosObservations: vi.fn(),
 }));
 
 const ENCOUNTER_ID = 'encounter-123';

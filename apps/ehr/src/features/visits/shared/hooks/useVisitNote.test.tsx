@@ -40,10 +40,10 @@ vi.mock('../stores/appointment/appointment.store', () => ({
 
 // The exam and ROS stores are hydrated from the exam section by the compat hook; they are not under test.
 vi.mock('../../telemed/hooks/useExamObservations', () => ({
-  useExamObservations: () => ({ update: vi.fn() }),
+  hydrateExamObservations: vi.fn(),
 }));
 vi.mock('./useRosObservations', () => ({
-  useRosObservations: () => ({ update: vi.fn() }),
+  hydrateRosObservations: vi.fn(),
 }));
 
 const ENCOUNTER_ID = 'encounter-123';

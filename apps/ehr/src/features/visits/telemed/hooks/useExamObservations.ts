@@ -26,6 +26,21 @@ const arrayToObject: (array: ExamObservationDTO[]) => ExamRecord = (array) =>
 
 const objectToArray: (object: ExamRecord) => ExamObservationDTO[] = (object) => Object.values(object);
 
+/**
+ * Loads the server's copy of the exam into the store, as the visit layout does each time the exam
+ * section is read — what `update(observations, true)` does, without the hook. useChartData is called
+ * by the visit layout, sidebar, header and more; calling the hook there subscribed every one of them
+ * to the exam, so each comment keystroke and save re-rendered them all.
+ */
+export const hydrateExamObservations = (observations: ExamObservationDTO[] | undefined): void => {
+  if (!observations) {
+    return;
+  }
+
+  useExamObservationsStore.setState(arrayToObject(observations));
+  useExamObservationsInitializationStore.setState({ hasInitialData: true });
+};
+
 /** Whether an observation holds anything a "Clear Exam" would remove. */
 const isSet = (observation: ExamObservationDTO): boolean =>
   observation.value === true || !!observation.note?.trim() || !!observation.components?.length;

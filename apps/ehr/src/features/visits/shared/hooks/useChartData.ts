@@ -4,7 +4,7 @@ import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
 import { ObservationDTO } from 'utils/lib/types/data/screening-questions/types';
-import { useExamObservations } from '../../telemed/hooks/useExamObservations';
+import { hydrateExamObservations } from '../../telemed/hooks/useExamObservations';
 import type { ChartDataResponse, ChartDataState } from '../stores/appointment/appointment.store';
 import { invalidateChartSections, visitNoteQueryKey } from './chartSectionCache';
 import {
@@ -13,7 +13,7 @@ import {
   readLegacyChartData,
   upsertObservation,
 } from './legacyChartData';
-import { useRosObservations } from './useRosObservations';
+import { hydrateRosObservations } from './useRosObservations';
 import { useVisitNote } from './useVisitNote';
 
 type ChartDataStateUpdater = Partial<ChartDataState> | ((state: ChartDataState) => Partial<ChartDataState>);
@@ -62,8 +62,6 @@ export const useChartData = ({
   encounterId?: string;
 } = {}): UseChartDataResult => {
   const queryClient = useQueryClient();
-  const { update: updateExamObservations } = useExamObservations();
-  const { update: updateRosObservations } = useRosObservations();
 
   const visitNote = useVisitNote({
     appointmentId,
@@ -90,8 +88,11 @@ export const useChartData = ({
   const exam = note?.exam;
   useSuccessQuery(exam, (data) => {
     if (!data || !shouldUpdateExams) return;
-    updateExamObservations(data.examObservations, true);
-    updateRosObservations(data.rosObservations ?? [], true);
+    // Plain store writes, not the observation hooks: every component that calls useChartData would
+    // otherwise be subscribed to the exam, the ROS and their pending fields, and re-render on each
+    // keystroke and save of a provider comment.
+    hydrateExamObservations(data.examObservations);
+    hydrateRosObservations(data.rosObservations ?? []);
   });
 
   const setPartialChartData = useCallback(
