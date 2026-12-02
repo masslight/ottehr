@@ -9,6 +9,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (hoisted before imports) ─────────────────────────────────────────────
 
+// These tests describe legacy Candid claims routing, which only exists with non-insurance
+// organizations off — flag-on, shouldUseCandid throws on candid-routing configs by design.
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({
+  FEATURE_FLAGS_CONFIG: { customOrganizationsEnabled: false },
+}));
+
 vi.mock('../../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 vi.mock('../../../src/shared/auth', () => ({
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('token'),
