@@ -404,9 +404,19 @@ describe('ERAList', () => {
     expect(searchBillingErasMock).toHaveBeenCalledTimes(searchesBefore);
     expect(within(dialog).queryByText(/Failed to update/)).not.toBeInTheDocument();
 
+    // the refresh is slow too: a retry must wait for it, or an older search could land last
+    let resolveSearch!: (result: { eras: EraListItem[]; total: number }) => void;
+    searchBillingErasMock.mockImplementationOnce(() => new Promise((resolve) => (resolveSearch = resolve)));
     await act(async () => resolveSlow());
 
+    await waitFor(() => expect(searchBillingErasMock).toHaveBeenCalledTimes(searchesBefore + 1));
+    expect(within(dialog).getByRole('button', { name: 'Add tag' })).toBeDisabled();
+    expect(within(dialog).queryByText(/Failed to update/)).not.toBeInTheDocument();
+
+    await act(async () => resolveSearch({ eras: [era({ id: 'm' })], total: 1 }));
+
     expect(await within(dialog).findByText('Failed to update 1 of 3 ERAs: version conflict')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Add tag' })).toBeEnabled();
     expect(searchBillingErasMock).toHaveBeenCalledTimes(searchesBefore + 1);
   });
 });

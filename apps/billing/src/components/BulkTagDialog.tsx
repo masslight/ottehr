@@ -53,10 +53,16 @@ export function BulkTagDialog({
     if (targetIds.length === 0 || !value) return;
     setSubmitting(true);
     setError(undefined);
-    // Wait for every update: one failing doesn't stop the others from committing, so the dialog
-    // stays busy until all have settled and the list is refreshed either way.
+    // Wait for every update: one failing doesn't stop the others from committing. The list is then
+    // refreshed either way, and the dialog stays busy until that refresh lands too, so a quick retry
+    // can't start a second search whose older response overwrites the retried tags.
     const results = await Promise.allSettled(targetIds.map((id) => tagRecord(id, action, value)));
-    void refetch();
+    try {
+      await refetch();
+    } catch (err) {
+      // the list reports its own load errors; the tag updates' outcome is still worth showing
+      console.error('Failed to refresh after tagging:', err);
+    }
     setSubmitting(false);
 
     const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
