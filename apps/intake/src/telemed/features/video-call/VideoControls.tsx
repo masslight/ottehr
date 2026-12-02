@@ -50,6 +50,16 @@ export const VideoControls: FC = () => {
 
   const microphoneFailure = mediaInputFailures.microphone;
   const cameraFailure = mediaInputFailures.camera;
+  const cameraLabel = isVideoEnabled
+    ? 'Turn camera off'
+    : cameraFailure
+    ? 'Camera not working, try again'
+    : 'Turn camera on';
+  const microphoneLabel = microphoneFailure
+    ? 'Microphone not working, try again'
+    : muted
+    ? 'Unmute microphone'
+    : 'Mute microphone';
   const visibleFailures = MEDIA_INPUT_KINDS.flatMap((kind) => {
     const failure = mediaInputFailures[kind];
     return failure && dismissedFailures[kind] !== failure ? [{ kind, failure }] : [];
@@ -137,7 +147,11 @@ export const VideoControls: FC = () => {
           py: 2,
         }}
       >
-        <IconButtonContained onClick={handleCameraClick} variant={isVideoEnabled ? undefined : 'disabled'}>
+        <IconButtonContained
+          aria-label={cameraLabel}
+          onClick={handleCameraClick}
+          variant={isVideoEnabled ? undefined : 'disabled'}
+        >
           {cameraFailure ? (
             <FailedDeviceBadge>
               <VideocamOffIcon sx={{ color: otherColors.white }} />
@@ -149,6 +163,7 @@ export const VideoControls: FC = () => {
           )}
         </IconButtonContained>
         <IconButtonContained
+          aria-label={microphoneLabel}
           onClick={handleMicrophoneClick}
           variant={!muted && !microphoneFailure ? undefined : 'disabled'}
         >

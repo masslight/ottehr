@@ -239,6 +239,33 @@ describe('VideoControls', () => {
     expect(chime.audioVideo.startAudioInput).not.toHaveBeenCalled();
   });
 
+  test('names the camera and microphone buttons by what a tap does', () => {
+    renderControls();
+
+    expect(screen.getByRole('button', { name: 'Turn camera on' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mute microphone' })).toBeTruthy();
+  });
+
+  test('names a failed device on its button, so it is still announced after the alert is closed', async () => {
+    useVideoCallStore.setState({
+      mediaInputFailures: {
+        microphone: getMediaInputFailure(browserDenial()),
+        camera: getMediaInputFailure(browserDenial()),
+      },
+    });
+    renderControls();
+    for (const closeButton of screen.getAllByRole('button', { name: 'Close' })) {
+      await userEvent.click(closeButton);
+    }
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    expect(screen.getByRole('button', { name: 'Camera not working, try again' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Microphone not working, try again' }));
+
+    expect(chime.audioVideo.startAudioInput).toHaveBeenCalledWith('mic-1');
+    expect(chime.toggleMute).not.toHaveBeenCalled();
+  });
+
   test('shows a closed alert again when the same failure returns after the device recovered', async () => {
     chime.audioVideo.startVideoInput.mockRejectedValue(browserDenial());
     renderControls();
