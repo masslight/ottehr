@@ -99,7 +99,13 @@ import {
 import { zambdaApiUrlOverride } from 'utils/lib/helpers/zambda-api-url-override';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { STATE_CODES } from 'utils/lib/types/common';
-import { CLAIM_TAG_SYSTEM, ERA_SOURCE, EraSource, ndcToDigits } from 'utils/lib/types/data/billing/billing.constants';
+import {
+  CLAIM_TAG_SYSTEM,
+  ERA_SOURCE,
+  ERA_TAG_SYSTEM,
+  EraSource,
+  ndcToDigits,
+} from 'utils/lib/types/data/billing/billing.constants';
 import {
   BillingInsuranceType,
   BillingPolicyHolderInput,
@@ -799,12 +805,40 @@ export async function fetchDefinedTagNames(oystehr: Oystehr): Promise<Set<string
 }
 
 export async function countClaimsByTag(oystehr: Oystehr, tagNames: string[]): Promise<Map<string, number | undefined>> {
+  return countResourcesByTag(oystehr, 'Claim', CLAIM_TAG_SYSTEM, tagNames);
+}
+
+export async function countErasByTag(oystehr: Oystehr, tagNames: string[]): Promise<Map<string, number | undefined>> {
+  return countResourcesByTag(oystehr, 'PaymentReconciliation', ERA_TAG_SYSTEM, tagNames);
+}
+
+// How many claims and ERAs carry each tag; undefined when either count could not be read.
+export async function countTagUsage(oystehr: Oystehr, tagNames: string[]): Promise<Map<string, number | undefined>> {
+  const [claimCounts, eraCounts] = await Promise.all([
+    countClaimsByTag(oystehr, tagNames),
+    countErasByTag(oystehr, tagNames),
+  ]);
+  return new Map(
+    tagNames.map((name) => {
+      const claims = claimCounts.get(name);
+      const eras = eraCounts.get(name);
+      return [name, claims === undefined || eras === undefined ? undefined : claims + eras];
+    })
+  );
+}
+
+async function countResourcesByTag(
+  oystehr: Oystehr,
+  resourceType: 'Claim' | 'PaymentReconciliation',
+  tagSystem: string,
+  tagNames: string[]
+): Promise<Map<string, number | undefined>> {
   const counts = new Map<string, number | undefined>();
   if (tagNames.length === 0) return counts;
 
   const requests: BatchInputGetRequest[] = tagNames.map((name) => ({
     method: 'GET',
-    url: `Claim?_tag=${CLAIM_TAG_SYSTEM}|${name}&_total=accurate&_count=0`,
+    url: `${resourceType}?_tag=${tagSystem}|${name}&_total=accurate&_count=0`,
   }));
 
   const batchResult = await oystehr.fhir.batch<FhirResource>({ requests });
@@ -815,6 +849,13 @@ export async function countClaimsByTag(oystehr: Oystehr, tagNames: string[]): Pr
   });
 
   return counts;
+}
+
+// The names of the tags applied to an ERA.
+export function getEraTagNames(era: PaymentReconciliation): string[] {
+  return (era.meta?.tag ?? [])
+    .filter((tag) => tag.system === ERA_TAG_SYSTEM && tag.code)
+    .map((tag) => tag.code as string);
 }
 
 // A claim's billable period spans its service lines: the earliest service start and the latest

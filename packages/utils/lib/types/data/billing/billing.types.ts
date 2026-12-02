@@ -199,6 +199,7 @@ export interface EraListItem {
   claimCount: number;
   matchedCount: number;
   unmatchedCount: number;
+  tags: string[];
 }
 
 // One adjudicated ERA service line (835 SVC loop), joined back to the submitted claim's line via
@@ -333,6 +334,7 @@ export interface EraDetailResponse {
   x12: string;
   claims: EraClaimListItem[];
   attachments: EraAttachment[];
+  tags: string[];
   // manual remits only: the remit as keyed in, and who keyed it
   manualEntry?: ManualEraEntry;
 }
