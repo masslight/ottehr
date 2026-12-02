@@ -56,7 +56,7 @@ describe('create-nursing-order integration — happy path', () => {
       // best-effort
     }
     await cleanup();
-  });
+  }, 60_000);
 
   it('creates a nursing order for an encounter', async () => {
     const response = await oystehrZambdas.zambda.execute({
