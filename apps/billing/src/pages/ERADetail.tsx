@@ -24,9 +24,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ERA_SOURCE } from 'utils/lib/types/data/billing/billing.constants';
@@ -34,7 +34,7 @@ import { EraClaimListItem, EraDetailResponse, EraPayee } from 'utils/lib/types/d
 import { formatCurrency, formatTaxId } from 'utils/lib/utils/convert';
 import { downloadEraAttachment, getBillingEraDetail, unmatchClaimResponse, voidBillingEra } from '../api/api';
 import { AttachmentsSection } from '../components/attachments/AttachmentsSection';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ExportX12Dialog } from '../components/ExportX12Dialog';
 import { MatchClaimDialog } from '../components/MatchClaimDialog';
@@ -52,7 +52,7 @@ const payeeRows = (payee: EraPayee): { label: string; value: string }[] =>
     { label: 'Tax ID', value: payee.taxId ? formatTaxId(payee.taxId) : '' },
   ].filter((row) => row.value);
 
-const currencyCol = (field: string, headerName: string, width: number): GridColDef => ({
+const currencyCol = (field: string, headerName: string, width: number): DataTableColumn => ({
   field,
   headerName,
   width,
@@ -86,12 +86,11 @@ export default function ERADetail(): ReactElement {
   const [voidError, setVoidError] = useState<string | null>(null);
   const voided = era?.status === 'voided';
 
-  const claimColumns: GridColDef[] = [
+  const claimColumns: DataTableColumn[] = [
     {
       field: 'claimId',
       headerName: 'Claim ID',
       width: 320,
-      display: 'flex',
       renderCell: ({ value, row }) => {
         if (!row.matched) {
           if (voided) return '—';
@@ -127,7 +126,6 @@ export default function ERADetail(): ReactElement {
       headerName: 'Status',
       width: 140,
       valueGetter: (_value: unknown, row: EraClaimListItem) => (row.matched ? 'Matched' : 'Unmatched'),
-      display: 'flex',
       renderCell: ({ row }) => (
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Chip
@@ -366,18 +364,14 @@ export default function ERADetail(): ReactElement {
               )}
             </Box>
 
-            <DataGridPro
+            <BillingDataTable
               rows={filteredClaims}
               columns={claimColumns}
               getRowId={(row) => row.claimId}
               onRowClick={(params) => navigate(`/eras/${id}/claims/${params.id}`)}
-              disableRowSelectionOnClick
-              disableColumnMenu
               autoHeight
               pageSizeOptions={[25, 50]}
               initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-              slots={dataGridSlots()}
-              sx={{ ...dataGridSx }}
             />
           </TabPanel>
         </TabContext>

@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { BillingOutreachTask } from 'utils/lib/types/data/billing/billing.types';
 import { describe, expect, it, vi } from 'vitest';
 import { OutreachTracker } from '../../src/components/OutreachTracker';
+import { findTableRow, getTableRow } from './dataTableQueries';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), retry: vi.fn(), client: {} }));
 vi.mock('../../src/api/api', () => ({
@@ -14,33 +14,6 @@ vi.mock('../../src/api/api', () => ({
 }));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: mocks.client }) }));
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
-
-// Render cells without relying on grid layout in jsdom.
-vi.mock('@mui/x-data-grid-pro', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@mui/x-data-grid-pro')>()),
-  DataGridPro: ({
-    rows,
-    columns,
-  }: {
-    rows: BillingOutreachTask[];
-    columns: {
-      field: string;
-      renderCell?: (params: { row: BillingOutreachTask; value: ReactNode }) => ReactNode;
-      valueGetter?: (value: undefined, row: BillingOutreachTask) => ReactNode;
-    }[];
-  }) => (
-    <div>
-      {rows.map((row) => (
-        <div key={row.id} data-testid={`row-${row.id}`}>
-          {columns.map((column) => {
-            const value = column.valueGetter?.(undefined, row);
-            return <span key={column.field}>{column.renderCell?.({ row, value }) ?? value}</span>;
-          })}
-        </div>
-      ))}
-    </div>
-  ),
-}));
 
 const task = (overrides: Partial<BillingOutreachTask>): BillingOutreachTask => ({
   id: 'task-1',
@@ -81,13 +54,13 @@ describe('Outreach Tracker', () => {
     const user = userEvent.setup();
     render(<OutreachTracker />, { wrapper: MemoryRouter });
 
-    const failed = within(await screen.findByTestId('row-task-1'));
+    const failed = within(await findTableRow('task-1'));
     expect(failed.getByText('Card declined')).toBeVisible();
     expect(failed.getByRole('link', { name: '$125.00' })).toHaveAttribute('href', '/claims/claim-1');
-    const pending = within(screen.getByTestId('row-task-2'));
+    const pending = within(getTableRow('task-2'));
     expect(pending.getByText('Send Notification (SMS, Email)')).toBeVisible();
     expect(pending.getByRole('button', { name: 'Cancel' })).toBeVisible();
-    expect(within(screen.getByTestId('row-task-3')).getByText('sms: not sent')).toBeVisible();
+    expect(within(getTableRow('task-3')).getByText('sms: not sent')).toBeVisible();
     await user.click(failed.getByRole('button', { name: 'Retry' }));
 
     expect(mocks.retry).toHaveBeenCalledWith(mocks.client, { taskId: 'task-1' });

@@ -1,37 +1,14 @@
 import { Box, Button, DialogActions, Divider, Popover, TextField, TextFieldProps } from '@mui/material';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { CalendarIcon, PickersActionBarProps } from '@mui/x-date-pickers-pro';
-import {
-  DatePicker,
-  DateRange,
-  DateRangeCalendar,
-  DateTimePicker,
-  LocalizationProvider,
-  RangePosition,
-} from '@mui/x-date-pickers-pro';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
+import { CalendarIcon } from '@mui/x-date-pickers/icons';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { PickersActionBarProps } from '@mui/x-date-pickers/PickersActionBar';
 import { DateTime } from 'luxon';
 import { MouseEvent, ReactElement, ReactNode, useState } from 'react';
+import { RangeCalendar } from 'ui-components/lib/components/RangeCalendar';
 import { DISPLAY_DATE_AND_TIME_FORMAT, DISPLAY_DATE_FORMAT } from 'utils/lib/utils/dateUtils';
-
-const RANGE_CALENDAR_SX = {
-  '& .MuiPickersCalendarHeader-labelContainer': {
-    cursor: 'default',
-    '&::after': {
-      borderLeft: '5px solid transparent',
-      borderRight: '5px solid transparent',
-      borderTop: '5px solid currentColor',
-      content: '""',
-      display: 'inline-block',
-      marginLeft: 0.5,
-    },
-  },
-  '& .MuiDateRangePickerDay-day': {
-    transform: 'none !important',
-    '& > *': {
-      transform: 'none !important',
-    },
-  },
-} as const;
 
 const parseIsoDate = (value: string, timezone?: string): DateTime | null => {
   if (!value) {
@@ -42,10 +19,6 @@ const parseIsoDate = (value: string, timezone?: string): DateTime | null => {
 };
 
 export const dateDayTestId = (isoDate: string): string => `date-day-${isoDate}`;
-
-const withDayTestId = (ownerState: { day: DateTime }): Record<string, string> => ({
-  'data-testid': dateDayTestId(ownerState.day.toISODate() ?? ''),
-});
 
 interface SharedWrapperProps {
   label?: string;
@@ -76,8 +49,6 @@ interface DateRangeInputProps extends SharedWrapperProps {
 
 const DateInputWrapper = (props: DateInputProps | DateRangeInputProps): ReactElement => {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const [pendingRange, setPendingRange] = useState<DateRange<DateTime>>([null, null]);
-  const [rangePosition, setRangePosition] = useState<RangePosition>('start');
 
   let singleDateValue: DateTime | null = null;
   let fromDateValue: DateTime | null = null;
@@ -89,13 +60,7 @@ const DateInputWrapper = (props: DateInputProps | DateRangeInputProps): ReactEle
     toDateValue = parseIsoDate(props.valueTo);
   }
 
-  const openPicker = (event: MouseEvent<HTMLElement>): void => {
-    if ('valueFrom' in props) {
-      setPendingRange([fromDateValue, toDateValue]);
-      setRangePosition('start');
-    }
-    setAnchorEl(event.currentTarget);
-  };
+  const openPicker = (event: MouseEvent<HTMLElement>): void => setAnchorEl(event.currentTarget);
 
   const closePicker = (): void => setAnchorEl(null);
 
@@ -114,21 +79,9 @@ const DateInputWrapper = (props: DateInputProps | DateRangeInputProps): ReactEle
     }
   };
 
-  const handleRangeChange = (value: DateRange<DateTime>): void => {
-    if ('valueFrom' in props) {
-      if (rangePosition === 'start') {
-        setPendingRange([value[0], null]);
-        setRangePosition('end');
-        return;
-      }
-      const [start, end] = value;
-      if (start && end) {
-        commitRange(start, end);
-        closePicker();
-      } else {
-        setPendingRange(value);
-      }
-    }
+  const handleRangeComplete = (start: DateTime, end: DateTime): void => {
+    commitRange(start, end);
+    closePicker();
   };
 
   const handleTodayClick = (): void => {
@@ -206,14 +159,11 @@ const DateInputWrapper = (props: DateInputProps | DateRangeInputProps): ReactEle
               horizontal: 'left',
             }}
           >
-            <DateRangeCalendar
-              calendars={1}
-              sx={RANGE_CALENDAR_SX}
-              value={pendingRange}
-              onChange={handleRangeChange}
-              rangePosition={rangePosition}
-              onRangePositionChange={setRangePosition}
-              slotProps={{ day: withDayTestId }}
+            <RangeCalendar
+              value={[fromDateValue, toDateValue]}
+              rangeMode
+              onComplete={handleRangeComplete}
+              dayTestId={dateDayTestId}
             />
             <DialogActions>
               <DatePickerActionBarContent onSetToday={handleTodayClick} />

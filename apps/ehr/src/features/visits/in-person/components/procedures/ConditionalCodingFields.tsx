@@ -11,8 +11,8 @@ import {
   Typography,
 } from '@mui/material';
 import { Stack } from '@mui/system';
+import { LocalizationProvider, TimePicker } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { LocalizationProvider, TimePicker } from '@mui/x-date-pickers-pro';
 import { DateTime } from 'luxon';
 import { FC, useState } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';

@@ -11,11 +11,11 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ReportDateWindowParams } from 'utils/lib/types/data/billing/billing.schemas';
 import {
@@ -24,7 +24,7 @@ import {
 } from 'utils/lib/types/data/billing/billing.types';
 import { CLAIM_PROVENANCE_ACTIVITY } from 'utils/lib/types/data/billing/claim-history';
 import { getBillingProductivityReport } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { ReportStatusBar, sameWindow, windowParamsOf } from '../components/ReportStatusBar';
 import { useBillingReport } from '../hooks/useBillingReport';
 import { useBillingReportHistory } from '../hooks/useBillingReportHistory';
@@ -42,13 +42,12 @@ const ACTIVITY_COLUMNS: { code: string; label: string }[] = [
   { code: CLAIM_PROVENANCE_ACTIVITY.delete.code ?? '', label: 'Deleted' },
 ];
 
-const columns: GridColDef[] = [
+const columns: DataTableColumn[] = [
   {
     field: 'actorName',
     headerName: 'User',
     flex: 1,
     minWidth: 200,
-    display: 'flex',
     renderCell: (params) => {
       const row = params.row as ProductivityReportRow;
       return (
@@ -62,7 +61,7 @@ const columns: GridColDef[] = [
     },
   },
   ...ACTIVITY_COLUMNS.map(
-    (activity): GridColDef => ({
+    (activity): DataTableColumn => ({
       field: activity.code,
       headerName: activity.label,
       width: 130,
@@ -70,7 +69,6 @@ const columns: GridColDef[] = [
       headerAlign: 'right',
       sortable: true,
       valueGetter: (_value, row: ProductivityReportRow) => row.actionsByActivity[activity.code] ?? 0,
-      display: 'flex',
       renderCell: (params) => {
         const count = (params.row as ProductivityReportRow).actionsByActivity[activity.code] ?? 0;
         return count > 0 ? count.toLocaleString('en-US') : '—';
@@ -83,7 +81,6 @@ const columns: GridColDef[] = [
     width: 130,
     align: 'right',
     headerAlign: 'right',
-    display: 'flex',
     renderCell: (params) => (
       <Typography variant="body2" fontWeight={600}>
         {(params.row as ProductivityReportRow).totalActions.toLocaleString('en-US')}
@@ -103,7 +100,6 @@ const columns: GridColDef[] = [
     headerName: 'Last Action',
     width: 170,
     valueGetter: (_value, row: ProductivityReportRow) => row.lastActionAt,
-    display: 'flex',
     renderCell: (params) => {
       const value = (params.row as ProductivityReportRow).lastActionAt;
       return value ? DateTime.fromISO(value).toLocaleString(DateTime.DATETIME_MED) : '—';
@@ -268,7 +264,7 @@ export default function ProductivityReport(): ReactElement {
         <StatCard label="Active Users" value={stats.actors.toLocaleString('en-US')} />
       </Stack>
 
-      <DataGridPro
+      <BillingDataTable
         // remount on filter change so pagination resets to the first page
         key={`${actorTypeFilter}|${selectedActors.map((actor) => actor.actorRef).join(',')}`}
         autoHeight
@@ -276,16 +272,12 @@ export default function ProductivityReport(): ReactElement {
         getRowId={(row) => (row as ProductivityReportRow).actorRef}
         columns={columns}
         loading={loading}
-        disableRowSelectionOnClick
-        disableColumnMenu
         pagination
         initialState={{
           pagination: { paginationModel: { pageSize: 50 } },
           sorting: { sortModel: [{ field: 'totalActions', sort: 'desc' }] },
         }}
         pageSizeOptions={[25, 50, 100]}
-        sx={dataGridSx}
-        slots={dataGridSlots()}
       />
     </Box>
   );

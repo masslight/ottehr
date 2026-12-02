@@ -16,7 +16,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGrid, GridColDef, GridToolbarContainer, GridToolbarExport } from '@mui/x-data-grid';
 import {
   BarElement,
   CategoryScale,
@@ -32,6 +31,8 @@ import { DateTime } from 'luxon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 import { useNavigate } from 'react-router-dom';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import type { VisitsOverviewReportZambdaOutput } from 'utils/lib/types/api/visits-overview-report.types';
 import { getVisitsOverviewReport } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
@@ -319,16 +320,7 @@ export default function VisitsOverview(): React.ReactElement {
     [dateFilter, getDateRangeLabel]
   );
 
-  // Custom toolbar component with export functionality
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'visits-by-provider-report' }} />
-      </GridToolbarContainer>
-    );
-  };
-
-  const practitionerColumns: GridColDef[] = useMemo(
+  const practitionerColumns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'practitionerName',
@@ -380,7 +372,7 @@ export default function VisitsOverview(): React.ReactElement {
     }));
   }, [reportData]);
 
-  const visitsByTypeColumns: GridColDef[] = useMemo(
+  const visitsByTypeColumns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'location',
@@ -599,7 +591,7 @@ export default function VisitsOverview(): React.ReactElement {
                     Visits by Provider
                   </Typography>
                   <Box sx={{ height: 400, width: '100%' }}>
-                    <DataGrid
+                    <DataTable
                       rows={practitionerRows}
                       columns={practitionerColumns}
                       initialState={{
@@ -611,16 +603,13 @@ export default function VisitsOverview(): React.ReactElement {
                         },
                       }}
                       pageSizeOptions={[5, 10, 25]}
-                      slots={{
-                        toolbar: CustomToolbar,
-                      }}
-                      disableRowSelectionOnClick
+                      toolbar={{ columns: true, filters: true, csvExport: { fileName: 'visits-by-provider-report' } }}
                       sx={{
-                        '& .MuiDataGrid-cell': {
+                        '& .DataTable-cell': {
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                         },
-                        '& .MuiDataGrid-columnHeaderTitle': {
+                        '& .DataTable-columnHeaderTitle': {
                           fontWeight: 600,
                         },
                       }}
@@ -637,7 +626,7 @@ export default function VisitsOverview(): React.ReactElement {
                     Visits by Type
                   </Typography>
                   <Box sx={{ height: 400, width: '100%' }}>
-                    <DataGrid
+                    <DataTable
                       rows={visitsByTypeRows}
                       columns={visitsByTypeColumns}
                       initialState={{
@@ -649,16 +638,13 @@ export default function VisitsOverview(): React.ReactElement {
                         },
                       }}
                       pageSizeOptions={[5, 10, 25]}
-                      slots={{
-                        toolbar: CustomToolbar,
-                      }}
-                      disableRowSelectionOnClick
+                      toolbar={{ columns: true, filters: true, csvExport: { fileName: 'visits-by-provider-report' } }}
                       sx={{
-                        '& .MuiDataGrid-cell': {
+                        '& .DataTable-cell': {
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                         },
-                        '& .MuiDataGrid-columnHeaderTitle': {
+                        '& .DataTable-columnHeaderTitle': {
                           fontWeight: 600,
                         },
                       }}

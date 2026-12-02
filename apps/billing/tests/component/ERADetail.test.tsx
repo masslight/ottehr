@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { EraClaimRemit, EraDetailResponse } from 'utils/lib/types/data/billing/billing.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ERADetail from '../../src/pages/ERADetail';
+import { getTableRow, tableHeaders } from './dataTableQueries';
 
 const { getBillingEraDetailMock, voidBillingEraMock, downloadEraAttachmentMock, oystehrZambdaStub } = vi.hoisted(
   () => ({
@@ -36,56 +37,6 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: enqueueSnackbarMock,
   SnackbarProvider: ({ children }: { children?: ReactNode }) => children ?? null,
 }));
-
-// DataGridPro doesn't render rows under jsdom (no layout/ResizeObserver). Replace it with a
-// stand-in that renders headers, every cell (via renderCell/valueFormatter), and a per-row button
-// that drives onRowClick — enough to exercise the page's own wiring.
-vi.mock('@mui/x-data-grid-pro', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@mui/x-data-grid-pro')>();
-  return {
-    ...original,
-    DataGridPro: ({
-      rows = [],
-      columns = [],
-      getRowId,
-      onRowClick,
-    }: {
-      rows: Record<string, unknown>[];
-      columns: {
-        field: string;
-        headerName?: string;
-        renderCell?: (params: unknown) => ReactNode;
-        valueFormatter?: (value: unknown) => ReactNode;
-      }[];
-      getRowId?: (row: Record<string, unknown>) => string;
-      onRowClick?: (params: { row: Record<string, unknown>; id: string }) => void;
-    }) => (
-      <div>
-        <div data-testid="grid-headers">{columns.map((col) => col.headerName).join('|')}</div>
-        {rows.map((row) => {
-          const id = getRowId ? getRowId(row) : String(row.id);
-          return (
-            <div key={id} data-testid={`row-${id}`}>
-              <button onClick={() => onRowClick?.({ row, id })}>{`open-${id}`}</button>
-              {columns.map((col) => {
-                const value = row[col.field];
-                return (
-                  <span key={col.field}>
-                    {col.renderCell
-                      ? col.renderCell({ value, row, id })
-                      : col.valueFormatter
-                      ? col.valueFormatter(value)
-                      : (value as ReactNode)}
-                  </span>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
-    ),
-  };
-});
 
 const matchedRemit: EraClaimRemit = {
   claimResponseId: 'cr-1',
@@ -228,7 +179,7 @@ describe('ERADetail', () => {
       expect(screen.queryByRole('button', { name: 'Claim actions' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Void ERA' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Export X12' })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'open-unmatched-cr-2' }));
+      fireEvent.click(getTableRow('unmatched-cr-2'));
       expect(await screen.findByText('Reimbursement page')).toBeInTheDocument();
     }
   );
@@ -386,15 +337,15 @@ describe('ERADetail', () => {
     renderDetail();
 
     expect(await screen.findByText('CHK-100')).toBeInTheDocument();
-    expect(screen.getByTestId('grid-headers').textContent).toContain('Patient Resp');
+    expect(tableHeaders()).toContain('Patient Resp');
   });
 
   it('says whether each claim is matched, and nothing about the FHIR outcome every ERA carries', async () => {
     renderDetail();
 
     expect(await screen.findByText('CHK-100')).toBeInTheDocument();
-    expect(within(screen.getByTestId('row-c1')).getByText('Matched')).toBeInTheDocument();
-    expect(within(screen.getByTestId('row-unmatched-cr-2')).getByText('Unmatched')).toBeInTheDocument();
+    expect(within(getTableRow('c1')).getByText('Matched')).toBeInTheDocument();
+    expect(within(getTableRow('unmatched-cr-2')).getByText('Unmatched')).toBeInTheDocument();
     expect(screen.queryByText(/^(complete|queued)$/i)).not.toBeInTheDocument();
   });
 
@@ -402,7 +353,7 @@ describe('ERADetail', () => {
     renderDetail();
 
     expect(await screen.findByText('CHK-100')).toBeInTheDocument();
-    const row = within(screen.getByTestId('row-unmatched-cr-2'));
+    const row = within(getTableRow('unmatched-cr-2'));
     expect(row.getByRole('button', { name: 'Match' })).toBeInTheDocument();
   });
 
@@ -411,7 +362,7 @@ describe('ERADetail', () => {
     renderDetail();
 
     expect(await screen.findByText('CHK-100')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'open-unmatched-cr-2' }));
+    await user.click(getTableRow('unmatched-cr-2'));
     expect(await screen.findByText('Reimbursement page')).toBeInTheDocument();
   });
 });

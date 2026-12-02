@@ -1,6 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Chip, Paper, Stack, Typography } from '@mui/material';
-import { DataGridPro, GridColDef, GridRowParams } from '@mui/x-data-grid-pro';
 import Oystehr from '@oystehr/sdk';
 import { Encounter, Patient } from 'fhir/r4b';
 import { FC, ReactElement, useEffect, useState } from 'react';
@@ -9,6 +8,8 @@ import { RoundedButton } from 'src/components/RoundedButton';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
 import { useApiClients } from 'src/hooks/useAppClients';
 import styled from 'styled-components';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableRowParams } from 'ui-components/lib/components/data-table/types';
 import { FOLLOWUP_SYSTEMS } from 'utils/lib/fhir/encounter';
 
 type PatientEncountersGridProps = {
@@ -66,14 +67,13 @@ export const getFollowupStatusChip = (status: 'OPEN' | 'RESOLVED'): ReactElement
   );
 };
 
-const columns: GridColDef<Encounter>[] = [
+const columns: DataTableColumn<Encounter>[] = [
   {
     sortable: false,
     field: 'dateTime',
     headerName: 'Date & Time',
     flex: 1,
     valueGetter: (_value, row) => row.period?.start || null,
-    display: 'flex',
     renderCell: ({ value }) => {
       if (!value) return '-';
       return formatISOStringToDateAndTime(value);
@@ -84,7 +84,6 @@ const columns: GridColDef<Encounter>[] = [
     field: 'type',
     headerName: 'Type',
     flex: 1,
-    display: 'flex',
     renderCell: ({ row: { type } }) => {
       const typeCoding = type?.find(
         (t) => t.coding?.find((c) => c.system === FOLLOWUP_SYSTEMS.type.url && c.code === FOLLOWUP_SYSTEMS.type.code)
@@ -101,7 +100,6 @@ const columns: GridColDef<Encounter>[] = [
     field: 'reason',
     headerName: 'Reason',
     flex: 1,
-    display: 'flex',
     renderCell: ({ row: { reasonCode } }) => {
       if (!reasonCode) {
         return;
@@ -115,7 +113,6 @@ const columns: GridColDef<Encounter>[] = [
     field: 'answered',
     headerName: 'Answered',
     flex: 1,
-    display: 'flex',
     renderCell: ({ row: { participant } }) => {
       const answered = participant?.find(
         (p) => p.type?.find((t) => t.coding?.find((c) => c.system === FOLLOWUP_SYSTEMS.answeredUrl))
@@ -129,7 +126,6 @@ const columns: GridColDef<Encounter>[] = [
     field: 'caller',
     headerName: 'Caller',
     flex: 1,
-    display: 'flex',
     renderCell: ({ row: { participant } }) => {
       const caller = participant?.find(
         (p) => p.type?.find((t) => t.coding?.find((c) => c.system === FOLLOWUP_SYSTEMS.callerUrl))
@@ -143,7 +139,6 @@ const columns: GridColDef<Encounter>[] = [
     field: 'status',
     headerName: 'Status',
     flex: 0.5,
-    display: 'flex',
     renderCell: ({ row: { status } }) => {
       if (!status) {
         return;
@@ -202,7 +197,7 @@ export const PatientFollowupEncountersGrid: FC<PatientEncountersGridProps> = (pr
     }
   }, [oystehr, patient]);
 
-  const handleRowClick = (params: GridRowParams): void => {
+  const handleRowClick = (params: DataTableRowParams): void => {
     navigate(`followup/${params.id}`);
   };
 
@@ -221,7 +216,7 @@ export const PatientFollowupEncountersGrid: FC<PatientEncountersGridProps> = (pr
         </RoundedButton>
       </Box>
 
-      <DataGridPro
+      <DataTable
         rows={followupEncounters}
         columns={columns}
         initialState={{
@@ -237,12 +232,10 @@ export const PatientFollowupEncountersGrid: FC<PatientEncountersGridProps> = (pr
         autoHeight
         loading={loading}
         pagination
-        disableColumnMenu
         pageSizeOptions={[20]}
-        disableRowSelectionOnClick
         sx={{
           border: 0,
-          '.MuiDataGrid-columnHeaderTitle': {
+          '.DataTable-columnHeaderTitle': {
             fontWeight: 500,
           },
           cursor: 'pointer',
