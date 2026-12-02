@@ -15,6 +15,8 @@
       }
       /* MUI X paints a "Missing license key" watermark above everything when no key is set; production has one. */
       div[style*="z-index: 100000"][style*="letter-spacing"] { display: none !important; }
+      /* With animations off, a click's ripple would stay frozen on the button in the screenshot. */
+      .MuiTouchRipple-root { display: none !important; }
     </style>
   </head>
   <body>
