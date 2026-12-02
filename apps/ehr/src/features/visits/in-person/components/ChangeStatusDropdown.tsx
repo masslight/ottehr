@@ -1,4 +1,12 @@
-import { CircularProgress, FormControl, Grid, MenuItem, Select, SelectChangeEvent, Skeleton } from '@mui/material';
+import {
+  CircularProgress,
+  FormControl,
+  GridLegacy as Grid,
+  MenuItem,
+  Select,
+  SelectChangeEvent,
+  Skeleton,
+} from '@mui/material';
 import { styled } from '@mui/system';
 import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useState } from 'react';
@@ -181,9 +189,8 @@ export const ChangeStatusDropdown = ({
             {visitStatusArray
               .filter((statusTemp) => {
                 let allHiddenStatuses: Partial<VisitStatusLabel>[] = [
-                  'no show',
                   'unknown',
-                  ...(['cancelled', 'intake', 'provider', 'ready for provider', 'discharged'].filter(
+                  ...(['cancelled', 'no show', 'intake', 'provider', 'ready for provider', 'discharged'].filter(
                     (s) => s !== status
                   ) as Partial<VisitStatusLabel>[]),
                 ];

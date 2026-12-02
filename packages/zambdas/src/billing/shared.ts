@@ -78,7 +78,13 @@ import {
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getPatchBinary, getPatchOperationForNewMetaTag } from 'utils/lib/fhir/resourcePatch';
 import { ottehrCodeSystemUrl, ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
-import { extractNioIdFromReferenceUrl, getPayerId, getPayerUrl, isPayerUrl } from 'utils/lib/helpers/helpers';
+import {
+  extractNioIdFromReferenceUrl,
+  extractPayerIdFromUrl,
+  getPayerId,
+  getPayerUrl,
+  isPayerUrl,
+} from 'utils/lib/helpers/helpers';
 import {
   CODE_SYSTEM_CLAIM_SECONDARY_IDENTIFIER_TYPE,
   CODE_SYSTEM_CLAIM_TYPE,
@@ -93,7 +99,13 @@ import {
 import { zambdaApiUrlOverride } from 'utils/lib/helpers/zambda-api-url-override';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { STATE_CODES } from 'utils/lib/types/common';
-import { CLAIM_TAG_SYSTEM, ERA_SOURCE, EraSource, ndcToDigits } from 'utils/lib/types/data/billing/billing.constants';
+import {
+  asEraClaimStatusCode,
+  CLAIM_TAG_SYSTEM,
+  ERA_SOURCE,
+  EraSource,
+  ndcToDigits,
+} from 'utils/lib/types/data/billing/billing.constants';
 import {
   BillingInsuranceType,
   BillingPolicyHolderInput,
@@ -108,6 +120,7 @@ import {
   ChargeItemDefinitionDefault,
   ChargeItemDefinitionType,
   ClaimCoverageType,
+  ClaimRemit,
 } from 'utils/lib/types/data/billing/billing.types';
 import {
   AR_STAGE,
@@ -131,10 +144,18 @@ import { isValidUUID } from 'utils/lib/validation/helper';
 import { sendErrors } from '../shared/errors';
 import { fetchAllPages } from '../shared/fhir';
 import {
+  extractClaimResponseAmounts,
+  extractRemitAdjustments,
+  fetchClaimEraLinks,
+  fetchClaimResponsesByClaimIds,
+  sortClaimResponsesByOldestFirst,
+} from './claim-amounts';
+import {
   getCustomInsuranceOrgBusinessId,
   isCustomInsuranceOrganization,
   resolvePayerOrganization,
 } from './custom-insurance-org.helpers';
+import { buildEraRemitServiceLines } from './era-remits';
 import { RULES_ENGINE_FHIR, RULES_ENGINE_TAG_SYSTEM } from './rules-engine/constants';
 import { buildRulesEngineKickoffTask, listToRules } from './rules-engine/serialization';
 
@@ -521,6 +542,7 @@ export function getEraExtensionString(
 export const PROVENANCE_ACTIVITY_TYPE_SYSTEM = 'http://hl7.org/fhir/ValueSet/provenance-activity-type';
 export const ERA_PROCESSING_ACTIVITY_CODE = 'era-processing';
 export const ERA_VOID_ACTIVITY_CODE = 'era-void';
+export const INVOICE_VOID_ACTIVITY_CODE = 'invoice-void';
 
 export function isEraProcessingProvenance(provenance: Pick<Provenance, 'activity'>): boolean {
   return provenance.activity?.coding?.some((coding) => coding.code === ERA_PROCESSING_ACTIVITY_CODE) ?? false;
@@ -1105,7 +1127,7 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
       .filter(
         (
           supportingInfo
-        ): supportingInfo is Omit<ClaimSupportingInfo, 'valueReferrence'> & { valueReference: Reference } =>
+        ): supportingInfo is Omit<ClaimSupportingInfo, 'valueReference'> & { valueReference: Reference } =>
           !!supportingInfo.valueReference && !!supportingInfo.valueReference.reference
       )
       .map(
@@ -1144,6 +1166,73 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
     subscribers,
     documentReferences,
   };
+}
+
+export async function fetchErasForClaim(
+  oystehr: Oystehr,
+  claimId: string
+): Promise<{
+  claimResponses: ClaimResponse[];
+  paymentReconciliationIdByClaimResponseId: Map<string, string>;
+  paymentReconciliationById: Map<string, PaymentReconciliation>;
+}> {
+  const erasByClaimId = await fetchClaimResponsesByClaimIds(oystehr, [claimId]);
+  const claimResponses = sortClaimResponsesByOldestFirst(erasByClaimId.get(claimId) ?? []);
+  const { paymentReconciliations, paymentReconciliationIdByClaimResponseId } = await fetchClaimEraLinks(
+    oystehr,
+    claimResponses
+  );
+  const paymentReconciliationById = new Map(
+    paymentReconciliations.map((paymentReconciliation) => [paymentReconciliation.id ?? '', paymentReconciliation])
+  );
+  return {
+    claimResponses,
+    paymentReconciliationIdByClaimResponseId,
+    paymentReconciliationById,
+  };
+}
+
+export async function buildClaimRemits(
+  oystehr: Oystehr,
+  claim: Claim,
+  claimResponses: ClaimResponse[],
+  paymentReconciliationIdByClaimResponseId: Map<string, string>,
+  paymentReconciliationById: Map<string, PaymentReconciliation>,
+  payersByRefParam?: Map<string, Organization>
+): Promise<ClaimRemit[]> {
+  const payersByRef =
+    payersByRefParam ??
+    (await resolvePayersByRef(oystehr, [
+      ...claimResponses.map((era) => era.insurer?.reference),
+      ...paymentReconciliationById
+        .values()
+        .map((paymentReconciliation) => paymentReconciliation.paymentIssuer?.reference),
+    ]));
+  return [...claimResponses].reverse().map((cr) => {
+    const amounts = extractClaimResponseAmounts(cr);
+    const era = paymentReconciliationById.get(paymentReconciliationIdByClaimResponseId.get(cr.id ?? '') ?? '');
+    // the ERA's paymentIssuer outranks ClaimResponse.insurer, which a manual match may have corrupted
+    const issuerRef = era?.paymentIssuer?.reference;
+    const payer =
+      (issuerRef ? payersByRef.get(issuerRef) : undefined) ??
+      (cr.insurer?.reference ? payersByRef.get(cr.insurer.reference) : undefined);
+    return {
+      claimResponseId: cr.id ?? '',
+      date: cr.created ?? '',
+      payerName: payer?.name ?? cr.insurer?.display ?? '',
+      eraStatusCode: asEraClaimStatusCode(
+        cr.extension?.find((ext) => ext.url === ERA_STATUS_CODE_EXTENSION)?.valueString
+      ),
+      allowed: amounts.allowed ?? null,
+      paid: amounts.paid,
+      patientResp: amounts.patientResp ?? null,
+      adjustments: extractRemitAdjustments(cr),
+      paymentReconciliationId: era?.id ?? '',
+      checkNumber: era ? getEraCheckNumber(era) ?? '' : '',
+      checkDate: era?.paymentDate ?? '',
+      serviceLines: buildEraRemitServiceLines(cr, claim),
+    };
+  });
 }
 
 export function getTag(resource: Resource, system: string): string | undefined {
@@ -2177,11 +2266,25 @@ export async function getGroupNumber(
   const payorRef = coverage.payor?.[0]?.reference;
   const payorOrg = payorRef ? payersByRef.get(payorRef) : undefined;
 
-  // EHR stores payer ID in the same place and we recently stopped copying it in billing app
-  let groupNumber = coverage.class?.[0]?.value;
-  if (groupNumber === payorOrg?.id) groupNumber = undefined;
+  return coverageGroupNumber(coverage, payorOrg);
+}
 
-  return groupNumber;
+// A coverage's group number: the value of its first class entry, unless that value is the payer-ID
+// placeholder the EHR stores there (and the billing app falls back to when no group number is
+// entered — see setCoveragePayer). Synchronous, so it recognizes the placeholder from the payor
+// reference (an RCM payer URL carries the payer ID; a direct Organization reference, its id); pass
+// the resolved payer Organization when available to also recognize its resolved payer ID.
+export function coverageGroupNumber(coverage: Coverage, payerOrg?: Organization): string | undefined {
+  const value = coverage.class?.[0]?.value;
+  if (!value) return undefined;
+  const payorRef = coverage.payor?.[0]?.reference;
+  const placeholders = [
+    payerOrg?.id,
+    resolvedPayerId(payerOrg),
+    extractPayerIdFromUrl(payorRef),
+    payorRef?.startsWith('Organization/') ? payorRef.slice('Organization/'.length) : undefined,
+  ];
+  return placeholders.includes(value) ? undefined : value;
 }
 
 export function isPayerClaimControlNumberFor(identifier: Identifier, insurance: RulesEngineInsurance): boolean {

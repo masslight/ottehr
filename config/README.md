@@ -8,6 +8,12 @@ All Oystehr resources are defined in the `oystehr/` subdirectory. The files are 
 
 Per-environment configuration is specified by JSON files in the .env directory. Learn how to configure your .env JSON files in the [.env README](./.env/README.md).
 
+## Overriding core resources
+
+Resources the application itself needs (apps, roles, M2M clients, zambdas and so on) are defined in the `oystehr-core/` subdirectory. To change one for a deployment, define a resource of the same type with the same key in `oystehr/`, or in `oystehr/env/<env>/` to change it in a single environment. It replaces the whole core resource, so copy the core definition and edit it. Core resources with other keys are left as they are.
+
+For example, to turn on MFA for the EHR application in `staging` only, copy the `OTTEHR_EHR` app from `oystehr-core/apps.json` into `oystehr/env/staging/apps.json` and add `"mfaEnabled": true`.
+
 ## Canonical FHIR Resources
 
 Canonical FHIR resources are referenced by an `url` and `version` instead of a UUID. As a result, you cannot update them in-place without potentially breaking whatever is referencing them. However, they can be deleted and recreated without fixing references.

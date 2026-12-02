@@ -28,7 +28,11 @@ const formatAddendumTimestamp = (timestamp: string | undefined, timezone: string
 };
 
 export const composePlanData: DataComposer<
-  { allChartData: AllChartData; encounter?: Encounter; appointmentPackage?: FullAppointmentResourcePackage },
+  {
+    allChartData: AllChartData;
+    encounter?: Encounter;
+    appointmentPackage?: FullAppointmentResourcePackage;
+  },
   PlanData
 > = ({ allChartData, encounter, appointmentPackage }) => {
   const timezone = appointmentPackage?.timezone;
