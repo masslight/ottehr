@@ -23,6 +23,8 @@ export interface ChatVisitData {
 export interface GetChatDataResponse {
   // every number a message to this patient goes to, built the way the tracking board builds its recipients
   recipients: SMSRecipient[];
+  // whether any of those people has sent a message no staff member has read yet
+  hasUnreadMessages: boolean;
   // absent when no encounter was named, or it is not one of this patient's
   visit?: ChatVisitData;
 }

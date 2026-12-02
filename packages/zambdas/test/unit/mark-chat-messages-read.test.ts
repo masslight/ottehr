@@ -1,0 +1,102 @@
+import Oystehr from '@oystehr/sdk';
+import { Communication, RelatedPerson } from 'fhir/r4b';
+import { PATIENT_MESSAGE_CODE, PATIENT_MESSAGE_SYSTEM } from 'utils/lib/types/api/messaging.types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
+
+import { performEffect } from '../../src/ehr/mark-chat-messages-read';
+
+const PATIENT_ID = '0f6c1d8e-3a2b-4c5d-9e8f-7a6b5c4d3e2f';
+const MESSAGE_1 = '11111111-1111-4111-8111-111111111111';
+const MESSAGE_2 = '22222222-2222-4222-8222-222222222222';
+const secrets = {};
+
+const comm = (id: string, senderRef: string): Communication => ({
+  resourceType: 'Communication',
+  id,
+  status: 'completed',
+  sender: { reference: senderRef },
+});
+
+const search = vi.fn();
+const batch = vi.fn();
+const oystehr = { fhir: { search, batch } } as unknown as Oystehr;
+
+const givenSearches = (relatedPersons: RelatedPerson[], communications: Communication[]): void => {
+  search.mockImplementation(async ({ resourceType }: { resourceType: string }) => ({
+    unbundle: () => (resourceType === 'RelatedPerson' ? relatedPersons : communications),
+  }));
+};
+
+const rp = (id: string): RelatedPerson => ({
+  resourceType: 'RelatedPerson',
+  id,
+  patient: { reference: `Patient/${PATIENT_ID}` },
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('mark-chat-messages-read', () => {
+  it("tags the patient's RelatedPerson messages with who read them and when", async () => {
+    givenSearches([rp('rp1')], [comm(MESSAGE_1, 'RelatedPerson/rp1')]);
+
+    const result = await performEffect(
+      oystehr,
+      'user-1',
+      { patientId: PATIENT_ID, messageIds: [MESSAGE_1], secrets },
+      '2026-12-01T10:00:00.000Z'
+    );
+
+    expect(result).toEqual({ markedCount: 1 });
+    const [request] = batch.mock.calls[0][0].requests;
+    expect(request.url).toBe(`/Communication/${MESSAGE_1}`);
+    const ops = JSON.parse(Buffer.from(request.resource.data, 'base64').toString());
+    expect(ops).toEqual([
+      {
+        op: 'add',
+        path: '/meta',
+        value: {
+          tag: [
+            {
+              system: PATIENT_MESSAGE_SYSTEM,
+              code: PATIENT_MESSAGE_CODE,
+              display: 'user-1-2026-12-01T10:00:00.000Z',
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("does not tag a message another patient's RelatedPerson or a staff member sent", async () => {
+    givenSearches(
+      [rp('rp1')],
+      [comm(MESSAGE_1, 'RelatedPerson/other-patients-rp'), comm(MESSAGE_2, 'Practitioner/staff')]
+    );
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      messageIds: [MESSAGE_1, MESSAGE_2],
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: 0 });
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a patient with no RelatedPersons', async () => {
+    givenSearches([], [comm(MESSAGE_1, 'RelatedPerson/rp1')]);
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      messageIds: [MESSAGE_1],
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: 0 });
+    expect(batch).not.toHaveBeenCalled();
+  });
+});

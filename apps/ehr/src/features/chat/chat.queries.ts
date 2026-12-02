@@ -1,12 +1,12 @@
-import { MessagingGetMessagingConfigResponse, TransactionalSMSSendResponse } from '@oystehr/sdk';
 import { useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
-import { ConversationMessage, SMSRecipient } from 'utils/lib/types/api/messaging.types';
+import { GetMessagingConfigResponse } from 'utils/lib/types/api/chat-messaging.types';
+import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
 import { QuickTextQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import { getConversation, getQuickTextQuickPicks } from '../../api/api';
+import { getConversation, getMessagingConfig, getQuickTextQuickPicks, sendChatMessage } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import { MessageModel } from './ChatModal';
 
@@ -41,51 +41,22 @@ export const useFetchChatMessagesQuery = (
 };
 
 export const useSendMessagesMutation = (
-  recipients: SMSRecipient[],
+  patientId: string,
   message: string,
   onSuccess: (data: MessageModel) => void,
   onError: (error: Error) => void
 ): UseMutationResult<MessageModel, Error, MessageModel> => {
-  const { oystehr } = useApiClients();
+  const { oystehrZambda } = useApiClients();
 
   return useMutation({
     mutationKey: ['chat-messages'],
 
     mutationFn: async (pendingMessage: MessageModel): Promise<MessageModel> => {
-      if (oystehr === undefined) {
+      if (oystehrZambda === undefined) {
         throw new Error(`Message send failed. OystehrUndefined`);
       }
-      const messageSends = recipients.map(
-        (recipient): Promise<TransactionalSMSSendResponse> =>
-          oystehr?.transactionalSMS.send({
-            message,
-            resource: recipient.recipientResourceUri,
-          })
-      );
-      const outputs = await Promise.allSettled(messageSends);
-      const firstSuccess = outputs.find((result) => {
-        if (result.status === 'fulfilled') {
-          return true;
-        }
-        return false;
-      });
-      if (firstSuccess) {
-        const result = (firstSuccess as PromiseFulfilledResult<TransactionalSMSSendResponse>).value;
-        return { ...pendingMessage, resolvedId: result.resourceId, id: result.resourceId! };
-      } else {
-        const firstFailure = outputs.find((result) => {
-          if (result.status === 'rejected') {
-            return true;
-          }
-          return false;
-        }) as PromiseRejectedResult | undefined;
-
-        if (firstFailure) {
-          throw new Error(`Message send failed: ${firstFailure.reason}`);
-        } else {
-          throw new Error(`Message send failed.`);
-        }
-      }
+      const { communicationId } = await sendChatMessage(oystehrZambda, { patientId, message });
+      return { ...pendingMessage, resolvedId: communicationId, id: communicationId };
     },
 
     onSuccess,
@@ -164,22 +135,22 @@ export const useQuickTextsQuery = (): UseQueryResult<QuickTextQuickPickData[], E
 };
 
 export const useGetMessagingConfigQuery = (
-  onSuccess?: (data: MessagingGetMessagingConfigResponse | null) => void,
+  onSuccess?: (data: GetMessagingConfigResponse | null) => void,
   onError?: () => void
-): UseQueryResult<MessagingGetMessagingConfigResponse, Error> => {
-  const { oystehr } = useApiClients();
+): UseQueryResult<GetMessagingConfigResponse, Error> => {
+  const { oystehrZambda } = useApiClients();
 
   const queryResult = useQuery({
     queryKey: ['messaging-config'],
 
     queryFn: async () => {
-      if (!oystehr) {
+      if (!oystehrZambda) {
         throw new Error('API client not available');
       }
-      return await oystehr.messaging.getMessagingConfig();
+      return await getMessagingConfig(oystehrZambda);
     },
 
-    enabled: !!oystehr,
+    enabled: !!oystehrZambda,
   });
 
   useSuccessQuery(queryResult.data, onSuccess);
