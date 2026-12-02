@@ -21,7 +21,3 @@ export type MarkChatMessagesReadInput = z.output<typeof MarkChatMessagesReadInpu
 export interface MarkChatMessagesReadResponse {
   markedCount: number;
 }
-
-export interface GetMessagingConfigResponse {
-  isMessagingSetup: boolean;
-}

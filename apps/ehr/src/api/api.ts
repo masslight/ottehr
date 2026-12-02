@@ -57,7 +57,6 @@ import {
 import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
 import {
-  GetMessagingConfigResponse,
   MarkChatMessagesReadInput,
   MarkChatMessagesReadResponse,
   SendChatMessageInput,
@@ -1339,18 +1338,6 @@ export const markChatMessagesRead = async (
     const response = await oystehr.zambda.execute({
       id: 'mark-chat-messages-read',
       ...parameters,
-    });
-    return chooseJson(response);
-  } catch (error: unknown) {
-    console.log(error);
-    throw apiErrorToThrow(error);
-  }
-};
-
-export const getMessagingConfig = async (oystehr: Oystehr): Promise<GetMessagingConfigResponse> => {
-  try {
-    const response = await oystehr.zambda.execute({
-      id: 'get-messaging-config',
     });
     return chooseJson(response);
   } catch (error: unknown) {

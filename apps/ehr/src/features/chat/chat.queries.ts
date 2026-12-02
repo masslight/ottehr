@@ -1,12 +1,12 @@
+import { MessagingGetMessagingConfigResponse } from '@oystehr/sdk';
 import { useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
-import { GetMessagingConfigResponse } from 'utils/lib/types/api/chat-messaging.types';
 import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
 import { QuickTextQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import { getConversation, getMessagingConfig, getQuickTextQuickPicks, sendChatMessage } from '../../api/api';
+import { getConversation, getQuickTextQuickPicks, sendChatMessage } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import { MessageModel } from './ChatModal';
 
@@ -135,22 +135,22 @@ export const useQuickTextsQuery = (): UseQueryResult<QuickTextQuickPickData[], E
 };
 
 export const useGetMessagingConfigQuery = (
-  onSuccess?: (data: GetMessagingConfigResponse | null) => void,
+  onSuccess?: (data: MessagingGetMessagingConfigResponse | null) => void,
   onError?: () => void
-): UseQueryResult<GetMessagingConfigResponse, Error> => {
-  const { oystehrZambda } = useApiClients();
+): UseQueryResult<MessagingGetMessagingConfigResponse, Error> => {
+  const { oystehr } = useApiClients();
 
   const queryResult = useQuery({
     queryKey: ['messaging-config'],
 
     queryFn: async () => {
-      if (!oystehrZambda) {
+      if (!oystehr) {
         throw new Error('API client not available');
       }
-      return await getMessagingConfig(oystehrZambda);
+      return await oystehr.messaging.getMessagingConfig();
     },
 
-    enabled: !!oystehrZambda,
+    enabled: !!oystehr,
   });
 
   useSuccessQuery(queryResult.data, onSuccess);

@@ -290,7 +290,7 @@ const ChatModal = memo(
 
     const { isLoading: isMessagingConfigLoading } = useGetMessagingConfigQuery(
       (data) => {
-        if (!data?.isMessagingSetup) {
+        if (!data?.transactionalSMSConfig && !data?.conversationConfig) {
           setIsMessagingSetup(false);
         }
       },

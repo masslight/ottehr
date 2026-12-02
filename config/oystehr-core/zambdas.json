@@ -397,13 +397,6 @@
       "src": "src/ehr/mark-chat-messages-read/index",
       "zip": ".dist/zips/mark-chat-messages-read.zip"
     },
-    "GET-MESSAGING-CONFIG": {
-      "name": "get-messaging-config",
-      "type": "http_auth",
-      "runtime": "nodejs22.x",
-      "src": "src/ehr/get-messaging-config/index",
-      "zip": ".dist/zips/get-messaging-config.zip"
-    },
     "GET-EMPLOYEES": {
       "name": "get-employees",
       "type": "http_auth",
