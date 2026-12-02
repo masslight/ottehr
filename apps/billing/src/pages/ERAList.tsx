@@ -260,7 +260,7 @@ export default function ERAList(): ReactElement {
     [fetchEras, currentFilters, paginationModel]
   );
 
-  const applyEraTag = useCallback(
+  const tagEra = useCallback(
     async (eraId: string, action: BulkTagAction, tagName: string): Promise<unknown> => {
       if (!oystehrZambda) return;
       return tagBillingEra(oystehrZambda, { eraId, action, tagName });
@@ -549,7 +549,7 @@ export default function ERAList(): ReactElement {
         action={bulkTagAction}
         ids={selected.map(String)}
         recordLabel="ERAs"
-        applyTag={applyEraTag}
+        tagRecord={tagEra}
         refetch={() => fetchEras(currentFilters(), paginationModel)}
         includeSystemTags={false}
       />

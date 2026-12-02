@@ -777,7 +777,7 @@ export function ClaimsListView({
     return fetchClaims(currentFilters(), paginationModel);
   }, [currentFilters, fetchClaims, paginationModel]);
 
-  const applyClaimTag = useCallback(
+  const tagClaim = useCallback(
     async (claimId: string, action: BulkTagAction, tagName: string): Promise<unknown> => {
       if (!oystehrZambda) return;
       return tagBillingClaim(oystehrZambda, { claimId, action, tagName });
@@ -1286,7 +1286,7 @@ export function ClaimsListView({
         action="add"
         ids={selected.map(String)}
         recordLabel="claims"
-        applyTag={applyClaimTag}
+        tagRecord={tagClaim}
         refetch={fetchClaimsWithCurrentFilters}
       />
       <BulkTagDialog
@@ -1295,7 +1295,7 @@ export function ClaimsListView({
         action="remove"
         ids={selected.map(String)}
         recordLabel="claims"
-        applyTag={applyClaimTag}
+        tagRecord={tagClaim}
         refetch={fetchClaimsWithCurrentFilters}
       />
       <BulkUpdateStatusModal

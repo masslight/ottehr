@@ -7,14 +7,10 @@ import { useApiClients } from '../hooks/useAppClients';
 
 interface TagAdderProps {
   existingTags: string[];
-  // Applies the tag; a rejection is shown next to the picker.
   onAdd: (tagName: string) => Promise<void>;
-  // System-managed tags describe claims, so a record of another kind leaves them out.
   includeSystemTags?: boolean;
 }
 
-// The "+ Tag" chip on a record's detail page: opens the defined tags, not yet applied, as chips to
-// click.
 export function TagAdder({ existingTags, onAdd, includeSystemTags = true }: TagAdderProps): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [open, setOpen] = useState(false);

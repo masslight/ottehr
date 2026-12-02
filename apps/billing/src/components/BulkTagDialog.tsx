@@ -11,22 +11,19 @@ interface BulkTagDialogProps {
   setOpen: (open: boolean) => void;
   action: BulkTagAction;
   ids: string[];
-  // Plural noun for the selected records, e.g. "claims" or "ERAs".
   recordLabel: string;
-  // Adds or removes the tag on one record.
-  applyTag: (id: string, action: BulkTagAction, tagName: string) => Promise<unknown>;
+  tagRecord: (id: string, action: BulkTagAction, tagName: string) => Promise<unknown>;
   refetch: () => Promise<void>;
   includeSystemTags?: boolean;
 }
 
-// Adds a tag to, or removes one from, every selected row of a list.
 export function BulkTagDialog({
   open,
   setOpen,
   action,
   ids,
   recordLabel,
-  applyTag,
+  tagRecord,
   refetch,
   includeSystemTags,
 }: BulkTagDialogProps): ReactElement {
@@ -42,7 +39,7 @@ export function BulkTagDialog({
     if (ids.length === 0 || !value) return;
     setSubmitting(true);
     try {
-      await Promise.all(ids.map((id) => applyTag(id, action, value)));
+      await Promise.all(ids.map((id) => tagRecord(id, action, value)));
       void refetch();
       enqueueSnackbar(`Tag ${value} ${action === 'add' ? 'added to' : 'removed from'} selected ${recordLabel}.`, {
         variant: 'success',
@@ -53,7 +50,7 @@ export function BulkTagDialog({
     } finally {
       setSubmitting(false);
     }
-  }, [ids, value, applyTag, action, refetch, recordLabel, setOpen]);
+  }, [ids, value, tagRecord, action, refetch, recordLabel, setOpen]);
 
   return (
     <ConfirmDialog
