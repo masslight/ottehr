@@ -1,6 +1,10 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { SendChatMessageInputSchema, SendChatMessageResponse } from 'utils/lib/types/api/chat-messaging.types';
+import {
+  SendChatMessageInputSchema,
+  SendChatMessageRecipientResult,
+  SendChatMessageResponse,
+} from 'utils/lib/types/api/chat-messaging.types';
 import { RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUserToken } from '../../shared/auth';
 import { getChatRecipients } from '../../shared/chat-recipients';
@@ -46,15 +50,27 @@ export const performEffect = async (
     )
   );
 
-  const firstSuccess = outputs.find(
-    (output): output is PromiseFulfilledResult<Awaited<ReturnType<Oystehr['transactionalSMS']['send']>>> =>
-      output.status === 'fulfilled'
-  );
-  if (firstSuccess?.value.resourceId) {
-    return { communicationId: firstSuccess.value.resourceId };
-  }
+  const results = outputs.map((output, index): SendChatMessageRecipientResult => {
+    const { recipientResourceUri } = recipients[index];
+    if (output.status === 'fulfilled' && output.value.resourceId) {
+      return { recipientResourceUri, communicationId: output.value.resourceId };
+    }
+    return { recipientResourceUri, error: describeSendError(output.status === 'rejected' ? output.reason : undefined) };
+  });
 
-  const firstFailure = outputs.find((output): output is PromiseRejectedResult => output.status === 'rejected');
-  console.error('chat message send failed for every recipient', firstFailure?.reason);
-  throw new Error(`Message send failed${firstFailure ? `: ${JSON.stringify(firstFailure.reason)}` : '.'}`);
+  console.log(
+    `send-chat-message for Patient/${patientId}:`,
+    results.map((r) => `${r.recipientResourceUri} -> ${r.communicationId ?? `failed (${r.error})`}`).join('; ')
+  );
+
+  if (!results.some((r) => r.communicationId)) {
+    throw new Error(`Message send failed: ${results[0].error}`);
+  }
+  return { results };
+};
+
+const describeSendError = (reason: unknown): string => {
+  if (reason instanceof Oystehr.OystehrSdkError) return `${reason.code}: ${reason.message}`;
+  if (reason instanceof Error) return reason.message;
+  return reason === undefined ? 'no Communication id returned' : String(reason);
 };

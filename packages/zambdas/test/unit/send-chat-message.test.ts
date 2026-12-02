@@ -42,7 +42,12 @@ describe('send-chat-message', () => {
       secrets,
     });
 
-    expect(result).toEqual({ communicationId: 'comm1' });
+    expect(result).toEqual({
+      results: [
+        { recipientResourceUri: 'RelatedPerson/rp1', communicationId: 'comm1' },
+        { recipientResourceUri: 'RelatedPerson/rp2', communicationId: 'comm2' },
+      ],
+    });
     expect(send).toHaveBeenCalledWith({ message: 'Hello', resource: 'RelatedPerson/rp1' });
     expect(send).toHaveBeenCalledWith({ message: 'Hello', resource: 'RelatedPerson/rp2' });
   });
@@ -57,7 +62,12 @@ describe('send-chat-message', () => {
       secrets,
     });
 
-    expect(result).toEqual({ communicationId: 'comm2' });
+    expect(result).toEqual({
+      results: [
+        { recipientResourceUri: 'RelatedPerson/rp1', error: 'bad number' },
+        { recipientResourceUri: 'RelatedPerson/rp2', communicationId: 'comm2' },
+      ],
+    });
   });
 
   it('fails when every send fails', async () => {
@@ -67,6 +77,38 @@ describe('send-chat-message', () => {
     await expect(
       performEffect(fhirOystehr, senderOystehr, { patientId: PATIENT_ID, message: 'Hello', secrets })
     ).rejects.toThrow(/Message send failed/);
+  });
+
+  it('treats a send that returns no Communication id as a failure for that recipient', async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'), relatedPerson('rp2', '+15550000002'));
+    send.mockResolvedValueOnce({}).mockResolvedValueOnce({ resourceId: 'comm2' });
+
+    const result = await performEffect(fhirOystehr, senderOystehr, {
+      patientId: PATIENT_ID,
+      message: 'Hello',
+      secrets,
+    });
+
+    expect(result.results[1]).toEqual({ recipientResourceUri: 'RelatedPerson/rp2', communicationId: 'comm2' });
+    expect(result.results[0]).toEqual({
+      recipientResourceUri: 'RelatedPerson/rp1',
+      error: 'no Communication id returned',
+    });
+  });
+
+  it('does not log phone numbers or the message text', async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'));
+    send.mockResolvedValue({ resourceId: 'comm1' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await performEffect(fhirOystehr, senderOystehr, { patientId: PATIENT_ID, message: 'Secret text', secrets });
+
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain('RelatedPerson/rp1');
+    expect(logged).toContain('comm1');
+    expect(logged).not.toContain('+15550000001');
+    expect(logged).not.toContain('Secret text');
+    log.mockRestore();
   });
 
   it('fails without sending when the patient has no recipients', async () => {

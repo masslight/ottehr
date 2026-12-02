@@ -7,8 +7,14 @@ export const SendChatMessageInputSchema = z.object({
 
 export type SendChatMessageInput = z.output<typeof SendChatMessageInputSchema>;
 
+export interface SendChatMessageRecipientResult {
+  recipientResourceUri: string;
+  communicationId?: string;
+  error?: string;
+}
+
 export interface SendChatMessageResponse {
-  communicationId: string;
+  results: SendChatMessageRecipientResult[];
 }
 
 export const MarkChatMessagesReadInputSchema = z.object({

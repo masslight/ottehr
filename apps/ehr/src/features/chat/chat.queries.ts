@@ -1,5 +1,6 @@
 import { MessagingGetMessagingConfigResponse } from '@oystehr/sdk';
 import { useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
+import { enqueueSnackbar } from 'notistack';
 import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
@@ -55,7 +56,17 @@ export const useSendMessagesMutation = (
       if (oystehrZambda === undefined) {
         throw new Error(`Message send failed. OystehrUndefined`);
       }
-      const { communicationId } = await sendChatMessage(oystehrZambda, { patientId, message });
+      const { results } = await sendChatMessage(oystehrZambda, { patientId, message });
+      const communicationId = results.find((result) => result.communicationId)?.communicationId;
+      if (!communicationId) {
+        throw new Error('Message send failed - no Communication returned');
+      }
+      const failedCount = results.filter((result) => result.error).length;
+      if (failedCount > 0) {
+        enqueueSnackbar(`Message was sent to ${results.length - failedCount} of ${results.length} numbers`, {
+          variant: 'warning',
+        });
+      }
       return { ...pendingMessage, resolvedId: communicationId, id: communicationId };
     },
 
