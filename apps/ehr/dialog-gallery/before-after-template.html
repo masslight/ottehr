@@ -116,7 +116,7 @@
   <div class="wrap">
     <div class="seg" id="show" role="group" aria-label="Show"></div>
     <div class="ctl"><label for="groupby">Group by</label>
-      <select id="groupby"><option value="area">App area</option><option value="kind">Purpose</option><option value="status">Status</option></select></div>
+      <select id="groupby"><option value="area">App area</option><option value="type">Type</option><option value="status">Status</option></select></div>
     <div class="ctl"><label for="q">Find</label><input type="search" id="q" placeholder="title, button, file"></div>
     <div class="count num" id="count"></div>
   </div>
@@ -141,6 +141,8 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(k));
   return n;
 };
+// The chip shows the type the dialog is actually built as now, read from the rendered dialog.
+const TYPE = { confirm: 'Confirm', destructive: 'Destructive confirm', alert: 'Alert', form: 'Form' };
 const STATUS = { migrated: 'Migrated', new: 'Was a browser prompt', kept: 'Kept as is', 'not-migrated': 'Not migrated', removed: 'Wrapper removed' };
 const SHOWS = [
   ['all', 'All', () => true],
@@ -188,7 +190,7 @@ function card(i) {
     : i.status === 'not-migrated' ? el('div', { class: 'note' }, el('b', {}, 'Not migrated. '), 'This dialog still uses its old base.')
     : i.status === 'removed' ? el('div', { class: 'note' }, el('b', {}, 'Wrapper removed. '), 'Nothing uses this shared wrapper any more; its callers render the standard shell directly.') : null;
   return el('article', {},
-    el('div', { class: 'head' }, el('h3', {}, i.name), el('span', { class: 'chip' }, i.kind), i.status !== 'migrated' ? el('span', { class: 'chip plain' }, STATUS[i.status]) : null, el('span', { class: 'src' }, i.source.replace('apps/ehr/src/', ''))),
+    el('div', { class: 'head' }, el('h3', {}, i.name), el('span', { class: 'chip' }, i.after && i.after.variant ? TYPE[i.after.variant] + (i.after.variant === 'form' ? ' · ' + i.after.size.toUpperCase() : '') : 'custom'), i.status !== 'migrated' ? el('span', { class: 'chip plain' }, STATUS[i.status]) : null, el('span', { class: 'src' }, i.source.replace('apps/ehr/src/', ''))),
     i.status === 'kept' ? null : copyBlock(i), note,
     el('div', { class: 'pair' }, pair));
 }
@@ -196,7 +198,7 @@ function render() {
   const pred = SHOWS.find((s) => s[0] === state.show)[2];
   const q = state.q.toLowerCase();
   const list = items.filter((i) => pred(i) && (!q || q.split(/\s+/).every((w) => (i.name + ' ' + i.source + ' ' + i.id + ' ' + (i.before?.title ?? '') + ' ' + (i.after?.title ?? '') + ' ' + [...(i.before?.buttons ?? []), ...(i.after?.buttons ?? [])].map((b) => b.label).join(' ')).toLowerCase().includes(w))));
-  const key = (i) => state.group === 'status' ? STATUS[i.status] : i[state.group];
+  const key = (i) => state.group === 'status' ? STATUS[i.status] : state.group === 'type' ? (i.after && i.after.variant ? TYPE[i.after.variant] : 'Custom / kept as is') : i[state.group];
   const groups = new Map();
   for (const i of list) { const k = key(i); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
   const host = $('list');

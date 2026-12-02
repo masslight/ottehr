@@ -96,6 +96,9 @@ const measure = (surfaceSel) => {
           labels: buttons.filter((b) => b.inActions).map((b) => b.label),
         }
       : null,
+    // Set by AppDialog on its root; absent on dialogs that do not use the standard shell.
+    variant: el.closest('[data-dialog-variant]')?.getAttribute('data-dialog-variant') ?? null,
+    size: el.closest('[data-dialog-size]')?.getAttribute('data-dialog-size') ?? null,
     hasDialogActions: !!actionsEl,
     hasCloseIcon: !!closeIcon,
     buttons,

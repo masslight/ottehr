@@ -1,6 +1,5 @@
 import { otherColors } from '@ehrTheme/colors';
 import CloseIcon from '@mui/icons-material/Close';
-import DeleteIcon from '@mui/icons-material/Delete';
 import WarningIcon from '@mui/icons-material/Warning';
 import { LoadingButton } from '@mui/lab';
 import {
@@ -42,6 +41,10 @@ export interface AppDialogPrimary {
    */
   onClick?: () => void | Promise<unknown>;
   loading?: boolean;
+  /**
+   * Not for incomplete or invalid input: leave the button enabled and show what is missing when it
+   * is clicked. Only for something the user cannot fix inside this dialog, such as lacking permission.
+   */
   disabled?: boolean;
   startIcon?: ReactNode;
   'data-testid'?: string;
@@ -62,6 +65,7 @@ export interface AppDialogAction {
   /** `error` for a destructive secondary action, such as Delete in an edit form. */
   tone?: 'error';
   loading?: boolean;
+  /** See `AppDialogPrimary.disabled`: not for incomplete input. */
   disabled?: boolean;
   startIcon?: ReactNode;
   'data-testid'?: string;
@@ -103,6 +107,11 @@ interface AppDialogAlertProps extends AppDialogCommonProps {
    * informs: the footer is then a single filled Close button.
    */
   primary?: AppDialogPrimary;
+  /**
+   * The primary is the safe choice ("Continue Session", "Stay on Page"), so it is the normal blue
+   * instead of the amber that marks proceeding despite a warning.
+   */
+  primaryIsSafe?: boolean;
   dismiss?: AppDialogDismiss;
 }
 
@@ -113,7 +122,11 @@ interface AppDialogFormProps extends AppDialogCommonProps {
   subtitle?: string;
   /** With none of `primary`, `actions` and `dismiss`, the dialog has no footer: ✕ is enough to close it. */
   primary?: AppDialogPrimary;
-  dismiss?: AppDialogDismiss;
+  /**
+   * `false` leaves the dismiss button out when the footer has other buttons (a viewer whose primary
+   * is Close). A dismiss that is the footer's only button is drawn filled, on the right.
+   */
+  dismiss?: AppDialogDismiss | false;
   /** Outlined buttons on the right, before the primary: Download, Save Draft, Delete. */
   actions?: AppDialogAction[];
   /** Short text beside the right-hand buttons, such as "2 selected". */
@@ -166,11 +179,13 @@ export function AppDialog(props: AppDialogProps): ReactElement {
   const footerNote = props.variant === 'form' ? props.footerNote : undefined;
   const onSubmit = props.variant === 'form' ? props.onSubmit : undefined;
   const disableContentPadding = props.variant === 'form' && props.disableContentPadding;
-  const { primary, dismiss } = props;
+  const { primary } = props;
+  const dismiss = props.dismiss || undefined;
+  const noDismiss = props.dismiss === false;
 
   const tone: 'error' | 'warning' | undefined =
     variant === 'destructive' ? 'error' : variant === 'alert' ? props.severity ?? 'warning' : undefined;
-  const primaryIsWarning = variant === 'alert' && Boolean(primary);
+  const primaryIsWarning = props.variant === 'alert' && Boolean(primary) && !props.primaryIsSafe;
 
   // The label of the button whose promise-returning onClick has not settled yet.
   const [pending, setPending] = useState<string>();
@@ -191,10 +206,11 @@ export function AppDialog(props: AppDialogProps): ReactElement {
     if (!busy && !(outside && props.disableOutsideClose)) onClose(reason);
   };
 
-  // An alert with nothing to decide gets a single filled Close; a form with no buttons gets no footer.
-  const informationOnly = variant === 'alert' && !primary;
+  // A form with no buttons gets no footer. A footer whose only button is the dismiss (an alert with
+  // nothing to decide, a read-only viewer) draws it filled, on the right.
   const hasFooter = variant !== 'form' || Boolean(primary || dismiss || actions.length);
-  const dismissLabel = dismiss?.label ?? (variant === 'alert' ? 'Back' : 'Cancel');
+  const soleDismiss = !primary && actions.length === 0;
+  const dismissLabel = dismiss?.label ?? (soleDismiss ? 'Close' : variant === 'alert' ? 'Back' : 'Cancel');
 
   return (
     <Dialog
@@ -205,6 +221,8 @@ export function AppDialog(props: AppDialogProps): ReactElement {
       fullScreen={size === 'full' || (isNarrow && size === 'l')}
       disableScrollLock
       data-testid={props['data-testid']}
+      data-dialog-variant={variant}
+      data-dialog-size={size}
       sx={props.zIndex === undefined ? undefined : { zIndex: props.zIndex }}
       PaperProps={{
         ...(onSubmit ? { component: 'form', onSubmit, noValidate: true } : {}),
@@ -232,7 +250,7 @@ export function AppDialog(props: AppDialogProps): ReactElement {
               color: tone === 'warning' ? WARNING : 'error.main',
             }}
           >
-            {variant === 'destructive' ? <DeleteIcon sx={{ fontSize: 18 }} /> : <WarningIcon sx={{ fontSize: 18 }} />}
+            <WarningIcon sx={{ fontSize: 18 }} />
           </Box>
         )}
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -281,7 +299,7 @@ export function AppDialog(props: AppDialogProps): ReactElement {
 
       {hasFooter && (
         <DialogActions disableSpacing sx={{ p: '8px 24px 20px', gap: 1, flexWrap: 'wrap' }}>
-          {!informationOnly && (
+          {!soleDismiss && !noDismiss && (
             <LoadingButton
               variant="outlined"
               onClick={dismiss?.onClick ?? close('dismissButton')}
@@ -313,14 +331,15 @@ export function AppDialog(props: AppDialogProps): ReactElement {
               {action.label}
             </LoadingButton>
           ))}
-          {informationOnly ? (
+          {soleDismiss ? (
             <LoadingButton
               variant="contained"
               onClick={dismiss?.onClick ?? close('dismissButton')}
+              disabled={busy}
               sx={buttonSx}
               data-testid={dismiss?.['data-testid'] ?? dataTestIds.dialog.cancelButton}
             >
-              {dismiss?.label ?? 'Close'}
+              {dismissLabel}
             </LoadingButton>
           ) : (
             primary && (

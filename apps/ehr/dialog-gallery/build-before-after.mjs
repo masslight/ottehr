@@ -67,6 +67,8 @@ const side = (e, dir, sub, n) => {
     buttons,
     close: m.hasCloseIcon,
     base: e.base,
+    variant: m.variant ?? null,
+    size: m.size ?? null,
   };
 };
 
@@ -81,7 +83,7 @@ for (const id of ids) {
   // A dialog kept as is shows only its one picture.
   const as = kept[id] && b ? null : side(a, afterDir, 'after', seq);
   const labels = (s) => (s ? s.buttons.map((x) => x.label).join(' | ') : '');
-  const migrated = Boolean(a && a.base === 'AppDialog');
+  const migrated = Boolean(as && as.variant);
   const status = kept[id] ? 'kept' : !bs ? 'new' : !as ? 'removed' : migrated ? 'migrated' : 'not-migrated';
   items.push({
     id,

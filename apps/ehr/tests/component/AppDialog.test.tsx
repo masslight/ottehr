@@ -142,6 +142,33 @@ describe('AppDialog', () => {
     expect(footerLabels()).toEqual(['Back', 'Leave Anyway']);
   });
 
+  it('draws a lone Close as the filled button on the right', () => {
+    render(
+      <AppDialog variant="form" size="m" open onClose={vi.fn()} title="Activity Log" dismiss={{ label: 'Close' }}>
+        log
+      </AppDialog>
+    );
+    expect(footerLabels()).toEqual(['Close']);
+    const close = within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[1];
+    expect(close.className).toContain('MuiButton-contained');
+  });
+
+  it('leaves the dismiss button out when asked to', () => {
+    render(
+      <AppDialog
+        variant="form"
+        size="m"
+        open
+        onClose={vi.fn()}
+        title="Payment Details"
+        dismiss={false}
+        actions={[{ label: 'Refund Payment', onClick: vi.fn(), tone: 'error' }]}
+        primary={{ label: 'Close', onClick: vi.fn() }}
+      />
+    );
+    expect(footerLabels()).toEqual(['Refund Payment', 'Close']);
+  });
+
   it('has no footer when a form is given no buttons', () => {
     render(
       <AppDialog variant="form" size="m" open onClose={vi.fn()} title="Activity Log">
