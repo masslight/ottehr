@@ -6,6 +6,7 @@ import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import MergeIcon from '@mui/icons-material/MergeType';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import { TabContext, TabList, TabPanel } from '@mui/lab';
@@ -28,12 +29,14 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AccountSettingsDialog } from 'src/components/dialogs/AccountSettingsDialog';
 import { PatientInHouseLabsTab } from 'src/components/PatientInHouseLabsTab';
 import { PatientRadiologyTab } from 'src/components/PatientRadiologyTab';
+import { PatientChatButton } from 'src/features/chat/PatientChatButton';
 import { MedicalRecordDateRangeDialog } from 'src/features/medical-record-export/components/MedicalRecordDateRangeDialog';
 import { PatientNotesButton } from 'src/features/patient-notes/components/PatientNotesButton';
+import { PatientReferralsTab } from 'src/features/referrals/PatientReferralsTab';
 import { fetchMedicalRecordDocumentCount } from 'src/features/send-documents/api/documentPacketApi';
 import { useSendDocuments } from 'src/features/send-documents/hooks/useSendDocuments';
 import { PacketVisitOption } from 'src/features/send-documents/model/types';
@@ -46,6 +49,7 @@ import { IdentifiersRow } from 'src/features/visits/shared/components/patient/in
 import Summary from 'src/features/visits/shared/components/patient/info/Summary';
 import { PatientFollowupEncountersGrid } from 'src/features/visits/shared/components/patient/PatientFollowupEncountersGrid';
 import { useOystehrAPIClient } from 'src/features/visits/shared/hooks/useOystehrAPIClient';
+import { usePrintEncounterLabel } from 'src/features/visits/shared/hooks/usePrintEncounterLabel';
 import { formatVisitDateTimeWithZone } from 'src/helpers/formatDateTime';
 import { getLegacyDataUrl } from 'src/helpers/legacyData';
 import { useDownloadMedicalRecord } from 'src/hooks/useDownloadMedicalRecord';
@@ -83,12 +87,31 @@ export default function PatientPage(): JSX.Element {
   const { id } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const defaultTab = location.state?.defaultTab;
+  const [searchParams, setSearchParams] = useSearchParams();
   const isLegacyPatientFollowupsEnabled = FEATURE_FLAGS.LEGACY_PATIENT_FOLLOWUPS_ENABLED;
   const sendMedicalRecordLabel = FEATURE_FLAGS.SENDGRID_ENABLED ? 'Send by Fax or Email' : 'Send as Fax';
-  const [tab, setTab] = useState(
-    !isLegacyPatientFollowupsEnabled && defaultTab === 'followups' ? 'encounters' : defaultTab || 'encounters'
-  );
+  const visibleTabs = [
+    'encounters',
+    ...(isLegacyPatientFollowupsEnabled ? ['followups'] : []),
+    ...(FEATURE_FLAGS.LAB_ORDERS_ENABLED ? ['labs'] : []),
+    ...(FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? ['in-house-labs'] : []),
+    ...(FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['radiology'] : []),
+    'referrals',
+  ];
+  const isVisibleTab = (value: unknown): value is string => typeof value === 'string' && visibleTabs.includes(value);
+  const tabFromUrl = searchParams.get('tab');
+  const tabFromState = location.state?.defaultTab;
+  const tab = isVisibleTab(tabFromUrl) ? tabFromUrl : isVisibleTab(tabFromState) ? tabFromState : 'encounters';
+  const setTab = (newTab: string): void => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', newTab);
+        return next;
+      },
+      { replace: true }
+    );
+  };
   const [showAccountSettingsDialog, setShowAccountSettingsDialog] = useState(false);
   const [mergePatientIds, setMergePatientIds] = useState<[string, string] | null>(null);
   const [medicalRecordMenuAnchor, setMedicalRecordMenuAnchor] = useState<HTMLElement | null>(null);
@@ -222,6 +245,8 @@ export default function PatientPage(): JSX.Element {
 
   const appointments = useMemo(() => visitHistory?.visits ?? [], [visitHistory?.visits]);
   const latestAppointment = appointments?.[0];
+  const latestEncounterId = latestAppointment?.encounterId;
+  const { printEncounterLabel, isPrinting: isPrintingLabel } = usePrintEncounterLabel();
   const recordDateSpan = useMedicalRecordDateSpan(id, isMedicalRecordRangeOpen);
 
   const sendableVisits: PacketVisitOption[] = useMemo(
@@ -318,6 +343,13 @@ export default function PatientPage(): JSX.Element {
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <FullNameDisplay patient={patient} loading={loading} />
                 <PatientNotesButton patientId={patient?.id} />
+                {!isMergedPatient && (
+                  <PatientChatButton
+                    patient={patient}
+                    latestVisitId={latestAppointment?.appointmentId}
+                    latestEncounterId={latestEncounterId}
+                  />
+                )}
               </Box>
               <Summary patient={patient} loading={loading} />
               <Contacts patient={patient} loading={loading} />
@@ -326,7 +358,7 @@ export default function PatientPage(): JSX.Element {
             <Box
               sx={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(4, 1fr)',
+                gridTemplateColumns: 'repeat(5, 1fr)',
                 gap: 1,
                 alignSelf: 'flex-start',
               }}
@@ -344,6 +376,17 @@ export default function PatientPage(): JSX.Element {
                   }
                 >
                   <img src={progressNoteIcon} alt="" />
+                </GoToButton>
+              )}
+              {latestEncounterId && !isMergedPatient && (
+                <GoToButton
+                  text="Print Label"
+                  backgroundColor={otherColors.lightBlue}
+                  dataTestId={dataTestIds.patientRecordPage.printLabelButton}
+                  loading={isPrintingLabel}
+                  onClick={() => void printEncounterLabel(latestEncounterId)}
+                >
+                  <PrintOutlinedIcon />
                 </GoToButton>
               )}
               {!isMergedPatient && (
@@ -578,6 +621,14 @@ export default function PatientPage(): JSX.Element {
                         }
                       />
                     )}
+                    <Tab
+                      value="referrals"
+                      label={
+                        <Typography sx={{ textTransform: 'none', fontWeight: 500, fontSize: '14px' }}>
+                          Referrals
+                        </Typography>
+                      }
+                    />
                   </TabList>
                 </Box>
 
@@ -608,6 +659,9 @@ export default function PatientPage(): JSX.Element {
                     <PatientRadiologyTab patientId={id || ''} />
                   </TabPanel>
                 )}
+                <TabPanel value="referrals" sx={{ p: 0 }}>
+                  <PatientReferralsTab patientId={id || ''} />
+                </TabPanel>
               </TabContext>
               {showAccountSettingsDialog ? (
                 <AccountSettingsDialog

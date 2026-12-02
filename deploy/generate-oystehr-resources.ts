@@ -258,12 +258,14 @@ async function getCoreSpecs(configDir: string, coreConfigDir: string, env: strin
     .map((file) => path.join(configDir, file.name));
 
   // Read core config spec files if the directory exists
+  const coreSpecPaths = new Set<string>();
   try {
     const coreSpecFiles = await fs.readdir(coreConfigDir, { withFileTypes: true });
     const coreJsonSpecFiles = coreSpecFiles
       .filter((file) => file.name.endsWith('.json'))
       .map((file) => path.join(coreConfigDir, file.name));
     jsonSpecFiles.push(...coreJsonSpecFiles);
+    coreJsonSpecFiles.forEach((file) => coreSpecPaths.add(file));
   } catch (err: any) {
     if (err.code !== 'ENOENT') {
       throw err;
@@ -303,7 +305,46 @@ async function getCoreSpecs(configDir: string, coreConfigDir: string, env: strin
     })
   );
 
-  return specs;
+  return dropOverriddenCoreResources(specs, coreSpecPaths);
+}
+
+function dropOverriddenCoreResources(specs: SpecFile[], coreSpecPaths: Set<string>): SpecFile[] {
+  const overriddenKeys = new Map<string, Set<string>>();
+  for (const { path: specPath, spec } of specs) {
+    if (coreSpecPaths.has(specPath) || !isObject(spec)) {
+      continue;
+    }
+    for (const [resourceType, resources] of Object.entries(spec)) {
+      if (!isObject(resources)) {
+        continue;
+      }
+      const keys = overriddenKeys.get(resourceType) ?? new Set<string>();
+      Object.keys(resources).forEach((key) => keys.add(key));
+      overriddenKeys.set(resourceType, keys);
+    }
+  }
+
+  return specs.map((specFile) => {
+    if (!coreSpecPaths.has(specFile.path) || !isObject(specFile.spec)) {
+      return specFile;
+    }
+    const spec = Object.fromEntries(
+      Object.entries(specFile.spec).map(([resourceType, resources]) => {
+        const keys = overriddenKeys.get(resourceType);
+        if (!keys || !isObject(resources)) {
+          return [resourceType, resources];
+        }
+        const kept = Object.entries(resources).filter(([key]) => {
+          if (keys.has(key)) {
+            console.log(`Core ${resourceType} resource "${key}" from ${specFile.path} is overridden.`);
+          }
+          return !keys.has(key);
+        });
+        return [resourceType, Object.fromEntries(kept)];
+      })
+    );
+    return { ...specFile, spec };
+  });
 }
 
 async function getBillingSpecs(billingCoreConfigDir: string): Promise<SpecFile[]> {
