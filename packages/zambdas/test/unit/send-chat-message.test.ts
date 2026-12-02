@@ -79,9 +79,9 @@ describe('send-chat-message', () => {
     ).rejects.toThrow(/Message send failed/);
   });
 
-  it('treats a send that returns no Communication id as a failure for that recipient', async () => {
-    givenRelatedPersons(relatedPerson('rp1', '+15550000001'), relatedPerson('rp2', '+15550000002'));
-    send.mockResolvedValueOnce({}).mockResolvedValueOnce({ resourceId: 'comm2' });
+  it('counts a send that returns no Communication id as sent', async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'));
+    send.mockResolvedValueOnce({});
 
     const result = await performEffect(fhirOystehr, senderOystehr, {
       patientId: PATIENT_ID,
@@ -89,11 +89,7 @@ describe('send-chat-message', () => {
       secrets,
     });
 
-    expect(result.results[1]).toEqual({ recipientResourceUri: 'RelatedPerson/rp2', communicationId: 'comm2' });
-    expect(result.results[0]).toEqual({
-      recipientResourceUri: 'RelatedPerson/rp1',
-      error: 'no Communication id returned',
-    });
+    expect(result).toEqual({ results: [{ recipientResourceUri: 'RelatedPerson/rp1', communicationId: undefined }] });
   });
 
   it('does not log phone numbers or the message text', async () => {

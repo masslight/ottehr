@@ -57,15 +57,15 @@ export const useSendMessagesMutation = (
         throw new Error(`Message send failed. OystehrUndefined`);
       }
       const { results } = await sendChatMessage(oystehrZambda, { patientId, message });
-      const communicationId = results.find((result) => result.communicationId)?.communicationId;
-      if (!communicationId) {
-        throw new Error('Message send failed - no Communication returned');
-      }
       const failedCount = results.filter((result) => result.error).length;
       if (failedCount > 0) {
         enqueueSnackbar(`Message was sent to ${results.length - failedCount} of ${results.length} numbers`, {
           variant: 'warning',
         });
+      }
+      const communicationId = results.find((result) => result.communicationId)?.communicationId;
+      if (!communicationId) {
+        return pendingMessage;
       }
       return { ...pendingMessage, resolvedId: communicationId, id: communicationId };
     },

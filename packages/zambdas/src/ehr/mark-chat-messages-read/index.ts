@@ -1,7 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Communication, RelatedPerson } from 'fhir/r4b';
-import { makeMessageReadStatusTag } from 'utils/lib/fhir/chat';
+import { getMessageHasBeenRead, makeMessageReadStatusTag } from 'utils/lib/fhir/chat';
 import { getPatchBinary, getPatchOperationForNewMetaTag } from 'utils/lib/fhir/resourcePatch';
 import {
   MarkChatMessagesReadInputSchema,
@@ -66,9 +66,12 @@ export const performEffect = async (
     })
   ).unbundle();
 
-  // Only messages this patient's RelatedPersons sent can be marked: the caller does not get to tag anything else.
   const toTag = communications.filter(
-    (comm) => comm.id && comm.sender?.reference && relatedPersonRefs.includes(comm.sender.reference)
+    (comm) =>
+      comm.id &&
+      comm.sender?.reference &&
+      relatedPersonRefs.includes(comm.sender.reference) &&
+      !getMessageHasBeenRead(comm)
   );
   if (toTag.length === 0) return { markedCount: 0 };
 

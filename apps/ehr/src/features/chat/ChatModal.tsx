@@ -136,6 +136,8 @@ const ChatModal = memo(
         if (sendResult) {
           setPendingMessageSend(sendResult);
           setMessageText('');
+          // The lock is released when this refetch settles, not when the selected ID shows up: get-conversation
+          // dedupes identical multi-recipient sends and may drop the Communication this result points at.
           const keepSendResult = (): void =>
             _setMessages((previous) =>
               previous.some((m) => m.id === sendResult.id) ? previous : [...previous, sendResult]

@@ -87,6 +87,24 @@ describe('mark-chat-messages-read', () => {
     expect(batch).not.toHaveBeenCalled();
   });
 
+  it('leaves a message someone already read untouched', async () => {
+    const alreadyRead: Communication = {
+      ...comm(MESSAGE_1, 'RelatedPerson/rp1'),
+      meta: { tag: [{ system: PATIENT_MESSAGE_SYSTEM, code: PATIENT_MESSAGE_CODE, display: 'user-0-earlier' }] },
+    };
+    givenSearches([rp('rp1')], [alreadyRead, comm(MESSAGE_2, 'RelatedPerson/rp1')]);
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      messageIds: [MESSAGE_1, MESSAGE_2],
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: 1 });
+    const requests = batch.mock.calls[0][0].requests;
+    expect(requests.map((r: { url: string }) => r.url)).toEqual([`/Communication/${MESSAGE_2}`]);
+  });
+
   it('does nothing for a patient with no RelatedPersons', async () => {
     givenSearches([], [comm(MESSAGE_1, 'RelatedPerson/rp1')]);
 

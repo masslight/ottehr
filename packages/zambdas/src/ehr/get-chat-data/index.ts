@@ -32,11 +32,13 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
 export const performEffect = async (oystehr: Oystehr, params: GetChatDataParams): Promise<GetChatDataResponse> => {
   const { patientId, encounterId } = params;
-  const [{ recipients, relatedPersons }, visit] = await Promise.all([
-    getChatRecipients(oystehr, patientId),
+  const [{ recipients, hasUnreadMessages }, visit] = await Promise.all([
+    getChatRecipients(oystehr, patientId).then(async ({ recipients, relatedPersons }) => ({
+      recipients,
+      hasUnreadMessages: await getHasUnreadMessages(oystehr, relatedPersons),
+    })),
     encounterId ? getVisitData(oystehr, patientId, encounterId) : undefined,
   ]);
-  const hasUnreadMessages = await getHasUnreadMessages(oystehr, relatedPersons);
   return { recipients, hasUnreadMessages, ...(visit ? { visit } : {}) };
 };
 

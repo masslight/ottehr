@@ -25,8 +25,6 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const userToken = getUserToken(input);
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
-  // Recipients are read with M2M, but the SMS is sent as the staff member so the Communication's sender is their
-  // Practitioner, which is what get-conversation shows as the author.
   const fhirOystehr = createClinicalOystehrClient(m2mToken, params.secrets);
   const senderOystehr = createClinicalOystehrClient(userToken, params.secrets);
 
@@ -52,25 +50,30 @@ export const performEffect = async (
 
   const results = outputs.map((output, index): SendChatMessageRecipientResult => {
     const { recipientResourceUri } = recipients[index];
-    if (output.status === 'fulfilled' && output.value.resourceId) {
+    if (output.status === 'fulfilled') {
       return { recipientResourceUri, communicationId: output.value.resourceId };
     }
-    return { recipientResourceUri, error: describeSendError(output.status === 'rejected' ? output.reason : undefined) };
+    return { recipientResourceUri, error: describeSendError(output.reason) };
   });
 
   console.log(
     `send-chat-message for Patient/${patientId}:`,
-    results.map((r) => `${r.recipientResourceUri} -> ${r.communicationId ?? `failed (${r.error})`}`).join('; ')
+    results.map((r) => `${r.recipientResourceUri} -> ${describeResult(r)}`).join('; ')
   );
 
-  if (!results.some((r) => r.communicationId)) {
+  if (results.every((r) => r.error)) {
     throw new Error(`Message send failed: ${results[0].error}`);
   }
   return { results };
 };
 
+const describeResult = (result: SendChatMessageRecipientResult): string => {
+  if (result.error) return `failed (${result.error})`;
+  return result.communicationId ?? 'sent, no Communication id';
+};
+
 const describeSendError = (reason: unknown): string => {
   if (reason instanceof Oystehr.OystehrSdkError) return `${reason.code}: ${reason.message}`;
   if (reason instanceof Error) return reason.message;
-  return reason === undefined ? 'no Communication id returned' : String(reason);
+  return String(reason);
 };
