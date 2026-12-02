@@ -34,10 +34,10 @@ export default defineStory({
   title: 'Add form (fill out now or send via SMS)',
   source: 'apps/ehr/src/components/dialogs/SendFormDialog.tsx',
   base: 'AppDialog',
-  kind: 'picker',
+  kind: 'form',
   where: 'Visit details page / patient forms card → "Add form"',
   notes:
-    'Both real callers pass onFillOut, so this "Add Form" variant is what ships. Form list is mocked; no form selected yet (action buttons disabled).',
+    'Both real callers pass onFillOut, so this "Add Form" variant is what ships. Form list is mocked; no form selected yet.',
   mocks: [
     {
       url: 'practice-managed-questionnaire-list',

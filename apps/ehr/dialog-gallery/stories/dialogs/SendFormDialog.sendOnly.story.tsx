@@ -34,7 +34,7 @@ export default defineStory({
   title: 'Send form to patient (send-only variant)',
   source: 'apps/ehr/src/components/dialogs/SendFormDialog.tsx',
   base: 'AppDialog',
-  kind: 'picker',
+  kind: 'form',
   where: 'Not currently reachable: every caller passes onFillOut',
   notes:
     'Variant rendered when onFillOut is omitted ("Send Form to Patient" title, no "Fill out now"). No current caller in apps/ehr/src omits onFillOut, so this variant is not reachable in the app today.',

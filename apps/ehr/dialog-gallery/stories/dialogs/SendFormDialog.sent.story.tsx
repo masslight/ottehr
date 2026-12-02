@@ -26,7 +26,7 @@ export default defineStory({
   title: 'Add form — after the link was sent',
   source: 'apps/ehr/src/components/dialogs/SendFormDialog.tsx',
   base: 'AppDialog',
-  kind: 'picker',
+  kind: 'form',
   where: 'Visit details page / patient forms card → "Add form" → pick a form → "Send via SMS"',
   notes:
     'Second step of the same dialog: once the link is sent the footer is a single Close button (and, when the patient app URL is configured, the form link is shown with a copy button). The send call is mocked.',

@@ -8,7 +8,7 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where: 'Visit details page → "Cancel visit" button',
-  notes: 'Initial state: no reason selected yet, so the submit button is disabled.',
+  notes: 'Initial state: no reason selected yet.',
   render: () => (
     <CancellationReasonDialog
       open
