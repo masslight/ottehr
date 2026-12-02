@@ -1,6 +1,7 @@
 import { enqueueSnackbar } from 'notistack';
 import { useCallback, useEffect, useRef } from 'react';
 import { ExamObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { useShallow } from 'zustand/react/shallow';
 import { useDeleteChartData, useSaveChartData } from '../../shared/stores/appointment/appointment.store';
 import {
   useExamObservationsInitializationStore,
@@ -91,7 +92,13 @@ export function useExamObservations(param?: string | string[]): {
   isLoading: boolean;
   hasPendingApiRequests: boolean; // we can use it later to prevent navigation if there are pending api requests
 } {
-  const state = useExamObservationsStore();
+  // Only the observations this caller asked for, compared entry by entry. Subscribed to the whole
+  // store, every exam control re-rendered whenever any one field was saved.
+  const selected = useExamObservationsStore(
+    useShallow((state): (ExamObservationDTO | undefined)[] =>
+      param ? (typeof param === 'string' ? [state[param]] : param.map((field) => state[field])) : objectToArray(state)
+    )
+  );
   // mutateAsync, not mutate: the pending-field bookkeeping has to run off the request promise
   // rather than off react-query's per-call callbacks, which are dropped on unmount.
   const { mutateAsync: saveChartData, isPending: isSaveLoading } = useSaveChartData();
@@ -312,9 +319,9 @@ export function useExamObservations(param?: string | string[]): {
   return {
     value: param
       ? typeof param === 'string'
-        ? state[param] ?? { field: param, value: false, note: '' }
-        : param.map((option) => state[option] ?? { field: option, value: false, note: '' })
-      : objectToArray(state),
+        ? selected[0] ?? { field: param, value: false, note: '' }
+        : param.map((option, index) => selected[index] ?? { field: option, value: false, note: '' })
+      : selected.filter((observation): observation is ExamObservationDTO => !!observation),
     update,
     delete: deleteExamObservations,
     isLoading: isDeleteLoading || isSaveLoading || hasPendingRequests,
