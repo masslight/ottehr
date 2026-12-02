@@ -1,6 +1,6 @@
 {
   "name": "intake-ui",
-  "version": "1.48.19",
+  "version": "1.48.20",
   "private": true,
   "type": "module",
   "scripts": {
