@@ -478,6 +478,7 @@ export interface ClaimPatientPayment {
   description: string;
   checkNumber?: string;
   status: string;
+  outcome?: string;
 }
 
 export interface ClaimNioPayment {
@@ -1366,6 +1367,7 @@ export interface BillingInvoiceDetail extends BillingInvoiceListItem {
   claims: BillingInvoiceClaimLine[];
   payments: BillingInvoicePayment[];
   pdfUrl?: string;
+  voidReason?: string;
 }
 
 export interface IssueBillingInvoiceNumberResponse {

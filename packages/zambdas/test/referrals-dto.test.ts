@@ -80,10 +80,21 @@ describe('mapReferralRecipient', () => {
       contactId: CONTACT_ID,
       name: 'Riverside Orthopedic Associates',
       organizationName: 'Riverside Orthopedic Associates',
-      personName: 'Pat Lee, MD',
+      personName: 'Pat Lee',
+      credential: 'MD',
       fax: '(555) 014-2277',
       phone: '(555) 014-2270',
       address: '88 Medical Plaza, Suite 310, Springfield, CA 90211',
+    });
+  });
+
+  it('keeps the credential apart from the person name, and in the label of a person-only contact', () => {
+    const personOnly: Organization = { ...organization, name: 'Pat Lee, MD', alias: undefined };
+    expect(mapReferralRecipient(personOnly)).toMatchObject({
+      name: 'Pat Lee, MD',
+      organizationName: undefined,
+      personName: 'Pat Lee',
+      credential: 'MD',
     });
   });
 

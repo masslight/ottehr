@@ -6,6 +6,8 @@ import { ChangeEvent, FC, useCallback, useEffect, useMemo, useRef, useState } fr
 import { useFormContext } from 'react-hook-form';
 import { addContentTypeToAttachment } from 'utils/lib/helpers/paperwork/files-docs';
 import {
+  INSURANCE_CARD_BACK_2_ID,
+  INSURANCE_CARD_BACK_ID,
   INSURANCE_CARD_FRONT_2_ID,
   INSURANCE_CARD_FRONT_ID,
   PHOTO_ID_FRONT_ID,
@@ -15,6 +17,13 @@ import { PaperworkContext } from '../../context';
 import CardDisplay from './CardDisplay';
 import NonImageCardComponent from './NonImageCardComponent';
 import UploadComponent from './UploadComponent';
+
+const INSURANCE_CARD_SLOT_IDS: string[] = [
+  INSURANCE_CARD_FRONT_ID,
+  INSURANCE_CARD_BACK_ID,
+  INSURANCE_CARD_FRONT_2_ID,
+  INSURANCE_CARD_BACK_2_ID,
+];
 
 export type AttachmentType = 'image' | 'pdf';
 
@@ -54,7 +63,8 @@ const FileInput: FC<FileInputProps> = ({
   const [pendingZ3Upload, setPendingZ3Upload] = useState<File | undefined>();
   const [z3UploadState, setZ3UploadState] = useState(UploadState.initial);
   const [compressingImage, setCompressingImage] = useState(false);
-  const { createZ3Object, getInsuranceCardSuggestions, getPhotoIdSuggestions } = paperworkComponentHelpers;
+  const { createZ3Object, getInsuranceCardSuggestions, clearInsuranceCardSuggestions, getPhotoIdSuggestions } =
+    paperworkComponentHelpers;
   // when the user clears an existing value, then uploads a different image, then deletes it, we set the value
   // back to the starting value in the form state since we won't actually be deleting the existing image in that case.
   // this prevents the upload button from appearing, because value exists. this additional state is a hack to make the upload button
@@ -84,6 +94,9 @@ const FileInput: FC<FileInputProps> = ({
   };
 
   const handleClearSelection = useCallback(async () => {
+    if (appointment?.id && INSURANCE_CARD_SLOT_IDS.includes(fileName)) {
+      clearInsuranceCardSuggestions?.({ appointmentID: appointment.id, cardSlot: fileName });
+    }
     setZ3UploadState(UploadState.initial);
     setPreviewUrl(null);
     setExistingValueCleared(true);
@@ -94,7 +107,7 @@ const FileInput: FC<FileInputProps> = ({
     } else {
       onChange(defaultVal);
     }
-  }, [attachmentType, defaultVal, onChange]);
+  }, [appointment?.id, attachmentType, clearInsuranceCardSuggestions, defaultVal, fileName, onChange]);
 
   const uploadDescription = useMemo(() => {
     const defaultVal = value; //((defaultValues ?? {})[name]);
@@ -143,16 +156,13 @@ const FileInput: FC<FileInputProps> = ({
         setPendingZ3Upload(undefined);
         setSaveButtonDisabled(false);
 
-        // Suggestions are a nice-to-have on top of the upload, not part of its success/failure —
-        // only the front image carries the fields we currently have a use for (see
-        // extract-insurance-card/extract-photo-id: back images aren't OCR'd for photo ID either).
         const suggestionsInput = {
           appointmentID: appointmentId,
           fileURL: z3URL,
           fileContentType: enrichedAttachment.contentType,
           cardSlot: fileName,
         };
-        if (fileName === INSURANCE_CARD_FRONT_ID || fileName === INSURANCE_CARD_FRONT_2_ID) {
+        if (INSURANCE_CARD_SLOT_IDS.includes(fileName)) {
           getInsuranceCardSuggestions?.(suggestionsInput).catch((error) =>
             console.error('Failed to fetch insurance card suggestions:', error)
           );

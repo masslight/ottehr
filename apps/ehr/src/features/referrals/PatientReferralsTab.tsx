@@ -16,6 +16,7 @@ import { dataTestIds } from 'src/constants/data-test-ids';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { ReferralForm } from './ReferralForm';
 import { NO_RECIPIENT_LABEL } from './referralForm.helpers';
+import { referralElementId, visitPlanPath } from './referralPaths';
 import { useReferralsQuery } from './referrals.queries';
 import { ReferralsPanel } from './ReferralsPanel';
 import { ReferralStatusChip, ReferralUrgencyChip } from './ReferralStatusChip';
@@ -65,6 +66,7 @@ export const PatientReferralsTab: FC<PatientReferralsTabProps> = ({ patientId })
               {referrals.map((referral) => (
                 <Fragment key={referral.id}>
                   <TableRow
+                    id={referralElementId(referral.id)}
                     hover
                     sx={{ cursor: 'pointer' }}
                     onClick={() => toggle(referral.id)}
@@ -85,7 +87,7 @@ export const PatientReferralsTab: FC<PatientReferralsTabProps> = ({ patientId })
                       {referral.appointmentId ? (
                         <Link
                           component={RouterLink}
-                          to={`/in-person/${referral.appointmentId}`}
+                          to={visitPlanPath(referral.appointmentId, referral.id)}
                           onClick={(event) => event.stopPropagation()}
                         >
                           Visit
