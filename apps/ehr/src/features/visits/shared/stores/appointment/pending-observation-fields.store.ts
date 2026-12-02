@@ -52,6 +52,23 @@ export const usePendingObservationFields = (): {
 };
 
 /**
+ * Whether any of `fields` has a write in flight or queued; with no `fields`, whether any field does.
+ *
+ * Subscribes to that one boolean rather than to the counts, so a write on some other field doesn't
+ * re-render the caller. Every exam control reads this: subscribed to the counts, all of them
+ * re-rendered whenever any one field took or released a hold — such as on a provider comment's
+ * first keystroke, and again when its save went out and when it landed.
+ */
+export const useIsObservationFieldPending = (fields?: string | string[]): boolean =>
+  usePendingObservationFieldsStore((state) =>
+    fields === undefined
+      ? Object.keys(state.counts).length > 0
+      : typeof fields === 'string'
+      ? (state.counts[fields] ?? 0) > 0
+      : fields.some((field) => (state.counts[field] ?? 0) > 0)
+  );
+
+/**
  * Refcounts `fields` until the returned release is called — for a write that is queued rather than
  * in flight, such as a debounced provider comment or a note save waiting on the resourceId of the
  * one before it. A "Clear" fired inside that window would be undone by the queued write landing on

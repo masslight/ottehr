@@ -9,7 +9,7 @@ import {
 import {
   holdPendingObservationFields,
   trackPendingObservationFields,
-  usePendingObservationFields,
+  useIsObservationFieldPending,
 } from '../../shared/stores/appointment/pending-observation-fields.store';
 import { rollbackObservations } from '../../shared/stores/appointment/rollback-observations';
 
@@ -96,18 +96,12 @@ export function useExamObservations(param?: string | string[]): {
   // rather than off react-query's per-call callbacks, which are dropped on unmount.
   const { mutateAsync: saveChartData, isPending: isSaveLoading } = useSaveChartData();
   const { mutateAsync: deleteChartData, isPending: isDeleteLoading } = useDeleteChartData();
-  const { isFieldPending, hasPendingFields } = usePendingObservationFields();
-  const hasPendingApiRequestsRef = useRef(false);
-  const queuedNoteWritesRef = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; release: () => void }>());
-
   // A write fired by any other component counts too: while a bulk write ("Select all",
   // "Clear Exam") is rewriting these fields, the components rendering them must not accept edits
   // that the bulk response would silently overwrite.
-  const hasPendingRequests = param
-    ? typeof param === 'string'
-      ? isFieldPending(param)
-      : param.some(isFieldPending)
-    : hasPendingFields;
+  const hasPendingRequests = useIsObservationFieldPending(param);
+  const hasPendingApiRequestsRef = useRef(false);
+  const queuedNoteWritesRef = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; release: () => void }>());
 
   // The requeue timer below outlives the component, so it is what normally releases the hold on a
   // queued note. Release it on unmount as well: routing the release through that timer alone would
