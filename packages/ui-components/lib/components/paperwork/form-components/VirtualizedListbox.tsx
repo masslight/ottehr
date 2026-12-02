@@ -54,11 +54,15 @@ const Row: FC<RowProps> = (props) => {
   );
 };
 
-const OuterElementContext = React.createContext({});
+const OuterElementContext = React.createContext<React.HTMLAttributes<HTMLElement>>({});
 
-const OuterElementType = React.forwardRef<HTMLDivElement>((props, ref) => {
+const OuterElementType = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>((props, ref) => {
   const outerProps = React.useContext(OuterElementContext);
-  return <div ref={ref} {...props} {...outerProps} />;
+  const onScroll = (event: React.UIEvent<HTMLDivElement>): void => {
+    props.onScroll?.(event);
+    outerProps.onScroll?.(event);
+  };
+  return <div ref={ref} {...props} {...outerProps} onScroll={onScroll} />;
 });
 
 function useResetCache(data: any): React.RefObject<VariableSizeList> {
