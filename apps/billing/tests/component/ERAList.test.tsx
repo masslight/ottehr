@@ -26,6 +26,10 @@ vi.mock('../../src/api/api', () => ({
   importEra: vi.fn(),
 }));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {} }) }));
+vi.mock('notistack', () => ({
+  enqueueSnackbar: vi.fn(),
+  SnackbarProvider: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
 
 // DataGridPro doesn't lay out rows under jsdom; render every cell the way the grid would.
 vi.mock('@mui/x-data-grid-pro', async (importOriginal) => ({

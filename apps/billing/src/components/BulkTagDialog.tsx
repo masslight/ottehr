@@ -1,6 +1,6 @@
 import { Box } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
-import { ReactElement, useCallback, useEffect, useState } from 'react';
+import { ReactElement, useCallback, useState } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TagSelect } from './TagSelect';
 
@@ -34,18 +34,28 @@ export function BulkTagDialog({
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
-  useEffect(() => {
-    setValue('');
-    setError(undefined);
-  }, [open]);
+  // The records this run of the dialog works on, taken when it opens: the list's refresh can clear
+  // the grid selection (the claims list does), and a retry after a partial failure narrows them to
+  // the ones that failed.
+  const [targets, setTargets] = useState(() => ({ ids, appliedTags: appliedTags ?? [] }));
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setTargets({ ids, appliedTags: appliedTags ?? [] });
+      setValue('');
+      setError(undefined);
+    }
+  }
+  const targetIds = targets.ids;
 
   const handleSubmit = useCallback(async (): Promise<void> => {
-    if (ids.length === 0 || !value) return;
+    if (targetIds.length === 0 || !value) return;
     setSubmitting(true);
     setError(undefined);
     // Wait for every update: one failing doesn't stop the others from committing, so the dialog
     // stays busy until all have settled and the list is refreshed either way.
-    const results = await Promise.allSettled(ids.map((id) => tagRecord(id, action, value)));
+    const results = await Promise.allSettled(targetIds.map((id) => tagRecord(id, action, value)));
     void refetch();
     setSubmitting(false);
 
@@ -57,11 +67,13 @@ export function BulkTagDialog({
       setOpen(false);
       return;
     }
-    // Adding or removing a tag is idempotent, so confirming again retries just the failed ones.
+    // confirming again retries just the ones that failed
+    const failedIds = targetIds.filter((_, index) => results[index].status === 'rejected');
+    setTargets((current) => ({ ...current, ids: failedIds }));
     const reason = failures[0].reason;
     const reasonText = reason instanceof Error ? reason.message : JSON.stringify(reason);
-    setError(`Failed to update ${failures.length} of ${ids.length} ${recordLabel}: ${reasonText}`);
-  }, [ids, value, tagRecord, action, refetch, recordLabel, setOpen]);
+    setError(`Failed to update ${failures.length} of ${targetIds.length} ${recordLabel}: ${reasonText}`);
+  }, [targetIds, value, tagRecord, action, refetch, recordLabel, setOpen]);
 
   return (
     <ConfirmDialog
@@ -73,7 +85,7 @@ export function BulkTagDialog({
       onCancel={() => setOpen(false)}
     >
       <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.25, maxWidth: 680 }}>
-        Pick a tag to {action === 'add' ? 'add to' : 'remove from'} {ids.length} selected {recordLabel}.
+        Pick a tag to {action === 'add' ? 'add to' : 'remove from'} {targetIds.length} selected {recordLabel}.
         <TagSelect
           value={value}
           onChange={setValue}
@@ -82,7 +94,7 @@ export function BulkTagDialog({
           error={!!error}
           helperText={error}
           includeSystemTags={includeSystemTags}
-          extraTagNames={action === 'remove' ? appliedTags : undefined}
+          extraTagNames={action === 'remove' ? targets.appliedTags : undefined}
         />
       </Box>
     </ConfirmDialog>
