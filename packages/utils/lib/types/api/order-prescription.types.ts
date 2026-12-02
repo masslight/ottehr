@@ -177,10 +177,8 @@ interface OrderPrescriptionCommonInput {
   numberOfRefills: number;
   patientInstructions: string;
   noteToPharmacy?: string;
+  /** The pharmacy's NCPDP ID: the eRx service sends its name, address and phone as the Surescripts directory has them. */
   pharmacyId: string;
-  pharmacyNpi: string;
-  pharmacyName: string;
-  pharmacyPhone: string;
   diagnosisCode?: string;
   diagnosisDescription?: string;
   vitals?: PrescriptionVitals;

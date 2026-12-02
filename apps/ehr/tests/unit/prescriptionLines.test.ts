@@ -1013,9 +1013,6 @@ describe('prescriptionLineToOrder', () => {
       numberOfRefills: 0,
       patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days.',
       pharmacyId: '0002026',
-      pharmacyNpi: '1234567893',
-      pharmacyName: 'Sample Pharmacy One',
-      pharmacyPhone: '5125559999',
       diagnosisCode: 'J02.9',
       diagnosisDescription: 'Acute pharyngitis, unspecified',
     });
@@ -1033,7 +1030,7 @@ describe('prescriptionLineToOrder', () => {
       medication: { ...complete().medication!, ...details },
     });
 
-    it('sends the RxCUI with its term type when the product is a prescribable RxNorm drug', () => {
+    it('sends the RxCUI with its term type when the product is a RxNorm drug', () => {
       expect(prescriptionLineToOrder(withProduct({ rxcui: '308189', tty: 'SCD' }), context)).toMatchObject({
         ndc: '00093310901',
         productCodes: [{ code: '308189', qualifier: 'SCD' }],

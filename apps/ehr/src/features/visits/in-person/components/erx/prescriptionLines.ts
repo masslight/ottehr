@@ -1083,9 +1083,6 @@ export const prescriptionLineToOrder = (line: PrescriptionLine, context: OrderCo
     ).trim(),
     ...(line.noteToPharmacy.trim() ? { noteToPharmacy: line.noteToPharmacy.trim() } : {}),
     pharmacyId: context.pharmacy.ncpdpId,
-    pharmacyNpi: context.pharmacy.npi,
-    pharmacyName: context.pharmacy.name.trim(),
-    pharmacyPhone: context.pharmacy.phone,
     ...(line.diagnosis
       ? { diagnosisCode: line.diagnosis.code.trim(), diagnosisDescription: line.diagnosis.display.trim() }
       : {}),
