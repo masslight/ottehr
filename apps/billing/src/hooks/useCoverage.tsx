@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getApiError } from 'utils/lib/helpers/oystehrApi';
+import { QueryObserverResult, useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { BillingCoverageOption } from 'utils/lib/types/data/billing/billing.types';
 import { getBillingCoverage } from '../api/api';
 import { useApiClients } from './useAppClients';
@@ -12,28 +12,26 @@ export function useCoverage({
   id?: string;
   onLoading?: (loading: boolean) => void;
   onError?: (err: string | null) => void;
-}): [BillingCoverageOption | null, () => Promise<void>] {
+}): [BillingCoverageOption | null, () => Promise<QueryObserverResult<BillingCoverageOption, Error>>] {
   const { oystehrZambda } = useApiClients();
-  const [coverage, setCoverage] = useState<BillingCoverageOption | null>(null);
-  const fetchCoverage = useCallback(async () => {
-    if (!oystehrZambda || !id) return;
-    onLoading?.(true);
-    onError?.(null);
-    try {
-      const data = await getBillingCoverage(oystehrZambda, {
-        coverageId: id,
-      });
-      setCoverage(data);
-    } catch (err) {
-      onError?.(getApiError({ error: err, defaultError: 'Failed to load provider' }));
-    } finally {
-      onLoading?.(false);
-    }
-  }, [oystehrZambda, id, onLoading, onError]);
+  const coverageQuery = useQuery({
+    queryKey: ['billing-coverage', id],
+    enabled: Boolean(oystehrZambda) && Boolean(id),
+    retry: false,
+    gcTime: 0,
+    queryFn: () =>
+      getBillingCoverage(oystehrZambda!, {
+        coverageId: id!,
+      }),
+  });
 
   useEffect(() => {
-    void fetchCoverage();
-  }, [fetchCoverage]);
+    if (onLoading) onLoading(coverageQuery.isPending);
+  }, [coverageQuery.isPending, onLoading]);
 
-  return [coverage, fetchCoverage];
+  useEffect(() => {
+    if (onError) onError(coverageQuery.error?.message ?? null);
+  }, [coverageQuery.error, onError]);
+
+  return [coverageQuery.data ?? null, coverageQuery.refetch];
 }
