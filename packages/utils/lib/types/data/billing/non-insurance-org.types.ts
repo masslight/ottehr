@@ -19,6 +19,10 @@ export const NIO_EMPLOYER_KIND_CODE = 'employer';
 // OrganizationAffiliation.code, so list/directory reads never need the coverage org.
 export const NIO_COVERAGE_CATEGORY_SYSTEM = 'https://fhir.ottehr.com/billing/nio-coverage-category';
 
+// Free-text notes about the NIO as a whole, carried on the main NIO Organization (the coverage
+// orgs' portal-submission-notes extension stays submission-specific).
+export const NIO_NOTES_EXTENSION_URL = 'https://fhir.ottehr.com/billing/nio-notes';
+
 export const NIO_PREFERRED_SUBMISSION_EXTENSION_URL = 'https://fhir.ottehr.com/billing/preferred-submission-mechanism';
 export const NIO_PORTAL_NOTES_EXTENSION_URL = 'https://fhir.ottehr.com/billing/portal-submission-notes';
 export const NIO_WC_BILLING_MODE_EXTENSION_URL = 'https://fhir.ottehr.com/billing/wc-billing-mode';
@@ -65,6 +69,7 @@ export interface NonInsuranceOrganizationItem {
   employer: boolean;
   active: boolean;
   address?: NioAddress;
+  notes?: string;
   contacts: NioContact[];
   covers: NioCoverageDetail[];
 }

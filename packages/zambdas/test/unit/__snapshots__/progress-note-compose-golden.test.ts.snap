@@ -240,7 +240,6 @@ exports[`composeProgressNoteData — golden chart data > matches the golden snap
     "patientInstructions": [
       "Rest, fluids, ibuprofen as needed",
     ],
-    "referrals": [],
     "subSpecialtyFollowup": [
       "ENT ",
     ],
@@ -273,7 +272,6 @@ exports[`composeProgressNoteData — golden chart data > matches the golden snap
     "patientInstructions": [
       "Rest, fluids, ibuprofen as needed",
     ],
-    "referrals": [],
     "subSpecialtyFollowup": [
       "ENT ",
     ],
@@ -336,6 +334,9 @@ exports[`composeProgressNoteData — golden chart data > matches the golden snap
         "result": "No acute fracture.",
       },
     ],
+  },
+  "referrals": {
+    "referrals": [],
   },
   "reviewOfSystems": {
     "reviewOfSystems": "Negative except as noted",
