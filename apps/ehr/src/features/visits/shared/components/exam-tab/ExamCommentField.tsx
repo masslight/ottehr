@@ -22,10 +22,11 @@ export const ExamCommentField = (props: ExamCommentFieldProps): ReactElement => 
 
     // The debounced write counts the field as busy from the keystroke on, not from the moment the
     // request leaves: a "Clear Exam" landing inside the debounce window would be undone by this
-    // write, which would also be aimed at the Observation the clear has just deleted. The hold
-    // replaces the one held for the keystroke this one supersedes.
-    queuedWriteReleaseRef.current?.();
-    queuedWriteReleaseRef.current = holdPendingObservationFields([name]);
+    // write, which would also be aimed at the Observation the clear has just deleted. One hold
+    // covers the whole debounce window, as in RosCommentField: releasing and re-taking it on every
+    // keystroke wrote the shared pending-fields store twice per keystroke, and every exam control
+    // re-rendered each time.
+    queuedWriteReleaseRef.current ??= holdPendingObservationFields([name]);
 
     debounce(() => {
       // Released only after the write has taken its own hold, so the field never reads as free in
