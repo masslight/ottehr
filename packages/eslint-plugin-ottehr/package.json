@@ -1,6 +1,6 @@
 {
   "name": "eslint-plugin-ottehr",
-  "version": "1.48.18",
+  "version": "1.48.19",
   "private": true,
   "description": "Repo-specific ESLint rules",
   "main": "index.js",
