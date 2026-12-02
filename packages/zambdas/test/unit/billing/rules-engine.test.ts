@@ -275,6 +275,10 @@ const makeModel = (): RulesEngineClaimModel => ({
       ],
       extension: [
         {
+          url: 'https://extensions.fhir.oystehr.com/era-status-code',
+          valueString: '2',
+        },
+        {
           url: 'https://extensions.fhir.oystehr.com/era-outpatient-remark-code-1',
           valueString: 'M1',
         },
@@ -908,6 +912,7 @@ describe('rules-engine evaluator', () => {
 
   it('reads era-level fields', () => {
     const m = makeModel();
+    expect(readField(m, 'era.claimStatusCode', 'claim')).toBe('2');
     expect(readField(m, 'era.paid', 'claim')).toBe('25');
     expect(readField(m, 'era.allowed', 'claim')).toBe('100');
     expect(readField(m, 'era.rarcs', 'claim')).toEqual(['M1']);

@@ -32,7 +32,7 @@ is performed.
 
 This reference lists every supported condition property, operator, and action. It is generated from
 the same catalog that drives the rule builder and the rule runs, so it always matches what the rules
-actually support (138 properties, 115 of them settable).
+actually support (139 properties, 115 of them settable).
 
 ## Conditions
 
@@ -289,6 +289,7 @@ Which operators a property supports depends on its type (see the property tables
 
 | Property | ID | Type | Operators | Settable | Description |
 | --- | --- | --- | --- | --- | --- |
+| Claim Status Code | `era.claimStatusCode` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | no | The claim status code of the latest ERA. Allowed values: any valid ERA claim status code. |
 | Paid | `era.paid` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The amount paid by the payer on the latest ERA. |
 | Allowed | `era.allowed` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The amount allowed by the payer on the latest ERA. |
 | Payer ID | `era.payerId` | payer ID | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The payer of the latest ERA. |

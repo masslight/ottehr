@@ -10,9 +10,10 @@ import { VALUE_SETS } from '../../../ottehr-config/value-sets';
 import { isValidUUID } from '../../../validation/helper';
 import { isoDateRegex, taxIdRegex, zipRegex } from '../../../validation/regex';
 import { AllStates, stateCodeToFullName } from '../../common';
-import { PERSON_GENDER_OPTIONS } from './billing.constants';
+import { ERA_CLAIM_STATUS_CODES, PERSON_GENDER_OPTIONS } from './billing.constants';
 import { BILLING_INSURANCE_TYPE_OPTIONS } from './billing.types';
 import { CLAIM_STATUS_FIELDS } from './claim-status';
+import { ERA_STATUS_LABELS } from './era';
 import {
   AddServiceLineInput,
   DATE_SOURCE_KIND,
@@ -297,6 +298,13 @@ const DIAGNOSIS_POINTER_MODE_OPTIONS: RuleFieldOption[] = [
   { value: 'all', label: "All of the claim's diagnoses" },
   { value: 'specific', label: 'Specific diagnoses (pointers)' },
 ];
+
+// Claim status codes
+const CLAIM_STATUS_CODE_OPTIONS: RuleFieldOption[] = ERA_CLAIM_STATUS_CODES.map((statusCode) => ({
+  value: statusCode,
+  label: ERA_STATUS_LABELS[statusCode],
+}));
+const CLAIM_STATUS_CODE_OPTIONS_DOC_NOTE = 'any valid ERA claim status code';
 
 // One catalog entry per claim status indicator (AR stage, insurance/patient/non-insurance statuses),
 // generated from the same CLAIM_STATUS_FIELDS definition the claim screens use.
@@ -1081,6 +1089,17 @@ export const RULE_FIELD_CATALOG: RuleFieldDef[] = [
     operators: NUMBER_OPS,
     settable: false,
     description: 'The number of ERAs returned by the payer of the latest ERA.',
+  },
+  {
+    id: 'era.claimStatusCode',
+    label: 'Claim Status Code',
+    group: 'era',
+    valueType: 'select',
+    operators: ENUM_OPS,
+    settable: false,
+    description: 'The claim status code of the latest ERA.',
+    options: CLAIM_STATUS_CODE_OPTIONS,
+    optionsDocNote: CLAIM_STATUS_CODE_OPTIONS_DOC_NOTE,
   },
   {
     id: 'era.paid',

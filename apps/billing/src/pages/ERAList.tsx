@@ -27,6 +27,7 @@ import { ERA_SOURCE, EraStatus } from 'utils/lib/types/data/billing/billing.cons
 import { SearchErasInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingPatientOption, BillingPayerOption, EraListItem } from 'utils/lib/types/data/billing/billing.types';
 import { formatAntCaseString } from 'utils/lib/types/data/billing/claim-status';
+import { ERA_SOURCE_LABELS } from 'utils/lib/types/data/billing/era';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { searchBillingEras } from '../api/api';
 import { AddMenuButton } from '../components/AddMenuButton';
@@ -34,7 +35,6 @@ import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
 import { DateRangeInput } from '../components/DateInput';
 import { ImportEraDialog } from '../components/ImportEraDialog';
 import { usePayerSearch } from '../components/PayerSelect';
-import { ERA_SOURCE_LABELS } from '../constants/era';
 import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
 
