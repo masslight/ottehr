@@ -11,7 +11,7 @@ import {
   Specimen,
   Task,
 } from 'fhir/r4b';
-import { AdHocEncounterRow } from 'utils/lib/types/adhoc/datasets/encounters';
+import { AdHocEncounterRow, NO_RESULT_INTERPRETATION } from 'utils/lib/types/adhoc/datasets/encounters';
 import { DataEntryTestItem, InHouseOrderListPageItemDTO } from 'utils/lib/types/data/in-house/in-house.types';
 import { PROVENANCE_ACTIVITY_CODING_ENTITY } from 'utils/lib/types/data/labs/labs.constants';
 import { LabOrderHistoryRow, LabOrderListPageDTO } from 'utils/lib/types/data/labs/labs.types';
@@ -100,7 +100,7 @@ export const inHouseResults = (
         : result.entry;
     out.resultComponents.push(component.componentName);
     out.resultValues.push(value ?? '');
-    out.resultInterpretations.push(result.interpretationCode);
+    out.resultInterpretations.push(result.interpretationCode ?? NO_RESULT_INTERPRETATION);
   }
   return out;
 };

@@ -24,6 +24,12 @@ const LoincCodesSchema = z
   .transform(normalizeLoincCodes)
   .refine((codes) => !codes || codes.every((code) => LOINC_CODE_REGEX.test(code)), LOINC_CODE_ERROR_MESSAGE);
 
+// coerce since forms sometimes submit as strings; a cleared field comes as null or ''
+const OptionalRangeBoundSchema = z.preprocess(
+  (value) => (value === null || value === '' ? undefined : value),
+  z.coerce.number().optional()
+);
+
 const ReflexLogicSchema = z.object({
   testToRun: z.object({
     testName: nonEmptyString('Test name is required'),
@@ -76,8 +82,8 @@ const QuantityComponentSchema = BaseComponentSchema.extend({
   dataType: z.literal('Quantity'),
   normalRange: z
     .object({
-      low: z.coerce.number(), // coerce since forms somtimes submit as strings, prevents silent validation failures
-      high: z.coerce.number(),
+      low: OptionalRangeBoundSchema,
+      high: OptionalRangeBoundSchema,
       precision: z.coerce.number({ invalid_type_error: 'Please enter a valid number.' }).optional(),
       unit: z
         .string()
@@ -89,6 +95,15 @@ const QuantityComponentSchema = BaseComponentSchema.extend({
         .default(''),
     })
     .superRefine((val, ctx) => {
+      if (val.low === undefined && val.high === undefined) return;
+      if (val.low === undefined || val.high === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Enter both Low and High, or leave both blank for no reference range',
+          path: [val.low === undefined ? 'low' : 'high'],
+        });
+        return;
+      }
       if (val.low >= val.high) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

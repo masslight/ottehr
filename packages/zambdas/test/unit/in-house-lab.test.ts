@@ -1,5 +1,11 @@
-import { ActivityDefinition, ObservationDefinition } from 'fhir/r4b';
-import { DEFAULT_OBSERVATION_DEFINITION_CODING } from 'utils/lib/types/data/in-house/in-house.constants';
+import { ActivityDefinition, Observation, ObservationDefinition } from 'fhir/r4b';
+import { convertActivityDefinitionToDataEntryTestItem, quantityRangeFormat } from 'utils/lib/helpers/in-house-labs';
+import { NonNormalResult } from 'utils/lib/types/api/lab';
+import {
+  ABNORMAL_OBSERVATION_INTERPRETATION,
+  DEFAULT_OBSERVATION_DEFINITION_CODING,
+  IN_HOUSE_OBS_DEF_ID_SYSTEM,
+} from 'utils/lib/types/data/in-house/in-house.constants';
 import {
   AdminInHouseLabItemDefinitionSchema,
   LOINC_CODE_ERROR_MESSAGE,
@@ -7,6 +13,7 @@ import {
 import { AdminInHouseLabItemDefinition } from 'utils/lib/types/data/in-house/in-house.types';
 import { validateRequestParameters as validateAddParameters } from '../../src/ehr/lab/in-house/admin-add-in-house-lab/validateRequestParameters';
 import { validateRequestParameters as validateUpdateParameters } from '../../src/ehr/lab/in-house/admin-update-in-house-lab/validateRequestParameters';
+import { formatObsValueAndInterpretation } from '../../src/ehr/lab/in-house/handle-in-house-lab-results';
 import {
   convertAdminInHouseLabItemDefinitionToActivityDefinition,
   getInHouseLabTestUrlAndVersion,
@@ -14,6 +21,8 @@ import {
   parseActivityDefinitionToAdminInHouseLabItemDef,
   sanitizeForId,
 } from '../../src/ehr/lab/shared/in-house-labs';
+import { testItems as seedTestItems } from '../../src/scripts/data/base-in-house-lab-seed-data';
+import { buildInHouseLabActivityDefinitions } from '../../src/scripts/labs/load-in-house-labs-tests';
 import { ZambdaInput } from '../../src/shared/types/common';
 import activityDefinitions from '../data/in-house-lab-activity-definitions.json';
 import { adminTestItemConfigs } from '../data/in-house-lab-admin-test-config';
@@ -271,5 +280,105 @@ describe('In-house LOINC codes', () => {
       { resourceType: 'ObservationDefinition', code: { coding: [DEFAULT_OBSERVATION_DEFINITION_CODING] } }
     );
     expect(code.coding).toEqual([{ system: 'cpt', code: '81002' }]);
+  });
+});
+
+describe('In-house numeric results with no reference range', () => {
+  const TCB: AdminInHouseLabItemDefinition = {
+    name: 'Transcutaneous bilirubin (TcB)',
+    device: 'Skin meter (transcutaneous bilirubinometer)',
+    cptCode: [{ code: '88720', display: 'Bilirubin, total, transcutaneous' }],
+    loincCode: ['58941-6'],
+    repeatTest: false,
+    components: [
+      {
+        componentName: 'TcB',
+        loincCode: ['58941-6'],
+        dataType: 'Quantity',
+        normalRange: { unit: 'mg/dL', precision: 1 },
+        display: { type: 'Numeric', nullOption: false },
+      },
+    ],
+  };
+  const withRange = (low: unknown, high: unknown): unknown => ({
+    ...TCB,
+    components: [{ ...TCB.components[0], normalRange: { low, high, unit: 'mg/dL', precision: 1 } }],
+  });
+  const obsDefOf = (ad: ActivityDefinition): ObservationDefinition =>
+    ad.contained!.find((r): r is ObservationDefinition => r.resourceType === 'ObservationDefinition')!;
+  const seededTcb = (): ActivityDefinition =>
+    buildInHouseLabActivityDefinitions(seedTestItems).find((ad) => ad.name === 'Transcutaneous bilirubin (TcB)')!;
+
+  it('saves a numeric result with both bounds blank, as cleared fields send them', () => {
+    [withRange(undefined, undefined), withRange(null, null), withRange('', '')].forEach((test) => {
+      const parsed = AdminInHouseLabItemDefinitionSchema.parse(test);
+      const component = parsed.components[0];
+      expect(component.dataType === 'Quantity' && component.normalRange).toEqual({ unit: 'mg/dL', precision: 1 });
+    });
+  });
+
+  it('needs the other bound when only one is filled in', () => {
+    const issuesOf = (test: unknown): string[] => {
+      const result = AdminInHouseLabItemDefinitionSchema.safeParse(test);
+      return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'));
+    };
+    expect(issuesOf(withRange(1, null))).toEqual(['components.0.normalRange.high']);
+    expect(issuesOf(withRange(undefined, 5))).toEqual(['components.0.normalRange.low']);
+    expect(issuesOf(withRange(5, 1))).toEqual(['components.0.normalRange.low', 'components.0.normalRange.high']);
+  });
+
+  it('writes no reference range and reads the test back as it was set up', () => {
+    const ad = convertAdminInHouseLabItemDefinitionToActivityDefinition(TCB);
+    const obsDef = obsDefOf(ad);
+    expect(obsDef.qualifiedInterval).toBeUndefined();
+    expect(obsDef.quantitativeDetails?.decimalPrecision).toBe(1);
+    expect(parseActivityDefinitionToAdminInHouseLabItemDef(ad)).toEqual({ ...TCB, methods: {} });
+  });
+
+  it('seeds TcB with its device, CPT, LOINC codes and no reference range', () => {
+    const ad = seededTcb();
+    expect(ad.code?.coding).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: '88720' }),
+        { system: 'http://loinc.org', code: '58941-6' },
+      ])
+    );
+    expect(obsDefOf(ad).code.coding).toEqual([{ system: 'http://loinc.org', code: '58941-6' }]);
+    const parsed = parseActivityDefinitionToAdminInHouseLabItemDef(ad);
+    expect(parsed).toMatchObject({ ...TCB, methods: { analyzer: { device: TCB.device } } });
+    expect(AdminInHouseLabItemDefinitionSchema.safeParse(parsed).success).toBe(true);
+  });
+
+  it('records a result with no range unflagged, and still flags one outside a range', () => {
+    const ad = seededTcb();
+    const noRange = formatObsValueAndInterpretation('12.5', obsDefOf(ad), ad.contained!);
+    expect(noRange).toEqual({
+      obsValue: { valueQuantity: { value: 12.5 } },
+      obsInterpretation: {},
+      nonNormalResult: NonNormalResult.Neutral,
+    });
+
+    const ranged = convertAdminInHouseLabItemDefinitionToActivityDefinition(
+      withRange(0, 10) as AdminInHouseLabItemDefinition
+    );
+    expect(formatObsValueAndInterpretation('12.5', obsDefOf(ranged), ranged.contained!)).toMatchObject({
+      obsInterpretation: { interpretation: [ABNORMAL_OBSERVATION_INTERPRETATION] },
+      nonNormalResult: NonNormalResult.Abnormal,
+    });
+  });
+
+  it('shows an unflagged result with a blank reference range', () => {
+    const ad = seededTcb();
+    const obsDef = obsDefOf(ad);
+    const observation: Observation = {
+      resourceType: 'Observation',
+      status: 'final',
+      code: { coding: [] },
+      valueQuantity: { value: 12.5 },
+      extension: [{ url: IN_HOUSE_OBS_DEF_ID_SYSTEM, valueString: obsDef.id }],
+    };
+    const component = convertActivityDefinitionToDataEntryTestItem(ad, [observation]).components.components![0];
+    expect(component.result).toEqual({ entry: '12.5' });
+    expect(component.dataType === 'Quantity' && quantityRangeFormat(component)).toBe('');
   });
 });

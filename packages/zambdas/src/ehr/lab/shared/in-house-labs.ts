@@ -21,6 +21,7 @@ import {
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { LOINC_SYSTEM } from 'utils/lib/fhir/vitals';
+import { hasQuantityRange } from 'utils/lib/helpers/in-house-labs';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_CPT_MODIFIER, EXTENSION_URL_CPT_MODIFIER } from 'utils/lib/helpers/rcm/constants';
 import {
   DEFAULT_OBSERVATION_DEFINITION_CODING,
@@ -572,15 +573,16 @@ const makeQuantitativeDetails = (item: QuantityComponent): ObservationDefinition
   };
 };
 
-const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval => {
+const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval | undefined => {
   if (!item.normalRange) {
     throw new Error(`Cannot make QualifiedInterval for ${JSON.stringify(item)}`);
   }
+  if (!hasQuantityRange(item.normalRange)) return undefined;
   return {
     category: 'reference',
     range: {
-      low: item.normalRange.low !== undefined ? { value: item.normalRange.low } : undefined,
-      high: item.normalRange.high !== undefined ? { value: item.normalRange.high } : undefined,
+      low: { value: item.normalRange.low },
+      high: { value: item.normalRange.high },
     },
   };
 };
@@ -791,7 +793,8 @@ const getComponentObservationDefinition = (
 
     const quantitativeDetails = makeQuantitativeDetails(item);
     if (quantitativeDetails) obsDef.quantitativeDetails = quantitativeDetails;
-    obsDef.qualifiedInterval = [makeQualifiedInterval(item)];
+    const qualifiedInterval = makeQualifiedInterval(item);
+    if (qualifiedInterval) obsDef.qualifiedInterval = [qualifiedInterval];
     obsDef.extension = makeObsDefExtension(item);
     contained.push(obsDef);
   } else if (item.dataType === 'string') {
@@ -834,7 +837,7 @@ function getObservationRequirement(item: AdminInHouseLabItemDefinition): {
   };
 }
 
-function getParticipant(
+export function getParticipant(
   methods: AdminInHouseLabItemDefinition['methods'],
   device: AdminInHouseLabItemDefinition['device']
 ): ActivityDefinition['participant'] {
@@ -1297,7 +1300,7 @@ function parseQuantityComponent(base: BaseComponent, obsDef: ObservationDefiniti
   );
 
   const unit = unitCoding?.code ?? '';
-  if (low === undefined || high === undefined)
+  if ((low === undefined) !== (high === undefined))
     throw new Error(
       `Unable to parse quantity component for obs def ${obsDef.id}, this was the internal ${JSON.stringify(
         interval
@@ -1312,8 +1315,8 @@ function parseQuantityComponent(base: BaseComponent, obsDef: ObservationDefiniti
     ...base,
     dataType: 'Quantity',
     normalRange: {
-      low,
-      high,
+      ...(low !== undefined ? { low } : {}),
+      ...(high !== undefined ? { high } : {}),
       ...(precision !== undefined ? { precision } : {}),
       unit,
     },

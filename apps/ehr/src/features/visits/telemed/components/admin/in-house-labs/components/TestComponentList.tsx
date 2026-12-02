@@ -329,7 +329,6 @@ function QuantityFields(props: ComponentProps): ReactElement {
               id={`lowRange-input-${index}`}
               label="Low Range"
               value={numberToInput(value)}
-              required
               error={!!fieldState.error}
               helperText={fieldState.error?.message}
               InputProps={{
@@ -343,9 +342,8 @@ function QuantityFields(props: ComponentProps): ReactElement {
                   padFractionalZeros: true,
                   scale: decimalScale,
                   onChange: (e: any) => {
-                    // we need to do this because the form is spitting out a string, but our type in RHF wants a number
-                    const numericValue = inputToNumber(e.target.value);
-                    onChange(numericValue);
+                    // RHF puts the default value back for undefined, so a cleared bound is null
+                    onChange(inputToNumber(e.target.value) ?? null);
                   },
                 },
               }}
@@ -364,7 +362,6 @@ function QuantityFields(props: ComponentProps): ReactElement {
               id={`highRange-input-${index}`}
               label="High Range"
               value={numberToInput(value)}
-              required
               error={!!fieldState.error}
               helperText={fieldState.error?.message}
               InputProps={{
@@ -378,9 +375,8 @@ function QuantityFields(props: ComponentProps): ReactElement {
                   padFractionalZeros: true,
                   scale: decimalScale,
                   onChange: (e: any) => {
-                    // we need to do this because the form is spitting out a string, but our type in RHF wants a number
-                    const numericValue = inputToNumber(e.target.value);
-                    onChange(numericValue);
+                    // RHF puts the default value back for undefined, so a cleared bound is null
+                    onChange(inputToNumber(e.target.value) ?? null);
                   },
                 },
               }}
