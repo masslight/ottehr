@@ -346,6 +346,35 @@ describe('ERAList', () => {
     );
   });
 
+  it("offers a selected ERA's undefined tag for removal, but never for adding", async () => {
+    tagBillingEraMock.mockReset().mockResolvedValue({ ok: true });
+    searchBillingErasMock.mockResolvedValue({ eras: [era({ id: 'o', tags: ['old-name'] })], total: 1 });
+    const user = userEvent.setup();
+    renderList();
+    await screen.findByTestId('row-o');
+    await user.click(screen.getByRole('button', { name: 'Select all rows' }));
+
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Add tag' }));
+    let dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Tag' }));
+    await screen.findByRole('option', { name: /needs-review/ });
+    expect(screen.queryByRole('option', { name: /old-name/ })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove tag' }));
+    dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Tag' }));
+    await user.click(await screen.findByRole('option', { name: /old-name/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove tag' }));
+
+    await waitFor(() =>
+      expect(tagBillingEraMock).toHaveBeenCalledWith({}, { eraId: 'o', action: 'remove', tagName: 'old-name' })
+    );
+  });
+
   it('waits for every ERA when one fails, refreshes the list, then reports the failure', async () => {
     let resolveSlow!: () => void;
     tagBillingEraMock.mockReset().mockImplementation(async (_client: unknown, { eraId }: { eraId: string }) => {

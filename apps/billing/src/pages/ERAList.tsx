@@ -21,7 +21,7 @@ import {
   Typography,
 } from '@mui/material';
 import { DataGridPro, GridColDef, GridPaginationModel, GridRowSelectionModel } from '@mui/x-data-grid-pro';
-import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
+import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ClaimsQueueItemStatuses } from 'utils/lib/types/api/rcm-claims/claim.types';
@@ -259,6 +259,12 @@ export default function ERAList(): ReactElement {
     },
     [fetchEras, currentFilters, paginationModel]
   );
+
+  // the tags on the selected ERAs, for bulk removal; selection covers only the visible page
+  const selectedEraTags = useMemo(() => {
+    const ids = new Set(selected.map(String));
+    return [...new Set(eras.filter((row) => ids.has(row.id)).flatMap((row) => row.tags))];
+  }, [eras, selected]);
 
   const tagEra = useCallback(
     async (eraId: string, action: BulkTagAction, tagName: string): Promise<unknown> => {
@@ -548,6 +554,7 @@ export default function ERAList(): ReactElement {
         setOpen={setBulkTagOpen}
         action={bulkTagAction}
         ids={selected.map(String)}
+        appliedTags={selectedEraTags}
         recordLabel="ERAs"
         tagRecord={tagEra}
         refetch={() => fetchEras(currentFilters(), paginationModel)}

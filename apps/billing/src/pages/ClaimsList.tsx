@@ -777,6 +777,12 @@ export function ClaimsListView({
     return fetchClaims(currentFilters(), paginationModel);
   }, [currentFilters, fetchClaims, paginationModel]);
 
+  // the tags on the selected claims, for bulk removal; selection covers only the visible page
+  const selectedClaimTags = useMemo(() => {
+    const ids = new Set(selected.map(String));
+    return [...new Set(claims.filter((row) => ids.has(row.id)).flatMap((row) => row.tags))];
+  }, [claims, selected]);
+
   const tagClaim = useCallback(
     async (claimId: string, action: BulkTagAction, tagName: string): Promise<unknown> => {
       if (!oystehrZambda) return;
@@ -1294,6 +1300,7 @@ export function ClaimsListView({
         setOpen={setBulkRemoveTagModalOpen}
         action="remove"
         ids={selected.map(String)}
+        appliedTags={selectedClaimTags}
         recordLabel="claims"
         tagRecord={tagClaim}
         refetch={fetchClaimsWithCurrentFilters}

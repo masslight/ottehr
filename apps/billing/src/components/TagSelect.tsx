@@ -28,6 +28,9 @@ interface TagSelectProps {
   inputRef?: Ref<HTMLInputElement>;
   // System-managed tags describe claims; a picker for another kind of record leaves them out.
   includeSystemTags?: boolean;
+  // Names offered besides the defined tags, e.g. the tags applied to the records being edited, so
+  // one whose definition was renamed or deleted can still be picked.
+  extraTagNames?: string[];
 }
 
 const SYSTEM_TAG_FALLBACK_OPTIONS: TagOption[] = SYSTEM_MANAGED_TAGS.map((tag) => ({
@@ -45,6 +48,7 @@ export function TagSelect({
   helperText,
   inputRef,
   includeSystemTags = true,
+  extraTagNames,
 }: TagSelectProps): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [fetched, setFetched] = useState<TagOption[] | undefined>(undefined);
@@ -73,8 +77,9 @@ export function TagSelect({
   const options = [
     ...(fetched ?? []),
     ...SYSTEM_TAG_FALLBACK_OPTIONS,
+    ...(extraTagNames ?? []).map((name) => ({ name, description: '' })),
     ...(stored ? [{ name: stored, description: '' }] : []),
-  ].filter((option) => {
+  ].filter((option: TagOption) => {
     if (!includeSystemTags && option.isSystemTag) return false;
     if (seen.has(option.name)) return false;
     seen.add(option.name);

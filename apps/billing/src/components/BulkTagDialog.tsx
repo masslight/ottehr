@@ -11,6 +11,9 @@ interface BulkTagDialogProps {
   setOpen: (open: boolean) => void;
   action: BulkTagAction;
   ids: string[];
+  // Tags on the selected records. Removal offers them alongside the defined tags, so a tag whose
+  // definition was renamed or deleted can still be taken off; adding stays limited to defined tags.
+  appliedTags?: string[];
   recordLabel: string;
   tagRecord: (id: string, action: BulkTagAction, tagName: string) => Promise<unknown>;
   refetch: () => Promise<void>;
@@ -22,6 +25,7 @@ export function BulkTagDialog({
   setOpen,
   action,
   ids,
+  appliedTags,
   recordLabel,
   tagRecord,
   refetch,
@@ -78,6 +82,7 @@ export function BulkTagDialog({
           error={!!error}
           helperText={error}
           includeSystemTags={includeSystemTags}
+          extraTagNames={action === 'remove' ? appliedTags : undefined}
         />
       </Box>
     </ConfirmDialog>
