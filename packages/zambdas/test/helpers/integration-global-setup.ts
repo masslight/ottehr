@@ -1,9 +1,10 @@
 import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
-import { Basic, Patient, Practitioner } from 'fhir/r4b';
+import { Basic, Patient, Person, Practitioner, RelatedPerson } from 'fhir/r4b';
 import { Server } from 'http';
 import type { AddressInfo } from 'net';
 import { M2MClientMockType } from 'utils/lib/auth/user-me.helper';
+import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import type { TestProject } from 'vitest/node';
 import billingZambdasSpec from '../../../../config/billing-app-core/zambdas.json';
@@ -33,6 +34,10 @@ interface ProvisionedClient {
   profileResourceType: 'Practitioner' | 'Patient';
   profileId: string;
   token: string;
+  // Only present for patient clients: the Person and RelatedPerson that form the
+  // authorization chain required by getPatientsForUser (Person→RelatedPerson→Patient).
+  personId?: string;
+  relatedPersonId?: string;
 }
 
 /**
@@ -54,6 +59,8 @@ async function provisionSharedClient(
   const existing = (await oystehrAdmin.m2m.listV2({ name })).data;
   let m2mId: string;
   let profile: string;
+  let provisionedPersonId: string | undefined;
+  let provisionedRelatedPersonId: string | undefined;
 
   if (existing.length > 0) {
     const found = await oystehrAdmin.m2m.get({ id: existing[0].id });
@@ -75,6 +82,35 @@ async function provisionSharedClient(
           runId
         ) as Patient
       );
+      // Build the Person→RelatedPerson→Patient chain required by getPatientsForUser.
+      // Without it, any leaked Person with the mock phone number (+11231231234) would
+      // cause the authorization check in prebook-get-appointments to fail (the leaked
+      // patients would be returned but ours would not be in the list).
+      const relatedPerson = await oystehrAdmin.fhir.create<RelatedPerson>(
+        addRunTagToResource(
+          {
+            resourceType: 'RelatedPerson',
+            patient: { reference: `Patient/${patient.id}` },
+            relationship: [
+              {
+                coding: [{ system: `${PRIVATE_EXTENSION_BASE_URL}/relationship`, code: 'user-relatedperson' }],
+              },
+            ],
+            telecom: [{ system: 'phone', value: '+11231231234', use: 'mobile' }],
+          },
+          runId
+        ) as RelatedPerson
+      );
+      const person = await oystehrAdmin.fhir.create<Person>(
+        addRunTagToResource(
+          {
+            resourceType: 'Person',
+            telecom: [{ system: 'phone', value: '+11231231234', use: 'mobile' }],
+            link: [{ target: { reference: `RelatedPerson/${relatedPerson.id}` } }],
+          },
+          runId
+        ) as Person
+      );
       const created = await oystehrAdmin.m2m.create({
         name,
         description: M2MClientMockType.patient,
@@ -83,6 +119,8 @@ async function provisionSharedClient(
       });
       m2mId = created.id;
       profile = created.profile;
+      provisionedPersonId = person.id!;
+      provisionedRelatedPersonId = relatedPerson.id!;
     } else {
       // The shared provider client stands in for a fully-privileged staff user
       // so it can exercise both provider endpoints and the admin/manager/
@@ -131,7 +169,15 @@ async function provisionSharedClient(
   });
 
   const [profileResourceType, profileId] = profile.split('/') as ['Practitioner' | 'Patient', string];
-  return { m2mId, profile, profileResourceType, profileId, token };
+  return {
+    m2mId,
+    profile,
+    profileResourceType,
+    profileId,
+    token,
+    personId: provisionedPersonId,
+    relatedPersonId: provisionedRelatedPersonId,
+  };
 }
 
 // for testing
@@ -293,6 +339,20 @@ export default async function setup(project: TestProject): Promise<() => Promise
         await oystehrAdmin.fhir.delete({ resourceType: c.profileResourceType, id: c.profileId });
       } catch {
         // best-effort
+      }
+      if (c.personId) {
+        try {
+          await oystehrAdmin.fhir.delete({ resourceType: 'Person', id: c.personId });
+        } catch {
+          // best-effort
+        }
+      }
+      if (c.relatedPersonId) {
+        try {
+          await oystehrAdmin.fhir.delete({ resourceType: 'RelatedPerson', id: c.relatedPersonId });
+        } catch {
+          // best-effort
+        }
       }
     }
     console.log('Deleted shared integration-test M2M clients');
