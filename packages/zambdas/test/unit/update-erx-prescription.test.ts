@@ -204,7 +204,18 @@ describe('update-erx-prescription', () => {
 
     it('never touches a statement based on another prescription, or one without the prescribed tag', async () => {
       fhir({ statements: [statementFor(OTHER_MR_ID), statementFor(MR_ID, { meta: { tag: [{ code: 'other' }] } })] });
-      await expect(call({ medicationRequestId: MR_ID, status: 'stopped' })).rejects.toMatchObject(INVALID);
+      await expect(call({ medicationRequestId: MR_ID, status: 'stopped' })).rejects.toEqual(NOT_AUTHORIZED);
+      expect(mocks.transaction).not.toHaveBeenCalled();
+    });
+
+    // The same error as a missing id, so the reply never tells a caller the id is a real eRx prescription.
+    it('gives a real prescription without a statement the same error as a missing one, and writes nothing', async () => {
+      fhir({ statements: [] });
+      const noStatement = await call({ medicationRequestId: MR_ID, note: 'x' }).catch((error) => error);
+      fhir({ medicationRequests: [] });
+      const missing = await call({ medicationRequestId: MR_ID, note: 'x' }).catch((error) => error);
+      expect(noStatement).toEqual(NOT_AUTHORIZED);
+      expect(noStatement).toEqual(missing);
       expect(mocks.transaction).not.toHaveBeenCalled();
     });
   });

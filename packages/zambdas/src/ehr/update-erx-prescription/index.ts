@@ -5,7 +5,7 @@ import { ERX_MEDICATION_META_TAG_CODE, PRESCRIBED_MEDICATION_META_TAG_CODE } fro
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { UpdateErxPrescriptionResponse } from 'utils/lib/types/api/erx.types';
 import { ALL_EHR_STAFF_ROLES } from 'utils/lib/types/api/user.types';
-import { INVALID_INPUT_ERROR, NOT_AUTHORIZED } from 'utils/lib/types/errors';
+import { NOT_AUTHORIZED } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../shared/auth';
 import { chartDataResourceHasMetaTagByCode, makePrescriptionStatementDTO } from '../../shared/chart-data';
 import { createClinicalOystehrClient, getPatchBinary } from '../../shared/helpers';
@@ -21,7 +21,7 @@ const ZAMBDA_NAME = 'update-erx-prescription';
 // service made for the prescription (never on the MedicationRequest, which is the service's). Every role that works in
 // the chart may (ALL_EHR_STAFF_ROLES). The prescription is found by its id and the eRx tag alone; a missing one gets
 // the same error as a refused role, so the endpoint can't tell a caller whether a prescription exists. The statement
-// is found from the prescription, and patched so nothing the service set is touched.
+// is found from the prescription (none yet gets that error too), and patched so nothing the service set is touched.
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const params = validateRequestParameters(input);
   const user = await requireUserWithRole(getUserToken(input), params.secrets, ALL_EHR_STAFF_ROLES);
@@ -61,7 +61,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
             )
         )
     );
-  if (!statement?.id) throw INVALID_INPUT_ERROR('The prescription has no medication record yet');
+  // The same error again, so a caller can't tell a real eRx prescription (one with no statement yet) from a missing id.
+  if (!statement?.id) throw NOT_AUTHORIZED;
 
   const provenances = await oystehr.fhir
     .search<Provenance>({
