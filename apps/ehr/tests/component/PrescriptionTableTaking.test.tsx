@@ -245,6 +245,30 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(ran(PRN_TEXT.name!)).toBeNull();
   });
 
+  // The patient never got a supply the pharmacy didn't dispense (domain r5 #1, staging a6702446); a later fill wins.
+  it('never warns once the pharmacy reports it not dispensed, until a later dispense', () => {
+    const notDispensed = prescription('mr-not-dispensed', 'Mupirocin 2% Ointment', daysAgo(40), {
+      order: { daysSupply: 7, numberOfRefills: 0 },
+      events: [...accepted(daysAgo(40)), { code: 'notdispensed', recorded: daysAgo(37) }],
+    });
+    const dispensedLater = prescription('mr-dispensed-later', 'Cephalexin 250 mg/5ml Susp', daysAgo(40), {
+      order: { daysSupply: 7, numberOfRefills: 0 },
+      events: [
+        ...accepted(daysAgo(40)),
+        { code: 'notdispensed', recorded: daysAgo(37) },
+        { code: 'dispensed', recorded: daysAgo(36) },
+      ],
+    });
+    mocks.rows = [notDispensed, dispensedLater];
+    renderTable();
+    expect(cell(notDispensed.name!, 'supplyEnds')).toHaveTextContent(
+      `${localDate(notDispensed.sent!, 7)}Not dispensed`
+    );
+    expect(ran(notDispensed.name!)).toBeNull();
+    expect(cell(dispensedLater.name!, 'supplyEnds')).not.toHaveTextContent('Not dispensed');
+    expect(ran(dispensedLater.name!)).not.toBeNull();
+  });
+
   it('shows a cancelled prescription as Inactive, and the chip can’t be switched', async () => {
     const user = renderTable();
     const chip = takingChip(CANCELLED.name!);

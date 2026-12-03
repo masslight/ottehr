@@ -174,7 +174,7 @@ const TakingChip: FC<{ prescription: PrescribedMedicationDTO; saving: boolean; o
 
 /** When the supply runs out; orange with a warning once it has and the patient is still marked as taking it. */
 const SupplyEndsCell: FC<{ prescription: PrescribedMedicationDTO }> = ({ prescription }) => {
-  const { date, tone, asNeeded } = supplyEndsView(prescription);
+  const { date, tone, asNeeded, notDispensed } = supplyEndsView(prescription);
   if (!date) return <Typography color="text.secondary">—</Typography>;
   if (tone === 'ranOut') {
     return (
@@ -192,6 +192,11 @@ const SupplyEndsCell: FC<{ prescription: PrescribedMedicationDTO }> = ({ prescri
       {asNeeded && (
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
           As needed
+        </Typography>
+      )}
+      {notDispensed && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+          Not dispensed
         </Typography>
       )}
     </Box>

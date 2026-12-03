@@ -199,22 +199,27 @@ export const prescriptionTakingView = (
 
 export const SUPPLY_RAN_OUT = 'The supply ran out and the prescription is still marked Active';
 
+const DISPENSE_EVENT_CODES = ['dispensed', 'partiallydispensed', 'notdispensed'];
+
 /** The Supply ends cell: the date, in orange only when it has passed and the patient is still marked as taking a
- * scheduled order; grey for an as-needed order (the earliest it could run out), or once Inactive. None before
- * Surescripts accepts it (Sending or Error), since the pharmacy may never have received it. */
+ * scheduled order; grey for an as-needed order (the earliest it could run out), once Inactive, or when the pharmacy's
+ * latest fill report is "Not dispensed" (the patient never got the supply). None before Surescripts accepts it
+ * (Sending or Error), since the pharmacy may never have received it. */
 export const supplyEndsView = (
   prescription: PrescribedMedicationDTO,
   now = DateTime.local()
-): { date?: string; tone: 'normal' | 'quiet' | 'ranOut'; asNeeded: boolean } => {
+): { date?: string; tone: 'normal' | 'quiet' | 'ranOut'; asNeeded: boolean; notDispensed: boolean } => {
   const end = supplyEndDate(prescription);
   const asNeeded = isPrescriptionAsNeeded(prescription);
+  const notDispensed =
+    latestEvent(prescription, (event) => DISPENSE_EVENT_CODES.includes(event.code))?.code === 'notdispensed';
   const taking = prescriptionTakingView(prescription);
   if (!end || taking.unavailable === STATEMENT_NOT_YET || taking.unavailable === NEVER_REACHED_PHARMACY) {
-    return { tone: 'quiet', asNeeded };
+    return { tone: 'quiet', asNeeded, notDispensed };
   }
   const date = end.toFormat('MM/dd/yyyy');
-  if (asNeeded || !taking.taking) return { date, tone: 'quiet', asNeeded };
-  return { date, tone: end < now ? 'ranOut' : 'normal', asNeeded };
+  if (asNeeded || notDispensed || !taking.taking) return { date, tone: 'quiet', asNeeded, notDispensed };
+  return { date, tone: end < now ? 'ranOut' : 'normal', asNeeded, notDispensed };
 };
 
 /** The eRx service cancels only an active prescription, and only once: never after any earlier request. */
