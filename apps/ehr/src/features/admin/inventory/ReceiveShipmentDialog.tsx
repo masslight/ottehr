@@ -44,7 +44,7 @@ import {
   VaccineFundingSource,
 } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 import { DISPLAY_DATE_FORMAT } from 'utils/lib/utils/dateUtils';
-import { formatExpiration, inventoryButtonSx, storedLocationId, unitLabel } from './inventory.helpers';
+import { formatExpiration, formatQuantity, inventoryButtonSx, storedLocationId, unitLabel } from './inventory.helpers';
 import { useLastReceivedLot } from './inventory.queries';
 
 interface ReceiveShipmentDialogProps {
@@ -176,7 +176,9 @@ export default function ReceiveShipmentDialog({
       }
       setConflict(undefined);
       onReceived?.();
-      enqueueSnackbar(`Received ${quantity} ${units.plural} of ${name} at ${locationName}`, { variant: 'success' });
+      enqueueSnackbar(`Received ${formatQuantity(quantity, inventory.countedAs)} of ${name} at ${locationName}`, {
+        variant: 'success',
+      });
       onClose();
     } catch (error) {
       console.error('Error receiving shipment', error);
@@ -190,7 +192,7 @@ export default function ReceiveShipmentDialog({
   const product = 'product' in lookup ? lookup.product : undefined;
   const expirationIso = form.expirationDate?.toISODate() ?? undefined;
   const expired = isVaccine && isExpirationDatePast(expirationIso, DateTime.now().toISODate() ?? '');
-  const unitsLabel = capitalize(units.plural);
+  const unitsLabel = capitalize(unitLabel(inventory.countedAs, quantity > 0 ? quantity : 2));
   const receiveLabel = quantity > 0 ? `Receive ${quantity} ${unitsLabel}` : `Receive ${unitsLabel}`;
   const lookupPanel = ((): ReactElement | null => {
     if (lookup.status === 'idle') return null;

@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import { Medication } from 'fhir/r4b';
+import { enqueueSnackbar } from 'notistack';
 import { lookupNdc, receiveMedicationShipment } from 'src/api/api';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import {
@@ -337,6 +338,21 @@ describe('Receive Shipment dialog', () => {
         fundingSource: 'state',
       });
       expect(onClose).toHaveBeenCalled();
+    });
+
+    it('names a single dose in the singular on the button and in the confirmation', async () => {
+      const user = userEvent.setup();
+      await fillLot(user);
+      await chooseFundingSource(user, 'VFC');
+      const quantity = screen.getByTestId(dataTestIds.receiveShipmentDialog.quantityField);
+      await user.clear(quantity);
+      await user.type(quantity, '1');
+
+      await user.click(screen.getByRole('button', { name: 'Receive 1 Dose' }));
+
+      await waitFor(() =>
+        expect(enqueueSnackbar).toHaveBeenCalledWith('Received 1 dose of MMR at Main Street', { variant: 'success' })
+      );
     });
 
     it('offers the manufacturers list for the manufacturer, with none picked to begin with', async () => {
