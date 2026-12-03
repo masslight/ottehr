@@ -552,11 +552,12 @@ export const PrescriptionTable: FC = () => {
                 // A click opens the row, so the clicked cell keeps no focus box.
                 '& .MuiDataGrid-cell:focus': { outline: 'none' },
                 '.expanded, .expanded:hover': { bgcolor: EXPANDED_BG },
-                // A row's icons show on hover, as on the Provider Journal. Transparent rather than removed: the row
-                // doesn't move when they appear, and keyboard and screen reader users still reach them. Only keyboard
-                // focus keeps them up: a clicked button keeps focus, which would leave its row's icons showing.
+                // A row's icons show on hover, as on the Provider Journal, and stay while the row is open. Transparent
+                // rather than removed: the row doesn't move when they appear, and keyboard and screen reader users
+                // still reach them. Only keyboard focus keeps them up: a clicked button keeps focus, which would leave
+                // its row's icons showing.
                 [`.${ROW_ACTIONS_CLASS}`]: { opacity: 0 },
-                [`.MuiDataGrid-row:hover .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row:has(:focus-visible) .${ROW_ACTIONS_CLASS}`]:
+                [`.MuiDataGrid-row:hover .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row.expanded .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row:has(:focus-visible) .${ROW_ACTIONS_CLASS}`]:
                   { opacity: 1 },
                 '.MuiDataGrid-columnHeaderTitle': {
                   fontWeight: 500,
