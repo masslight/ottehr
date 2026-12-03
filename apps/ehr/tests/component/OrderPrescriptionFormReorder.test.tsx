@@ -233,7 +233,6 @@ describe('Order prescription form: Reorder', () => {
       noteToPharmacy: 'Shake well',
       diagnosisCode: 'J02.0',
       pharmacyId: ORIGINAL_PHARMACY.ncpdpId,
-      pharmacyName: ORIGINAL_PHARMACY.name,
     });
   });
 
