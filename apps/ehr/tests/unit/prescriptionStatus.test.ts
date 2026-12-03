@@ -144,6 +144,19 @@ describe('the history’s words for an event', () => {
     expect(erxEventText(cancelRequested)).toBe('Cancellation requested with reason: Sent in error');
   });
 
+  // Staging's renewed and changed events name the original by its record id, which staff can't use.
+  it('leaves out the record id the original prescription is named by', () => {
+    expect(erxEventText(event('renewed', 'Prescription renewed from 950a8c78-b555-4980-90e1-2edfd5e9ee2f'))).toBe(
+      'Prescription renewed'
+    );
+    expect(erxEventText(event('changed', 'Prescription changed from 950a8c78-b555-4980-90e1-2edfd5e9ee2f'))).toBe(
+      'Prescription changed'
+    );
+    expect(erxEventText(event('renewed', 'Prescription renewed from Main St Pharmacy'))).toBe(
+      'Prescription renewed from Main St Pharmacy'
+    );
+  });
+
   it('gives the pharmacy’s whole cancel reply', () => {
     expect(erxEventText(deniedWith)).toBe(
       'Cancellation denied by pharmacy: Reason code description; Picked up yesterday; Already dispensed'

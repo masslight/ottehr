@@ -49,12 +49,16 @@ const cancelReplyDetails = (event: ErxEventDTO): string[] => {
   ].filter((detail): detail is string => !!detail);
 };
 
-/** The history's words for an event, where the service's own text isn't the one shown. */
+// "Prescription renewed from <id>": the service names the original prescription by its record id.
+const FROM_RECORD_ID = / from [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The history's words for an event, where the service's own text isn't the one shown; never a record id, which staff
+ * can't use. */
 export const erxEventText = (event: ErxEventDTO): string | undefined => {
   const details = cancelReplyDetails(event);
   if (event.code === 'canceldenied' && details.length) return `Cancellation denied by pharmacy: ${details.join('; ')}`;
   if (event.code === 'cancelled') return [event.text, ...details].filter(Boolean).join(' · ');
-  return event.text;
+  return event.text?.replace(FROM_RECORD_ID, '');
 };
 
 /** The status chip and the latest event under it; "Other" for a status the eRx service doesn't set, its FHIR code on
