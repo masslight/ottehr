@@ -74,11 +74,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const response = await performEffect(
-    oystehr,
-    params,
-    resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets)
-  );
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
@@ -91,13 +88,18 @@ interface OriginalResources {
   billingProvider?: ClaimProvider;
 }
 
-async function performEffect(
+interface CreateClaimInput {
+  agent: ProvenanceAgent;
+  originals: OriginalResources;
+}
+
+async function complexValidation(
   oystehr: Oystehr,
   params: CreateClaimParams,
-  callerAgent: Promise<ProvenanceAgent>
-): Promise<{ claimId: string }> {
+  authorizationHeader: string | undefined
+): Promise<CreateClaimInput> {
   const [agentResult, originalsResult] = await Promise.allSettled([
-    callerAgent,
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
     (async () => {
       // before any working copies get created, so a bad ordering provider leaves nothing behind
       await assertOrderingProvidersExist(
@@ -107,8 +109,14 @@ async function performEffect(
       return readOriginals(oystehr, params);
     })(),
   ]);
-  const agent = settledValueOrThrow(agentResult);
-  const originals = settledValueOrThrow(originalsResult);
+  return { agent: settledValueOrThrow(agentResult), originals: settledValueOrThrow(originalsResult) };
+}
+
+async function performEffect(
+  oystehr: Oystehr,
+  params: CreateClaimParams,
+  { agent, originals }: CreateClaimInput
+): Promise<{ claimId: string }> {
   const copies = await createWorkingCopies(oystehr, originals);
 
   // Resolve the payer's display up front so the claim's references (and therefore its history
