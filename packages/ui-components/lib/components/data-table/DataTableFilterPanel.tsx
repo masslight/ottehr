@@ -1,6 +1,6 @@
 import { Add as AddIcon, Close as CloseIcon } from '@mui/icons-material';
 import { Box, Button, IconButton, MenuItem, TextField, Typography } from '@mui/material';
-import { ReactElement } from 'react';
+import { ReactElement, useEffect, useRef } from 'react';
 import { filterOperatorsFor } from './filterOperators';
 import { DataTableColumn, DataTableFilterItem, DataTableFilterModel } from './types';
 
@@ -8,9 +8,11 @@ interface DataTableFilterPanelProps {
   columns: readonly DataTableColumn[];
   filterModel: DataTableFilterModel;
   onFilterModelChange: (model: DataTableFilterModel) => void;
+  // put the cursor in the value of this column's filter when the panel opens
+  focusField?: string;
 }
 
-const nextItemId = (items: DataTableFilterItem[]): number =>
+export const nextItemId = (items: DataTableFilterItem[]): number =>
   items.reduce((highest, item) => (typeof item.id === 'number' && item.id > highest ? item.id : highest), 0) + 1;
 
 // One line per filter: column, operator, value. A row has to pass all of them.
@@ -18,9 +20,19 @@ export function DataTableFilterPanel({
   columns,
   filterModel,
   onFilterModelChange,
+  focusField,
 }: DataTableFilterPanelProps): ReactElement {
   const filterable = columns.filter((column) => column.filterable !== false);
   const { items } = filterModel;
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!focusField) return;
+    const values = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('[data-filter-field]') ?? []);
+    const value = values.reverse().find((candidate) => candidate.dataset.filterField === focusField);
+    value?.querySelector<HTMLElement>('input:not([aria-hidden="true"]), textarea')?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- later edits must not move the cursor
+  }, []);
 
   const replaceItem = (index: number, item: DataTableFilterItem): void =>
     onFilterModelChange({ ...filterModel, items: items.map((existing, i) => (i === index ? item : existing)) });
@@ -35,7 +47,7 @@ export function DataTableFilterPanel({
   };
 
   return (
-    <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 520 }}>
+    <Box ref={panelRef} sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 520 }}>
       {items.length === 0 && (
         <Typography variant="body2" color="text.secondary">
           No filters applied.
@@ -89,7 +101,7 @@ export function DataTableFilterPanel({
                 </MenuItem>
               ))}
             </TextField>
-            <Box sx={{ flex: 1, minWidth: 150 }}>
+            <Box sx={{ flex: 1, minWidth: 150 }} data-filter-field={item.field}>
               {ValueInput && <ValueInput item={item} applyValue={(next) => replaceItem(index, next)} />}
             </Box>
           </Box>

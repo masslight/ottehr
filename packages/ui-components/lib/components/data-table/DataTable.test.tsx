@@ -520,6 +520,121 @@ describe('DataTable', () => {
     });
   });
 
+  describe('column menu', () => {
+    // The button is hidden until its header is hovered or focused, so it is found by its label
+    // rather than by role.
+    const openMenu = (headerName: string): void => {
+      fireEvent.click(screen.getByLabelText(`${headerName} column menu`));
+    };
+    const choose = (itemName: string): void => {
+      fireEvent.click(screen.getByRole('menuitem', { name: itemName }));
+    };
+
+    it('is offered only by tables that ask for it, and not on a column that opts out', () => {
+      const { unmount } = renderTable();
+      expect(screen.queryByLabelText(/column menu/)).toBeNull();
+      unmount();
+
+      renderTable({ columnMenu: true, columns: [COLUMNS[0], { ...COLUMNS[1], disableColumnMenu: true }] });
+      expect(screen.getAllByLabelText(/column menu/)).toHaveLength(1);
+    });
+
+    it('keeps its button out of the header’s name while the button is hidden', () => {
+      renderTable({ columnMenu: true });
+
+      expect(screen.getByRole('columnheader', { name: 'Patient' })).toBeInTheDocument();
+      // a header is not a labelled field: pages look their own inputs up by label
+      expect(screen.queryByLabelText('Patient')).toBeNull();
+    });
+
+    it('sorts the column either way and removes the sort', () => {
+      renderTable({ columnMenu: true });
+
+      openMenu('Patient');
+      choose('Sort descending');
+      expect(column('patient')).toEqual(['Diaz', 'Cho', 'Baker', 'Abara']);
+
+      openMenu('Patient');
+      // the direction already applied is not offered again
+      expect(screen.queryByRole('menuitem', { name: 'Sort descending' })).toBeNull();
+      choose('Sort ascending');
+      expect(column('patient')).toEqual(['Abara', 'Baker', 'Cho', 'Diaz']);
+
+      openMenu('Patient');
+      choose('Unsort');
+      expect(column('patient')).toEqual(['Cho', 'Abara', 'Baker', 'Diaz']);
+    });
+
+    it('replaces a sort on another column', () => {
+      const onSortModelChange = vi.fn();
+      renderTable({ columnMenu: true, onSortModelChange });
+      fireEvent.click(header('Billed'));
+
+      openMenu('Patient');
+      choose('Sort ascending');
+
+      expect(onSortModelChange).toHaveBeenLastCalledWith([{ field: 'patient', sort: 'asc' }]);
+    });
+
+    it('opens the filter panel on a filter for the column, ready to type in', () => {
+      renderTable({ columnMenu: true });
+
+      openMenu('Payer');
+      choose('Filter');
+
+      expect(screen.getByRole('combobox', { name: 'Column' })).toHaveTextContent('Payer');
+      const value = screen.getByLabelText('Value');
+      expect(value).toHaveFocus();
+      fireEvent.change(value, { target: { value: 'cig' } });
+      expect(column('patient')).toEqual(['Abara']);
+    });
+
+    it('reuses the filter the column already has', () => {
+      const onFilterModelChange = vi.fn();
+      renderTable({
+        columnMenu: true,
+        filterModel: { items: [{ id: 1, field: 'payer', operator: 'contains', value: 'aet' }] },
+        onFilterModelChange,
+      });
+
+      openMenu('Payer');
+      choose('Filter');
+
+      expect(onFilterModelChange).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Value')).toHaveValue('aet');
+    });
+
+    it('offers no filter where filtering is off', () => {
+      renderTable({ columnMenu: true, disableColumnFilter: true });
+
+      openMenu('Payer');
+
+      expect(screen.queryByRole('menuitem', { name: 'Filter' })).toBeNull();
+      expect(screen.getByRole('menuitem', { name: 'Hide column' })).toBeInTheDocument();
+    });
+
+    it('hides the column, and brings it back from Manage columns', () => {
+      renderTable({ columnMenu: true });
+
+      openMenu('Payer');
+      choose('Hide column');
+      expect(screen.queryByRole('columnheader', { name: 'Payer', hidden: true })).toBeNull();
+
+      openMenu('Patient');
+      choose('Manage columns');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Payer' }));
+      expect(screen.getByRole('columnheader', { name: 'Payer', hidden: true })).toBeInTheDocument();
+    });
+
+    it('will not hide the last column on screen', () => {
+      renderTable({ columnMenu: true, columnVisibilityModel: { payer: false, billed: false } });
+
+      openMenu('Patient');
+
+      expect(screen.getByRole('menuitem', { name: 'Hide column' })).toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
   describe('CSV export', () => {
     const csvOf = (props: Partial<DataTableProps<Claim>> = {}): string => {
       const apiRef = createRef<DataTableApi>();

@@ -152,6 +152,25 @@ export const DataTableRoot = styled('div')(({ theme }) => {
       },
     },
 
+    // A header's "⋮" button takes no room until the header is hovered or focused, so titles keep
+    // their width. On a touch screen there is no hover, and it always shows.
+    [`& .${classes.columnMenuButton}`]: {
+      flex: 'none',
+      width: 0,
+      marginLeft: 'auto',
+      padding: 0,
+      overflow: 'hidden',
+      visibility: 'hidden',
+      '@media (hover: none)': { width: 'auto', padding: 3, visibility: 'visible' },
+    },
+    [[
+      `& .${classes.columnHeader}:hover .${classes.columnMenuButton}`,
+      `& .${classes.columnHeader}:focus-within .${classes.columnMenuButton}`,
+      `& .${classes.columnMenuButton}[aria-expanded="true"]`,
+    ].join(', ')]: { width: 'auto', padding: 3, visibility: 'visible' },
+    // beside a right-aligned title it sits at the left, away from the title
+    [`& .${classes.alignRight} .${classes.columnMenuButton}`]: { order: -1, marginLeft: 0, marginRight: 'auto' },
+
     // The drag handle on a header's right edge. Its line shows while the header row is hovered.
     [`& .${classes.columnSeparator}`]: {
       position: 'absolute',

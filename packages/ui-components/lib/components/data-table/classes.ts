@@ -11,6 +11,7 @@ export const dataTableClasses = {
   columnHeaderTitle: 'DataTable-columnHeaderTitle',
   columnHeaderDropTarget: 'DataTable-columnHeader--dropTarget',
   columnSeparator: 'DataTable-columnSeparator',
+  columnMenuButton: 'DataTable-columnMenuButton',
   sortIndex: 'DataTable-sortIndex',
   body: 'DataTable-body',
   row: 'DataTable-row',

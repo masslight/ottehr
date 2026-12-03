@@ -83,6 +83,8 @@ export interface DataTableColumn<R = any> {
   resizable?: boolean;
   disableReorder?: boolean;
   disableExport?: boolean;
+  // leave this column without a menu in a table that has `columnMenu`
+  disableColumnMenu?: boolean;
   // the value sorting, filtering and export work on
   valueGetter?: (value: any, row: R) => any;
   // how the value reads in a cell and in an export
@@ -195,6 +197,8 @@ export interface DataTableProps<R = any> {
   keepNonExistentRowsSelected?: boolean;
 
   // --- columns
+  // a "⋮" button on each header, to sort, filter on or hide that column and to pick which columns show
+  columnMenu?: boolean;
   columnVisibilityModel?: DataTableColumnVisibilityModel;
   onColumnVisibilityModelChange?: (model: DataTableColumnVisibilityModel) => void;
   // let headers be dragged to a new place

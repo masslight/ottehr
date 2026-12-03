@@ -1,4 +1,14 @@
-import { Checkbox, CircularProgress, TablePagination, TableSortLabel, Tooltip, Typography } from '@mui/material';
+import { MoreVert as ColumnMenuIcon } from '@mui/icons-material';
+import {
+  Checkbox,
+  CircularProgress,
+  IconButton,
+  Popover,
+  TablePagination,
+  TableSortLabel,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import {
   ColumnDef,
   columnFilteringFeature,
@@ -35,9 +45,12 @@ import {
 } from 'react';
 import { dataTableClasses as classes } from './classes';
 import { buildCsv, downloadCsv } from './csv';
+import { DataTableColumnMenu } from './DataTableColumnMenu';
+import { DataTableColumnsPanel } from './DataTableColumnsPanel';
+import { DataTableFilterPanel, nextItemId } from './DataTableFilterPanel';
 import { DataTableRoot } from './DataTableRoot';
 import { DataTableToolbar } from './DataTableToolbar';
-import { itemsByField, predicatesFor, RowPredicate } from './filterOperators';
+import { filterOperatorsFor, itemsByField, predicatesFor, RowPredicate } from './filterOperators';
 import { CHECKBOX_COLUMN_WIDTH, scaleForDensity, trackFor } from './layout';
 import { comparatorFor } from './sorting';
 import {
@@ -153,6 +166,7 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
     checkboxSelectionVisibleOnly = false,
     isRowSelectable,
     keepNonExistentRowsSelected = false,
+    columnMenu = false,
     columnReordering = false,
     pinnedColumns,
     disableColumnResize = false,
@@ -218,6 +232,14 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
+  // The columns or filters panel. It opens under the toolbar button that asked for it, or, from a
+  // column's menu, under the header row.
+  const [panel, setPanel] = useState<{
+    kind: 'columns' | 'filters';
+    anchor: HTMLElement | null;
+    focusField?: string;
+  } | null>(null);
+  const [columnMenuOpen, setColumnMenuOpen] = useState<{ field: string; anchor: HTMLElement } | null>(null);
 
   // ---- the same state, in the shape TanStack Table keeps it
   const sorting = useMemo(() => sortModel.map((item) => ({ id: item.field, desc: item.sort === 'desc' })), [sortModel]);
@@ -558,6 +580,28 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
     onRowClick?.(paramsOf(row), event);
   };
 
+  // ---- column menu
+  const menuColumn = columnMenuOpen ? columnByField.get(columnMenuOpen.field) : undefined;
+  const menuTableColumn = columnMenuOpen ? table.getColumn(columnMenuOpen.field) : undefined;
+  const filterFromMenu = (): void => {
+    if (!menuColumn) return;
+    // the panel opens on a filter for this column: the one it has, or a new one
+    if (!filterModel.items.some((item) => item.field === menuColumn.field)) {
+      setFilterModel({
+        ...filterModel,
+        items: [
+          ...filterModel.items,
+          {
+            id: nextItemId(filterModel.items),
+            field: menuColumn.field,
+            operator: filterOperatorsFor(menuColumn)[0].value,
+          },
+        ],
+      });
+    }
+    setPanel({ kind: 'filters', anchor: null, focusField: menuColumn.field });
+  };
+
   const showToolbar =
     toolbar &&
     (toolbar.columns ||
@@ -583,12 +627,9 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
       {showToolbar && (
         <DataTableToolbar
           options={toolbar}
-          columns={columns}
-          columnVisibility={columnVisibility}
-          onColumnVisibilityChange={setColumnVisibility}
-          filterModel={filterModel}
-          onFilterModelChange={setFilterModel}
+          filterCount={filterModel.items.length}
           disableColumnFilter={disableColumnFilter}
+          onOpenPanel={(kind, anchor) => setPanel({ kind, anchor })}
           density={density}
           onDensityChange={setDensity}
           onExport={exportDataAsCsv}
@@ -702,6 +743,18 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       }
                     >
                       {column.description ? <Tooltip title={column.description}>{label}</Tooltip> : label}
+                      {columnMenu && !column.disableColumnMenu && (
+                        <IconButton
+                          size="small"
+                          className={classes.columnMenuButton}
+                          aria-label={`${column.headerName ?? column.field} column menu`}
+                          aria-haspopup="menu"
+                          aria-expanded={columnMenuOpen?.field === tableColumn.id ? true : undefined}
+                          onClick={(event) => setColumnMenuOpen({ field: tableColumn.id, anchor: event.currentTarget })}
+                        >
+                          <ColumnMenuIcon fontSize="small" />
+                        </IconButton>
+                      )}
                       {resizable && (
                         <span
                           className={classes.columnSeparator}
@@ -828,6 +881,46 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
           </span>
         </div>
       )}
+
+      <DataTableColumnMenu
+        anchor={columnMenuOpen?.anchor ?? null}
+        sorted={menuTableColumn?.getIsSorted() ?? false}
+        canSort={menuTableColumn?.getCanSort() ?? false}
+        canFilter={!disableColumnFilter && menuColumn?.filterable !== false}
+        // the last column on screen stays
+        canHide={menuColumn?.hideable !== false && visibleColumns.length > 1}
+        onClose={() => setColumnMenuOpen(null)}
+        onSort={(direction) =>
+          direction ? menuTableColumn?.toggleSorting(direction === 'desc', false) : menuTableColumn?.clearSorting()
+        }
+        onFilter={filterFromMenu}
+        onHide={() => menuColumn && setColumnVisibility({ ...columnVisibility, [menuColumn.field]: false })}
+        onManageColumns={() => setPanel({ kind: 'columns', anchor: null })}
+      />
+      <Popover
+        open={panel !== null}
+        // with no button to hang from, the panel sits under the header row
+        anchorEl={panel?.anchor ?? scrollerRef.current}
+        onClose={() => setPanel(null)}
+        anchorOrigin={{ vertical: panel?.anchor ? 'bottom' : 'top', horizontal: 'left' }}
+        slotProps={{ paper: { sx: panel?.anchor ? undefined : { mt: `${headerHeightPx}px` } } }}
+      >
+        {panel?.kind === 'columns' && (
+          <DataTableColumnsPanel
+            columns={columns}
+            columnVisibility={columnVisibility}
+            onColumnVisibilityChange={setColumnVisibility}
+          />
+        )}
+        {panel?.kind === 'filters' && (
+          <DataTableFilterPanel
+            columns={columns}
+            filterModel={filterModel}
+            onFilterModelChange={setFilterModel}
+            focusField={panel.focusField}
+          />
+        )}
+      </Popover>
     </DataTableRoot>
   );
 }

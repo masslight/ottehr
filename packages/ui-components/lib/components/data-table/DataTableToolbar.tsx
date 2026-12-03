@@ -4,27 +4,17 @@ import {
   FilterList as FilterIcon,
   ViewColumnOutlined as ColumnsIcon,
 } from '@mui/icons-material';
-import { Box, Button, Checkbox, FormControlLabel, Menu, MenuItem, Popover } from '@mui/material';
+import { Button, Menu, MenuItem } from '@mui/material';
 import { ReactElement, useState } from 'react';
 import { dataTableClasses as classes } from './classes';
-import { DataTableFilterPanel } from './DataTableFilterPanel';
-import {
-  DataTableColumn,
-  DataTableColumnVisibilityModel,
-  DataTableCsvOptions,
-  DataTableDensity,
-  DataTableFilterModel,
-  DataTableToolbarOptions,
-} from './types';
+import { DataTableCsvOptions, DataTableDensity, DataTableToolbarOptions } from './types';
 
 interface DataTableToolbarProps {
   options: DataTableToolbarOptions;
-  columns: readonly DataTableColumn[];
-  columnVisibility: DataTableColumnVisibilityModel;
-  onColumnVisibilityChange: (model: DataTableColumnVisibilityModel) => void;
-  filterModel: DataTableFilterModel;
-  onFilterModelChange: (model: DataTableFilterModel) => void;
+  filterCount: number;
   disableColumnFilter: boolean;
+  // open the table's columns or filters panel under the button that was clicked
+  onOpenPanel: (kind: 'columns' | 'filters', anchor: HTMLElement) => void;
   density: DataTableDensity;
   onDensityChange: (density: DataTableDensity) => void;
   onExport: (options?: DataTableCsvOptions) => void;
@@ -36,26 +26,17 @@ const DENSITIES: { value: DataTableDensity; label: string }[] = [
   { value: 'comfortable', label: 'Comfortable' },
 ];
 
-type OpenPanel = 'columns' | 'filters' | 'density';
-
 export function DataTableToolbar({
   options,
-  columns,
-  columnVisibility,
-  onColumnVisibilityChange,
-  filterModel,
-  onFilterModelChange,
+  filterCount,
   disableColumnFilter,
+  onOpenPanel,
   density,
   onDensityChange,
   onExport,
 }: DataTableToolbarProps): ReactElement {
-  const [open, setOpen] = useState<{ panel: OpenPanel; anchor: HTMLElement } | null>(null);
-  const close = (): void => setOpen(null);
-  const hideable = columns.filter((column) => column.hideable !== false);
-  const allShown = hideable.every((column) => columnVisibility[column.field] !== false);
+  const [densityAnchor, setDensityAnchor] = useState<HTMLElement | null>(null);
   const csvOptions = typeof options.csvExport === 'object' ? options.csvExport : undefined;
-  const filterCount = filterModel.items.length;
 
   return (
     <div className={classes.toolbar}>
@@ -63,7 +44,7 @@ export function DataTableToolbar({
         <Button
           size="small"
           startIcon={<ColumnsIcon />}
-          onClick={(event) => setOpen({ panel: 'columns', anchor: event.currentTarget })}
+          onClick={(event) => onOpenPanel('columns', event.currentTarget)}
         >
           Columns
         </Button>
@@ -73,7 +54,7 @@ export function DataTableToolbar({
           size="small"
           startIcon={<FilterIcon />}
           aria-label={filterCount > 0 ? `Filters, ${filterCount} applied` : undefined}
-          onClick={(event) => setOpen({ panel: 'filters', anchor: event.currentTarget })}
+          onClick={(event) => onOpenPanel('filters', event.currentTarget)}
         >
           Filters
           {/* beside the label, not on the icon's corner, where it covered the label and was clipped */}
@@ -81,11 +62,7 @@ export function DataTableToolbar({
         </Button>
       )}
       {options.density && (
-        <Button
-          size="small"
-          startIcon={<DensityIcon />}
-          onClick={(event) => setOpen({ panel: 'density', anchor: event.currentTarget })}
-        >
+        <Button size="small" startIcon={<DensityIcon />} onClick={(event) => setDensityAnchor(event.currentTarget)}>
           Density
         </Button>
       )}
@@ -96,62 +73,14 @@ export function DataTableToolbar({
       )}
       {options.actions}
 
-      <Popover
-        open={open?.panel === 'columns'}
-        anchorEl={open?.anchor}
-        onClose={close}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-      >
-        <Box sx={{ p: 1.5, display: 'flex', flexDirection: 'column', maxHeight: 400, minWidth: 220 }}>
-          <Box sx={{ display: 'flex', flexDirection: 'column', overflowY: 'auto' }}>
-            {hideable.map((column) => (
-              <FormControlLabel
-                key={column.field}
-                label={column.headerName ?? column.field}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={columnVisibility[column.field] !== false}
-                    onChange={(event) =>
-                      onColumnVisibilityChange({ ...columnVisibility, [column.field]: event.target.checked })
-                    }
-                  />
-                }
-              />
-            ))}
-          </Box>
-          <Button
-            size="small"
-            sx={{ alignSelf: 'flex-start', mt: 1 }}
-            onClick={() =>
-              onColumnVisibilityChange({
-                ...columnVisibility,
-                ...Object.fromEntries(hideable.map((column) => [column.field, !allShown])),
-              })
-            }
-          >
-            {allShown ? 'Hide all' : 'Show all'}
-          </Button>
-        </Box>
-      </Popover>
-
-      <Popover
-        open={open?.panel === 'filters'}
-        anchorEl={open?.anchor}
-        onClose={close}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-      >
-        <DataTableFilterPanel columns={columns} filterModel={filterModel} onFilterModelChange={onFilterModelChange} />
-      </Popover>
-
-      <Menu open={open?.panel === 'density'} anchorEl={open?.anchor} onClose={close}>
+      <Menu open={densityAnchor !== null} anchorEl={densityAnchor} onClose={() => setDensityAnchor(null)}>
         {DENSITIES.map((option) => (
           <MenuItem
             key={option.value}
             selected={option.value === density}
             onClick={() => {
               onDensityChange(option.value);
-              close();
+              setDensityAnchor(null);
             }}
           >
             {option.label}
