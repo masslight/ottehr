@@ -15,7 +15,7 @@ import { index as runTask } from '../../../src/subscriptions/task/sub-billing-cl
 
 const { clinical, billing, createClaim } = vi.hoisted(() => ({
   clinical: { fhir: { search: vi.fn(), patch: vi.fn() } },
-  billing: { fhir: { search: vi.fn(), create: vi.fn(), patch: vi.fn() } },
+  billing: { fhir: { search: vi.fn(), create: vi.fn(), patch: vi.fn() }, zambda: { execute: vi.fn() } },
   createClaim: vi.fn(),
 }));
 vi.mock('../../../src/shared/auth', async (original) => ({
@@ -70,6 +70,7 @@ describe('billing claim tasks', () => {
       unbundle: () => (resourceType === 'Task' ? [{ ...task, status: 'failed' }] : []),
     }));
     billing.fhir.patch.mockResolvedValue(undefined);
+    billing.zambda.execute.mockResolvedValue({ output: { encounters: {}, patientNames: {} } });
     createClaim.mockResolvedValue({ claimId: 'claim-1' });
   });
 
@@ -131,7 +132,6 @@ describe('billing claim tasks', () => {
         unbundle: () => (resourceType === 'Task' ? [failedTask] : []),
         total: 1,
       }));
-      clinical.fhir.search.mockResolvedValue({ unbundle: () => [] });
       const listed = JSON.parse((await invoke(searchTasks, {})).body);
       expect(listed.tasks).toMatchObject([{ id: task.id, status: 'failed', error: error.message }]);
 
@@ -162,7 +162,7 @@ describe('billing claim tasks', () => {
     expect(billing.fhir.patch).not.toHaveBeenCalled();
   });
 
-  it('joins clinical names and visit dates by ID with one lookup per resource type', async () => {
+  it('joins EHR visit summaries and patient names by ID with one lookup, never reading clinical FHIR', async () => {
     const first = { ...task, for: { reference: 'Patient/p1' } };
     const second = {
       ...task,
@@ -174,33 +174,39 @@ describe('billing claim tasks', () => {
       unbundle: () => [first, second, { ...first, id: 'task-3' }],
       total: 3,
     });
-    clinical.fhir.search.mockResolvedValueOnce({
-      unbundle: () => [
-        { resourceType: 'Encounter', id: 'e2', period: { start: '2026-09-02T12:00:00Z' } },
-        { resourceType: 'Appointment', id: 'a1', start: '2026-09-01T09:00:00Z' },
-        {
-          resourceType: 'Encounter',
-          id: encounterId,
-          appointment: [{ reference: 'Appointment/a1' }],
-          period: { start: '2026-09-01T09:15:00Z' },
+    billing.zambda.execute.mockResolvedValueOnce({
+      output: {
+        encounters: {
+          [encounterId]: {
+            date: '2026-09-01T09:00:00Z',
+            appointmentId: 'a1',
+            insurancePayers: [{ reference: 'Organization/clinical-payer', name: 'Acclaim' }],
+          },
+          e2: { date: '2026-09-02T12:00:00Z', insurancePayers: [] },
         },
-      ],
-    });
-    clinical.fhir.search.mockResolvedValueOnce({
-      unbundle: () => [
-        { resourceType: 'Patient', id: 'p2', name: [{ family: 'Jones', given: ['Ben'] }] },
-        { resourceType: 'Patient', id: 'p1', name: [{ family: 'Smith', given: ['Amy'] }] },
-      ],
+        patientNames: { p1: 'Smith, Amy', p2: 'Jones, Ben' },
+      },
     });
     const response = await invoke(searchTasks, {});
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body).tasks).toMatchObject([
-      { id: task.id, patientName: 'Smith, Amy', encounterDate: '2026-09-01T09:00:00Z', appointmentId: 'a1' },
-      { id: 'task-2', patientName: 'Jones, Ben', encounterDate: '2026-09-02T12:00:00Z' },
+      {
+        id: task.id,
+        patientName: 'Smith, Amy',
+        encounterDate: '2026-09-01T09:00:00Z',
+        appointmentId: 'a1',
+        payerNames: ['Acclaim'],
+      },
+      { id: 'task-2', patientName: 'Jones, Ben', encounterDate: '2026-09-02T12:00:00Z', payerNames: [] },
       { id: 'task-3', patientName: 'Smith, Amy', encounterDate: '2026-09-01T09:00:00Z', appointmentId: 'a1' },
     ]);
-    expect(clinical.fhir.search).toHaveBeenCalledTimes(2);
-    expect(clinical.fhir.search.mock.calls.map(([request]) => request.resourceType)).toEqual(['Encounter', 'Patient']);
+    expect(billing.zambda.execute).toHaveBeenCalledTimes(1);
+    expect(billing.zambda.execute).toHaveBeenCalledWith({
+      id: 'get-encounter-billing-summaries',
+      encounterIds: [encounterId, 'e2'],
+      patientIds: ['p1', 'p2'],
+    });
+    expect(clinical.fhir.search).not.toHaveBeenCalled();
     expect(billing.fhir.search.mock.calls.map(([request]) => request.resourceType)).toEqual(['Task']);
     expect(clinical.fhir.patch).not.toHaveBeenCalled();
     expect(billing.fhir.patch).not.toHaveBeenCalled();
@@ -220,7 +226,7 @@ describe('billing claim tasks', () => {
     const response = await invoke(searchTasks, filters);
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body)).toEqual({ tasks: [], total: 38, offset: 50, pageSize: 10 });
-    expect(clinical.fhir.search).not.toHaveBeenCalled();
+    expect(billing.zambda.execute).not.toHaveBeenCalled();
     expect(billing.fhir.search.mock.lastCall?.[0].params).toEqual(
       expect.arrayContaining([
         { name: 'code', value: `${BILLING_CLAIM_TASK_CODING.system}|${BILLING_CLAIM_TASK_CODING.code}` },
