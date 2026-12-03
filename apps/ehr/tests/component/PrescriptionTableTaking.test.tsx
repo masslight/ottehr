@@ -299,12 +299,26 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Replaced by an approved change request');
   });
 
-  it('shows who marked a prescription inactive and when, under the chip', () => {
-    renderTable();
-    expect(cell(INACTIVE.name!, 'taking')).toHaveTextContent('Inactive');
-    expect(cell(INACTIVE.name!, 'taking')).toHaveTextContent(/Abrams, Daniel, \d\d\/\d\d\/2026/);
-    expect(cell(FUTURE.name!, 'taking')).toHaveTextContent('Active');
-    expect(cell(FUTURE.name!, 'taking')).not.toHaveTextContent('Abrams');
+  // The table stays a list; who switched Taking and when is part of the row's history.
+  it('lists who last marked Taking, and when, in the history, not under the chip', async () => {
+    const marked = prescription('mr-marked', 'Prednisolone 15 mg/5ml Solution', daysAgo(40), {
+      order: { daysSupply: 5, numberOfRefills: 0 },
+      events: [...accepted(daysAgo(40)), { code: 'dispensed', recorded: daysAgo(30) }],
+      statement: statement({
+        id: 'ms-marked',
+        status: 'stopped',
+        statusChangedBy: 'Abrams, Daniel',
+        statusChangedAt: daysAgo(10),
+      }),
+    });
+    mocks.rows = [marked];
+    const user = renderTable();
+    expect(cell(marked.name!, 'taking')).toHaveTextContent(/^Inactive$/);
+    await user.click(within(row(marked.name!)).getByRole('button', { name: 'Details' }));
+    const region = await screen.findByRole('region', { name: /^Details and history/ });
+    const items = within(region).getAllByRole('listitem');
+    expect(items.at(-1)).toHaveTextContent('Marked inactiveAbrams, Daniel');
+    expect(items.at(-1)).toHaveTextContent(DateTime.fromISO(daysAgo(10)).toLocal().toFormat('MM/dd h:mm a'));
   });
 
   it('disables the chip and the note until Surescripts accepts the prescription', async () => {

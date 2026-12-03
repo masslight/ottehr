@@ -136,35 +136,25 @@ const TakingChip: FC<{ prescription: PrescribedMedicationDTO; onToggle: () => vo
   const { taking, unavailable } = prescriptionTakingView(prescription);
   const label = taking ? 'Active' : 'Inactive';
   const colors = takingChipColors[label];
-  const { statement } = prescription;
-  const changed = formatDateToMDYWithTime(statement?.statusChangedAt, DateTime.local().zoneName);
   return (
-    <Box>
-      <Tooltip title={unavailable ?? `Mark ${taking ? 'inactive' : 'active'}`} disableInteractive>
-        <span>
-          <Chip
-            size="small"
-            label={label}
-            disabled={!!unavailable}
-            onClick={onToggle}
-            sx={{
-              borderRadius: '4px',
-              fontWeight: 500,
-              textTransform: 'uppercase',
-              background: colors.background.primary,
-              color: colors.color.primary,
-              '&:hover, &:focus-visible': { background: colors.background.primary, filter: 'brightness(.95)' },
-            }}
-          />
-        </span>
-      </Tooltip>
-      {!taking && statement?.status === 'stopped' && statement.statusChangedBy && (
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-          {statement.statusChangedBy}
-          {changed && `, ${changed.date}`}
-        </Typography>
-      )}
-    </Box>
+    <Tooltip title={unavailable ?? `Mark ${taking ? 'inactive' : 'active'}`} disableInteractive>
+      <span>
+        <Chip
+          size="small"
+          label={label}
+          disabled={!!unavailable}
+          onClick={onToggle}
+          sx={{
+            borderRadius: '4px',
+            fontWeight: 500,
+            textTransform: 'uppercase',
+            background: colors.background.primary,
+            color: colors.color.primary,
+            '&:hover, &:focus-visible': { background: colors.background.primary, filter: 'brightness(.95)' },
+          }}
+        />
+      </span>
+    </Tooltip>
   );
 };
 
@@ -239,7 +229,7 @@ export const PrescriptionTable: FC = () => {
         .map((row) => {
           const status = takingPicked[row.resourceId!];
           if (!status || !row.statement || status === row.statement.status) return row;
-          // Who changed it and when show once the server has kept it.
+          // Who changed it and when join the history once the server has kept it.
           return {
             ...row,
             statement: { ...row.statement, status, statusChangedBy: undefined, statusChangedAt: undefined },

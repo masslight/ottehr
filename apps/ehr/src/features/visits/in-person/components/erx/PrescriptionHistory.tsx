@@ -85,33 +85,44 @@ interface PrescriptionTimelineProps {
   visit?: PrescriptionVisit;
 }
 
-/** The prescription's eRx events, oldest first, each in the service's own words with who did it and when. */
+/** The prescription's eRx events, oldest first, each in the service's own words with who did it and when, and the
+ * last time staff marked it active or inactive (the statement keeps only the latest). */
 export const PrescriptionTimeline: FC<PrescriptionTimelineProps> = ({
   prescription,
   practitionerName,
   practitioners,
 }) => {
-  const events = prescription.events ?? [];
-  if (events.length === 0) return <Box sx={{ fontSize: '13.5px' }}>No history yet</Box>;
+  const items = (prescription.events ?? []).map((event) => ({
+    recorded: event.recorded,
+    text: erxEventText(event),
+    who:
+      practitionerName(practitioners?.find((practitioner) => practitioner.id === event.agentPractitionerId)) ??
+      event.agent,
+    dot: dotColor(event.code),
+  }));
+  const { statement } = prescription;
+  if (statement?.statusChangedAt) {
+    const at = items.findIndex(({ recorded }) => recorded && recorded > statement.statusChangedAt!);
+    items.splice(at === -1 ? items.length : at, 0, {
+      recorded: statement.statusChangedAt,
+      text: statement.status === 'active' ? 'Marked active' : 'Marked inactive',
+      who: statement.statusChangedBy,
+      dot: dotColor(''),
+    });
+  }
+  if (items.length === 0) return <Box sx={{ fontSize: '13.5px' }}>No history yet</Box>;
   return (
     <Box component="ol" sx={{ ...TIMELINE_SX, listStyle: 'none', m: 0, p: 0 }}>
-      {events.map((event, index) => {
-        const who =
-          practitionerName(practitioners?.find((practitioner) => practitioner.id === event.agentPractitionerId)) ??
-          event.agent;
-        return (
-          <Box component="li" key={index} className="ev" sx={{ '--dot': dotColor(event.code) }}>
-            <span className="when">
-              {event.recorded && DateTime.fromISO(event.recorded).toLocal().toFormat('MM/dd h:mm a')}
-            </span>
-            <span className="rail" />
-            <span className="what">
-              {erxEventText(event)}
-              {who && <span className="who">{who}</span>}
-            </span>
-          </Box>
-        );
-      })}
+      {items.map(({ recorded, text, who, dot }, index) => (
+        <Box component="li" key={index} className="ev" sx={{ '--dot': dot }}>
+          <span className="when">{recorded && DateTime.fromISO(recorded).toLocal().toFormat('MM/dd h:mm a')}</span>
+          <span className="rail" />
+          <span className="what">
+            {text}
+            {who && <span className="who">{who}</span>}
+          </span>
+        </Box>
+      ))}
     </Box>
   );
 };
