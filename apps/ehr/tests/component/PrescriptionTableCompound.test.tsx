@@ -194,9 +194,6 @@ describe('Prescription table: compounds', () => {
         numberOfRefills: 0,
         patientInstructions: CREAM.instructions,
         pharmacyId: '0000031',
-        pharmacyNpi: '1245319599',
-        pharmacyName: 'Sample Pharmacy Two',
-        pharmacyPhone: '5125550123',
         medicationDescription: 'Errored cream',
         substitutionAllowed: false,
         compound: {

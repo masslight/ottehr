@@ -370,9 +370,6 @@ describe('Compound prescriptions: the order sent', () => {
       numberOfRefills: 1,
       patientInstructions: 'Apply a thin layer to the affected area 3 times a day.',
       pharmacyId: PHARMACY.ncpdpId,
-      pharmacyNpi: PHARMACY.npi,
-      pharmacyName: PHARMACY.name,
-      pharmacyPhone: PHARMACY.phone,
       // Jon's eRx v4 body: the name, no substitution, and every ingredient as the amount that goes in.
       medicationDescription: 'Ketoprofen / gabapentin / lidocaine cream',
       substitutionAllowed: false,

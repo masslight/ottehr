@@ -196,9 +196,6 @@ const newOrder = (item: PrescribedMedicationDTO): Record<string, unknown> => ({
   numberOfRefills: 1,
   patientInstructions: item.instructions,
   pharmacyId: '0000031',
-  pharmacyNpi: '1245319599',
-  pharmacyName: 'Sample Pharmacy Two',
-  pharmacyPhone: '5125550123',
   diagnosisCode: 'H66.93',
   diagnosisDescription: 'Otitis media, unspecified, bilateral',
 });
@@ -580,9 +577,6 @@ describe('Prescription table: send to another pharmacy', () => {
       {
         ...newOrder(ERR),
         pharmacyId: '0002026',
-        pharmacyNpi: '1234567893',
-        pharmacyName: 'Sample Pharmacy One',
-        pharmacyPhone: '5125559999',
       },
     ]);
     // Left as is, not failed.

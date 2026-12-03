@@ -1,3 +1,4 @@
+import { measureOf } from 'utils/lib/helpers/medications/plain-dose';
 import { PrescriptionOrderMetadataSchema } from 'utils/lib/types/api/erx.types';
 import { MedicationIngredient, MedicationStrength } from 'utils/lib/types/api/erx-search.types';
 import { CompoundIngredientInput, CompoundInput, QuantityUnit } from 'utils/lib/types/api/order-prescription.types';
@@ -17,7 +18,6 @@ import {
   lineMissingDoseUnit,
   maximumOriginText,
   maximumWarnings,
-  measureOf,
   mgPerMeasure,
   pickedStrength,
   prescriptionAllergies,
@@ -1013,11 +1013,37 @@ describe('prescriptionLineToOrder', () => {
       numberOfRefills: 0,
       patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days.',
       pharmacyId: '0002026',
-      pharmacyNpi: '1234567893',
-      pharmacyName: 'Sample Pharmacy One',
-      pharmacyPhone: '5125559999',
       diagnosisCode: 'J02.9',
       diagnosisDescription: 'Acute pharyngitis, unspecified',
+    });
+  });
+
+  describe('RxNorm code of the product', () => {
+    const context = {
+      patientId: 'patient-1',
+      practitionerId: 'practitioner-1',
+      encounterId: 'encounter-1',
+      pharmacy: PHARMACY,
+    };
+    const withProduct = (details: { rxcui?: string; tty?: string }): PrescriptionLine => ({
+      ...complete(),
+      medication: { ...complete().medication!, ...details },
+    });
+
+    it('sends the RxCUI with its term type when the product is a RxNorm drug', () => {
+      expect(prescriptionLineToOrder(withProduct({ rxcui: '308189', tty: 'SCD' }), context)).toMatchObject({
+        ndc: '00093310901',
+        productCodes: [{ code: '308189', qualifier: 'SCD' }],
+      });
+    });
+
+    it.each([
+      ['no term type, as a product picked before the search returned one', { rxcui: '308189' }],
+      ['a term type that is not a prescribable product', { rxcui: '723', tty: 'IN' }],
+      ['no RxCUI', { rxcui: undefined, tty: 'SCD' }],
+    ])('sends the NDC alone for a product with %s', (_name, details) => {
+      const order = prescriptionLineToOrder(withProduct(details), context);
+      expect(order).not.toHaveProperty('productCodes');
     });
   });
 
