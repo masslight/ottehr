@@ -20,7 +20,7 @@ const CLAIM: Claim = {
   created: '2026-01-01',
   provider: {},
   priority: {},
-  insurance: [1, 2, 3, 4].map((sequence) => ({
+  insurance: [1, 2, 3, 4, 5].map((sequence) => ({
     sequence,
     focal: sequence === 1,
     coverage: { reference: `Coverage/cov${sequence}` },
@@ -36,27 +36,28 @@ describe('describeClaimSubmissionError', () => {
       // Insurance
       [
         `Claim.insurance[sequence=1].coverage.extension[${EXT}/rcm-claim-insurance-type]`,
-        'Primary insurance: Plan Type',
+        'Primary Insurance: Plan Type',
       ],
-      [`Claim.insurance[0].coverage.extension[${EXT}/rcm-claim-insurance-type]`, 'Primary insurance: Plan Type'],
-      ['Claim.insurance[sequence=2].coverage', 'Secondary insurance: Coverage'],
-      ['Claim.insurance[sequence=3]', 'Tertiary insurance'],
-      ['Claim.insurance[sequence=4].coverage', 'Insurance 4: Coverage'],
-      ['Claim.insurance[sequence=1].coverage.subscriberId', 'Primary insurance: Member ID'],
-      ['Claim.insurance[sequence=1].coverage.subscriber', 'Primary insurance: Subscriber'],
-      ['Claim.insurance[sequence=2].coverage.class[0].value', 'Secondary insurance: Group Number'],
-      ['Claim.insurance[sequence=2].coverage.class[0].name', 'Secondary insurance: Group name'],
-      ['Claim.insurance[sequence=1].coverage.payor[0].reference', 'Primary insurance: Payer'],
+      [`Claim.insurance[0].coverage.extension[${EXT}/rcm-claim-insurance-type]`, 'Primary Insurance: Plan Type'],
+      ['Claim.insurance[sequence=2].coverage', 'Secondary Insurance: Coverage'],
+      ['Claim.insurance[sequence=3]', 'Tertiary Insurance'],
+      ['Claim.insurance[sequence=4].coverage', 'Quaternary Insurance: Coverage'],
+      ['Claim.insurance[sequence=5].coverage', 'Insurance 5: Coverage'],
+      ['Claim.insurance[sequence=1].coverage.subscriberId', 'Primary Insurance: Member ID'],
+      ['Claim.insurance[sequence=1].coverage.subscriber', 'Primary Insurance: Subscriber'],
+      ['Claim.insurance[sequence=2].coverage.class[0].value', 'Secondary Insurance: Group Number'],
+      ['Claim.insurance[sequence=2].coverage.class[0].name', 'Secondary Insurance: Group name'],
+      ['Claim.insurance[sequence=1].coverage.payor[0].reference', 'Primary Insurance: Payer'],
       [
         'Claim.insurance[sequence=1].coverage.relationship.coding[http://terminology.hl7.org/CodeSystem/subscriber-relationship]',
-        'Primary insurance: Relationship to insured',
+        'Primary Insurance: Relationship to insured',
       ],
-      ['Claim.insurance[sequence=1].coverage.subscriber.birthDate', 'Primary insurance subscriber: Date of Birth'],
+      ['Claim.insurance[sequence=1].coverage.subscriber.birthDate', 'Primary Insurance subscriber: Date of Birth'],
       [
         'Claim.insurance[sequence=1].coverage.subscriber.address[0].line[0]',
-        'Primary insurance subscriber: Address Line 1',
+        'Primary Insurance subscriber: Address Line 1',
       ],
-      ['Claim.insurance[sequence=1].coverage.payor[0].address[0].city', 'Primary insurance payer: City'],
+      ['Claim.insurance[sequence=1].coverage.payor[0].address[0].city', 'Primary Insurance payer: City'],
       ['Claim.insurance.coverage.payor', 'Insurance: Payer'],
       // Billing provider, facility, patient
       ['Claim.provider', 'Billing provider'],
@@ -146,7 +147,7 @@ describe('describeClaimSubmissionError', () => {
       describeWithClaim(
         `"Claim.insurance[sequence=1].coverage.extension[${EXT}/rcm-claim-insurance-type]" value "ZZ" is not in the list of allowed values [11,12,13]`
       )
-    ).toBe('Primary insurance: Plan Type "ZZ" is not a valid value');
+    ).toBe('Primary Insurance: Plan Type "ZZ" is not a valid value');
     expect(describeWithClaim('"params.action" value "undefined" is not in the list of allowed values [1,7,8]')).toBe(
       'Submission type is missing'
     );
@@ -158,12 +159,12 @@ describe('describeClaimSubmissionError', () => {
       describeWithClaim(
         `${payor}.identifier[type=(${ID_TYPE},NIIP)] or ${payor}.identifier[type=(${ID_TYPE},XV)] must be present`
       )
-    ).toBe('Primary insurance payer: Payer ID is missing');
+    ).toBe('Primary Insurance payer: Payer ID is missing');
     expect(
       describeWithClaim(`identifier[type=(${ID_TYPE},NIIP)] or identifier[type=(${ID_TYPE},XV)] must be present`)
     ).toBe('Payer ID is missing');
     expect(describeWithClaim(`${payor} must have an ETIN identifier or resolve to a payer with an ID`)).toBe(
-      'Primary insurance: Payer has no Payer ID'
+      'Primary Insurance: Payer has no Payer ID'
     );
   });
 
@@ -181,7 +182,7 @@ describe('describeClaimSubmissionError', () => {
       describeWithClaim(
         'Claim.insurance[sequence=2].coverage.payor[0] could not be queried, ensure the reference is correct: Organization/abc'
       )
-    ).toBe('Secondary insurance: Payer could not be found; re-select it');
+    ).toBe('Secondary Insurance: Payer could not be found; re-select it');
     expect(describeWithClaim('Resource referenced at Claim.provider must be Organization')).toBe(
       'Billing provider must be an organization'
     );
@@ -227,7 +228,7 @@ describe('describeClaimSubmissionError', () => {
           `Claim.insurance[sequence=1].coverage.extension[${EXT}/rcm-claim-insurance-type]`
         )}, Duplicate diagnosis code`
       )
-    ).toBe('Primary insurance: Plan Type is missing, Duplicate diagnosis code');
+    ).toBe('Primary Insurance: Plan Type is missing, Duplicate diagnosis code');
   });
 
   describe('resolves entries against the claim', () => {
@@ -240,10 +241,10 @@ describe('describeClaimSubmissionError', () => {
         ],
       };
       expect(describeClaimSubmissionError(undefinedAt('Claim.insurance[sequence=2].coverage'), claim)).toBe(
-        'Primary insurance: Coverage is missing'
+        'Primary Insurance: Coverage is missing'
       );
       expect(describeClaimSubmissionError(undefinedAt('Claim.insurance[0].coverage'), claim)).toBe(
-        'Secondary insurance: Coverage is missing'
+        'Secondary Insurance: Coverage is missing'
       );
     });
 
@@ -258,7 +259,7 @@ describe('describeClaimSubmissionError', () => {
       };
       const plan = (selector: string): string =>
         undefinedAt(`Claim.insurance[${selector}].coverage.extension[${EXT}/rcm-claim-insurance-type]`);
-      expect(describeClaimSubmissionError(plan('sequence=2'), claim)).toBe('Primary insurance: Plan Type is missing');
+      expect(describeClaimSubmissionError(plan('sequence=2'), claim)).toBe('Primary Insurance: Plan Type is missing');
       // An entry the screen doesn't show keeps its raw selector.
       expect(describeClaimSubmissionError(plan('sequence=1'), claim)).toBe(
         'Insurance with sequence 1: Plan Type is missing'
@@ -277,8 +278,8 @@ describe('describeClaimSubmissionError', () => {
     });
 
     it('labels an entry the claim does not have by its raw selector', () => {
-      expect(describeClaimSubmissionError(undefinedAt('Claim.insurance[sequence=5]'), CLAIM)).toBe(
-        'Insurance with sequence 5 is missing'
+      expect(describeClaimSubmissionError(undefinedAt('Claim.insurance[sequence=6]'), CLAIM)).toBe(
+        'Insurance with sequence 6 is missing'
       );
       expect(describeClaimSubmissionError(undefinedAt('Claim.item[9].net.value'), CLAIM)).toBe(
         'Service line at position 10: Charges is missing'

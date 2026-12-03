@@ -3,10 +3,11 @@
 // with messages that name the offending value by its FHIR path, e.g.
 //   "Claim.insurance[sequence=1].coverage.extension[https://extensions.fhir.oystehr.com/rcm-claim-insurance-type]" is undefined
 // Billers can't act on that. describeClaimSubmissionError rewrites each such message into the terms the
-// billing app uses ("Primary insurance: Plan Type is missing") and leaves any other text untouched, so
+// billing app uses ("Primary Insurance: Plan Type is missing") and leaves any other text untouched, so
 // an unrecognized message still reaches the user verbatim.
 
 import { Claim } from 'fhir/r4b';
+import { BILLING_INSURANCE_TYPE_TITLES, ClaimCoverageType } from '../../types/data/billing/billing.types';
 
 // ---------------------------------------------------------------------------------------------------
 // Labels
@@ -101,7 +102,8 @@ const LITERAL_LABELS: Record<string, string> = {
   'params.payerClaimControlNumber': 'Payer Claim Control Number',
 };
 
-const INSURANCE_ORDINALS = ['Primary', 'Secondary', 'Tertiary'];
+// Claim insurance entries in display order; each is named by its billing-app section heading.
+const INSURANCE_RANKS: ClaimCoverageType[] = ['primary', 'secondary', 'tertiary', 'quaternary'];
 
 // Trailing elements that only say how the value is stored; the element before them names it.
 const VALUE_ELEMENTS = new Set([
@@ -202,7 +204,8 @@ function insuranceLabel(at: EntrySelector | undefined, claim: Claim | undefined)
     .sort((a, b) => Number(!!b.focal) - Number(!!a.focal) || a.sequence - b.sequence);
   const rank = displayed.indexOf(entry);
   if (rank < 0) return unresolvedLabel('Insurance', at);
-  return rank < INSURANCE_ORDINALS.length ? `${INSURANCE_ORDINALS[rank]} insurance` : `Insurance ${rank + 1}`;
+  const type = INSURANCE_RANKS[rank];
+  return type ? BILLING_INSURANCE_TYPE_TITLES[type] : `Insurance ${rank + 1}`;
 }
 
 // Service lines are numbered by Claim.item.sequence on the claim screens.
@@ -332,7 +335,7 @@ function describeSupportingInfo(path: string): string {
 
 /**
  * The billing-app description of the value at a claim-service validation path, e.g.
- * "Claim.insurance[sequence=1].coverage.subscriberId" -> "Primary insurance: Member ID".
+ * "Claim.insurance[sequence=1].coverage.subscriberId" -> "Primary Insurance: Member ID".
  * `claim` (the claim as submitted) resolves entry selectors to the labels the billing app shows.
  * `allowRootless` also accepts a bare payer identifier path, which is how the 837 builder reports a
  * prior payer's missing ID (`identifier[type=(<v2-0203>,NIIP)] or identifier[type=(<v2-0203>,XV)]`).

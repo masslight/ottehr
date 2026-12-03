@@ -162,7 +162,7 @@ describe('export-billing-claim-x12 handler', () => {
 
       await expect(exportClaim()).rejects.toMatchObject({
         code: APIErrorCode.RESOURCE_INCOMPLETE_FOR_OPERATION,
-        message: 'Secondary insurance: Plan Type is missing',
+        message: 'Secondary Insurance: Plan Type is missing',
       });
       expect(getMock).toHaveBeenCalledWith({ resourceType: 'Claim', id: CLAIM_ID });
     });

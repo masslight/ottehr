@@ -187,7 +187,7 @@ describe('get-billing-claim-history performEffect', () => {
           field: CLAIM_SUBMISSION_ERROR_FIELD,
           label: 'Error',
           previousValue: null,
-          newValue: 'Primary insurance: Plan Type is missing',
+          newValue: 'Primary Insurance: Plan Type is missing',
           detail: raw,
         },
         // Text the mapping doesn't recognize, and non-error fields, pass through untouched.
