@@ -306,8 +306,10 @@ const demographicsLayer = definePatientLayer<null>({
   map: (_patientRef, patient) => {
     const details = composePatientDetailsData({ patient });
 
+    const pcpReference = patient.generalPractitioner?.[0]?.reference;
     const pcpPractitioner = patient.contained?.find(
-      (resource): resource is Practitioner => resource.resourceType === 'Practitioner' && resource.active === true
+      (resource): resource is Practitioner =>
+        resource.resourceType === 'Practitioner' && `#${resource.id}` === pcpReference && resource.active !== false
     );
 
     const pcp = composePrimaryCarePhysicianData({ physician: pcpPractitioner });
