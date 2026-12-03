@@ -67,7 +67,7 @@ const PaperworkFlowsAdminPage: FC = () => {
 
   const handleDelete = async (flow: PaperworkFlow): Promise<void> => {
     const confirmed = await confirmDestructive({
-      title: 'Delete Paperwork Flow?',
+      title: 'Delete paperwork flow?',
       body: `“${flow.name}” will be deleted. Services using it will fall back to the default.`,
       confirmLabel: 'Delete Flow',
     });

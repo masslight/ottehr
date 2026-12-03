@@ -79,7 +79,7 @@ export const ImportQuestionnaireJsonDialog: FC<ImportQuestionnaireJsonDialogProp
       size="m"
       open={open}
       onClose={handleClose}
-      title={isNewVersion ? 'Upload New Version' : 'Import Questionnaire JSON'}
+      title={isNewVersion ? 'Upload new version' : 'Import questionnaire JSON'}
       primary={{ label: isNewVersion ? 'Upload Version' : 'Import', onClick: handleSubmit, loading: isPending }}
       dismiss={{}}
     >

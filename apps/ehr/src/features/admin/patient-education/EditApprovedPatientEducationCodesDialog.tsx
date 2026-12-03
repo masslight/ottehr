@@ -65,7 +65,7 @@ export const EditApprovedPatientEducationCodesDialog: FC<DialogProps> = ({ open,
       open={open}
       onClose={onClose}
       busy={isBusy}
-      title="Edit Approved Patient Education Codes"
+      title="Edit approved patient education codes"
       primary={{
         label: 'Save',
         onClick: () => {

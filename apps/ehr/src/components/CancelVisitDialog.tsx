@@ -74,7 +74,7 @@ const CancelVisitDialog = ({ onClose }: CancelVisitDialogProps): ReactElement =>
       variant="destructive"
       open={true}
       onClose={onClose}
-      title="Cancellation Reason"
+      title="Cancellation reason"
       // Submitting through the form keeps the browser's required-field validation.
       primary={{ label: 'Cancel Visit', onClick: () => formRef.current?.requestSubmit(), loading: isCancelling }}
       dismiss={{ label: 'Keep' }}

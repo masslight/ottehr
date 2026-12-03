@@ -111,7 +111,7 @@ export const ApprovedPatientEducationDialog: FC<DialogProps> = ({ open, onClose 
       open={open}
       onClose={onClose}
       busy={isBusy}
-      title={showReview ? 'Review Patient Education' : 'New Approved Patient Education'}
+      title={showReview ? 'Review patient education' : 'New approved patient education'}
       actions={
         showReview
           ? [

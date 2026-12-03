@@ -36,7 +36,7 @@ export const AddVisitPatientSearchDialog: FC<AddVisitPatientSearchDialogProps> =
         setSelectedPatient(undefined);
         setOpenSearchResults(false);
       }}
-      title="Select Patient"
+      title="Select patient"
       actions={
         selectedPatient
           ? [

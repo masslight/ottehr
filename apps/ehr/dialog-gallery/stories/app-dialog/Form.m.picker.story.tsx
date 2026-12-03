@@ -22,7 +22,7 @@ export default defineStory({
       size="m"
       open
       onClose={() => undefined}
-      title="Add Lab Set"
+      title="Add lab set"
       footerNote="2 selected"
       primary={{ label: 'Add 2 Lab Sets', onClick: () => undefined }}
     >

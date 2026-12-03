@@ -279,7 +279,7 @@ const NarrativeStep: FC = () => {
         variant="confirm"
         open={replanOpen}
         onClose={() => setReplanOpen(false)}
-        title="Replace the Suggestions?"
+        title="Replace the suggestions?"
         data-testid={testIds.replanDialog}
         dismiss={{ 'data-testid': testIds.replanCancelButton }}
         primary={{ label: 'Replace', onClick: runAnalysis, 'data-testid': testIds.replanConfirmButton }}

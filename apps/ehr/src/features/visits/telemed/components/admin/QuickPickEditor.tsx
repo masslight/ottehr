@@ -223,7 +223,7 @@ export default function QuickPickEditor<T extends { id?: string }>({
                       onClick={() => {
                         const displayName = columns[0]?.getValue(item) ?? '';
                         void confirmDestructive({
-                          title: `Remove ${itemLabel}?`,
+                          title: `Remove ${itemLabel.toLowerCase()}?`,
                           body: displayName
                             ? `“${displayName}” will be removed.`
                             : `This ${itemLabel.toLowerCase()} will be removed.`,
@@ -250,7 +250,7 @@ export default function QuickPickEditor<T extends { id?: string }>({
         size="s"
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        title={editingItem ? `Edit ${itemLabel}` : `Add ${itemLabel}`}
+        title={editingItem ? `Edit ${itemLabel.toLowerCase()}` : `Add ${itemLabel.toLowerCase()}`}
         primary={{ label: editingItem ? 'Save' : 'Add', onClick: () => void handleSave(), loading: saving }}
         dismiss={{}}
       >

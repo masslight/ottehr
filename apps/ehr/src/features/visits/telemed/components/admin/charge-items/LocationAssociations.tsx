@@ -319,7 +319,7 @@ export default function LocationAssociations({
         size="m"
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        title="Associate Locations"
+        title="Associate locations"
         primary={{
           label: `Associate${selectedLocations.length > 0 ? ` (${selectedLocations.length})` : ''}`,
           onClick: handleAssociate,

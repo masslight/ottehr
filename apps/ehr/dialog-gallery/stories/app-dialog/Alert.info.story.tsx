@@ -8,7 +8,7 @@ export default defineStory({
   kind: 'info',
   where: 'New standard shell; content matches the information-only Alert mockup in the design proposal',
   render: () => (
-    <AppDialog variant="alert" open onClose={() => undefined} title="eRX Pending Review">
+    <AppDialog variant="alert" open onClose={() => undefined} title="eRX pending review">
       Your eRx enrollment has been submitted and is being reviewed. You can prescribe once it is approved.
     </AppDialog>
   ),

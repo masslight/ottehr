@@ -140,7 +140,7 @@ export const VideoControls: FC = () => {
         variant="destructive"
         open={isEndCallOpen}
         onClose={() => setIsEndCallOpen(false)}
-        title="Do You Want to End Video Call with the Patient?"
+        title="Do you want to end video call with the patient?"
         primary={{ label: 'End Video Call', onClick: confirmEndCall }}
       >
         This will permanently end the meeting for all participants and cannot be undone.

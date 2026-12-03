@@ -210,7 +210,7 @@ export default function AppointmentNotesHistory({
       )}
 
       <EditPatientInfoDialog
-        title="Update Current Tracking Board Note"
+        title="Update current tracking board note"
         modalOpen={editNoteDialogOpen}
         onClose={() => {
           setEditNoteDialogOpen(false);

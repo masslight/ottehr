@@ -319,7 +319,7 @@ export const ApplyTemplate: React.FC = () => {
           variant="confirm"
           open={createDialogOpen}
           onClose={handleCreateDialogClose}
-          title="Update Existing Template?"
+          title="Update existing template?"
           dismiss={{ label: 'Back', onClick: () => setShowOverwriteConfirm(false) }}
           primary={{
             label: 'Replace',
@@ -336,7 +336,7 @@ export const ApplyTemplate: React.FC = () => {
           size="s"
           open={createDialogOpen}
           onClose={handleCreateDialogClose}
-          title="Save Note as Template"
+          title="Save note as template"
           primary={{
             label: 'Save',
             onClick: () => void handleSaveTemplate(),

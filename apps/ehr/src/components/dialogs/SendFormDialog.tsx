@@ -109,7 +109,7 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
       size="s"
       open={open}
       onClose={handleClose}
-      title={onFillOut ? 'Add Form' : 'Send Form to Patient'}
+      title={onFillOut ? 'Add form' : 'Send form to patient'}
       busy={sending}
       {...(questionnaireResponseId
         ? { dismiss: { label: 'Close' } }

@@ -20,7 +20,7 @@ const defaultLocalesConstants = {
   failedToDeleteLabOrder: 'Failed to delete lab order',
   errorOccurredDuringDeletion: 'An error occurred during deletion',
   errorConfirmingDelete: 'Error confirming delete:',
-  deleteOrderDialogTitle: 'Delete Lab Order',
+  deleteOrderDialogTitle: 'Delete lab order',
   deleteOrderDialogContent: (testItemName: string, testItemStatus: ExternalLabsStatus | undefined) => (
     <>
       Are you sure you want to delete this order <strong>{testItemName}</strong>?

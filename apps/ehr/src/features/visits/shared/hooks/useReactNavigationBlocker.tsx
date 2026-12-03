@@ -103,7 +103,7 @@ export const useReactNavigationBlocker = (
 
   const ConfirmationModal: React.FC<ConfirmationModalProps> = (props) => {
     const {
-      title = 'Confirmation Required',
+      title = 'Confirmation required',
       description = modalText,
       ContentComponent,
       stayLabel = 'Continue Editing',

@@ -31,7 +31,7 @@ interface IntakeNotesModalProps {
 
 const IntakeNotesModal: React.FC<IntakeNotesModalProps> = ({ open, onClose }) => {
   return (
-    <AppDialog variant="form" size="m" open={open} onClose={onClose} title="Intake Notes">
+    <AppDialog variant="form" size="m" open={open} onClose={onClose} title="Intake notes">
       {/* The notes list brings its own top margin. */}
       <Box sx={{ mt: -3 }}>
         <IntakeNotes />
@@ -46,7 +46,7 @@ const intakeNotesConfig: GenericNotesConfig = {
   },
   locales: {
     entityLabel: 'intake note',
-    editModalTitle: 'Edit Intake Note',
+    editModalTitle: 'Edit intake note',
     editModalPlaceholder: 'Intake Note',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving Intake Note...' : 'Save Intake Note'),
     getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),

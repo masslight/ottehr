@@ -342,7 +342,7 @@ export const InteractionAlertsDialog: React.FC<Props> = ({
       onClose={onCancel}
       // This dialog never closed on Esc or a backdrop click, which would discard what was entered.
       disableOutsideClose
-      title="Interaction Alerts"
+      title="Interaction alerts"
       dismiss={{ label: readonly ? 'Close' : 'Cancel' }}
       primary={
         onContinue && !readonly

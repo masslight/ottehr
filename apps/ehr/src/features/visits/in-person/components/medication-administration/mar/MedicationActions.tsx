@@ -98,7 +98,7 @@ export const MedicationActions: React.FC<MedicationActionsProps> = ({ medication
         variant="destructive"
         open={isDeleteDialogOpen}
         onClose={handleCloseDeleteDialog}
-        title="Delete Medication"
+        title="Delete medication"
         primary={{ label: 'Delete Medication', onClick: handleConfirmDelete, loading: isDeleting }}
       >
         <span data-testid={dataTestIds.dialog.message}>

@@ -22,7 +22,7 @@ export const QuestionnaireTestDialog: FC<QuestionnaireTestDialogProps> = ({ open
   }, [onClose]);
 
   return (
-    <AppDialog variant="form" size="m" open={open} onClose={handleClose} title="Test Form">
+    <AppDialog variant="form" size="m" open={open} onClose={handleClose} title="Test form">
       {/* Keeps the dialog at least 70vh tall, as before, so it does not jump between pages. */}
       <Box sx={{ minHeight: 'calc(70vh - 92px)' }}>
         {/* Page progress */}

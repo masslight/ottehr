@@ -159,7 +159,7 @@ export const OrderHistoryTableRow: React.FC<Props> = ({
                     variant="destructive"
                     open={isDeleteDialogOpened}
                     onClose={() => setIsDeleteDialogOpened(false)}
-                    title="Delete Immunization Order"
+                    title="Delete immunization order"
                     primary={{ label: 'Delete Order', onClick: handleConfirmDelete, loading: isDeleting }}
                   >
                     <span data-testid={dataTestIds.dialog.message}>

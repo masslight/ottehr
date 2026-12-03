@@ -22,7 +22,7 @@ export default function EMCodeDeleteDialog({ code, onClose }: EMCodeDeleteDialog
       variant="destructive"
       open={code !== null}
       onClose={onClose}
-      title="Delete E&M Code"
+      title="Delete E&M code"
       data-testid={dataTestIds.emCodesAdminPage.confirmDeleteDialog}
       primary={{
         label: 'Delete Code',

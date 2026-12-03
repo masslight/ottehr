@@ -204,10 +204,9 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
           // The manual submit failed too: nothing is left to confirm, so the dialog only reports it.
           <AppDialog
             variant="alert"
-            severity="error"
             open={errorDialogOpen}
             onClose={closeErrorDialog}
-            title="Manually Submitting Lab Order"
+            title="Manually submitting lab order"
             dismiss={{ label: 'Close' }}
           >
             {manualSubmitDialogDescription}
@@ -217,7 +216,7 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
             variant="confirm"
             open={errorDialogOpen}
             onClose={closeErrorDialog}
-            title="Manually Submitting Lab Order"
+            title="Manually submitting lab order"
             primary={{ label: 'Confirm Manual Submit', onClick: manualSubmit, loading: submitLoading }}
           >
             {manualSubmitDialogDescription}

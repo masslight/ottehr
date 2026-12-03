@@ -82,7 +82,7 @@ const CompleteUnfiledFaxButton: React.FC<{ complete: () => Promise<void> }> = ({
         variant="confirm"
         open={open}
         onClose={() => setOpen(false)}
-        title="Complete Without Filing?"
+        title="Complete without filing?"
         primary={{
           label: 'Complete',
           onClick: async () => {

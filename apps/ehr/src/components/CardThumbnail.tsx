@@ -219,7 +219,7 @@ const CardThumbnail: React.FC<CardThumbnailProps> = ({
           variant="destructive"
           open={confirmDeleteFace !== null}
           onClose={() => setConfirmDeleteFace(null)}
-          title="Remove Card Image"
+          title="Remove card image"
           // The floating card preview sits above the normal modal layer (see FloatingCardPreview's
           // zIndex comment) so it doesn't get closed by other dialogs; this confirmation is opened
           // FROM that preview, so it needs to sit one layer above it in turn, or it renders hidden behind it.

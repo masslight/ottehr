@@ -253,7 +253,7 @@ export default function InsuranceQuickPickPage(): ReactElement {
                       size="small"
                       onClick={() => {
                         void confirmDestructive({
-                          title: 'Remove Quick Pick?',
+                          title: 'Remove quick pick?',
                           body: `“${item.name}” will be removed from the quick picks.`,
                           confirmLabel: 'Remove Quick Pick',
                         }).then((confirmed) => {
@@ -278,7 +278,7 @@ export default function InsuranceQuickPickPage(): ReactElement {
         size="s"
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        title={editingId ? 'Edit Quick Pick' : 'Add Quick Pick'}
+        title={editingId ? 'Edit quick pick' : 'Add quick pick'}
         primary={{ label: editingId ? 'Save' : 'Add', onClick: () => void handleSave(), loading: saving }}
         dismiss={{}}
       >

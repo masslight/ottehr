@@ -730,7 +730,7 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
             variant="destructive"
             open={openConfirmationDialog}
             onClose={handleCloseConfirmationDialog}
-            title="Discard Changes?"
+            title="Discard changes?"
             primary={{ label: 'Discard Changes', onClick: handleDiscardChanges }}
           >
             <span data-testid={dataTestIds.dialog.message}>

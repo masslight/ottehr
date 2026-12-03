@@ -795,7 +795,7 @@ export default function EditChargeItem({ mode = 'fee-schedule' }: EditChargeItem
           variant="confirm"
           open={!!pendingDesignation}
           onClose={() => setPendingDesignation(null)}
-          title="Confirm Charge Master Designation"
+          title="Confirm charge master designation"
           primary={{
             label: 'Designate',
             loading: designatePending,
@@ -817,7 +817,7 @@ export default function EditChargeItem({ mode = 'fee-schedule' }: EditChargeItem
           variant="destructive"
           open={pendingCaseRateToggle}
           onClose={() => setPendingCaseRateToggle(false)}
-          title="Switch to Case Rate"
+          title="Switch to case rate"
           primary={{
             label: 'Switch to Case Rate',
             loading: updatePending,

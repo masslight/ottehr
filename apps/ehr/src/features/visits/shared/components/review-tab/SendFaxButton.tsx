@@ -73,7 +73,7 @@ export const SendFaxButton: FC<SendFaxButtonProps> = ({ onSend, initialFaxNumber
         size="s"
         open={dialogOpen}
         onClose={closeDialog}
-        title="Send Fax"
+        title="Send fax"
         primary={{
           label: 'Send',
           // Closes whether or not the send succeeded, as before; the snackbar carries the result.

@@ -264,7 +264,7 @@ export const LabsTableRow = ({
         variant="destructive"
         open={rejectAbnDialogOpen}
         onClose={() => setRejectAbnDialogOpen(false)}
-        title="Mark as Rejected ABN"
+        title="Mark as rejected ABN"
         primary={{ label: 'Mark as Rejected ABN', onClick: rejectAbn, loading: rejectingAbn }}
       >
         {rejectAbnDialogDescription}

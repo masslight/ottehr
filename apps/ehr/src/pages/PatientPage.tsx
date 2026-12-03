@@ -457,7 +457,7 @@ export default function PatientPage(): JSX.Element {
 
           <SendFaxDialog
             controller={faxController}
-            title={faxDialog === 'medical-record' ? 'Fax Medical Record' : 'Fax Patient Docs'}
+            title={faxDialog === 'medical-record' ? 'Fax medical record' : 'Fax patient docs'}
             visits={faxDialog === 'patient-docs' ? faxableVisits : undefined}
           />
 

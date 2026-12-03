@@ -68,7 +68,7 @@ export const QuestionnaireAdminPage: FC = () => {
 
       if (newStatus === 'retired') {
         const confirmed = await confirmDestructive({
-          title: 'Delete Questionnaire?',
+          title: 'Delete questionnaire?',
           body: 'This questionnaire will be deleted.',
           confirmLabel: 'Delete Questionnaire',
         });

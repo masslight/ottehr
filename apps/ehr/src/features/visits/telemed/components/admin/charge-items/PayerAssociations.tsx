@@ -366,7 +366,7 @@ export default function PayerAssociations({
         size="m"
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        title="Associate Payers"
+        title="Associate payers"
         primary={{
           label: `Associate${selectedOrgs.length > 0 ? ` (${selectedOrgs.length})` : ''}`,
           onClick: handleAssociate,

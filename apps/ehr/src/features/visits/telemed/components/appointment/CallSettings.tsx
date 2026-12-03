@@ -166,7 +166,7 @@ export const CallSettings: FC<CallSettingsProps> = ({ onClose }) => {
       size="s"
       open
       onClose={onClose}
-      title="Call Settings"
+      title="Call settings"
       primary={{ label: 'Save Changes', onClick: handleSave }}
       dismiss={{ onClick: () => void handleClose() }}
     >

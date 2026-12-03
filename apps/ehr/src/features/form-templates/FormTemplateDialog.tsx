@@ -71,7 +71,7 @@ export const FormTemplateDialog: FC<DialogProps> = ({ open, onClose }) => {
       open={open}
       onClose={onClose}
       busy={isBusy}
-      title="New Form Template"
+      title="New form template"
       primary={{
         label: 'Upload',
         onClick: handleSubmit,

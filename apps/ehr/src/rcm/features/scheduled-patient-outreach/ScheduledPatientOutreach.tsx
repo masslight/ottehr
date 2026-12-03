@@ -1740,7 +1740,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
             variant="destructive"
             open={deleteConfirmAction !== null}
             onClose={() => setDeleteConfirmAction(null)}
-            title="Delete Outreach Action"
+            title="Delete outreach action"
             primary={{
               label: 'Delete Action',
               onClick: () => {
@@ -1889,7 +1889,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
             size="s"
             open={addDialogOpen}
             onClose={() => setAddDialogOpen(false)}
-            title="Add Outreach Action"
+            title="Add outreach action"
             primary={{ label: 'Add', onClick: handleAddAction, disabled: !outreachEnabled }}
           >
             <>
@@ -1987,7 +1987,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
             size="s"
             open={settingsDialogOpen}
             onClose={() => setSettingsDialogOpen(false)}
-            title="Patient Notification Settings"
+            title="Patient notification settings"
             primary={{
               label: 'Save',
               onClick: () => {

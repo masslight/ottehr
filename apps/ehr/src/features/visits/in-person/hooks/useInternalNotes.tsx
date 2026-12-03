@@ -32,7 +32,7 @@ interface InternalNotesModalProps {
 
 const InternalNotesModal: React.FC<InternalNotesModalProps> = ({ open, onClose }) => {
   return (
-    <AppDialog variant="form" size="m" open={open} onClose={onClose} title="Internal Notes">
+    <AppDialog variant="form" size="m" open={open} onClose={onClose} title="Internal notes">
       <Box display="flex" alignItems="center">
         <VisibilityOffIcon color="primary" />
         <Typography variant="body2" color="textSecondary" sx={{ ml: 1 }}>
@@ -53,7 +53,7 @@ const internalNotesConfig: GenericNotesConfig = {
   },
   locales: {
     entityLabel: 'internal note',
-    editModalTitle: 'Edit Internal Note',
+    editModalTitle: 'Edit internal note',
     editModalPlaceholder: 'Internal Note',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving Internal Note...' : 'Save Internal Note'),
     getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),

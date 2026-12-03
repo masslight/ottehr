@@ -43,7 +43,7 @@ export const ConfirmDeleteFolderDialog: FC<ConfirmDeleteFolderDialogProps> = ({
       variant="destructive"
       open={open}
       onClose={onClose}
-      title="Delete Folder"
+      title="Delete folder"
       primary={{ label: 'Delete Folder', onClick: () => void handleConfirm(), loading: isSubmitting }}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>

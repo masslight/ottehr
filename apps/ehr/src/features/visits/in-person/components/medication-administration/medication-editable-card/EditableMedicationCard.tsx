@@ -791,7 +791,7 @@ export const EditableMedicationCard: React.FC<{
         isAdmin={isAdmin}
         onQuickPickAddOrUpdate={() => void openQuickPickDialog()}
       />
-      <AppDialog variant="alert" open={isModalOpen} onClose={closeMissingFieldsModal} title="Missing Required Fields">
+      <AppDialog variant="alert" open={isModalOpen} onClose={closeMissingFieldsModal} title="Missing required fields">
         <Box data-testid={dataTestIds.dialog.inPersonModalContent}>
           {`Please fill in the following required fields: ${missingFields.join(', ')}`}
         </Box>
@@ -847,7 +847,7 @@ export const EditableMedicationCard: React.FC<{
           variant="destructive"
           open={isDeleteDialogOpen}
           onClose={handleDeleteCancel}
-          title="Delete Medication"
+          title="Delete medication"
           primary={{ label: 'Delete Medication', onClick: handleDeleteConfirm, loading: isDeleting }}
         >
           {`Are you sure you want to delete "${medication?.medicationName || 'this medication'}"?`}
@@ -859,7 +859,7 @@ export const EditableMedicationCard: React.FC<{
         size="s"
         open={quickPickDialogOpen}
         onClose={() => setQuickPickDialogOpen(false)}
-        title="Save as Quick Pick"
+        title="Save as quick pick"
         primary={{
           label: overwriteTarget ? 'Overwrite' : 'Save',
           onClick: () => void onSaveAsQuickPick(overwriteTarget?.id),

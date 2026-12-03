@@ -438,7 +438,7 @@ export default function ReportBuilderPage(): React.ReactElement {
           size="s"
           open={rb.saveDialogOpen}
           onClose={() => rb.setSaveDialogOpen(false)}
-          title="Save Report"
+          title="Save report"
           actions={
             rb.loadedSavedId
               ? [

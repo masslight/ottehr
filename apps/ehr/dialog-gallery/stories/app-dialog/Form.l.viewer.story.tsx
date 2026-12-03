@@ -16,7 +16,7 @@ export default defineStory({
       size="l"
       open
       onClose={() => undefined}
-      title="Statement Preview"
+      title="Statement preview"
       subtitle="Jordan Lee · Statement #ST-20931 · 3 pages"
       dismiss={{ label: 'Close' }}
       actions={[{ label: 'Download PDF', onClick: () => undefined, startIcon: <DownloadIcon /> }]}

@@ -124,7 +124,7 @@ const ServiceCategoryDialog: FC<{
       size="s"
       open={open}
       onClose={onClose}
-      title={initial?.id ? 'Edit Service' : 'New Service'}
+      title={initial?.id ? 'Edit service' : 'New service'}
       primary={{ label: 'Save', onClick: handleSave, loading: saving }}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
@@ -357,7 +357,7 @@ export const ServiceCategoriesAdminPage: FC = () => {
     async (id: string) => {
       if (!oystehrZambda) return;
       const confirmed = await confirmDestructive({
-        title: 'Deactivate Service Category?',
+        title: 'Deactivate service category?',
         body: 'Existing appointments stay intact; new bookings stop.',
         confirmLabel: 'Deactivate Category',
       });

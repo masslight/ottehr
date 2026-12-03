@@ -166,7 +166,7 @@ export default function LocationsListPage(): ReactElement {
         size="s"
         open={addOpen}
         onClose={closeAdd}
-        title="Add Location"
+        title="Add location"
         primary={{
           label: 'Create',
           onClick: handleCreate,

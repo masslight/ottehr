@@ -108,7 +108,7 @@ export const NursingOrdersTableRow = ({
       </TableRow>
       <AppDialog
         variant="destructive"
-        title="Cancel Nursing Order"
+        title="Cancel nursing order"
         open={isDeleteDialogOpen}
         onClose={() => setIsDeleteDialogOpen(false)}
         primary={{

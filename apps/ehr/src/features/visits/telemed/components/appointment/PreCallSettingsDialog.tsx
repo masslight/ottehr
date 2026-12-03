@@ -191,7 +191,7 @@ export const PreCallSettingsDialog: FC<PreCallSettingsDialogProps> = ({ open, on
       size="s"
       open={open}
       onClose={onClose}
-      title="Call Settings"
+      title="Call settings"
       primary={{
         label: 'Connect to Patient',
         onClick: () => void handleConnect(),

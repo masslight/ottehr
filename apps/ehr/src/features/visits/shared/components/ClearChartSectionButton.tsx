@@ -6,6 +6,8 @@ import { AppDialog } from 'src/components/dialogs/AppDialog';
 type ClearChartSectionButtonProps = {
   /** Button and dialog-confirm label, e.g. "Clear Exam". */
   label: string;
+  /** The confirm dialog's title, in sentence case, e.g. "Clear exam". */
+  dialogTitle: string;
   /** Section name interpolated into the confirmation copy, e.g. "Exam". */
   sectionName: string;
   onClear: () => unknown;
@@ -19,6 +21,7 @@ type ClearChartSectionButtonProps = {
  */
 export const ClearChartSectionButton: FC<ClearChartSectionButtonProps> = ({
   label,
+  dialogTitle,
   sectionName,
   onClear,
   disabled,
@@ -54,7 +57,7 @@ export const ClearChartSectionButton: FC<ClearChartSectionButtonProps> = ({
           variant="destructive"
           open
           onClose={() => setOpen(false)}
-          title={label}
+          title={dialogTitle}
           // The confirm is gated too, not just the button that opens the dialog: a write can start
           // (a debounced comment, another section's bulk save) while the dialog sits open, and
           // clearing on top of it would only clear the local copy.

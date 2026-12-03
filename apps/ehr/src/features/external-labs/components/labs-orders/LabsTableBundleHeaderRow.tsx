@@ -181,7 +181,7 @@ export const LabsTableBundleHeaderRow = ({
         size="s"
         open={openOrderNoteDialog}
         onClose={closeEditNoteDialog}
-        title="Order Level Note"
+        title="Order level note"
         primary={
           noteState === 'view'
             ? { label: 'Edit Note', onClick: makeNoteEditable }

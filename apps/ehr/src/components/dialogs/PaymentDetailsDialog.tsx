@@ -189,7 +189,7 @@ function PaymentActionDialog({
   const showAmountError = !!amountError && !processing;
 
   const title =
-    action === 'external-refund' ? 'Record External Refund' : action === 'refund' ? 'Refund Payment' : 'Void Payment';
+    action === 'external-refund' ? 'Record external refund' : action === 'refund' ? 'Refund payment' : 'Void payment';
   const primary: AppDialogPrimary = {
     label: action === 'external-refund' ? 'Record Refund' : action === 'refund' ? 'Issue Refund' : 'Void Payment',
     onClick: () => {
@@ -404,7 +404,7 @@ export default function PaymentDetailsDialog({
         size="m"
         open={open}
         onClose={handleClose}
-        title="Payment Details"
+        title="Payment details"
         // A viewer: Close is the filled primary on the far right, after the red outlined actions.
         dismiss={false}
         primary={{ label: 'Close', onClick: handleClose, 'data-testid': dataTestIds.dialog.cancelButton }}

@@ -58,7 +58,7 @@ const RadiologyQuickPicksPage: React.FC = () => {
   const handleDelete = async (qp: RadiologyQuickPickData): Promise<void> => {
     if (!qp.id) return;
     const confirmed = await confirmDestructive({
-      title: 'Delete Quick Pick?',
+      title: 'Delete quick pick?',
       body: `“${qp.name}” will be removed from the quick picks.`,
       confirmLabel: 'Delete Quick Pick',
     });
@@ -147,7 +147,7 @@ const RadiologyQuickPicksPage: React.FC = () => {
         size="s"
         open={!!renameTarget}
         onClose={() => setRenameTarget(null)}
-        title="Rename Quick Pick"
+        title="Rename quick pick"
         primary={{
           label: 'Rename',
           onClick: handleRename,

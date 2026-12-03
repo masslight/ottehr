@@ -12,7 +12,7 @@ export default defineStory({
   render: () => (
     <EditPatientInfoDialog
       modalOpen
-      title="Dialog Title"
+      title="Dialog title"
       onClose={() => undefined}
       onSubmit={async (e) => e.preventDefault()}
       submitButtonName="Save"

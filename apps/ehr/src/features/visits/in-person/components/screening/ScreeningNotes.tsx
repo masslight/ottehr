@@ -9,7 +9,7 @@ const screeningNotesConfig: GenericNotesConfig = {
   },
   locales: {
     entityLabel: 'screening note',
-    editModalTitle: 'Edit Screening Note',
+    editModalTitle: 'Edit screening note',
     editModalPlaceholder: 'Screening Note',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving...' : 'Add'),
     getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),

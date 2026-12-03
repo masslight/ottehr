@@ -15,7 +15,7 @@ export default defineStory({
       size="s"
       open
       onClose={() => undefined}
-      title="Edit Employer"
+      title="Edit employer"
       subtitle="Changes apply to future visits only"
       onSubmit={(event) => event.preventDefault()}
       primary={{ label: 'Save' }}

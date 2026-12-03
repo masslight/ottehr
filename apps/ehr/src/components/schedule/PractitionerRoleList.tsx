@@ -405,7 +405,7 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
         size="s"
         open={!!renameRow}
         onClose={() => setRenameRow(null)}
-        title="Rename Schedule"
+        title="Rename schedule"
         primary={{ label: 'Save', loading: renameRole.isPending, onClick: submitRename }}
       >
         <TextField
@@ -427,7 +427,7 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
         variant="destructive"
         open={!!pendingDeactivate}
         onClose={() => setPendingDeactivate(null)}
-        title="Deactivate Schedule?"
+        title="Deactivate schedule?"
         primary={{
           label: 'Deactivate Schedule',
           loading: setActive.isPending,

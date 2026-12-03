@@ -14,7 +14,7 @@ export default defineStory({
       variant="alert"
       open
       onClose={() => undefined}
-      title="Abnormal Vital Values"
+      title="Abnormal vital values"
       dismiss={{ label: 'Back to Vitals' }}
       primary={{ label: 'Leave Anyway', onClick: () => undefined }}
     >

@@ -73,7 +73,7 @@ export const useDeleteRadiologyOrderDialog = ({
       variant="destructive"
       open={isDeleteDialogOpen}
       onClose={closeDeleteDialog}
-      title="Delete Radiology Order"
+      title="Delete radiology order"
       primary={{ label: 'Delete Order', onClick: () => void confirmDeleteOrder(), loading: isDeleting }}
     >
       <DialogContentText>

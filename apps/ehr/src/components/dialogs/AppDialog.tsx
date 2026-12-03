@@ -1,6 +1,5 @@
 import { otherColors } from '@ehrTheme/colors';
 import CloseIcon from '@mui/icons-material/Close';
-import WarningIcon from '@mui/icons-material/Warning';
 import { LoadingButton } from '@mui/lab';
 import {
   Box,
@@ -20,7 +19,7 @@ import { FormEventHandler, ReactElement, ReactNode, useState } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
 
 /**
- * The one dialog shell for the EHR. It standardizes the top of a dialog (title, subtitle, icon, ✕),
+ * The one dialog shell for the EHR. It standardizes the top of a dialog (title, subtitle, ✕),
  * the bottom (button order, shape and color) and the surface (width, radius, close behavior).
  * Everything in between is the caller's: pass it as `children`.
  *
@@ -75,7 +74,7 @@ interface AppDialogCommonProps {
   open: boolean;
   /** Called by ✕, Esc, a backdrop click and the dismiss button. Decide here whether to really close. */
   onClose: (reason: AppDialogCloseReason) => void;
-  /** Title Case. */
+  /** Sentence case: only the first word and proper names or acronyms are capitalized. */
   title: string;
   children?: ReactNode;
   /** Blocks ✕, Esc, backdrop and dismiss. Implied while `primary` or any action is loading. */
@@ -100,8 +99,6 @@ interface AppDialogConfirmProps extends AppDialogCommonProps {
 
 interface AppDialogAlertProps extends AppDialogCommonProps {
   variant: 'alert';
-  /** `warning` (amber, the default) for a risk; `error` (red) for a failure. */
-  severity?: 'warning' | 'error';
   /**
    * The way to proceed despite the alert ("Continue Anyway"). Leave it out for an alert that only
    * informs: the footer is then a single filled Close button.
@@ -146,9 +143,6 @@ const MAX_WIDTH: Record<Exclude<AppDialogSize, 'full'>, DialogProps['maxWidth']>
   l: 'lg', // 1200px
 };
 
-// Tinted discs behind the title icon; the same tints MUI's standard Alert uses.
-const ICON_TINT = { error: '#fdeded', warning: '#fff4e5' } as const;
-
 // The dialog standard's amber (#ED6C02) is deeper than the theme's `warning.main`, so that white
 // button text stays readable on it.
 const WARNING = otherColors.warningIcon;
@@ -183,8 +177,6 @@ export function AppDialog(props: AppDialogProps): ReactElement {
   const dismiss = props.dismiss || undefined;
   const noDismiss = props.dismiss === false;
 
-  const tone: 'error' | 'warning' | undefined =
-    variant === 'destructive' ? 'error' : variant === 'alert' ? props.severity ?? 'warning' : undefined;
   const primaryIsWarning = props.variant === 'alert' && Boolean(primary) && !props.primaryIsSafe;
 
   // The label of the button whose promise-returning onClick has not settled yet.
@@ -236,23 +228,6 @@ export function AppDialog(props: AppDialogProps): ReactElement {
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, p: '24px 24px 8px' }}>
-        {tone && (
-          <Box
-            aria-hidden
-            sx={{
-              width: 32,
-              height: 32,
-              flex: 'none',
-              display: 'grid',
-              placeItems: 'center',
-              borderRadius: '50%',
-              bgcolor: ICON_TINT[tone],
-              color: tone === 'warning' ? WARNING : 'error.main',
-            }}
-          >
-            <WarningIcon sx={{ fontSize: 18 }} />
-          </Box>
-        )}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           {/* variant="inherit" keeps the theme's heading variants (600 !important) out of the way. */}
           <DialogTitle

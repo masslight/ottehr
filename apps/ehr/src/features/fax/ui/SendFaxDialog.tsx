@@ -10,14 +10,14 @@ import { SendFaxForm } from './SendFaxForm';
 
 interface SendFaxDialogProps {
   controller: UseSendFaxResult;
-  /** Names what is being faxed, e.g. "Fax Medical Record". Defaults to the plain send title. */
+  /** Names what is being faxed, e.g. "Fax medical record". Defaults to the plain send title. */
   title?: string;
   /** When given, the user picks which of these visits to fax. */
   visits?: FaxVisitOption[];
 }
 
 /** Dialog shell: shows the loading/error/empty states, and mounts the form once the preview has loaded. */
-export const SendFaxDialog: FC<SendFaxDialogProps> = ({ controller, title = 'Send Fax', visits }) => {
+export const SendFaxDialog: FC<SendFaxDialogProps> = ({ controller, title = 'Send fax', visits }) => {
   const { preview } = controller;
   const nothingToSend = Boolean(preview) && hasNothingToSend(preview!.documents);
   // Sources without a document checklist have nothing to wait for, so the form mounts immediately.

@@ -252,7 +252,7 @@ export default function EditEmployeePage(): JSX.Element {
                     variant="destructive"
                     open={deleteUserDialogOpen}
                     onClose={() => setDeleteUserDialogOpen(false)}
-                    title="Delete User?"
+                    title="Delete user?"
                     primary={{
                       label: 'Delete User',
                       // handleDeleteUser reports its own failures, so the dialog closes either way.

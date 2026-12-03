@@ -29,7 +29,7 @@ export default function RemoveCardOnFileDialog({
         variant="destructive"
         open={open}
         onClose={onClose}
-        title="Confirm Card Removal"
+        title="Confirm card removal"
         primary={{ label: 'Remove Card', onClick: onRemove, loading }}
         dismiss={{ label: 'Back', onClick: () => setConfirming(false) }}
       >
@@ -43,7 +43,7 @@ export default function RemoveCardOnFileDialog({
       variant="destructive"
       open={open}
       onClose={onClose}
-      title="Card on File"
+      title="Card on file"
       busy={loading}
       primary={{ label: 'Remove Card on File', onClick: () => setConfirming(true), disabled: !canRemove }}
     >

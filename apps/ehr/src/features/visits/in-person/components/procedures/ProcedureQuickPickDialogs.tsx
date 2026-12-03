@@ -35,7 +35,7 @@ export const ProcedureQuickPickDialogs: FC<ProcedureQuickPickDialogsProps> = ({
         size="s"
         open={open}
         onClose={onClose}
-        title="Add to Quick Picks"
+        title="Add to quick picks"
         primary={{
           label: 'Save Quick Pick',
           loading: saving,
@@ -80,7 +80,7 @@ export const ProcedureQuickPickDialogs: FC<ProcedureQuickPickDialogsProps> = ({
         variant="confirm"
         open={overwriteTarget != null}
         onClose={() => setOverwriteTarget(null)}
-        title="Update Existing Quick Pick?"
+        title="Update existing quick pick?"
         primary={{
           label: 'Replace',
           onClick: () => {

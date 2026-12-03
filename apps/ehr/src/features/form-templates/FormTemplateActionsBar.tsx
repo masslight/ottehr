@@ -84,7 +84,7 @@ export const FormTemplateActionsBar: FC<{ item: FormTemplateItem }> = ({ item })
         disabled={disabled}
         onClick={() => {
           void confirmDestructive({
-            title: 'Remove Template?',
+            title: 'Remove template?',
             body: `“${item.title}” will be removed.`,
             confirmLabel: 'Remove Template',
           }).then((confirmed) => {

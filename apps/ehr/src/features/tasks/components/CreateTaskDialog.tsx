@@ -233,7 +233,7 @@ export const CreateTaskDialog: React.FC<Props> = ({
       size="s"
       open={open}
       onClose={handleClose}
-      title="New Task"
+      title="New task"
       primary={{
         label: 'Create New Task',
         // Category, Title and Location are required: `handleSubmit` marks the empty ones instead of creating.

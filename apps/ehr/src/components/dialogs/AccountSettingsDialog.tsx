@@ -73,7 +73,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ patientId, handleClose 
       size="s"
       open={true}
       onClose={handleClose}
-      title="Account Settings"
+      title="Account settings"
       titleTestId={dataTestIds.inPersonModal.confirmationDialogue}
       primary={{
         label: 'Save',

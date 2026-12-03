@@ -1631,7 +1631,7 @@ export default function PatientPaymentList({
         />
       )}
       <SendReceiptByEmailDialog
-        title="Send Receipt"
+        title="Send receipt"
         modalOpen={sendReceiptByEmailDialogOpen}
         handleClose={() => setSendReceiptByEmailDialogOpen(false)}
         onSubmit={sendReceipt}

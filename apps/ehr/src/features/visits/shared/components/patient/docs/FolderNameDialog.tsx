@@ -89,7 +89,7 @@ export const FolderNameDialog: FC<FolderNameDialogProps> = ({
       size="s"
       open={open}
       onClose={onClose}
-      title={displayMode === 'create' ? 'Create New Folder' : 'Rename Folder'}
+      title={displayMode === 'create' ? 'Create new folder' : 'Rename folder'}
       primary={{
         label: displayMode === 'create' ? 'Create' : 'Save',
         onClick: () => void handleSubmit(),

@@ -13,7 +13,7 @@ const ACTION_COPY: Record<
   { title: string; description: (itemName: string) => string; confirmText: string; errorMessage: string }
 > = {
   delete: {
-    title: 'Delete DME Order',
+    title: 'Delete DME order',
     description: (itemName) => `Are you sure you want to delete the DME order "${itemName}"?`,
     confirmText: 'Delete Order',
     errorMessage: 'Failed to delete the DME order. Please try again.',

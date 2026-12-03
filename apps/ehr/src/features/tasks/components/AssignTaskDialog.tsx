@@ -39,7 +39,7 @@ export const AssignTaskDialog: React.FC<Props> = ({ task, handleClose, refetchDa
       size="s"
       open={true}
       onClose={handleClose}
-      title="Assign Task"
+      title="Assign task"
       primary={{ label: 'Assign', onClick: methods.handleSubmit(handleConfirm) }}
     >
       <FormProvider {...methods}>

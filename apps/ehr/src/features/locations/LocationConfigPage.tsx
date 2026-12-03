@@ -458,7 +458,7 @@ export default function LocationConfigPage(): ReactElement {
         variant="destructive"
         open={deleteDialogOpen}
         onClose={() => setDeleteDialogOpen(false)}
-        title={deleteWarning ? 'Delete Anyway?' : 'Delete This Location?'}
+        title={deleteWarning ? 'Delete anyway?' : 'Delete this location?'}
         primary={{
           label: deleteWarning ? 'Delete Anyway' : 'Delete Location',
           onClick: runDelete,

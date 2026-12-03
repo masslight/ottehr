@@ -298,7 +298,7 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
         size="s"
         open={dialogOpen}
         onClose={handleCloseDialog}
-        title={`Create ${label}`}
+        title={`Create ${label.toLowerCase()}`}
         primary={{
           label: 'Create',
           onClick: handleCreate,

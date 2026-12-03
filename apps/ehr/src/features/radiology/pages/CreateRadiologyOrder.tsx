@@ -415,7 +415,7 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
         size="s"
         open={quickPickDialogOpen}
         onClose={() => setQuickPickDialogOpen(false)}
-        title="Add to Quick Picks"
+        title="Add to quick picks"
         primary={{
           label: 'Save Quick Pick',
           loading: quickPickSaving,
@@ -460,7 +460,7 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
         variant="confirm"
         open={confirmOverwriteOpen}
         onClose={() => setConfirmOverwriteOpen(false)}
-        title="Update Existing Quick Pick?"
+        title="Update existing quick pick?"
         primary={{
           label: 'Replace',
           onClick: () => {

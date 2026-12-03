@@ -380,7 +380,7 @@ export const RadiologyExternalOrderDetailsPage: React.FC<RadiologyExternalOrderD
         variant="destructive"
         open={deleteResultOpen}
         onClose={() => setDeleteResultOpen(false)}
-        title="Delete Result"
+        title="Delete result"
         primary={{
           label: 'Delete Result',
           onClick: async () => {

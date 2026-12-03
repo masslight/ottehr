@@ -246,7 +246,7 @@ export const EligibilityDetailsDialog: FC<EligibilityDetailsDialogProps> = ({
   }
 
   return (
-    <AppDialog variant="form" size="m" open={open} onClose={onClose} title="Eligibility Check Details">
+    <AppDialog variant="form" size="m" open={open} onClose={onClose} title="Eligibility check details">
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         {/* Status Section */}
         <Paper sx={{ p: 3, backgroundColor: '#f8f9fa' }}>

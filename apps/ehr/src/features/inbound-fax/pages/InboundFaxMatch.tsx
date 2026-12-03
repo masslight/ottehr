@@ -491,7 +491,7 @@ export const InboundFaxMatch: React.FC = () => {
                         variant="destructive"
                         open={deleteDialogOpen}
                         onClose={() => setDeleteDialogOpen(false)}
-                        title="Delete Inbound Fax?"
+                        title="Delete inbound fax?"
                         primary={{
                           label: 'Delete Fax',
                           loading: isDeleting,

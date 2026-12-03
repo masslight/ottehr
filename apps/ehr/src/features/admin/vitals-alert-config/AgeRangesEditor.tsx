@@ -204,7 +204,7 @@ export const AgeRangesEditor = ({
           variant="destructive"
           open
           onClose={() => setRemoveIndex(null)}
-          title="Remove This Age Range?"
+          title="Remove this age range?"
           primary={{
             label: 'Remove Age Range',
             onClick: () => {

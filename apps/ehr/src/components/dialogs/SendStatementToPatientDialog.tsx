@@ -220,7 +220,7 @@ export default function SendStatementToPatientDialog({
         onClose={handleClose}
         // This dialog never closed on Esc or a backdrop click, which would discard what was entered.
         disableOutsideClose
-        title="Send Statement"
+        title="Send statement"
         dismiss={{ label: 'Close' }}
         actions={[
           {
@@ -389,7 +389,7 @@ export default function SendStatementToPatientDialog({
         variant="confirm"
         open={confirmMailOpen}
         onClose={() => setConfirmMailOpen(false)}
-        title="Confirm Send by Mail"
+        title="Confirm send by mail"
         primary={{ label: 'Send by Mail', onClick: handleConfirmSendByMail, loading: isSendingMail }}
       >
         Send {statementTypeLabel} statement for {patient?.fullName ?? 'this patient'} to{' '}

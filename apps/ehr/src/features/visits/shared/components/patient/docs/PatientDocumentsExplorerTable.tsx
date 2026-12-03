@@ -189,7 +189,7 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
         size="s"
         open={isRenameDialogOpen}
         onClose={handleRenameDialogClose}
-        title="Rename Document"
+        title="Rename document"
         primary={{
           label: 'Save',
           onClick: () => void handleRenameSubmit(),
@@ -213,7 +213,7 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
         variant="destructive"
         open={isDeleteDialogOpen}
         onClose={handleDeleteDialogClose}
-        title="Delete Document"
+        title="Delete document"
         primary={{ label: 'Delete Document', onClick: () => void handleDeleteSubmit(), loading: deleteLoading }}
       >
         {`"${docInfo.docName}" will be permanently deleted. This action cannot be undone.`}

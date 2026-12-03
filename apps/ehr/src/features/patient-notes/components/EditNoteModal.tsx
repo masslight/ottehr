@@ -49,7 +49,7 @@ export const EditNoteModal: React.FC<EditNoteModalProps> = ({ note, target, onCl
       size="s"
       open
       onClose={onClose}
-      title={`Edit ${label}`}
+      title={`Edit ${label.toLowerCase()}`}
       primary={{
         label: 'Save',
         onClick: handleSave,

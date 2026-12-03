@@ -68,7 +68,7 @@ export const useDeleteProcedureDialog = ({
       variant="destructive"
       open={isDeleteDialogOpen}
       onClose={closeDeleteDialog}
-      title="Delete Procedure"
+      title="Delete procedure"
       primary={{ label: 'Delete Procedure', onClick: confirmDeleteProcedure, loading: isDeleting }}
     >
       <Box>

@@ -12,7 +12,7 @@ export default defineStory({
       variant="confirm"
       open
       onClose={() => undefined}
-      title="Send Statement by Mail?"
+      title="Send statement by mail?"
       primary={{ label: 'Send by Mail', onClick: () => undefined }}
     >
       A paper statement for $184.20 will be mailed to 42 Elm St, Springfield. Mailing takes 3–5 business days.

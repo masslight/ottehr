@@ -12,7 +12,7 @@ export default defineStory({
   render: () => (
     <SendReceiptByEmailDialog
       modalOpen
-      title="Send Receipt"
+      title="Send receipt"
       submitButtonName="Send Receipt"
       handleClose={() => undefined}
       onSubmit={async () => undefined}

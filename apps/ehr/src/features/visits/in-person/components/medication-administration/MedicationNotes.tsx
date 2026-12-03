@@ -8,7 +8,7 @@ const medicationNotesConfig: GenericNotesConfig = {
   },
   locales: {
     entityLabel: 'medication note',
-    editModalTitle: 'Edit Medication Note',
+    editModalTitle: 'Edit medication note',
     editModalPlaceholder: 'Medication Note',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving...' : 'Add'),
     getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),

@@ -75,7 +75,7 @@ export const UnlockAppointmentButton: FC<UnlockAppointmentButtonProps> = ({ onUn
         variant="confirm"
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        title="Unlock Appointment"
+        title="Unlock appointment"
         primary={{
           label: 'Unlock',
           // Closes once the attempt has settled, as before; handleUnlock reports its own errors.

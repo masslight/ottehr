@@ -131,7 +131,7 @@ export default function CancellationReasonDialog({
       size="s"
       open={open}
       onClose={handleDialogClose}
-      title="Patient's Cancelation Reason"
+      title="Patient's cancelation reason"
       onSubmit={(e) => void handleCancel(e)}
       primary={{
         label: 'Cancel Visit',

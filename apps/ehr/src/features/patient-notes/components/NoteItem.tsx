@@ -84,7 +84,7 @@ export const NoteItem: React.FC<NoteItemProps> = ({ note, target }) => {
         variant="destructive"
         open={isDeleteOpen}
         onClose={closeDelete}
-        title={`Delete ${noteKind(target) === 'task' ? 'Task' : 'Patient'} Note`}
+        title={`Delete ${noteKind(target) === 'task' ? 'task' : 'patient'} note`}
         primary={{ label: 'Delete Note', onClick: handleDelete }}
       >
         <Typography>Are you sure you want to delete this note? This action cannot be undone.</Typography>

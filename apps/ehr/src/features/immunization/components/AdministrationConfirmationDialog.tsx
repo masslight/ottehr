@@ -42,7 +42,7 @@ export const AdministrationConfirmationDialog: React.FC<Props> = ({
   useEffect(() => {
     if (!open) methods.clearErrors(['reason', 'otherReason']);
   }, [open, methods]);
-  const title = 'Order ' + administrationType.label;
+  const title = 'Order ' + administrationType.label.toLowerCase();
   const primary = {
     label: 'Mark as ' + administrationType.label,
     // Waits for the caller's handler, then closes; a failed handler leaves the dialog open.

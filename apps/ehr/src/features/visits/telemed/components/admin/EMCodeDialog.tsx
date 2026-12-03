@@ -46,7 +46,7 @@ export default function EMCodeDialog({ open, onClose, existingCode }: EMCodeDial
       size="s"
       open={open}
       onClose={onClose}
-      title={isEditing ? 'Edit E&M Code' : 'Add E&M Code'}
+      title={isEditing ? 'Edit E&M code' : 'Add E&M code'}
       data-testid={dataTestIds.emCodesAdminPage.dialog}
       primary={{
         label: 'Save',

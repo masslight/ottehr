@@ -86,7 +86,7 @@ export const PaperworkFlowDialog: FC<PaperworkFlowDialogProps> = ({
     },
   });
 
-  const dialogTitle = editingFlowId ? 'Edit Paperwork Flow' : 'New Paperwork Flow';
+  const dialogTitle = editingFlowId ? 'Edit paperwork flow' : 'New paperwork flow';
 
   const handleSave = handleSubmit((draft) => onSave({ draft }));
 

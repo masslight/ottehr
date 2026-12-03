@@ -31,7 +31,7 @@ export const DeleteVitalModal: React.FC<{
       variant="destructive"
       open={open}
       onClose={onClose}
-      title="Delete Vital"
+      title="Delete vital"
       primary={{ label: 'Delete Vital', onClick: handleDelete }}
       data-testid={dataTestIds.vitalsPage.deleteVitalModal}
     >

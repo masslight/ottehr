@@ -48,7 +48,7 @@ export const RetryActionButton: FC<RetryActionButtonProps> = ({ log, onResent })
         variant="confirm"
         open={open}
         onClose={() => setOpen(false)}
-        title={`Resend ${channelCopy.title}`}
+        title={`Resend ${channelCopy.title.toLowerCase()}`}
         primary={{
           label: 'Resend',
           // handleResend reports its own errors and never rejects, so the dialog closes either way, as before.

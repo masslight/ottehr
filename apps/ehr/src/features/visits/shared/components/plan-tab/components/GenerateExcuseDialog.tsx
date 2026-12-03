@@ -131,7 +131,7 @@ export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (prop
       open={open}
       onSubmit={handleSubmit(onSubmit)}
       onClose={onClose}
-      label={isSchool ? 'School Excuse' : 'Work Excuse'}
+      label={isSchool ? 'School excuse' : 'Work excuse'}
     >
       <FormProvider {...methods}>
         <Box

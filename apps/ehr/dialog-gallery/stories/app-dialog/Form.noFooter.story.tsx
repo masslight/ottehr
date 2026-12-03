@@ -8,7 +8,7 @@ export default defineStory({
   kind: 'viewer',
   where: 'New standard shell; read-only content where ✕ is enough to close',
   render: () => (
-    <AppDialog variant="form" size="s" open onClose={() => undefined} title="Activity Log">
+    <AppDialog variant="form" size="s" open onClose={() => undefined} title="Activity log">
       Appointment created by Dr. Maya Patel on 11/12/2026 at 10:20 AM.
     </AppDialog>
   ),

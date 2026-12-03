@@ -434,7 +434,7 @@ export default function Reports(): React.ReactElement {
           variant="destructive"
           open={!!deleteTarget}
           onClose={() => setDeleteTarget(null)}
-          title="Delete Saved Report"
+          title="Delete saved report"
           busy={busy}
           primary={{ label: 'Delete Report', onClick: () => void handleDelete(), loading: busy }}
         >
@@ -446,7 +446,7 @@ export default function Reports(): React.ReactElement {
           size="s"
           open={!!renameTarget}
           onClose={() => setRenameTarget(null)}
-          title="Edit Report"
+          title="Edit report"
           busy={busy}
           primary={{
             label: 'Save',

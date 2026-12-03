@@ -763,7 +763,7 @@ export default function ProcedureCodes({
         size="s"
         open={dialogOpen}
         onClose={closeDialog}
-        title={editIndex != null ? 'Edit Procedure Code' : 'Add Procedure Code'}
+        title={editIndex != null ? 'Edit procedure code' : 'Add procedure code'}
         primary={{
           label: editIndex != null ? 'Update' : 'Add',
           onClick: handleSave,
@@ -1068,7 +1068,7 @@ export default function ProcedureCodes({
         size="xs"
         open={uploadPreviewOpen}
         onClose={closeUploadPreview}
-        title="Upload Preview"
+        title="Upload preview"
         data-testid={dataTestIds.procedureCodes.uploadPreviewDialog}
         actions={[
           {

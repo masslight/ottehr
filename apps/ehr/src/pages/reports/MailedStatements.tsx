@@ -318,7 +318,7 @@ function PreviewButton({ htmlContent, description }: { htmlContent: string; desc
           Preview
         </Button>
       </Tooltip>
-      <AppDialog variant="form" size="m" open={open} onClose={() => setOpen(false)} title="Statement Preview">
+      <AppDialog variant="form" size="m" open={open} onClose={() => setOpen(false)} title="Statement preview">
         <Box
           component="iframe"
           title="Statement Preview"

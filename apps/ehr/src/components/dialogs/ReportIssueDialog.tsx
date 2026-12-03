@@ -129,7 +129,7 @@ export default function ReportIssueDialog({
         handleClose();
         setSubmitted(false);
       }}
-      title="Report Issue"
+      title="Report issue"
       onSubmit={(e) => void handleReportIssue(e)}
       primary={{ label: 'Submit Issue', loading: reportIssueLoading }}
       dismiss={{ onClick: handleDialogClose }}

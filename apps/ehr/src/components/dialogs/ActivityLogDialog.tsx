@@ -17,7 +17,7 @@ export default function ActivityLogDialog({ open, handleClose, logs }: ActivityL
       size="m"
       open={open}
       onClose={handleClose}
-      title="Activity Log"
+      title="Activity log"
       dismiss={{ label: 'Close' }}
     >
       <Table>

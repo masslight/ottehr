@@ -146,7 +146,7 @@ export const AddressBookDialog: FC<AddressBookDialogProps> = ({
         size="s"
         open
         onClose={onClose}
-        title={contact ? 'Edit Contact' : 'New Contact'}
+        title={contact ? 'Edit contact' : 'New contact'}
         data-testid={dataTestIds.addressBook.contactDialog}
         // The dialog can sit inside another form (the fax form); the submit must not bubble up to it.
         onSubmit={(event) => {
@@ -228,7 +228,7 @@ export const AddressBookDialog: FC<AddressBookDialogProps> = ({
           variant="destructive"
           open={deleteOpen}
           onClose={() => setDeleteOpen(false)}
-          title="Delete This Contact?"
+          title="Delete this contact?"
           primary={{ label: 'Delete Contact', onClick: confirmDelete }}
         >
           {`${addressBookContactLabel(contact)} will be removed from the address book.`}

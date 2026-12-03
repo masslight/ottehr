@@ -351,7 +351,7 @@ export default function EmployerDialog({ open, onClose, employer }: EmployerDial
       size="s"
       open={open}
       onClose={resetAndClose}
-      title={isEditMode ? 'Employer Details' : 'Add Employer'}
+      title={isEditMode ? 'Employer details' : 'Add employer'}
       busy={isSubmitting}
       primary={{
         label: isEditMode ? (isDirty ? 'Save' : 'Done') : 'Add',

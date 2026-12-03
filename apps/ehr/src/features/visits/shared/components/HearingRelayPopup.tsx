@@ -21,7 +21,7 @@ const HearingRelayPopup = ({ onClose, isOpen }: HearingRelayPopupProps): ReactEl
       variant="alert"
       open={isOpen}
       onClose={onClose}
-      title="Patient Requires a Hearing Impaired Relay Service (711)"
+      title="Patient requires a hearing impaired relay service (711)"
     >
       {`Patient requires a Hearing Impaired Relay Service (711). Patient number is ${patientPhoneNumber}.`}
     </AppDialog>

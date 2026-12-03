@@ -19,7 +19,7 @@ export const NotesDialog: React.FC<NotesDialogProps> = ({ target, open, onClose,
       size="m"
       open={open}
       onClose={onClose}
-      title={noteKind(target) === 'task' ? 'Internal Notes' : 'Patient Notes'}
+      title={noteKind(target) === 'task' ? 'Internal notes' : 'Patient notes'}
       subtitle="Not visible to the patient"
       // The note rows highlight edge to edge and bring their own side padding.
       disableContentPadding

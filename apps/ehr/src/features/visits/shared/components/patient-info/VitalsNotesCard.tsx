@@ -9,7 +9,7 @@ const vitalsNotesConfig: GenericNotesConfig = {
   },
   locales: {
     entityLabel: 'vitals note',
-    editModalTitle: 'Edit Vitals Note',
+    editModalTitle: 'Edit vitals note',
     editModalPlaceholder: 'Vitals Note',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving...' : 'Add'),
     getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),

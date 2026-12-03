@@ -314,7 +314,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
         size="s"
         open={renameDialogOpen}
         onClose={handleCloseRenameDialog}
-        title="Rename Template"
+        title="Rename template"
         primary={{
           label: 'Rename',
           onClick: handleRename,
@@ -340,7 +340,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
         variant="destructive"
         open={deleteDialogOpen}
         onClose={handleCloseDeleteDialog}
-        title="Delete Template"
+        title="Delete template"
         primary={{ label: 'Delete Template', onClick: handleDelete, loading: isDeleting }}
       >
         Are you sure you want to delete the template <strong>{selectedTemplate?.title}</strong>? This action cannot be

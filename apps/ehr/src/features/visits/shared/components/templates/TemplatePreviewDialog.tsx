@@ -993,7 +993,7 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
       size="m"
       open={open}
       onClose={onCancel}
-      title={`Apply Template: ${templateName}`}
+      title={`Apply template: ${templateName}`}
       primary={{
         label: 'Apply Template',
         onClick: handleApply,

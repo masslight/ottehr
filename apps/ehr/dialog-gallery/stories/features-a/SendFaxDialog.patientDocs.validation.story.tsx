@@ -22,7 +22,7 @@ const Host = (): ReactElement => {
   });
   const { open } = controller;
   useEffect(() => open(), [open]);
-  return <SendFaxDialog controller={controller} title="Fax Patient Docs" visits={visits} />;
+  return <SendFaxDialog controller={controller} title="Fax patient docs" visits={visits} />;
 };
 
 export default defineStory({

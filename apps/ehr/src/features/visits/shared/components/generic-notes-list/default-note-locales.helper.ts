@@ -2,7 +2,7 @@ import { NoteLocales } from './types';
 
 export const defaultNoteLocales: NoteLocales = {
   entityLabel: 'note',
-  editModalTitle: 'Edit Note',
+  editModalTitle: 'Edit note',
   editModalPlaceholder: 'Note',
   getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving...' : 'Add'),
   getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),

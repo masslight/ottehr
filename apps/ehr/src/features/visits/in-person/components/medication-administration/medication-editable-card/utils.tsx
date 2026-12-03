@@ -206,7 +206,7 @@ export const getConfirmSaveModalConfigs = ({
     administered: {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Administered',
+      title: 'Medication administered',
       confirmText: 'Mark as Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
@@ -218,7 +218,7 @@ export const getConfirmSaveModalConfigs = ({
     'administered-partly': {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Partly Administered',
+      title: 'Medication partly administered',
       confirmText: 'Mark as Partly Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
@@ -233,7 +233,7 @@ export const getConfirmSaveModalConfigs = ({
     'administered-not': {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Not Administered',
+      title: 'Medication not administered',
       confirmText: 'Mark as Not Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,

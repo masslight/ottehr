@@ -263,7 +263,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
                             variant="destructive"
                             open={isDeleteDialogOpen}
                             onClose={() => setIsDeleteDialogOpen(false)}
-                            title="Delete Immunization Order"
+                            title="Delete immunization order"
                             primary={{ label: 'Delete Order', onClick: handleDeleteOrder, loading: isDeleting }}
                           >
                             <span data-testid={dataTestIds.dialog.message}>
@@ -331,7 +331,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
         size="s"
         open={quickPickDialogOpen}
         onClose={() => setQuickPickDialogOpen(false)}
-        title="Save as Quick Pick"
+        title="Save as quick pick"
         primary={{
           label: overwriteTarget ? 'Overwrite' : 'Save',
           onClick: () => void onSaveAsQuickPick(overwriteTarget?.id),

@@ -136,7 +136,7 @@ export default function ImmunizationQuickPicksPage(): ReactElement {
                       size="small"
                       onClick={() => {
                         void confirmDestructive({
-                          title: 'Remove Quick Pick?',
+                          title: 'Remove quick pick?',
                           body: `“${qp.name}” will be removed from the quick picks.`,
                           confirmLabel: 'Remove Quick Pick',
                         }).then((confirmed) => {
@@ -161,7 +161,7 @@ export default function ImmunizationQuickPicksPage(): ReactElement {
         size="s"
         open={renameDialogOpen}
         onClose={() => setRenameDialogOpen(false)}
-        title="Rename Quick Pick"
+        title="Rename quick pick"
         primary={{ label: 'Rename', onClick: () => void handleRename(), loading: renameMutation.isPending }}
         dismiss={{}}
       >

@@ -1405,7 +1405,7 @@ function SmsHistoryDialog({
       size="m"
       open
       onClose={onClose}
-      title={`SMS History — ${patientName}`}
+      title={`SMS history — ${patientName}`}
       subtitle="Read-only view of SMS messages between the clinic and the patient."
     >
       <>
@@ -1595,7 +1595,7 @@ function EmailHistoryDialog({
       size="m"
       open
       onClose={onClose}
-      title={`Email History — ${patientName}`}
+      title={`Email history — ${patientName}`}
       subtitle="Outreach emails sent to the patient."
     >
       <>
@@ -1802,7 +1802,7 @@ function PaperMailHistoryDialog({
       size="m"
       open
       onClose={onClose}
-      title={`Paper Statements — ${patientName}`}
+      title={`Paper statements — ${patientName}`}
       subtitle="Mailed paper statements sent to the patient."
     >
       <>

@@ -12,7 +12,7 @@ export default defineStory({
       variant="destructive"
       open
       onClose={() => undefined}
-      title="Delete This Note?"
+      title="Delete this note?"
       primary={{ label: 'Delete Note', onClick: () => undefined }}
     >
       “Follow-up on lab results” by Dr. Patel, 12 Nov 2026 will be removed from the chart. This can&apos;t be undone.

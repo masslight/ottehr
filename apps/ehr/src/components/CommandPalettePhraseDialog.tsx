@@ -41,7 +41,7 @@ export const CommandPalettePhraseDialog: FC = () => {
         variant="destructive"
         open
         onClose={close}
-        title="Delete Phrase?"
+        title="Delete phrase?"
         primary={{
           label: 'Delete Phrase',
           loading: isPending,
@@ -127,7 +127,7 @@ const PhraseFormDialog: FC<PhraseFormDialogProps> = ({ initialPhrase, otherKeys,
       size="s"
       open
       onClose={onCancel}
-      title={initialPhrase ? 'Edit Phrase' : 'New Phrase'}
+      title={initialPhrase ? 'Edit phrase' : 'New phrase'}
       primary={{ label: 'Save', onClick: submit, loading: saving }}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }} onKeyDown={handleDialogKeyDown}>

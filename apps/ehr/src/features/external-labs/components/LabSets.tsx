@@ -61,7 +61,7 @@ export const LabSets: FC<LabSetsProps> = ({ labSets, setSelectedLabs }) => {
           setError(undefined);
           setOpen(false);
         }}
-        title="Lab Sets"
+        title="Lab sets"
       >
         {labSets.map((set, idx) => (
           <Box key={`set-${idx}-${set.listId}`}>

@@ -296,7 +296,7 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
       size="s"
       open={modalOpen}
       onClose={onClose}
-      title="Edit Patient Information"
+      title="Edit patient information"
       // Each field's rules report what is missing or invalid, under the field.
       onSubmit={(e) => void handleSubmit(onSubmit)(e)}
       primary={{ label: 'Save', loading: isSavingData }}

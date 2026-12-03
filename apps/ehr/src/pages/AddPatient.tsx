@@ -1055,7 +1055,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
               variant="alert"
               open={selectSlotDialogOpen}
               onClose={() => setSelectSlotDialogOpen(false)}
-              title="Select Date and Time"
+              title="Select date and time"
             >
               <span data-testid={dataTestIds.dialog.message}>To continue, please select an available appointment.</span>
             </AppDialog>

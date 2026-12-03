@@ -61,7 +61,7 @@ const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): Reac
       size="s"
       open={modalOpen}
       onClose={onClose}
-      title="Invite Participant"
+      title="Invite participant"
       onSubmit={handleSubmit(onSubmit)}
       primary={{ label: 'Send Invite', loading: isLoading }}
     >

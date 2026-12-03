@@ -75,7 +75,7 @@ export const PatientInstructionsTemplatesDialog: FC<MyTemplatesDialogProps> = (p
       size="m"
       open={open}
       onClose={onClose}
-      title={isMyTemplates ? 'My Quick Picks' : 'Practice Quick Picks'}
+      title={isMyTemplates ? 'My quick picks' : 'Practice quick picks'}
     >
       {/* The search stays in view while the list scrolls under it. */}
       <Box sx={{ position: 'sticky', top: 0, zIndex: 1, mx: -3, px: 3, pt: 1, bgcolor: 'background.paper' }}>

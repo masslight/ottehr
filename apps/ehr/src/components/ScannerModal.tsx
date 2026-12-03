@@ -175,7 +175,7 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
     // If there are scanned images, confirm before closing
     if (imageCount > 0) {
       const confirmed = await confirmDestructive({
-        title: 'Close Without Saving?',
+        title: 'Close without saving?',
         body: `You have ${imageCount} scanned ${imageCount === 1 ? 'image' : 'images'}. ${
           imageCount === 1 ? 'It' : 'They'
         } will be discarded.`,
@@ -195,7 +195,7 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
       size="l"
       open={open}
       onClose={() => void handleCancel()}
-      title="Scan Document"
+      title="Scan document"
       primary={{
         label: imageCount > 0 ? `Save (${imageCount})` : 'Save',
         onClick: () => void handleSaveAndClose(),

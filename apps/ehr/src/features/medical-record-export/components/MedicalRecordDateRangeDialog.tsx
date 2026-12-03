@@ -122,7 +122,7 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
       size="s"
       open={open}
       onClose={onClose}
-      title="Medical Record"
+      title="Medical record"
       data-testid={dataTestIds.medicalRecordDateRangeDialog.root}
       primary={{
         label: confirmText,

@@ -5,36 +5,6 @@ import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { EditableNote, NoteLocales } from '../types';
 
-const MINOR_WORDS = new Set([
-  'a',
-  'an',
-  'the',
-  'and',
-  'or',
-  'but',
-  'by',
-  'to',
-  'of',
-  'for',
-  'in',
-  'on',
-  'at',
-  'as',
-  'with',
-  'from',
-]);
-
-// The locales build the title from a lower-case entity label ("Delete intake note").
-const toTitleCase = (text: string): string =>
-  text
-    .split(' ')
-    .map((word, index, words) =>
-      index > 0 && index < words.length - 1 && MINOR_WORDS.has(word.toLowerCase())
-        ? word.toLowerCase()
-        : word.charAt(0).toUpperCase() + word.slice(1)
-    )
-    .join(' ');
-
 export const DeleteNoteModal: React.FC<{
   open: boolean;
   onClose: () => void;
@@ -61,7 +31,7 @@ export const DeleteNoteModal: React.FC<{
       variant="destructive"
       open={open}
       onClose={onClose}
-      title={toTitleCase(locales.getDeleteModalTitle(locales.entityLabel))}
+      title={locales.getDeleteModalTitle(locales.entityLabel)}
       dismiss={{ label: locales.getKeepButtonText() }}
       primary={{ label: locales.getDeleteButtonText(false), onClick: handleDelete }}
     >

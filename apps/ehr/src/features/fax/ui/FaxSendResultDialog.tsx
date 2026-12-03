@@ -18,10 +18,9 @@ export const FaxSendResultDialog: FC<FaxSendResultDialogProps> = ({ failures, on
   return (
     <AppDialog
       variant="alert"
-      severity="error"
       open={failures.length > 0}
       onClose={onClose}
-      title="Some Faxes Could Not Be Sent"
+      title="Some faxes could not be sent"
       dismiss={{ label: 'Close', 'data-testid': dataTestIds.faxResultDialog.closeButton }}
       data-testid={dataTestIds.faxResultDialog.root}
     >

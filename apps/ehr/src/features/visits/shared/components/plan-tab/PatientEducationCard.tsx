@@ -228,7 +228,7 @@ export const PatientEducationCard: FC = () => {
           setEducationModalOpen(false);
         }}
         busy={isEducationLoading}
-        title="Generate Patient Education Materials"
+        title="Generate patient education materials"
         primary={{
           label: `Generate (${selectedDiagnoses.length})`,
           // Not returned: the button keeps its own disabled + spinner-icon state, as before.
@@ -340,7 +340,7 @@ export const PatientEducationCard: FC = () => {
         // ✕, Esc and the backdrop step back to the diagnosis picker, as before; Cancel leaves the flow.
         onClose={() => clearGeneratedSections()}
         busy={isEducationSaving}
-        title="Review Patient Education Materials"
+        title="Review patient education materials"
         dismiss={{
           onClick: () => {
             resetEducationFlow();

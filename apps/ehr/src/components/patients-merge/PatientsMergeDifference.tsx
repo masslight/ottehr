@@ -420,7 +420,7 @@ export const PatientsMergeDifference: FC<PatientMergeDifferenceProps> = (props) 
         size="m"
         open={open}
         onClose={close}
-        title="Merge Patients"
+        title="Merge patients"
         primary={{
           label: mergeMutation.isPending ? 'Merging...' : 'Merge Patients',
           disabled: isLoading || mergeMutation.isPending,
@@ -551,7 +551,7 @@ export const PatientsMergeDifference: FC<PatientMergeDifferenceProps> = (props) 
         variant="destructive"
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
-        title="Merge Patient"
+        title="Merge patient"
         primary={{ label: 'Confirm Merge', onClick: onSave }}
       >
         <Stack spacing={2}>

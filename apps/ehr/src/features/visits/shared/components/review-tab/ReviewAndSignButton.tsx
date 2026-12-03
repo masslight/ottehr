@@ -81,7 +81,7 @@ export const ReviewAndSignButton: FC<ReviewAndSignButtonProps> = ({ onSigned }) 
             variant="confirm"
             open={dialogOpen}
             onClose={() => setDialogOpen(false)}
-            title={`Review and Sign ${patientName}`}
+            title={`Review and sign ${patientName}`}
             primary={{ label: 'Sign', onClick: handleConfirm, loading: isSigning }}
           >
             <Stack spacing={2}>

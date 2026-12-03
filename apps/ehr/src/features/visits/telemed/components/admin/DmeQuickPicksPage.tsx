@@ -87,7 +87,7 @@ export default function DmeQuickPicksPage(): ReactElement {
   const handleDelete = async (qp: DmeQuickPickData): Promise<void> => {
     if (!qp.id) return;
     const confirmed = await confirmDestructive({
-      title: 'Remove Quick Pick?',
+      title: 'Remove quick pick?',
       body: `“${qp.name}” will be removed from the quick picks.`,
       confirmLabel: 'Remove Quick Pick',
     });
@@ -220,7 +220,7 @@ export default function DmeQuickPicksPage(): ReactElement {
         size="s"
         open={!!renamingQuickPick}
         onClose={() => setRenamingQuickPick(null)}
-        title="Rename Quick Pick"
+        title="Rename quick pick"
         primary={{ label: 'Rename', onClick: handleRename, loading: renameMutation.isPending }}
         dismiss={{}}
       >

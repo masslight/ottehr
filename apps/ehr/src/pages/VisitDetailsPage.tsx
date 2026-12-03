@@ -151,7 +151,7 @@ const MENU_ITEM_ICON_SX = { color: 'inherit' };
 //
 // The reminder reads the *checkbox*, not the persisted attestation, so checking the box quiets it
 // immediately - the separate Save in the "Completed consent forms" block is what persists it.
-const CONSENT_REMINDER_TITLE = 'Reminder: Consent Not Signed';
+const CONSENT_REMINDER_TITLE = 'Reminder: consent not signed';
 const CONSENT_REMINDER_MESSAGE =
   "Consent forms are not yet signed for this encounter. Please verify consent and check the 'I verify that patient consent has been obtained.' checkbox before the patient is marked 'Ready'.";
 
@@ -197,13 +197,13 @@ type EditDialogConfig =
 const dialogTitleFromType = (type: EditDialogConfig['type']): string => {
   switch (type) {
     case 'dob':
-      return "Please Enter Patient's Confirmed Date of Birth";
+      return "Please enter patient's confirmed date of birth";
     case 'reason-for-visit':
-      return "Please Enter Patient's Reason for Today's Visit";
+      return "Please enter patient's reason for today's visit";
     case 'nlg':
-      return "Please Enter Patient's Authorized Non-Legal Guardians";
+      return "Please enter patient's authorized non-legal guardians";
     case 'service-category':
-      return 'Please Select Service Category';
+      return 'Please select service category';
     default:
       return '';
   }
@@ -1431,7 +1431,7 @@ export default function VisitDetailsPage(): ReactElement {
                       setErrors(({ hopError: _hopError, ...rest }) => rest);
                       setHopQueueDialogOpen(false);
                     }}
-                    title="Move to Next"
+                    title="Move to next"
                     primary={{
                       label: 'Move to Next',
                       onClick: () => hopInQueueMutation.mutate(),
@@ -1954,7 +1954,7 @@ export default function VisitDetailsPage(): ReactElement {
           variant="destructive"
           open={Boolean(formToDelete)}
           onClose={() => setFormToDelete(undefined)}
-          title="Delete Form?"
+          title="Delete form?"
           primary={{ label: 'Delete Form', onClick: () => void handleDeleteForm(), loading: deletingForm }}
         >
           {`"${

@@ -91,7 +91,7 @@ export const PatientInformationUpdates: FC<PatientInformationUpdatesProps> = (pr
           size="m"
           open
           onClose={hideDialog}
-          title="Review Patient Information Updates"
+          title="Review patient information updates"
           primary={{ label: 'Confirm Updates', onClick: () => void handleSubmit(onSubmit)() }}
           actions={[{ label: 'Dismiss All Updates', tone: 'error', onClick: hideDialog }]}
         >

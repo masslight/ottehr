@@ -54,7 +54,7 @@ export default function LogoutWarning({
       variant="alert"
       open={modalOpen}
       onClose={(reason) => (reason === 'closeButton' ? handleContinue() : onEnd())}
-      title="Your Session Is About to Expire"
+      title="Your session is about to expire"
       primary={{ label: 'Continue Session', onClick: handleContinue }}
       primaryIsSafe
       dismiss={{ label: 'End Session', onClick: onEnd }}

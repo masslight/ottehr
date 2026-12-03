@@ -151,7 +151,7 @@ export const PatientEducationAdminPage = (): ReactElement => {
                         size="small"
                         onClick={() => {
                           void confirmDestructive({
-                            title: 'Delete Approved PDF?',
+                            title: 'Delete approved PDF?',
                             body: `The approved PDF for “${item.title}” will be deleted.`,
                             confirmLabel: 'Delete PDF',
                           }).then((confirmed) => {

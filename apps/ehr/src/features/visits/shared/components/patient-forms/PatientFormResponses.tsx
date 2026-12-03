@@ -187,7 +187,7 @@ export const PatientFormResponses: FC<PatientFormResponsesProps> = ({ placement,
       <AppDialog
         variant="destructive"
         open={Boolean(formToDelete)}
-        title="Delete Form?"
+        title="Delete form?"
         onClose={() => setFormToDelete(undefined)}
         primary={{ label: 'Delete Form', onClick: () => void deleteForm(), loading: deleting }}
       >

@@ -873,7 +873,7 @@ export const PatientEncountersGrid: FC<PatientEncountersGridProps> = (props) => 
         variant="destructive"
         open={freeFormToDelete !== null}
         onClose={closeDeleteFreeFormDialog}
-        title="Delete Free Form"
+        title="Delete free form"
         primary={{ label: 'Delete Free Form', onClick: () => void confirmDeleteFreeForm(), loading: deletingFreeForm }}
       >
         Are you sure you want to delete this form? This action cannot be undone.

@@ -15,7 +15,7 @@ export default defineStory({
   render: () => (
     <SendInvoiceToPatientDialog
       modalOpen
-      title="Send Invoice"
+      title="Send invoice"
       submitButtonName="Send Invoice"
       handleClose={() => undefined}
       onSubmit={async () => undefined}

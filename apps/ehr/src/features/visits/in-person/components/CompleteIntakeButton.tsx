@@ -54,7 +54,7 @@ export const CompleteIntakeButton: React.FC<{
         </Button>
 
         <ConfirmationModal
-          title="Abnormal Vital Value"
+          title="Abnormal vital value"
           stayLabel="Back"
           proceedLabel="Continue"
           ContentComponent={<AbnormalVitalsContent />}

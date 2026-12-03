@@ -84,7 +84,7 @@ export const PatientsMergeSelect: FC<PatientsMergeSelectProps> = (props) => {
       size="l"
       open={open}
       onClose={close}
-      title="Merge Patients"
+      title="Merge patients"
       actions={[
         {
           label: 'Mark All as Not Duplicates',
@@ -173,7 +173,7 @@ export const PatientsMergeSelect: FC<PatientsMergeSelectProps> = (props) => {
         variant="confirm"
         open={notDuplicatesOpen}
         onClose={() => setNotDuplicatesOpen(false)}
-        title="Not Duplicates"
+        title="Not duplicates"
         primary={{
           label: 'Dismiss Alert',
           // What the old ConfirmationDialog wrapper did: run the response, then close; snackbar on failure.

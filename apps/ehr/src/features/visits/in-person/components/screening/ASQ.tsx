@@ -143,7 +143,7 @@ export const ASQ: React.FC = () => {
         variant="destructive"
         open={isModalOpen}
         onClose={handleModalClose}
-        title="Confirm ASQ Positive"
+        title="Confirm ASQ positive"
         primary={{
           label: 'Set as Positive',
           onClick: () => {

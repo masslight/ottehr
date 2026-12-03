@@ -190,7 +190,7 @@ export const ExternalRxSuggestions: FC<ExternalRxSuggestionsProps> = ({ chartedM
         variant="confirm"
         open={!!inexactConfirmMed}
         onClose={() => setInexactConfirmMed(null)}
-        title="Confirm Inexact Medication Match"
+        title="Confirm inexact medication match"
         primary={{
           label: 'Add Medication',
           onClick: () => {

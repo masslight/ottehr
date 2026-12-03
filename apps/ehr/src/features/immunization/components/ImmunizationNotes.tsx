@@ -8,7 +8,7 @@ const immunizationNotesConfig: GenericNotesConfig = {
   },
   locales: {
     entityLabel: 'immunization note',
-    editModalTitle: 'Edit Immunization Note',
+    editModalTitle: 'Edit immunization note',
     editModalPlaceholder: 'Immunization Note',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving...' : 'Add'),
     getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),
