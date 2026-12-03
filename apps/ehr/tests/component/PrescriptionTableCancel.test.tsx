@@ -228,8 +228,8 @@ describe('Prescription table: cancel eRx prescriptions', () => {
     const focused = row(AMOX.name!).querySelector<HTMLElement>('[data-field="status"]')!;
     expect(focused).toHaveFocus();
     // jsdom computes no :focus style, so the grid's rule for it is read from its stylesheet.
-    const focusRules = [...document.styleSheets]
-      .flatMap((sheet) => [...sheet.cssRules])
+    const focusRules = Array.from(document.styleSheets)
+      .flatMap((sheet) => Array.from(sheet.cssRules))
       .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
       .filter((rule) => rule.selectorText.endsWith('.MuiDataGrid-cell:focus') && focused.matches(rule.selectorText));
     expect(focusRules.at(-1)?.style.outline).toBe('none');
