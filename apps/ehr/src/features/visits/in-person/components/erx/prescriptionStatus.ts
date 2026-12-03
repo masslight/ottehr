@@ -138,14 +138,20 @@ export const supplyEndDate = (prescription: PrescribedMedicationDTO): DateTime |
 };
 
 export const CANCELLED_ALWAYS_INACTIVE = 'A cancelled prescription is always inactive';
+export const REPLACED_BY_CHANGE = 'Replaced by an approved change request';
 export const STATEMENT_NOT_YET = 'Available once Surescripts accepts the prescription';
 
-/** Whether the patient is taking it: its statement's status, Inactive for a cancelled prescription whatever the
- * statement says, and why the chip can't be switched when it can't. Nothing turns Inactive on its own. */
+/** Whether the patient is taking it: its statement's status, Inactive for a prescription the pharmacy stopped (a
+ * cancelled one, or one an approved change request replaced) whatever the statement says, and why the chip can't be
+ * switched when it can't. Nothing else turns Inactive on its own. */
 export const prescriptionTakingView = (
   prescription: PrescribedMedicationDTO
 ): { taking: boolean; unavailable?: string } => {
   if (prescription.status === 'cancelled') return { taking: false, unavailable: CANCELLED_ALWAYS_INACTIVE };
+  // The eRx service marks the original "changeapproved" when it sends the approval that discontinues it.
+  if (prescription.events?.some((event) => event.code === 'changeapproved')) {
+    return { taking: false, unavailable: REPLACED_BY_CHANGE };
+  }
   if (!prescription.statement) return { taking: true, unavailable: STATEMENT_NOT_YET };
   return { taking: prescription.statement.status === 'active' };
 };

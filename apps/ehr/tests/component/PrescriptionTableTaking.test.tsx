@@ -254,6 +254,27 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('A cancelled prescription is always inactive');
   });
 
+  // The pharmacy discontinues the original once a change request is approved, as it does a cancelled one.
+  it('shows a prescription replaced by an approved change request as Inactive, locked, with its supply in grey', async () => {
+    const replaced = prescription('mr-replaced', 'Amoxicillin 500 mg Capsule', daysAgo(40), {
+      order: { daysSupply: 10, numberOfRefills: 0 },
+      events: [
+        ...accepted(daysAgo(40)),
+        { code: 'changerequested', recorded: daysAgo(39) },
+        { code: 'changeapproved', text: 'Change approved: Generic Substitution', recorded: daysAgo(39) },
+      ],
+    });
+    mocks.rows = [replaced];
+    const user = renderTable();
+    const chip = takingChip(replaced.name!);
+    expect(chip).toHaveTextContent('Inactive');
+    expect(chip).toHaveClass('Mui-disabled');
+    expect(cell(replaced.name!, 'supplyEnds')).toHaveTextContent(localDate(replaced.sent!, 10));
+    expect(ran(replaced.name!)).toBeNull();
+    await user.hover(chip.parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Replaced by an approved change request');
+  });
+
   it('shows who marked a prescription inactive and when, under the chip', () => {
     renderTable();
     expect(cell(INACTIVE.name!, 'taking')).toHaveTextContent('Inactive');
