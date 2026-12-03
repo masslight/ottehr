@@ -116,6 +116,8 @@ export default function AddMedicationPage(): ReactElement {
       navigate(`/admin/medication/${medicationTemp.id}`);
     } catch (error) {
       console.log('Error creating medication', error);
+      const message = getApiError({ error, defaultError: 'Failed to add medication' });
+      enqueueSnackbar(message, { variant: 'error' });
     }
 
     setLoading(false);
