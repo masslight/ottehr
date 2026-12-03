@@ -26,6 +26,47 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createConsentResources, createDocumentResources } from '../src/ehr/shared/harvest';
 import { createPdfBytes } from '../src/shared/pdf';
 
+// Pin consent-forms to the core reference config (HIPAA + CTT) so the test is not affected by
+// per-customer overlay files that omit the consent-to-treat form.
+vi.mock('utils/lib/ottehr-config/consent-forms', () => ({
+  getConsentFormsForLocation: (locationState?: string) => [
+    {
+      id: 'hipaa-acknowledgement',
+      formTitle: 'HIPAA Acknowledgement',
+      resourceTitle: 'HIPAA forms',
+      assetPath: './assets/HIPAA.Acknowledgement-S.pdf',
+      publicUrl: '/hipaa_notice_template.pdf',
+      type: {
+        coding: [{ system: 'http://loinc.org', code: '64292-6', display: 'Privacy Policy' }],
+        text: 'HIPAA Acknowledgement forms',
+      },
+      createsConsentResource: false,
+    },
+    {
+      id: 'consent-to-treat',
+      formTitle: 'Consent to Treat, Guarantee of Payment & Card on File Agreement',
+      resourceTitle: 'Consent forms',
+      assetPath:
+        locationState === 'IL'
+          ? './assets/CTT.and.Guarantee.of.Payment.and.Credit.Card.Agreement.Illinois-S.pdf'
+          : './assets/CTT.and.Guarantee.of.Payment.and.Credit.Card.Agreement-S.pdf',
+      publicUrl: '/consent_to_treat_template.pdf',
+      type: {
+        coding: [
+          { system: 'http://loinc.org', code: '59284-0', display: 'Consent Documents' },
+          {
+            system: 'https://fhir.ottehr.com/CodeSystem/consent-source',
+            code: 'patient-registration',
+            display: 'Patient Registration Consent',
+          },
+        ],
+        text: 'Consent forms',
+      },
+      createsConsentResource: true,
+    },
+  ],
+}));
+
 // Tests createConsentResources and createDocumentResources. The FHIR writers
 // (createFilesDocumentReferences / createConsentResource), PDF generation, and upload are
 // mocked at their module seams; everything else — signer extraction, supersede/inactivate

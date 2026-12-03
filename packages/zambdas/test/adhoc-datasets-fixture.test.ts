@@ -56,6 +56,13 @@ import { fetchAdHocBillingRows } from '../src/shared/adhoc-datasets/billing';
 import { fetchAdHocEncounterRows } from '../src/shared/adhoc-datasets/encounters';
 import { fetchAdHocPatientRows } from '../src/shared/adhoc-datasets/patients';
 
+// Pin the screening questions config to the full base set (includes COVID fields) so the test is not
+// affected by per-customer overlay files that omit those questions.
+vi.mock('utils/lib/ottehr-config/screening-questions', async () => {
+  const { baseScreeningQuestionsConfig } = await import('utils/lib/types/data/screening-questions/config');
+  return { patientScreeningQuestionsConfig: baseScreeningQuestionsConfig };
+});
+
 process.env.ADHOC_SYNC_PAGES = '0';
 
 // Design requirement: "fixture tests asserting the fetched rows parse against the Zod schema
