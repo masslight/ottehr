@@ -135,6 +135,7 @@ import {
   InstitutionalClaimAdditionalFieldsData,
 } from '../components/InstitutionalClaimAdditionalFields';
 import { NioOption, NioSelect } from '../components/NioSelect';
+import { PatientIdMeta } from '../components/PatientIdMeta';
 import { ProviderDetailForm } from '../components/ProviderDetailSection';
 import { ReadOnlySection, thSx } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
@@ -403,6 +404,7 @@ export default function ClaimDetail(): ReactElement {
   const dos = claim.dos;
   // Which engine the run button triggers for this claim (none -> no button).
   const runEngine = applicableRulesEngine(claim);
+  const patientIdMeta = <PatientIdMeta friendlyId={claim.patientFriendlyId} uuid={claim.patientClinicalId} />;
 
   const startHeaderEdit = (): void => {
     setServiceDate(claim.serviceLines[0]?.serviceDate ?? claim.created);
@@ -451,6 +453,7 @@ export default function ClaimDetail(): ReactElement {
           </Box>
           {!editingHeader ? (
             <Box sx={{ display: 'flex', gap: 3, mt: 0.5, flexWrap: 'wrap' }}>
+              {patientIdMeta}
               <Meta label="Date of Service" value={dos} />
               <Meta label="Claim ID" value={claim.id} copyable={true} />
               <Meta label="Claim Type" value={formatAntCaseString(claim.type)} />
@@ -461,6 +464,7 @@ export default function ClaimDetail(): ReactElement {
           ) : (
             <>
               <Box sx={{ display: 'flex', gap: 2.5, mt: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                {patientIdMeta}
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     Date of Service
