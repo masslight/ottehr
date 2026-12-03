@@ -277,17 +277,43 @@ describe('create-in-house-medication - caller role', () => {
 });
 
 describe('get-in-house-medications: the catalog list', () => {
-  it('lists medications and catalog vaccines in one search, and leaves the retired config vaccines out', async () => {
+  const SERVER_DEFAULT_PAGE_SIZE = 1000;
+
+  const pagingServer = (matches: Medication[]): ReturnType<typeof vi.fn> =>
+    vi.fn(async ({ params }: { params: { name: string; value: string }[] }) => {
+      const numberParam = (name: string): number | undefined => {
+        const value = params.find((param) => param.name === name)?.value;
+        return value === undefined ? undefined : Number(value);
+      };
+      const offset = numberParam('_offset') ?? 0;
+      const page = matches.slice(offset, offset + (numberParam('_count') ?? SERVER_DEFAULT_PAGE_SIZE));
+      return {
+        resourceType: 'Bundle',
+        type: 'searchset',
+        total: matches.length,
+        entry: page.map((resource) => ({ resource, search: { mode: 'match' } })),
+        unbundle: () => page,
+      };
+    });
+
+  it('lists medications and catalog vaccines from every page, and leaves the retired config vaccines out', async () => {
     const mmr = vaccineMedication('mmr', '03', 'MMR');
     const inactiveTdap = vaccineMedication('tdap', '115', 'Tdap', 'inactive');
-    const oystehr = {
-      fhir: { search: vi.fn().mockResolvedValue(bundle([medication, retiredConfigVaccine, mmr, inactiveTdap])) },
-    } as unknown as Oystehr;
+    const firstPageMedications = Array.from({ length: SERVER_DEFAULT_PAGE_SIZE - 1 }, (_, i) => ({
+      ...medication,
+      id: `medication-${i}`,
+    }));
+    const search = pagingServer([medication, ...firstPageMedications, mmr, retiredConfigVaccine, inactiveTdap]);
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
 
-    expect(await getCatalog(oystehr)).toEqual([medication, mmr, inactiveTdap]);
-    expect(oystehr.fhir.search).toHaveBeenCalledWith({
+    expect(await getCatalog(oystehr)).toEqual([medication, ...firstPageMedications, mmr, inactiveTdap]);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(search).toHaveBeenCalledWith({
       resourceType: 'Medication',
-      params: [{ name: 'identifier', value: `${INVENTORY_MEDICATION_TYPE_CODE},${INVENTORY_VACCINE_TYPE_CODE}` }],
+      params: expect.arrayContaining([
+        { name: 'identifier', value: `${INVENTORY_MEDICATION_TYPE_CODE},${INVENTORY_VACCINE_TYPE_CODE}` },
+        { name: '_offset', value: `${SERVER_DEFAULT_PAGE_SIZE}` },
+      ]),
     });
   });
 });

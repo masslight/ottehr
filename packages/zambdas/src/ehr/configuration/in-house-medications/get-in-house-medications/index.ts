@@ -1,6 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Medication } from 'fhir/r4b';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getCatalogMedicationType } from 'utils/lib/fhir/medication-inventory';
 import {
   INVENTORY_MEDICATION_TYPE_CODE,
@@ -32,8 +33,8 @@ export const index = wrapHandler(
 );
 
 export const performEffect = async (oystehr: Oystehr): Promise<Medication[]> => {
-  const medications = (
-    await oystehr.fhir.search<Medication>({
+  const medications = await getAllFhirSearchPages<Medication>(
+    {
       resourceType: 'Medication',
       params: [
         {
@@ -41,7 +42,8 @@ export const performEffect = async (oystehr: Oystehr): Promise<Medication[]> => 
           value: `${INVENTORY_MEDICATION_TYPE_CODE},${INVENTORY_VACCINE_TYPE_CODE}`,
         },
       ],
-    })
-  ).unbundle();
+    },
+    oystehr
+  );
   return medications.filter((medication) => getCatalogMedicationType(medication) !== undefined);
 };
