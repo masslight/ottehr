@@ -38,6 +38,8 @@ const rx = (status: PrescribedMedicationDTO['status'], ...events: ErxEventDTO[])
   events: [ordered, ...events],
 });
 
+type AnsweredCase = [string, PrescribedMedicationDTO, ReturnType<typeof prescriptionStatusView>];
+
 describe('prescription status chip and latest event', () => {
   it.each([
     ['sending', rx('draft'), { chip: 'Sending', detail: 'Waiting for Surescripts' }],
@@ -87,6 +89,42 @@ describe('prescription status chip and latest event', () => {
     [
       'change requested',
       rx('active', accepted, event('changerequested')),
+      { chip: 'Sent', detail: 'Change requested by the pharmacy' },
+    ],
+    // A request shows only until it's answered or withdrawn; then the pharmacy's fill event before it, if any.
+    [
+      'renewal requested, then approved',
+      rx(
+        'active',
+        accepted,
+        event('dispensed', undefined, DISPENSED_AT),
+        event('renewalrequested'),
+        event('renewalapproved', 'Renewal approved for 2 refills')
+      ),
+      { chip: 'Sent', detail: `Dispensed ${DateTime.fromISO(DISPENSED_AT).toFormat('MM/dd')}` },
+    ],
+    ...['renewaldenied', 'renewalpending', 'renewalretracted'].map(
+      (answer): AnsweredCase => [
+        `renewal requested, then ${answer}`,
+        rx('active', accepted, event('renewalrequested'), event(answer)),
+        { chip: 'Sent', detail: undefined },
+      ]
+    ),
+    ...['changeapproved', 'changedenied', 'changepending', 'changeretracted'].map(
+      (answer): AnsweredCase => [
+        `change requested, then ${answer}`,
+        rx('active', accepted, event('changerequested'), event(answer)),
+        { chip: 'Sent', detail: undefined },
+      ]
+    ),
+    [
+      'renewal requested again after an answered one',
+      rx('active', accepted, event('renewalrequested'), event('renewalapproved'), event('renewalrequested')),
+      { chip: 'Sent', detail: 'Refill requested by the pharmacy' },
+    ],
+    [
+      'change requested after an answered renewal request',
+      rx('active', accepted, event('renewalrequested'), event('changerequested'), event('renewaldenied')),
       { chip: 'Sent', detail: 'Change requested by the pharmacy' },
     ],
     [

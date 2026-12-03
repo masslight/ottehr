@@ -29,8 +29,21 @@ const FILL_EVENT_TEXT: Record<string, (event: ErxEventDTO) => string> = {
 
 const latestEvent = (
   prescription: PrescribedMedicationDTO,
-  matches: (event: ErxEventDTO) => boolean
+  matches: (event: ErxEventDTO, index: number, events: ErxEventDTO[]) => boolean
 ): ErxEventDTO | undefined => prescription.events?.filter(matches).at(-1);
+
+// What ends a pharmacy's request: the provider's answer (approved, denied or pending), or the pharmacy withdrawing it.
+const REQUEST_ANSWER_CODES: Record<string, string[]> = Object.fromEntries(
+  ['renewal', 'change'].map((kind) => [
+    `${kind}requested`,
+    ['approved', 'denied', 'pending', 'retracted'].map((answer) => `${kind}${answer}`),
+  ])
+);
+
+/** A pharmacy request a later event answered or withdrew. */
+const isAnsweredRequest = (event: ErxEventDTO, index: number, events: ErxEventDTO[]): boolean =>
+  !!REQUEST_ANSWER_CODES[event.code] &&
+  events.slice(index + 1).some((later) => REQUEST_ANSWER_CODES[event.code].includes(later.code));
 
 // The reason follows a fixed prefix in the eRx service's event text.
 const textAfter = (text: string | undefined, prefix: string): string | undefined =>
@@ -92,7 +105,11 @@ export const prescriptionStatusView = (
           detail: details.length ? `Cancel denied: ${details.join('; ')}` : 'Cancel denied',
         };
       }
-      const fillEvent = latestEvent(prescription, (event) => event.code in FILL_EVENT_TEXT);
+      // A request shows only while nothing answers it.
+      const fillEvent = latestEvent(
+        prescription,
+        (event, index, events) => event.code in FILL_EVENT_TEXT && !isAnsweredRequest(event, index, events)
+      );
       return { chip: 'Sent', detail: fillEvent && FILL_EVENT_TEXT[fillEvent.code](fillEvent) };
     }
     default:
