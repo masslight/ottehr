@@ -229,11 +229,8 @@ export const PrescriptionTable: FC = () => {
         .map((row) => {
           const status = takingPicked[row.resourceId!];
           if (!status || !row.statement || status === row.statement.status) return row;
-          // Who changed it and when join the history once the server has kept it.
-          return {
-            ...row,
-            statement: { ...row.statement, status, statusChangedBy: undefined, statusChangedAt: undefined },
-          };
+          // The switch joins the history once the server has kept it.
+          return { ...row, statement: { ...row.statement, status } };
         }),
     [chartFields?.prescribedMedications, takingPicked]
   );

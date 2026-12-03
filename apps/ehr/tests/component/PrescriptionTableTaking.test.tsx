@@ -97,8 +97,7 @@ const INACTIVE = prescription('mr-inactive', 'Prednisolone 15 mg/5ml Solution', 
   statement: statement({
     id: 'ms-inactive',
     status: 'stopped',
-    statusChangedBy: 'Abrams, Daniel',
-    statusChangedAt: '2026-10-20T15:00:00.000Z',
+    statusChanges: [{ status: 'stopped', by: 'Abrams, Daniel', at: '2026-10-20T15:00:00.000Z' }],
     note: 'Finished early',
   }),
 });
@@ -181,7 +180,12 @@ describe('Prescription table: taking, supply ends and notes', () => {
     vi.clearAllMocks();
     mocks.rows = ROWS;
     mocks.updateErxPrescription.mockImplementation(async (_oystehr: unknown, { status, note }) => ({
-      statement: statement({ id: 'ms-x', status: status ?? 'active', note, statusChangedBy: 'Rivera, Jamie' }),
+      statement: statement({
+        id: 'ms-x',
+        status: status ?? 'active',
+        note,
+        statusChanges: [{ status: status ?? 'active', by: 'Rivera, Jamie', at: daysAgo(0) }],
+      }),
     }));
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -300,15 +304,18 @@ describe('Prescription table: taking, supply ends and notes', () => {
   });
 
   // The table stays a list; who switched Taking and when is part of the row's history.
-  it('lists who last marked Taking, and when, in the history, not under the chip', async () => {
+  it('lists each time staff marked Taking, who and when, in the history, not under the chip', async () => {
     const marked = prescription('mr-marked', 'Prednisolone 15 mg/5ml Solution', daysAgo(40), {
       order: { daysSupply: 5, numberOfRefills: 0 },
-      events: [...accepted(daysAgo(40)), { code: 'dispensed', recorded: daysAgo(30) }],
+      events: [...accepted(daysAgo(40)), { code: 'dispensed', text: 'Dispensed', recorded: daysAgo(30) }],
       statement: statement({
         id: 'ms-marked',
         status: 'stopped',
-        statusChangedBy: 'Abrams, Daniel',
-        statusChangedAt: daysAgo(10),
+        statusChanges: [
+          { status: 'stopped', by: 'Rivera, Jamie', at: daysAgo(35) },
+          { status: 'active', by: 'Rivera, Jamie', at: daysAgo(34) },
+          { status: 'stopped', by: 'Abrams, Daniel', at: daysAgo(10) },
+        ],
       }),
     });
     mocks.rows = [marked];
@@ -317,7 +324,13 @@ describe('Prescription table: taking, supply ends and notes', () => {
     await user.click(within(row(marked.name!)).getByRole('button', { name: 'Details' }));
     const region = await screen.findByRole('region', { name: /^Details and history/ });
     const items = within(region).getAllByRole('listitem');
-    expect(items.at(-1)).toHaveTextContent('Marked inactiveAbrams, Daniel');
+    // In time order among the eRx events: dispensed 30 days ago sits between the second and third switch.
+    expect(items.slice(-4).map((item) => item.querySelector('.what')!.textContent)).toEqual([
+      'Marked inactiveRivera, Jamie',
+      'Marked activeRivera, Jamie',
+      'Dispensed',
+      'Marked inactiveAbrams, Daniel',
+    ]);
     expect(items.at(-1)).toHaveTextContent(DateTime.fromISO(daysAgo(10)).toLocal().toFormat('MM/dd h:mm a'));
   });
 

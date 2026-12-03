@@ -111,6 +111,7 @@ import {
   PrescribedMedicationDTO,
   PrescribedMedicationOrderDTO,
   PrescriptionStatementDTO,
+  PrescriptionStatusChangeDTO,
   ProcedureDTO,
   REFUSAL_OF_EMS_TRANSPORT_FIELD,
   REFUSAL_OF_EMS_TRANSPORT_ID,
@@ -408,19 +409,28 @@ const isStatementStatusProvenance = (provenance: Provenance, statementId: string
       coding.code === MEDICATION_STATEMENT_STATUS_PROVENANCE_CODING.code
   ) && provenance.target.some((target) => medicationStatementIdFromReference(target.reference) === statementId);
 
-/** The statement's status with who last changed it (the newest status Provenance targeting it) and the staff note. */
+/** The statement's status, each time staff changed it (its status Provenances, oldest first) and the staff note. A
+ * status Provenance is written only with a change between active and stopped, in the same transaction, so the newest
+ * set the current status and each earlier one the other. */
 export const makePrescriptionStatementDTO = (
   statement: MedicationStatement,
   provenances: Provenance[] = []
 ): PrescriptionStatementDTO => {
-  const change = provenances
+  const status = statement.status === 'active' ? 'active' : 'stopped';
+  const changes = provenances
     .filter((provenance) => isStatementStatusProvenance(provenance, statement.id!))
-    .sort((a, b) => (b.recorded ?? '').localeCompare(a.recorded ?? ''))[0];
+    .sort((a, b) => (a.recorded ?? '').localeCompare(b.recorded ?? ''));
+  const statusChanges = changes.map(
+    (provenance, index): PrescriptionStatusChangeDTO => ({
+      status: (changes.length - 1 - index) % 2 === 0 ? status : status === 'active' ? 'stopped' : 'active',
+      by: provenance.agent?.[0]?.who?.display,
+      at: provenance.recorded,
+    })
+  );
   return {
     id: statement.id!,
-    status: statement.status === 'active' ? 'active' : 'stopped',
-    statusChangedBy: change?.agent?.[0]?.who?.display,
-    statusChangedAt: change?.recorded,
+    status,
+    ...(statusChanges.length ? { statusChanges } : {}),
     note: statement.note?.find(isPrescriptionStaffNote)?.text,
   };
 };

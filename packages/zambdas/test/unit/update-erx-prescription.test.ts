@@ -234,8 +234,7 @@ describe('update-erx-prescription', () => {
       expect(response.statement).toMatchObject({
         id: `ms-${MR_ID}`,
         status: 'stopped',
-        statusChangedBy: 'Rivera, Jamie',
-        statusChangedAt: provenance!.recorded,
+        statusChanges: [{ status: 'stopped', by: 'Rivera, Jamie', at: provenance!.recorded }],
       });
       expect(response.statement.note).toBeUndefined();
     });
@@ -254,9 +253,34 @@ describe('update-erx-prescription', () => {
       expect(response.statement).toEqual({
         id: `ms-${MR_ID}`,
         status: 'stopped',
-        statusChangedBy: 'Lee, Sam',
-        statusChangedAt: '2026-10-20T15:00:00.000Z',
+        statusChanges: [{ status: 'stopped', by: 'Lee, Sam', at: '2026-10-20T15:00:00.000Z' }],
       });
+    });
+
+    // Each switch writes one, only when the status changes, so they alternate back from the current status.
+    it('answers every time staff switched it, oldest first', async () => {
+      const switched = (recorded: string, display: string): Provenance => ({
+        resourceType: 'Provenance',
+        activity: { coding: [MEDICATION_STATEMENT_STATUS_PROVENANCE_CODING] },
+        target: [{ reference: `MedicationStatement/ms-${MR_ID}` }],
+        recorded,
+        agent: [{ who: { display } }],
+      });
+      fhir({
+        statements: [statementFor(MR_ID, { status: 'active' })],
+        provenances: [
+          switched('2026-10-22T15:00:00.000Z', 'Lee, Sam'),
+          switched('2026-10-20T15:00:00.000Z', 'Rivera, Jamie'),
+          switched('2026-10-21T15:00:00.000Z', 'Lee, Sam'),
+        ],
+      });
+      const response = await call({ medicationRequestId: MR_ID, status: 'stopped' });
+      expect(response.statement.statusChanges?.map(({ status, by }) => `${status} ${by}`)).toEqual([
+        'active Rivera, Jamie',
+        'stopped Lee, Sam',
+        'active Lee, Sam',
+        'stopped Rivera, Jamie',
+      ]);
     });
 
     it('adds the note as its own marked annotation beside an intake marker note', async () => {
@@ -304,7 +328,11 @@ describe('update-erx-prescription', () => {
         { op: 'add', path: '/note', value: [expect.objectContaining({ text: 'Rash' })] },
       ]);
       expect(provenance).toBeDefined();
-      expect(response.statement).toMatchObject({ status: 'stopped', note: 'Rash', statusChangedBy: 'Rivera, Jamie' });
+      expect(response.statement).toMatchObject({
+        status: 'stopped',
+        note: 'Rash',
+        statusChanges: [{ status: 'stopped', by: 'Rivera, Jamie' }],
+      });
     });
   });
 });

@@ -196,15 +196,22 @@ export interface PrescribedMedicationDTO extends SaveableDTO {
   statement?: PrescriptionStatementDTO;
 }
 
-/** What staff keep on a prescribed medication: whether the patient is taking it, who last marked that and when, and
- * an internal note. The same statement Medication History reads. */
+/** One time staff marked a prescribed medication active or inactive. */
+export interface PrescriptionStatusChangeDTO {
+  status: 'active' | 'stopped';
+  /** "Last, First" of who marked it */
+  by?: string;
+  at: string;
+}
+
+/** What staff keep on a prescribed medication: whether the patient is taking it, each time staff marked that, and an
+ * internal note. The same statement Medication History reads. */
 export interface PrescriptionStatementDTO {
   id: string;
   /** `active`: taking; `stopped`: marked inactive */
   status: 'active' | 'stopped';
-  /** "Last, First" of who last marked it active or inactive */
-  statusChangedBy?: string;
-  statusChangedAt?: string;
+  /** Oldest first */
+  statusChanges?: PrescriptionStatusChangeDTO[];
   note?: string;
 }
 

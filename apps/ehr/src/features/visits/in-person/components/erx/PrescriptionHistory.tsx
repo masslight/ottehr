@@ -85,8 +85,8 @@ interface PrescriptionTimelineProps {
   visit?: PrescriptionVisit;
 }
 
-/** The prescription's eRx events, oldest first, each in the service's own words with who did it and when, and the
- * last time staff marked it active or inactive (the statement keeps only the latest). */
+/** The prescription's eRx events and each time staff marked it active or inactive, oldest first, with who did it and
+ * when; the events in the service's own words. */
 export const PrescriptionTimeline: FC<PrescriptionTimelineProps> = ({
   prescription,
   practitionerName,
@@ -100,13 +100,12 @@ export const PrescriptionTimeline: FC<PrescriptionTimelineProps> = ({
       event.agent,
     dot: dotColor(event.code),
   }));
-  const { statement } = prescription;
-  if (statement?.statusChangedAt) {
-    const at = items.findIndex(({ recorded }) => recorded && recorded > statement.statusChangedAt!);
+  for (const change of prescription.statement?.statusChanges ?? []) {
+    const at = items.findIndex(({ recorded }) => recorded && recorded > change.at);
     items.splice(at === -1 ? items.length : at, 0, {
-      recorded: statement.statusChangedAt,
-      text: statement.status === 'active' ? 'Marked active' : 'Marked inactive',
-      who: statement.statusChangedBy,
+      recorded: change.at,
+      text: change.status === 'active' ? 'Marked active' : 'Marked inactive',
+      who: change.by,
       dot: dotColor(''),
     });
   }
