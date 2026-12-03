@@ -1,6 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { QuestionnaireItemAnswerOption, QuestionnaireResponse } from 'fhir/r4b';
 import api from 'src/api/ottehrApi';
+import {
+  addFaceToInsuranceCardSuggestions,
+  InsuranceCardSuggestionsCacheEntry,
+  removeFaceFromInsuranceCardSuggestions,
+} from 'src/helpers/mergeInsuranceCardSuggestions';
 import { useOystehrAPIClient } from 'src/telemed/utils/getOystehrAPI';
 import { CardSuggestionsInput, PaperworkComponentHelpers } from 'ui-components/lib/components/paperwork/context';
 import { HandleAnswerInput, StartInterviewInput } from 'utils/lib/types/api/ai-interview.types';
@@ -14,6 +19,18 @@ import { useUCZambdaClient } from './useUCZambdaClient';
 // cardSlot identifies which upload (e.g. 'insurance-card-front-2') a suggestions call is for; a
 // trailing '-2' means secondary insurance, so suggestions cache separately from primary.
 const insuranceOrdinalForCardSlot = (cardSlot: string): 1 | 2 => (cardSlot.endsWith('-2') ? 2 : 1);
+
+const insuranceFaceForCardSlot = (cardSlot: string): 'front' | 'back' => (cardSlot.includes('back') ? 'back' : 'front');
+
+const insuranceCardRequestGenerations = new Map<string, number>();
+const bumpInsuranceCardRequestGeneration = (appointmentID: string, cardSlot: string): number => {
+  const key = `${appointmentID}:${cardSlot}`;
+  const next = (insuranceCardRequestGenerations.get(key) ?? 0) + 1;
+  insuranceCardRequestGenerations.set(key, next);
+  return next;
+};
+const isCurrentInsuranceCardRequest = (appointmentID: string, cardSlot: string, generation: number): boolean =>
+  insuranceCardRequestGenerations.get(`${appointmentID}:${cardSlot}`) === generation;
 
 export const usePaperworkComponentHelpers = (): PaperworkComponentHelpers => {
   const tokenfulZambdaClient = useUCZambdaClient({ tokenless: false });
@@ -75,12 +92,29 @@ export const usePaperworkComponentHelpers = (): PaperworkComponentHelpers => {
   ): Promise<GetInsuranceCardSuggestionsResponse> => {
     if (tokenlessZambdaClient == null) throw new Error('error fetching suggestions, api client is undefined');
     const { cardSlot, ...zambdaInput } = input;
+    const generation = bumpInsuranceCardRequestGeneration(input.appointmentID, cardSlot);
     const response = await api.getInsuranceCardSuggestions(zambdaInput, tokenlessZambdaClient);
-    queryClient.setQueryData(
-      ['insurance-card-suggestions', input.appointmentID, insuranceOrdinalForCardSlot(cardSlot)],
-      response
+    if (!isCurrentInsuranceCardRequest(input.appointmentID, cardSlot, generation)) {
+      return response;
+    }
+    const ordinal = insuranceOrdinalForCardSlot(cardSlot);
+    const face = insuranceFaceForCardSlot(cardSlot);
+    queryClient.setQueryData<InsuranceCardSuggestionsCacheEntry>(
+      ['insurance-card-suggestions', input.appointmentID, ordinal],
+      (existing) => addFaceToInsuranceCardSuggestions(existing, face, response)
     );
     return response;
+  };
+
+  const clearInsuranceCardSuggestions = ({
+    appointmentID,
+    cardSlot,
+  }: Pick<CardSuggestionsInput, 'appointmentID' | 'cardSlot'>): void => {
+    bumpInsuranceCardRequestGeneration(appointmentID, cardSlot);
+    queryClient.setQueryData<InsuranceCardSuggestionsCacheEntry | undefined>(
+      ['insurance-card-suggestions', appointmentID, insuranceOrdinalForCardSlot(cardSlot)],
+      (existing) => removeFaceFromInsuranceCardSuggestions(existing, insuranceFaceForCardSlot(cardSlot))
+    );
   };
 
   const getPhotoIdSuggestions = async (input: CardSuggestionsInput): Promise<GetPhotoIdSuggestionsResponse> => {
@@ -95,6 +129,7 @@ export const usePaperworkComponentHelpers = (): PaperworkComponentHelpers => {
     handleSearchPlaces,
     createZ3Object,
     getInsuranceCardSuggestions,
+    clearInsuranceCardSuggestions,
     getPhotoIdSuggestions,
     aIInterviewStart,
     aIInterviewHandleAnswer,
