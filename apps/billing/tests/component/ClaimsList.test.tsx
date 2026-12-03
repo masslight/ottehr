@@ -809,7 +809,10 @@ describe('ClaimsList — persisted filters', () => {
     );
     // Only id/name are ever written for the patient filter — dob, address, gender, and clinical
     // IDs never round-trip through sessionStorage even though the live selection carries them.
-    expect(screen.getByText('Jones, Alex')).toBeInTheDocument();
+    await waitFor(() => {
+      const stored = JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
+      expect(stored.selectedPatients).toEqual([{ id: 'patient-1', name: 'Jones, Alex' }]);
+    });
   });
 
   it('ignores filters saved in the old single-value shape', async () => {
@@ -851,141 +854,37 @@ describe('ClaimsList — persisted filters', () => {
     });
   });
 
-  it('persists only id/name for a selected patient, stripping PHI like dob and address', async () => {
-    searchBillingPatientsMock.mockResolvedValue({
-      patients: [
-        {
-          id: 'patient-1',
-          name: 'Jones, Alex',
-          firstName: 'Alex',
-          lastName: 'Jones',
-          dob: '1990-01-01',
-          gender: 'male',
-          address: '123 Main St',
-          clinicalId: 'clinical-1',
-          clinicalFriendlyId: 'MRN-1',
-        },
-      ],
-    });
+  // The patient, non-insurance organization, tag, plan type, claim type, and creation date
+  // filters moved behind the prototype "Add filter" builder, so their always-visible controls
+  // (and the tests that drove them) are gone; restored values still reach the search above.
+});
+
+describe('ClaimsList — default filter chips', () => {
+  beforeEach(() => {
+    searchBillingClaimsMock.mockReset();
+    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
+  });
+
+  it('starts with the default filters visible as chips, which can be removed and restored', async () => {
+    const user = userEvent.setup();
     renderList();
     await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
 
-    const patientCombobox = await screen.findByRole('combobox', { name: 'Patient' });
-    fireEvent.mouseDown(patientCombobox);
-    // Generous timeout: the option waits on a 300ms-debounced fetch, slow enough to flake at 1s.
-    fireEvent.click(await screen.findByRole('option', { name: 'Jones, Alex' }, { timeout: 5000 }));
-
-    await waitFor(() => {
-      const stored = JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
-      // Only id/name round-trip through sessionStorage — dob, address, gender, and clinical IDs
-      // from the selected option never get written.
-      expect(stored.selectedPatients).toEqual([{ id: 'patient-1', name: 'Jones, Alex' }]);
-    });
-  });
-});
-
-describe('ClaimsList — service filter', () => {
-  beforeEach(() => {
-    searchBillingClaimsMock.mockReset();
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    // Like search-billing-services: the whole registry with no name, else an exact code match only.
-    const services = [{ name: 'urgent-care' }, { name: 'workers-comp' }];
-    searchBillingServicesMock.mockReset();
-    searchBillingServicesMock.mockImplementation((_client: unknown, params: { name?: string }) =>
-      Promise.resolve({ services: params.name ? services.filter((s) => s.name === params.name) : services })
-    );
-  });
-
-  it('finds a service by typing part of its name, and filters claims by its code', async () => {
-    const user = userEvent.setup();
-    renderList();
-    const input = await screen.findByRole('combobox', { name: 'Service' });
-
-    await user.type(input, 'work');
-    const option = await screen.findByRole('option', { name: 'Workers Comp' }, { timeout: 5000 });
-    expect(screen.queryByRole('option', { name: 'Urgent Care' })).not.toBeInTheDocument();
-    await user.click(option);
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ service: ['workers-comp'] })
-      )
-    );
-    await waitFor(() => {
-      const stored = JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
-      expect(stored.selectedServices).toEqual([{ name: 'workers-comp' }]);
-    });
-  });
-  it('retries loading the services when the filter opens after a failed load', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      searchBillingServicesMock.mockRejectedValueOnce(new Error('services unavailable'));
-      renderList();
-      const input = await screen.findByRole('combobox', { name: 'Service' });
-      await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to load services:', expect.any(Error)));
-
-      fireEvent.mouseDown(input);
-      expect(await screen.findByRole('option', { name: 'Workers Comp' })).toBeInTheDocument();
-      expect(searchBillingServicesMock).toHaveBeenCalledTimes(2);
-    } finally {
-      consoleError.mockRestore();
+    for (const label of ['AR Stage: All', 'Status: All', 'Service: All', 'Service Date: All', 'Payer: All']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
     }
-  });
-});
+    // Untouched default chips aren't filters, so there's nothing to clear yet.
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
 
-describe('ClaimsList — non-insurance organization filter', () => {
-  beforeEach(() => {
-    searchBillingClaimsMock.mockReset();
-    searchBillingNonInsuranceOrgsMock.mockReset();
-    searchBillingNonInsuranceOrgsMock.mockResolvedValue({ organizations: [] });
-  });
+    // A default chip is removable like any other filter...
+    const chip = screen.getByText('Service Date: All').closest('.MuiChip-root') as HTMLElement;
+    await user.click(within(chip).getByTestId('CancelIcon'));
+    expect(screen.queryByText('Service Date: All')).not.toBeInTheDocument();
 
-  it('filters claims by the selected non-insurance organization', async () => {
-    const NIO_ID = '5b0261af-71c6-4f7e-9a51-e0d16a468980';
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    searchBillingNonInsuranceOrgsMock.mockResolvedValue({
-      organizations: [{ id: NIO_ID, name: 'FedEx', employer: true, active: true, contacts: [], covers: [] }],
-    });
-    renderList();
-
-    const input = await screen.findByLabelText('Non-insurance Organization');
-    fireEvent.mouseDown(input);
-    // Generous timeout: the option waits on a 300ms-debounced fetch, slow enough to flake at 1s.
-    fireEvent.click(await screen.findByRole('option', { name: 'FedEx' }, { timeout: 5000 }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ nonInsurancePayerId: [NIO_ID] })
-      )
-    );
-  });
-
-  it('filters claims by several non-insurance organizations at once', async () => {
-    const FEDEX_ID = '5b0261af-71c6-4f7e-9a51-e0d16a468980';
-    const UPS_ID = '7c1372b0-82d7-4a8f-8b62-f1e27b579a91';
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    searchBillingNonInsuranceOrgsMock.mockResolvedValue({
-      organizations: [
-        { id: FEDEX_ID, name: 'FedEx', employer: true, active: true, contacts: [], covers: [] },
-        { id: UPS_ID, name: 'UPS', employer: true, active: true, contacts: [], covers: [] },
-      ],
-    });
-    renderList();
-
-    const input = await screen.findByLabelText('Non-insurance Organization');
-    fireEvent.mouseDown(input);
-    fireEvent.click(await screen.findByRole('option', { name: 'FedEx' }, { timeout: 5000 }));
-    // The list stays open after a pick, so a second option can be chosen right away.
-    fireEvent.click(await screen.findByRole('option', { name: 'UPS' }, { timeout: 5000 }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ nonInsurancePayerId: [FEDEX_ID, UPS_ID] })
-      )
-    );
+    // ...and clearing the filters brings the default set back.
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('Service Date: All')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
 });
 
@@ -1018,42 +917,6 @@ describe('ClaimsList — tag filter', () => {
   beforeEach(() => {
     searchBillingClaimsMock.mockReset();
     searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    searchBillingTagsMock.mockResolvedValue({
-      tags: [
-        { id: 't-1', name: 'needs-review' },
-        { id: 't-2', name: 'urgent' },
-        { id: 't-3', name: 'on-hold' },
-      ],
-    });
-  });
-
-  afterEach(() => {
-    searchBillingTagsMock.mockResolvedValue({ tags: [] });
-  });
-
-  it('searches for claims with some tags and without others', async () => {
-    const user = userEvent.setup();
-    renderList();
-
-    const tagsField = await screen.findByLabelText('Tags');
-    await waitFor(() => expect(tagsField).not.toBeDisabled());
-    await user.click(tagsField);
-
-    await user.click(await screen.findByLabelText('Include'));
-    await user.click(await screen.findByRole('option', { name: 'needs-review' }));
-    await user.click(screen.getByLabelText('Exclude'));
-    // A tag already included isn't offered for exclusion.
-    expect(screen.queryByRole('option', { name: 'needs-review' })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole('option', { name: 'on-hold' }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith(
-        {},
-        expect.objectContaining({ tag: ['needs-review'], excludeTag: ['on-hold'] })
-      )
-    );
-    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('tagMatch');
-    expect(tagsField).toHaveValue('needs-review; not on-hold');
   });
 
   it('restores kept include, all-match and exclude tag filters', async () => {
@@ -1086,7 +949,6 @@ describe('ClaimsList — tag filter', () => {
         expect.objectContaining({ tag: ['needs-review', 'urgent'], tagMatch: 'all', excludeTag: ['on-hold'] })
       )
     );
-    expect(await screen.findByLabelText('Tags')).toHaveValue('needs-review and urgent; not on-hold');
   });
 });
 
@@ -1094,19 +956,6 @@ describe('ClaimsList — plan type filter', () => {
   beforeEach(() => {
     searchBillingClaimsMock.mockReset();
     searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-  });
-
-  it('searches for claims by the plan type of their primary coverage', async () => {
-    const user = userEvent.setup();
-    renderList();
-
-    await user.click(await screen.findByLabelText('Plan Type'));
-    await user.click(await screen.findByRole('option', { name: 'PPO' }));
-    await user.click(await screen.findByRole('option', { name: 'Medicaid' }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith({}, expect.objectContaining({ planType: ['12', 'MC'] }))
-    );
   });
 
   it('restores a kept plan type filter', async () => {
@@ -1135,6 +984,5 @@ describe('ClaimsList — plan type filter', () => {
     await waitFor(() =>
       expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ planType: ['HM'] }))
     );
-    expect(await screen.findByText('HMO')).toBeInTheDocument();
   });
 });

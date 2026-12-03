@@ -53,12 +53,9 @@ import {
 } from 'utils/lib/types/data/billing/billing.types';
 import {
   ALL_CLAIM_STATUS_OPTIONS_2,
-  ALL_CLAIM_STATUS_OPTIONS_BY_GROUP,
   CLAIM_STATUS_FIELDS,
   CLAIM_STATUS_FIELDS_BY_KEY,
-  CLAIM_STATUS_GROUPS,
   ClaimStatusFieldKey,
-  ClaimStatusOption,
   ClaimStatusValues,
   formatAntCaseString,
   isInvoiceableClaimStatus,
@@ -85,10 +82,15 @@ import {
 } from '../api/api';
 import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
 import { ClaimStatusFields } from '../components/claim/ClaimStatusFields';
+import {
+  AddedClaimFilter,
+  ClaimFilterBuilder,
+  DEFAULT_CLAIM_FILTER_KEYS,
+  defaultClaimFilters,
+  isCompleteClaimFilter,
+} from '../components/ClaimFilterBuilder';
 import { ClaimStatusValueChip } from '../components/ClaimStatusValueChip';
-import { ClaimTagFilter } from '../components/ClaimTagFilter';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { DateRangeInput } from '../components/DateInput';
 import { NioInvoiceDialog } from '../components/NioInvoiceDialog';
 import { usePayerSearch } from '../components/PayerSelect';
 import { SendInvoiceDialog } from '../components/SendInvoiceDialog';
@@ -154,20 +156,6 @@ function toSearchParams(filters: Filters): ExportBillingClaimsInput {
   if (filters.type?.length) params.type = filters.type;
   if (filters.service?.length) params.service = filters.service;
   return params;
-}
-
-// Status options in play for the chosen AR stages: the union of their groups' statuses, or every
-// status when no stage (or a stage without a group, such as "none") is chosen.
-function statusOptionsForArStages(arStages: string[]): ClaimStatusOption[] {
-  const groupKeys = arStages.map((stage) => CLAIM_STATUS_GROUPS.find((g) => g.arStageCode === stage)?.key);
-  if (groupKeys.length === 0 || groupKeys.some((key) => !key)) {
-    return ALL_CLAIM_STATUS_OPTIONS_2;
-  }
-  return groupKeys.reduce((acc, key) => {
-    if (!key) return acc;
-    acc.push(...ALL_CLAIM_STATUS_OPTIONS_BY_GROUP[key].filter((o) => !acc.some((ao) => ao.code === o.code)));
-    return acc;
-  }, [] as ClaimStatusOption[]);
 }
 
 const CLAIMS_LIST_FILTERS_STORAGE_KEY = 'billing.claimsListFilters';
@@ -279,45 +267,6 @@ function toBillingPatientOption(stored: StoredPatientOption): BillingPatientOpti
     clinicalId: '',
     clinicalFriendlyId: '',
   };
-}
-
-interface MultiSelectFilterProps<T extends string> {
-  label: string;
-  options: { value: T; label: string }[];
-  value: T[];
-  onChange: (value: T[]) => void;
-  minWidth: number;
-  disabled?: boolean;
-}
-
-// An empty selection means "All". Styled like the searchable filters (Service, Payer, ...).
-function MultiSelectFilter<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  minWidth,
-  disabled,
-}: MultiSelectFilterProps<T>): ReactElement {
-  // A chosen value can be missing from the options (e.g. a restored tag before the tags load), so
-  // fall back to showing the raw value rather than dropping it.
-  const selected = value.map((v) => options.find((o) => o.value === v) ?? { value: v, label: v });
-  return (
-    <Autocomplete
-      multiple
-      disableCloseOnSelect
-      limitTags={1}
-      size="small"
-      options={options}
-      getOptionLabel={(o) => o.label}
-      value={selected}
-      onChange={(_, v) => onChange(v.map((o) => o.value))}
-      renderInput={(params) => <TextField {...params} label={label} />}
-      isOptionEqualToValue={(o, v) => o.value === v.value}
-      disabled={disabled}
-      sx={{ minWidth, maxWidth: 300 }}
-    />
-  );
 }
 
 // Just enough of an organization to show and match it in the filter before the options load.
@@ -513,6 +462,9 @@ export function ClaimsListView({
 
   const { options: payerOptions, search: searchPayers } = usePayerSearch();
   const { services: serviceOptions, load: loadServices } = useBillingServices();
+  const { options: renderingProviderOptions, search: searchRenderingProviders } = useProviderOptionsSearch('rendering');
+  const { options: billingProviderOptions, search: searchBillingProviderOptions } = useProviderOptionsSearch('billing');
+  const { options: facilityOptions, search: searchFacilities } = useFacilityOptionsSearch();
   const [nioOptions, setNioOptions] = useState<NonInsuranceOrganizationItem[]>([]);
   const [patientOptions, setPatientOptions] = useState<BillingPatientOption[]>([]);
 
@@ -541,12 +493,14 @@ export function ClaimsListView({
   const [selectedServices, setSelectedServices] = useState<BillingService[]>(
     (initialFilters?.service ?? []).map((name) => ({ name }))
   );
+  // UI prototype: expression filters shown as chips. The defaults (AR Stage, Status, Service,
+  // Service Date, Payer) start visible but behave like any added filter. Display-only — not sent
+  // to the search.
+  const [addedFilters, setAddedFilters] = useState<AddedClaimFilter[]>(defaultClaimFilters);
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nioDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const patientDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const statusOptions = useMemo(() => statusOptionsForArStages(arStageFilter), [arStageFilter]);
 
   useEffect(() => {
     return (): void => {
@@ -612,6 +566,56 @@ export function ClaimsListView({
     [oystehrZambda]
   );
   useEffect(() => searchPatients(''), [searchPatients]);
+
+  // Option lists for the prototype filter builder, keyed by filter type.
+  const addedFilterOptions = useMemo(
+    (): Partial<Record<string, string[]>> => ({
+      payer: payerOptions.map((p) => `${p.name} (${p.payerId})`),
+      tags: tagOptions.map((t) => t.name),
+      arStage: CLAIM_STATUS_FIELDS_BY_KEY.arStage.options.map((o) => o.label),
+      status: ALL_CLAIM_STATUS_OPTIONS_2.map((o) => o.label),
+      claimType: CLAIM_TYPE_OPTIONS.map((o) => o.label),
+      insuranceType: PLAN_TYPE_OPTIONS.map((o) => o.label),
+      service: serviceOptions.map((sv) => formatAntCaseString(sv.name)),
+      patient: patientOptions.map((p) => p.name || `${p.firstName} ${p.lastName}`),
+      nonInsuranceOrg: nioOptions.map((n) => n.name),
+      renderingProvider: renderingProviderOptions.map((p) => p.name),
+      billingProvider: billingProviderOptions.map((p) => p.name),
+      facility: facilityOptions.map((f) => f.name),
+    }),
+    [
+      payerOptions,
+      tagOptions,
+      serviceOptions,
+      patientOptions,
+      nioOptions,
+      renderingProviderOptions,
+      billingProviderOptions,
+      facilityOptions,
+    ]
+  );
+
+  // Loads a filter type's choices when its editor opens, so lists are fetched only when needed.
+  const loadAddedFilterOptions = useCallback(
+    (typeKey: string): void => {
+      if (typeKey === 'payer') searchPayers('');
+      else if (typeKey === 'service') loadServices();
+      else if (typeKey === 'patient') searchPatients('');
+      else if (typeKey === 'nonInsuranceOrg') searchNios('');
+      else if (typeKey === 'renderingProvider') searchRenderingProviders('');
+      else if (typeKey === 'billingProvider') searchBillingProviderOptions('');
+      else if (typeKey === 'facility') searchFacilities('');
+    },
+    [
+      searchPayers,
+      loadServices,
+      searchPatients,
+      searchNios,
+      searchRenderingProviders,
+      searchBillingProviderOptions,
+      searchFacilities,
+    ]
+  );
 
   const currentFilters = useCallback(
     (overrides?: Filters): Filters => ({
@@ -768,6 +772,7 @@ export function ClaimsListView({
     setTypeFilter([]);
     setPlanTypeFilter([]);
     setSelectedServices([]);
+    setAddedFilters(defaultClaimFilters());
     const resetPage = { ...paginationModel, page: 0 };
     setPaginationModel(resetPage);
     void fetchClaims({}, resetPage);
@@ -776,6 +781,11 @@ export function ClaimsListView({
   const fetchClaimsWithCurrentFilters = useCallback(async () => {
     return fetchClaims(currentFilters(), paginationModel);
   }, [currentFilters, fetchClaims, paginationModel]);
+
+  // The default chips with nothing set don't count as filters; anything set, added, or removed does.
+  const addedFiltersChanged =
+    addedFilters.some(isCompleteClaimFilter) ||
+    addedFilters.map((f) => f.typeKey).join(',') !== DEFAULT_CLAIM_FILTER_KEYS.join(',');
 
   const hasFilters =
     searchText ||
@@ -792,7 +802,8 @@ export function ClaimsListView({
     selectedPatients.length ||
     typeFilter.length ||
     planTypeFilter.length ||
-    selectedServices.length;
+    selectedServices.length ||
+    addedFiltersChanged;
 
   const selectedInvoiceableClaim =
     selected.length === 1
@@ -1026,177 +1037,11 @@ export function ClaimsListView({
       />
 
       <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <MultiSelectFilter
-          label="AR Stage"
-          options={CLAIM_STATUS_FIELDS_BY_KEY.arStage.options.map((o) => ({ value: o.code, label: o.label }))}
-          value={arStageFilter}
-          minWidth={180}
-          onChange={(value) => {
-            // Drop chosen statuses the new stages no longer offer, so no hidden filter lingers.
-            const nextStatusCodes = statusOptionsForArStages(value).map((o) => o.code);
-            const nextStatus = statusFilter.filter((code) => nextStatusCodes.includes(code));
-            setArStageFilter(value);
-            setStatusFilter(nextStatus);
-            applyFilters({ arStage: value, status: nextStatus });
-          }}
-        />
-
-        <MultiSelectFilter
-          label="Status"
-          options={statusOptions.map((o) => ({ value: o.code, label: o.label }))}
-          value={statusFilter}
-          minWidth={180}
-          onChange={(value) => {
-            setStatusFilter(value);
-            applyFilters({ status: value });
-          }}
-        />
-
-        <MultiSelectFilter
-          label="Claim Type"
-          options={CLAIM_TYPE_OPTIONS}
-          value={typeFilter}
-          minWidth={160}
-          onChange={(value) => {
-            setTypeFilter(value);
-            applyFilters({ type: value });
-          }}
-        />
-
-        <MultiSelectFilter
-          label="Plan Type"
-          options={PLAN_TYPE_OPTIONS}
-          value={planTypeFilter}
-          minWidth={160}
-          onChange={(value) => {
-            setPlanTypeFilter(value);
-            applyFilters({ planType: value });
-          }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={serviceOptions}
-          getOptionLabel={(o) => `${formatAntCaseString(o.name)}`}
-          onOpen={loadServices}
-          value={selectedServices}
-          onChange={(_, v) => {
-            setSelectedServices(v);
-            applyFilters({ service: v.map((sv) => sv.name) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Service" />}
-          isOptionEqualToValue={(o, v) => o.name === v.name}
-          sx={{ minWidth: 180, maxWidth: 300 }}
-        />
-
-        <ClaimTagFilter
-          options={tagOptions.map((t) => t.name)}
-          value={{ include: tagFilter, exclude: excludeTagFilter, match: tagMatch }}
-          minWidth={160}
-          disabled={tagOptions.length === 0 && !tagFilter.length && !excludeTagFilter.length}
-          onChange={({ include, exclude, match }) => {
-            setTagFilter(include);
-            setExcludeTagFilter(exclude);
-            setTagMatch(match);
-            applyFilters({ tag: include, excludeTag: exclude, tagMatch: match });
-          }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={payerOptions}
-          getOptionLabel={(o) => `${o.name} (${o.payerId})`}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input') searchPayers(value);
-          }}
-          onOpen={() => searchPayers('')}
-          filterOptions={(x) => x}
-          value={selectedPayers}
-          onChange={(_, v) => {
-            setSelectedPayers(v);
-            applyFilters({ payerId: v.map((p) => p.payerId) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Payer" />}
-          isOptionEqualToValue={(o, v) => o.id === v.id}
-          sx={{ minWidth: 200, maxWidth: 320 }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={nioOptions}
-          getOptionLabel={(o) => o.name}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input') searchNios(value);
-          }}
-          onOpen={() => searchNios('')}
-          filterOptions={(x) => x}
-          value={selectedNios}
-          onChange={(_, v) => {
-            setSelectedNios(v);
-            applyFilters({ nonInsurancePayerId: v.map((n) => n.id) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Non-insurance Organization" />}
-          isOptionEqualToValue={(o, v) => o.id === v.id}
-          sx={{ minWidth: 230, maxWidth: 340 }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={patientOptions}
-          getOptionLabel={(o) => o.name || `${o.firstName} ${o.lastName}`}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input') searchPatients(value);
-          }}
-          onOpen={() => searchPatients('')}
-          filterOptions={(x) => x}
-          value={selectedPatients}
-          onChange={(_, v) => {
-            setSelectedPatients(v);
-            applyFilters({ patientId: patientIds(v) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Patient" />}
-          isOptionEqualToValue={(o, v) => o.id === v.id}
-          sx={{ minWidth: 200, maxWidth: 320 }}
-        />
-
-        <DateRangeInput
-          label="Service Date"
-          valueFrom={serviceDateFrom}
-          valueTo={serviceDateTo}
-          onChange={(from, to) => {
-            setServiceDateFrom(from);
-            setServiceDateTo(to);
-            applyFilters({
-              serviceDateFrom: from,
-              serviceDateTo: to,
-            });
-          }}
-        />
-
-        <DateRangeInput
-          label="Claim Creation Date"
-          valueFrom={createdFrom}
-          valueTo={createdTo}
-          onChange={(from, to) => {
-            setCreatedFrom(from);
-            setCreatedTo(to);
-            applyFilters({
-              createdFrom: from,
-              createdTo: to,
-            });
-          }}
+        <ClaimFilterBuilder
+          filters={addedFilters}
+          onChange={setAddedFilters}
+          optionsByKey={addedFilterOptions}
+          onOpenOptions={loadAddedFilterOptions}
         />
 
         {hasFilters ? (
