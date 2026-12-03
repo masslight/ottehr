@@ -759,13 +759,14 @@ describe('ConditionalEditor', () => {
     await waitFor(() => expect(screen.getByLabelText('Value *')).toHaveAttribute('aria-invalid', 'true'));
 
     // Switch the condition to a different property; the NPI error no longer applies to its value.
-    fireEvent.mouseDown(screen.getByText('Rendering provider - NPI'));
+    fireEvent.mouseDown(screen.getByText('Rendering provider - NPI').parentElement!);
+    // fireEvent.click((await screen.findAllByRole('option')).find((el) => el.textContent === 'Member ID')!);
     fireEvent.click((await screen.findAllByRole('option', { name: 'Member ID' }))[0]);
 
     await waitFor(() => expect(screen.getByLabelText('Value *')).not.toHaveAttribute('aria-invalid', 'true'));
   });
 
-  it('prefixes the selected property with its group only when the label is ambiguous', () => {
+  it('prefixes the selected property with its group only when the label is ambiguous', async () => {
     const conditional: RuleConditional = {
       branches: [
         {
@@ -781,7 +782,7 @@ describe('ConditionalEditor', () => {
     render(<ConditionalForm conditional={conditional} engine="claim-submission" />);
 
     expect(screen.getByText('Secondary insurance - Member ID')).toBeInTheDocument();
-    expect(screen.getByText('Tax ID (TIN)')).toBeInTheDocument();
+    expect(screen.getByText('Tax ID (TIN)', { selector: 'p' })).toBeInTheDocument();
   });
 
   it('does not show submit claim action for claim submission', async () => {
