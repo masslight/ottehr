@@ -31,6 +31,7 @@ import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ERA_SOURCE } from 'utils/lib/types/data/billing/billing.constants';
 import { EraClaimListItem, EraDetailResponse, EraPayee } from 'utils/lib/types/data/billing/billing.types';
+import { ERA_SOURCE_LABELS, paymentMethodLabel } from 'utils/lib/types/data/billing/era';
 import { formatCurrency, formatTaxId } from 'utils/lib/utils/convert';
 import {
   downloadEraAttachment,
@@ -48,7 +49,6 @@ import { ReadOnlySection } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
 import { TagAdder } from '../components/TagAdder';
 import { formatPatientResp } from '../constants/claimStatus';
-import { ERA_SOURCE_LABELS, paymentMethodLabel } from '../constants/era';
 import { useApiClients } from '../hooks/useAppClients';
 import { formatDate } from '../utils/format';
 

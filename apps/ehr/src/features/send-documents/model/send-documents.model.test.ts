@@ -166,6 +166,14 @@ describe('recipients', () => {
     expect(initialRecipients({ email: 'olivia@example.com' }, true)[0].channel).toBe('fax');
   });
 
+  it('starts a referral contact with both a fax number and an email on fax, with the email ready for a switch', () => {
+    const recipient = { name: 'Jane Doe', faxNumber: '2125554321', email: 'jane.doe@example.com' };
+    expect(buildDefaultFormValues({ documents: [], recipient, hasSavedPcp: true }).recipients[0]).toMatchObject({
+      ...recipient,
+      channel: 'fax',
+    });
+  });
+
   it('caps the recipient list', () => {
     expect(canAddRecipient(new Array(DOCUMENT_PACKET_MAX_RECIPIENTS - 1).fill(recipient()))).toBe(true);
     expect(canAddRecipient(new Array(DOCUMENT_PACKET_MAX_RECIPIENTS).fill(recipient()))).toBe(false);

@@ -10,8 +10,8 @@ import {
   EraRemitServiceLine,
 } from 'utils/lib/types/data/billing/billing.types';
 import { PATIENT_RESP_CARC } from 'utils/lib/types/data/billing/carc';
+import { ERA_STATUS_LABELS, isAdverseRemitStatus } from 'utils/lib/types/data/billing/era';
 import { formatCurrency, roundNumberToDecimalPlaces } from 'utils/lib/utils/convert';
-import { ERA_STATUS_LABELS, isAdverseRemitStatus } from '../constants/era';
 
 // The claim ledger's money columns: what the payer adjusted off (Ins adj), the deductible /
 // coinsurance / copay patient-responsibility buckets, and Patient, the line's whole patient

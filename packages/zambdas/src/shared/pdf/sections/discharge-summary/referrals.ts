@@ -3,8 +3,7 @@ import { REFERRAL_SCHEDULER_LABELS, REFERRAL_URGENCY_LABELS } from 'utils/lib/ty
 import { EncounterReferral } from '../../../referrals/load-encounter-referrals';
 import { referralOverdueAt } from '../../../referrals/referral-task';
 import { DataComposer } from '../../pdf-common';
-import { PdfSection, ReferralsData } from '../../types';
-import { createTitledLinesSection } from '../titledLines';
+import { ReferralsData } from '../../types';
 
 export const composeReferralsForDischargeSummary: DataComposer<
   { referrals?: EncounterReferral[]; timezone?: string },
@@ -34,13 +33,3 @@ export const composeReferralsForDischargeSummary: DataComposer<
     return { title: referral.specialty, lines };
   }),
 });
-
-export const createReferralsSectionForDischargeSummary = <TData extends { referrals?: ReferralsData }>(): PdfSection<
-  TData,
-  ReferralsData
-> =>
-  createTitledLinesSection({
-    title: 'Referrals',
-    dataSelector: (data: TData) => data.referrals,
-    blocks: (data) => data.referrals,
-  });

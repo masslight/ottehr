@@ -200,7 +200,7 @@ export function progressNoteDataToText(data: ProgressNoteData): string {
     listSection('PATIENT INSTRUCTIONS', [data.plan?.patientInstructions]),
     textSection('DISPOSITION', data.plan?.disposition?.text),
     listSection('REFERRALS', [
-      data.plan?.referrals?.map((referral) => [referral.title, ...referral.lines].join(' | ')),
+      data.referrals?.referrals?.map((referral) => [referral.title, ...referral.lines].join(' | ')),
     ]),
   ];
 
