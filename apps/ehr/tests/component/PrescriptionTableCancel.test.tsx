@@ -204,17 +204,21 @@ describe('Prescription table: cancel eRx prescriptions', () => {
     expect(screen.getByRole('button', { name: 'Cancel prescriptions…' })).toBeDisabled();
   });
 
-  it('a click anywhere on a cancellable row selects it, and again deselects it', async () => {
+  it('a click on a row’s cells opens its details and again closes them; only the checkbox selects', async () => {
     const user = renderTable();
-    expect(row(AMOX.name!)).toHaveClass('selectable');
+    // The caret at the end of the row says whether its details are open.
+    const caret = (): HTMLElement => within(row(AMOX.name!)).getByRole('button', { name: 'Details' });
     await user.click(screen.getByText(AMOX.name!));
+    expect(caret()).toHaveAttribute('aria-expanded', 'true');
+    expect(checkbox(AMOX.name!)).not.toBeChecked();
+    await user.click(within(row(AMOX.name!)).getByText('Sent'));
+    expect(caret()).toHaveAttribute('aria-expanded', 'false');
+    await user.click(checkbox(AMOX.name!));
     expect(checkbox(AMOX.name!)).toBeChecked();
-    await user.click(screen.getByText(IBU.name!));
+    expect(caret()).toHaveAttribute('aria-expanded', 'false');
+    await user.click(checkbox(IBU.name!));
     // Another row adds to the selection.
     expect(screen.getByText('2 selected')).toBeInTheDocument();
-    await user.click(within(row(AMOX.name!)).getByText('Sent'));
-    expect(checkbox(AMOX.name!)).not.toBeChecked();
-    expect(screen.getByText('1 selected')).toBeInTheDocument();
   });
 
   it('does not select from a row’s action, nor a row that cannot be cancelled', async () => {
@@ -222,7 +226,6 @@ describe('Prescription table: cancel eRx prescriptions', () => {
     await user.click(within(row(AMOX.name!)).getByRole('button', { name: 'Cancel prescription' }));
     await user.click(screen.getByRole('button', { name: 'Keep prescription' }));
     expect(checkbox(AMOX.name!)).not.toBeChecked();
-    expect(row(PRED.name!)).not.toHaveClass('selectable');
     await user.click(screen.getByText(PRED.name!));
     expect(checkbox(PRED.name!)).not.toBeChecked();
     expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();

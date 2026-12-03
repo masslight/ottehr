@@ -246,6 +246,11 @@ export const PrescriptionTable: FC = () => {
     selected.length ? prescriptionActionUnavailableText(action, selected) : undefined;
   const cancelUnavailable = unavailable('cancel');
   const sendElsewhereUnavailable = unavailable('sendToAnotherPharmacy');
+  const toggleExpanded = useCallback(
+    (id: GridRowId): void =>
+      setExpandedIds((ids) => (ids.includes(id) ? ids.filter((open) => open !== id) : [...ids, id])),
+    []
+  );
 
   /** Saves the Taking status and/or the note, and shows what the server kept; false (after telling the user) when
    * it didn't save. */
@@ -372,7 +377,7 @@ export const PrescriptionTable: FC = () => {
         field: 'taking',
         headerName: 'Taking',
         width: 160,
-        // The chip doesn't change the selection.
+        // Clicking the chip doesn't open the row.
         renderCell: ({ row }) => (
           <Box onClick={(event) => event.stopPropagation()}>
             <TakingChip
@@ -396,7 +401,7 @@ export const PrescriptionTable: FC = () => {
         headerName: 'Notes',
         flex: 1,
         minWidth: 200,
-        // Clicking or typing in the note neither selects the row nor moves the grid's focus (Space would tick it).
+        // Clicking or typing in the note neither opens the row nor moves the grid's focus (Space would tick it).
         renderCell: ({ row }) => (
           <Box
             sx={{ width: '100%' }}
@@ -417,7 +422,7 @@ export const PrescriptionTable: FC = () => {
         field: 'actions',
         headerName: 'Actions',
         width: 165,
-        // The buttons and the dialogs they open (portalled, but still React children) don't change the selection.
+        // The buttons and the dialogs they open (portalled, but still React children) don't open the row.
         renderCell: ({ row }) => (
           <Box className={ROW_ACTIONS_CLASS} onClick={(event) => event.stopPropagation()}>
             <ReorderButton prescription={row} readOnly={isAppointmentReadOnly} />
@@ -427,11 +432,7 @@ export const PrescriptionTable: FC = () => {
             />
             <PrescriptionDetailsToggle
               expanded={expandedIds.includes(row.resourceId!)}
-              onToggle={() =>
-                setExpandedIds((ids) =>
-                  ids.includes(row.resourceId!) ? ids.filter((id) => id !== row.resourceId) : [...ids, row.resourceId!]
-                )
-              }
+              onToggle={() => toggleExpanded(row.resourceId!)}
             />
           </Box>
         ),
@@ -441,6 +442,7 @@ export const PrescriptionTable: FC = () => {
       chartFields?.prescribedMedicationsRequesterPractitioners,
       isAppointmentReadOnly,
       expandedIds,
+      toggleExpanded,
       savingIds,
       visit,
       userTimezone,
@@ -514,12 +516,10 @@ export const PrescriptionTable: FC = () => {
               pageSizeOptions={[10]}
               checkboxSelection
               isRowSelectable={({ row }) => isRowSelectable(row)}
-              // A click anywhere on a selectable row selects it.
-              getRowClassName={({ row }) =>
-                [isRowSelectable(row) && 'selectable', expandedIds.includes(row.resourceId!) && 'expanded']
-                  .filter(Boolean)
-                  .join(' ')
-              }
+              // A click on a row's cells opens or closes its details; only the checkbox selects it.
+              disableRowSelectionOnClick
+              onRowClick={({ id }) => toggleExpanded(id)}
+              getRowClassName={({ row }) => (expandedIds.includes(row.resourceId!) ? 'expanded' : '')}
               // The caret at the end of the actions opens a row's details and history under it, in place of the
               // grid's own toggle column.
               columnVisibilityModel={{ [GRID_DETAIL_PANEL_TOGGLE_FIELD]: false }}
@@ -540,7 +540,7 @@ export const PrescriptionTable: FC = () => {
               onRowSelectionModelChange={setSelectedIds}
               sx={{
                 border: 0,
-                '.selectable': { cursor: 'pointer' },
+                '.MuiDataGrid-row': { cursor: 'pointer' },
                 '.expanded, .expanded:hover': { bgcolor: EXPANDED_BG },
                 // A row's icons show on hover, as on the Provider Journal. Transparent rather than removed: the row
                 // doesn't move when they appear, and keyboard and screen reader users still reach them. Only keyboard
