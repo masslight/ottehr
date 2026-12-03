@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS, MedicationUnitOptions } from '../../../fhir/medication-administration';
+import { VaccineFundingSource, VaccineFundingSourceSchema } from '../../data/immunization/vaccine-funding-source';
 
 export interface CreateInHouseMedicationInput {
   name: string;
@@ -139,7 +140,9 @@ export interface InventoryLot {
   expirationDate: string;
   ndc?: string;
   manufacturer?: string;
+  mvx?: string;
   vendor?: string;
+  fundingSource?: VaccineFundingSource;
   onHand: number;
   unit: string;
   status: 'active' | 'inactive';
@@ -173,7 +176,9 @@ export const ReceiveMedicationShipmentInputSchema = z.object({
   quantity: z.number().int().positive(),
   ndc: z.string().trim().min(1),
   manufacturer: z.string().trim().min(1).optional(),
+  mvx: z.string().trim().min(1).optional(),
   vendor: z.string().trim().min(1).optional(),
+  fundingSource: VaccineFundingSourceSchema.optional(),
   expirationConflict: z.enum(['separate-lot', 'correct-existing']).optional(),
   lotId: z.string().uuid().optional(),
 });
@@ -222,7 +227,7 @@ export const GetMedicationInventoryInputSchema = z.object({
 export type GetMedicationInventoryInput = z.infer<typeof GetMedicationInventoryInputSchema>;
 
 export interface GetMedicationInventoryResponse {
-  lastReceivedLot?: Pick<InventoryLot, 'id' | 'locationId' | 'lotNumber' | 'ndc' | 'manufacturer' | 'vendor'>;
+  lastReceivedLot?: Pick<InventoryLot, 'id' | 'locationId' | 'lotNumber' | 'ndc' | 'manufacturer' | 'mvx' | 'vendor'>;
   lots?: InventoryLot[];
 }
 
