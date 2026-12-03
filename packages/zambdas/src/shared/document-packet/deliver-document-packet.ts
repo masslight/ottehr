@@ -332,10 +332,10 @@ export const savePcpIfRequested = async (
 
 export const markReferralSentIfDelivered = async (
   referralId: string,
-  faxedVersionId: string | undefined,
+  sentVersionId: string | undefined,
   results: DocumentPacketRecipientResult[],
   oystehr: Oystehr
 ): Promise<void> => {
-  if (!results.some((result) => result.status === 'sent' && !result.email)) return;
-  await markReferralSent(referralId, faxedVersionId, oystehr);
+  if (!results.some((result) => result.status === 'sent')) return;
+  await markReferralSent(referralId, sentVersionId, oystehr);
 };

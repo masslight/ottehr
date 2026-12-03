@@ -35,6 +35,7 @@ import {
   EraRemitServiceLine,
 } from 'utils/lib/types/data/billing/billing.types';
 import { carcDescription } from 'utils/lib/types/data/billing/carc';
+import { adjustmentDescription, isAdverseRemitStatus } from 'utils/lib/types/data/billing/era';
 import { formatCurrency, roundNumberToDecimalPlaces } from 'utils/lib/utils/convert';
 import { getAgeInYears } from 'utils/lib/validation/helper';
 import { getBillingEraDetail, lookupProcedureDescriptions } from '../api/api';
@@ -42,7 +43,6 @@ import { useRarcDescription } from '../components/era/RemitCodeAutocomplete';
 import { AdjustmentChip, AmountChip, EraStatusChip } from '../components/EraChips';
 import { ReadOnlySection, thSx } from '../components/ReadOnlySection';
 import { UNKNOWN_PATIENT_RESP } from '../constants/claimStatus';
-import { adjustmentDescription, isAdverseRemitStatus } from '../constants/era';
 import { useApiClients } from '../hooks/useAppClients';
 import { formatDate } from '../utils/format';
 

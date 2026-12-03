@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
-import { ProcedureDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { NOTE_TYPE, NoteDTO, ProcedureDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
 import { ExtendedMedicationDataForResponse } from 'utils/lib/types/api/medication-administration.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -387,5 +387,45 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
 
     // When procedures is undefined, container should not render
     expect(mockProceduresContainer).not.toHaveBeenCalled();
+  });
+
+  describe('notes', () => {
+    const note = (type: NOTE_TYPE, encounterId: string, resourceId: string): NoteDTO => ({
+      type,
+      resourceId,
+      encounterId,
+      patientId: 'patient123',
+      text: `${type} note ${resourceId}`,
+      authorId: 'prov1',
+      authorName: 'Dr. Smith',
+    });
+
+    it("shows only this visit's notes, not the ones from the patient's earlier visits", () => {
+      // The visit note reads the history-style note types across all of the patient's encounters.
+      mockUseVisitNote.mockReturnValue({
+        ...noteResult({}),
+        data: emptyVisitNote({
+          notes: {
+            notes: [
+              note(NOTE_TYPE.ALLERGY, 'enc1', 'allergy-this-visit'),
+              note(NOTE_TYPE.ALLERGY, 'enc-previous', 'allergy-previous-visit'),
+              note(NOTE_TYPE.HOSPITALIZATION, 'enc-previous', 'hospitalization-previous-visit'),
+              note(NOTE_TYPE.INTAKE_MEDICATION, 'enc1', 'medication-this-visit'),
+              note(NOTE_TYPE.INTAKE_MEDICATION, 'enc1', 'medication-this-visit-2'),
+              note(NOTE_TYPE.INTAKE_MEDICATION, 'enc-previous', 'medication-previous-visit'),
+              note(NOTE_TYPE.MEDICATION, 'enc-previous', 'in-house-medication-previous-visit'),
+            ],
+          },
+        }),
+      });
+
+      renderComponent();
+
+      expect(screen.getByTestId('allergies-container')).toHaveTextContent('Allergies: 1');
+      expect(screen.getByTestId('medications-container')).toHaveTextContent('Medications: 2');
+      expect(screen.getByTestId('hospitalization-container')).toHaveTextContent('No hospitalization');
+      // An earlier visit's in-house medication note alone does not bring the section back.
+      expect(screen.queryByTestId('inhouse-medications-container')).not.toBeInTheDocument();
+    });
   });
 });

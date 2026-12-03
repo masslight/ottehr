@@ -177,6 +177,8 @@ export function buildManualPaymentReconciliation(args: {
   return {
     resourceType: 'PaymentReconciliation',
     ...(existing?.id ? { id: existing.id } : {}),
+    // an edit rewrites the whole remit, so carry its tags (the ERA's own and the workspace's) over
+    ...(existing?.meta?.tag?.length ? { meta: { tag: existing.meta.tag } } : {}),
     extension: [
       { url: ERA_SOURCE_EXTENSION, valueCode: ERA_SOURCE.manual },
       { url: ERA_REMIT_DATE_EXTENSION, valueDate: header.remitDate },

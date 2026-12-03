@@ -50,7 +50,7 @@ export const ReferralBaseRowSchema = z.object({
     .string()
     .nullable()
     .describe(
-      'Full ISO instant the referral was first faxed. Null when it was never faxed, e.g. only given to the patient.'
+      'Full ISO instant the referral was first faxed or emailed. Null when it was never sent, e.g. only given to the patient.'
     ),
   responseReceivedAt: z
     .string()

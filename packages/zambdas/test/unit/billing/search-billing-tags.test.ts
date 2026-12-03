@@ -1,6 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { Basic } from 'fhir/r4b';
-import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
+import { CLAIM_TAG_SYSTEM, ERA_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import {
   AUTO_ACCIDENT_SYSTEM_TAG,
   AUTO_ACCIDENT_TAG_NAME,
@@ -25,17 +25,18 @@ const userTag = (id: string, name: string, description?: string): Basic => ({
   extension: description ? [{ url: TAG_DESCRIPTION_URL, valueString: description }] : undefined,
 });
 
-// Usage-count batch stub: answers each count-only claim search from usageByName, keyed by the tag
-// name read out of the request URL.
-const mockUsage = (usageByName: Record<string, number>): void => {
+// Usage-count batch stub: answers each count-only claim search from usageByName and each ERA search
+// from eraUsageByName, keyed by the tag name read out of the request URL.
+const mockUsage = (usageByName: Record<string, number>, eraUsageByName: Record<string, number> = {}): void => {
   batch.mockImplementation(async ({ requests }: { requests: { url: string }[] }) => ({
     entry: requests.map((request) => {
       const name = request.url.match(/\|(.*)&_total/)?.[1] ?? '';
+      const counts = request.url.startsWith('PaymentReconciliation?') ? eraUsageByName : usageByName;
       return {
         resource: {
           resourceType: 'Bundle',
           type: 'searchset',
-          total: usageByName[name] ?? 0,
+          total: counts[name] ?? 0,
         },
       };
     }),
@@ -101,6 +102,19 @@ describe('search-billing-tags', () => {
     expect(values).toContain(`${CLAIM_TAG_SYSTEM}|VIP`);
     expect(values).toContain(`${CLAIM_TAG_SYSTEM}|${HOLD_TAG_NAME}`);
     values.forEach((value) => expect(value).not.toMatch(/%[0-9A-F]{2}/i));
+  });
+
+  it('counts the ERAs carrying a tag alongside its claims', async () => {
+    search.mockResolvedValue({ unbundle: () => [userTag('tag-1', 'VIP')] });
+    mockUsage({ VIP: 2 }, { VIP: 3 });
+
+    const { tags } = await performEffect(oystehr);
+
+    expect(tags.find((tag) => tag.name === 'VIP')?.usage).toBe(5);
+    const eraUrls = batch.mock.calls
+      .flatMap(([arg]) => (arg as { requests: { url: string }[] }).requests.map((request) => request.url))
+      .filter((url) => url.startsWith('PaymentReconciliation?'));
+    expect(eraUrls).toContain(`PaymentReconciliation?_tag=${ERA_TAG_SYSTEM}|VIP&_total=accurate&_count=0`);
   });
 
   it('reports 0 for a tag whose entry came back without a searchset', async () => {

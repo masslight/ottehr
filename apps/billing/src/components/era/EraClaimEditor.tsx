@@ -1,7 +1,7 @@
 import { Box, FormControl, InputLabel, MenuItem, Select, TextField, Typography } from '@mui/material';
 import { ReactElement, useId } from 'react';
 import { EraClaimStatusCode, MANUAL_ERA_LIMITS } from 'utils/lib/types/data/billing/billing.constants';
-import { ERA_STATUS_OPTIONS } from '../../constants/era';
+import { ERA_STATUS_OPTIONS } from 'utils/lib/types/data/billing/era';
 import { ClaimErrors, ClaimForm, setClaimServiceDate } from '../../utils/manualEra';
 import { DateInput } from '../DateInput';
 import { EraServiceLinesEditor } from './EraServiceLinesEditor';
