@@ -735,6 +735,7 @@ export default function TaskAdmin(): React.ReactElement {
                 Task Details
               </Typography>
               <DataTable
+                columnMenu
                 rows={taskDetails}
                 columns={columns}
                 getRowId={(row) => row.id}

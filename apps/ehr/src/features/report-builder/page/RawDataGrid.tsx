@@ -75,6 +75,7 @@ export function RawDataGrid({ rows, schema, loading, fileName }: RawDataGridProp
   return (
     <Paper variant="outlined" sx={{ mb: 3, width: '100%' }}>
       <DataTable
+        columnMenu
         aria-label={`${schema.label} raw data`}
         loading={loading}
         getRowId={(r) => r[ROW_ID_KEY] as number}

@@ -519,6 +519,7 @@ export default function DailyPayments(): React.ReactElement {
               </Typography>
               <Box sx={{ height: 600, width: '100%', maxWidth: 800 }}>
                 <DataTable
+                  columnMenu
                   rows={allPayments}
                   columns={paymentColumns}
                   getRowId={(row) => row.id}

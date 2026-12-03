@@ -580,6 +580,7 @@ export default function PracticeKpis(): React.ReactElement {
                 </Typography>
                 <Box sx={{ height: 600, width: '100%' }}>
                   <DataTable
+                    columnMenu
                     rows={rows}
                     columns={columns}
                     toolbar={{ columns: true, filters: true, csvExport: { fileName: 'practice-kpis' } }}

@@ -502,6 +502,7 @@ export default function IncompleteEncounters(): React.ReactElement {
 
         <Paper sx={{ height: 600, width: '100%' }}>
           <DataTable
+            columnMenu
             rows={encounters}
             columns={columns}
             getRowId={(row) => row.appointmentId}

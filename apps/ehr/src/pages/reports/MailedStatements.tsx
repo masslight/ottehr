@@ -757,6 +757,7 @@ export default function MailedStatements(): React.ReactElement {
 
         <Paper sx={{ height: 600, width: '100%' }}>
           <DataTable
+            columnMenu
             rows={statements}
             columns={columns}
             getRowId={(row) => row.communicationId}

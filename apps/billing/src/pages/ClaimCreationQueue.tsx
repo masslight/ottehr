@@ -321,6 +321,9 @@ export default function ClaimCreationQueue(): ReactElement {
       )}
       <Box sx={{ height: 650, width: '100%' }}>
         <BillingDataTable
+          // sort and hide columns from each header; this page has its own filters
+          columnMenu
+          disableColumnFilter
           rows={data?.tasks ?? []}
           columns={columns}
           rowCount={data?.total ?? 0}

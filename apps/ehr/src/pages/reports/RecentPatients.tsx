@@ -457,6 +457,7 @@ export default function RecentPatients(): React.ReactElement {
               Patients for {getDateRangeLabel(dateFilter)}
             </Typography>
             <DataTable
+              columnMenu
               rows={transformedRows}
               columns={columns}
               getRowId={(row) => row.patientId}

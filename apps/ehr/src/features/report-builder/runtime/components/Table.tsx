@@ -191,6 +191,7 @@ export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }
         {/* Known limitation: the filter/columns panels render in a portal inside the frame and can
             be clipped by the frame's height near the bottom of a short report. */}
         <DataTable
+          columnMenu
           apiRef={apiRef}
           aria-label={title}
           autoHeight

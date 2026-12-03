@@ -592,6 +592,7 @@ export default function VisitsOverview(): React.ReactElement {
                   </Typography>
                   <Box sx={{ height: 400, width: '100%' }}>
                     <DataTable
+                      columnMenu
                       rows={practitionerRows}
                       columns={practitionerColumns}
                       initialState={{
@@ -627,6 +628,7 @@ export default function VisitsOverview(): React.ReactElement {
                   </Typography>
                   <Box sx={{ height: 400, width: '100%' }}>
                     <DataTable
+                      columnMenu
                       rows={visitsByTypeRows}
                       columns={visitsByTypeColumns}
                       initialState={{
