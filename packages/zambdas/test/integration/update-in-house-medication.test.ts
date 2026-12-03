@@ -1,6 +1,15 @@
 import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
+import { Medication } from 'fhir/r4b';
 import { M2MClientMockType } from 'utils/lib/auth/user-me.helper';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { getMedicationName } from 'utils/lib/fhir/medication-administration';
+import { getMedicationCvx } from 'utils/lib/fhir/medication-inventory';
+import {
+  INVENTORY_VACCINE_TYPE_CODE,
+  MEDICATION_TYPE_SYSTEM,
+} from 'utils/lib/types/api/medication-administration.constants';
+import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupIntegrationTest } from '../helpers/integration-test-seed-data-setup';
 
@@ -44,5 +53,58 @@ describe('update-in-house-medication integration — happy path', () => {
       medispanID,
     });
     expect(response.output).toBeDefined();
+  });
+});
+
+describe('update-in-house-medication integration — vaccine catalog name', () => {
+  let oystehrAdmin: Oystehr;
+  let oystehrZambdas: Oystehr;
+  let cleanup: () => Promise<void>;
+  let vaccine: Medication & { id: string };
+
+  beforeAll(async () => {
+    const setup = await setupIntegrationTest('update-in-house-medication.test.ts', M2MClientMockType.provider);
+    oystehrAdmin = setup.oystehr;
+    oystehrZambdas = setup.oystehrTestUserM2M;
+    cleanup = setup.cleanup;
+    const inCatalog = new Set(
+      (
+        await getAllFhirSearchPages<Medication>(
+          {
+            resourceType: 'Medication',
+            params: [{ name: 'identifier', value: `${MEDICATION_TYPE_SYSTEM}|${INVENTORY_VACCINE_TYPE_CODE}` }],
+          },
+          oystehrAdmin
+        )
+      ).map(getMedicationCvx)
+    );
+    const freeCvx = CVX_VACCINES.map((entry) => entry.cvx).filter((cvx) => !inCatalog.has(cvx));
+    const cvx = freeCvx[Math.floor(Math.random() * freeCvx.length)];
+    if (!cvx) throw new Error('Every CVX in the list already has a catalog entry in this project');
+    vaccine = (await oystehrZambdas.zambda.execute({ id: 'create-in-house-medication', vaccine: { cvx } }))
+      .output as Medication & { id: string };
+  }, 60_000);
+
+  afterAll(async () => {
+    if (vaccine?.id) {
+      await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: vaccine.id }).catch(() => undefined);
+    }
+    await cleanup();
+  });
+
+  it('refuses to rename a vaccine and writes nothing else from the same request', async () => {
+    await expect(
+      oystehrZambdas.zambda.execute({
+        id: 'update-in-house-medication',
+        medicationID: vaccine.id,
+        name: `IT Renamed Vaccine ${randomUUID().slice(0, 8)}`,
+        status: 'inactive',
+      })
+    ).rejects.toMatchObject({ message: "The name of a vaccine in the catalog can't be changed." });
+
+    const stored = await oystehrAdmin.fhir.get<Medication>({ resourceType: 'Medication', id: vaccine.id });
+    expect(getMedicationName(stored)).toBe(getMedicationName(vaccine));
+    expect(stored.status).toBe('active');
+    expect(stored.meta?.versionId).toBe(vaccine.meta?.versionId);
   });
 });

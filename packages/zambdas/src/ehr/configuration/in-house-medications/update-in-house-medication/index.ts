@@ -18,9 +18,11 @@ import {
   UpdateInHouseMedicationInput,
 } from 'utils/lib/types/api/config/in-house-medications';
 import {
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_DISPENSABLE_DRUG_ID,
   MEDICATION_DISPENSABLE_DRUG_ID_FOR_INTERACTIONS,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
+  MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
 import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
@@ -78,6 +80,13 @@ export const performEffect = async (
   const medicationName = getMedicationName(medication) || '';
 
   if (name !== undefined && name !== medicationName) {
+    if (
+      medication.identifier?.some(
+        (identifier) => identifier.system === MEDICATION_TYPE_SYSTEM && identifier.value === INVENTORY_VACCINE_TYPE_CODE
+      )
+    ) {
+      throw INVALID_INPUT_ERROR("The name of a vaccine in the catalog can't be changed.");
+    }
     const medicationNameIndex = medication.identifier?.findIndex(
       (identifier) => identifier.system === MEDICATION_IDENTIFIER_NAME_SYSTEM
     );

@@ -12,9 +12,12 @@ import { CODE_SYSTEM_CPT, CODE_SYSTEM_HL7_HCPCS, CODE_SYSTEM_NDC } from 'utils/l
 import {
   CreateInHouseMedicationInput,
   InHouseMedicationInventory,
+  VACCINE_DEFAULT_INVENTORY,
 } from 'utils/lib/types/api/config/in-house-medications';
 import {
+  CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_DISPENSABLE_DRUG_ID,
   MEDICATION_DISPENSABLE_DRUG_ID_FOR_INTERACTIONS,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
@@ -583,5 +586,100 @@ describe('update-in-house-medication - Counting Unit after inventory has been re
       }
     );
     expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('update-in-house-medication - vaccine catalog name', () => {
+  const vaccineName = 'Influenza, split virus, quadrivalent, PF';
+  const catalogVaccine: Medication = {
+    resourceType: 'Medication',
+    id: 'vax-150',
+    status: 'active',
+    identifier: [
+      { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+      { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: vaccineName },
+    ],
+    code: {
+      coding: [
+        {
+          system: CVX_CODE_SYSTEM_URL,
+          code: '150',
+          display: 'Influenza, split virus, quadrivalent, injectable, preservative free',
+        },
+      ],
+    },
+    extension: [makeMedicationInventoryExtension(VACCINE_DEFAULT_INVENTORY)],
+  };
+  const makeMockOystehr = (vaccine: Medication = catalogVaccine): Oystehr =>
+    ({
+      fhir: {
+        get: vi.fn().mockResolvedValue(vaccine),
+        patch: vi.fn().mockResolvedValue(vaccine),
+        search: vi.fn().mockResolvedValue(lotSearchBundle([])),
+      },
+    }) as unknown as Oystehr;
+  const renameRejected = {
+    code: APIErrorCode.INVALID_INPUT,
+    message: "The name of a vaccine in the catalog can't be changed.",
+  };
+
+  it.each([
+    ['with its CVX code', catalogVaccine],
+    ['missing its CVX code', { ...catalogVaccine, code: undefined }],
+  ])('rejects renaming a vaccine %s', async (_case, vaccine) => {
+    const oystehr = makeMockOystehr(vaccine);
+    await expect(updatePerformEffect(oystehr, { medicationID: 'vax-150', name: 'Flu shot' })).rejects.toMatchObject(
+      renameRejected
+    );
+    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a rename sent with status and inventory changes, applying none of them', async () => {
+    const oystehr = makeMockOystehr();
+    await expect(
+      updatePerformEffect(oystehr, {
+        medicationID: 'vax-150',
+        name: 'Flu shot',
+        status: 'inactive',
+        inventory: { ...VACCINE_DEFAULT_INVENTORY, use: 'multi-use' },
+      })
+    ).rejects.toMatchObject(renameRejected);
+    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('accepts its stored name without patching', async () => {
+    const oystehr = makeMockOystehr();
+    await expect(updatePerformEffect(oystehr, { medicationID: 'vax-150', name: vaccineName })).resolves.toBe(
+      catalogVaccine
+    );
+    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('changes the status', async () => {
+    const oystehr = makeMockOystehr();
+    await updatePerformEffect(oystehr, { medicationID: 'vax-150', status: 'inactive' });
+
+    expect(oystehr.fhir.patch).toHaveBeenCalledOnce();
+    expect(oystehr.fhir.patch).toHaveBeenCalledWith({
+      resourceType: 'Medication',
+      id: 'vax-150',
+      operations: [{ op: 'replace', path: '/status', value: 'inactive' }],
+    });
+  });
+
+  it('changes the inventory setup when saved with its stored name', async () => {
+    const oystehr = makeMockOystehr();
+    const changed: InHouseMedicationInventory = {
+      ...VACCINE_DEFAULT_INVENTORY,
+      reorderLevels: [{ locationId: 'loc-main', level: 5 }],
+    };
+    await updatePerformEffect(oystehr, { medicationID: 'vax-150', name: vaccineName, inventory: changed });
+
+    expect(oystehr.fhir.patch).toHaveBeenCalledOnce();
+    expect(oystehr.fhir.patch).toHaveBeenCalledWith({
+      resourceType: 'Medication',
+      id: 'vax-150',
+      operations: [{ op: 'replace', path: '/extension', value: [makeMedicationInventoryExtension(changed)] }],
+    });
   });
 });
