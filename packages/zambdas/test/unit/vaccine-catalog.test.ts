@@ -1,4 +1,5 @@
 import Oystehr from '@oystehr/sdk';
+import { APIGatewayProxyResult } from 'aws-lambda';
 import { Medication } from 'fhir/r4b';
 import {
   getCatalogMedicationType,
@@ -18,16 +19,52 @@ import {
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { RoleType } from 'utils/lib/types/api/user.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
-import { describe, expect, it, vi } from 'vitest';
-import { createVaccine } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ZambdaInput } from '../../src/shared/types/common';
+
+const { mockOystehr, mockUserMe } = vi.hoisted(() => ({
+  mockOystehr: { fhir: { search: vi.fn(), create: vi.fn(), patch: vi.fn() } },
+  mockUserMe: vi.fn(),
+}));
+
+vi.mock('../../src/shared/helpers', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createClinicalOystehrClient: vi.fn(() => mockOystehr),
+}));
+
+vi.mock('../../src/shared/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('m2m-token'),
+}));
+
+vi.mock('utils/lib/auth/user-me.helper', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  userMe: mockUserMe,
+}));
+
+vi.mock('@sentry/node-core/light', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  init: vi.fn(),
+  isInitialized: vi.fn(() => true),
+  setTag: vi.fn(),
+  setTags: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
+
+import {
+  createVaccine,
+  index as createRaw,
+} from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
 import { validateRequestParameters as createValidate } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/validateRequestParameters';
 import { performEffect as getCatalog } from '../../src/ehr/configuration/in-house-medications/get-in-house-medications/index';
-import type { ZambdaInput } from '../../src/shared/types/common';
 
 const secrets = { ENVIRONMENT: 'development' };
 const input = (body: Record<string, unknown>): ZambdaInput => ({
   body: JSON.stringify(body),
+  headers: { Authorization: 'Bearer caller-token' },
   secrets,
 });
 
@@ -178,6 +215,64 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       message: expect.stringContaining('318'),
     });
     expect(oystehr.fhir.search).not.toHaveBeenCalled();
+  });
+});
+
+describe('create-in-house-medication - caller role', () => {
+  const create = createRaw as unknown as (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
+  const allowedRoles = [RoleType.Administrator, RoleType.CustomerSupport];
+  const refusedRoles = Object.values(RoleType).filter((role) => !allowedRoles.includes(role));
+  const callerWith = (role: RoleType): void => {
+    mockUserMe.mockResolvedValue({ roles: [{ id: `role-${role}`, name: role }] });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockOystehr.fhir.search.mockResolvedValue(bundle([]));
+    mockOystehr.fhir.create.mockImplementation(async (resource: Medication) => ({ ...resource, id: 'new-id' }));
+  });
+
+  it.each(refusedRoles)('refuses to add a vaccine for a %s, before any FHIR call', async (role) => {
+    callerWith(role);
+
+    const result = await create(input({ vaccine: { cvx: '03' } }));
+
+    expect(result.statusCode).toBe(401);
+    expect(JSON.parse(result.body).code).toBe(APIErrorCode.NOT_AUTHORIZED);
+    expect(mockUserMe).toHaveBeenCalledWith('caller-token', secrets);
+    expect(mockOystehr.fhir.search).not.toHaveBeenCalled();
+    expect(mockOystehr.fhir.create).not.toHaveBeenCalled();
+  });
+
+  it.each(allowedRoles)('adds the vaccine for a %s', async (role) => {
+    callerWith(role);
+
+    const result = await create(input({ vaccine: { cvx: '03' } }));
+
+    expect(result.statusCode).toBe(200);
+    expect(getCatalogMedicationType(JSON.parse(result.body))).toBe('vaccine');
+    expect(mockOystehr.fhir.create).toHaveBeenCalledOnce();
+  });
+
+  it.each(refusedRoles)('refuses to add a medication for a %s, before any FHIR call', async (role) => {
+    callerWith(role);
+
+    const result = await create(input({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' }));
+
+    expect(result.statusCode).toBe(401);
+    expect(JSON.parse(result.body).code).toBe(APIErrorCode.NOT_AUTHORIZED);
+    expect(mockUserMe).toHaveBeenCalledWith('caller-token', secrets);
+    expect(mockOystehr.fhir.create).not.toHaveBeenCalled();
+  });
+
+  it.each(allowedRoles)('adds a medication for a %s', async (role) => {
+    callerWith(role);
+
+    const result = await create(input({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' }));
+
+    expect(result.statusCode).toBe(200);
+    expect(mockOystehr.fhir.search).not.toHaveBeenCalled();
+    expect(getCatalogMedicationType(JSON.parse(result.body))).toBe('medication');
   });
 });
 
