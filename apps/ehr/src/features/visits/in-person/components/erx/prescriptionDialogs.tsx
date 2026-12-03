@@ -12,6 +12,7 @@ import { PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-da
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { quantityText } from './prescriptionLines';
+import { prescriptionRefills } from './prescriptionStatus';
 
 export const errorMessage = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : 'An error occurred.';
@@ -47,7 +48,8 @@ export const PrescriptionSummaryList: FC<{ prescriptions: PrescribedMedicationDT
     <>
       {prescriptions.map((prescription) => {
         const sent = formatDateToMDYWithTime(prescription.sent, userTimezone);
-        const { quantityValue, quantityUnit, numberOfRefills, noteToPharmacy } = prescription.order ?? {};
+        const { quantityValue, quantityUnit, noteToPharmacy } = prescription.order ?? {};
+        const numberOfRefills = prescriptionRefills(prescription);
         return (
           <Stack key={prescription.resourceId}>
             <Typography variant="body1" fontWeight={500}>

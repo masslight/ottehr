@@ -187,6 +187,12 @@ describe('refill request: the prescription the order form starts with', () => {
     expect(line.substitutionAllowed).toBe(true);
   });
 
+  // An approved refill request stores fills, not refills: one approved for 2 fills reorders with 1 refill.
+  it('reorders an approved refill request with its fills less the first fill as refills', () => {
+    const renewed = { ...ORIGINAL, order: { ...ORIGINAL.order, numberOfRefills: 2 }, events: [{ code: 'renewed' }] };
+    expect(refillLine(renewed).numberOfRefills).toBe('1');
+  });
+
   it('answers with the line as the approval: fills are its refills plus the first fill', () => {
     expect(renewalApproval('renewal-1', refillLine(ORIGINAL))).toEqual({
       taskId: 'renewal-1',

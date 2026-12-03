@@ -25,6 +25,7 @@ import {
   sentSigInWords,
   withPrescriptionMetadata,
 } from './prescriptionLines';
+import { prescriptionRefills } from './prescriptionStatus';
 
 type RequestedMedication = ErxPharmacyRefillRequest['medication'];
 
@@ -393,7 +394,9 @@ export const refillLine = (
     daysSupply: request?.daysSupply ?? order.daysSupply,
     numberOfRefills:
       request?.numberOfRefills ??
-      (request?.requestedRefills !== undefined ? Math.max(request.requestedRefills - 1, 0) : order.numberOfRefills),
+      (request?.requestedRefills !== undefined
+        ? Math.max(request.requestedRefills - 1, 0)
+        : prescriptionRefills(prescription)),
     patientInstructions: request?.sig ?? (sameProduct ? prescription.instructions : undefined),
     noteToPharmacy: request?.noteToPharmacy ?? (sameProduct ? order.noteToPharmacy : undefined),
     diagnosis: order.diagnosisCode

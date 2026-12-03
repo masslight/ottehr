@@ -7,7 +7,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { compoundDetailsText, quantityText } from './prescriptionLines';
-import { erxEventText } from './prescriptionStatus';
+import { erxEventText, prescriptionRefills } from './prescriptionStatus';
 
 // From the approved order history mockup (erx-order-history.html); the caret from erx-row-details-mockups.html
 const EDGE = '#DFE5E9';
@@ -129,7 +129,7 @@ const PrescriptionDetails: FC<PrescriptionTimelineProps> = ({
     ['Directions', prescription.instructions],
     ['Quantity', quantityText(order.quantityValue, order.quantityUnit)],
     ['Days supply', order.daysSupply?.toString()],
-    ['Refills', order.numberOfRefills?.toString()],
+    ['Refills', prescriptionRefills(prescription)?.toString()],
     [
       'Substitution',
       order.substitutionAllowed === undefined ? undefined : order.substitutionAllowed ? 'Allowed' : 'Not allowed',

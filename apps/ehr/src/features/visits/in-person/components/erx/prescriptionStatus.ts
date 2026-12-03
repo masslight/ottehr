@@ -106,6 +106,13 @@ export const prescriptionFills = (prescription: PrescribedMedicationDTO): number
   return renewal ? Math.max(refills, 1) : refills + 1;
 };
 
+/** The refills written for the prescription: its fills less the first fill, so an approved renewal's stored fills are
+ * never read as refills. */
+export const prescriptionRefills = (prescription: PrescribedMedicationDTO): number | undefined => {
+  const fills = prescriptionFills(prescription);
+  return fills === undefined ? undefined : fills - 1;
+};
+
 /** As needed by the frequency blank the directions were written from, else by the directions' own words. */
 export const isPrescriptionAsNeeded = (prescription: PrescribedMedicationDTO): boolean => {
   const frequency = prescriptionFrequency(prescription.order?.metadata?.frequency);
@@ -293,7 +300,7 @@ export const prescriptionToOrderForPharmacy = (
     quantityValue: order.quantityValue!,
     quantityUnit: order.quantityUnit as QuantityUnit,
     ...(order.daysSupply !== undefined ? { daysSupply: order.daysSupply } : {}),
-    numberOfRefills: order.numberOfRefills!,
+    numberOfRefills: prescriptionRefills(prescription)!,
     patientInstructions: prescription.instructions!,
     ...(order.noteToPharmacy ? { noteToPharmacy: order.noteToPharmacy } : {}),
     pharmacyId: context.pharmacy.ncpdpId,

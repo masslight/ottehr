@@ -240,6 +240,13 @@ describe('sending a prescription to another pharmacy', () => {
     expect(prescriptionToOrderForPharmacy(stored, context)).not.toHaveProperty('metadata');
   });
 
+  // An approved refill request stores fills, not refills: one approved for 2 fills goes out with 1 refill.
+  it('sends an approved refill request with its fills less the first fill as refills', () => {
+    const renewed = { ...stored, order: { ...stored.order, numberOfRefills: 2 }, events: [event('renewed')] };
+    expect(prescriptionToOrderForPharmacy(renewed, context)).toMatchObject({ numberOfRefills: 1 });
+    expect(prescriptionToOrderForPharmacy(stored, context)).toMatchObject({ numberOfRefills: 0 });
+  });
+
   it('leaves the vitals out when the visit has none', () => {
     expect(prescriptionToOrderForPharmacy(stored, context)).not.toHaveProperty('vitals');
   });
