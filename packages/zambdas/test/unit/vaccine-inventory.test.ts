@@ -31,12 +31,14 @@ import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { performEffect as adjustPerformEffect } from '../../src/ehr/configuration/in-house-medications/adjust-medication-inventory/index';
 import { performEffect as getInventoryPerformEffect } from '../../src/ehr/configuration/in-house-medications/get-medication-inventory/index';
+import { performEffect as listPerformEffect } from '../../src/ehr/configuration/in-house-medications/list-medication-inventory/index';
 import { performEffect as receivePerformEffect } from '../../src/ehr/configuration/in-house-medications/receive-medication-shipment/index';
 
 vi.mock('utils/lib/fhir/getAllFhirSearchPages', () => ({
   getAllFhirSearchPages: vi.fn(async (params: any, oystehr: any) => oystehr.fhir.search(params).unbundle()),
 }));
 
+const today = '2026-11-20';
 const performer = 'Practitioner/nurse-1';
 
 const vaccine: Medication & { id: string } = {
@@ -562,6 +564,68 @@ describe('receive-medication-shipment for a vaccine', () => {
 
       expect(result.lot).toMatchObject({ lotNumber: 'Y0112', expirationDate: '2028-01-01', fundingSource: 'private' });
     });
+  });
+});
+
+describe('list-medication-inventory with vaccines', () => {
+  const privateLot = vaccineLot('lot-2', 10, {
+    lotNumber: 'Y0200',
+    expirationDate: '2028-01-11',
+    fundingSource: 'private',
+  });
+  const oystehrWithStock = (): MockOystehr =>
+    makeMockOystehr({
+      catalog: [medication, vaccine, retiredConfigVaccine],
+      lots: [vaccineLot('lot-1', 8), privateLot, medicationLot],
+    });
+
+  it('lists vaccines beside medications, each marked with its type, and never a retired config vaccine', async () => {
+    const oystehr = oystehrWithStock();
+
+    const { drugs } = await listPerformEffect(oystehr, { view: 'location', locationId: 'loc-a', today });
+
+    expect(drugs.map((drug) => [drug.name, drug.type, drug.countedAs, drug.onHand])).toEqual([
+      ['MMR', 'vaccine', 'dose', 18],
+      ['Ondansetron 4 MG/2ML', 'medication', 'vial', 6],
+    ]);
+    const catalogSearch = oystehr.fhir.search.mock.calls
+      .map(([call]) => call)
+      .find(
+        (call) =>
+          call.resourceType === 'Medication' &&
+          !call.params.some((param: any) => String(param.value).startsWith(INVENTORY_LOT_IDENTIFIER_SYSTEM))
+      );
+    expect(catalogSearch.params).toEqual([
+      { name: 'identifier', value: `${INVENTORY_MEDICATION_TYPE_CODE},${INVENTORY_VACCINE_TYPE_CODE}` },
+    ]);
+  });
+
+  it('gives each vaccine lot its funding source at a location, and a medication lot none', async () => {
+    const { drugs } = await listPerformEffect(oystehrWithStock(), { view: 'location', locationId: 'loc-a', today });
+
+    expect(drugs[0].lots.map((lot) => [lot.lotNumber, lot.fundingSource, lot.onHand, lot.unit])).toEqual([
+      ['Y0112', 'vfc', 8, 'dose'],
+      ['Y0200', 'private', 10, 'dose'],
+    ]);
+    expect(drugs[1].lots).toHaveLength(1);
+    expect(drugs[1].lots[0]).not.toHaveProperty('fundingSource');
+  });
+
+  it('shows a vaccine per location in the all-locations view, without lots', async () => {
+    const { drugs } = await listPerformEffect(oystehrWithStock(), { view: 'all-locations', today });
+
+    expect(drugs[0]).toMatchObject({ name: 'MMR', type: 'vaccine', onHand: 18, lots: [] });
+    expect(drugs[0].locations).toEqual([
+      { locationId: 'loc-a', locationName: 'Main Street', onHand: 18, earliestExpiration: '2027-07-11', markers: [] },
+    ]);
+  });
+
+  it('leaves out a vaccine whose inventory was switched off', async () => {
+    const oystehr = makeMockOystehr({ catalog: [{ ...vaccine, extension: undefined }, medication], lots: [] });
+
+    const { drugs } = await listPerformEffect(oystehr, { view: 'location', locationId: 'loc-a', today });
+
+    expect(drugs.map((drug) => drug.name)).toEqual(['Ondansetron 4 MG/2ML']);
   });
 });
 

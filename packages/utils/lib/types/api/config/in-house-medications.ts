@@ -281,6 +281,7 @@ export interface InventoryLotRow extends InventoryLot {
 export interface InventoryDrugRow {
   medicationId: string;
   name: string;
+  type: CatalogMedicationType;
   countedAs: MedicationCountedAs;
   use: MedicationUse;
   onHand: number;
