@@ -32,18 +32,21 @@ const latestEvent = (
   matches: (event: ErxEventDTO, index: number, events: ErxEventDTO[]) => boolean
 ): ErxEventDTO | undefined => prescription.events?.filter(matches).at(-1);
 
-// What ends a pharmacy's request: the provider's answer (approved, denied or pending), or the pharmacy withdrawing it.
+// What ends a pharmacy's request: the provider's final answer (approved or denied), or the pharmacy withdrawing it. A
+// pended request stays open, as its task does.
 const REQUEST_ANSWER_CODES: Record<string, string[]> = Object.fromEntries(
   ['renewal', 'change'].map((kind) => [
     `${kind}requested`,
-    ['approved', 'denied', 'pending', 'retracted'].map((answer) => `${kind}${answer}`),
+    ['approved', 'denied', 'retracted'].map((answer) => `${kind}${answer}`),
   ])
 );
 
-/** A pharmacy request a later event answered or withdrew. */
-const isAnsweredRequest = (event: ErxEventDTO, index: number, events: ErxEventDTO[]): boolean =>
-  !!REQUEST_ANSWER_CODES[event.code] &&
-  events.slice(index + 1).some((later) => REQUEST_ANSWER_CODES[event.code].includes(later.code));
+/** A pharmacy request with none of its kind left open: each answer ends one request, so there are as many answers. */
+const isAnsweredRequest = (event: ErxEventDTO, events: ErxEventDTO[]): boolean => {
+  const answers = REQUEST_ANSWER_CODES[event.code];
+  const count = (codes: string[]): number => events.filter((other) => codes.includes(other.code)).length;
+  return !!answers && count(answers) >= count([event.code]);
+};
 
 // The reason follows a fixed prefix in the eRx service's event text.
 const textAfter = (text: string | undefined, prefix: string): string | undefined =>
@@ -105,10 +108,10 @@ export const prescriptionStatusView = (
           detail: details.length ? `Cancel denied: ${details.join('; ')}` : 'Cancel denied',
         };
       }
-      // A request shows only while nothing answers it.
+      // A request shows only while one of its kind is still open.
       const fillEvent = latestEvent(
         prescription,
-        (event, index, events) => event.code in FILL_EVENT_TEXT && !isAnsweredRequest(event, index, events)
+        (event, _index, events) => event.code in FILL_EVENT_TEXT && !isAnsweredRequest(event, events)
       );
       return { chip: 'Sent', detail: fillEvent && FILL_EVENT_TEXT[fillEvent.code](fillEvent) };
     }

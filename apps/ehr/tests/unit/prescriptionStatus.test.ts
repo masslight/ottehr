@@ -104,20 +104,46 @@ describe('prescription status chip and latest event', () => {
       ),
       { chip: 'Sent', detail: `Dispensed ${DateTime.fromISO(DISPENSED_AT).toFormat('MM/dd')}` },
     ],
-    ...['renewaldenied', 'renewalpending', 'renewalretracted'].map(
+    ...['renewaldenied', 'renewalretracted'].map(
       (answer): AnsweredCase => [
         `renewal requested, then ${answer}`,
         rx('active', accepted, event('renewalrequested'), event(answer)),
         { chip: 'Sent', detail: undefined },
       ]
     ),
-    ...['changeapproved', 'changedenied', 'changepending', 'changeretracted'].map(
+    ...['changeapproved', 'changedenied', 'changeretracted'].map(
       (answer): AnsweredCase => [
         `change requested, then ${answer}`,
         rx('active', accepted, event('changerequested'), event(answer)),
         { chip: 'Sent', detail: undefined },
       ]
     ),
+    // Pending isn't a final answer: the request's task stays open (staging 5c57dae2).
+    ...['renewal', 'change'].map(
+      (kind): AnsweredCase => [
+        `${kind} requested, then pended`,
+        rx('active', accepted, event(`${kind}requested`), event(`${kind}pending`)),
+        { chip: 'Sent', detail: `${kind === 'renewal' ? 'Refill' : 'Change'} requested by the pharmacy` },
+      ]
+    ),
+    // One answer closes one request; the others stay open (staging 28828ee5).
+    [
+      'two renewals requested, one approved',
+      rx('active', accepted, event('renewalrequested'), event('renewalrequested'), event('renewalapproved')),
+      { chip: 'Sent', detail: 'Refill requested by the pharmacy' },
+    ],
+    [
+      'two renewals requested, both answered',
+      rx(
+        'active',
+        accepted,
+        event('renewalrequested'),
+        event('renewalrequested'),
+        event('renewalapproved'),
+        event('renewaldenied')
+      ),
+      { chip: 'Sent', detail: undefined },
+    ],
     [
       'renewal requested again after an answered one',
       rx('active', accepted, event('renewalrequested'), event('renewalapproved'), event('renewalrequested')),
