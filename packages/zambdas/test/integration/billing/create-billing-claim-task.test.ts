@@ -111,6 +111,7 @@ describe('create-billing-claim-task', () => {
     const { output } = await caller.zambda.execute({
       id: 'create-billing-claim-task',
       encounterId: billedEncounterId,
+      patientId,
     });
 
     expect(output).toEqual({ claimId });
@@ -122,6 +123,7 @@ describe('create-billing-claim-task', () => {
       await caller.zambda.execute({
         id: 'create-billing-claim-task',
         encounterId: unbilledEncounterId,
+        patientId,
       })
     ).output as { taskId: string };
     createdTaskId = output.taskId;
