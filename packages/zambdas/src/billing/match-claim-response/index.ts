@@ -26,10 +26,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const params = validateRequestParameters(input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const response = await performEffect(oystehr, {
-    ...params,
-    agent: resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets),
-  });
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, validatedInput);
 
   return {
     statusCode: 200,
@@ -37,11 +35,19 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
-export async function performEffect(
+interface MatchClaimResponseResources {
+  agent: ProvenanceAgent;
+  claim: Claim;
+  claimResponse: ClaimResponse;
+}
+
+export async function complexValidation(
   oystehr: Oystehr,
-  params: Params & { agent: ProvenanceAgent | Promise<ProvenanceAgent> }
-): Promise<ClaimResponse> {
-  const [claimResult, claimResponseResult, agentResult] = await Promise.allSettled([
+  params: Params,
+  authorizationHeader: string | undefined
+): Promise<MatchClaimResponseResources> {
+  const [agentResult, claimResult, claimResponseResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
     oystehr.fhir.get<Claim>({
       resourceType: 'Claim',
       id: params.claimId,
@@ -55,11 +61,18 @@ export async function performEffect(
         await assertClaimResponseEraNotVoided(oystehr, claimResponse);
         return claimResponse;
       }),
-    params.agent,
   ]);
-  const agent = settledValueOrThrow(agentResult);
-  const claim = settledValueOrThrow(claimResult);
-  const claimResponse = settledValueOrThrow(claimResponseResult);
+  return {
+    agent: settledValueOrThrow(agentResult),
+    claim: settledValueOrThrow(claimResult),
+    claimResponse: settledValueOrThrow(claimResponseResult),
+  };
+}
+
+export async function performEffect(
+  oystehr: Oystehr,
+  { agent, claim, claimResponse }: MatchClaimResponseResources
+): Promise<ClaimResponse> {
   const matched: ClaimResponse = {
     ...claimResponse,
     request: {

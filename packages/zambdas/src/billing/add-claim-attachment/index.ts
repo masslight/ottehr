@@ -1,4 +1,4 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Claim, ProvenanceAgent } from 'fhir/r4b';
 import { AddClaimAttachmentInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
@@ -12,9 +12,12 @@ import { attachClaimDocument } from '../claim-attachments';
 import { resolveClaimActor } from '../provenance';
 import { createBillingClient, fetchById } from '../shared';
 
-type AddClaimAttachmentParams = ValidatedZambdaInput<typeof AddClaimAttachmentInputSchema> & {
-  agent: ProvenanceAgent | Promise<ProvenanceAgent>;
-};
+type AddClaimAttachmentParams = ValidatedZambdaInput<typeof AddClaimAttachmentInputSchema>;
+
+interface ClaimAttachmentInput {
+  agent: ProvenanceAgent;
+  claim: FhirResourceReturnValue<Claim>;
+}
 
 let m2mToken: string;
 
@@ -22,23 +25,28 @@ export const index = wrapHandler('add-claim-attachment', async (input: ZambdaInp
   const params = validateWithSchema(AddClaimAttachmentInputSchema, input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const result = await performEffect(oystehr, {
-    ...params,
-    agent: resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets),
-  });
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const result = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(result) };
 });
 
+export async function complexValidation(
+  oystehr: Oystehr,
+  params: AddClaimAttachmentParams,
+  authorizationHeader: string | undefined
+): Promise<ClaimAttachmentInput> {
+  const [agentResult, claimResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    fetchById<Claim>(oystehr, 'Claim', params.claimId),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), claim: settledValueOrThrow(claimResult) };
+}
+
 export async function performEffect(
   oystehr: Oystehr,
-  params: AddClaimAttachmentParams
+  params: AddClaimAttachmentParams,
+  { agent, claim }: ClaimAttachmentInput
 ): Promise<AddClaimAttachmentResponse> {
-  const [claimResult, agentResult] = await Promise.allSettled([
-    fetchById<Claim>(oystehr, 'Claim', params.claimId),
-    params.agent,
-  ]);
-  const agent = settledValueOrThrow(agentResult);
-  const claim = settledValueOrThrow(claimResult);
   return attachClaimDocument({
     oystehr,
     claim,

@@ -33,57 +33,53 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
 
-  const response = await performEffect(
-    oystehr,
-    params,
-    complexValidation(oystehr, params, input.headers?.Authorization)
-  );
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
+
+interface UpdateBillingProviderInput {
+  agent: ProvenanceAgent | undefined;
+  provider: Practitioner | Organization;
+}
 
 // A claim-scoped edit (the claim screen editing a provider working copy) is recorded in that
 // claim's history, so it needs the acting user; master-screen edits carry no claim context and
 // keep working without a resolvable caller.
-async function complexValidation(
+export async function complexValidation(
   oystehr: Oystehr,
   params: UpdateBillingProviderParams,
   authorizationHeader: string | undefined
-): Promise<ProvenanceAgent | undefined> {
-  if (!params.claimId) return undefined;
-  return resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets);
+): Promise<UpdateBillingProviderInput> {
+  const [agentResult, providerResult] = await Promise.allSettled([
+    params.claimId ? resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets) : undefined,
+    params.kind === 'individual'
+      ? fetchById<Practitioner>(oystehr, 'Practitioner', params.providerId)
+      : fetchById<Organization>(oystehr, 'Organization', params.providerId),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), provider: settledValueOrThrow(providerResult) };
 }
 
 export async function performEffect(
   oystehr: Oystehr,
   params: UpdateBillingProviderParams,
-  callerAgent?: ProvenanceAgent | Promise<ProvenanceAgent | undefined>
+  { agent, provider }: UpdateBillingProviderInput
 ): Promise<{ id: string }> {
+  const before = structuredClone(provider);
   if (params.kind === 'individual') {
-    const [providerResult, agentResult] = await Promise.allSettled([
-      fetchById<Practitioner>(oystehr, 'Practitioner', params.providerId),
-      callerAgent,
-    ]);
-    const agent = settledValueOrThrow(agentResult);
-    const provider = settledValueOrThrow(providerResult);
-    const before = structuredClone(provider);
-    provider.name = [{ family: params.lastName, given: [params.firstName] }];
-    applyIdentifiersAndAddress(provider, params);
-    applyTags(provider, params.roles, params.license?.type);
-    setStateLicense(provider, params.license);
-    return save(oystehr, params, provider, before, agent);
+    const practitioner = provider as Practitioner;
+    practitioner.name = [{ family: params.lastName, given: [params.firstName] }];
+    applyIdentifiersAndAddress(practitioner, params);
+    applyTags(practitioner, params.roles, params.license?.type);
+    setStateLicense(practitioner, params.license);
+    return save(oystehr, params, practitioner, before, agent);
   }
 
-  const [providerResult, agentResult] = await Promise.allSettled([
-    fetchById<Organization>(oystehr, 'Organization', params.providerId),
-    callerAgent,
-  ]);
-  const agent = settledValueOrThrow(agentResult);
-  const provider = settledValueOrThrow(providerResult);
-  const before = structuredClone(provider);
-  provider.name = params.name;
-  applyIdentifiersAndAddress(provider, params);
-  applyTags(provider, params.roles, undefined);
-  return save(oystehr, params, provider, before, agent);
+  const organization = provider as Organization;
+  organization.name = params.name;
+  applyIdentifiersAndAddress(organization, params);
+  applyTags(organization, params.roles, undefined);
+  return save(oystehr, params, organization, before, agent);
 }
 
 // Claim-scoped edits write the update and its claim-history Provenance in one transaction;

@@ -23,8 +23,13 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createBillingClient(m2mToken, secrets);
 
+  console.group('complexValidation');
+  const validatedInput = await complexValidation(oystehr, params, userToken);
+  console.groupEnd();
+  console.debug('complexValidation success');
+
   console.group('performEffect');
-  const response = await performEffect(oystehr, params, complexValidation(oystehr, params, userToken));
+  const response = await performEffect(oystehr, params, validatedInput);
   console.groupEnd();
   console.debug('performEffect success', truncateForLog(response));
 
@@ -34,25 +39,28 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
-async function complexValidation(
+interface ClaimNoteInput {
+  agent: ProvenanceAgent;
+  claim: Claim;
+}
+
+export async function complexValidation(
   oystehr: Oystehr,
   params: AddClaimNoteParams,
   authorizationHeader: string | undefined
-): Promise<ProvenanceAgent> {
-  return resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets);
+): Promise<ClaimNoteInput> {
+  const [agentResult, claimResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    fetchById<Claim>(oystehr, 'Claim', params.claimId),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), claim: settledValueOrThrow(claimResult) };
 }
 
 export async function performEffect(
   oystehr: Oystehr,
   params: AddClaimNoteParams,
-  callerAgent: ProvenanceAgent | Promise<ProvenanceAgent>
+  { agent, claim }: ClaimNoteInput
 ): Promise<OkResponse> {
-  const [claimResult, agentResult] = await Promise.allSettled([
-    fetchById<Claim>(oystehr, 'Claim', params.claimId),
-    callerAgent,
-  ]);
-  const agent = settledValueOrThrow(agentResult);
-  const claim = settledValueOrThrow(claimResult);
   await commitClaimNote(oystehr, claim, params.message, agent);
 
   return { ok: true };

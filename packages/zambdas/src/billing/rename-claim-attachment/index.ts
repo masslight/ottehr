@@ -15,9 +15,12 @@ import { attachedClaimId } from '../claim-attachments';
 import { claimEventProvenanceRequest, resolveClaimActor } from '../provenance';
 import { createBillingClient, fetchById } from '../shared';
 
-type RenameClaimAttachmentParams = ValidatedZambdaInput<typeof RenameClaimAttachmentInputSchema> & {
-  agent: ProvenanceAgent | Promise<ProvenanceAgent>;
-};
+type RenameClaimAttachmentParams = ValidatedZambdaInput<typeof RenameClaimAttachmentInputSchema>;
+
+interface RenameClaimAttachmentInput {
+  agent: ProvenanceAgent;
+  documentReference: DocumentReference;
+}
 
 let m2mToken: string;
 
@@ -27,18 +30,20 @@ export const index = wrapHandler(
     const params = validateWithSchema(RenameClaimAttachmentInputSchema, input);
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
     const oystehr = createBillingClient(m2mToken, params.secrets);
-    await performEffect(oystehr, {
-      ...params,
-      agent: resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets),
-    });
+    const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+    await performEffect(oystehr, params, validatedInput);
     return { statusCode: 200, body: JSON.stringify({ ok: true }) };
   }
 );
 
-export async function performEffect(oystehr: Oystehr, params: RenameClaimAttachmentParams): Promise<void> {
-  const [documentReferenceResult, agentResult] = await Promise.allSettled([
+export async function complexValidation(
+  oystehr: Oystehr,
+  params: RenameClaimAttachmentParams,
+  authorizationHeader: string | undefined
+): Promise<RenameClaimAttachmentInput> {
+  const [agentResult, documentReferenceResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
     fetchById<DocumentReference>(oystehr, 'DocumentReference', params.documentReferenceId),
-    params.agent,
   ]);
   const agent = settledValueOrThrow(agentResult);
   const documentReference = settledValueOrThrow(documentReferenceResult);
@@ -46,6 +51,14 @@ export async function performEffect(oystehr: Oystehr, params: RenameClaimAttachm
   if (documentReference.status === RETIRED_ATTACHMENT_STATUS) {
     throw INVALID_INPUT_ERROR(`DocumentReference ${documentReference.id} was deleted`);
   }
+  return { agent, documentReference };
+}
+
+export async function performEffect(
+  oystehr: Oystehr,
+  params: RenameClaimAttachmentParams,
+  { agent, documentReference }: RenameClaimAttachmentInput
+): Promise<void> {
   const renamed: DocumentReference = {
     ...documentReference,
     content: renamedAttachmentContent(documentReference, params.name),

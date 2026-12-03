@@ -19,29 +19,37 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const params = validateRequestParameters(input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const response = await performEffect(
-    oystehr,
-    params,
-    resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets)
-  );
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
-export async function performEffect(
+interface SetClaimStatusInput {
+  agent: ProvenanceAgent;
+  value: string;
+  claim: Claim;
+}
+
+export async function complexValidation(
   oystehr: Oystehr,
   params: SetClaimStatusParams,
-  callerAgent: ProvenanceAgent | Promise<ProvenanceAgent>
-): Promise<{ ok: true }> {
-  const [claimResult, agentResult] = await Promise.allSettled([
+  authorizationHeader: string | undefined
+): Promise<SetClaimStatusInput> {
+  const [agentResult, claimResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
     (async () => {
       const value = assertValidClaimStatusField(params.field, params.value ?? null);
       return { value, claim: await fetchById<Claim>(oystehr, 'Claim', params.claimId) };
     })(),
-    callerAgent,
   ]);
-  const agent = settledValueOrThrow(agentResult);
-  const { value, claim } = settledValueOrThrow(claimResult);
+  return { agent: settledValueOrThrow(agentResult), ...settledValueOrThrow(claimResult) };
+}
 
+export async function performEffect(
+  oystehr: Oystehr,
+  params: SetClaimStatusParams,
+  { agent, value, claim }: SetClaimStatusInput
+): Promise<{ ok: true }> {
   const enteringNewStage =
     params.field === 'arStage' &&
     !!value &&

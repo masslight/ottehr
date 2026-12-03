@@ -20,37 +20,36 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
 
-  const response = await performEffect(
-    oystehr,
-    params,
-    complexValidation(oystehr, params, input.headers?.Authorization)
-  );
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
+
+interface UpdateBillingPatientInput {
+  agent: ProvenanceAgent | undefined;
+  patient: Patient;
+}
 
 // A claim-scoped edit (the claim screen editing the claim's patient working copy) is recorded in
 // that claim's history, so it needs the acting user; master-screen edits carry no claim context
 // and keep working without a resolvable caller.
-async function complexValidation(
+export async function complexValidation(
   oystehr: Oystehr,
   params: UpdateBillingPatientParams,
   authorizationHeader: string | undefined
-): Promise<ProvenanceAgent | undefined> {
-  if (!params.claimId) return undefined;
-  return resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets);
+): Promise<UpdateBillingPatientInput> {
+  const [agentResult, patientResult] = await Promise.allSettled([
+    params.claimId ? resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets) : undefined,
+    fetchById<Patient>(oystehr, 'Patient', params.patientId),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), patient: settledValueOrThrow(patientResult) };
 }
 
 export async function performEffect(
   oystehr: Oystehr,
   params: UpdateBillingPatientParams,
-  callerAgent?: ProvenanceAgent | Promise<ProvenanceAgent | undefined>
+  { agent, patient }: UpdateBillingPatientInput
 ): Promise<{ id: string }> {
-  const [patientResult, agentResult] = await Promise.allSettled([
-    fetchById<Patient>(oystehr, 'Patient', params.patientId),
-    callerAgent,
-  ]);
-  const agent = settledValueOrThrow(agentResult);
-  const patient = settledValueOrThrow(patientResult);
   const before = structuredClone(patient);
 
   patient.name = [{ family: params.lastName, given: [params.firstName] }];

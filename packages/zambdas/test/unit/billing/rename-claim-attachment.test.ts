@@ -1,14 +1,24 @@
 import Oystehr from '@oystehr/sdk';
 import { CLAIM_PROVENANCE_ACTIVITY } from 'utils/lib/types/data/billing/claim-history';
 import { Mock, vi } from 'vitest';
-import { performEffect } from '../../../src/billing/rename-claim-attachment';
+import { complexValidation, performEffect } from '../../../src/billing/rename-claim-attachment';
 import { fetchById } from '../../../src/billing/shared';
-import { claimHistoryRequest, historyChanges, TEST_AGENT } from './claim-history-fixtures';
+import { claimHistoryRequest, historyChanges } from './claim-history-fixtures';
 
 vi.mock('../../../src/billing/shared', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchById: vi.fn(),
 }));
+vi.mock('../../../src/billing/provenance', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaimActor: vi.fn(async () => (await import('./claim-history-fixtures')).TEST_AGENT),
+}));
+
+const rename = async (
+  oystehr: Oystehr,
+  params: Parameters<typeof performEffect>[1]
+): Promise<Awaited<ReturnType<typeof performEffect>>> =>
+  performEffect(oystehr, params, await complexValidation(oystehr, params, 'Bearer test-token'));
 
 function makeClient(): Oystehr {
   return {
@@ -31,11 +41,10 @@ describe('rename-claim-attachment', () => {
     });
     const oystehr = makeClient();
     await expect(() =>
-      performEffect(oystehr, {
+      rename(oystehr, {
         documentReferenceId: 'document-reference-id',
         name: 'File.new.pdf',
         secrets: {},
-        agent: TEST_AGENT,
       })
     ).rejects.toThrowErrorMatchingInlineSnapshot(`
       {
@@ -66,11 +75,10 @@ describe('rename-claim-attachment', () => {
     });
     const oystehr = makeClient();
     await expect(() =>
-      performEffect(oystehr, {
+      rename(oystehr, {
         documentReferenceId: 'document-reference-id',
         name: 'File.new.pdf',
         secrets: {},
-        agent: TEST_AGENT,
       })
     ).rejects.toThrowErrorMatchingInlineSnapshot(`
       {
@@ -102,11 +110,10 @@ describe('rename-claim-attachment', () => {
     });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
+      rename(oystehr, {
         documentReferenceId: 'document-reference-id',
         name: 'File.new.pdf',
         secrets: {},
-        agent: TEST_AGENT,
       })
     ).rejects.toMatchObject({
       message: 'DocumentReference document-reference-id was deleted',
@@ -137,11 +144,10 @@ describe('rename-claim-attachment', () => {
     });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
+      rename(oystehr, {
         documentReferenceId: 'document-reference-id',
         name: 'File.new.pdf',
         secrets: { PROJECT_API: 'https://project-api.zapehr.com/v1' },
-        agent: TEST_AGENT,
       })
     ).resolves.toBeUndefined();
     expect(oystehr.fhir.transaction).toBeCalledTimes(1);
@@ -209,13 +215,12 @@ describe('rename-claim-attachment', () => {
     });
     const oystehr = makeClient();
 
-    await performEffect(oystehr, {
+    await rename(oystehr, {
       documentReferenceId: 'document-reference-id',
       name: 'File.new.pdf',
       secrets: {
         PROJECT_API: 'https://project-api.zapehr.com/v1',
       },
-      agent: TEST_AGENT,
     });
 
     const [{ requests }] = (oystehr.fhir.transaction as Mock).mock.calls[0];

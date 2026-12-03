@@ -3,7 +3,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Coding, Encounter, PractitionerRole } from 'fhir/r4b';
 import { userMe } from 'utils/lib/auth/user-me.helper';
 import {
-  AssignPractitionerInput,
+  AssignPractitionerInputValidated,
   AssignPractitionerResponse,
 } from 'utils/lib/types/api/assign-practitioner/assign-practitioner.types';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -24,14 +24,9 @@ export const index = wrapHandler('assign-practitioner', async (input: ZambdaInpu
   const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
   console.log('Created Oystehr client');
 
-  const [validatedDataResult, userResult] = await Promise.allSettled([
-    complexValidation(oystehr, validatedParameters),
-    userMe(validatedParameters.userToken, validatedParameters.secrets),
-  ]);
-  const validatedData = settledValueOrThrow(validatedDataResult);
-  const user = settledValueOrThrow(userResult);
+  const validatedData = await complexValidation(oystehr, validatedParameters);
 
-  const response = await performEffect(oystehr, user, validatedData);
+  const response = await performEffect(oystehr, validatedData);
   return {
     statusCode: 200,
     body: JSON.stringify(response),
@@ -40,18 +35,23 @@ export const index = wrapHandler('assign-practitioner', async (input: ZambdaInpu
 
 export const complexValidation = async (
   oystehr: Oystehr,
-  params: AssignPractitionerInput
+  params: AssignPractitionerInputValidated
 ): Promise<{
   encounter: Encounter;
   appointment: Appointment;
   practitionerRole?: PractitionerRole;
   practitionerId: string;
   userRole: Coding[];
+  user: User;
 }> => {
   const { encounterId, practitionerId, userRole } = params;
   // todo: query practitionerRole array for this practitioner and determine if any matches for the encounter location
 
-  const visitResources = await getVisitResources(oystehr, encounterId);
+  const [visitResourcesResult, userResult] = await Promise.allSettled([
+    getVisitResources(oystehr, encounterId),
+    userMe(params.userToken, params.secrets),
+  ]);
+  const visitResources = settledValueOrThrow(visitResourcesResult);
   if (!visitResources) {
     throw new Error(`Visit resources are not properly defined for encounter ${encounterId}`);
   }
@@ -65,20 +65,21 @@ export const complexValidation = async (
     appointment,
     practitionerId,
     userRole,
+    user: settledValueOrThrow(userResult),
   };
 };
 
 export const performEffect = async (
   oystehr: Oystehr,
-  user: User,
   validatedData: {
     encounter: Encounter;
     appointment: Appointment;
     practitionerId: string;
     userRole: Coding[];
+    user: User;
   }
 ): Promise<AssignPractitionerResponse> => {
-  const { encounter, appointment, practitionerId, userRole } = validatedData;
+  const { encounter, appointment, practitionerId, userRole, user } = validatedData;
 
   await assignPractitionerIfPossible(oystehr, encounter, appointment, practitionerId, userRole, user);
 

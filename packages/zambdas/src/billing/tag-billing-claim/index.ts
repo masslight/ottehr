@@ -22,14 +22,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const params = validateWithSchema(TagBillingClaimInputSchema, input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const [agentResult, validationResult, claimResult] = await Promise.allSettled([
-    resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets),
-    complexValidation(oystehr, params),
-    fetchById<Claim>(oystehr, 'Claim', params.claimId),
-  ]);
-  const agent = settledValueOrThrow(agentResult);
-  settledValueOrThrow(validationResult);
-  const claim = settledValueOrThrow(claimResult);
+  const { agent, claim } = await complexValidation(oystehr, params, input.headers?.Authorization);
   const response = await performEffect(oystehr, params, claim, agent);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
@@ -38,12 +31,27 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 // tags; this closes the API path). Removal stays unrestricted so an orphaned tag — one whose
 // definition was deleted — can still be taken off a claim. System-managed tags are built into the
 // system and always allowed.
-export async function complexValidation(oystehr: Oystehr, params: TagBillingClaimParams): Promise<void> {
+export async function assertTagCanBeAdded(oystehr: Oystehr, params: TagBillingClaimParams): Promise<void> {
   if (params.action !== 'add' || isSystemManagedTagName(params.tagName)) return;
   const defined = await fetchDefinedTagNames(oystehr);
   if (!defined.has(params.tagName)) {
     throw INVALID_INPUT_ERROR(`unknown tag "${params.tagName}" — create it on the Tags page first`);
   }
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  params: TagBillingClaimParams,
+  authorizationHeader: string | undefined
+): Promise<{ agent: ProvenanceAgent; claim: Claim }> {
+  const [agentResult, tagResult, claimResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    assertTagCanBeAdded(oystehr, params),
+    fetchById<Claim>(oystehr, 'Claim', params.claimId),
+  ]);
+  const agent = settledValueOrThrow(agentResult);
+  settledValueOrThrow(tagResult);
+  return { agent, claim: settledValueOrThrow(claimResult) };
 }
 
 async function performEffect(
