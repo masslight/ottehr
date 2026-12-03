@@ -32,6 +32,7 @@ import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useRef, useSt
 import { useNavigate } from 'react-router-dom';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { CODE_SYSTEM_CLAIM_TYPE_CODES } from 'utils/lib/helpers/rcm/constants';
+import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
 import { EXPORT_CLAIMS_MATCH_LIMIT } from 'utils/lib/types/data/billing/billing.constants';
 import {
   CLAIM_SORT_FIELDS,
@@ -84,6 +85,12 @@ import {
 } from '../api/api';
 import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
 import { ClaimStatusFields } from '../components/claim/ClaimStatusFields';
+import {
+  ClaimServiceLineFilter,
+  ClaimServiceLineFilterValue,
+  EMPTY_SERVICE_LINE_FILTER,
+  hasServiceLineFilterValue,
+} from '../components/ClaimServiceLineFilter';
 import { ClaimStatusValueChip } from '../components/ClaimStatusValueChip';
 import { ClaimTagFilter } from '../components/ClaimTagFilter';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -110,6 +117,11 @@ const CLAIM_TYPE_OPTIONS: { value: ClaimTypeCode; label: string }[] = [
   { value: 'institutional', label: 'Institutional' },
 ];
 
+const PLAN_TYPE_OPTIONS: { value: string; label: string }[] = VALUE_SETS.insuranceTypeOptions.map((option) => ({
+  value: option.candidCode,
+  label: option.label,
+}));
+
 interface Filters {
   searchText?: string;
   arStage?: string[];
@@ -117,6 +129,7 @@ interface Filters {
   tag?: string[];
   tagMatch?: ClaimTagMatch;
   excludeTag?: string[];
+  planType?: string[];
   createdFrom?: string;
   createdTo?: string;
   serviceDateFrom?: string;
@@ -126,6 +139,9 @@ interface Filters {
   patientId?: string[];
   type?: ClaimTypeCode[];
   service?: string[];
+  cptCode?: string[];
+  modifier?: string[];
+  placeOfService?: string[];
 }
 
 function toSearchParams(filters: Filters): ExportBillingClaimsInput {
@@ -136,6 +152,7 @@ function toSearchParams(filters: Filters): ExportBillingClaimsInput {
   if (filters.tag?.length) params.tag = filters.tag;
   if (filters.tag?.length && filters.tagMatch === 'all') params.tagMatch = 'all';
   if (filters.excludeTag?.length) params.excludeTag = filters.excludeTag;
+  if (filters.planType?.length) params.planType = filters.planType;
   if (filters.createdFrom) params.createdFrom = filters.createdFrom;
   if (filters.createdTo) params.createdTo = filters.createdTo;
   if (filters.serviceDateFrom) params.serviceDateFrom = filters.serviceDateFrom;
@@ -145,6 +162,9 @@ function toSearchParams(filters: Filters): ExportBillingClaimsInput {
   if (filters.patientId?.length) params.patientId = filters.patientId;
   if (filters.type?.length) params.type = filters.type;
   if (filters.service?.length) params.service = filters.service;
+  if (filters.cptCode?.length) params.cptCode = filters.cptCode;
+  if (filters.modifier?.length) params.modifier = filters.modifier;
+  if (filters.placeOfService?.length) params.placeOfService = filters.placeOfService;
   return params;
 }
 
@@ -180,6 +200,7 @@ interface StoredClaimsListFilters {
   // Optional: filters kept before tags could be excluded or all-matched don't have them.
   tagMatch?: ClaimTagMatch;
   excludeTagFilter?: string[];
+  planTypeFilter?: string[];
   createdFrom: string;
   createdTo: string;
   serviceDateFrom: string;
@@ -188,6 +209,9 @@ interface StoredClaimsListFilters {
   selectedPatients: StoredPatientOption[];
   typeFilter: ClaimTypeCode[];
   selectedServices: BillingService[];
+  cptCodeFilter?: string[];
+  modifierFilter?: string[];
+  placeOfServiceFilter?: string[];
   paginationModel: GridPaginationModel;
   layout?: ClaimsListLayout;
 }
@@ -215,6 +239,9 @@ function loadStoredClaimsListFilters(): StoredClaimsListFilters | null {
   }
 }
 
+const storedList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+
 function storedToFilters(stored: StoredClaimsListFilters): ClaimsListFilters {
   return normalizeClaimsListFilters({
     searchText: stored.searchText,
@@ -223,8 +250,12 @@ function storedToFilters(stored: StoredClaimsListFilters): ClaimsListFilters {
     tag: stored.tagFilter,
     tagMatch: stored.tagMatch,
     excludeTag: Array.isArray(stored.excludeTagFilter) ? stored.excludeTagFilter : [],
+    planType: Array.isArray(stored.planTypeFilter) ? stored.planTypeFilter : [],
     type: stored.typeFilter,
     service: stored.selectedServices.map((sv) => sv.name),
+    cptCode: storedList(stored.cptCodeFilter),
+    modifier: storedList(stored.modifierFilter),
+    placeOfService: storedList(stored.placeOfServiceFilter),
     createdFrom: stored.createdFrom,
     createdTo: stored.createdTo,
     serviceDateFrom: stored.serviceDateFrom,
@@ -243,6 +274,7 @@ function stateToStored({ filters, layout, paginationModel }: ClaimsListViewState
     tagFilter: filters.tag ?? [],
     tagMatch: filters.tagMatch,
     excludeTagFilter: filters.excludeTag ?? [],
+    planTypeFilter: filters.planType ?? [],
     createdFrom: filters.createdFrom ?? '',
     createdTo: filters.createdTo ?? '',
     serviceDateFrom: filters.serviceDateFrom ?? '',
@@ -251,6 +283,9 @@ function stateToStored({ filters, layout, paginationModel }: ClaimsListViewState
     selectedPatients: filters.patients ?? [],
     typeFilter: filters.type ?? [],
     selectedServices: (filters.service ?? []).map((name) => ({ name })),
+    cptCodeFilter: filters.cptCode ?? [],
+    modifierFilter: filters.modifier ?? [],
+    placeOfServiceFilter: filters.placeOfService ?? [],
     paginationModel,
     layout,
   };
@@ -328,7 +363,7 @@ const currencyCol = (field: string, headerName: string, width: number): GridColD
   width,
   align: 'right',
   headerAlign: 'right',
-  valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+  valueFormatter: (value: number) => formatCurrency(value),
 });
 
 const statusColumns: GridColDef[] = CLAIM_STATUS_FIELDS.map((field) => ({
@@ -336,7 +371,8 @@ const statusColumns: GridColDef[] = CLAIM_STATUS_FIELDS.map((field) => ({
   headerName: field.label,
   width: field.key === 'arStage' ? 170 : 160,
   sortable: false,
-  valueGetter: (params) => (params.row as BillingClaimItem).statuses?.[field.key] ?? '',
+  valueGetter: (_value, row: BillingClaimItem) => row.statuses?.[field.key] ?? '',
+  display: 'flex',
   renderCell: ({ value }) => <ClaimStatusValueChip field={field} code={value as string} />,
 }));
 
@@ -351,24 +387,25 @@ const allColumns: GridColDef[] = [
     field: 'type',
     headerName: 'Claim Type',
     minWidth: 130,
-    valueFormatter: (params: { value: string }) => formatAntCaseString(params.value),
+    valueFormatter: (value: string) => formatAntCaseString(value),
   },
   {
     field: 'service',
     headerName: 'Service',
     minWidth: 130,
-    valueFormatter: (params: { value: string }) => formatAntCaseString(params.value),
+    valueFormatter: (value: string) => formatAntCaseString(value),
   },
   currencyCol('billed', 'Billed', 100),
   currencyCol('allowed', 'Allowed', 100),
   currencyCol('insurancePaid', 'Insurance Paid', 120),
   {
     ...currencyCol('patientResp', 'Patient Resp', 110),
-    valueFormatter: (params: { value: number | null }) => formatPatientResp(params.value),
+    valueFormatter: (value: number | null) => formatPatientResp(value),
   },
   currencyCol('patientPaid', 'Patient Paid', 110),
   {
     ...currencyCol('claimBalance', 'Claim Balance', 120),
+    display: 'flex',
     renderCell: ({ value, row }) => {
       const hint = provisionalBalanceHint(row as BillingClaimItem);
       return (
@@ -524,9 +561,15 @@ export function ClaimsListView({
     (initialFilters?.patients ?? []).map(toBillingPatientOption)
   );
   const [typeFilter, setTypeFilter] = useState<ClaimTypeCode[]>(initialFilters?.type ?? []);
+  const [planTypeFilter, setPlanTypeFilter] = useState<string[]>(initialFilters?.planType ?? []);
   const [selectedServices, setSelectedServices] = useState<BillingService[]>(
     (initialFilters?.service ?? []).map((name) => ({ name }))
   );
+  const [serviceLineFilter, setServiceLineFilter] = useState<ClaimServiceLineFilterValue>({
+    cptCode: initialFilters?.cptCode ?? [],
+    modifier: initialFilters?.modifier ?? [],
+    placeOfService: initialFilters?.placeOfService ?? [],
+  });
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nioDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -615,7 +658,11 @@ export function ClaimsListView({
       nonInsurancePayerId: overrides?.nonInsurancePayerId ?? selectedNios.map((n) => n.id),
       patientId: overrides?.patientId ?? patientIds(selectedPatients),
       type: overrides?.type ?? typeFilter,
+      planType: overrides?.planType ?? planTypeFilter,
       service: overrides?.service ?? selectedServices.map((sv) => sv.name),
+      cptCode: overrides?.cptCode ?? serviceLineFilter.cptCode,
+      modifier: overrides?.modifier ?? serviceLineFilter.modifier,
+      placeOfService: overrides?.placeOfService ?? serviceLineFilter.placeOfService,
     }),
     [
       searchText,
@@ -632,7 +679,9 @@ export function ClaimsListView({
       selectedNios,
       selectedPatients,
       typeFilter,
+      planTypeFilter,
       selectedServices,
+      serviceLineFilter,
     ]
   );
 
@@ -663,7 +712,11 @@ export function ClaimsListView({
         tagMatch,
         excludeTag: excludeTagFilter,
         type: typeFilter,
+        planType: planTypeFilter,
         service: selectedServices.map((sv) => sv.name),
+        cptCode: serviceLineFilter.cptCode,
+        modifier: serviceLineFilter.modifier,
+        placeOfService: serviceLineFilter.placeOfService,
         createdFrom,
         createdTo,
         serviceDateFrom,
@@ -681,7 +734,9 @@ export function ClaimsListView({
       tagMatch,
       excludeTagFilter,
       typeFilter,
+      planTypeFilter,
       selectedServices,
+      serviceLineFilter,
       createdFrom,
       createdTo,
       serviceDateFrom,
@@ -748,7 +803,9 @@ export function ClaimsListView({
     setSelectedNios([]);
     setSelectedPatients([]);
     setTypeFilter([]);
+    setPlanTypeFilter([]);
     setSelectedServices([]);
+    setServiceLineFilter(EMPTY_SERVICE_LINE_FILTER);
     const resetPage = { ...paginationModel, page: 0 };
     setPaginationModel(resetPage);
     void fetchClaims({}, resetPage);
@@ -772,7 +829,9 @@ export function ClaimsListView({
     selectedNios.length ||
     selectedPatients.length ||
     typeFilter.length ||
-    selectedServices.length;
+    planTypeFilter.length ||
+    selectedServices.length ||
+    hasServiceLineFilterValue(serviceLineFilter);
 
   const selectedInvoiceableClaim =
     selected.length === 1
@@ -1043,6 +1102,17 @@ export function ClaimsListView({
           }}
         />
 
+        <MultiSelectFilter
+          label="Plan Type"
+          options={PLAN_TYPE_OPTIONS}
+          value={planTypeFilter}
+          minWidth={160}
+          onChange={(value) => {
+            setPlanTypeFilter(value);
+            applyFilters({ planType: value });
+          }}
+        />
+
         <Autocomplete
           multiple
           disableCloseOnSelect
@@ -1059,6 +1129,14 @@ export function ClaimsListView({
           renderInput={(params) => <TextField {...params} label="Service" />}
           isOptionEqualToValue={(o, v) => o.name === v.name}
           sx={{ minWidth: 180, maxWidth: 300 }}
+        />
+
+        <ClaimServiceLineFilter
+          value={serviceLineFilter}
+          onChange={(next) => {
+            setServiceLineFilter(next);
+            applyFilters(next);
+          }}
         />
 
         <ClaimTagFilter

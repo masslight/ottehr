@@ -1,5 +1,4 @@
-import { LoadingButton } from '@mui/lab';
-import { Divider, Stack } from '@mui/material';
+import { Button, Divider, Stack } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -281,7 +280,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
                 )}
                 {orderId && (
                   <>
-                    <LoadingButton
+                    <Button
                       variant="outlined"
                       color="error"
                       size="large"
@@ -290,7 +289,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
                       sx={ROUNDED_BUTTON_SX}
                     >
                       Delete Order
-                    </LoadingButton>
+                    </Button>
                     <CustomDialog
                       open={isDeleteDialogOpen}
                       handleClose={() => setIsDeleteDialogOpen(false)}
@@ -305,7 +304,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
                   </>
                 )}
               </Stack>
-              <LoadingButton
+              <Button
                 disabled={isOrderLoading || isOrderSaved || isReadOnly}
                 loading={isOrderSaving}
                 variant="contained"
@@ -316,7 +315,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
                 data-testid={dataTestIds.orderVaccinePage.orderVaccineButton}
               >
                 {orderId ? 'Save changes' : 'Order Immunization'}
-              </LoadingButton>
+              </Button>
             </Stack>
           </Stack>
         </AccordionCard>

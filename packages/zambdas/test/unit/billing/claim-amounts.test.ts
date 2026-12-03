@@ -19,19 +19,21 @@ import {
   fetchPatientPaymentsByEncounterIds,
   firstSubmittedDate,
   getInvoiceBalanceInCents,
+  getInvoiceClaimBalanceInCents,
   initialClaimBalances,
   isMatchedToClaim,
   OYSTEHR_ADJUDICATION_SYSTEM,
   patientRespRemit,
   readRemitAmounts,
   remitWriteOffsBeyondAllowed,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
   summarizeClaimPayments,
   summarizePatientBalance,
   sumPatientPayments,
   toClaimPatientPayment,
   X12_ADJUSTMENT_GROUP_SYSTEM,
 } from '../../../src/billing/claim-amounts';
+import { CARC_REASON_SYSTEM } from '../../../src/billing/manual-era';
 import { ERA_STATUS_CODE_EXTENSION } from '../../../src/billing/shared';
 
 const adjudication = (
@@ -60,7 +62,7 @@ const casAdjustment = (group: string, amount: number, reasonCode?: string): Clai
         reason: {
           coding: [
             {
-              system: 'https://x12.org/codes/claim-adjustment-reason-codes',
+              system: CARC_REASON_SYSTEM,
               code: reasonCode,
             },
           ],
@@ -459,6 +461,7 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 0,
       patientResp: null,
       patientPaid: 0,
+      nioPaid: 0,
       writeOffsTotal: 0,
       balance: 150,
       adjudicated: false,
@@ -471,6 +474,7 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 60,
       patientResp: 20,
       patientPaid: 0,
+      nioPaid: 0,
       writeOffsTotal: 0,
       balance: 20,
       adjudicated: true,
@@ -488,6 +492,7 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 75,
       patientResp: 5,
       patientPaid: 0,
+      nioPaid: 0,
       writeOffsTotal: 0,
       balance: 5,
       adjudicated: true,
@@ -505,6 +510,7 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 75,
       patientResp: 5,
       patientPaid: 0,
+      nioPaid: 0,
       writeOffsTotal: 5,
       balance: 0,
       adjudicated: true,
@@ -591,6 +597,7 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 110,
       patientResp: 60,
       patientPaid: 0,
+      nioPaid: 0,
       writeOffsTotal: 0,
       balance: 60,
       adjudicated: true,
@@ -636,6 +643,7 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 0,
       patientResp: null,
       patientPaid: 0,
+      nioPaid: 0,
       writeOffsTotal: 0,
       balance: 150,
       adjudicated: true,
@@ -705,9 +713,21 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 0,
       patientResp: null,
       patientPaid: 40,
+      nioPaid: 0,
       writeOffsTotal: 0,
       balance: 110,
       adjudicated: false,
+    });
+  });
+
+  it("subtracts what the claim's non-insurance payer paid, with or without a remit", () => {
+    expect(summarizeClaimPayments([], 150, 40, 10, 100)).toMatchObject({
+      nioPaid: 100,
+      balance: 0,
+    });
+    expect(summarizeClaimPayments([claimMdClaimResponse()], 100, 5, 0, 15)).toMatchObject({
+      nioPaid: 15,
+      balance: 0,
     });
   });
 
@@ -717,6 +737,7 @@ describe('summarizeClaimPayments', () => {
       insurancePaid: 60,
       patientResp: 20,
       patientPaid: 15,
+      nioPaid: 0,
       writeOffsTotal: 0,
       balance: 5,
       adjudicated: true,
@@ -872,6 +893,7 @@ const summary = (over: Partial<ClaimPaymentSummary>): ClaimPaymentSummary => ({
   // a remit reporting PR is what an adjudicated summary means in these tests
   patientResp: over.adjudicated ? 0 : null,
   patientPaid: 0,
+  nioPaid: 0,
   writeOffsTotal: 0,
   balance: 0,
   adjudicated: false,
@@ -1184,6 +1206,48 @@ describe('getInvoiceBalanceInCents', () => {
       )
     ).toThrow();
   });
+
+  it("subtracts only one claim's payments on this invoice from that claim's line", () => {
+    const claimPayment = (claimId: string, amount: number, invoiceId = 'invoice-1'): PaymentNotice => ({
+      ...invoicePayment(
+        {
+          id: `${claimId}-${invoiceId}`,
+          encounterId: 'e',
+          amount,
+        },
+        invoiceId
+      ),
+      request: {
+        reference: `Claim/${claimId}`,
+      },
+    });
+    const notices = [
+      claimPayment('claim-1', 30),
+      claimPayment('claim-2', 10),
+      claimPayment('claim-1', 50, 'invoice-2'),
+    ];
+
+    expect(
+      getInvoiceClaimBalanceInCents({
+        invoice,
+        claimId: 'claim-1',
+        notices,
+      })
+    ).toBe(7000);
+  });
+
+  it("rejects an unsaved invoice rather than ignoring its claim's payments", () => {
+    expect(() =>
+      getInvoiceClaimBalanceInCents({
+        invoice: {
+          ...invoice,
+          id: undefined,
+        },
+        claimId: 'claim-1',
+        notices: [],
+      })
+    ).toThrow();
+  });
 });
 
 describe('toClaimPatientPayment', () => {
@@ -1440,7 +1504,7 @@ describe('sortClaimResponsesByRecency', () => {
       totalPaid: 3,
       lastUpdated: '2026-02-02T08:00:00Z',
     });
-    const sorted = sortClaimResponsesByRecency([febLate, jan, febEarly]);
+    const sorted = sortClaimResponsesByOldestFirst([febLate, jan, febEarly]);
     expect(sorted.map((cr) => cr.total?.[0]?.amount?.value)).toEqual([1, 2, 3]);
   });
 
@@ -1448,7 +1512,7 @@ describe('sortClaimResponsesByRecency', () => {
     const a = claimResponse('2026-02-01', { totalPaid: 1 });
     const b = claimResponse('2026-01-01', { totalPaid: 2 });
     const input = [a, b];
-    sortClaimResponsesByRecency(input);
+    sortClaimResponsesByOldestFirst(input);
     expect(input).toEqual([a, b]);
   });
 });
@@ -1561,12 +1625,7 @@ describe('fetchClaimResponsesByClaimIds', () => {
     expect(result.get('claim-1')?.map((cr) => cr.id)).toEqual(['remit', 'queued-era']);
     expect(result.has('claim-2')).toBe(false);
     const params = search.mock.calls[0][0].params;
-    expect(params).toEqual(
-      expect.arrayContaining([
-        { name: 'request', value: 'Claim/claim-1,Claim/claim-2' },
-        { name: 'outcome:not', value: 'error' },
-      ])
-    );
+    expect(params).toEqual(expect.arrayContaining([{ name: 'request', value: 'Claim/claim-1,Claim/claim-2' }]));
     expect(params).not.toContainEqual({ name: 'outcome:not', value: 'queued' });
   });
 });

@@ -19,12 +19,12 @@ import {
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
   VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
 import { CvxVaccine } from 'utils/lib/types/data/immunization/vaccine-codes';
-import { getCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 
 export const CONTAINED_MEDICATION_ID = 'medication';
@@ -53,15 +53,15 @@ export async function updateOrderDetails(
     (e) => e.url === IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL
   )?.valueString;
 
-  // An order placed before the vaccine list keeps its vaccine (a copy of a retired config Medication) until
-  // the user picks another one, which has to come from the list.
   if (medication.id !== currentMedicationId) {
-    const vaccine = getCvxVaccine(medication.id);
+    const vaccine = findCvxVaccine(medication.id);
     if (!vaccine) {
-      throw INVALID_INPUT_ERROR(`Vaccine "${medication.name ?? medication.id}" is not in the vaccine list`);
+      throw INVALID_INPUT_ERROR(
+        `"${medication.name || medication.id}" is not in the vaccine list, pick another vaccine`
+      );
     }
     medicationAdministration.medicationReference = { reference: '#' + CONTAINED_MEDICATION_ID };
-    medicationAdministration.contained = [createOrderVaccineMedication(vaccine)];
+    medicationAdministration.contained = [makeVaccineMedication(vaccine)];
   }
 
   const containedMed = getContainedMedication(medicationAdministration);
@@ -155,8 +155,7 @@ export async function updateOrderDetails(
   ];
 }
 
-/** The order's own Medication for a vaccine from the list: its name, its CVX code and the id the order form reads back. */
-export function createOrderVaccineMedication(vaccine: CvxVaccine): Medication {
+export function makeVaccineMedication(vaccine: CvxVaccine): Medication {
   return {
     resourceType: 'Medication',
     id: CONTAINED_MEDICATION_ID,
@@ -177,7 +176,7 @@ export function createOrderVaccineMedication(vaccine: CvxVaccine): Medication {
 export function getOrderVaccineCvx(medication: Medication): string | undefined {
   const vaccineId = medication.extension?.find((e) => e.url === IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL)
     ?.valueString;
-  const listedVaccine = getCvxVaccine(vaccineId);
+  const listedVaccine = findCvxVaccine(vaccineId);
   if (listedVaccine) return listedVaccine.cvx;
   for (const extension of medication.extension ?? []) {
     if (extension.url !== VACCINE_ADMINISTRATION_CODES_EXTENSION_URL) continue;

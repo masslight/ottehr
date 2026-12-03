@@ -1,5 +1,4 @@
-import { LoadingButton } from '@mui/lab';
-import { Divider, Skeleton, Stack } from '@mui/material';
+import { Button, Divider, Skeleton, Stack } from '@mui/material';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useState } from 'react';
@@ -216,7 +215,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
               <OrderStatusChip status={order.status} />
               {order.status !== 'cancelled' && !isReadOnly && (
                 <>
-                  <LoadingButton
+                  <Button
                     variant="outlined"
                     color="error"
                     size="large"
@@ -228,7 +227,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
                     }}
                   >
                     Delete Order
-                  </LoadingButton>
+                  </Button>
                   <CustomDialog
                     open={isDeleteDialogOpen}
                     handleClose={() => setIsDeleteDialogOpen(false)}

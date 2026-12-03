@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import type { BlankOption } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { cleanupProperties } from 'src/helpers/misc.helper';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
   CreateUpdateImmunizationOrderRequest,
@@ -9,7 +10,7 @@ import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
-import { getCvxVaccine, getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
+import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
 
 /** What the immunization form holds, in the shape the create endpoint takes: the order's details and the
  * administration details that can be entered at order time. */
@@ -59,7 +60,7 @@ export const applyImmunizationQuickPick = (
     ...values.details,
     ...(applyOrderDetails && {
       // A quick pick saved against a vaccine that is not in the list leaves the vaccine for the user to pick.
-      medication: getCvxVaccine(quickPick.vaccine?.id) ? quickPick.vaccine : undefined,
+      medication: findCvxVaccine(quickPick.vaccine?.id) ? quickPick.vaccine : undefined,
       dose: quickPick.dose,
       units: quickPick.units,
       route: quickPick.route,
@@ -91,7 +92,7 @@ export const immunizationQuickPickFrom = (
   location: details.location,
   manufacturer: details.manufacturer,
   instructions: details.instructions,
-  cvx: getCvxVaccine(details.medication?.id)?.cvx,
+  cvx: findCvxVaccine(details.medication?.id)?.cvx,
   mvx: administrationDetails.mvx,
   cptCodes: administrationDetails.cptCodes,
   ndc: administrationDetails.ndc,
@@ -120,7 +121,7 @@ export const administrationErrors = (
   recordedCvx: string | undefined
 ): string[] => {
   const errors: string[] = [];
-  if (details.medication?.id && !getCvxVaccine(details.medication.id) && !recordedCvx?.trim()) {
+  if (details.medication?.id && !findCvxVaccine(details.medication.id) && !recordedCvx?.trim()) {
     errors.push('Pick the immunization from the list: this one has no CVX code');
   }
   if (!administrationDetails.administeredDateTime) errors.push('Enter the date and time given');

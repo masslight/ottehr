@@ -9,14 +9,11 @@ import {
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
 
-// A vaccine from the vaccine list (CVX_VACCINES): its id is its CVX code.
-const VACCINE = { id: '115', name: 'Tdap' };
-
 // Happy path for administer-immunization-order: administer an existing immunization
 // order (type 'administered'), which requires the full administrationDetails
 // (mvx/ndc/lot/expDate/administeredDateTime/visGivenDate); the CVX code is the
-// vaccine's own and is recorded by the endpoint. Sets up an order and removes it
-// afterwards. FHIR-only.
+// vaccine's own and is recorded by the endpoint. Sets up an order for a vaccine
+// from the CVX list and removes it afterwards. FHIR-only.
 describe('administer-immunization-order integration — happy path', () => {
   let oystehrAdmin: Oystehr;
   let oystehrProvider: Oystehr;
@@ -37,7 +34,7 @@ describe('administer-immunization-order integration — happy path', () => {
       id: 'create-update-immunization-order',
       encounterId: base.encounter.id,
       details: {
-        medication: VACCINE,
+        medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative' },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },
@@ -60,7 +57,7 @@ describe('administer-immunization-order integration — happy path', () => {
       orderId,
       type: 'administered',
       details: {
-        medication: VACCINE,
+        medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative' },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },
@@ -86,7 +83,7 @@ describe('administer-immunization-order integration — happy path', () => {
         orderId,
         type: 'administered',
         details: {
-          medication: VACCINE,
+          medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative' },
           dose: '0.5',
           units: 'mL',
           orderedProvider: { id: practitionerId, name: 'M2M Client' },
@@ -121,7 +118,7 @@ describe('administer-immunization-order integration — happy path', () => {
       orderId,
       type: 'administered',
       details: {
-        medication: VACCINE,
+        medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative' },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },

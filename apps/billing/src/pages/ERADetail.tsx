@@ -31,6 +31,7 @@ import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ERA_SOURCE } from 'utils/lib/types/data/billing/billing.constants';
 import { EraClaimListItem, EraDetailResponse, EraPayee } from 'utils/lib/types/data/billing/billing.types';
+import { ERA_SOURCE_LABELS, paymentMethodLabel } from 'utils/lib/types/data/billing/era';
 import { formatCurrency, formatTaxId } from 'utils/lib/utils/convert';
 import { downloadEraAttachment, getBillingEraDetail, unmatchClaimResponse, voidBillingEra } from '../api/api';
 import { AttachmentsSection } from '../components/attachments/AttachmentsSection';
@@ -41,7 +42,6 @@ import { MatchClaimDialog } from '../components/MatchClaimDialog';
 import { ReadOnlySection } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
 import { formatPatientResp } from '../constants/claimStatus';
-import { ERA_SOURCE_LABELS, paymentMethodLabel } from '../constants/era';
 import { useApiClients } from '../hooks/useAppClients';
 import { formatDate } from '../utils/format';
 
@@ -58,7 +58,7 @@ const currencyCol = (field: string, headerName: string, width: number): GridColD
   width,
   align: 'right',
   headerAlign: 'right',
-  valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+  valueFormatter: (value: number) => formatCurrency(value),
 });
 
 export default function ERADetail(): ReactElement {
@@ -91,6 +91,7 @@ export default function ERADetail(): ReactElement {
       field: 'claimId',
       headerName: 'Claim ID',
       width: 320,
+      display: 'flex',
       renderCell: ({ value, row }) => {
         if (!row.matched) {
           if (voided) return '—';
@@ -117,7 +118,7 @@ export default function ERADetail(): ReactElement {
     currencyCol('posted', 'Posted', 100),
     {
       ...currencyCol('patientResp', 'Patient Resp', 110),
-      valueFormatter: (params: { value: number | null }) => formatPatientResp(params.value),
+      valueFormatter: (value: number | null) => formatPatientResp(value),
     },
     {
       // whether the remit claim is matched to a claim in the system; the FHIR outcome every ERA
@@ -125,7 +126,8 @@ export default function ERADetail(): ReactElement {
       field: 'matched',
       headerName: 'Status',
       width: 140,
-      valueGetter: (params: { row: EraClaimListItem }) => (params.row.matched ? 'Matched' : 'Unmatched'),
+      valueGetter: (_value: unknown, row: EraClaimListItem) => (row.matched ? 'Matched' : 'Unmatched'),
+      display: 'flex',
       renderCell: ({ row }) => (
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Chip

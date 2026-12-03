@@ -15,6 +15,7 @@ import { STATE_CODES } from '../../common';
 import {
   BILLING_INVOICE_LIMITS,
   BILLING_INVOICE_LIST_STATUSES,
+  BILLING_INVOICE_PAYMENT_METHODS,
   BILLING_MANUAL_PAYMENT_METHODS,
   BILLING_TASK_STATUSES,
   DRUG_UNIT_CODE_VALUES,
@@ -95,6 +96,12 @@ export const VoidEraInputSchema = z.object({
   eraId: nonEmptyString,
 });
 
+// How a tag filter's included tags match: 'any' keeps a record with at least one of them, 'all'
+// only one with every one. Shared by the claim and ERA searches.
+export const CLAIM_TAG_MATCH_MODES = ['any', 'all'] as const;
+export const ClaimTagMatchSchema = z.enum(CLAIM_TAG_MATCH_MODES);
+export type ClaimTagMatch = z.output<typeof ClaimTagMatchSchema>;
+
 export const SearchErasInputSchema = z.object({
   // ERA-level filters (work for matched + unmatched)
   status: z.enum(ERA_STATUSES).optional(),
@@ -106,6 +113,11 @@ export const SearchErasInputSchema = z.object({
   payerId: nonEmptyString.optional(),
   payerName: nonEmptyString.optional(),
   matchingStatus: nonEmptyString.optional(),
+  // ERA tags, matched the way the claim search matches claim tags
+  tag: oneOrMany(nonEmptyString).optional(),
+  tagMatch: ClaimTagMatchSchema.optional(),
+  // ERAs carrying any of these tags are left out.
+  excludeTag: oneOrMany(nonEmptyString).optional(),
   // Claim-level filters (only ERAs with matched claims satisfying these)
   claimStatus: nonEmptyString.optional(),
   dosFrom: nonEmptyString.optional(),
@@ -132,6 +144,12 @@ export const DeleteBillingTagInputSchema = z.object({
 
 export const TagBillingClaimInputSchema = z.object({
   claimId: z.string().uuid(),
+  action: z.enum(['add', 'remove']),
+  tagName: nonEmptyString,
+});
+
+export const TagBillingEraInputSchema = z.object({
+  eraId: nonEmptyString,
   action: z.enum(['add', 'remove']),
   tagName: nonEmptyString,
 });
@@ -191,10 +209,6 @@ export const ClaimSortSchema = z.object({
   direction: z.enum(['asc', 'desc']),
 });
 
-export const CLAIM_TAG_MATCH_MODES = ['any', 'all'] as const;
-export const ClaimTagMatchSchema = z.enum(CLAIM_TAG_MATCH_MODES);
-export type ClaimTagMatch = z.output<typeof ClaimTagMatchSchema>;
-
 export const SearchBillingClaimsInputSchema = z.object({
   searchText: nonEmptyString.optional(),
   // Limit search to patient names and claim IDs.
@@ -209,6 +223,7 @@ export const SearchBillingClaimsInputSchema = z.object({
   tagMatch: ClaimTagMatchSchema.optional(),
   // Claims carrying any of these tags are left out.
   excludeTag: oneOrMany(nonEmptyString).optional(),
+  planType: oneOrMany(nonEmptyString).optional(),
   createdFrom: nonEmptyString.optional(),
   createdTo: nonEmptyString.optional(),
   // only claims last updated on/before this ISO timestamp (stale-claim drilldowns)
@@ -222,6 +237,9 @@ export const SearchBillingClaimsInputSchema = z.object({
   nonInsurancePayerId: oneOrMany(nonEmptyString.uuid()).optional(),
   service: oneOrMany(nonEmptyString).optional(),
   patientId: oneOrMany(nonEmptyString).optional(),
+  cptCode: oneOrMany(nonEmptyString).optional(),
+  modifier: oneOrMany(nonEmptyString).optional(),
+  placeOfService: oneOrMany(nonEmptyString).optional(),
   // Unset keeps the default order: most recently updated first.
   sort: ClaimSortSchema.optional(),
   offset: nonNegativeInt.optional(),
@@ -607,6 +625,7 @@ export const CreateBillingClaimFromEncounterInputSchema = z.object({
 
 export const CreateBillingClaimTaskInputSchema = z.object({
   encounterId: z.string().uuid(),
+  patientId: z.string().uuid(),
 });
 
 export const UpdateBillingClaimTaskInputSchema = z.object({
@@ -995,6 +1014,34 @@ export const BillingOutreachTaskInputSchema = z.object({
   taskId: nonEmptyString.uuid(),
 });
 
+export const RecordBillingNioInvoicePaymentInputSchema = z.object({
+  invoiceId: nonEmptyString.uuid(),
+  amountInCents: z.number().int().positive(),
+  paymentMethod: z.enum(BILLING_INVOICE_PAYMENT_METHODS),
+  paymentDate: z.string().date(),
+  reference: nonEmptyString.max(BILLING_INVOICE_LIMITS.paymentReferenceLength).optional(),
+  attachment: z
+    .object({
+      path: nonEmptyString,
+      fileName: nonEmptyString.max(255),
+      mimeType: nonEmptyString.optional(),
+    })
+    .optional(),
+  idempotencyKey,
+});
+
+export const PresignBillingInvoicePaymentAttachmentInputSchema = z.object({
+  invoiceId: nonEmptyString.uuid(),
+  fileName: nonEmptyString.max(255),
+});
+
+export const ChargeBillingNioInvoiceCardInputSchema = z.object({
+  invoiceId: nonEmptyString.uuid(),
+  amountInCents: z.number().int().positive(),
+  paymentMethodId: nonEmptyString,
+  idempotencyKey,
+});
+
 export const VoidBillingInvoiceInputSchema = z.object({
   invoiceId: nonEmptyString.uuid(),
   reason: nonEmptyString.max(BILLING_INVOICE_LIMITS.voidReasonLength),
@@ -1311,6 +1358,7 @@ export type SearchErasInput = z.output<typeof SearchErasInputSchema>;
 export type SaveBillingTagInput = z.output<typeof SaveBillingTagInputSchema>;
 export type DeleteBillingTagInput = z.output<typeof DeleteBillingTagInputSchema>;
 export type TagBillingClaimInput = z.output<typeof TagBillingClaimInputSchema>;
+export type TagBillingEraInput = z.output<typeof TagBillingEraInputSchema>;
 export type SetClaimStatusInput = z.output<typeof SetClaimStatusInputSchema>;
 export type GetPatientDetailInput = z.output<typeof GetPatientDetailInputSchema>;
 export type GetPatientCoveragesInput = z.output<typeof GetPatientCoveragesInputSchema>;
@@ -1377,6 +1425,11 @@ export type CreateBillingNioInvoiceInput = z.output<typeof CreateBillingNioInvoi
 export type AddClaimAttachmentInput = z.output<typeof AddClaimAttachmentInputSchema>;
 export type SearchBillingInvoicesInput = z.output<typeof SearchBillingInvoicesInputSchema>;
 export type GetBillingInvoiceInput = z.output<typeof GetBillingInvoiceInputSchema>;
+export type RecordBillingNioInvoicePaymentInput = z.output<typeof RecordBillingNioInvoicePaymentInputSchema>;
+export type PresignBillingInvoicePaymentAttachmentInput = z.output<
+  typeof PresignBillingInvoicePaymentAttachmentInputSchema
+>;
+export type ChargeBillingNioInvoiceCardInput = z.output<typeof ChargeBillingNioInvoiceCardInputSchema>;
 export type VoidBillingInvoiceInput = z.output<typeof VoidBillingInvoiceInputSchema>;
 export type AddClaimWriteOffInput = z.output<typeof AddClaimWriteOffInputSchema>;
 export type VoidClaimWriteOffInput = z.output<typeof VoidClaimWriteOffInputSchema>;

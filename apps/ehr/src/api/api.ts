@@ -55,6 +55,11 @@ import {
   ChangeInPersonVisitStatusResponse,
 } from 'utils/lib/types/api/change-in-person-visit-status/change-in-person-visit-status.types';
 import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
+import {
+  CheckDuplicatePatientsInput,
+  CheckDuplicatePatientsResponse,
+} from 'utils/lib/types/api/check-duplicate-patients.types';
 import {
   CreateEmCodeInput,
   DeleteEmCodeInput,
@@ -108,6 +113,7 @@ import {
   OpenEmployeeChatResponse,
 } from 'utils/lib/types/api/employee-chat.types';
 import { ExtractCardInput, ExtractCardResponse } from 'utils/lib/types/api/extract-card.types';
+import { GetFlowsheetInput, GetFlowsheetOutput } from 'utils/lib/types/api/flowsheets.types';
 import {
   DeleteFreeFormEncounterInput,
   DeleteFreeFormEncounterOutput,
@@ -355,11 +361,7 @@ import {
   DeletePatientDocumentInput,
   DeletePatientDocumentOutput,
 } from 'utils/lib/types/data/delete-patient-document.types';
-import {
-  RotateInsuranceCardImageInput,
-  RotateInsuranceCardImageResponse,
-  VisitDocuments,
-} from 'utils/lib/types/data/documents';
+import { RotateCardImageInput, RotateCardImageResponse, VisitDocuments } from 'utils/lib/types/data/documents';
 import {
   GetMedicalRecordDateSpanInput,
   GetMedicalRecordExportStatusInput,
@@ -490,6 +492,7 @@ const VISITS_OVERVIEW_REPORT_ZAMBDA_ID = 'visits-overview-report';
 const RECENT_PATIENTS_REPORT_ZAMBDA_ID = 'recent-patients-report';
 const CREATE_APPOINTMENT_ZAMBDA_ID = 'create-appointment';
 const CREATE_PATIENT_ZAMBDA_ID = 'create-patient';
+const CHECK_DUPLICATE_PATIENTS_ZAMBDA_ID = 'check-duplicate-patients';
 const CANCEL_TELEMED_APPOINTMENT_ZAMBDA_ID = 'telemed-cancel-appointment';
 const INVITE_PARTICIPANT_ZAMBDA_ID = 'video-chat-invites-create';
 const CREATE_USER_ZAMBDA_ID = 'create-user';
@@ -570,7 +573,7 @@ const VISIT_DETAILS_TO_PDF_ZAMBDA_ID = 'visit-details-to-pdf';
 const PENDING_SUPERVISOR_APPROVAL_ZAMBDA_ID = 'pending-supervisor-approval';
 const SEND_RECEIPT_BY_EMAIL_ZAMBDA_ID = 'send-receipt-by-email';
 const BULK_UPDATE_INSURANCE_STATUS_ZAMBDA_ID = 'bulk-update-insurance-status';
-const ROTATE_INSURANCE_CARD_IMAGE_ZAMBDA_ID = 'rotate-insurance-card-image';
+const ROTATE_CARD_IMAGE_ZAMBDA_ID = 'rotate-card-image';
 const ADMIN_GET_QUICK_PICKS_ZAMBDA_ID = 'admin-get-quick-picks';
 const ADMIN_CREATE_QUICK_PICK_ZAMBDA_ID = 'admin-create-quick-pick';
 const ADMIN_UPDATE_QUICK_PICK_ZAMBDA_ID = 'admin-update-quick-pick';
@@ -1026,6 +1029,22 @@ export const createAppointment = async (
   }
 };
 
+export const checkDuplicatePatients = async (
+  oystehr: Oystehr,
+  parameters: CheckDuplicatePatientsInput
+): Promise<CheckDuplicatePatientsResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: CHECK_DUPLICATE_PATIENTS_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
 export const createPatient = async (
   oystehr: Oystehr,
   parameters: CreatePatientInput
@@ -1274,6 +1293,19 @@ export const userActivation = async (
     return chooseJson(response);
   } catch (error: unknown) {
     throw new Error(JSON.stringify(error));
+  }
+};
+
+export const getChatData = async (oystehr: Oystehr, parameters: GetChatDataInput): Promise<GetChatDataResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'get-chat-data',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
   }
 };
 
@@ -2742,16 +2774,16 @@ export const bulkUpdateInsuranceStatus = async (
   }
 };
 
-export const rotateInsuranceCardImage = async (
+export const rotateCardImage = async (
   oystehr: Oystehr,
-  parameters: RotateInsuranceCardImageInput
-): Promise<RotateInsuranceCardImageResponse> => {
+  parameters: RotateCardImageInput
+): Promise<RotateCardImageResponse> => {
   try {
-    if (ROTATE_INSURANCE_CARD_IMAGE_ZAMBDA_ID == null) {
+    if (ROTATE_CARD_IMAGE_ZAMBDA_ID == null) {
       throw new Error('rotate insurance card image zambda environment variable could not be loaded');
     }
     const response = await oystehr.zambda.execute({
-      id: ROTATE_INSURANCE_CARD_IMAGE_ZAMBDA_ID,
+      id: ROTATE_CARD_IMAGE_ZAMBDA_ID,
       ...parameters,
     });
     return chooseJson(response);
@@ -3291,6 +3323,7 @@ export interface FileInboundFaxInput {
   folderId: string;
   internalName?: string;
   documentName: string;
+  referralId?: string;
   encounterId?: string;
   reviewTaskAssignee?: { id: string; name: string };
   // Note: the fax PDF url is intentionally not sent; the zambda reads the authoritative
@@ -4281,6 +4314,16 @@ export const deleteNote = async (oystehr: Oystehr, parameters: DeleteNoteInput):
 export const markTaskNotesRead = async (oystehr: Oystehr, parameters: MarkTaskNotesReadInput): Promise<void> => {
   try {
     await oystehr.zambda.execute({ id: 'mark-task-notes-read', ...parameters });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getFlowsheet = async (oystehr: Oystehr, parameters: GetFlowsheetInput): Promise<GetFlowsheetOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-flowsheet', ...parameters });
+    return chooseJson(response);
   } catch (error: unknown) {
     console.log(error);
     throw apiErrorToThrow(error);

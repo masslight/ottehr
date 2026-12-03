@@ -217,7 +217,6 @@ describe('deleting in-house medication and vaccine orders', () => {
 
   describe('vaccine', () => {
     const vaccineOrderDetails = (): Record<string, unknown> => ({
-      // a vaccine from the vaccine list: its id is its CVX code
       medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative' },
       dose: '0.5',
       units: 'mL',

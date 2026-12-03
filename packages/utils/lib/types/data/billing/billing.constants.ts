@@ -3,6 +3,10 @@ import { ClaimResponse, Invoice, Patient, PaymentReconciliation, Task } from 'fh
 // An applied claim tag is `{ system: CLAIM_TAG_SYSTEM, code: <tag name> }`; the tag's definition
 // (description, system flag) is a separate Basic resource (see save-billing-tag).
 export const CLAIM_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/claim-tag';
+// The same tags applied to an ERA: `{ system: ERA_TAG_SYSTEM, code: <tag name> }` on the
+// PaymentReconciliation's meta.tag. ERAs take user-defined tags only; the system-managed ones are
+// about claims.
+export const ERA_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/era-tag';
 
 export const TAG_NAME_FORBIDDEN_CHARACTERS = /[&=:,|\\$#%]|\p{C}|[^\S ]/u;
 export const TAG_NAME_FORBIDDEN_CHARACTERS_ERROR =
@@ -250,4 +254,16 @@ export const BILLING_INVOICE_LIMITS = {
   voidReasonLength: 300,
   paymentReferenceLength: 300,
   nioInvoiceClaimCount: 100,
+} as const;
+
+export const MEDICARE_SECONDARY_REASON_OPTIONS: Record<string, string> = {
+  '12': 'Working Aged Beneficiary or Spouse with Employer Group Health Plan',
+  '13': "End-Stage Renal Disease Beneficiary in the Mandated Coordination Period with an Employer's Group Health Plan",
+  '14': 'No-fault Insurance including Auto is Primary',
+  '15': "Worker's Compensation",
+  '16': 'Public Health Service (PHS)or Other Federal Agency',
+  '41': 'Black Lung',
+  '42': "Veteran's Administration",
+  '43': 'Disabled Beneficiary Under Age 65 with Large Group Health Plan (LGHP)',
+  '47': 'Other Liability Insurance is Primary',
 } as const;

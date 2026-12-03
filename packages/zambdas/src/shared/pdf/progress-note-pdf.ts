@@ -11,6 +11,7 @@ import {
   formatPhoneForPdf,
 } from './sections/discharge-summary/patientInfo';
 import { composeRadiology, createRadiologySection } from './sections/discharge-summary/radiology';
+import { createReferralsSection } from './sections/referrals';
 import { composeUpcomingVisits, createUpcomingVisitsSection } from './sections/upcomingVisits';
 import {
   composeAdditionalQuestions,
@@ -50,6 +51,7 @@ import {
   composeProgressNoteVisitDetails,
   createProgressNoteVisitDetailsSection,
 } from './sections/visit-note/progressNoteVisitDetails';
+import { composeReferrals } from './sections/visit-note/referrals';
 import { composeReviewOfSystems, createReviewOfSystemsSection } from './sections/visit-note/reviewOfSystems';
 import { composeRosObservations, createRosObservationsSection } from './sections/visit-note/rosObservations';
 import { composeSignature, createSignatureSection } from './sections/visit-note/signature';
@@ -177,6 +179,7 @@ export const composeProgressNoteData: DataComposer<ProgressNoteInput, ProgressNo
       encounter,
       appointmentPackage,
     }),
+    referrals: composeReferrals({ referrals: input.referrals }),
     patientInstructions: composePlanData({
       allChartData,
       encounter,
@@ -286,6 +289,7 @@ export const progressNoteRenderConfig: PdfRenderConfig<ProgressNoteData> = {
     createDmeOrdersSection(),
     createPrescriptionsSection(),
     createPlanSection(),
+    createReferralsSection(),
     createUpcomingVisitsSection(),
     createFollowupCompletedSection(),
     createSignatureSection(),

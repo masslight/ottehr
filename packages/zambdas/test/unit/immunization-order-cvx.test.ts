@@ -10,11 +10,11 @@ import {
   MEDICATION_TYPE_SYSTEM,
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
-import { getCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -24,10 +24,10 @@ import {
 import {
   applyOrderAdministrationDetails,
   CONTAINED_MEDICATION_ID,
-  createOrderVaccineMedication,
   getContainedMedication,
   getOrderVaccineCvx,
   IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL,
+  makeVaccineMedication,
   updateOrderDetails,
 } from '../../src/ehr/immunization/common';
 import { mapMedicationAdministrationToImmunizationOrder } from '../../src/ehr/immunization/get-orders';
@@ -51,7 +51,7 @@ const order = (medication: Medication): MedicationAdministration => ({
 });
 
 const listVaccineOrder = (cvx = TDAP_CVX): MedicationAdministration =>
-  order(createOrderVaccineMedication(getCvxVaccine(cvx)!));
+  order(makeVaccineMedication(findCvxVaccine(cvx)!));
 
 // As create-update-immunization-order stored it while vaccines were config Medications and the CVX code was typed.
 const legacyOrder = (typedCvx?: string): MedicationAdministration =>
