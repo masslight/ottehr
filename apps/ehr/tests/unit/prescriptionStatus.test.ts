@@ -92,6 +92,17 @@ describe('prescription status chip and latest event', () => {
       rx('active', accepted, event('changerequested')),
       { chip: 'Sent', detail: 'Change requested by the pharmacy' },
     ],
+    // An open request wins over a later fill event, as both open kinds do (decision 39, audit r5 line 432).
+    [
+      'renewal requested and still open, then dispensed',
+      rx('active', accepted, event('renewalrequested'), event('dispensed', undefined, DISPENSED_AT)),
+      { chip: 'Sent', detail: 'Refill requested by the pharmacy' },
+    ],
+    [
+      'change requested and still open, then not dispensed',
+      rx('active', accepted, event('changerequested'), event('notdispensed')),
+      { chip: 'Sent', detail: 'Change requested by the pharmacy' },
+    ],
     // A request shows only until it's answered or withdrawn; then the pharmacy's fill event before it, if any.
     [
       'renewal requested, then approved',

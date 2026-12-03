@@ -118,11 +118,14 @@ export const prescriptionStatusView = (
       if (isOpenRequest(prescription, 'renewalrequested') && isOpenRequest(prescription, 'changerequested')) {
         return { chip: 'Sent', detail: 'Refill and change requested by the pharmacy' };
       }
-      // A request shows only while one of its kind is still open.
-      const fillEvent = latestEvent(
+      // A request shows only while one of its kind is still open, and then over any later fill event.
+      const openRequest = latestEvent(
         prescription,
-        (event, _index, events) => event.code in FILL_EVENT_TEXT && !isAnsweredRequest(event, events)
+        (event, _index, events) => event.code in REQUEST_ANSWER_CODES && !isAnsweredRequest(event, events)
       );
+      const fillEvent =
+        openRequest ??
+        latestEvent(prescription, (event) => event.code in FILL_EVENT_TEXT && !(event.code in REQUEST_ANSWER_CODES));
       return { chip: 'Sent', detail: fillEvent && FILL_EVENT_TEXT[fillEvent.code](fillEvent) };
     }
     default:
