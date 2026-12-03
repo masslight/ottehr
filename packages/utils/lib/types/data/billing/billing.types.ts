@@ -569,6 +569,7 @@ export interface ClaimDetailResponse {
   patientId: string;
   // Clinical Patient behind the claim's working copy (from its source identifier) — used to list coverages.
   patientOriginalId: string;
+  patientFriendlyId: string;
   patientAddress: string;
   patientAddressParts: {
     line1: string;

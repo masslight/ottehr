@@ -51,6 +51,7 @@ import { getCLIA } from '../service-facility.helpers';
 import {
   buildClaimRemits,
   CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM,
+  clinicalFriendlyIdOfCopy,
   CODE_SYSTEM_NUBC_REVENUE,
   copySourceId,
   createBillingClient,
@@ -271,6 +272,7 @@ export async function performEffect(
     patientGender: patient?.gender ?? '',
     patientId: patient?.id ?? '',
     patientOriginalId: copySourceId(patient) ?? '',
+    patientFriendlyId: (patient && clinicalFriendlyIdOfCopy(patient)) ?? '',
     patientAddress: formatAddress(patientAddr),
     patientAddressParts: toAddressParts(patientAddr),
     coverageFhirId: coverage?.id ?? '',
