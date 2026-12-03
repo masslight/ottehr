@@ -47,7 +47,7 @@ import { GET_TASKS_KEY, useCompleteErxTask } from '../../hooks/useTasks';
 import { getErxSurescriptsUrl, withEncounterIdParam } from '../../routing/helpers';
 import { OrderPrescriptionForm } from './OrderPrescriptionForm';
 import { errorMessage, patientAddressAndPhone, patientNameGenderBirthDate } from './prescriptionDialogs';
-import { prescriptionVitals } from './prescriptionLines';
+import { prescriptionVitals, sentVitalText } from './prescriptionLines';
 import {
   cancelDeniedWarning,
   isPrescriptionCancelDenied,
@@ -161,6 +161,7 @@ export const RefillRequestDialog: FC<RefillRequestDialogProps> = ({ taskId, onCl
   // sends the patient's allergies.
   const height = useVisitHeight(data?.prescription.encounterId);
   const weight = useVisitWeight(data?.prescription.encounterId);
+  const sentVitals = prescriptionVitals(height, weight);
   const allergies = useVisitAllergies(data?.prescription.encounterId);
   const sendDataLoading = useErxSendDataLoading(data?.prescription.encounterId);
   const sendDataFailed = useErxSendDataFailed(data?.prescription.encounterId);
@@ -275,7 +276,7 @@ export const RefillRequestDialog: FC<RefillRequestDialogProps> = ({ taskId, onCl
     if (!request || !answer || answer === 'change') return;
     const trimmed = note.trim() || undefined;
     const metadata = answer === 'approve' && line ? approvalMetadata(line) : undefined;
-    const vitals = answer === 'approve' ? prescriptionVitals(height, weight) : undefined;
+    const vitals = answer === 'approve' ? sentVitals : undefined;
     try {
       await respond.mutateAsync(
         change
@@ -487,17 +488,21 @@ export const RefillRequestDialog: FC<RefillRequestDialogProps> = ({ taskId, onCl
               </Typography>
             )}
             {data.patientRequest?.note && <Typography>{data.patientRequest.note}</Typography>}
-            {(contact.address || contact.phone) && (
-              <Box>
-                <SectionHeading>Patient Info</SectionHeading>
-                <Rows
-                  rows={[
-                    { label: 'Address', value: contact.address },
-                    { label: 'Phone', value: contact.phone },
-                  ].filter((row) => row.value)}
-                />
-              </Box>
-            )}
+            <Box>
+              <SectionHeading>Patient Info</SectionHeading>
+              {/* The height and weight an approval sends, for the provider to review (Surescripts R.302). */}
+              <Rows
+                rows={[
+                  { label: 'Address', value: contact.address },
+                  { label: 'Phone', value: contact.phone },
+                ]
+                  .filter((row) => row.value)
+                  .concat([
+                    { label: 'Height', value: sentVitalText(sentVitals?.height) },
+                    { label: 'Weight', value: sentVitalText(sentVitals?.weight) },
+                  ])}
+              />
+            </Box>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1.25fr 1fr' }, gap: 2 }}>
               {suggestions.length > 0 && (
                 <Box sx={COMPARISON_BOX_SX}>

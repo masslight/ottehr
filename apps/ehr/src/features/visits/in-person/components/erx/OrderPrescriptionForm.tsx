@@ -50,6 +50,7 @@ import {
   quickPickDosingText,
   quickPickNameInUse,
   quickPickProductMissing,
+  sentVitalText,
   suggestedQuickPickName,
   withNewKeys,
 } from './prescriptionLines';
@@ -138,6 +139,8 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
   const [weightText, setWeightText] = useState<string>();
   const weightKg = calculatorWeightKg(weightText, weight);
   const height = useVisitHeight(visit?.encounterId);
+  // The charted height and weight: one typed in the dose calculator only works out the dose (decision 7).
+  const vitals = prescriptionVitals(height, weight);
   const allergies = useVisitAllergies(visit?.encounterId);
   // Sending waits for what goes with it, so a prescription never goes out as if the patient had no allergies.
   const sendDataLoading = useErxSendDataLoading(visit?.encounterId);
@@ -328,8 +331,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
       practitionerId,
       encounterId,
       pharmacy,
-      // The charted height and weight: one typed in the dose calculator only works out the dose (decision 7).
-      vitals: prescriptionVitals(height, weight),
+      vitals,
       allergies,
     };
     setSending(true);
@@ -618,8 +620,9 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
           <Box sx={{ [SIDE_COLUMN_QUERY]: { position: 'sticky', top: 16 } }}>
             <AccordionCard>
               <Stack spacing={1.5} style={{ padding: '24px' }}>
-                {/* Read-only: what the visit header doesn't show of what's sent about the patient. */}
-                {!hidePatientInfo && (patientContact.address || patientContact.phone) && (
+                {/* Read-only: what's sent about the patient that the visit header doesn't show, or shows unlike sent
+                    (the header's weight has no date and may be in lbs). */}
+                {!hidePatientInfo && (
                   <Box>
                     <SectionHeading>Patient Info</SectionHeading>
                     {patientContact.address && (
@@ -638,6 +641,18 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
                         {patientContact.phone}
                       </Typography>
                     )}
+                    <Typography>
+                      <Box component="span" color="text.secondary">
+                        Height:
+                      </Box>{' '}
+                      {sentVitalText(vitals?.height)}
+                    </Typography>
+                    <Typography>
+                      <Box component="span" color="text.secondary">
+                        Weight:
+                      </Box>{' '}
+                      {sentVitalText(vitals?.weight)}
+                    </Typography>
                   </Box>
                 )}
                 <AllergiesContainer encounterId={visit?.encounterId} />

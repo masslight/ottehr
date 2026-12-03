@@ -54,6 +54,7 @@ import {
   PrescriptionQuickPickSource,
 } from 'utils/lib/types/api/quick-picks.types';
 import { roundNumberToDecimalPlaces } from 'utils/lib/utils/convert';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { z } from 'zod';
 
 /** What the dose, route, frequency and duration blanks last wrote, so only their own text is ever overwritten. */
@@ -1009,6 +1010,13 @@ export const prescriptionVitals = (
     ...(weight ? { weight: { value: weight.kg, unit: 'kg', measuredDate: measuredDate(weight.takenAt) } } : {}),
   };
 };
+
+/** A height or weight as it's sent, for the provider to review before sending (Surescripts R.302): metric, with the
+ * date it was measured, or "none in the vitals". */
+export const sentVitalText = (vital: { value: number; unit: string; measuredDate: string } | undefined): string =>
+  vital
+    ? `${roundNumberToDecimalPlaces(vital.value, 2)} ${vital.unit} (${formatDateForDisplay(vital.measuredDate)})`
+    : 'none in the vitals';
 
 /** The patient's active allergies an order, an answer to a request or a cancel sends, by name only (the allergen id is
  * the eRx vendor's, with no SCRIPT qualifier); none when there are none, since an empty list would say "no known
