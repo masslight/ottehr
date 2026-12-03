@@ -24,6 +24,7 @@ import { TaskIndicator } from 'utils/lib/types/common';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR, parseStripeError } from 'utils/lib/types/errors';
 import { shouldUseOttehrBilling } from '../shared/candid';
 import { isFhirNotFoundError } from '../shared/errors';
+import { settledValueOrThrow } from '../shared/settled';
 import { STRIPE_PAYMENT_ID_SYSTEM } from '../shared/stripeIntegration';
 import { fetchPatientPaymentsByEncounterIds, fetchResourcesGrouped } from './claim-amounts';
 import {
@@ -418,10 +419,12 @@ const adoptLegacyPaymentNotice = async (params: {
   }
   if (existing[0]) return linkToLateClaim(billingOystehr, existing[0], encounterId);
 
-  const [claim, stripePayeeRef] = await Promise.all([
+  const [claimResult, stripePayeeRefResult] = await Promise.allSettled([
     findBillingClaimForEncounter(billingOystehr, encounterId),
     stripeCharge ? billingProviderRefForStripeAccount(billingOystehr, stripeCharge.stripeAccount, secrets) : undefined,
   ]);
+  const claim = settledValueOrThrow(claimResult);
+  const stripePayeeRef = settledValueOrThrow(stripePayeeRefResult);
   const payeeRef: Reference = stripePayeeRef ??
     claim?.provider ?? { reference: getSecret(SecretsKeys.DEFAULT_BILLING_RESOURCE, secrets) };
   const { id: legacyId, meta: _meta, ...legacyFields } = legacyNotice;
