@@ -349,6 +349,28 @@ export const PrescriptionTable: FC = () => {
       },
       {
         sortable: false,
+        field: 'actions',
+        headerName: 'Actions',
+        // The icons show on hover, so the header stays blank; its name is still read out.
+        renderHeader: () => null,
+        width: 165,
+        // The buttons and the dialogs they open (portalled, but still React children) don't open the row.
+        renderCell: ({ row }) => (
+          <Box className={ROW_ACTIONS_CLASS} onClick={(event) => event.stopPropagation()}>
+            <ReorderButton prescription={row} readOnly={isAppointmentReadOnly} />
+            <PrescriptionActionButtons
+              prescription={row}
+              onAction={(action) => (action === 'cancel' ? setToCancel : setToSendElsewhere)([row])}
+            />
+            <PrescriptionDetailsToggle
+              expanded={expandedIds.includes(row.resourceId!)}
+              onToggle={() => toggleExpanded(row.resourceId!)}
+            />
+          </Box>
+        ),
+      },
+      {
+        sortable: false,
         field: 'ordered',
         headerName: 'Ordered',
         width: 110,
@@ -417,26 +439,6 @@ export const PrescriptionTable: FC = () => {
                 row.statement ? undefined : row.status === 'stopped' ? NEVER_REACHED_PHARMACY : STATEMENT_NOT_YET
               }
               onSave={(note) => updateStatement(row, { note })}
-            />
-          </Box>
-        ),
-      },
-      {
-        sortable: false,
-        field: 'actions',
-        headerName: 'Actions',
-        width: 165,
-        // The buttons and the dialogs they open (portalled, but still React children) don't open the row.
-        renderCell: ({ row }) => (
-          <Box className={ROW_ACTIONS_CLASS} onClick={(event) => event.stopPropagation()}>
-            <ReorderButton prescription={row} readOnly={isAppointmentReadOnly} />
-            <PrescriptionActionButtons
-              prescription={row}
-              onAction={(action) => (action === 'cancel' ? setToCancel : setToSendElsewhere)([row])}
-            />
-            <PrescriptionDetailsToggle
-              expanded={expandedIds.includes(row.resourceId!)}
-              onToggle={() => toggleExpanded(row.resourceId!)}
             />
           </Box>
         ),

@@ -190,10 +190,11 @@ describe('Prescription table: taking, supply ends and notes', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('lays the columns out as Medication, Ordered, Status, Taking, Supply ends, Notes, Actions', () => {
+  it('lays the columns out as Medication, the unlabelled actions, Ordered, Status, Taking, Supply ends, Notes', () => {
     renderTable();
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers.slice(1)).toEqual(['Medication', 'Ordered', 'Status', 'Taking', 'Supply ends', 'Notes', 'Actions']);
+    expect(headers.slice(1)).toEqual(['Medication', '', 'Ordered', 'Status', 'Taking', 'Supply ends', 'Notes']);
+    expect(screen.getAllByRole('columnheader')[2]).toHaveAttribute('aria-label', 'Actions');
   });
 
   it('shows when the supply ends: the send date plus the days’ supply of every fill', () => {
