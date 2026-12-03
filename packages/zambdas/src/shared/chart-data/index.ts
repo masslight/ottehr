@@ -595,8 +595,11 @@ export function makePrescribedMedicationDTO(
     isRenewal: getBooleanExtensionValue(medRequest, FHIR_EXTENSION.MedicationRequest.isRenewal.url),
     pharmacyId: pharmacy.id,
     pharmacyName: pharmacy.name,
+    // An approved refill or change request has no ordered event; its authoredOn is the UTC date only, a day late for
+    // an evening approval.
     sent:
       events.find((event) => event.code === 'ordered')?.recorded ??
+      events.find((event) => event.code === 'accepted')?.recorded ??
       medRequest.authoredOn ??
       medRequest.meta?.lastUpdated,
     events,

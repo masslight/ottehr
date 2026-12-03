@@ -180,6 +180,16 @@ describe('makePrescribedMedicationDTO events and sent time', () => {
     expect(makePrescribedMedicationDTO(authored).sent).toBe('2026-10-27');
     expect(makePrescribedMedicationDTO(makeMedicationRequest()).sent).toBe('2026-10-27T15:00:00.000Z');
   });
+
+  // Staging renewal 48d63bcb: approved 11/02 at 10:39 PM ET, authored on the UTC date 11/03, with no ordered event.
+  it('is sent when accepted for an approved refill request, never on the UTC date it was authored', () => {
+    const approval = makeMedicationRequest({ authoredOn: '2026-11-03' });
+    const events = [
+      makeProvenance('accepted', '2026-11-03T03:39:01.419Z', 'Prescription accepted by Surescripts'),
+      makeProvenance('renewed', '2026-11-03T03:39:01.419Z', 'Prescription renewed'),
+    ];
+    expect(makePrescribedMedicationDTO(approval, events).sent).toBe('2026-11-03T03:39:01.419Z');
+  });
 });
 
 describe('makePrescribedMedicationDTO events: the pharmacy’s cancel reply', () => {
