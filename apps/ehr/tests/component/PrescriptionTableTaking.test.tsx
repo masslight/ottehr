@@ -423,4 +423,18 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(details).toHaveTextContent('VisitNone (approved refill request)');
     expect(within(details).queryByRole('link')).not.toBeInTheDocument();
   });
+
+  // An approved change request too: the eRx service saves it on the original's visit.
+  it('names no visit for an approved change request', async () => {
+    const changed = prescription('mr-changed', 'Amoxicillin 500 mg Capsule', daysAgo(3), {
+      order: { daysSupply: 10, numberOfRefills: 0 },
+      events: [...accepted(daysAgo(3)), { code: 'changed', text: 'Prescription changed', recorded: daysAgo(3) }],
+    });
+    mocks.rows = [changed];
+    const user = renderTable();
+    await user.click(within(row(changed.name!)).getByRole('button', { name: 'Details' }));
+    const details = (await screen.findByRole('region', { name: /^Details and history/ })).querySelector('dl')!;
+    expect(details).toHaveTextContent('VisitNone (approved change request)');
+    expect(within(details).queryByRole('link')).not.toBeInTheDocument();
+  });
 });

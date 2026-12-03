@@ -104,6 +104,10 @@ export const prescriptionStatusView = (
 export const isApprovedRefillRequest = (prescription: PrescribedMedicationDTO): boolean =>
   !!prescription.events?.some((event) => event.code === 'renewed');
 
+/** Made by approving a pharmacy's change request. */
+export const isApprovedChangeRequest = (prescription: PrescribedMedicationDTO): boolean =>
+  !!prescription.events?.some((event) => event.code === 'changed');
+
 /** How many times the prescription can be filled. A new order stores its refills (`numberOfRepeatsAllowed`), so the
  * first fill is one more; a renewal approval sends fills (the refills written plus the first fill) and the eRx service
  * stores that number as it came. */
