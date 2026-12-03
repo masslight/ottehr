@@ -87,6 +87,15 @@ describe('refill request: what the pharmacy sent', () => {
     expect(row(rows, 'Substitution').differs).toBe(false);
   });
 
+  it('shows an approved refill request’s refills as its fills less the first fill', () => {
+    const renewed = { ...ORIGINAL, order: { ...ORIGINAL.order, numberOfRefills: 3 }, events: [{ code: 'renewed' }] };
+    expect(row(requestRows({ requestedRefills: 1 }, renewed), 'Refills').original).toBe('2');
+    expect(row(requestRows({ numberOfRefills: 2 }, renewed), 'Refills')).toMatchObject({
+      original: '2',
+      differs: false,
+    });
+  });
+
   // Review D5-4: directions that differ only in case, spacing or how a half is written read the same, as `sameSig`.
   it('marks directions only when they read differently, not for case, spacing or a half', () => {
     for (const sig of [

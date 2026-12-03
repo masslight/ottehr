@@ -291,6 +291,8 @@ export const requestRows = (request: RequestedMedication, prescription: Prescrib
     medicationText(request.description, request.compound),
     medicationText(prescription.name, order.compound)
   );
+  // An approved refill request stores fills, so the original's refills come from the shared helper.
+  const originalRefills = prescriptionRefills(prescription)?.toString();
   const quantity = row(
     'Quantity',
     quantityText(request.quantityValue, request.quantityUnit),
@@ -320,11 +322,11 @@ export const requestRows = (request: RequestedMedication, prescription: Prescrib
     // Fills asked for and refills written count differently, so a refill request's aren't compared; a change
     // suggestion's refills are.
     request.numberOfRefills !== undefined
-      ? row('Refills', request.numberOfRefills.toString(), order.numberOfRefills?.toString())
+      ? row('Refills', request.numberOfRefills.toString(), originalRefills)
       : {
           label: 'Refills',
           request: request.requestedRefills?.toString(),
-          original: order.numberOfRefills?.toString(),
+          original: originalRefills,
           differs: false,
         },
     row('Last filled', request.lastFillDate && formatDateForDisplay(request.lastFillDate), undefined),
