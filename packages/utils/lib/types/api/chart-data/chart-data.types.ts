@@ -191,6 +191,21 @@ export interface PrescribedMedicationDTO extends SaveableDTO {
   events?: ErxEventDTO[];
   /** The order as the eRx service stored it, for sending it again to another pharmacy */
   order?: PrescribedMedicationOrderDTO;
+  /** Ottehr's own record of the prescription, its MedicationStatement: made once Surescripts accepts it, absent
+   * until then */
+  statement?: PrescriptionStatementDTO;
+}
+
+/** What staff keep on a prescribed medication: whether the patient is taking it, who last marked that and when, and
+ * an internal note. The same statement Medication History reads. */
+export interface PrescriptionStatementDTO {
+  id: string;
+  /** `active`: taking; `stopped`: marked inactive */
+  status: 'active' | 'stopped';
+  /** "Last, First" of who last marked it active or inactive */
+  statusChangedBy?: string;
+  statusChangedAt?: string;
+  note?: string;
 }
 
 /** A prescription's structured order fields, read from its MedicationRequest; each is absent when not stored. */

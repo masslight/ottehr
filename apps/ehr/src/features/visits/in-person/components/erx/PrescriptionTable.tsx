@@ -1,7 +1,8 @@
 import BlockIcon from '@mui/icons-material/Block';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
 import ReplayIcon from '@mui/icons-material/Replay';
-import { Alert, Box, Button, CircularProgress, IconButton, Paper, Tooltip, Typography } from '@mui/material';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import { Alert, Box, Button, Chip, CircularProgress, IconButton, Paper, Tooltip, Typography } from '@mui/material';
 import { Stack } from '@mui/system';
 import {
   DataGridPro,
@@ -12,10 +13,16 @@ import {
 } from '@mui/x-data-grid-pro';
 import { Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { FC, useMemo, useState } from 'react';
+import { closeSnackbar, enqueueSnackbar } from 'notistack';
+import { FC, useCallback, useMemo, useState } from 'react';
+import { updateErxPrescription } from 'src/api/api';
 import { MappedStatusChip } from 'src/components/MappedStatusChip';
+import { useApiClients } from 'src/hooks/useAppClients';
+import { isInPersonAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
-import { PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { getAppointmentType } from 'utils/lib/helpers/helpers';
+import { PrescribedMedicationDTO, PrescriptionStatementDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { UpdateErxPrescriptionInput } from 'utils/lib/types/api/erx.types';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { medicationStatusMapper } from '../../../shared/components/plan-tab/ERxContainer';
 import { useChartSection } from '../../../shared/hooks/useChartSection';
@@ -26,13 +33,19 @@ import {
   PrescriptionDetailsAndHistory,
   PrescriptionDetailsToggle,
   PrescriptionDetailsTooltip,
+  PrescriptionVisit,
 } from './PrescriptionHistory';
 import { compoundDetailsText } from './prescriptionLines';
+import { PrescriptionNote } from './PrescriptionNote';
 import {
   isPrescriptionActionAvailable,
   PrescriptionAction,
   prescriptionActionUnavailableText,
   prescriptionStatusView,
+  prescriptionTakingView,
+  STATEMENT_NOT_YET,
+  SUPPLY_RAN_OUT,
+  supplyEndsView,
 } from './prescriptionStatus';
 import { reorderPrescription } from './reorderPrescription.store';
 import { SendToAnotherPharmacyDialog } from './SendToAnotherPharmacyDialog';
@@ -45,6 +58,10 @@ const prescriptionChipMapper = {
   Error: medicationStatusMapper.stopped,
   Cancelled: medicationStatusMapper.cancelled,
   Other: medicationStatusMapper.cancelled,
+};
+const takingChipColors = {
+  Active: medicationStatusMapper.active,
+  Inactive: { background: { primary: '#EEEEEE' }, color: { primary: '#616161' } },
 };
 
 // Colored on the button, so a disabled one still greys out.
@@ -72,7 +89,7 @@ const PrescriptionActionButtons: FC<{
     {ROW_ACTIONS.map(({ action, label, icon, color }) => {
       const unavailable = prescriptionActionUnavailableText(action, [prescription]);
       return (
-        <Tooltip key={action} title={unavailable ?? label}>
+        <Tooltip key={action} title={unavailable ?? label} disableInteractive>
           <span>
             <IconButton
               aria-label={label}
@@ -95,7 +112,7 @@ const ReorderButton: FC<{ prescription: PrescribedMedicationDTO; readOnly: boole
   prescription,
   readOnly,
 }) => (
-  <Tooltip title={readOnly ? 'The visit is signed' : 'Reorder'}>
+  <Tooltip title={readOnly ? 'The visit is signed' : 'Reorder'} disableInteractive>
     <span>
       <IconButton
         aria-label="Reorder"
@@ -110,6 +127,76 @@ const ReorderButton: FC<{ prescription: PrescribedMedicationDTO; readOnly: boole
   </Tooltip>
 );
 
+/** Active or Inactive, styled as the status chips; a click switches it. Disabled with why when it can't be. */
+const TakingChip: FC<{ prescription: PrescribedMedicationDTO; saving: boolean; onToggle: () => void }> = ({
+  prescription,
+  saving,
+  onToggle,
+}) => {
+  const { taking, unavailable } = prescriptionTakingView(prescription);
+  const label = taking ? 'Active' : 'Inactive';
+  const colors = takingChipColors[label];
+  const { statement } = prescription;
+  const changed = formatDateToMDYWithTime(statement?.statusChangedAt, DateTime.local().zoneName);
+  return (
+    <Box>
+      <Tooltip
+        title={unavailable ?? (saving ? 'Saving…' : `Mark ${taking ? 'inactive' : 'active'}`)}
+        disableInteractive
+      >
+        <span>
+          <Chip
+            size="small"
+            label={label}
+            disabled={!!unavailable || saving}
+            onClick={onToggle}
+            sx={{
+              borderRadius: '4px',
+              fontWeight: 500,
+              textTransform: 'uppercase',
+              background: colors.background.primary,
+              color: colors.color.primary,
+              '&:hover, &:focus-visible': { background: colors.background.primary, filter: 'brightness(.95)' },
+            }}
+          />
+        </span>
+      </Tooltip>
+      {!taking && statement?.status === 'stopped' && statement.statusChangedBy && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          {statement.statusChangedBy}
+          {changed && `, ${changed.date}`}
+        </Typography>
+      )}
+    </Box>
+  );
+};
+
+/** When the supply runs out; orange with a warning once it has and the patient is still marked as taking it. */
+const SupplyEndsCell: FC<{ prescription: PrescribedMedicationDTO }> = ({ prescription }) => {
+  const { date, tone, asNeeded } = supplyEndsView(prescription);
+  if (!date) return <Typography color="text.secondary">—</Typography>;
+  if (tone === 'ranOut') {
+    return (
+      <Tooltip title={SUPPLY_RAN_OUT} describeChild>
+        <Stack direction="row" alignItems="center" gap={0.5} sx={{ color: 'warning.dark', fontWeight: 500 }}>
+          <WarningAmberIcon fontSize="small" />
+          <span>{date}</span>
+        </Stack>
+      </Tooltip>
+    );
+  }
+  return (
+    <Box sx={{ color: tone === 'quiet' ? 'text.secondary' : undefined }}>
+      {date}
+      {asNeeded && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+          As needed
+        </Typography>
+      )}
+    </Box>
+  );
+};
+
 const isRowSelectable = (prescription: PrescribedMedicationDTO): boolean =>
   isPrescriptionActionAvailable('cancel', prescription) ||
   isPrescriptionActionAvailable('sendToAnotherPharmacy', prescription);
@@ -120,18 +207,26 @@ const getPractitionerName = (practitioner?: Practitioner): string | undefined =>
 
 // An open row and its details, tinted together.
 const EXPANDED_BG = 'rgba(25,118,210,.08)';
+const ROW_ACTIONS_CLASS = 'erx-row-actions';
 // With nothing ticked, the bar's actions say so on hover.
 const NOTHING_TICKED = 'Tick a prescription first';
 
 export const PrescriptionTable: FC = () => {
-  const { isLoading, isFetching, error, refetch, data: chartFields } = useChartSection('plan');
-  const { appointment } = useAppointmentData();
+  const { isLoading, isFetching, error, refetch, data: chartFields, setSectionData } = useChartSection('plan');
+  const { appointment, encounter } = useAppointmentData();
   const { isAppointmentReadOnly } = useGetAppointmentAccessibility();
+  const { oystehrZambda } = useApiClients();
   const userTimezone = DateTime.local().zoneName;
-  const appointmentStart = useMemo(
-    () => formatDateToMDYWithTime(appointment?.start, userTimezone),
-    [appointment?.start, userTimezone]
-  );
+  // The visit on screen: date, type and reason, as the header shows them, linked to the visit.
+  const visit = useMemo((): PrescriptionVisit | undefined => {
+    if (!appointment?.id) return undefined;
+    const start = formatDateToMDYWithTime(appointment.start, userTimezone)?.date;
+    return {
+      encounterId: encounter?.id,
+      to: `${isInPersonAppointment(appointment) ? '/in-person' : '/telemed'}/${appointment.id}`,
+      label: [start, getAppointmentType(appointment).type, appointment.description].filter(Boolean).join(' · '),
+    };
+  }, [appointment, encounter?.id, userTimezone]);
   // Newest sent first
   const prescriptions = useMemo(
     () => [...(chartFields?.prescribedMedications ?? [])].sort((a, b) => (b.sent ?? '').localeCompare(a.sent ?? '')),
@@ -139,6 +234,7 @@ export const PrescriptionTable: FC = () => {
   );
   const [selectedIds, setSelectedIds] = useState<GridRowSelectionModel>([]);
   const [expandedIds, setExpandedIds] = useState<GridRowId[]>([]);
+  const [savingIds, setSavingIds] = useState<string[]>([]);
   const [toCancel, setToCancel] = useState<PrescribedMedicationDTO[]>([]);
   const [toSendElsewhere, setToSendElsewhere] = useState<PrescribedMedicationDTO[]>([]);
   // A row that stops qualifying for any action on a refetch leaves the selection.
@@ -151,62 +247,108 @@ export const PrescriptionTable: FC = () => {
   const cancelUnavailable = unavailable('cancel');
   const sendElsewhereUnavailable = unavailable('sendToAnotherPharmacy');
 
+  /** Saves the Taking status and/or the note, and shows what the server kept; false (after telling the user) when
+   * it didn't save. */
+  const updateStatement = useCallback(
+    async (
+      prescription: PrescribedMedicationDTO,
+      input: Omit<UpdateErxPrescriptionInput, 'medicationRequestId'>
+    ): Promise<boolean> => {
+      const resourceId = prescription.resourceId!;
+      if (!oystehrZambda) {
+        enqueueSnackbar('Please reload and try again.', { variant: 'error' });
+        return false;
+      }
+      setSavingIds((ids) => [...ids, resourceId]);
+      try {
+        const { statement } = await updateErxPrescription(oystehrZambda, { medicationRequestId: resourceId, ...input });
+        setSectionData((previous) => ({
+          prescribedMedications: (previous.prescribedMedications ?? []).map((row) =>
+            row.resourceId === resourceId ? { ...row, statement } : row
+          ),
+        }));
+        return true;
+      } catch (updateError) {
+        console.error(`Error updating ${prescription.name}: ${updateError}`);
+        enqueueSnackbar(`Unable to save ${prescription.name}. Please try again.`, { variant: 'error' });
+        return false;
+      } finally {
+        setSavingIds((ids) => ids.filter((id) => id !== resourceId));
+      }
+    },
+    [oystehrZambda, setSectionData]
+  );
+
+  const toggleTaking = useCallback(
+    async (prescription: PrescribedMedicationDTO): Promise<void> => {
+      const { taking } = prescriptionTakingView(prescription);
+      const status: PrescriptionStatementDTO['status'] = taking ? 'stopped' : 'active';
+      if (!(await updateStatement(prescription, { status }))) return;
+      enqueueSnackbar(`${prescription.name} marked ${taking ? 'inactive' : 'active'}`, {
+        action: (snackbarId) => (
+          <Button
+            color="inherit"
+            size="small"
+            onClick={async () => {
+              closeSnackbar(snackbarId);
+              await updateStatement(prescription, { status: taking ? 'active' : 'stopped' });
+            }}
+          >
+            Undo
+          </Button>
+        ),
+      });
+    },
+    [updateStatement]
+  );
+
   const columns = useMemo(
     (): GridColDef<PrescribedMedicationDTO>[] => [
       {
         sortable: false,
         field: 'name',
         headerName: 'Medication',
-        flex: 1,
-        minWidth: 200,
-        // A compound reads as its name with its dosage form and the amount of each ingredient underneath. Hovering the
+        flex: 1.4,
+        minWidth: 220,
+        // The directions read under the name; a compound's dosage form and ingredient amounts first. Hovering the
         // medication shows the row's details and history.
         renderCell: ({ row }) => (
           <PrescriptionDetailsTooltip
             prescription={row}
             practitionerName={getPractitionerName}
             practitioners={chartFields?.prescribedMedicationsRequesterPractitioners}
+            visit={visit}
             expanded={expandedIds.includes(row.resourceId!)}
           >
-            {row.order?.compound ? (
-              <Box sx={{ py: 1, whiteSpace: 'normal' }}>
-                Compound: {row.name}
+            <Box sx={{ py: 1, whiteSpace: 'normal' }}>
+              {row.order?.compound ? `Compound: ${row.name}` : row.name}
+              {row.order?.compound && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
                   {compoundDetailsText(row.order.compound)}
                 </Typography>
-              </Box>
-            ) : (
-              <span>{row.name}</span>
-            )}
+              )}
+              {row.instructions && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                  {row.instructions}
+                </Typography>
+              )}
+            </Box>
           </PrescriptionDetailsTooltip>
         ),
       },
       {
         sortable: false,
-        field: 'visit',
-        headerName: 'Visit',
-        width: 120,
+        field: 'ordered',
+        headerName: 'Ordered',
+        width: 110,
         // The date only, in the browser's timezone
-        valueGetter: () => appointmentStart?.date,
-      },
-      {
-        sortable: false,
-        field: 'provider',
-        headerName: 'Prescriber',
-        width: 160,
-        valueGetter: ({ row }) =>
-          getPractitionerName(
-            chartFields?.prescribedMedicationsRequesterPractitioners?.find(
-              (practitioner) => practitioner.id === row.provider
-            )
-          ),
+        valueGetter: ({ row }) => formatDateToMDYWithTime(row.sent, userTimezone)?.date,
       },
       {
         sortable: false,
         field: 'status',
         headerName: 'Status',
-        flex: 1,
-        minWidth: 200,
+        width: 150,
         renderCell: ({ row }) => {
           const { chip, detail } = prescriptionStatusView(row);
           const statusChip = chip ? (
@@ -227,12 +369,57 @@ export const PrescriptionTable: FC = () => {
       },
       {
         sortable: false,
+        field: 'taking',
+        headerName: 'Taking',
+        width: 160,
+        // The chip doesn't change the selection.
+        renderCell: ({ row }) => (
+          <Box onClick={(event) => event.stopPropagation()}>
+            <TakingChip
+              prescription={row}
+              saving={savingIds.includes(row.resourceId!)}
+              onToggle={() => void toggleTaking(row)}
+            />
+          </Box>
+        ),
+      },
+      {
+        sortable: false,
+        field: 'supplyEnds',
+        headerName: 'Supply ends',
+        width: 130,
+        renderCell: ({ row }) => <SupplyEndsCell prescription={row} />,
+      },
+      {
+        sortable: false,
+        field: 'note',
+        headerName: 'Notes',
+        flex: 1,
+        minWidth: 200,
+        // Clicking or typing in the note neither selects the row nor moves the grid's focus (Space would tick it).
+        renderCell: ({ row }) => (
+          <Box
+            sx={{ width: '100%' }}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <PrescriptionNote
+              note={row.statement?.note}
+              name={row.name ?? ''}
+              unavailable={row.statement ? undefined : STATEMENT_NOT_YET}
+              onSave={(note) => updateStatement(row, { note })}
+            />
+          </Box>
+        ),
+      },
+      {
+        sortable: false,
         field: 'actions',
         headerName: 'Actions',
         width: 165,
         // The buttons and the dialogs they open (portalled, but still React children) don't change the selection.
         renderCell: ({ row }) => (
-          <Box onClick={(event) => event.stopPropagation()}>
+          <Box className={ROW_ACTIONS_CLASS} onClick={(event) => event.stopPropagation()}>
             <ReorderButton prescription={row} readOnly={isAppointmentReadOnly} />
             <PrescriptionActionButtons
               prescription={row}
@@ -250,7 +437,16 @@ export const PrescriptionTable: FC = () => {
         ),
       },
     ],
-    [appointmentStart, chartFields?.prescribedMedicationsRequesterPractitioners, isAppointmentReadOnly, expandedIds]
+    [
+      chartFields?.prescribedMedicationsRequesterPractitioners,
+      isAppointmentReadOnly,
+      expandedIds,
+      savingIds,
+      visit,
+      userTimezone,
+      updateStatement,
+      toggleTaking,
+    ]
   );
 
   return (
@@ -308,8 +504,8 @@ export const PrescriptionTable: FC = () => {
               rows={prescriptions}
               columns={columns}
               getRowId={(row) => row.resourceId!}
-              // A compound's ingredients line makes its row taller.
-              getRowHeight={({ model }) => (model.order?.compound ? 'auto' : undefined)}
+              // The directions under each name, and a note being written, make rows taller.
+              getRowHeight={() => 'auto'}
               initialState={{ pagination: { paginationModel: { pageSize: 10 } } }}
               autoHeight
               pagination
@@ -336,6 +532,7 @@ export const PrescriptionTable: FC = () => {
                     prescription={row}
                     practitionerName={getPractitionerName}
                     practitioners={chartFields?.prescribedMedicationsRequesterPractitioners}
+                    visit={visit}
                   />
                 </Box>
               )}
@@ -345,6 +542,12 @@ export const PrescriptionTable: FC = () => {
                 border: 0,
                 '.selectable': { cursor: 'pointer' },
                 '.expanded, .expanded:hover': { bgcolor: EXPANDED_BG },
+                // A row's icons show on hover, as on the Provider Journal. Transparent rather than removed: the row
+                // doesn't move when they appear, and keyboard and screen reader users still reach them. Only keyboard
+                // focus keeps them up: a clicked button keeps focus, which would leave its row's icons showing.
+                [`.${ROW_ACTIONS_CLASS}`]: { opacity: 0 },
+                [`.MuiDataGrid-row:hover .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row:has(:focus-visible) .${ROW_ACTIONS_CLASS}`]:
+                  { opacity: 1 },
                 '.MuiDataGrid-columnHeaderTitle': {
                   fontWeight: 500,
                 },

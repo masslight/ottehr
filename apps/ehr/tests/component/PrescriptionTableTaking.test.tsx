@@ -1,0 +1,343 @@
+import { DataGridProProps } from '@mui/x-data-grid-pro';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
+import { MemoryRouter } from 'react-router-dom';
+import { PrescribedMedicationDTO, PrescriptionStatementDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PrescriptionTable } from '../../src/features/visits/in-person/components/erx/PrescriptionTable';
+
+const daysAgo = (days: number): string => DateTime.utc().minus({ days }).toISO()!;
+const localDate = (sent: string, days: number): string =>
+  DateTime.fromISO(sent).toLocal().plus({ days }).toFormat('MM/dd/yyyy');
+const VISIT_START = daysAgo(10);
+const ENCOUNTER_ID = 'enc-1';
+const APPOINTMENT = {
+  id: 'appt-1',
+  start: VISIT_START,
+  description: 'Ear pain',
+  appointmentType: { text: 'prebook' },
+  meta: { tag: [{ code: 'OTTEHR-IP' }] },
+};
+const accepted = (sent: string): PrescribedMedicationDTO['events'] => [
+  { code: 'ordered', recorded: sent },
+  { code: 'accepted', recorded: sent },
+];
+const statement = (overrides: Partial<PrescriptionStatementDTO> = {}): PrescriptionStatementDTO => ({
+  id: 'ms-1',
+  status: 'active',
+  ...overrides,
+});
+const prescription = (
+  resourceId: string,
+  name: string,
+  sent: string,
+  overrides: Partial<PrescribedMedicationDTO> = {}
+): PrescribedMedicationDTO => ({
+  resourceId,
+  name,
+  status: 'active',
+  instructions: `Directions for ${name}`,
+  pharmacyName: 'Apex Discount Drugs',
+  encounterId: ENCOUNTER_ID,
+  sent,
+  events: accepted(sent),
+  statement: statement({ id: `ms-${resourceId}` }),
+  ...overrides,
+});
+
+// Sent 10 days ago, 30 days' supply: 20 days to go.
+const FUTURE = prescription('mr-future', 'Lisinopril 10 mg Tablet', daysAgo(10), {
+  order: { daysSupply: 30, numberOfRefills: 0 },
+});
+// Sent 40 days ago for 10 days: ran out 30 days ago, still Active.
+const PAST = prescription('mr-past', 'Amoxicillin 400 mg/5ml Susp', daysAgo(40), {
+  order: { daysSupply: 10, numberOfRefills: 0 },
+});
+// Two more fills after the first: 40 days ago plus 3 × 10 days.
+const REFILLS = prescription('mr-refills', 'Cetirizine 1 mg/ml Solution', daysAgo(40), {
+  order: { daysSupply: 10, numberOfRefills: 2 },
+});
+// A renewal stores its fills, not its refills: 40 days ago plus 2 × 10 days.
+const RENEWAL = prescription('mr-renewal', 'Montelukast 4 mg Chewable Tablet', daysAgo(40), {
+  order: { daysSupply: 10, numberOfRefills: 2 },
+  events: [...accepted(daysAgo(40)), { code: 'renewed', recorded: daysAgo(40) }],
+});
+// As needed by the frequency blank: never orange.
+const PRN = prescription('mr-prn', 'Ibuprofen 100 mg/5ml Susp', daysAgo(40), {
+  instructions: 'Take 7.5 mL by mouth every 6 hours for up to 5 days',
+  order: {
+    daysSupply: 5,
+    numberOfRefills: 0,
+    metadata: {
+      version: 1,
+      route: 'by mouth',
+      dose: '7.5 mL',
+      frequency: 'every 6 hours as needed',
+      durationDays: '5',
+    },
+  },
+});
+// As needed by the directions alone.
+const PRN_TEXT = prescription('mr-prn-text', 'Albuterol 90 mcg/act Inhaler', daysAgo(40), {
+  instructions: 'Inhale 2 puffs every 4 hours as needed, with spacer',
+  order: { daysSupply: 30, numberOfRefills: 1 },
+});
+const NO_SUPPLY = prescription('mr-none', 'Hydrocortisone 1% Cream', daysAgo(5), {
+  order: { numberOfRefills: 0 },
+});
+const INACTIVE = prescription('mr-inactive', 'Prednisolone 15 mg/5ml Solution', daysAgo(40), {
+  order: { daysSupply: 5, numberOfRefills: 0 },
+  statement: statement({
+    id: 'ms-inactive',
+    status: 'stopped',
+    statusChangedBy: 'Abrams, Daniel',
+    statusChangedAt: '2026-10-20T15:00:00.000Z',
+    note: 'Finished early',
+  }),
+});
+// Cancelled, with the eRx service's statement still active.
+const CANCELLED = prescription('mr-cancelled', 'Ondansetron 4 mg/5ml Sol', daysAgo(2), {
+  status: 'cancelled',
+  order: { daysSupply: 3, numberOfRefills: 0 },
+  events: [...accepted(daysAgo(2)), { code: 'cancelled', recorded: daysAgo(1) }],
+});
+// Not accepted by Surescripts yet: no statement.
+const SENDING = prescription('mr-sending', 'Azithromycin 200 mg/5ml Susp', daysAgo(0), {
+  status: 'draft',
+  events: [{ code: 'ordered', recorded: daysAgo(0) }],
+  statement: undefined,
+  order: { daysSupply: 5, numberOfRefills: 0 },
+});
+// Ordered outside this visit.
+const ELSEWHERE = prescription('mr-elsewhere', 'Fluticasone 50 mcg/act Spray', daysAgo(3), {
+  encounterId: 'enc-other',
+  order: { daysSupply: 30, numberOfRefills: 0 },
+});
+// Ten rows: one page.
+const ROWS = [FUTURE, PAST, REFILLS, RENEWAL, PRN, PRN_TEXT, NO_SUPPLY, INACTIVE, CANCELLED, SENDING];
+
+const mocks = vi.hoisted(() => ({
+  refetch: vi.fn(),
+  setSectionData: vi.fn(),
+  updateErxPrescription: vi.fn(),
+  rows: [] as PrescribedMedicationDTO[],
+}));
+
+// jsdom measures nothing, so the grid's virtualization would render no rows.
+vi.mock('@mui/x-data-grid-pro', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@mui/x-data-grid-pro')>();
+  return {
+    ...actual,
+    DataGridPro: (props: DataGridProProps) => <actual.DataGridPro {...props} disableVirtualization />,
+  };
+});
+vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn(), closeSnackbar: vi.fn() }));
+vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {} }) }));
+vi.mock('src/api/api', () => ({ updateErxPrescription: mocks.updateErxPrescription }));
+vi.mock('../../src/features/visits/shared/hooks/useChartSection', () => ({
+  useChartSection: () => ({
+    isLoading: false,
+    isFetching: false,
+    data: { prescribedMedications: mocks.rows, prescribedMedicationsRequesterPractitioners: [] },
+    refetch: mocks.refetch,
+    setSectionData: mocks.setSectionData,
+  }),
+}));
+vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
+  useAppointmentData: () => ({ appointment: APPOINTMENT, encounter: { id: ENCOUNTER_ID } }),
+}));
+
+const renderTable = (): ReturnType<typeof userEvent.setup> => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <PrescriptionTable />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  return user;
+};
+// The table's row, not the medication's hover card, which repeats the name.
+const row = (name: string): HTMLElement =>
+  screen
+    .getAllByText(name)
+    .map((element) => element.closest<HTMLElement>('[role="row"]'))
+    .find(Boolean)!;
+const cell = (name: string, field: string): HTMLElement =>
+  row(name).querySelector<HTMLElement>(`[data-field="${field}"]`)!;
+const takingChip = (name: string): HTMLElement => within(cell(name, 'taking')).getByRole('button');
+const ran = (name: string): HTMLElement | null => within(cell(name, 'supplyEnds')).queryByTestId('WarningAmberIcon');
+
+describe('Prescription table: taking, supply ends and notes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.rows = ROWS;
+    mocks.updateErxPrescription.mockImplementation(async (_oystehr: unknown, { status, note }) => ({
+      statement: statement({ id: 'ms-x', status: status ?? 'active', note, statusChangedBy: 'Rivera, Jamie' }),
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lays the columns out as Medication, Ordered, Status, Taking, Supply ends, Notes, Actions', () => {
+    renderTable();
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
+    expect(headers.slice(1)).toEqual(['Medication', 'Ordered', 'Status', 'Taking', 'Supply ends', 'Notes', 'Actions']);
+  });
+
+  it('shows when the supply ends: the send date plus the days’ supply of every fill', () => {
+    renderTable();
+    expect(cell(FUTURE.name!, 'supplyEnds')).toHaveTextContent(localDate(FUTURE.sent!, 30));
+    expect(ran(FUTURE.name!)).toBeNull();
+    // The first fill plus two refills
+    expect(cell(REFILLS.name!, 'supplyEnds')).toHaveTextContent(localDate(REFILLS.sent!, 30));
+    // A renewal's number is its fills
+    expect(cell(RENEWAL.name!, 'supplyEnds')).toHaveTextContent(localDate(RENEWAL.sent!, 20));
+    expect(cell(NO_SUPPLY.name!, 'supplyEnds')).toHaveTextContent('—');
+  });
+
+  it('warns when the supply ran out and the prescription is still Active', async () => {
+    const user = renderTable();
+    expect(cell(PAST.name!, 'supplyEnds')).toHaveTextContent(localDate(PAST.sent!, 10));
+    expect(ran(PAST.name!)).not.toBeNull();
+    await user.hover(ran(PAST.name!)!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'The supply ran out and the prescription is still marked Active'
+    );
+    // Past, but Inactive: the date in grey, no warning
+    expect(cell(INACTIVE.name!, 'supplyEnds')).toHaveTextContent(localDate(INACTIVE.sent!, 5));
+    expect(ran(INACTIVE.name!)).toBeNull();
+    expect(ran(CANCELLED.name!)).toBeNull();
+  });
+
+  it('never warns for an as-needed order, by its frequency blank or its directions', () => {
+    renderTable();
+    expect(cell(PRN.name!, 'supplyEnds')).toHaveTextContent(`${localDate(PRN.sent!, 5)}As needed`);
+    expect(ran(PRN.name!)).toBeNull();
+    expect(cell(PRN_TEXT.name!, 'supplyEnds')).toHaveTextContent(`${localDate(PRN_TEXT.sent!, 60)}As needed`);
+    expect(ran(PRN_TEXT.name!)).toBeNull();
+  });
+
+  it('shows a cancelled prescription as Inactive, and the chip can’t be switched', async () => {
+    const user = renderTable();
+    const chip = takingChip(CANCELLED.name!);
+    expect(chip).toHaveTextContent('Inactive');
+    expect(chip).toHaveClass('Mui-disabled');
+    await user.hover(chip.parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A cancelled prescription is always inactive');
+  });
+
+  it('shows who marked a prescription inactive and when, under the chip', () => {
+    renderTable();
+    expect(cell(INACTIVE.name!, 'taking')).toHaveTextContent('Inactive');
+    expect(cell(INACTIVE.name!, 'taking')).toHaveTextContent(/Abrams, Daniel, \d\d\/\d\d\/2026/);
+    expect(cell(FUTURE.name!, 'taking')).toHaveTextContent('Active');
+    expect(cell(FUTURE.name!, 'taking')).not.toHaveTextContent('Abrams');
+  });
+
+  it('disables the chip and the note until Surescripts accepts the prescription', async () => {
+    const user = renderTable();
+    expect(takingChip(SENDING.name!)).toHaveClass('Mui-disabled');
+    expect(within(cell(SENDING.name!, 'note')).getByRole('textbox')).toBeDisabled();
+    await user.hover(takingChip(SENDING.name!).parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Available once Surescripts accepts the prescription');
+  });
+
+  it('switches Taking on click and offers Undo', async () => {
+    const user = renderTable();
+    await user.click(takingChip(FUTURE.name!));
+    await waitFor(() => expect(mocks.updateErxPrescription).toHaveBeenCalledTimes(1));
+    expect(mocks.updateErxPrescription).toHaveBeenCalledWith(
+      {},
+      { medicationRequestId: 'mr-future', status: 'stopped' }
+    );
+    expect(mocks.setSectionData).toHaveBeenCalledTimes(1);
+    const [message, options] = vi.mocked(enqueueSnackbar).mock.calls[0] as [
+      string,
+      { action: (id: string) => JSX.Element },
+    ];
+    expect(message).toBe(`${FUTURE.name} marked inactive`);
+    render(options.action('snack-1'));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(mocks.updateErxPrescription).toHaveBeenCalledTimes(2));
+    expect(mocks.updateErxPrescription).toHaveBeenLastCalledWith(
+      {},
+      { medicationRequestId: 'mr-future', status: 'active' }
+    );
+    // The chip doesn't tick the row.
+    expect(within(row(FUTURE.name!)).getByRole('checkbox', { hidden: true })).not.toBeChecked();
+  });
+
+  it('shows the Taking status the server kept in the row', async () => {
+    const user = renderTable();
+    await user.click(takingChip(FUTURE.name!));
+    await waitFor(() => expect(mocks.setSectionData).toHaveBeenCalledTimes(1));
+    const updater = mocks.setSectionData.mock.calls[0][0] as (previous: {
+      prescribedMedications: PrescribedMedicationDTO[];
+    }) => { prescribedMedications: PrescribedMedicationDTO[] };
+    const next = updater({ prescribedMedications: ROWS }).prescribedMedications;
+    expect(next.find((item) => item.resourceId === 'mr-future')?.statement).toMatchObject({ status: 'stopped' });
+    expect(next.find((item) => item.resourceId === 'mr-past')?.statement).toMatchObject({ status: 'active' });
+  });
+
+  it('tells the user when the switch fails, and leaves the row as it was', async () => {
+    mocks.updateErxPrescription.mockRejectedValueOnce(new Error('boom'));
+    const user = renderTable();
+    await user.click(takingChip(FUTURE.name!));
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledTimes(1));
+    expect(enqueueSnackbar).toHaveBeenCalledWith(`Unable to save ${FUTURE.name}. Please try again.`, {
+      variant: 'error',
+    });
+    expect(mocks.setSectionData).not.toHaveBeenCalled();
+  });
+
+  it('opens the note on click without ticking or expanding the row, and saves it', async () => {
+    const user = renderTable();
+    const note = within(cell(FUTURE.name!, 'note')).getByRole('textbox', { name: `Note for ${FUTURE.name}` });
+    expect(note).toHaveAttribute('placeholder', 'Add internal note...');
+    expect(note).toHaveAttribute('maxlength', '160');
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    await user.click(note);
+    expect(within(row(FUTURE.name!)).getByRole('checkbox', { hidden: true })).not.toBeChecked();
+    expect(screen.queryByRole('region', { name: /^Details and history/ })).not.toBeInTheDocument();
+    expect(within(row(FUTURE.name!)).getByRole('button', { name: 'Details' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    await user.type(note, 'Mom says finished 11/14');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.updateErxPrescription).toHaveBeenCalledTimes(1));
+    expect(mocks.updateErxPrescription).toHaveBeenCalledWith(
+      {},
+      { medicationRequestId: 'mr-future', note: 'Mom says finished 11/14' }
+    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument());
+    expect(within(row(FUTURE.name!)).getByRole('checkbox', { hidden: true })).not.toBeChecked();
+  });
+
+  it('shows the saved note at rest', () => {
+    renderTable();
+    expect(within(cell(INACTIVE.name!, 'note')).getByRole('textbox')).toHaveValue('Finished early');
+  });
+
+  it('names who ordered it and links the visit in the details; an order from elsewhere has none', async () => {
+    mocks.rows = [FUTURE, ELSEWHERE];
+    const user = renderTable();
+    await user.click(within(row(FUTURE.name!)).getByRole('button', { name: 'Details' }));
+    const details = (await screen.findByRole('region', { name: /^Details and history/ })).querySelector('dl')!;
+    expect(details).not.toHaveTextContent('Prescriber');
+    const visitDate = DateTime.fromISO(VISIT_START).toLocal().toFormat('MM/dd/yyyy');
+    const link = within(details).getByRole('link', { name: `${visitDate} · In-Person Pre-booked · Ear pain` });
+    expect(link).toHaveAttribute('href', '/in-person/appt-1');
+    await user.click(within(row(ELSEWHERE.name!)).getByRole('button', { name: 'Details' }));
+    const other = screen
+      .getAllByRole('region', { name: /^Details and history/ })
+      .find((region) => region.getAttribute('aria-label')?.includes(ELSEWHERE.name!))!
+      .querySelector('dl')!;
+    expect(other).toHaveTextContent('VisitNone');
+    expect(within(other).queryByRole('link')).not.toBeInTheDocument();
+  });
+});

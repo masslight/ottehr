@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon';
+import { prescriptionFrequency } from 'utils/lib/helpers/medications/prescription-suggestions';
 import { ErxEventDTO, PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
 import {
@@ -93,6 +94,62 @@ export const prescriptionStatusView = (
     default:
       return prescription.status ? { chip: 'Other', detail: `Status code: ${prescription.status}` } : {};
   }
+};
+
+/** How many times the prescription can be filled. A new order stores its refills (`numberOfRepeatsAllowed`), so the
+ * first fill is one more; a renewal approval sends fills (the refills written plus the first fill) and the eRx service
+ * stores that number as it came. */
+export const prescriptionFills = (prescription: PrescribedMedicationDTO): number | undefined => {
+  const refills = prescription.order?.numberOfRefills;
+  if (refills === undefined) return undefined;
+  const renewal = prescription.events?.some((event) => event.code === 'renewed');
+  return renewal ? Math.max(refills, 1) : refills + 1;
+};
+
+/** As needed by the frequency blank the directions were written from, else by the directions' own words. */
+export const isPrescriptionAsNeeded = (prescription: PrescribedMedicationDTO): boolean => {
+  const frequency = prescriptionFrequency(prescription.order?.metadata?.frequency);
+  return frequency ? frequency.asNeeded : /\bas needed\b|\bprn\b/i.test(prescription.instructions ?? '');
+};
+
+/** When the supply runs out: the send date plus the days' supply of every fill, in the browser's timezone. None
+ * without a days' supply. For an as-needed order it is the earliest the supply could run out. */
+export const supplyEndDate = (prescription: PrescribedMedicationDTO): DateTime | undefined => {
+  const days = prescription.order?.daysSupply;
+  const fills = prescriptionFills(prescription);
+  if (!prescription.sent || !days || fills === undefined) return undefined;
+  return DateTime.fromISO(prescription.sent)
+    .toLocal()
+    .plus({ days: days * fills });
+};
+
+export const CANCELLED_ALWAYS_INACTIVE = 'A cancelled prescription is always inactive';
+export const STATEMENT_NOT_YET = 'Available once Surescripts accepts the prescription';
+
+/** Whether the patient is taking it: its statement's status, Inactive for a cancelled prescription whatever the
+ * statement says, and why the chip can't be switched when it can't. Nothing turns Inactive on its own. */
+export const prescriptionTakingView = (
+  prescription: PrescribedMedicationDTO
+): { taking: boolean; unavailable?: string } => {
+  if (prescription.status === 'cancelled') return { taking: false, unavailable: CANCELLED_ALWAYS_INACTIVE };
+  if (!prescription.statement) return { taking: true, unavailable: STATEMENT_NOT_YET };
+  return { taking: prescription.statement.status === 'active' };
+};
+
+export const SUPPLY_RAN_OUT = 'The supply ran out and the prescription is still marked Active';
+
+/** The Supply ends cell: the date, in orange only when it has passed and the patient is still marked as taking a
+ * scheduled order; grey for an as-needed order (the earliest it could run out), or once Inactive. */
+export const supplyEndsView = (
+  prescription: PrescribedMedicationDTO,
+  now = DateTime.local()
+): { date?: string; tone: 'normal' | 'quiet' | 'ranOut'; asNeeded: boolean } => {
+  const end = supplyEndDate(prescription);
+  const asNeeded = isPrescriptionAsNeeded(prescription);
+  if (!end) return { tone: 'quiet', asNeeded };
+  const date = end.toFormat('MM/dd/yyyy');
+  if (asNeeded || !prescriptionTakingView(prescription).taking) return { date, tone: 'quiet', asNeeded };
+  return { date, tone: end < now ? 'ranOut' : 'normal', asNeeded };
 };
 
 /** The eRx service cancels only an active prescription, and only once: never after any earlier request. */

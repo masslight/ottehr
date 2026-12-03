@@ -116,6 +116,8 @@ import {
   GetErxRequestResponse,
   RenewalResponseInput,
   RenewalResponseOutput,
+  UpdateErxPrescriptionInput,
+  UpdateErxPrescriptionResponse,
 } from 'utils/lib/types/api/erx.types';
 import {
   ErxDirectoryPharmacy,
@@ -825,6 +827,15 @@ export const respondToChange = (token: string, parameters: ChangeResponseInput):
 /** Completes an eRx task (a refill request answered in its dialog). */
 export const completeErxTask = async (oystehr: Oystehr, parameters: CompleteErxTaskInput): Promise<void> => {
   await oystehr.zambda.execute({ id: 'complete-erx-task', ...parameters });
+};
+
+/** Marks a prescribed medication active or inactive and/or saves its staff note; an empty note removes it. */
+export const updateErxPrescription = async (
+  oystehr: Oystehr,
+  parameters: UpdateErxPrescriptionInput
+): Promise<UpdateErxPrescriptionResponse> => {
+  const response = await oystehr.zambda.execute({ id: 'update-erx-prescription', ...parameters });
+  return chooseJson(response);
 };
 
 /** Loads or saves the visit's eRx order form saved for a provider to send; saving an empty form removes it. */

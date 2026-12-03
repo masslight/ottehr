@@ -117,23 +117,25 @@ describe('Prescription table: cancel eRx prescriptions', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows each prescription’s status, newest sent first, without SIG or order added', () => {
+  it('shows each prescription’s status, newest sent first, with the directions under the name', () => {
     renderTable();
     expect(screen.queryByRole('columnheader', { name: 'Patient instructions (SIG)' })).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Order added' })).not.toBeInTheDocument();
-    // Named as in Details.
-    expect(screen.getByRole('columnheader', { name: 'Prescriber' })).toBeInTheDocument();
-    expect(screen.queryByText(AMOX.instructions!)).not.toBeInTheDocument();
+    // The prescriber and the visit moved into Details; the order date replaces the visit's.
+    expect(screen.queryByRole('columnheader', { name: 'Prescriber' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Visit' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Ordered' })).toBeInTheDocument();
+    expect(within(row(AMOX.name!)).getByText(AMOX.instructions!)).toBeInTheDocument();
     const names = [AMOX, IBU, PRED, ONDANSETRON].map((item) => item.name!);
     const order = screen
       .getAllByRole('row')
       .flatMap((element) => names.filter((name) => element.textContent?.includes(name)));
     expect(order[0]).toBe(IBU.name);
     expect(within(row(AMOX.name!)).getByText('Sent')).toBeInTheDocument();
-    // The visit's date only, in the browser's timezone
-    const visit = formatDateToMDYWithTime(VISIT_START, DateTime.local().zoneName)!;
-    expect(within(row(AMOX.name!)).getByText(visit.date)).toBeInTheDocument();
-    expect(within(row(AMOX.name!)).queryByText(visit.time)).not.toBeInTheDocument();
+    // The order date only, in the browser's timezone
+    const ordered = formatDateToMDYWithTime(SENT, DateTime.local().zoneName)!;
+    expect(within(row(AMOX.name!)).getByText(ordered.date)).toBeInTheDocument();
+    expect(within(row(AMOX.name!)).queryByText(ordered.time)).not.toBeInTheDocument();
     expect(within(row(PRED.name!)).getByText('Cancel requested')).toBeInTheDocument();
     expect(within(row(ONDANSETRON.name!)).getByText('Sending')).toBeInTheDocument();
     expect(screen.queryByText('Sent in error · waiting for the pharmacy')).not.toBeInTheDocument();

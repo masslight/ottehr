@@ -2,7 +2,11 @@ import { Patient } from 'fhir/r4b';
 import z from 'zod';
 import { DOSE_BASES } from '../../helpers/medications/plain-dose';
 import { PRESCRIPTION_ROUTES } from '../../helpers/medications/prescription-suggestions';
-import { PrescribedMedicationDTO, PrescribedMedicationOrderDTO } from './chart-data/chart-data.types';
+import {
+  PrescribedMedicationDTO,
+  PrescribedMedicationOrderDTO,
+  PrescriptionStatementDTO,
+} from './chart-data/chart-data.types';
 import type { CompoundOrder, PrescriptionAllergy, PrescriptionVitals } from './order-prescription.types';
 
 export const GetErxOrdersInputSchema = z.object({
@@ -173,6 +177,27 @@ export interface ErxPharmacyChangeRequest extends Omit<ErxPharmacyRefillRequest,
 export const GetErxRequestInputSchema = z.object({ taskId: z.string().uuid() });
 
 export type GetErxRequestInput = z.infer<typeof GetErxRequestInputSchema>;
+
+// As the tracking board's internal note
+export const ERX_PRESCRIPTION_NOTE_MAX_LENGTH = 160;
+
+/** What update-erx-prescription takes: the prescription, and whether the patient is taking it and/or the staff note
+ * (an empty note removes it). The server finds the prescription's MedicationStatement itself. */
+export const UpdateErxPrescriptionInputSchema = z
+  .object({
+    medicationRequestId: z.string().uuid(),
+    status: z.enum(['active', 'stopped']).optional(),
+    note: z.string().max(ERX_PRESCRIPTION_NOTE_MAX_LENGTH).optional(),
+  })
+  .refine((input) => input.status !== undefined || input.note !== undefined, {
+    message: 'Nothing to update: give a status or a note',
+  });
+
+export type UpdateErxPrescriptionInput = z.infer<typeof UpdateErxPrescriptionInputSchema>;
+
+export interface UpdateErxPrescriptionResponse {
+  statement: PrescriptionStatementDTO;
+}
 
 const PrescriptionStepSchema = z.object({ dose: z.string(), frequency: z.string(), durationDays: z.string() });
 

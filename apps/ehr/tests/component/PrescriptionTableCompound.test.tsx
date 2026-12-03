@@ -150,7 +150,7 @@ describe('Prescription table: compounds', () => {
     expect(within(cell).getByText(/^Cream · Ketoprofen Powder/)).toHaveClass('MuiTypography-caption');
   });
 
-  it('shows a compound’s details with its ingredients, and the prescriber', async () => {
+  it('shows a compound’s details with its ingredients, and who ordered it', async () => {
     const user = renderTable();
     await user.click(within(row('Compound: Pain cream')).getByRole('button', { name: 'Details' }));
     const details = (await screen.findByRole('region', { name: /^Details and history/ })).querySelector('dl')!;
@@ -158,7 +158,7 @@ describe('Prescription table: compounds', () => {
       'MedicationCompound: Pain cream · Cream · Ketoprofen Powder 6 grams · Lidocaine 600 milligrams · Compounding cream 53.4 grams'
     );
     expect(details).toHaveTextContent('Quantity60 gramsDays supply30Refills0Pharmacy');
-    expect(details).toHaveTextContent('PrescriberAbrams, Dana');
+    expect(details).toHaveTextContent('Ordered byAbrams, Dana');
   });
 
   it('cancels a sent compound before sending it to another pharmacy, with no NDC', async () => {
@@ -221,9 +221,11 @@ describe('Prescription table: compounds', () => {
     );
   });
 
-  it('names a prescriber with no first name by the last name alone, with no trailing comma', () => {
-    renderTable();
-    expect(within(row('Compound: Mouth rinse')).getByText('Lee')).toBeInTheDocument();
-    expect(within(row('Compound: Mouth rinse')).queryByText('Lee,')).not.toBeInTheDocument();
+  it('names a prescriber with no first name by the last name alone, with no trailing comma', async () => {
+    const user = renderTable();
+    await user.click(within(row('Compound: Mouth rinse')).getByRole('button', { name: 'Details' }));
+    const details = (await screen.findByRole('region', { name: /^Details and history/ })).querySelector('dl')!;
+    expect(details).toHaveTextContent('Ordered byLee');
+    expect(details).not.toHaveTextContent('Lee,');
   });
 });

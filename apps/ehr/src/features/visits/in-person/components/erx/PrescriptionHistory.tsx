@@ -1,8 +1,9 @@
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { Box, IconButton, Tooltip } from '@mui/material';
+import { Box, IconButton, Link, Tooltip } from '@mui/material';
 import { Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { FC, Fragment, ReactElement } from 'react';
+import { FC, Fragment, ReactElement, ReactNode } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { compoundDetailsText, quantityText } from './prescriptionLines';
@@ -65,10 +66,18 @@ const TIMELINE_SX = {
   '& .who': { color: FAINT, fontSize: '12px', marginLeft: '6px' },
 };
 
+/** The visit on screen, for the details' Visit line: its date, type and reason, linked. */
+export interface PrescriptionVisit {
+  encounterId?: string;
+  label: string;
+  to: string;
+}
+
 interface PrescriptionTimelineProps {
   prescription: PrescribedMedicationDTO;
   practitionerName: (practitioner?: Practitioner) => string | undefined;
   practitioners?: Practitioner[];
+  visit?: PrescriptionVisit;
 }
 
 /** The prescription's eRx events, oldest first, each in the service's own words with who did it and when. */
@@ -102,11 +111,17 @@ export const PrescriptionTimeline: FC<PrescriptionTimelineProps> = ({
   );
 };
 
-/** The order as sent, one labelled line per field it has. */
-const PrescriptionDetails: FC<PrescriptionTimelineProps> = ({ prescription, practitionerName, practitioners }) => {
+/** The order as sent, one labelled line per field it has. An order made outside the visit on screen (a refill approved
+ * from Tasks) has no visit. */
+const PrescriptionDetails: FC<PrescriptionTimelineProps> = ({
+  prescription,
+  practitionerName,
+  practitioners,
+  visit,
+}) => {
   const order = prescription.order ?? {};
   const sent = formatDateToMDYWithTime(prescription.sent, DateTime.local().zoneName);
-  const rows: [string, string | undefined][] = [
+  const rows: [string, ReactNode][] = [
     [
       'Medication',
       order.compound ? `Compound: ${prescription.name} · ${compoundDetailsText(order.compound)}` : prescription.name,
@@ -123,7 +138,18 @@ const PrescriptionDetails: FC<PrescriptionTimelineProps> = ({ prescription, prac
     ['Diagnosis', [order.diagnosisCode, order.diagnosisDescription].filter(Boolean).join(' ') || undefined],
     ['Pharmacy', prescription.pharmacyName],
     ['Sent', sent && `${sent.date} ${sent.time}`],
-    ['Prescriber', practitionerName(practitioners?.find((practitioner) => practitioner.id === prescription.provider))],
+    ['Ordered by', practitionerName(practitioners?.find((practitioner) => practitioner.id === prescription.provider))],
+    [
+      'Visit',
+      visit &&
+        (prescription.encounterId && prescription.encounterId === visit.encounterId ? (
+          <Link component={RouterLink} to={visit.to}>
+            {visit.label}
+          </Link>
+        ) : (
+          'None'
+        )),
+    ],
   ];
   return (
     <Box
