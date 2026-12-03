@@ -5,7 +5,11 @@ import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { MemoryRouter } from 'react-router-dom';
-import { PrescribedMedicationDTO, PrescriptionStatementDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import {
+  ErxEventDTO,
+  PrescribedMedicationDTO,
+  PrescriptionStatementDTO,
+} from 'utils/lib/types/api/chart-data/chart-data.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrescriptionTable } from '../../src/features/visits/in-person/components/erx/PrescriptionTable';
 
@@ -21,7 +25,7 @@ const APPOINTMENT = {
   appointmentType: { text: 'prebook' },
   meta: { tag: [{ code: 'OTTEHR-IP' }] },
 };
-const accepted = (sent: string): PrescribedMedicationDTO['events'] => [
+const accepted = (sent: string): ErxEventDTO[] => [
   { code: 'ordered', recorded: sent },
   { code: 'accepted', recorded: sent },
 ];
