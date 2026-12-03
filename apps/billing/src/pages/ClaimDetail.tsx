@@ -404,9 +404,7 @@ export default function ClaimDetail(): ReactElement {
   const dos = claim.dos;
   // Which engine the run button triggers for this claim (none -> no button).
   const runEngine = applicableRulesEngine(claim);
-  const patientIdMeta = (
-    <PatientIdMeta friendlyId={claim.patientFriendlyId} uuid={claim.patientOriginalId || claim.patientId} />
-  );
+  const patientIdMeta = <PatientIdMeta friendlyId={claim.patientFriendlyId} uuid={claim.patientClinicalId} />;
 
   const startHeaderEdit = (): void => {
     setServiceDate(claim.serviceLines[0]?.serviceDate ?? claim.created);

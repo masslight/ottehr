@@ -101,6 +101,7 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   patientGender: 'female',
   patientId: 'patient-1',
   patientOriginalId: 'patient-orig-1',
+  patientClinicalId: 'patient-clinical-1',
   patientFriendlyId: 'PID-1',
   patientAddress: '',
   patientAddressParts: emptyAddressParts,
