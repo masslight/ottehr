@@ -53,6 +53,16 @@ export const useVisitHeight = (encounterId?: string): { cm: number; takenAt?: st
   return vital && { cm: vital.value, takenAt: vital.takenAt };
 };
 
+/** Whether the height and weight are still loading, or couldn't load, so Patient Info never says there are none
+ * before it knows. The visit is the page's, unless another one is given. */
+export const useVisitVitalsLoad = (encounterId?: string): 'loading' | 'failed' | undefined => {
+  const { encounter } = useAppointmentData();
+  const current = useGetVitals(encounterId ?? encounter?.id);
+  const all = useGetAllPatientVitals(encounterId ?? encounter?.id);
+  if (current.isLoading || all.isLoading) return 'loading';
+  return (current.isError && !current.data) || (all.isError && !all.data) ? 'failed' : undefined;
+};
+
 /** Whether the allergies (and, unless left out, the height and weight) an order, an answer or a cancel sends are
  * still loading: sending waits for them, so none goes out as if the patient had none. The visit is the page's, unless
  * another one is given. */

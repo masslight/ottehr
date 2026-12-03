@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   enrollment: undefined as { registered: boolean } | undefined,
   sendDataLoading: false,
   sendDataFailed: undefined as string | undefined,
+  vitalsLoad: undefined as 'loading' | 'failed' | undefined,
   surescripts: true,
 }));
 
@@ -44,6 +45,7 @@ vi.mock('../../src/features/visits/in-person/components/erx/useVisitWeight', () 
   useVisitAllergies: () => mocks.allergies,
   useErxSendDataLoading: () => mocks.sendDataLoading,
   useErxSendDataFailed: () => mocks.sendDataFailed,
+  useVisitVitalsLoad: () => mocks.vitalsLoad,
 }));
 vi.mock('../../src/features/visits/shared/hooks/useCheckSurescriptsEnrollment', () => ({
   useCheckSurescriptsEnrollment: () => ({ data: mocks.enrollment }),
@@ -129,6 +131,7 @@ describe('Refill request dialog', () => {
     mocks.enrollment = undefined;
     mocks.sendDataLoading = false;
     mocks.sendDataFailed = undefined;
+    mocks.vitalsLoad = undefined;
     mocks.surescripts = true;
     mocks.respondToRenewal.mockResolvedValue({
       taskId: 'renewal-1',
@@ -173,6 +176,22 @@ describe('Refill request dialog', () => {
     expect(send).toBeDisabled();
     await user.hover(send.parentElement!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Pick a reason');
+  });
+
+  // As the Allergies list: never "none in the vitals" before the vitals have loaded.
+  it('says the height and weight are loading, or couldn’t load, never that there are none', async () => {
+    mocks.vitalsLoad = 'loading';
+    await open();
+    expect(within(section('Patient Info')).getAllByText('Loading…')).toHaveLength(2);
+    expect(within(section('Patient Info')).queryByText('none in the vitals')).not.toBeInTheDocument();
+    cleanup();
+    mocks.vitalsLoad = 'failed';
+    await open();
+    expect(within(section('Patient Info')).getAllByText("Couldn't load vitals")).toHaveLength(2);
+    cleanup();
+    mocks.vitalsLoad = undefined;
+    await open();
+    expect(within(section('Patient Info')).getAllByText('none in the vitals')).toHaveLength(2);
   });
 
   it('waits for the patient’s allergies and vitals before it sends an answer', async () => {

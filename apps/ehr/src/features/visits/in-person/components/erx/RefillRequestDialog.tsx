@@ -70,6 +70,7 @@ import {
   useErxSendDataLoading,
   useVisitAllergies,
   useVisitHeight,
+  useVisitVitalsLoad,
   useVisitWeight,
 } from './useVisitWeight';
 
@@ -162,6 +163,7 @@ export const RefillRequestDialog: FC<RefillRequestDialogProps> = ({ taskId, onCl
   const height = useVisitHeight(data?.prescription.encounterId);
   const weight = useVisitWeight(data?.prescription.encounterId);
   const sentVitals = prescriptionVitals(height, weight);
+  const vitalsLoad = useVisitVitalsLoad(data?.prescription.encounterId);
   const allergies = useVisitAllergies(data?.prescription.encounterId);
   const sendDataLoading = useErxSendDataLoading(data?.prescription.encounterId);
   const sendDataFailed = useErxSendDataFailed(data?.prescription.encounterId);
@@ -498,8 +500,8 @@ export const RefillRequestDialog: FC<RefillRequestDialogProps> = ({ taskId, onCl
                 ]
                   .filter((row) => row.value)
                   .concat([
-                    { label: 'Height', value: sentVitalText(sentVitals?.height) },
-                    { label: 'Weight', value: sentVitalText(sentVitals?.weight) },
+                    { label: 'Height', value: sentVitalText(sentVitals?.height, vitalsLoad) },
+                    { label: 'Weight', value: sentVitalText(sentVitals?.weight, vitalsLoad) },
                   ])}
               />
             </Box>

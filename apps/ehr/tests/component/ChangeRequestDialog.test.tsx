@@ -30,6 +30,7 @@ vi.mock('../../src/features/visits/in-person/components/erx/useVisitWeight', () 
   useVisitAllergies: () => mocks.allergies,
   useErxSendDataLoading: () => false,
   useErxSendDataFailed: () => undefined,
+  useVisitVitalsLoad: () => undefined,
 }));
 vi.mock('../../src/features/visits/in-person/hooks/useTasks', () => ({
   GET_TASKS_KEY: 'get-tasks',

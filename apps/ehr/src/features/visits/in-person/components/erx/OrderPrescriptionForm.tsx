@@ -63,6 +63,7 @@ import {
   useErxSendDataLoading,
   useVisitAllergies,
   useVisitHeight,
+  useVisitVitalsLoad,
   useVisitWeight,
 } from './useVisitWeight';
 
@@ -141,6 +142,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
   const height = useVisitHeight(visit?.encounterId);
   // The charted height and weight: one typed in the dose calculator only works out the dose (decision 7).
   const vitals = prescriptionVitals(height, weight);
+  const vitalsLoad = useVisitVitalsLoad(visit?.encounterId);
   const allergies = useVisitAllergies(visit?.encounterId);
   // Sending waits for what goes with it, so a prescription never goes out as if the patient had no allergies.
   const sendDataLoading = useErxSendDataLoading(visit?.encounterId);
@@ -645,13 +647,13 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
                       <Box component="span" color="text.secondary">
                         Height:
                       </Box>{' '}
-                      {sentVitalText(vitals?.height)}
+                      {sentVitalText(vitals?.height, vitalsLoad)}
                     </Typography>
                     <Typography>
                       <Box component="span" color="text.secondary">
                         Weight:
                       </Box>{' '}
-                      {sentVitalText(vitals?.weight)}
+                      {sentVitalText(vitals?.weight, vitalsLoad)}
                     </Typography>
                   </Box>
                 )}

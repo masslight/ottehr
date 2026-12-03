@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   roles: [] as string[],
   loading: false,
   failed: undefined as string | undefined,
+  vitalsLoad: undefined as 'loading' | 'failed' | undefined,
   readOnly: false,
   preferred: undefined as typeof PREFERRED | undefined,
   refetchQuickPicks: vi.fn(),
@@ -117,6 +118,7 @@ vi.mock('../../src/features/visits/in-person/components/erx/useVisitWeight', () 
   useVisitAllergies: () => undefined,
   useErxSendDataLoading: () => mocks.loading,
   useErxSendDataFailed: () => mocks.failed,
+  useVisitVitalsLoad: () => mocks.vitalsLoad,
 }));
 vi.mock('../../src/features/admin/patient-education/useIcd10SearchInput', () => ({
   useIcd10SearchInput: () => ({ inputValue: '', setInputValue: () => undefined, options: [], isFetching: false }),
@@ -133,6 +135,7 @@ describe('Order prescription form: saving for the provider', () => {
     mocks.roles = [];
     mocks.loading = false;
     mocks.failed = undefined;
+    mocks.vitalsLoad = undefined;
     mocks.readOnly = false;
     mocks.preferred = PREFERRED;
     mocks.drugs = [];
@@ -151,6 +154,19 @@ describe('Order prescription form: saving for the provider', () => {
     expect(send).toBeDisabled();
     await user.hover(send.parentElement!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Only an enrolled prescriber can send');
+  });
+
+  // As the Allergies list beside them: never "none in the vitals" before the vitals have loaded.
+  it('says the height and weight are loading, or couldn’t load, never that there are none', () => {
+    mocks.vitalsLoad = 'loading';
+    const { unmount } = render(<OrderPrescriptionForm />);
+    expect(screen.getByText('Height:').parentElement).toHaveTextContent('Height: Loading…');
+    expect(screen.getByText('Weight:').parentElement).toHaveTextContent('Weight: Loading…');
+    unmount();
+    mocks.vitalsLoad = 'failed';
+    render(<OrderPrescriptionForm />);
+    expect(screen.getByText('Height:').parentElement).toHaveTextContent("Height: Couldn't load vitals");
+    expect(screen.getByText('Weight:').parentElement).toHaveTextContent("Weight: Couldn't load vitals");
   });
 
   it('has no Save without a saved form to save to, as in a pharmacy request', () => {

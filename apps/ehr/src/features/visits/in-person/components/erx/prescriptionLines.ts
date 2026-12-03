@@ -1014,10 +1014,17 @@ export const prescriptionVitals = (
 };
 
 /** A height or weight as it's sent, for the provider to review before sending (Surescripts R.302): metric, with the
- * date it was measured, or "none in the vitals". */
-export const sentVitalText = (vital: { value: number; unit: string; measuredDate: string } | undefined): string =>
+ * date it was measured, or "none in the vitals" only once the vitals have loaded, as the Allergies list says none. */
+export const sentVitalText = (
+  vital: { value: number; unit: string; measuredDate: string } | undefined,
+  load?: 'loading' | 'failed'
+): string =>
   vital
     ? `${roundNumberToDecimalPlaces(vital.value, 2)} ${vital.unit} (${formatDateForDisplay(vital.measuredDate)})`
+    : load === 'loading'
+    ? 'Loading…'
+    : load === 'failed'
+    ? "Couldn't load vitals"
     : 'none in the vitals';
 
 /** The patient's active allergies an order, an answer to a request or a cancel sends, by name only (the allergen id is
