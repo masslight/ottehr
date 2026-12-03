@@ -112,6 +112,9 @@ export const prescriptionStatusView = (
           detail: details.length ? `Cancel denied: ${details.join('; ')}` : 'Cancel denied',
         };
       }
+      // Still active at the eRx service, but the pharmacy discontinued it for the change's replacement.
+      const changeApproved = latestEvent(prescription, (event) => event.code === 'changeapproved');
+      if (changeApproved) return { chip: 'Sent', detail: `Replaced by an approved change${eventDate(changeApproved)}` };
       if (isOpenRequest(prescription, 'renewalrequested') && isOpenRequest(prescription, 'changerequested')) {
         return { chip: 'Sent', detail: 'Refill and change requested by the pharmacy' };
       }

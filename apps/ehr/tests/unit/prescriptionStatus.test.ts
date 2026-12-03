@@ -111,13 +111,36 @@ describe('prescription status chip and latest event', () => {
         { chip: 'Sent', detail: undefined },
       ]
     ),
-    ...['changeapproved', 'changedenied', 'changeretracted'].map(
+    ...['changedenied', 'changeretracted'].map(
       (answer): AnsweredCase => [
         `change requested, then ${answer}`,
         rx('active', accepted, event('changerequested'), event(answer)),
         { chip: 'Sent', detail: undefined },
       ]
     ),
+    // The original an approved change replaced, so it doesn't read as a second live prescription (domain r4 #3).
+    [
+      'change requested, then changeapproved',
+      rx('active', accepted, event('changerequested'), event('changeapproved', undefined, DISPENSED_AT)),
+      {
+        chip: 'Sent',
+        detail: `Replaced by an approved change ${DateTime.fromISO(DISPENSED_AT).toLocal().toFormat('MM/dd')}`,
+      },
+    ],
+    [
+      'replaced, with another change request still open',
+      rx(
+        'active',
+        accepted,
+        event('changerequested'),
+        event('changeapproved', undefined, DISPENSED_AT),
+        event('changerequested')
+      ),
+      {
+        chip: 'Sent',
+        detail: `Replaced by an approved change ${DateTime.fromISO(DISPENSED_AT).toLocal().toFormat('MM/dd')}`,
+      },
+    ],
     // Pending isn't a final answer: the request's task stays open (staging 5c57dae2).
     ...['renewal', 'change'].map(
       (kind): AnsweredCase => [
