@@ -221,6 +221,20 @@ describe('Prescription table: cancel eRx prescriptions', () => {
     expect(screen.getByText('2 selected')).toBeInTheDocument();
   });
 
+  // As other Ottehr tables do: a clicked cell keeps no focus box.
+  it('draws no focus outline on a clicked cell', async () => {
+    const user = renderTable();
+    await user.click(within(row(AMOX.name!)).getByText('Sent'));
+    const focused = row(AMOX.name!).querySelector<HTMLElement>('[data-field="status"]')!;
+    expect(focused).toHaveFocus();
+    // jsdom computes no :focus style, so the grid's rule for it is read from its stylesheet.
+    const focusRules = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+      .filter((rule) => rule.selectorText.endsWith('.MuiDataGrid-cell:focus') && focused.matches(rule.selectorText));
+    expect(focusRules.at(-1)?.style.outline).toBe('none');
+  });
+
   it('does not select from a row’s action, nor a row that cannot be cancelled', async () => {
     const user = renderTable();
     await user.click(within(row(AMOX.name!)).getByRole('button', { name: 'Cancel prescription' }));
