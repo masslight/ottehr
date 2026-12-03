@@ -24,3 +24,22 @@ export async function mapWithConcurrency<T, R>(
   await Promise.all(Array.from({ length: poolSize }, () => run()));
   return results;
 }
+
+export interface OffsetPage<T> {
+  items: T[];
+  total: number;
+}
+
+export async function fetchAllOffsetPages<T>(
+  fetchPage: (offset: number) => Promise<OffsetPage<T>>,
+  concurrency: number
+): Promise<T[]> {
+  const firstPage = await fetchPage(0);
+  const pageLength = firstPage.items.length;
+  const offsets: number[] = [];
+  for (let offset = pageLength; pageLength > 0 && offset < firstPage.total; offset += pageLength) {
+    offsets.push(offset);
+  }
+  const otherPages = await mapWithConcurrency(offsets, concurrency, fetchPage);
+  return [...firstPage.items, ...otherPages.flatMap((page) => page.items)];
+}
