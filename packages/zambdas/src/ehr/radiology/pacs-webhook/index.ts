@@ -25,6 +25,7 @@ import {
   SERVICE_REQUEST_PERFORMED_ON_EXTENSION_URL,
 } from 'utils/lib/fhir/radiology';
 import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
+import { isDeletedServiceRequest } from 'utils/lib/helpers/order-status.helper';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -146,6 +147,15 @@ const handleServiceRequest = async (advaPacsServiceRequest: ServiceRequest, oyst
 
   if (srToUpdate.id == null) {
     throw new Error('ServiceRequest ID is required');
+  }
+
+  // A deleted order must stay deleted: AdvaPACS puts a revoked order that already has a study back to
+  // `completed` on its own and calls back with it, which would resurrect the order here.
+  if (isDeletedServiceRequest(srToUpdate)) {
+    console.log(
+      `Ignoring a ${advaPacsServiceRequest.status} callback for ServiceRequest/${srToUpdate.id}, which is already ${srToUpdate.status}`
+    );
+    return;
   }
 
   const operations: Operation[] = [
