@@ -39,6 +39,7 @@ import { compoundDetailsText } from './prescriptionLines';
 import { PrescriptionNote } from './PrescriptionNote';
 import {
   isPrescriptionActionAvailable,
+  NEVER_REACHED_PHARMACY,
   PrescriptionAction,
   prescriptionActionUnavailableText,
   prescriptionStatusView,
@@ -411,7 +412,9 @@ export const PrescriptionTable: FC = () => {
             <PrescriptionNote
               note={row.statement?.note}
               name={row.name ?? ''}
-              unavailable={row.statement ? undefined : STATEMENT_NOT_YET}
+              unavailable={
+                row.statement ? undefined : row.status === 'stopped' ? NEVER_REACHED_PHARMACY : STATEMENT_NOT_YET
+              }
               onSave={(note) => updateStatement(row, { note })}
             />
           </Box>

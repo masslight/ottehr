@@ -309,6 +309,13 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(chip).toHaveClass('Mui-disabled');
     await user.hover(chip.parentElement!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent("The prescription didn't reach the pharmacy");
+    await user.unhover(chip.parentElement!);
+    const note = within(cell(errored.name!, 'note')).getByRole('textbox');
+    expect(note).toBeDisabled();
+    await user.hover(note.closest('.MuiInputBase-root')!.parentElement!);
+    await waitFor(() =>
+      expect(screen.getAllByRole('tooltip').at(-1)).toHaveTextContent("The prescription didn't reach the pharmacy")
+    );
   });
 
   it('switches Taking on click and offers Undo', async () => {
