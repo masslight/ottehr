@@ -13,8 +13,8 @@ import {
 } from '@mui/x-data-grid-pro';
 import { Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { closeSnackbar, enqueueSnackbar } from 'notistack';
-import { FC, useCallback, useMemo, useState } from 'react';
+import { enqueueSnackbar } from 'notistack';
+import { FC, useCallback, useMemo, useRef, useState } from 'react';
 import { updateErxPrescription } from 'src/api/api';
 import { MappedStatusChip } from 'src/components/MappedStatusChip';
 import { useApiClients } from 'src/hooks/useAppClients';
@@ -129,9 +129,8 @@ const ReorderButton: FC<{ prescription: PrescribedMedicationDTO; readOnly: boole
 );
 
 /** Active or Inactive, styled as the status chips; a click switches it. Disabled with why when it can't be. */
-const TakingChip: FC<{ prescription: PrescribedMedicationDTO; saving: boolean; onToggle: () => void }> = ({
+const TakingChip: FC<{ prescription: PrescribedMedicationDTO; onToggle: () => void }> = ({
   prescription,
-  saving,
   onToggle,
 }) => {
   const { taking, unavailable } = prescriptionTakingView(prescription);
@@ -141,15 +140,12 @@ const TakingChip: FC<{ prescription: PrescribedMedicationDTO; saving: boolean; o
   const changed = formatDateToMDYWithTime(statement?.statusChangedAt, DateTime.local().zoneName);
   return (
     <Box>
-      <Tooltip
-        title={unavailable ?? (saving ? 'Saving…' : `Mark ${taking ? 'inactive' : 'active'}`)}
-        disableInteractive
-      >
+      <Tooltip title={unavailable ?? `Mark ${taking ? 'inactive' : 'active'}`} disableInteractive>
         <span>
           <Chip
             size="small"
             label={label}
-            disabled={!!unavailable || saving}
+            disabled={!!unavailable}
             onClick={onToggle}
             sx={{
               borderRadius: '4px',
@@ -233,14 +229,29 @@ export const PrescriptionTable: FC = () => {
       label: [start, getAppointmentType(appointment).type, appointment.description].filter(Boolean).join(' · '),
     };
   }, [appointment, encounter?.id, userTimezone]);
+  // The Taking status a row was switched to, shown at once and kept until its last save settles.
+  const [takingPicked, setTakingPicked] = useState<Record<string, PrescriptionStatementDTO['status']>>({});
   // Newest sent first
   const prescriptions = useMemo(
-    () => [...(chartFields?.prescribedMedications ?? [])].sort((a, b) => (b.sent ?? '').localeCompare(a.sent ?? '')),
-    [chartFields?.prescribedMedications]
+    () =>
+      [...(chartFields?.prescribedMedications ?? [])]
+        .sort((a, b) => (b.sent ?? '').localeCompare(a.sent ?? ''))
+        .map((row) => {
+          const status = takingPicked[row.resourceId!];
+          if (!status || !row.statement || status === row.statement.status) return row;
+          // Who changed it and when show once the server has kept it.
+          return {
+            ...row,
+            statement: { ...row.statement, status, statusChangedBy: undefined, statusChangedAt: undefined },
+          };
+        }),
+    [chartFields?.prescribedMedications, takingPicked]
   );
   const [selectedIds, setSelectedIds] = useState<GridRowSelectionModel>([]);
   const [expandedIds, setExpandedIds] = useState<GridRowId[]>([]);
-  const [savingIds, setSavingIds] = useState<string[]>([]);
+  // Each row's saves run one at a time, in order, so a quick second click or a note can't land before the first.
+  const saveQueues = useRef(new Map<string, Promise<unknown>>());
+  const latestTakingSave = useRef(new Map<string, number>());
   const [toCancel, setToCancel] = useState<PrescribedMedicationDTO[]>([]);
   const [toSendElsewhere, setToSendElsewhere] = useState<PrescribedMedicationDTO[]>([]);
   // A row that stops qualifying for any action on a refetch leaves the selection.
@@ -258,59 +269,61 @@ export const PrescriptionTable: FC = () => {
     []
   );
 
-  /** Saves the Taking status and/or the note, and shows what the server kept; false (after telling the user) when
-   * it didn't save. */
+  /** Saves the Taking status and/or the note after the row's earlier saves, and shows what the server kept; false
+   * (after telling the user) when it didn't save. */
   const updateStatement = useCallback(
-    async (
-      prescription: PrescribedMedicationDTO,
-      input: Omit<UpdateErxPrescriptionInput, 'medicationRequestId'>
-    ): Promise<boolean> => {
+    (prescription: PrescribedMedicationDTO, input: Omit<UpdateErxPrescriptionInput, 'medicationRequestId'>) => {
       const resourceId = prescription.resourceId!;
-      if (!oystehrZambda) {
-        enqueueSnackbar('Please reload and try again.', { variant: 'error' });
-        return false;
-      }
-      setSavingIds((ids) => [...ids, resourceId]);
-      try {
-        const { statement } = await updateErxPrescription(oystehrZambda, { medicationRequestId: resourceId, ...input });
-        setSectionData((previous) => ({
-          prescribedMedications: (previous.prescribedMedications ?? []).map((row) =>
-            row.resourceId === resourceId ? { ...row, statement } : row
-          ),
-        }));
-        return true;
-      } catch (updateError) {
-        console.error(`Error updating ${prescription.name}: ${updateError}`);
-        enqueueSnackbar(`Unable to save ${prescription.name}. Please try again.`, { variant: 'error' });
-        return false;
-      } finally {
-        setSavingIds((ids) => ids.filter((id) => id !== resourceId));
-      }
+      const save = async (): Promise<boolean> => {
+        if (!oystehrZambda) {
+          enqueueSnackbar('Please reload and try again.', { variant: 'error' });
+          return false;
+        }
+        try {
+          const { statement } = await updateErxPrescription(oystehrZambda, {
+            medicationRequestId: resourceId,
+            ...input,
+          });
+          setSectionData((previous) => ({
+            prescribedMedications: (previous.prescribedMedications ?? []).map((row) =>
+              row.resourceId === resourceId ? { ...row, statement } : row
+            ),
+          }));
+          return true;
+        } catch (updateError) {
+          console.error(`Error updating ${prescription.name}: ${updateError}`);
+          enqueueSnackbar(`Unable to save ${prescription.name}. Please try again.`, { variant: 'error' });
+          return false;
+        }
+      };
+      const saved = (saveQueues.current.get(resourceId) ?? Promise.resolve()).then(save);
+      saveQueues.current.set(resourceId, saved);
+      return saved;
     },
     [oystehrZambda, setSectionData]
   );
 
-  const toggleTaking = useCallback(
-    async (prescription: PrescribedMedicationDTO): Promise<void> => {
-      const { taking } = prescriptionTakingView(prescription);
-      const status: PrescriptionStatementDTO['status'] = taking ? 'stopped' : 'active';
-      if (!(await updateStatement(prescription, { status }))) return;
-      enqueueSnackbar(`${prescription.name} marked ${taking ? 'inactive' : 'active'}`, {
-        action: (snackbarId) => (
-          <Button
-            color="inherit"
-            size="small"
-            onClick={async () => {
-              closeSnackbar(snackbarId);
-              await updateStatement(prescription, { status: taking ? 'active' : 'stopped' });
-            }}
-          >
-            Undo
-          </Button>
-        ),
+  /** Shows the new Taking status at once and saves it in the background; the row shows what the server kept once
+   * its last switch settles, so a failed save goes back. */
+  const setTaking = useCallback(
+    (prescription: PrescribedMedicationDTO, status: PrescriptionStatementDTO['status']): void => {
+      const resourceId = prescription.resourceId!;
+      const save = (latestTakingSave.current.get(resourceId) ?? 0) + 1;
+      latestTakingSave.current.set(resourceId, save);
+      setTakingPicked((picked) => ({ ...picked, [resourceId]: status }));
+      void updateStatement(prescription, { status }).then(() => {
+        if (latestTakingSave.current.get(resourceId) !== save) return;
+        setTakingPicked(({ [resourceId]: _settled, ...picked }) => picked);
       });
     },
     [updateStatement]
+  );
+
+  // The chip shows the switch, so only a failed save says anything.
+  const toggleTaking = useCallback(
+    (prescription: PrescribedMedicationDTO): void =>
+      setTaking(prescription, prescriptionTakingView(prescription).taking ? 'stopped' : 'active'),
+    [setTaking]
   );
 
   const columns = useMemo(
@@ -386,11 +399,7 @@ export const PrescriptionTable: FC = () => {
         // Clicking the chip doesn't open the row.
         renderCell: ({ row }) => (
           <Box onClick={(event) => event.stopPropagation()}>
-            <TakingChip
-              prescription={row}
-              saving={savingIds.includes(row.resourceId!)}
-              onToggle={() => void toggleTaking(row)}
-            />
+            <TakingChip prescription={row} onToggle={() => toggleTaking(row)} />
           </Box>
         ),
       },
@@ -451,7 +460,6 @@ export const PrescriptionTable: FC = () => {
       isAppointmentReadOnly,
       expandedIds,
       toggleExpanded,
-      savingIds,
       visit,
       userTimezone,
       updateStatement,

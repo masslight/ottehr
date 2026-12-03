@@ -342,29 +342,43 @@ describe('Prescription table: taking, supply ends and notes', () => {
     );
   });
 
-  it('switches Taking on click and offers Undo', async () => {
+  // The chip shows the switch, so only a failed save says anything.
+  it('switches Taking on click without a message', async () => {
     const user = renderTable();
     await user.click(takingChip(FUTURE.name!));
-    await waitFor(() => expect(mocks.updateErxPrescription).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.setSectionData).toHaveBeenCalledTimes(1));
     expect(mocks.updateErxPrescription).toHaveBeenCalledWith(
       {},
       { medicationRequestId: 'mr-future', status: 'stopped' }
     );
-    expect(mocks.setSectionData).toHaveBeenCalledTimes(1);
-    const [message, options] = vi.mocked(enqueueSnackbar).mock.calls[0] as [
-      string,
-      { action: (id: string) => JSX.Element },
-    ];
-    expect(message).toBe(`${FUTURE.name} marked inactive`);
-    render(options.action('snack-1'));
-    await user.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(mocks.updateErxPrescription).toHaveBeenCalledTimes(2));
-    expect(mocks.updateErxPrescription).toHaveBeenLastCalledWith(
-      {},
-      { medicationRequestId: 'mr-future', status: 'active' }
-    );
+    expect(enqueueSnackbar).not.toHaveBeenCalled();
     // The chip doesn't tick the row.
     expect(within(row(FUTURE.name!)).getByRole('checkbox', { hidden: true })).not.toBeChecked();
+  });
+
+  it('switches the chip at once and saves in the background, in click order', async () => {
+    const saves: { status?: string; resolve: () => void }[] = [];
+    mocks.updateErxPrescription.mockImplementation(
+      (_oystehr: unknown, { status }) =>
+        new Promise((resolve) =>
+          saves.push({ status, resolve: () => resolve({ statement: statement({ id: 'ms-x', status }) }) })
+        )
+    );
+    const user = renderTable();
+    await user.click(takingChip(FUTURE.name!));
+    expect(takingChip(FUTURE.name!)).toHaveTextContent('Inactive');
+    expect(takingChip(FUTURE.name!)).not.toHaveClass('Mui-disabled');
+    // A second click before the first save finishes waits for it.
+    await user.click(takingChip(FUTURE.name!));
+    expect(takingChip(FUTURE.name!)).toHaveTextContent('Active');
+    await waitFor(() => expect(saves).toHaveLength(1));
+    saves[0].resolve();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves.map(({ status }) => status)).toEqual(['stopped', 'active']);
+    // The first save's answer doesn't flip the chip back while the second is on its way.
+    expect(takingChip(FUTURE.name!)).toHaveTextContent('Active');
+    saves[1].resolve();
+    await waitFor(() => expect(mocks.setSectionData).toHaveBeenCalledTimes(2));
   });
 
   it('shows the Taking status the server kept in the row', async () => {
@@ -383,11 +397,13 @@ describe('Prescription table: taking, supply ends and notes', () => {
     mocks.updateErxPrescription.mockRejectedValueOnce(new Error('boom'));
     const user = renderTable();
     await user.click(takingChip(FUTURE.name!));
-    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledTimes(1));
-    expect(enqueueSnackbar).toHaveBeenCalledWith(`Unable to save ${FUTURE.name}. Please try again.`, {
-      variant: 'error',
-    });
+    await waitFor(() =>
+      expect(enqueueSnackbar).toHaveBeenCalledWith(`Unable to save ${FUTURE.name}. Please try again.`, {
+        variant: 'error',
+      })
+    );
     expect(mocks.setSectionData).not.toHaveBeenCalled();
+    await waitFor(() => expect(takingChip(FUTURE.name!)).toHaveTextContent('Active'));
   });
 
   it('opens the note on click without ticking or expanding the row, and saves it', async () => {
