@@ -569,7 +569,6 @@ export interface ClaimDetailResponse {
   patientId: string;
   // Billing Patient the claim's working copy was made from (its source reference) — used to list coverages.
   patientOriginalId: string;
-  // Clinical (EHR) Patient's id, resolved through the working copy's chain; empty when it can't be resolved.
   patientClinicalId: string;
   patientFriendlyId: string;
   patientAddress: string;

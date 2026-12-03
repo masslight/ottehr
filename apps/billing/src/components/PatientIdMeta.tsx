@@ -36,9 +36,6 @@ export function PatientIdMeta({ friendlyId, uuid }: PatientIdMetaProps): ReactEl
   );
 }
 
-// Hover or keyboard focus on the info button opens the identifiers. The popup renders right after the button
-// (no portal), so Tab moves from the button into its copy buttons, and it stays open while keyboard focus is
-// inside it; Escape closes it and returns focus to the button.
 function IdentifiersTooltip({ friendlyId, uuid }: PatientIdMetaProps): ReactElement {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLSpanElement>(null);
@@ -50,15 +47,11 @@ function IdentifiersTooltip({ friendlyId, uuid }: PatientIdMetaProps): ReactElem
   };
 
   const handleClose = (event: Event | SyntheticEvent): void => {
-    // The tooltip closes itself when the button loses focus, which would hide the copy buttons as Tab moves into
-    // them: losing focus is left to handleBlur instead. A mouse leaving doesn't close it while keyboard focus is
-    // inside; Escape always closes.
     if (event.type === 'blur') return;
     if (event.type !== 'keydown' && keyboardFocusInside()) return;
     setOpen(false);
   };
 
-  // Closes once focus has left both the button and the popup.
   const handleBlur = (event: FocusEvent<HTMLSpanElement>): void => {
     if (!containerRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
   };

@@ -156,7 +156,6 @@ export async function performEffect(
       ? fetchClaimInvoices(oystehr, claimId)
       : Promise.resolve<Invoice[]>([]),
     fetchNioPaymentsByClaimIds(oystehr, [claimId]),
-    // The claim's patient is a working copy: walk its copy chain back to the clinical Patient's ids.
     patient ? resolveClinicalPatientIds({ oystehr, patient }) : Promise.resolve<ClinicalPatientIds>({}),
   ]);
 
