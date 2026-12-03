@@ -217,6 +217,26 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(ran(CANCELLED.name!)).toBeNull();
   });
 
+  // The pharmacy may never have received an order Surescripts hasn't accepted, so it has no supply to run out.
+  it('shows no supply end for an errored prescription or one stuck in Sending', () => {
+    mocks.rows = [
+      prescription('mr-error', 'Cefdinir 250 mg/5ml Susp', daysAgo(40), {
+        status: 'stopped',
+        events: [
+          { code: 'ordered', recorded: daysAgo(40) },
+          { code: 'error 601', recorded: daysAgo(40) },
+        ],
+        statement: undefined,
+        order: { daysSupply: 10, numberOfRefills: 0 },
+      }),
+      { ...SENDING, sent: daysAgo(40) },
+    ];
+    renderTable();
+    expect(cell('Cefdinir 250 mg/5ml Susp', 'supplyEnds')).toHaveTextContent('—');
+    expect(cell(SENDING.name!, 'supplyEnds')).toHaveTextContent('—');
+    expect(ran(SENDING.name!)).toBeNull();
+  });
+
   it('never warns for an as-needed order, by its frequency blank or its directions', () => {
     renderTable();
     expect(cell(PRN.name!, 'supplyEnds')).toHaveTextContent(`${localDate(PRN.sent!, 5)}As needed`);

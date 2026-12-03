@@ -146,16 +146,18 @@ export const prescriptionTakingView = (
 export const SUPPLY_RAN_OUT = 'The supply ran out and the prescription is still marked Active';
 
 /** The Supply ends cell: the date, in orange only when it has passed and the patient is still marked as taking a
- * scheduled order; grey for an as-needed order (the earliest it could run out), or once Inactive. */
+ * scheduled order; grey for an as-needed order (the earliest it could run out), or once Inactive. None before
+ * Surescripts accepts it (Sending or Error), since the pharmacy may never have received it. */
 export const supplyEndsView = (
   prescription: PrescribedMedicationDTO,
   now = DateTime.local()
 ): { date?: string; tone: 'normal' | 'quiet' | 'ranOut'; asNeeded: boolean } => {
   const end = supplyEndDate(prescription);
   const asNeeded = isPrescriptionAsNeeded(prescription);
-  if (!end) return { tone: 'quiet', asNeeded };
+  const taking = prescriptionTakingView(prescription);
+  if (!end || taking.unavailable === STATEMENT_NOT_YET) return { tone: 'quiet', asNeeded };
   const date = end.toFormat('MM/dd/yyyy');
-  if (asNeeded || !prescriptionTakingView(prescription).taking) return { date, tone: 'quiet', asNeeded };
+  if (asNeeded || !taking.taking) return { date, tone: 'quiet', asNeeded };
   return { date, tone: end < now ? 'ranOut' : 'normal', asNeeded };
 };
 
