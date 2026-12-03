@@ -10,7 +10,10 @@ import {
   makeInventoryLot,
   makeMedicationInventoryExtension,
 } from 'utils/lib/fhir/medication-inventory';
-import { VACCINE_DEFAULT_INVENTORY } from 'utils/lib/types/api/config/in-house-medications';
+import {
+  CreateInHouseMedicationRequestSchema,
+  VACCINE_DEFAULT_INVENTORY,
+} from 'utils/lib/types/api/config/in-house-medications';
 import {
   CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
@@ -20,7 +23,7 @@ import {
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
 import { RoleType } from 'utils/lib/types/api/user.types';
-import { APIErrorCode } from 'utils/lib/types/errors';
+import { APIErrorCode, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZambdaInput } from '../../src/shared/types/common';
 
@@ -58,8 +61,8 @@ import {
   createVaccine,
   index as createRaw,
 } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
-import { validateRequestParameters as createValidate } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/validateRequestParameters';
 import { performEffect as getCatalog } from '../../src/ehr/configuration/in-house-medications/get-in-house-medications/index';
+import { validateWithSchema } from '../../src/shared/validation';
 
 const secrets = { ENVIRONMENT: 'development' };
 const input = (body: Record<string, unknown>): ZambdaInput => ({
@@ -144,11 +147,17 @@ describe('what counts as a catalog entry', () => {
 
 describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
   it('accepts a CVX from the list and nothing else', () => {
-    expect(createValidate(input({ vaccine: { cvx: '03' } }))).toEqual({ vaccine: { cvx: '03' }, secrets });
-    expect(() => createValidate(input({ vaccine: { cvx: '999' } }))).toThrow('CVX code from the vaccine list');
-    expect(() => createValidate(input({ vaccine: { cvx: 3 } }))).toThrow('CVX code from the vaccine list');
-    expect(() => createValidate(input({ vaccine: {} }))).toThrow('CVX code from the vaccine list');
-    expect(() => createValidate(input({ vaccine: null }))).toThrow('CVX code from the vaccine list');
+    const validate = (body: Record<string, unknown>): unknown =>
+      validateWithSchema(CreateInHouseMedicationRequestSchema, input(body));
+    expect(validate({ vaccine: { cvx: '03' } })).toEqual({ vaccine: { cvx: '03' }, secrets });
+    expect(() => validate({ vaccine: { cvx: '999' } })).toThrow(
+      expect.objectContaining(
+        INVALID_INPUT_ERROR('Validation error: Must be a CVX code from the vaccine list at "vaccine.cvx"')
+      )
+    );
+    for (const body of [{ vaccine: { cvx: 3 } }, { vaccine: {} }, { vaccine: null }, {}]) {
+      expect(() => validate(body)).toThrow(expect.objectContaining({ code: APIErrorCode.INVALID_INPUT }));
+    }
   });
 
   it('creates one catalog entry per CVX, named as the CDC names it, set up for inventory in doses', async () => {
@@ -274,6 +283,37 @@ describe('create-in-house-medication - caller role', () => {
     expect(mockOystehr.fhir.search).not.toHaveBeenCalled();
     expect(getCatalogMedicationType(JSON.parse(result.body))).toBe('medication');
   });
+});
+
+describe('create-in-house-medication - a request with a vaccine field', () => {
+  const create = createRaw as unknown as (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
+  const medicationFields = { name: 'Ibuprofen 200mg', medispanID: 'DRUG123' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUserMe.mockResolvedValue({ roles: [{ id: 'role-admin', name: RoleType.Administrator }] });
+    mockOystehr.fhir.search.mockResolvedValue(bundle([]));
+    mockOystehr.fhir.create.mockImplementation(async (resource: Medication) => ({ ...resource, id: 'new-id' }));
+  });
+
+  it('adds the vaccine, though medication fields come with it', async () => {
+    const result = await create(input({ ...medicationFields, vaccine: { cvx: '03' } }));
+
+    expect(result.statusCode).toBe(200);
+    expect(getCatalogMedicationType(JSON.parse(result.body))).toBe('vaccine');
+  });
+
+  it.each([{ cvx: '999' }, { cvx: 3 }, {}, null])(
+    'adds nothing for vaccine %j, though the medication fields are valid',
+    async (vaccine) => {
+      const result = await create(input({ ...medicationFields, vaccine }));
+
+      expect(result.statusCode).toBe(400);
+      expect(JSON.parse(result.body).code).toBe(APIErrorCode.INVALID_INPUT);
+      expect(mockUserMe).not.toHaveBeenCalled();
+      expect(mockOystehr.fhir.create).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe('get-in-house-medications: the catalog list', () => {

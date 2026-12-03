@@ -3,7 +3,10 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Coding, Medication } from 'fhir/r4b';
 import { makeMedicationInventoryExtension } from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
-import { VACCINE_DEFAULT_INVENTORY } from 'utils/lib/types/api/config/in-house-medications';
+import {
+  CreateInHouseMedicationRequestSchema,
+  VACCINE_DEFAULT_INVENTORY,
+} from 'utils/lib/types/api/config/in-house-medications';
 import {
   CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
@@ -20,14 +23,14 @@ import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
-import { validateRequestParameters } from './validateRequestParameters';
+import { validateWithSchema } from '../../../../shared/validation';
 
 let m2mToken: string;
 
 export const index = wrapHandler(
   'admin-create-in-house-medication',
   async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-    const params = validateRequestParameters(input);
+    const params = validateWithSchema(CreateInHouseMedicationRequestSchema, input);
     const { secrets } = params;
 
     await requireUserWithRole(getUserToken(input), secrets, [RoleType.Administrator, RoleType.CustomerSupport]);
@@ -37,10 +40,9 @@ export const index = wrapHandler(
     const oystehr = createClinicalOystehrClient(m2mToken, secrets);
     console.log('Created Oystehr client');
 
-    const response =
-      'vaccine' in params
-        ? await createVaccine(oystehr, params.vaccine.cvx)
-        : await performEffect(oystehr, params.name, params.ndc, params.medispanID, params.medispanIDForInteractions);
+    const response = params.vaccine
+      ? await createVaccine(oystehr, params.vaccine.cvx)
+      : await performEffect(oystehr, params.name, params.ndc, params.medispanID, params.medispanIDForInteractions);
     return {
       statusCode: 200,
       body: JSON.stringify(response),

@@ -1,17 +1,27 @@
 import { z } from 'zod';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS, MedicationUnitOptions } from '../../../fhir/medication-administration';
 import { VaccineFundingSource, VaccineFundingSourceSchema } from '../../data/immunization/vaccine-funding-source';
+import { findCvxVaccine } from '../../data/immunization/vaccine-lookup';
 
-export interface CreateInHouseMedicationInput {
-  name: string;
-  ndc?: string;
-  medispanID: string;
-  medispanIDForInteractions?: string;
-}
+const CreateInHouseMedicationInputSchema = z.object({
+  name: z.string().min(1),
+  ndc: z.string().optional(),
+  medispanID: z.string().min(1),
+  medispanIDForInteractions: z.string().optional(),
+});
+export type CreateInHouseMedicationInput = z.infer<typeof CreateInHouseMedicationInputSchema>;
 
-export interface CreateCatalogVaccineInput {
-  vaccine: { cvx: string };
-}
+const CreateCatalogVaccineInputSchema = z.object({
+  vaccine: z.object({
+    cvx: z.string().refine((cvx) => findCvxVaccine(cvx) !== undefined, 'Must be a CVX code from the vaccine list'),
+  }),
+});
+export type CreateCatalogVaccineInput = z.infer<typeof CreateCatalogVaccineInputSchema>;
+
+export const CreateInHouseMedicationRequestSchema = z.union([
+  CreateInHouseMedicationInputSchema.extend({ vaccine: z.undefined() }),
+  CreateCatalogVaccineInputSchema,
+]);
 
 export type CatalogMedicationType = 'medication' | 'vaccine';
 

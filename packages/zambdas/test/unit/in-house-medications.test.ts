@@ -10,7 +10,7 @@ import {
 } from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_HL7_HCPCS, CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
-  CreateInHouseMedicationInput,
+  CreateInHouseMedicationRequestSchema,
   InHouseMedicationInventory,
   VACCINE_DEFAULT_INVENTORY,
 } from 'utils/lib/types/api/config/in-house-medications';
@@ -23,13 +23,18 @@ import {
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { APIErrorCode } from 'utils/lib/types/errors';
+import {
+  APIErrorCode,
+  INVALID_INPUT_ERROR,
+  MISSING_REQUEST_BODY,
+  MISSING_REQUEST_SECRETS,
+} from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { performEffect as createPerformEffect } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
-import { validateRequestParameters as createValidate } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/validateRequestParameters';
 import { performEffect as updatePerformEffect } from '../../src/ehr/configuration/in-house-medications/update-in-house-medication/index';
 import { validateRequestParameters } from '../../src/ehr/configuration/in-house-medications/update-in-house-medication/validateRequestParameters';
 import { ZambdaInput } from '../../src/shared/types/common';
+import { validateWithSchema } from '../../src/shared/validation';
 
 // Local const so that DEPRECATED system doesn't get imported from utils
 const CODE_SYSTEM_HCPCS = 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'; // formerly used by Ottehr clinical in-house meds
@@ -40,46 +45,56 @@ const createInput = (body: Record<string, unknown>): ZambdaInput => ({
   secrets: null,
 });
 
-// ─── create-in-house-medication/validateRequestParameters ─────────────────────
+// ─── create-in-house-medication request validation ────────────────────────────
 
-const asMedicationInput = (result: ReturnType<typeof createValidate>): CreateInHouseMedicationInput => {
-  if ('vaccine' in result) throw new Error('expected a medication request, got a vaccine request');
-  return result;
-};
+describe('create-in-house-medication - request validation', () => {
+  const secrets = { ENVIRONMENT: 'development' };
+  const request = (body: Record<string, unknown>): ZambdaInput => ({ ...createInput(body), secrets });
+  const validate = (input: ZambdaInput): unknown => validateWithSchema(CreateInHouseMedicationRequestSchema, input);
 
-describe('create-in-house-medication - validateRequestParameters', () => {
-  it('validates with all fields', () => {
-    const result = asMedicationInput(
-      createValidate(
-        createInput({
-          name: 'Ibuprofen 200mg',
-          ndc: '12345-678-90',
-          medispanID: 'DRUG123',
-        })
-      )
+  it('accepts a medication with every field', () => {
+    const body = {
+      name: 'Ibuprofen 200mg',
+      ndc: '12345-678-90',
+      medispanID: 'DRUG123',
+      medispanIDForInteractions: 'DRUG456',
+    };
+    expect(validate(request(body))).toEqual({ ...body, secrets });
+  });
+
+  it('accepts a medication without the optional ndc and medispanIDForInteractions', () => {
+    expect(validate(request({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' }))).toEqual({
+      name: 'Ibuprofen 200mg',
+      medispanID: 'DRUG123',
+      secrets,
+    });
+  });
+
+  it.each([
+    ['name is missing', { medispanID: 'DRUG123' }, 'name'],
+    ['name is empty', { name: '', medispanID: 'DRUG123' }, 'name'],
+    ['medispanID is missing', { name: 'Ibuprofen 200mg' }, 'medispanID'],
+    ['medispanID is empty', { name: 'Ibuprofen 200mg', medispanID: '' }, 'medispanID'],
+    ['ndc is not a string', { name: 'Ibuprofen 200mg', medispanID: 'DRUG123', ndc: 1234567890 }, 'ndc'],
+    [
+      'medispanIDForInteractions is not a string',
+      { name: 'Ibuprofen 200mg', medispanID: 'DRUG123', medispanIDForInteractions: 456 },
+      'medispanIDForInteractions',
+    ],
+  ])('rejects a medication whose %s', (_, body, field) => {
+    expect(() => validate(request(body))).toThrow(
+      expect.objectContaining({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining(`"${field}"`) })
     );
-    expect(result.name).toBe('Ibuprofen 200mg');
-    expect(result.ndc).toBe('12345-678-90');
-    expect(result.medispanID).toBe('DRUG123');
   });
 
-  it('validates without optional ndc', () => {
-    const result = asMedicationInput(createValidate(createInput({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' })));
-    expect(result.name).toBe('Ibuprofen 200mg');
-    expect(result.ndc).toBeUndefined();
-  });
-
-  it('throws when body is missing', () => {
-    const input: ZambdaInput = { body: '', headers: { Authorization: 'Bearer test-token' }, secrets: null };
-    expect(() => createValidate(input)).toThrow();
-  });
-
-  it('throws when name is missing', () => {
-    expect(() => createValidate(createInput({ medispanID: 'DRUG123' }))).toThrow('name');
-  });
-
-  it('throws when medispanID is missing', () => {
-    expect(() => createValidate(createInput({ name: 'Ibuprofen 200mg' }))).toThrow('medispanID');
+  it('rejects a request without a body, with malformed JSON, or without secrets', () => {
+    expect(() => validate({ ...request({}), body: '' })).toThrow(expect.objectContaining(MISSING_REQUEST_BODY));
+    expect(() => validate({ ...request({}), body: '{"name":' })).toThrow(
+      expect.objectContaining(INVALID_INPUT_ERROR('Invalid JSON in request body'))
+    );
+    expect(() => validate(createInput({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' }))).toThrow(
+      expect.objectContaining(MISSING_REQUEST_SECRETS)
+    );
   });
 });
 
