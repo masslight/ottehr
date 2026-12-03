@@ -39,6 +39,6 @@ export default defineStory({
       { timeout: 10000 }
     );
     await user.click(button);
-    await screen.findByText('Replace the Suggestions?');
+    await screen.findByText('Replace the suggestions?');
   },
 });

@@ -179,7 +179,7 @@ describe('Tasks board: task notes', () => {
     await userEvent.click(notesButton('open'));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Internal Notes')).toBeInTheDocument();
+    expect(within(dialog).getByText('Internal notes')).toBeInTheDocument();
     expect(await within(dialog).findByText('About open')).toBeInTheDocument();
     expect(markTaskNotesRead).toHaveBeenCalledTimes(1);
     expect(markTaskNotesRead).toHaveBeenCalledWith(expect.anything(), { taskId: 'open', noteIds: ['open-note'] });

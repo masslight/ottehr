@@ -18,7 +18,7 @@ export const note: EditableNote = {
 // Same strings the intake-notes list passes (useIntakeNotes.tsx keeps its config private).
 export const locales: NoteLocales = {
   entityLabel: 'intake note',
-  editModalTitle: 'Edit Intake Note',
+  editModalTitle: 'Edit intake note',
   editModalPlaceholder: 'Intake Note',
   getAddButtonText: (isSaving) => (isSaving ? 'Saving Intake Note...' : 'Save Intake Note'),
   getMoreButtonText: (shown) => (shown ? 'See less' : 'See more'),

@@ -13,7 +13,7 @@ export default defineStory({
   play: async ({ user, screen }) => {
     await screen.findByText('Sports Physical', {}, { timeout: 10000 });
     await user.click(screen.getByRole('button', { name: 'Deactivate' }));
-    await screen.findByText('Deactivate Service Category?');
+    await screen.findByText('Deactivate service category?');
   },
   notes:
     'Raised with confirmDestructive(); it replaced a native window.confirm, so there is no "before" screenshot. One admin-managed service returned by a mocked list zambda.',

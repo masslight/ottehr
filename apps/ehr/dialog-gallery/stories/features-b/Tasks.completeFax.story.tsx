@@ -22,6 +22,6 @@ export default defineStory({
   render: () => <Tasks />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Complete' }, { timeout: 10000 }));
-    await screen.findByText('Complete Without Filing?');
+    await screen.findByText('Complete without filing?');
   },
 });

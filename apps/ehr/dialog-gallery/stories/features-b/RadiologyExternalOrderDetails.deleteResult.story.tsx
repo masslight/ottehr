@@ -46,6 +46,6 @@ export default defineStory({
     // so the dialog is not torn down right after opening.
     await new Promise((resolve) => setTimeout(resolve, 2000));
     await user.click(await screen.findByRole('button', { name: 'delete result' }, { timeout: 10000 }));
-    await screen.findByRole('heading', { name: 'Delete Result' });
+    await screen.findByRole('heading', { name: 'Delete result' });
   },
 });

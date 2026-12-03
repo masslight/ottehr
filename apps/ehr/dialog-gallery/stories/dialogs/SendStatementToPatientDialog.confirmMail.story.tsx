@@ -23,6 +23,6 @@ export default defineStory({
   play: async ({ user, screen }) => {
     await screen.findByTitle('Statement Preview', undefined, { timeout: 8000 });
     await user.click(screen.getByRole('button', { name: 'Send by Mail' }));
-    await screen.findByText('Confirm Send by Mail');
+    await screen.findByText('Confirm send by mail');
   },
 });

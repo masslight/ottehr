@@ -76,6 +76,6 @@ export default defineStory({
   render: () => <AfterUserLoaded />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Save' }, { timeout: 20000 }));
-    await screen.findByText('Save Report');
+    await screen.findByText('Save report');
   },
 });

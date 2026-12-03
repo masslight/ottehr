@@ -178,7 +178,7 @@ describe('QuickPickEditor', () => {
 
       await user.click(screen.getByRole('button', { name: /add/i }));
 
-      expect(screen.getByText('Add Quick Pick')).toBeInTheDocument();
+      expect(screen.getByText('Add quick pick')).toBeInTheDocument();
       expect(screen.getByLabelText(/Name/i)).toBeInTheDocument();
     });
 

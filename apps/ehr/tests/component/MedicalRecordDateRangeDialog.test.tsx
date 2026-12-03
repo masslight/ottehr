@@ -60,7 +60,7 @@ describe('MedicalRecordDateRangeDialog', () => {
   it('predefines the range from the earliest record to today', () => {
     renderDialog();
 
-    expect(screen.getByText('Medical Record')).toBeInTheDocument();
+    expect(screen.getByText('Medical record')).toBeInTheDocument();
     expect(screen.getByText('Dates predefined to include all available records.')).toBeInTheDocument();
     expect(screen.getByTestId(ids.fromInput)).toHaveValue('01/15/2026');
     expect(screen.getByTestId(ids.toInput)).toHaveValue(TODAY);

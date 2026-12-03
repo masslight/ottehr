@@ -26,7 +26,7 @@ export default defineStory({
       if ((button as HTMLButtonElement).disabled) throw new Error('Remove template is still disabled');
     });
     await user.click(button);
-    await screen.findByText('Remove Template?');
+    await screen.findByText('Remove template?');
   },
   notes:
     'New dialog: it replaces a native window.confirm, so there is no "before" screenshot. Opened through confirmDestructive() from the real actions bar.',

@@ -20,7 +20,7 @@ export default defineStory({
     await user.click(await screen.findByRole('menuitem', { name: /Tdap 0.5 mL IM/ }));
     await user.click(await screen.findByLabelText('Quick Picks'));
     await user.click(await screen.findByRole('menuitem', { name: /Add or Update Quick Pick/ }));
-    await screen.findByText('Save as Quick Pick');
+    await screen.findByText('Save as quick pick');
     await user.click(await screen.findByRole('button', { name: 'Flu shot 0.5 mL IM | lot: U7421AA' }));
     await screen.findByRole('button', { name: 'Overwrite' });
   },

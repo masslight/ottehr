@@ -1011,7 +1011,7 @@ describe('PatientEncountersGrid free-form encounters', () => {
       await waitForVisits();
 
       await user.click(deleteButtonOf(noteInput('Called by mistake'))!);
-      expect(within(deleteDialog()!).getByRole('heading', { name: 'Delete Free Form' })).toBeInTheDocument();
+      expect(within(deleteDialog()!).getByRole('heading', { name: 'Delete free form' })).toBeInTheDocument();
       expect(
         within(deleteDialog()!).getByText('Are you sure you want to delete this form? This action cannot be undone.')
       ).toBeInTheDocument();

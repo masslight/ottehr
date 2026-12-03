@@ -35,7 +35,7 @@ export default defineStory({
   render: () => <EditEmployeePage />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByTestId('delete-user-button', {}, { timeout: 10000 }));
-    await screen.findByText('Delete User?');
+    await screen.findByText('Delete user?');
   },
   notes: 'get-user zambda mocked with a user that has no Practitioner profile (the "needs review" state).',
 });

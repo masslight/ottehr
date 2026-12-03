@@ -16,6 +16,6 @@ export default defineStory({
   render: () => <InboundFaxMatch />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Delete' }, { timeout: 10000 }));
-    await screen.findByText('Delete Inbound Fax?');
+    await screen.findByText('Delete inbound fax?');
   },
 });

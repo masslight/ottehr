@@ -30,13 +30,13 @@ const baseProps = {
 describe('FolderNameDialog', () => {
   it('renders create-mode title and Create action', () => {
     render(<FolderNameDialog {...baseProps} />);
-    expect(screen.getByText('Create New Folder')).toBeInTheDocument();
+    expect(screen.getByText('Create new folder')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument();
   });
 
   it('renders rename-mode title with Save action and prefilled name', () => {
     render(<FolderNameDialog {...baseProps} mode="rename" initialName={EXISTING_CUSTOM_NAME} />);
-    expect(screen.getByText('Rename Folder')).toBeInTheDocument();
+    expect(screen.getByText('Rename folder')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
     expect((screen.getByLabelText(/Folder Name/i) as HTMLInputElement).value).toBe(EXISTING_CUSTOM_NAME);
   });

@@ -15,6 +15,6 @@ export default defineStory({
   render: () => <VaccineDetailsCard order={mockImmunizationOrder} />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Delete Order' }, { timeout: 10000 }));
-    await screen.findByText('Delete Immunization Order');
+    await screen.findByText('Delete immunization order');
   },
 });

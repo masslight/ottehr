@@ -342,7 +342,7 @@ describe('ApplyTemplate', () => {
     await user.click(screen.getByText('+ Add or Update Template From Note'));
 
     await waitFor(() => {
-      expect(screen.getByText('Save Note as Template')).toBeInTheDocument();
+      expect(screen.getByText('Save note as template')).toBeInTheDocument();
     });
   });
 
@@ -445,7 +445,7 @@ describe('ApplyTemplate', () => {
 
     // Should show overwrite confirmation
     await waitFor(() => {
-      expect(screen.getByText('Update Existing Template?')).toBeInTheDocument();
+      expect(screen.getByText('Update existing template?')).toBeInTheDocument();
       expect(screen.getByText(/already exists/)).toBeInTheDocument();
     });
   });
@@ -478,7 +478,7 @@ describe('ApplyTemplate', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Update Existing Template?')).toBeInTheDocument();
+      expect(screen.getByText('Update existing template?')).toBeInTheDocument();
     });
 
     // Confirm the overwrite by clicking Replace
@@ -520,7 +520,7 @@ describe('ApplyTemplate', () => {
     await user.click(screen.getByText('Sore Throat'));
 
     await waitFor(() => {
-      expect(screen.getByText('Apply Template: Sore Throat')).toBeInTheDocument();
+      expect(screen.getByText('Apply template: Sore Throat')).toBeInTheDocument();
       expect(screen.getByText(/Review what will be applied/)).toBeInTheDocument();
     });
 

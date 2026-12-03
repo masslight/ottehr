@@ -21,6 +21,6 @@ export default defineStory({
   ),
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'delete' }));
-    await screen.findByText('Delete Immunization Order');
+    await screen.findByText('Delete immunization order');
   },
 });

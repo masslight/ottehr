@@ -17,7 +17,7 @@ export default defineStory({
   play: async ({ user, screen }) => {
     await screen.findByDisplayValue('U7421AA', undefined, { timeout: 10000 });
     await user.click(await screen.findByRole('button', { name: 'Not Administered' }));
-    await screen.findByText('Order Not Administered');
+    await screen.findByText('Order not administered');
     await user.click(await screen.findByRole('button', { name: 'Mark as Not Administered' }));
     await screen.findByText('This field is required');
   },

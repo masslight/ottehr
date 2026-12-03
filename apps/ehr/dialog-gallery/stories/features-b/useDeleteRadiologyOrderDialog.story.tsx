@@ -22,6 +22,6 @@ export default defineStory({
   ),
   play: async ({ user, screen }) => {
     await user.click(await screen.findByTestId('radiology-delete-order-sr-1'));
-    await screen.findByText('Delete Radiology Order');
+    await screen.findByText('Delete radiology order');
   },
 });

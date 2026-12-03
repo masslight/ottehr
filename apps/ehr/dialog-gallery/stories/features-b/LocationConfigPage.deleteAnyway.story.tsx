@@ -26,6 +26,6 @@ export default defineStory({
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Delete location' }, { timeout: 10000 }));
     await user.click(await screen.findByRole('button', { name: 'Delete Location' }));
-    await screen.findByText('Delete Anyway?');
+    await screen.findByText('Delete anyway?');
   },
 });

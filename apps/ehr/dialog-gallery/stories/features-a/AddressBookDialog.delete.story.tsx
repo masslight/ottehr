@@ -19,7 +19,7 @@ export default defineStory({
   ),
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    await screen.findByText('Delete This Contact?');
+    await screen.findByText('Delete this contact?');
   },
   notes: 'Opens stacked on top of the edit-contact dialog, as in the product.',
 });

@@ -23,7 +23,7 @@ export default defineStory({
   render: () => <PatientEducationAdminPage />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByTitle('Remove', undefined, { timeout: 8000 }));
-    await screen.findByText('Delete Approved PDF?');
+    await screen.findByText('Delete approved PDF?');
   },
   notes:
     'New dialog: it replaces a native window.confirm, so there is no "before" screenshot. Opened through confirmDestructive() from the real admin page.',

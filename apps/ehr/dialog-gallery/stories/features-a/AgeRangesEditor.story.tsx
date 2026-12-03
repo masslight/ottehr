@@ -37,7 +37,7 @@ export default defineStory({
   play: async ({ user, screen }) => {
     const buttons = await screen.findAllByRole('button', { name: /Remove age range/ });
     await user.click(buttons[1]);
-    await screen.findByText('Remove This Age Range?');
+    await screen.findByText('Remove this age range?');
   },
   notes: 'AgeRangesEditor rendered with a react-hook-form control from a minimal host instead of the full admin page.',
 });

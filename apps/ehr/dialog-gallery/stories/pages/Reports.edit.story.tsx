@@ -13,7 +13,7 @@ export default defineStory({
   render: () => <Reports />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Edit' }, { timeout: 10000 }));
-    await screen.findByText('Edit Report');
+    await screen.findByText('Edit report');
   },
   notes: 'Signed-in user mocked as Administrator; one saved report returned by a mocked list-adhoc-reports zambda.',
 });

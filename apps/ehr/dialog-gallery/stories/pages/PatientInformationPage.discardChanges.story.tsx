@@ -35,7 +35,7 @@ export default defineStory({
     if (!firstName) throw new Error('first name field not found');
     await user.type(firstName, 'n');
     await user.click(close);
-    await screen.findByText('Discard Changes?');
+    await screen.findByText('Discard changes?');
   },
   notes:
     'Patient account mocked (one patient, no coverages). One character is typed into the first-name field to make the form dirty, then the header close button is clicked.',

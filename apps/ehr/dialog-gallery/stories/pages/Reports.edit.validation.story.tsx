@@ -13,7 +13,7 @@ export default defineStory({
   render: () => <Reports />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Edit' }, { timeout: 10000 }));
-    await screen.findByText('Edit Report');
+    await screen.findByText('Edit report');
     await user.clear(screen.getByLabelText('Report name'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Report name is required');

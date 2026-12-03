@@ -24,6 +24,6 @@ export default defineStory({
     );
     await user.click(button);
     await user.click(await screen.findByRole('button', { name: /^Generate \(2\)$/ }));
-    await screen.findByText('Review Patient Education Materials', undefined, { timeout: 10000 });
+    await screen.findByText('Review patient education materials', undefined, { timeout: 10000 });
   },
 });

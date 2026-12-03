@@ -21,7 +21,7 @@ export default defineStory({
   ),
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Save Quick Pick' }));
-    await screen.findByText('Update Existing Quick Pick?');
+    await screen.findByText('Update existing quick pick?');
   },
   notes: 'Opens stacked on top of the "Add to Quick Picks" dialog, as in the product.',
 });

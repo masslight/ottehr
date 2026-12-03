@@ -62,7 +62,7 @@ export class DocsFoldersAdminPage {
 
   async openCreateDialog(): Promise<void> {
     await this.#addFolderButton().click();
-    await expect(this.#page.getByText('Create New Folder')).toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.#page.getByText('Create new folder')).toBeVisible(DEFAULT_TIMEOUT);
   }
 
   async fillFolderName(name: string): Promise<void> {
@@ -86,7 +86,7 @@ export class DocsFoldersAdminPage {
     await this.openCreateDialog();
     await this.fillFolderName(name);
     await this.createButton().click();
-    await expect(this.#page.getByText('Create New Folder')).not.toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.#page.getByText('Create new folder')).not.toBeVisible(DEFAULT_TIMEOUT);
   }
 
   // ── Rename ───────────────────────────────────────────────────────────────
@@ -96,11 +96,11 @@ export class DocsFoldersAdminPage {
     await this.folderRow(currentName)
       .getByRole('button', { name: /rename/i })
       .click();
-    await expect(this.#page.getByText('Rename Folder')).toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.#page.getByText('Rename folder')).toBeVisible(DEFAULT_TIMEOUT);
 
     await this.fillFolderName(newName);
     await this.#page.getByRole('button', { name: 'Save' }).click();
-    await expect(this.#page.getByText('Rename Folder')).not.toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.#page.getByText('Rename folder')).not.toBeVisible(DEFAULT_TIMEOUT);
   }
 
   // ── Delete (soft-delete) ───────────────────────────────────────────────────
@@ -114,12 +114,12 @@ export class DocsFoldersAdminPage {
     await this.folderRow(name)
       .getByRole('button', { name: /delete/i })
       .click();
-    await expect(this.deleteDialog().getByRole('heading', { name: 'Delete Folder' })).toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.deleteDialog().getByRole('heading', { name: 'Delete folder' })).toBeVisible(DEFAULT_TIMEOUT);
   }
 
   async confirmDelete(): Promise<void> {
     await this.deleteDialog().getByRole('button', { name: 'Delete Folder', exact: true }).click();
-    await expect(this.deleteDialog().getByRole('heading', { name: 'Delete Folder' })).not.toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.deleteDialog().getByRole('heading', { name: 'Delete folder' })).not.toBeVisible(DEFAULT_TIMEOUT);
   }
 }
 

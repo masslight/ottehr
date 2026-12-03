@@ -21,7 +21,7 @@ const baseProps = {
 describe('ConfirmDeleteFolderDialog', () => {
   it('renders the folder name and the soft-delete copy', () => {
     render(<ConfirmDeleteFolderDialog {...baseProps} />);
-    expect(screen.getByRole('heading', { name: 'Delete Folder' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete folder' })).toBeInTheDocument();
     // The dialog spells out the soft-delete semantics: existing patients keep the folder.
     const description = screen.getByText(/Are you sure you want to delete the folder/i);
     expect(description).toHaveTextContent('After-Visit Care');

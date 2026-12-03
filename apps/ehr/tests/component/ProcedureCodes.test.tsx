@@ -342,7 +342,7 @@ describe('ProcedureCodes', () => {
       });
 
       // Upload preview should open with 2 codes (not 3)
-      expect(screen.getByText('Upload Preview')).toBeInTheDocument();
+      expect(screen.getByText('Upload preview')).toBeInTheDocument();
       expect(screen.getByText(/Parsed/)).toBeInTheDocument();
     });
 
@@ -367,7 +367,7 @@ describe('ProcedureCodes', () => {
       uploadCsvFile(csvContent);
 
       await waitFor(() => {
-        expect(screen.getByText('Upload Preview')).toBeInTheDocument();
+        expect(screen.getByText('Upload preview')).toBeInTheDocument();
       });
 
       // Should show delta stats
@@ -460,7 +460,7 @@ describe('ProcedureCodes', () => {
       expect(importDelta).toBeEnabled();
       await user.click(importDelta);
 
-      await waitFor(() => expect(screen.queryByText('Upload Preview')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText('Upload preview')).not.toBeInTheDocument());
       expect(mockBulkAdd).not.toHaveBeenCalled();
     });
   });

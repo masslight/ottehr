@@ -21,9 +21,9 @@ export default defineStory({
     await user.click(await screen.findByText('+ Add or Update Template From Note', undefined, { timeout: 10000 }));
     await user.type(await screen.findByLabelText(/Template name/), 'Strep Pharyngitis');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText('Update Existing Template?');
+    await screen.findByText('Update existing template?');
     // Park the pointer and focus away from the button so it is shot in its resting state.
-    await user.hover(screen.getByText('Update Existing Template?'));
+    await user.hover(screen.getByText('Update existing template?'));
     (document.activeElement as HTMLElement | null)?.blur();
   },
 });

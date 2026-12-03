@@ -258,7 +258,7 @@ test.describe('Immunization order lifecycle', () => {
       await openImmunizationPage(resourceHandler.appointment.id!, page);
       const marTab = await expectMarTab(page);
       const deleteDialog = await marTab.clickDeleteButton(EDITED_VACCINE.vaccine);
-      await deleteDialog.verifyTitle('Delete Immunization Order');
+      await deleteDialog.verifyTitle('Delete immunization order');
       await deleteDialog.verifyMessage('Are you sure you want to delete the immunization order?');
       await deleteDialog.clickProceedButton();
       await marTab.verifyVaccinePresent({
@@ -305,7 +305,7 @@ test.describe('Immunization administration outcomes', () => {
     await test.step('Verify vaccine order on vaccine details page, Administer order and verify', async () => {
       const vaccineDetailsTab = await createOrderForAdministration(ADMINISTERED_VACCINE);
       const administrationConfirmationDialog = await vaccineDetailsTab.clickAdministeredButton();
-      await administrationConfirmationDialog.verifyTitle('Order Administered');
+      await administrationConfirmationDialog.verifyTitle('Order administered');
       await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
       await administrationConfirmationDialog.verifyVaccine(ADMINISTERED_VACCINE);
       await administrationConfirmationDialog.verifyMessage(
@@ -330,7 +330,7 @@ test.describe('Immunization administration outcomes', () => {
     await test.step('Verify vaccine order on vaccine details page, Partly Administer order and verify', async () => {
       const vaccineDetailsTab = await createOrderForAdministration(PARTLY_ADMINISTERED_VACCINE);
       const administrationConfirmationDialog = await vaccineDetailsTab.clickPartlyAdministeredButton();
-      await administrationConfirmationDialog.verifyTitle('Order Partly Administered');
+      await administrationConfirmationDialog.verifyTitle('Order partly administered');
       await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
       await administrationConfirmationDialog.verifyVaccine(PARTLY_ADMINISTERED_VACCINE);
       await administrationConfirmationDialog.verifyMessage(
@@ -356,7 +356,7 @@ test.describe('Immunization administration outcomes', () => {
   test('Immunization happy path for making order not administered', async () => {
     const vaccineDetailsTab = await createOrderForAdministration(NOT_ADMINISTERED_VACCINE);
     const administrationConfirmationDialog = await vaccineDetailsTab.clickNotAdministeredButton();
-    await administrationConfirmationDialog.verifyTitle('Order Not Administered');
+    await administrationConfirmationDialog.verifyTitle('Order not administered');
     await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
     await administrationConfirmationDialog.verifyVaccine(NOT_ADMINISTERED_VACCINE);
     await administrationConfirmationDialog.verifyMessage(

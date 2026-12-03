@@ -18,7 +18,7 @@ export default defineStory({
     await screen.findByPlaceholderText('Search templates...', undefined, { timeout: 10000 });
     await user.click(input);
     await user.click(await screen.findByText('+ Add or Update Template From Note', undefined, { timeout: 10000 }));
-    await screen.findByText('Save Note as Template');
+    await screen.findByText('Save note as template');
     await user.click(await screen.findByRole('button', { name: 'Save' }));
     await screen.findByText('Template name is required');
   },

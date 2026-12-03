@@ -262,7 +262,7 @@ test.describe('In-Person Visit Chart Data', async () => {
         await test.step('VIT-1.14 Verify abnormal vital Dialog', async () => {
           await page.getByTestId(dataTestIds.sideMenu.sideMenuItem('allergies')).click();
           const abnormalVitalDialog = await expectDialog(page);
-          await abnormalVitalDialog.verifyTitle('Critical & Abnormal Vital Values');
+          await abnormalVitalDialog.verifyTitle('Critical & abnormal vital values');
           await abnormalVitalDialog.verifyModalContent(
             'You have entered critical and/or abnormal value(s). Please verify:'
           );

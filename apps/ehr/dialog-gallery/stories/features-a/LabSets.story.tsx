@@ -36,7 +36,7 @@ export default defineStory({
   where: 'In-person visit → order external / in-house lab → "Lab Sets"',
   render: () => <LabSets labSets={labSets} setSelectedLabs={async () => undefined} />,
   play: async ({ user, screen }) => {
-    await user.click(await screen.findByText('Lab Sets'));
+    await user.click(await screen.findByText('Lab sets'));
     await screen.findByRole('dialog');
   },
 });

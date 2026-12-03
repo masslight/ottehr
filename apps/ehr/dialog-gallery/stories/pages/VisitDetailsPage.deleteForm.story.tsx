@@ -15,7 +15,7 @@ export default defineStory({
   play: async ({ user, screen }) => {
     await user.click(await screen.findByTestId('custom-form-menu-button-questionnaire-1', {}, { timeout: 20000 }));
     await user.click(await screen.findByTestId('custom-form-delete-menu-item'));
-    await screen.findByText('Delete Form?');
+    await screen.findByText('Delete form?');
   },
   notes: VISIT_NOTES,
 });
