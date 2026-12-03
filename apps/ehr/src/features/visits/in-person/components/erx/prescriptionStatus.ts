@@ -140,10 +140,11 @@ export const supplyEndDate = (prescription: PrescribedMedicationDTO): DateTime |
 export const CANCELLED_ALWAYS_INACTIVE = 'A cancelled prescription is always inactive';
 export const REPLACED_BY_CHANGE = 'Replaced by an approved change request';
 export const STATEMENT_NOT_YET = 'Available once Surescripts accepts the prescription';
+export const NEVER_REACHED_PHARMACY = "The prescription didn't reach the pharmacy";
 
 /** Whether the patient is taking it: its statement's status, Inactive for a prescription the pharmacy stopped (a
- * cancelled one, or one an approved change request replaced) whatever the statement says, and why the chip can't be
- * switched when it can't. Nothing else turns Inactive on its own. */
+ * cancelled one, or one an approved change request replaced) whatever the statement says, or never received (Error),
+ * and why the chip can't be switched when it can't. Nothing else turns Inactive on its own. */
 export const prescriptionTakingView = (
   prescription: PrescribedMedicationDTO
 ): { taking: boolean; unavailable?: string } => {
@@ -152,6 +153,8 @@ export const prescriptionTakingView = (
   if (prescription.events?.some((event) => event.code === 'changeapproved')) {
     return { taking: false, unavailable: REPLACED_BY_CHANGE };
   }
+  // Error: Surescripts never accepts it, so it never gets a statement.
+  if (prescription.status === 'stopped') return { taking: false, unavailable: NEVER_REACHED_PHARMACY };
   if (!prescription.statement) return { taking: true, unavailable: STATEMENT_NOT_YET };
   return { taking: prescription.statement.status === 'active' };
 };
@@ -168,7 +171,9 @@ export const supplyEndsView = (
   const end = supplyEndDate(prescription);
   const asNeeded = isPrescriptionAsNeeded(prescription);
   const taking = prescriptionTakingView(prescription);
-  if (!end || taking.unavailable === STATEMENT_NOT_YET) return { tone: 'quiet', asNeeded };
+  if (!end || taking.unavailable === STATEMENT_NOT_YET || taking.unavailable === NEVER_REACHED_PHARMACY) {
+    return { tone: 'quiet', asNeeded };
+  }
   const date = end.toFormat('MM/dd/yyyy');
   if (asNeeded || !taking.taking) return { date, tone: 'quiet', asNeeded };
   return { date, tone: end < now ? 'ranOut' : 'normal', asNeeded };

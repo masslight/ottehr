@@ -291,6 +291,26 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Available once Surescripts accepts the prescription');
   });
 
+  // Surescripts never accepts an errored prescription, so the patient can't be taking it.
+  it('shows an errored prescription as Inactive, locked, since it never reached the pharmacy', async () => {
+    const errored = prescription('mr-error', 'Cefdinir 250 mg/5ml Susp', daysAgo(2), {
+      status: 'stopped',
+      events: [
+        { code: 'ordered', recorded: daysAgo(2) },
+        { code: 'error 601', recorded: daysAgo(2) },
+      ],
+      statement: undefined,
+      order: { daysSupply: 10, numberOfRefills: 0 },
+    });
+    mocks.rows = [errored];
+    const user = renderTable();
+    const chip = takingChip(errored.name!);
+    expect(chip).toHaveTextContent('Inactive');
+    expect(chip).toHaveClass('Mui-disabled');
+    await user.hover(chip.parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent("The prescription didn't reach the pharmacy");
+  });
+
   it('switches Taking on click and offers Undo', async () => {
     const user = renderTable();
     await user.click(takingChip(FUTURE.name!));
