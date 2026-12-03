@@ -163,6 +163,10 @@ export const REPLACED_BY_CHANGE = 'Replaced by an approved change request';
 export const STATEMENT_NOT_YET = 'Available once Surescripts accepts the prescription';
 export const NEVER_REACHED_PHARMACY = "The prescription didn't reach the pharmacy";
 
+/** The eRx service marks the original "changeapproved" when it sends the approval that discontinues it. */
+const isReplacedByChange = (prescription: PrescribedMedicationDTO): boolean =>
+  !!prescription.events?.some((event) => event.code === 'changeapproved');
+
 /** Whether the patient is taking it: its statement's status, Inactive for a prescription the pharmacy stopped (a
  * cancelled one, or one an approved change request replaced) whatever the statement says, or never received (Error),
  * and why the chip can't be switched when it can't. Nothing else turns Inactive on its own. */
@@ -170,10 +174,7 @@ export const prescriptionTakingView = (
   prescription: PrescribedMedicationDTO
 ): { taking: boolean; unavailable?: string } => {
   if (prescription.status === 'cancelled') return { taking: false, unavailable: CANCELLED_ALWAYS_INACTIVE };
-  // The eRx service marks the original "changeapproved" when it sends the approval that discontinues it.
-  if (prescription.events?.some((event) => event.code === 'changeapproved')) {
-    return { taking: false, unavailable: REPLACED_BY_CHANGE };
-  }
+  if (isReplacedByChange(prescription)) return { taking: false, unavailable: REPLACED_BY_CHANGE };
   // Error: Surescripts never accepts it, so it never gets a statement.
   if (prescription.status === 'stopped') return { taking: false, unavailable: NEVER_REACHED_PHARMACY };
   if (!prescription.statement) return { taking: true, unavailable: STATEMENT_NOT_YET };
@@ -269,12 +270,14 @@ export const PRESCRIPTION_ACTION_NAMES: Record<PrescriptionAction, string> = {
   sendToAnotherPharmacy: 'Send to another pharmacy',
 };
 
-/** Whether an action's status rule covers the prescription. */
+/** Whether an action's status rule covers the prescription. Never one an approved change replaced: the pharmacy
+ * discontinued it, and sending it again would duplicate the live replacement. */
 const prescriptionActionAppliesByStatus = (
   action: PrescriptionAction,
   prescription: PrescribedMedicationDTO
 ): boolean =>
-  action === 'cancel' ? isPrescriptionCancellable(prescription) : canSendToAnotherPharmacyByStatus(prescription);
+  !isReplacedByChange(prescription) &&
+  (action === 'cancel' ? isPrescriptionCancellable(prescription) : canSendToAnotherPharmacyByStatus(prescription));
 
 /** Why an action can't be taken on the prescription: its status, or the order fields it lacks. */
 export const prescriptionActionBlocker = (
@@ -282,6 +285,7 @@ export const prescriptionActionBlocker = (
   prescription: PrescribedMedicationDTO
 ): { status: string } | { missing: string[] } | undefined => {
   if (!prescriptionActionAppliesByStatus(action, prescription)) {
+    if (isReplacedByChange(prescription)) return { status: REPLACED_BY_CHANGE };
     const { chip } = prescriptionStatusView(prescription);
     // A sent prescription whose cancellation was refused can't be cancelled again.
     const cancelDenied = prescription.status === 'active' && chip === 'Sent';

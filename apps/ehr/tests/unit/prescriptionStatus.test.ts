@@ -9,6 +9,7 @@ import {
   prescriptionActionUnavailableText,
   prescriptionStatusView,
   prescriptionToOrderForPharmacy,
+  REPLACED_BY_CHANGE,
 } from '../../src/features/visits/in-person/components/erx/prescriptionStatus';
 
 const DISPENSED_AT = '2026-10-27T16:00:00.000Z';
@@ -213,6 +214,16 @@ describe('a denied-cancel prescription’s actions', () => {
     expect(
       prescriptionActionUnavailableText('cancel', [rx('active', accepted, cancelRequested, event('canceldenied'))])
     ).toBe("Cancel prescription isn't available for prescriptions with status Cancel denied.");
+  });
+});
+
+// Domain r3 #1: the pharmacy discontinued the original when the change was approved, and the replacement is live.
+describe('a prescription an approved change request replaced', () => {
+  const replaced = rx('active', accepted, event('changerequested'), event('changeapproved'));
+
+  it.each(['cancel', 'sendToAnotherPharmacy'] as const)('offers no %s, and says why', (action) => {
+    expect(isPrescriptionActionAvailable(action, replaced)).toBe(false);
+    expect(prescriptionActionUnavailableText(action, [replaced])).toContain(REPLACED_BY_CHANGE);
   });
 });
 
