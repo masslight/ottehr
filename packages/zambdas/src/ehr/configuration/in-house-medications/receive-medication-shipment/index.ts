@@ -2,6 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Medication, Observation } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { withVersionConflictRetries } from 'utils/lib/fhir/helpers';
 import {
   getCatalogMedicationType,
   getMedicationInventoryConfig,
@@ -26,9 +27,10 @@ import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import {
   findInventoryLotsByNumber,
   StockEntryWrite,
-  writeInventoryStockEntry,
+  writeInventoryStockEntryOnce,
 } from '../../../../shared/medication-inventory';
 import { wrapHandler } from '../../../../shared/sentry';
+import { settledValueOrThrow } from '../../../../shared/settled';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { validateWithSchema } from '../../../../shared/validation';
 import { performEffect as listActiveLocations } from '../../../locations/list-active-locations';
@@ -83,102 +85,122 @@ export const performEffect = async (
     );
   }
   const manufacturer = type === 'vaccine' ? vaccineManufacturer?.name : params.manufacturer;
-  const { locations } = await listActiveLocations(oystehr, { inPersonOnly: true });
+  const lotKey = { catalogMedicationId: catalog.id, locationId, lotNumber };
+  const [activeLocationsResult, sameNumberResult] = await Promise.allSettled([
+    listActiveLocations(oystehr, { inPersonOnly: true }),
+    findInventoryLotsByNumber(oystehr, lotKey),
+  ]);
+  const { locations } = settledValueOrThrow(activeLocationsResult);
   if (!locations.some((location) => location.id === locationId)) {
     throw INVALID_INPUT_ERROR('This location is not an active in-person location.');
   }
 
-  const sameNumber = await findInventoryLotsByNumber(oystehr, {
-    catalogMedicationId: catalog.id,
-    locationId,
-    lotNumber,
-  });
-  for (const lot of sameNumber) {
-    const held = parseInventoryLot(lot);
-    if (!fundingSource || !held || held.fundingSource === fundingSource || held.onHand === 0) continue;
-    if (!held.fundingSource) {
-      throw INVALID_INPUT_ERROR(
-        `Lot ${lotNumber} at this location has ${held.onHand} on hand with no funding source recorded, so it cannot be received as ${VACCINE_FUNDING_SOURCE_LABELS[fundingSource]}. Adjust the lot to zero first to set its funding source.`
-      );
-    }
-    throw INVALID_INPUT_ERROR(
-      `Lot ${lotNumber} at this location is ${VACCINE_FUNDING_SOURCE_LABELS[held.fundingSource]} stock with ${
-        held.onHand
-      } on hand, so it cannot be received as ${VACCINE_FUNDING_SOURCE_LABELS[fundingSource]}. Receive it as ${
-        VACCINE_FUNDING_SOURCE_LABELS[held.fundingSource]
-      }, or adjust the lot to zero first to change its funding source.`
-    );
-  }
+  let guard: Medication = catalog;
+  let sameNumber = settledValueOrThrow(sameNumberResult);
+  return withVersionConflictRetries(
+    async (attempt) => {
+      if (attempt > 1) {
+        guard = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: catalog.id });
+        sameNumber = await findInventoryLotsByNumber(oystehr, lotKey);
+      }
+      for (const lot of sameNumber) {
+        const held = parseInventoryLot(lot);
+        if (!fundingSource || !held || held.fundingSource === fundingSource || held.onHand === 0) continue;
+        if (!held.fundingSource) {
+          throw INVALID_INPUT_ERROR(
+            `Lot ${lotNumber} at this location has ${held.onHand} on hand with no funding source recorded, so it cannot be received as ${VACCINE_FUNDING_SOURCE_LABELS[fundingSource]}. Adjust the lot to zero first to set its funding source.`
+          );
+        }
+        throw INVALID_INPUT_ERROR(
+          `Lot ${lotNumber} at this location is ${VACCINE_FUNDING_SOURCE_LABELS[held.fundingSource]} stock with ${
+            held.onHand
+          } on hand, so it cannot be received as ${VACCINE_FUNDING_SOURCE_LABELS[fundingSource]}. Receive it as ${
+            VACCINE_FUNDING_SOURCE_LABELS[held.fundingSource]
+          }, or adjust the lot to zero first to change its funding source.`
+        );
+      }
 
-  const existingLot = sameNumber.find((lot) => lot.batch?.expirationDate === expirationDate);
-  const confirmedLot = sameNumber.find((lot) => lot.id === params.lotId);
-  if (
-    params.expirationConflict === 'correct-existing' &&
-    (!confirmedLot || (existingLot && existingLot !== confirmedLot))
-  ) {
-    throw INVALID_INPUT_ERROR(
-      `Lot ${lotNumber} changed after it was shown. Cancel and receive the shipment again to review it.`
-    );
-  }
+      const existingLot = sameNumber.find((lot) => lot.batch?.expirationDate === expirationDate);
+      const confirmedLot = sameNumber.find((lot) => lot.id === params.lotId);
+      if (
+        params.expirationConflict === 'correct-existing' &&
+        (!confirmedLot || (existingLot && existingLot !== confirmedLot))
+      ) {
+        throw INVALID_INPUT_ERROR(
+          `Lot ${lotNumber} changed after it was shown. Cancel and receive the shipment again to review it.`
+        );
+      }
 
-  // Same number, different expiration: staff decide whether that is a second lot or a typo in the first one.
-  const otherExpiration = existingLot ? undefined : sameNumber.find((lot) => lot.batch?.expirationDate);
-  if (otherExpiration && !params.expirationConflict) {
-    const parsed = parseInventoryLot(otherExpiration);
-    if (!parsed) throw new Error(`Medication/${otherExpiration.id} could not be read as an inventory lot`);
-    const { id: lotId, expirationDate: existingDate, onHand, unit } = parsed;
-    return { expirationConflict: { lotId, expirationDate: existingDate, onHand, unit } };
-  }
+      // Same number, different expiration: staff decide whether that is a second lot or a typo in the first one.
+      const otherExpiration = existingLot ? undefined : sameNumber.find((lot) => lot.batch?.expirationDate);
+      if (otherExpiration && !params.expirationConflict) {
+        const parsed = parseInventoryLot(otherExpiration);
+        if (!parsed) throw new Error(`Medication/${otherExpiration.id} could not be read as an inventory lot`);
+        const { id: lotId, expirationDate: existingDate, onHand, unit } = parsed;
+        return { expirationConflict: { lotId, expirationDate: existingDate, onHand, unit } };
+      }
 
-  const received: StockEntryWrite = {
-    locationId,
-    type: 'received',
-    quantity,
-    unit: inventory.countedAs,
-    performerReference,
-    effectiveDateTime: DateTime.now().toUTC().toISO(),
-    vendor,
-  };
-  let written: { lot: Medication; entry: Observation | undefined };
-  if (otherExpiration && confirmedLot && params.expirationConflict === 'correct-existing') {
-    const previous = confirmedLot.batch?.expirationDate ?? '';
-    const corrected: StockEntryWrite = {
-      locationId,
-      type: 'adjustment',
-      reason: 'expiration-corrected',
-      quantity: 0,
-      unit: inventory.countedAs,
-      performerReference,
-      effectiveDateTime: received.effectiveDateTime,
-      note: `Expiration changed from ${formatDateForDisplay(previous)} to ${formatDateForDisplay(expirationDate)}`,
-    };
-    written = await writeInventoryStockEntry(oystehr, confirmedLot, [corrected, received], (lot) =>
-      withLotDetails({ ...lot, batch: { ...lot.batch, expirationDate } }, { vendor, fundingSource })
-    );
-  } else if (existingLot) {
-    written = await writeInventoryStockEntry(oystehr, existingLot, received, (lot) =>
-      withLotDetails(lot, { vendor, fundingSource })
-    );
-  } else {
-    written = await writeInventoryStockEntry(
-      oystehr,
-      makeInventoryLot(catalog, {
+      const received: StockEntryWrite = {
         locationId,
-        lotNumber,
-        expirationDate,
-        ndc,
-        manufacturer,
-        mvx: vaccineManufacturer?.mvx,
-        vendor,
-        fundingSource,
+        type: 'received',
+        quantity,
         unit: inventory.countedAs,
-      }),
-      received
-    );
-  }
+        performerReference,
+        effectiveDateTime: DateTime.now().toUTC().toISO(),
+        vendor,
+      };
+      let written: { lot: Medication; entry: Observation | undefined };
+      if (otherExpiration && confirmedLot && params.expirationConflict === 'correct-existing') {
+        const previous = confirmedLot.batch?.expirationDate ?? '';
+        const corrected: StockEntryWrite = {
+          locationId,
+          type: 'adjustment',
+          reason: 'expiration-corrected',
+          quantity: 0,
+          unit: inventory.countedAs,
+          performerReference,
+          effectiveDateTime: received.effectiveDateTime,
+          note: `Expiration changed from ${formatDateForDisplay(previous)} to ${formatDateForDisplay(expirationDate)}`,
+        };
+        written = await writeInventoryStockEntryOnce(oystehr, confirmedLot, [corrected, received], {
+          reviseLot: (lot) =>
+            withLotDetails({ ...lot, batch: { ...lot.batch, expirationDate } }, { vendor, fundingSource }),
+          guard,
+        });
+      } else if (existingLot) {
+        written = await writeInventoryStockEntryOnce(oystehr, existingLot, received, {
+          reviseLot: (lot) => withLotDetails(lot, { vendor, fundingSource }),
+          guard,
+        });
+      } else {
+        written = await writeInventoryStockEntryOnce(
+          oystehr,
+          makeInventoryLot(catalog, {
+            locationId,
+            lotNumber,
+            expirationDate,
+            ndc,
+            manufacturer,
+            mvx: vaccineManufacturer?.mvx,
+            vendor,
+            fundingSource,
+            unit: inventory.countedAs,
+          }),
+          received,
+          { guard }
+        );
+      }
 
-  const parsedLot = parseInventoryLot(written.lot);
-  const parsedEntry = written.entry && parseInventoryStockEntry(written.entry);
-  if (!parsedLot || !parsedEntry) throw new Error('Stock entry was written but could not be read back');
-  return { lot: parsedLot, entry: parsedEntry };
+      const parsedLot = parseInventoryLot(written.lot);
+      const parsedEntry = written.entry && parseInventoryStockEntry(written.entry);
+      if (!parsedLot || !parsedEntry) throw new Error('Stock entry was written but could not be read back');
+      return { lot: parsedLot, entry: parsedEntry };
+    },
+    {
+      onConflict: (attempt) =>
+        console.log(
+          `Lot ${lotNumber} of Medication/${catalog.id} at Location/${locationId} changed while receiving a shipment, re-reading it and retrying (attempt ${attempt})`
+        ),
+    }
+  );
 };

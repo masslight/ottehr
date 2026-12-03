@@ -118,6 +118,11 @@ export async function getInventoryLotHistoryResources(oystehr: Oystehr, lotId: s
 
 export type StockEntryWrite = Omit<InventoryStockEntryInput, 'lotReference'>;
 
+type StockEntryWrites =
+  | StockEntryWrite
+  | StockEntryWrite[]
+  | ((onHand: number, lotEntries: Observation[]) => StockEntryWrite | undefined);
+
 /**
  * Recomputes on-hand stock from ledger entries and writes changes atomically.
  * Existing lots use optimistic locking with retries.
@@ -125,14 +130,48 @@ export type StockEntryWrite = Omit<InventoryStockEntryInput, 'lotReference'>;
 export async function writeInventoryStockEntry(
   oystehr: Oystehr,
   lot: Medication,
-  entry:
-    | StockEntryWrite
-    | StockEntryWrite[]
-    | ((onHand: number, lotEntries: Observation[]) => StockEntryWrite | undefined),
+  entry: StockEntryWrites,
   reviseLot: (lot: Medication) => Medication = (lot) => lot
+): Promise<{ lot: Medication; entry: Observation | undefined }> {
+  if (!lot.id) return writeInventoryStockEntryOnce(oystehr, lot, entry, { reviseLot });
+
+  const lotId = lot.id;
+  let current = lot;
+  return withVersionConflictRetries(
+    async (attempt) => {
+      if (attempt > 1) {
+        current = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: lotId });
+      }
+      return writeInventoryStockEntryOnce(oystehr, current, entry, { reviseLot });
+    },
+    {
+      onConflict: (attempt) =>
+        console.log(`Medication/${lotId} changed while writing a stock entry, retrying (attempt ${attempt})`),
+    }
+  );
+}
+
+const putUnchangedIfMatch = (resource: Medication): BatchInputPutRequest<Medication> => {
+  if (!resource.id || !resource.meta?.versionId) {
+    throw new Error(`Medication/${resource.id} has no version to guard an inventory write with`);
+  }
+  return {
+    method: 'PUT',
+    url: `/Medication/${resource.id}`,
+    resource,
+    ifMatch: makeOptimisticLockIfMatchHeader(resource),
+  };
+};
+
+export async function writeInventoryStockEntryOnce(
+  oystehr: Oystehr,
+  lot: Medication,
+  entry: StockEntryWrites,
+  { reviseLot = (lot) => lot, guard }: { reviseLot?: (lot: Medication) => Medication; guard?: Medication } = {}
 ): Promise<{ lot: Medication; entry: Observation | undefined }> {
   const entriesAt = (onHand: number, lotEntries: Observation[]): StockEntryWrite[] =>
     typeof entry === 'function' ? [entry(onHand, lotEntries) ?? []].flat() : Array.isArray(entry) ? entry : [entry];
+  const guardWrite = guard ? [putUnchangedIfMatch(guard)] : [];
   if (!lot.id) {
     const entries = entriesAt(0, []);
     const quantity = entries.reduce((total, written) => total + written.quantity, 0);
@@ -141,7 +180,7 @@ export async function writeInventoryStockEntry(
       method: 'POST',
       url: '/Medication',
       fullUrl: lotUrn,
-      resource: withLotOnHand(lot, quantity),
+      resource: withLotOnHand(reviseLot(lot), quantity),
     };
     const createEntries = entries.map(
       (written): BatchInputPostRequest<Observation> => ({
@@ -151,7 +190,7 @@ export async function writeInventoryStockEntry(
       })
     );
     const result = await oystehr.fhir.transaction<Medication | Observation>({
-      requests: [createLot, ...createEntries],
+      requests: [createLot, ...createEntries, ...guardWrite],
     });
     return {
       lot: result.entry?.[0]?.resource as Medication,
@@ -160,43 +199,31 @@ export async function writeInventoryStockEntry(
   }
 
   const lotId = lot.id;
-  let current = lot;
-  return withVersionConflictRetries(
-    async (attempt) => {
-      if (attempt > 1) {
-        current = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: lotId });
-      }
-      const existingEntries = await getInventoryLotEntries(oystehr, lotId);
-      const balance = sumStockEntries(existingEntries);
-      const entries = entriesAt(balance, existingEntries);
-      if (entries.length === 0) return { lot: current, entry: undefined };
-      const onHand = balance + entries.reduce((total, written) => total + written.quantity, 0);
-      const createEntries = entries.map(
-        (written): BatchInputPostRequest<Observation> => ({
-          method: 'POST',
-          url: '/Observation',
-          resource: makeInventoryStockEntry({ ...written, lotReference: `Medication/${lotId}` }),
-        })
-      );
-      const updateLot: BatchInputPutRequest<Medication> = {
-        method: 'PUT',
-        url: `/Medication/${lotId}`,
-        resource: withLotOnHand(reviseLot(current), onHand),
-        ifMatch: makeOptimisticLockIfMatchHeader(current),
-      };
-      const result = await oystehr.fhir.transaction<Medication | Observation>({
-        requests: [...createEntries, updateLot],
-      });
-      return {
-        entry: result.entry?.[entries.length - 1]?.resource as Observation,
-        lot: result.entry?.[entries.length]?.resource as Medication,
-      };
-    },
-    {
-      onConflict: (attempt) =>
-        console.log(`Medication/${lotId} changed while writing a stock entry, retrying (attempt ${attempt})`),
-    }
+  const existingEntries = await getInventoryLotEntries(oystehr, lotId);
+  const balance = sumStockEntries(existingEntries);
+  const entries = entriesAt(balance, existingEntries);
+  if (entries.length === 0) return { lot, entry: undefined };
+  const onHand = balance + entries.reduce((total, written) => total + written.quantity, 0);
+  const createEntries = entries.map(
+    (written): BatchInputPostRequest<Observation> => ({
+      method: 'POST',
+      url: '/Observation',
+      resource: makeInventoryStockEntry({ ...written, lotReference: `Medication/${lotId}` }),
+    })
   );
+  const updateLot: BatchInputPutRequest<Medication> = {
+    method: 'PUT',
+    url: `/Medication/${lotId}`,
+    resource: withLotOnHand(reviseLot(lot), onHand),
+    ifMatch: makeOptimisticLockIfMatchHeader(lot),
+  };
+  const result = await oystehr.fhir.transaction<Medication | Observation>({
+    requests: [...createEntries, updateLot, ...guardWrite],
+  });
+  return {
+    entry: result.entry?.[entries.length - 1]?.resource as Observation,
+    lot: result.entry?.[entries.length]?.resource as Medication,
+  };
 }
 
 async function getAdministrationStockEntries(

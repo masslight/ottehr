@@ -51,15 +51,17 @@ export const index = wrapHandler(
 export const createVaccine = async (oystehr: Oystehr, cvx: string): Promise<Medication> => {
   const vaccine = findCvxVaccine(cvx);
   if (!vaccine) throw INVALID_INPUT_ERROR(`CVX ${cvx} is not in the vaccine list`);
-  const existing = (
-    await oystehr.fhir.search<Medication>({
-      resourceType: 'Medication',
-      params: [
-        { name: 'identifier', value: `${MEDICATION_TYPE_SYSTEM}|${INVENTORY_VACCINE_TYPE_CODE}` },
-        { name: 'code', value: `${CVX_CODE_SYSTEM_URL}|${cvx}` },
-      ],
-    })
-  ).unbundle();
+  const findSameCvx = async (): Promise<Medication[]> =>
+    (
+      await oystehr.fhir.search<Medication>({
+        resourceType: 'Medication',
+        params: [
+          { name: 'identifier', value: `${MEDICATION_TYPE_SYSTEM}|${INVENTORY_VACCINE_TYPE_CODE}` },
+          { name: 'code', value: `${CVX_CODE_SYSTEM_URL}|${cvx}` },
+        ],
+      })
+    ).unbundle();
+  const existing = await findSameCvx();
   const match = existing.find((medication) => medication.id);
   if (match?.id) {
     if (match.status === 'active') return match;
@@ -69,7 +71,7 @@ export const createVaccine = async (oystehr: Oystehr, cvx: string): Promise<Medi
       operations: [{ op: match.status ? 'replace' : 'add', path: '/status', value: 'active' }],
     });
   }
-  return oystehr.fhir.create<Medication>({
+  const created = await oystehr.fhir.create<Medication>({
     resourceType: 'Medication',
     identifier: [
       { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
@@ -79,6 +81,13 @@ export const createVaccine = async (oystehr: Oystehr, cvx: string): Promise<Medi
     code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: vaccine.cvx, display: vaccine.fullName }] },
     extension: [makeMedicationInventoryExtension(VACCINE_DEFAULT_INVENTORY)],
   });
+  if ((await findSameCvx()).some((medication) => medication.id !== created.id)) {
+    await oystehr.fhir.delete({ resourceType: 'Medication', id: created.id! });
+    throw INVALID_INPUT_ERROR(
+      `${vaccine.name} was added by someone else at the same time. Reload the list, and add it again if it is not there.`
+    );
+  }
+  return created;
 };
 
 export const performEffect = async (

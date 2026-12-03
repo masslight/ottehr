@@ -44,6 +44,7 @@ const performer = 'Practitioner/nurse-1';
 const vaccine: Medication & { id: string } = {
   resourceType: 'Medication',
   id: 'mmr',
+  meta: { versionId: '1' },
   status: 'active',
   identifier: [
     { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
@@ -62,6 +63,7 @@ const medicationInventory: InHouseMedicationInventory = {
 const medication: Medication & { id: string } = {
   resourceType: 'Medication',
   id: 'ondansetron',
+  meta: { versionId: '1' },
   status: 'active',
   identifier: [
     { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_MEDICATION_TYPE_CODE },
@@ -268,7 +270,7 @@ describe('receive-medication-shipment for a vaccine', () => {
     const result = written(await receivePerformEffect(oystehr, receiveBody, performer));
 
     const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
-    expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST']);
+    expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST', 'PUT']);
     expect(result.lot).toMatchObject({
       catalogMedicationId: 'mmr',
       locationId: 'loc-a',
@@ -398,7 +400,7 @@ describe('receive-medication-shipment for a vaccine', () => {
       const result = written(await receivePerformEffect(oystehr, receiveBody, performer));
 
       const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
-      expect(requests.map((r: any) => r.method)).toEqual(['POST', 'PUT']);
+      expect(requests.map((r: any) => r.method)).toEqual(['POST', 'PUT', 'PUT']);
       expect(result.lot).toMatchObject({ id: 'lot-1', fundingSource: 'vfc', onHand: 18 });
     });
 
@@ -541,7 +543,11 @@ describe('receive-medication-shipment for a vaccine', () => {
         )
       );
 
-      expect(oystehr.fhir.transaction.mock.calls[0][0].requests.map((r: any) => r.method)).toEqual(['POST', 'POST']);
+      expect(oystehr.fhir.transaction.mock.calls[0][0].requests.map((r: any) => r.method)).toEqual([
+        'POST',
+        'POST',
+        'PUT',
+      ]);
       expect(result.lot).toMatchObject({ lotNumber: 'Y0112', expirationDate: '2028-01-01', fundingSource: 'vfc' });
     });
 

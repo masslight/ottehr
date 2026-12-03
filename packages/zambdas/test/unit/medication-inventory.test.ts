@@ -45,6 +45,7 @@ const inventory: InHouseMedicationInventory = {
 const catalog: Medication & { id: string } = {
   resourceType: 'Medication',
   id: 'med-catalog',
+  meta: { versionId: '7' },
   identifier: [
     { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_MEDICATION_TYPE_CODE },
     { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: 'Ondansetron HCl Injection Solution 4 MG/2ML' },
@@ -292,6 +293,19 @@ describe('writeInventoryStockEntry', () => {
     expect(oystehr.fhir.search).not.toHaveBeenCalled();
   });
 
+  it('applies reviseLot to a new lot before creating it', async () => {
+    const oystehr = makeMockOystehr();
+    const reviseLot = vi.fn((lot: Medication) => ({ ...lot, batch: { ...lot.batch, expirationDate: '2030-12-31' } }));
+
+    await writeInventoryStockEntry(oystehr, makeInventoryLot(catalog, lotInput), received, reviseLot);
+
+    const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
+    const createLot = requests.find((r: any) => r.method === 'POST' && r.url === '/Medication');
+    expect(reviseLot).toHaveBeenCalledTimes(1);
+    expect(createLot.resource.batch).toEqual({ lotNumber: 'A123', expirationDate: '2030-12-31' });
+    expect(parseInventoryLot({ ...createLot.resource, id: 'x' })?.onHand).toBe(25);
+  });
+
   it('recomputes on hand from the ledger and guards the lot with If-Match', async () => {
     const oystehr = makeMockOystehr({ ledger: [entry(25), entry(-4)] });
     const result = await writeInventoryStockEntry(oystehr, existingLot, { ...received, quantity: 10 });
@@ -378,7 +392,8 @@ describe('receive-medication-shipment - performEffect', () => {
     expect(params).toContainEqual({ name: 'lot-number', value: '|A123' });
 
     const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
-    expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST']);
+    expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST', 'PUT']);
+    expect(requests[2]).toEqual({ method: 'PUT', url: '/Medication/med-catalog', resource: catalog, ifMatch: 'W/"7"' });
     expect(result.lot).toMatchObject({
       catalogMedicationId: 'med-catalog',
       locationId: 'loc-a',
@@ -412,8 +427,9 @@ describe('receive-medication-shipment - performEffect', () => {
     const result = written(await receivePerformEffect(oystehr, { ...receiveBody, quantity: 10, vendor }, performer));
 
     const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
-    expect(requests.map((r: any) => r.method)).toEqual(['POST', 'PUT']);
+    expect(requests.map((r: any) => r.method)).toEqual(['POST', 'PUT', 'PUT']);
     expect(requests[1].ifMatch).toBe('W/"3"');
+    expect(requests[2]).toEqual({ method: 'PUT', url: '/Medication/med-catalog', resource: catalog, ifMatch: 'W/"7"' });
     expect(result.lot).toMatchObject({ id: 'lot-1', onHand: 35 });
     expect(result.lot.vendor).toBe(lotVendor);
     expect(result.entry.vendor).toBe(vendor);
@@ -421,11 +437,13 @@ describe('receive-medication-shipment - performEffect', () => {
   });
 
   it("keeps the receipt's vendor on the lot when the write is retried after a version conflict", async () => {
-    const oystehr = makeMockOystehr({ lots: [existingLot], ledger: [entry(25)] });
-    oystehr.fhir.get.mockImplementation(async ({ id }: { id: string }) =>
-      id === 'lot-1' ? { ...existingLot, meta: { versionId: '4' } } : catalog
-    );
-    oystehr.fhir.transaction.mockRejectedValueOnce(Object.assign(new Error('412 Precondition Failed'), { code: 412 }));
+    const lots = [existingLot];
+    const oystehr = makeMockOystehr({ lots, ledger: [entry(25)] });
+    oystehr.fhir.get.mockResolvedValue(catalog);
+    oystehr.fhir.transaction.mockImplementationOnce(async () => {
+      lots[0] = { ...existingLot, meta: { versionId: '4' } };
+      throw Object.assign(new Error('412 Precondition Failed'), { code: 412 });
+    });
 
     const result = written(
       await receivePerformEffect(oystehr, { ...receiveBody, quantity: 10, vendor: 'Henry Schein' }, performer)
@@ -457,7 +475,7 @@ describe('receive-medication-shipment - performEffect', () => {
 
       expect(oystehr.fhir.transaction).toHaveBeenCalledTimes(1);
       const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
-      expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST']);
+      expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST', 'PUT']);
       expect(requests[0].resource.batch).toEqual({ lotNumber: 'A123', expirationDate: '2028-01-01' });
       expect(result).toMatchObject({ lot: { lotNumber: 'A123', expirationDate: '2028-01-01', onHand: 10 } });
       expect(result).not.toMatchObject({ lot: { id: 'lot-1' } });
@@ -474,7 +492,7 @@ describe('receive-medication-shipment - performEffect', () => {
 
       expect(oystehr.fhir.transaction).toHaveBeenCalledTimes(1);
       const requests = oystehr.fhir.transaction.mock.calls[0][0].requests;
-      expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST', 'PUT']);
+      expect(requests.map((r: any) => r.method)).toEqual(['POST', 'POST', 'PUT', 'PUT']);
       expect(parseInventoryStockEntry({ ...requests[0].resource, id: 'x' })).toMatchObject({
         type: 'adjustment',
         reason: 'expiration-corrected',
