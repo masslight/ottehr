@@ -58,6 +58,7 @@ import {
   ProviderNotificationPreferencesV2,
   REFERRAL_OVERDUE_NOTIFIED_TAG_CODE,
   REFERRAL_OVERDUE_NOTIFIED_TAG_SYSTEM,
+  taskCategoryHasDefaultRow,
   UI_TASK_CATEGORY_LABELS,
   UiTaskCategoryId,
 } from 'utils/lib/types/api/provider-notifications';
@@ -1123,10 +1124,12 @@ export function buildCategoryNotificationMessage(uiCategory: UiTaskCategoryId, t
  */
 export function buildTaskNotificationAbout(task: Task): Reference[] | undefined {
   if (task.groupIdentifier?.value === REFERRAL_TASK.category) {
-    const patientReference = task.input?.find(
-      (input) => input.type?.coding?.some((coding) => coding.code === REFERRAL_TASK.input.patient)
-    )?.valueReference?.reference;
-    return patientReference ? [{ reference: patientReference }] : undefined;
+    const inputReference = (code: string): string | undefined =>
+      task.input?.find((input) => input.type?.coding?.some((coding) => coding.code === code))?.valueReference
+        ?.reference;
+    const references = [inputReference(REFERRAL_TASK.input.patient), inputReference(REFERRAL_TASK.input.referralId)];
+    const about = references.flatMap((reference) => (reference ? [{ reference }] : []));
+    return about.length ? about : undefined;
   }
   if (task.groupIdentifier?.value !== FAX_TASK.category) return undefined;
   const faxCommunicationId = getTaskInputValue(task, FAX_TASK.input.communicationId);
@@ -1206,10 +1209,10 @@ export function resolveAssignmentDelivery(
   input: AssignmentDeliveryInput
 ): { notify: false } | { notify: true; method: ProviderNotificationMethod | undefined } {
   const { task, recipient, hasExplicitPrefs, prefs, legacySettings, categoryNotifiedThisRun, taskLocationId } = input;
+  const uiCategory = getUiTaskCategoryForCode(task.groupIdentifier?.value);
 
   if (task.owner && hasExplicitPrefs) {
     // Migrated staff route category task notifications through their V2 preferences.
-    const uiCategory = getUiTaskCategoryForCode(task.groupIdentifier?.value);
     if (uiCategory) {
       const row = prefs?.taskCategories[uiCategory];
       if (!row) return { notify: false };
@@ -1225,7 +1228,12 @@ export function resolveAssignmentDelivery(
     return { notify: true, method: legacySettings.method };
   }
 
-  // Non-migrated staff keep legacy behavior.
+  // Non-migrated staff keep legacy behavior, except in a category with its own assignee-only default.
+  if (task.owner && uiCategory && taskCategoryHasDefaultRow(uiCategory)) {
+    const row = prefs?.taskCategories[uiCategory];
+    if (!row || !rowMatchesFilters(row, taskLocationId, true)) return { notify: false };
+    return { notify: true, method: row.method };
+  }
   if (!legacySettings?.taskNotificationsEnabled) return { notify: false };
   return { notify: true, method: legacySettings.method };
 }

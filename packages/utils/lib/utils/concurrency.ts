@@ -1,4 +1,4 @@
-// Preserves input order; the first rejection rejects the whole call without cancelling work in flight.
+// Preserves input order; the first rejection rejects the whole call and starts no further items, without cancelling work in flight.
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
@@ -11,7 +11,12 @@ export async function mapWithConcurrency<T, R>(
     for (;;) {
       const index = nextIndex++;
       if (index >= items.length) return;
-      results[index] = await worker(items[index], index);
+      try {
+        results[index] = await worker(items[index], index);
+      } catch (error) {
+        nextIndex = items.length;
+        throw error;
+      }
     }
   };
 

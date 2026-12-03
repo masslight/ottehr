@@ -142,7 +142,11 @@ const observations: Observation[] = [
 
 const baseResources: VisitResources = { appointments, encounters, conditions, practitioners, locations: [] };
 
-const build = (overrides: Partial<VitalsFlowsheetResources> = {}, currentEncounterId?: string): FlowsheetVisit[] =>
+const build = (
+  overrides: Partial<VitalsFlowsheetResources> = {},
+  currentEncounterId?: string,
+  includeFutureVisits?: boolean
+): FlowsheetVisit[] =>
   buildVitalsFlowsheet(
     {
       ...baseResources,
@@ -153,7 +157,7 @@ const build = (overrides: Partial<VitalsFlowsheetResources> = {}, currentEncount
       vitalsAlertConfig,
       ...overrides,
     },
-    { now: NOW, currentEncounterId }
+    { now: NOW, currentEncounterId, includeFutureVisits }
   );
 
 describe('buildVitalsFlowsheet readings', () => {
@@ -334,6 +338,24 @@ describe('buildVitalsFlowsheet columns', () => {
     expect(build(resources, 'e-future').map((v) => v.encounterId)).toEqual(['e-future', 'e-today', 'e2', 'e1']);
   });
 
+  test('the patient record shows a visit after today too, but still not a cancelled one', () => {
+    const resources = {
+      observations: [],
+      appointments: [
+        ...appointments,
+        appointment('a-future', '2026-11-25T14:00:00.000Z'),
+        appointment('a-cancelled', '2026-12-02T14:00:00.000Z', { status: 'cancelled' as const }),
+      ],
+      encounters: [
+        ...encounters,
+        encounter('e-future', 'a-future', { status: 'planned' }),
+        encounter('e-cancelled', 'a-cancelled', { status: 'cancelled' }),
+      ],
+    };
+    expect(build(resources).map((v) => v.encounterId)).toEqual(['e2', 'e1']);
+    expect(build(resources, undefined, true).map((v) => v.encounterId)).toEqual(['e-future', 'e2', 'e1']);
+  });
+
   test("today is counted on the visit location's calendar", () => {
     const location = {
       resourceType: 'Location' as const,
@@ -471,6 +493,14 @@ describe('describeVisit', () => {
       reason: 'Phone call',
       start: undefined,
     });
+  });
+
+  test('names a provider who has only a last name without a placeholder', () => {
+    const resources: VisitResources = {
+      ...baseResources,
+      practitioners: [{ resourceType: 'Practitioner', id: 'dr1', name: [{ family: 'Lee' }] }],
+    };
+    expect(describeVisit('e1', resources).provider).toBe('Lee');
   });
 
   test('a follow-up carries its subtype, its original visit appointment and its own type, category and reason', () => {

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
@@ -230,13 +231,22 @@ const cellTexts = (row: HTMLElement | null): (string | null)[] => {
 };
 
 function renderDetail(): void {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
   render(
-    <MemoryRouter initialEntries={['/claims/claim-1']}>
-      <Routes>
-        <Route path="/claims/:id" element={<ClaimDetail />} />
-        <Route path="/eras/:id" element={<div>ERA page</div>} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/claims/claim-1']}>
+        <Routes>
+          <Route path="/claims/:id" element={<ClaimDetail />} />
+          <Route path="/eras/:id" element={<div>ERA page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -249,6 +259,13 @@ describe('ClaimDetail — payer links', () => {
   ] as const)(
     'links %s payer %s only when its identity is available',
     async (coverageType, payorId, payorFhirId, href) => {
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+          },
+        },
+      });
       getBillingCoverageMock.mockResolvedValue({
         id: 'coverage-1',
         status: 'active',
@@ -259,15 +276,17 @@ describe('ClaimDetail — payer links', () => {
       } satisfies BillingCoverageOption);
       render(
         <MemoryRouter>
-          <InsuranceSection
-            coverageType={coverageType}
-            getCoverageIdFromClaim={() => 'coverage-1'}
-            claim={makeClaim(AR_STAGE.insurancePayer)}
-            updateResource={vi.fn()}
-            refetchClaim={vi.fn()}
-            showAddButton={false}
-            onAdd={vi.fn()}
-          />
+          <QueryClientProvider client={queryClient}>
+            <InsuranceSection
+              coverageType={coverageType}
+              getCoverageIdFromClaim={() => 'coverage-1'}
+              claim={makeClaim(AR_STAGE.insurancePayer)}
+              updateResource={vi.fn()}
+              refetchClaim={vi.fn()}
+              showAddButton={false}
+              onAdd={vi.fn()}
+            />
+          </QueryClientProvider>
         </MemoryRouter>
       );
 
@@ -1174,6 +1193,16 @@ describe('ClaimDetail — patient payments', () => {
           method: 'card',
           description: 'partial refund',
           status: 'active',
+          outcome: 'complete',
+        },
+        {
+          paymentNoticeId: 'pn-3',
+          paymentDate: '2026-07-12',
+          amount: -5,
+          method: 'card',
+          description: 'refund awaiting stripe',
+          status: 'active',
+          outcome: 'queued',
         },
       ],
     });
@@ -1194,6 +1223,19 @@ describe('ClaimDetail — patient payments', () => {
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
     expect(refundCells).toEqual(['07/11/2026', 'card', 'partial refund', '-', 'Refunded', '-$20.00']);
+
+    const pendingRefundRow = screen.getByText('refund awaiting stripe').closest('tr');
+    const pendingRefundCells = within(pendingRefundRow as HTMLElement)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+    expect(pendingRefundCells).toEqual([
+      '07/12/2026',
+      'card',
+      'refund awaiting stripe',
+      '-',
+      'Refund pending',
+      '-$5.00',
+    ]);
   });
 
   it('shows the empty state when the claim has no patient payments', async () => {

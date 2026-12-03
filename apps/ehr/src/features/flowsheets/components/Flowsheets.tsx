@@ -13,6 +13,7 @@ import { FlowsheetVisitsCard } from './FlowsheetVisitsCard';
 interface FlowsheetsProps {
   patientId: string;
   currentEncounterId?: string;
+  includeFutureVisits?: boolean;
   unitSystem: VitalsHeaderUnitSystem;
 }
 
@@ -40,10 +41,29 @@ const FlowsheetBody = ({ definition, visits, currentEncounterId, unitSystem }: F
   );
 };
 
-export const Flowsheets = ({ patientId, currentEncounterId, unitSystem }: FlowsheetsProps): ReactElement => {
+const FlowsheetMessage = ({ children }: { children: string }): ReactElement => (
+  <Box sx={{ p: 3, textAlign: 'center' }}>
+    <Typography variant="body1">{children}</Typography>
+  </Box>
+);
+
+const hasReadings = (visits: FlowsheetVisit[]): boolean =>
+  visits.some((visit) => Object.values(visit.values).some((readings) => readings.length > 0));
+
+export const Flowsheets = ({
+  patientId,
+  currentEncounterId,
+  includeFutureVisits,
+  unitSystem,
+}: FlowsheetsProps): ReactElement => {
   const [selectedId, setSelectedId] = useState<FlowsheetId>(FLOWSHEETS[0].id);
   const selected = FLOWSHEETS.find((flowsheet) => flowsheet.id === selectedId) ?? FLOWSHEETS[0];
-  const { data, isPending, error } = useGetFlowsheet({ patientId, flowsheetId: selected.id, currentEncounterId });
+  const { data, isPending, error } = useGetFlowsheet({
+    patientId,
+    flowsheetId: selected.id,
+    currentEncounterId,
+    includeFutureVisits,
+  });
 
   return (
     <Stack spacing={2}>
@@ -70,9 +90,9 @@ export const Flowsheets = ({ patientId, currentEncounterId, unitSystem }: Flowsh
       {isPending ? (
         <Loader height="300px" />
       ) : error || !data ? (
-        <Box sx={{ p: 3, textAlign: 'center' }}>
-          <Typography variant="body1">Could not load the flowsheet. Please try again.</Typography>
-        </Box>
+        <FlowsheetMessage>Could not load the flowsheet. Please try again.</FlowsheetMessage>
+      ) : !hasReadings(data.visits) ? (
+        <FlowsheetMessage>No data for this patient</FlowsheetMessage>
       ) : (
         <FlowsheetBody
           definition={selected}

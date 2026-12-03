@@ -1,16 +1,14 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Claim, Encounter, Task } from 'fhir/r4b';
+import { Task } from 'fhir/r4b';
 import { BILLING_CLAIM_TASK_CODING } from 'utils/lib/types/data/billing/billing.constants';
 import { CreateBillingClaimTaskInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
-import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import { findBillingClaimForEncounter } from '../payments';
-import { createBillingClient, fetchById } from '../shared';
+import { createBillingClient } from '../shared';
 
 type CreateBillingClaimTaskParams = ValidatedZambdaInput<typeof CreateBillingClaimTaskInputSchema>;
 
@@ -20,30 +18,18 @@ const ZAMBDA_NAME = 'create-billing-claim-task';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const params = validateWithSchema(CreateBillingClaimTaskInputSchema, input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
-  // eslint-disable-next-line ottehr/billing-fhir-client-only -- checks the clinical encounter exists
-  const clinicalOystehr = createClinicalOystehrClient(m2mToken, params.secrets);
   const billingOystehr = createBillingClient(m2mToken, params.secrets);
 
-  const [encounterResult, existingClaimResult] = await Promise.allSettled([
-    complexValidation(clinicalOystehr, params),
-    findBillingClaimForEncounter(billingOystehr, params.encounterId),
-  ]);
-  const encounter = settledValueOrThrow(encounterResult);
-  const existingClaim = settledValueOrThrow(existingClaimResult);
-  const response = await performEffect(billingOystehr, params, encounter, existingClaim);
+  // The encounter is not checked here: a task for a missing encounter fails in the Claim Creation Queue.
+  const response = await performEffect(billingOystehr, params);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
-async function complexValidation(oystehr: Oystehr, params: CreateBillingClaimTaskParams): Promise<Encounter> {
-  return fetchById<Encounter>(oystehr, 'Encounter', params.encounterId);
-}
-
 async function performEffect(
   oystehr: Oystehr,
-  params: CreateBillingClaimTaskParams,
-  encounter: Encounter,
-  existingClaim: Claim | undefined
+  params: CreateBillingClaimTaskParams
 ): Promise<{ taskId: string } | { claimId: string }> {
+  const existingClaim = await findBillingClaimForEncounter(oystehr, params.encounterId);
   if (existingClaim?.id) return { claimId: existingClaim.id };
 
   // Re-signing reuses the task. Failed tasks are retried from the billing queue.
@@ -65,7 +51,7 @@ async function performEffect(
       code: { coding: [BILLING_CLAIM_TASK_CODING] },
       description: 'Create billing claim',
       authoredOn: new Date().toISOString(),
-      for: encounter.subject,
+      for: { reference: `Patient/${params.patientId}` },
       encounter: { reference: `Encounter/${params.encounterId}` },
     },
     { ifNoneExist: taskParams }

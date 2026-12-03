@@ -3,7 +3,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Claim, ClaimResponse, Organization, PaymentReconciliation } from 'fhir/r4b';
 import { chunkThings } from 'utils/lib/fhir/chat';
 import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
-import { ERA_VOID_STATUS } from 'utils/lib/types/data/billing/billing.constants';
+import { ERA_TAG_SYSTEM, ERA_VOID_STATUS } from 'utils/lib/types/data/billing/billing.constants';
 import { EraListItem } from 'utils/lib/types/data/billing/billing.types';
 import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -21,6 +21,7 @@ import {
   eraCheckNumberMatches,
   getEraCheckNumber,
   getEraSource,
+  getEraTagNames,
   resolvePayersByRef,
 } from '../shared';
 import { SearchErasParams, validateRequestParameters } from './validateRequestParameters';
@@ -77,6 +78,7 @@ export async function performEffect(
   if (params.eraDateFrom) filterParams.push({ name: 'created', value: `ge${params.eraDateFrom}` });
   if (params.eraDateTo) filterParams.push({ name: 'created', value: `le${params.eraDateTo}` });
   if (payerIssuerFilter) filterParams.push({ name: 'payment-issuer', value: payerIssuerFilter });
+  filterParams.push(...eraTagFilterParams(params));
 
   const claimFilterPrIds = settledValueOrThrow(claimFilterPrIdsResult);
   if (claimFilterPrIds) {
@@ -112,6 +114,21 @@ export async function performEffect(
   const eras = payments.map((pr) => mapEra(pr, payersByRef, claimResponsesByPrId));
 
   return { eras, total, offset, pageSize };
+}
+
+// The claim search's tag semantics: values within one _tag param are ORed and separate params AND
+// together, so 'all' takes a param per tag; one _tag:not per excluded tag drops an ERA carrying any.
+export function eraTagFilterParams(params: Pick<SearchErasParams, 'tag' | 'tagMatch' | 'excludeTag'>): SearchParam[] {
+  const filterParams: SearchParam[] = [];
+  const included = params.tag ?? [];
+  if (included.length) {
+    const groups = params.tagMatch === 'all' ? included.map((tag) => [tag]) : [included];
+    groups.forEach((group) =>
+      filterParams.push({ name: '_tag', value: group.map((tag) => `${ERA_TAG_SYSTEM}|${tag}`).join(',') })
+    );
+  }
+  params.excludeTag?.forEach((tag) => filterParams.push({ name: '_tag:not', value: `${ERA_TAG_SYSTEM}|${tag}` }));
+  return filterParams;
 }
 
 const ERA_SORT_PARAM = {
@@ -307,5 +324,6 @@ function mapEra(
     claimCount: counts.total,
     matchedCount: counts.matched,
     unmatchedCount: counts.unmatched,
+    tags: getEraTagNames(pr),
   };
 }

@@ -15,8 +15,8 @@ import {
 import { ReactElement } from 'react';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ClaimInsurancePayment, ClaimRemit } from 'utils/lib/types/data/billing/billing.types';
+import { adjustmentCode, formatAdjustment, isAdverseRemitStatus } from 'utils/lib/types/data/billing/era';
 import { formatCurrency } from 'utils/lib/utils/convert';
-import { adjustmentCode, formatAdjustment, isAdverseRemitStatus } from '../../constants/era';
 import { aggregateAdjustments, eraHref, remitLabel } from '../../utils/claimRemits';
 import { formatDate } from '../../utils/format';
 import { AdjustmentChip, AmountChip, EraStatusChip } from '../EraChips';

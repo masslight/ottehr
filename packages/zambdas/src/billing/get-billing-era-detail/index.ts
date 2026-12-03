@@ -31,7 +31,7 @@ import {
   fetchEraProcessingProvenances,
   fetchResourcesGrouped,
   isMatchedToClaim,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
   summarizeClaimPayments,
 } from '../claim-amounts';
 import { buildEraClaimRemit, eraContainedMemberId, eraPatientAccountNumber, resolveEraPayee } from '../era-remits';
@@ -43,6 +43,7 @@ import {
   findRef,
   getEraCheckNumber,
   getEraSource,
+  getEraTagNames,
   resolvePayersByRef,
   sortClaimInsurance,
 } from '../shared';
@@ -180,7 +181,7 @@ export async function performEffect(oystehr: Oystehr, params: GetEraDetailParams
     const patient = findRef<Patient>(patients, claim.patient?.reference);
     const matched = !claim.id?.startsWith('unmatched');
 
-    const orderedResponses = sortClaimResponsesByRecency(claimResponses);
+    const orderedResponses = sortClaimResponsesByOldestFirst(claimResponses);
     // our own claim total for matched rows; an unmatched row's contained claim carries no total,
     // so fall back to the charge the payer reported (CLP03 / line charges) on the latest remit
     const billed =
@@ -250,6 +251,7 @@ export async function performEffect(oystehr: Oystehr, params: GetEraDetailParams
     x12: getExtension(pr, RAW_X12_EXTENSION_URL)?.valueString ?? '',
     claims: claimItems,
     attachments,
+    tags: getEraTagNames(pr),
     ...(manual ? { manualEntry: manualEraEntryFromFhir(pr, claimResponses, provenance) } : {}),
   };
 }

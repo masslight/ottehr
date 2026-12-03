@@ -81,7 +81,7 @@ export async function performEffect({
   secrets: Secrets;
   today?: string;
 }): Promise<BillingInvoiceDetail> {
-  const [invoiceResult, noticesResult, pdfUrlResult] = await Promise.allSettled([
+  const [invoiceResult, noticesResult] = await Promise.allSettled([
     oystehr.fhir
       .search<Invoice | Organization | Patient>({
         resourceType: 'Invoice',
@@ -103,7 +103,17 @@ export async function performEffect({
         if (getBillingInvoiceKind(invoice) !== 'nio') {
           throw INVALID_INPUT_ERROR('Only non-insurance payer invoices have a details view');
         }
-        return { resources, invoice, claims: await fetchInvoiceClaimLines(oystehr, invoice) };
+        const [claims, pdfUrl] = await Promise.all([
+          fetchInvoiceClaimLines(oystehr, invoice),
+          invoice.status === 'cancelled'
+            ? undefined
+            : findInvoicePdfDownloadUrl({
+                oystehr,
+                invoiceId,
+                secrets,
+              }),
+        ]);
+        return { resources, invoice, claims, pdfUrl };
       }),
     fetchInvoicePaymentNotices(oystehr, [invoiceId]).then(async (notices) => ({
       notices,
@@ -114,15 +124,9 @@ export async function performEffect({
         secrets,
       }),
     })),
-    findInvoicePdfDownloadUrl({
-      oystehr,
-      invoiceId,
-      secrets,
-    }),
   ]);
-  const { resources, invoice, claims } = settledValueOrThrow(invoiceResult);
+  const { resources, invoice, claims, pdfUrl } = settledValueOrThrow(invoiceResult);
   const { notices, payments } = settledValueOrThrow(noticesResult);
-  const pdfUrl = settledValueOrThrow(pdfUrlResult);
   const organization = resources.find(
     (resource): resource is Organization =>
       resource.resourceType === 'Organization' && `Organization/${resource.id}` === invoice.recipient?.reference
@@ -133,11 +137,12 @@ export async function performEffect({
     kind: 'nio',
     number: getInvoiceNumber(invoice),
     recipient: getNioInvoiceRecipient(invoice, organization),
-    balance: getInvoiceBalanceInCents(invoice, notices) / 100,
+    balance: invoice.status === 'cancelled' ? undefined : getInvoiceBalanceInCents(invoice, notices) / 100,
     pastDue: isInvoicePastDue(invoice, today),
     claims,
     payments,
     pdfUrl,
+    voidReason: invoice.cancelledReason,
   };
 }
 
