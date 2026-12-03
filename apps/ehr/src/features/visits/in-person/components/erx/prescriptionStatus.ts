@@ -48,6 +48,10 @@ const isAnsweredRequest = (event: ErxEventDTO, events: ErxEventDTO[]): boolean =
   return !!answers && count(answers) >= count([event.code]);
 };
 
+/** Whether a request of the kind is still open. */
+const isOpenRequest = (prescription: PrescribedMedicationDTO, code: string): boolean =>
+  !!latestEvent(prescription, (event, _index, events) => event.code === code && !isAnsweredRequest(event, events));
+
 // The reason follows a fixed prefix in the eRx service's event text.
 const textAfter = (text: string | undefined, prefix: string): string | undefined =>
   text?.startsWith(prefix) ? text.slice(prefix.length).trim() || undefined : undefined;
@@ -107,6 +111,9 @@ export const prescriptionStatusView = (
           chip: 'Sent',
           detail: details.length ? `Cancel denied: ${details.join('; ')}` : 'Cancel denied',
         };
+      }
+      if (isOpenRequest(prescription, 'renewalrequested') && isOpenRequest(prescription, 'changerequested')) {
+        return { chip: 'Sent', detail: 'Refill and change requested by the pharmacy' };
       }
       // A request shows only while one of its kind is still open.
       const fillEvent = latestEvent(

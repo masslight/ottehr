@@ -154,6 +154,12 @@ describe('prescription status chip and latest event', () => {
       rx('active', accepted, event('renewalrequested'), event('changerequested'), event('renewaldenied')),
       { chip: 'Sent', detail: 'Change requested by the pharmacy' },
     ],
+    // Each open kind shows (domain r4 #2, staging 5c57dae2).
+    [
+      'renewal and change both requested',
+      rx('active', accepted, event('renewalrequested'), event('renewalpending'), event('changerequested')),
+      { chip: 'Sent', detail: 'Refill and change requested by the pharmacy' },
+    ],
     [
       'cancelled, with the pharmacy’s note',
       rx('cancelled', accepted, cancelRequested, cancelledWith({ note: 'Patient told', priorDispensing: true })),
