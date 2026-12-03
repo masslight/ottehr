@@ -110,8 +110,14 @@ export const DataTableRoot = styled('div')(({ theme }) => {
     },
     [`& .${classes.columnHeader}`]: {
       position: 'relative',
-      '&[draggable="true"]': { cursor: 'grab' },
+      // a header that can only be moved; one that also sorts keeps the pointer below
+      [`&[draggable="true"]:not(.${classes.columnHeaderSortable})`]: { cursor: 'grab' },
       '& .MuiTableSortLabel-root': { minWidth: 0, maxWidth: '100%', color: 'inherit' },
+    },
+    // Clicking anywhere on a sortable header sorts, so the whole header shows the arrow on hover.
+    [`& .${classes.columnHeaderSortable}`]: {
+      cursor: 'pointer',
+      '&:hover .MuiTableSortLabel-root:not(.Mui-active) .MuiTableSortLabel-icon': { opacity: 0.5 },
     },
     [`& .${classes.columnHeaderDropTarget}`]: { boxShadow: `inset 2px 0 0 ${theme.palette.primary.main}` },
     [`& .${classes.columnHeaderTitle}`]: {

@@ -115,6 +115,49 @@ describe('DataTable', () => {
       expect(column('patient')).toEqual(['Cho', 'Abara', 'Baker', 'Diaz']);
     });
 
+    it('sorts from a click anywhere on the header, not only on its title', () => {
+      renderTable();
+
+      fireEvent.click(screen.getByRole('columnheader', { name: 'Patient' }));
+      expect(column('patient')).toEqual(['Abara', 'Baker', 'Cho', 'Diaz']);
+
+      fireEvent.click(screen.getByRole('columnheader', { name: 'Patient' }), { shiftKey: true });
+      expect(column('patient')).toEqual(['Diaz', 'Cho', 'Baker', 'Abara']);
+    });
+
+    it('sorts once per click or key press on the title', () => {
+      const onSortModelChange = vi.fn();
+      renderTable({ onSortModelChange });
+
+      fireEvent.click(header('Patient'));
+      expect(onSortModelChange).toHaveBeenCalledTimes(1);
+      expect(onSortModelChange).toHaveBeenLastCalledWith([{ field: 'patient', sort: 'asc' }]);
+
+      fireEvent.keyDown(header('Patient'), { key: 'Enter' });
+      expect(onSortModelChange).toHaveBeenCalledTimes(2);
+      expect(onSortModelChange).toHaveBeenLastCalledWith([{ field: 'patient', sort: 'desc' }]);
+    });
+
+    it('does not sort when the resize handle or the column menu is clicked', () => {
+      const onSortModelChange = vi.fn();
+      renderTable({ columnMenu: true, onSortModelChange });
+      const patient = screen.getByRole('columnheader', { name: 'Patient' });
+
+      fireEvent.click(patient.querySelector('.DataTable-columnSeparator') as HTMLElement);
+      fireEvent.click(screen.getByLabelText('Patient column menu'));
+
+      expect(onSortModelChange).not.toHaveBeenCalled();
+    });
+
+    it('leaves a header that is not sortable alone', () => {
+      const onSortModelChange = vi.fn();
+      renderTable({ columns: [{ ...COLUMNS[0], sortable: false }], onSortModelChange });
+
+      fireEvent.click(screen.getByRole('columnheader', { name: 'Patient' }));
+
+      expect(onSortModelChange).not.toHaveBeenCalled();
+    });
+
     it('sorts on the computed value, not on the text shown', () => {
       renderTable();
 

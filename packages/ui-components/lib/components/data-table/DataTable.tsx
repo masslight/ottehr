@@ -675,11 +675,19 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       {column.renderHeader ? column.renderHeader() : column.headerName ?? column.field}
                     </span>
                   );
-                  const label = tableColumn.getCanSort() ? (
+                  // The whole header sorts on click, not just its title. The label sorts too, because
+                  // Enter and Space on it call its handler without a click the header would see; a
+                  // mouse click on it stops there, so the header does not sort a second time.
+                  const sortable = tableColumn.getCanSort();
+                  const toggleSorting = tableColumn.getToggleSortingHandler();
+                  const label = sortable ? (
                     <TableSortLabel
                       active={Boolean(sorted)}
                       direction={sorted || 'asc'}
-                      onClick={tableColumn.getToggleSortingHandler()}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleSorting?.(event);
+                      }}
                     >
                       {title}
                       {sorted && sorting.length > 1 && (
@@ -701,11 +709,13 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       aria-sort={sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined}
                       className={classNames(
                         classes.columnHeader,
+                        sortable && classes.columnHeaderSortable,
                         alignClass(column.headerAlign ?? (column.type === 'number' ? 'right' : undefined)),
                         pinnedClass(tableColumn.id),
                         dropTarget === tableColumn.id && classes.columnHeaderDropTarget
                       )}
                       style={pinnedStyles.get(tableColumn.id)}
+                      onClick={sortable ? toggleSorting : undefined}
                       draggable={reorderable || undefined}
                       onDragStart={
                         reorderable
@@ -750,7 +760,11 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                           aria-label={`${column.headerName ?? column.field} column menu`}
                           aria-haspopup="menu"
                           aria-expanded={columnMenuOpen?.field === tableColumn.id ? true : undefined}
-                          onClick={(event) => setColumnMenuOpen({ field: tableColumn.id, anchor: event.currentTarget })}
+                          onClick={(event) => {
+                            // opening the menu is not sorting
+                            event.stopPropagation();
+                            setColumnMenuOpen({ field: tableColumn.id, anchor: event.currentTarget });
+                          }}
                         >
                           <ColumnMenuIcon fontSize="small" />
                         </IconButton>
@@ -769,6 +783,8 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                           onPointerMove={moveResize}
                           onPointerUp={endResize}
                           onPointerCancel={endResize}
+                          // letting go of the handle is not a click on the header
+                          onClick={(event) => event.stopPropagation()}
                           onDoubleClick={() => resetWidth(tableColumn.id)}
                         />
                       )}

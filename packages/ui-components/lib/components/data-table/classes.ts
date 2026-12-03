@@ -8,6 +8,7 @@ export const dataTableClasses = {
   table: 'DataTable-table',
   columnHeaders: 'DataTable-columnHeaders',
   columnHeader: 'DataTable-columnHeader',
+  columnHeaderSortable: 'DataTable-columnHeader--sortable',
   columnHeaderTitle: 'DataTable-columnHeaderTitle',
   columnHeaderDropTarget: 'DataTable-columnHeader--dropTarget',
   columnSeparator: 'DataTable-columnSeparator',
