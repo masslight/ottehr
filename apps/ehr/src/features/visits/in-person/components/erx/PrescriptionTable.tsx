@@ -6,7 +6,8 @@ import { Alert, Box, Button, Chip, CircularProgress, IconButton, Paper, Tooltip,
 import { Stack } from '@mui/system';
 import {
   DataGridPro,
-  GRID_DETAIL_PANEL_TOGGLE_FIELD,
+  GRID_CHECKBOX_SELECTION_COL_DEF,
+  GRID_DETAIL_PANEL_TOGGLE_COL_DEF,
   GridColDef,
   GridRowId,
   GridRowSelectionModel,
@@ -315,6 +316,20 @@ export const PrescriptionTable: FC = () => {
 
   const columns = useMemo(
     (): GridColDef<PrescribedMedicationDTO>[] => [
+      // The expander leads the row, before the checkbox, as on Ottehr's other expandable tables. It opens a row's
+      // details and history under it; its click doesn't also reach the row's.
+      {
+        ...GRID_DETAIL_PANEL_TOGGLE_COL_DEF,
+        renderCell: ({ row }) => (
+          <Box onClick={(event) => event.stopPropagation()}>
+            <PrescriptionDetailsToggle
+              expanded={expandedIds.includes(row.resourceId!)}
+              onToggle={() => toggleExpanded(row.resourceId!)}
+            />
+          </Box>
+        ),
+      },
+      GRID_CHECKBOX_SELECTION_COL_DEF,
       {
         sortable: false,
         field: 'name',
@@ -353,7 +368,7 @@ export const PrescriptionTable: FC = () => {
         headerName: 'Actions',
         // The icons show on hover, so the header stays blank; its name is still read out.
         renderHeader: () => null,
-        width: 165,
+        width: 131,
         // The buttons and the dialogs they open (portalled, but still React children) don't open the row.
         renderCell: ({ row }) => (
           <Box className={ROW_ACTIONS_CLASS} onClick={(event) => event.stopPropagation()}>
@@ -361,10 +376,6 @@ export const PrescriptionTable: FC = () => {
             <PrescriptionActionButtons
               prescription={row}
               onAction={(action) => (action === 'cancel' ? setToCancel : setToSendElsewhere)([row])}
-            />
-            <PrescriptionDetailsToggle
-              expanded={expandedIds.includes(row.resourceId!)}
-              onToggle={() => toggleExpanded(row.resourceId!)}
             />
           </Box>
         ),
@@ -525,14 +536,11 @@ export const PrescriptionTable: FC = () => {
               disableRowSelectionOnClick
               onRowClick={({ id }) => toggleExpanded(id)}
               getRowClassName={({ row }) => (expandedIds.includes(row.resourceId!) ? 'expanded' : '')}
-              // The caret at the end of the actions opens a row's details and history under it, in place of the
-              // grid's own toggle column.
-              columnVisibilityModel={{ [GRID_DETAIL_PANEL_TOGGLE_FIELD]: false }}
               detailPanelExpandedRowIds={expandedIds}
               onDetailPanelExpandedRowIdsChange={setExpandedIds}
               getDetailPanelHeight={() => 'auto'}
               getDetailPanelContent={({ row }) => (
-                <Box sx={{ p: '4px 16px 16px 58px', bgcolor: EXPANDED_BG }}>
+                <Box sx={{ p: '4px 16px 16px 98px', bgcolor: EXPANDED_BG }}>
                   <PrescriptionDetailsAndHistory
                     prescription={row}
                     practitionerName={getPractitionerName}
@@ -552,8 +560,8 @@ export const PrescriptionTable: FC = () => {
                 // A row's icons show on hover, as on the Provider Journal, and stay while the row is open. Transparent
                 // rather than removed: the row doesn't move when they appear, and keyboard and screen reader users
                 // still reach them. Only keyboard focus keeps them up: a clicked button keeps focus, which would leave
-                // its row's icons showing.
-                [`.${ROW_ACTIONS_CLASS}`]: { opacity: 0 },
+                // its row's icons showing. A touch screen can't hover, so there they always show.
+                [`@media (hover: hover)`]: { [`.${ROW_ACTIONS_CLASS}`]: { opacity: 0 } },
                 [`.MuiDataGrid-row:hover .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row.expanded .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row:has(:focus-visible) .${ROW_ACTIONS_CLASS}`]:
                   { opacity: 1 },
                 '.MuiDataGrid-columnHeaderTitle': {

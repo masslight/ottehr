@@ -193,8 +193,13 @@ describe('Prescription table: taking, supply ends and notes', () => {
   it('lays the columns out as Medication, the unlabelled actions, Ordered, Status, Taking, Supply ends, Notes', () => {
     renderTable();
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers.slice(1)).toEqual(['Medication', '', 'Ordered', 'Status', 'Taking', 'Supply ends', 'Notes']);
-    expect(screen.getAllByRole('columnheader')[2]).toHaveAttribute('aria-label', 'Actions');
+    expect(headers.slice(2)).toEqual(['Medication', '', 'Ordered', 'Status', 'Taking', 'Supply ends', 'Notes']);
+    // The expander leads the row, before the checkbox, as on Ottehr's other expandable tables.
+    const [toggle, check] = Array.from(row(FUTURE.name!).querySelectorAll<HTMLElement>('[data-field]'));
+    expect(within(toggle).getByRole('button', { name: 'Details' })).toBeInTheDocument();
+    expect(within(check).getByRole('checkbox', { hidden: true })).toBeInTheDocument();
+    expect(within(cell(FUTURE.name!, 'actions')).queryByRole('button', { name: 'Details' })).toBeNull();
+    expect(screen.getAllByRole('columnheader')[3]).toHaveAttribute('aria-label', 'Actions');
   });
 
   it('shows when the supply ends: the send date plus the days’ supply of every fill', () => {
