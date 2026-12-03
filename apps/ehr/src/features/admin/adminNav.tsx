@@ -168,8 +168,7 @@ export const adminNavGroups: AdminNavGroup[] = [
         render: () => <MedicationsConfigurationPage />,
       },
       {
-        label: 'Medications Inventory',
-        title: 'In-house Medications Inventory',
+        label: 'Inventory',
         path: '/admin/inventory',
         icon: <Inventory2OutlinedIcon />,
         allowedRoles: INVENTORY_STAFF_ROLES,
