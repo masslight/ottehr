@@ -7,7 +7,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { compoundDetailsText, quantityText } from './prescriptionLines';
-import { erxEventText, prescriptionRefills } from './prescriptionStatus';
+import { erxEventText, isApprovedRefillRequest, prescriptionRefills } from './prescriptionStatus';
 
 // From the approved order history mockup (erx-order-history.html); the caret from erx-row-details-mockups.html
 const EDGE = '#DFE5E9';
@@ -111,8 +111,8 @@ export const PrescriptionTimeline: FC<PrescriptionTimelineProps> = ({
   );
 };
 
-/** The order as sent, one labelled line per field it has. An order made outside the visit on screen (a refill approved
- * from Tasks) has no visit. */
+/** The order as sent, one labelled line per field it has. An order made outside the visit on screen has no visit, nor
+ * does an approved refill request, which the eRx service keeps on the original's visit. */
 const PrescriptionDetails: FC<PrescriptionTimelineProps> = ({
   prescription,
   practitionerName,
@@ -142,7 +142,9 @@ const PrescriptionDetails: FC<PrescriptionTimelineProps> = ({
     [
       'Visit',
       visit &&
-        (prescription.encounterId && prescription.encounterId === visit.encounterId ? (
+        (isApprovedRefillRequest(prescription) ? (
+          'None (approved refill request)'
+        ) : prescription.encounterId && prescription.encounterId === visit.encounterId ? (
           <Link component={RouterLink} to={visit.to}>
             {visit.label}
           </Link>

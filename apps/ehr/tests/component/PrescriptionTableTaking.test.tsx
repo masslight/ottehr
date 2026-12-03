@@ -364,4 +364,14 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(other).toHaveTextContent('VisitNone');
     expect(within(other).queryByRole('link')).not.toBeInTheDocument();
   });
+
+  // The eRx service keeps an approved refill request on the original visit's encounter, though it wasn't ordered there.
+  it('names no visit for an approved refill request', async () => {
+    mocks.rows = [RENEWAL];
+    const user = renderTable();
+    await user.click(within(row(RENEWAL.name!)).getByRole('button', { name: 'Details' }));
+    const details = (await screen.findByRole('region', { name: /^Details and history/ })).querySelector('dl')!;
+    expect(details).toHaveTextContent('VisitNone (approved refill request)');
+    expect(within(details).queryByRole('link')).not.toBeInTheDocument();
+  });
 });
