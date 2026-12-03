@@ -347,6 +347,14 @@ describe('Prescription table: taking, supply ends and notes', () => {
     expect(within(cell(INACTIVE.name!, 'note')).getByRole('textbox')).toHaveValue('Finished early');
   });
 
+  // A fixed two-line box would hold a one-line note at its top, above the middle of a tall row.
+  it('sizes the note at rest to its lines, up to two, so it centres in the row', () => {
+    renderTable();
+    const note = within(cell(INACTIVE.name!, 'note')).getByRole('textbox');
+    expect(note.style.maxHeight).toBe('3em');
+    expect(note.style.height).not.toBe('3em');
+  });
+
   it('names who ordered it and links the visit in the details; an order from elsewhere has none', async () => {
     mocks.rows = [FUTURE, ELSEWHERE];
     const user = renderTable();

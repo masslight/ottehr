@@ -61,7 +61,8 @@ export const PrescriptionNote: FC<PrescriptionNoteProps> = ({ note, name, unavai
                 overflow: 'hidden',
                 WebkitBoxOrient: 'vertical',
                 WebkitLineClamp: 2,
-                height: '3em', // Approximate height for 2 lines of text
+                // Up to 2 lines of text, and no taller than its lines, so it centres in a tall row
+                maxHeight: '3em',
               },
         }}
         onClick={() => !unavailable && setEditing(true)}
