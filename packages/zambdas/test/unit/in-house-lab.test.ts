@@ -381,4 +381,22 @@ describe('In-house numeric results with no reference range', () => {
     expect(component.result).toEqual({ entry: '12.5' });
     expect(component.dataType === 'Quantity' && quantityRangeFormat(component)).toBe('');
   });
+
+  it("reads the test's device apart from its methods", () => {
+    const testItem = convertActivityDefinitionToDataEntryTestItem(seededTcb());
+    expect(testItem.methods).toEqual({ analyzer: { device: 'Skin meter (transcutaneous bilirubinometer)' } });
+    expect(testItem.method).toBe('analyzer');
+    expect(testItem.device).toBe('Skin meter (transcutaneous bilirubinometer)');
+  });
+
+  it('reads the device of a test created with a device and no method', () => {
+    const ad = convertAdminInHouseLabItemDefinitionToActivityDefinition({
+      ...adminTestItemConfigs.snellen,
+      methods: undefined,
+      device: 'Eye chart',
+    });
+    const testItem = convertActivityDefinitionToDataEntryTestItem(ad);
+    expect(testItem.method).toBe('');
+    expect(testItem.device).toBe('Eye chart');
+  });
 });

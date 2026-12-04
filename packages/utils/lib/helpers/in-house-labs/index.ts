@@ -10,6 +10,7 @@ import {
 import { evaluate } from 'fhirpath';
 import { CPTCodeDTO, DiagnosisDTO } from '../../types/api/chart-data/chart-data.types';
 import {
+  IN_HOUSE_DEVICE_PARTICIPANT_CODING,
   IN_HOUSE_LAB_DISPLAY_TYPES,
   IN_HOUSE_LAB_OD_NULL_OPTION_SYSTEM,
   IN_HOUSE_OBS_DEF_ID_SYSTEM,
@@ -40,7 +41,10 @@ import {
   QuantityDataEntryComponent,
   QuantityRange,
   StringDataEntryComponent,
+  TEST_ITEM_METHOD_KEYS,
   TestComponentResult,
+  TestItemMethods,
+  TestItemMethodsKey,
   Validation,
 } from '../../types/data/in-house/in-house.types';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_CPT_MODIFIER, EXTENSION_URL_CPT_MODIFIER } from '../rcm/constants';
@@ -276,20 +280,21 @@ export const convertActivityDefinitionToDataEntryTestItem = (
 
   const repeatable = !!activityDef?.extension?.find((ext) => ext.url === REPEATABLE_TEXT_EXTENSION_CONFIG.url);
 
-  const methods: {
-    manual?: { device: string };
-    analyzer?: { device: string };
-    machine?: { device: string };
-  } = {};
+  const methods: TestItemMethods = {};
+  const participantCodings = activityDef.participant?.[0]?.role?.coding ?? [];
 
-  activityDef.participant?.[0]?.role?.coding?.forEach((coding) => {
-    const methodType = coding.code || '';
-    const deviceName = coding.display || '';
-
-    if (methodType) {
-      methods[methodType as keyof typeof methods] = { device: deviceName };
+  participantCodings.forEach((coding) => {
+    const methodType = coding.code;
+    if (methodType && TEST_ITEM_METHOD_KEYS.includes(methodType as TestItemMethodsKey)) {
+      methods[methodType as TestItemMethodsKey] = { device: coding.display || '' };
     }
   });
+
+  const deviceName = participantCodings.find(
+    (coding) =>
+      coding.system === IN_HOUSE_DEVICE_PARTICIPANT_CODING.system &&
+      coding.code === IN_HOUSE_DEVICE_PARTICIPANT_CODING.code
+  )?.display;
 
   const containedResources = activityDef.contained || [];
 
@@ -404,9 +409,11 @@ export const convertActivityDefinitionToDataEntryTestItem = (
     repeatable,
     orderMode,
     method: Object.keys(methods).join(' or '),
-    device: Object.values(methods)
-      .map((m) => m.device)
-      .join(' or '),
+    device:
+      deviceName ??
+      Object.values(methods)
+        .map((m) => m.device)
+        .join(' or '),
     cptCode: cptCodes,
     components: determineComponentsType(),
     reflexAlert,
