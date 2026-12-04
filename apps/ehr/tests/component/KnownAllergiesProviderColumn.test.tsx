@@ -451,15 +451,15 @@ describe('KnownAllergiesProviderColumn', () => {
           .map((row) => row.textContent);
 
       await user.type(search, 'Urticaria');
-      expect(rows()).toEqual(['hives', 'unknown / patient unsure']);
+      expect(rows()).toEqual(['hives']);
 
       await user.clear(search);
       await user.type(search, 'sob');
-      expect(rows()).toEqual(['shortness of breath / wheezing', 'unknown / patient unsure']);
+      expect(rows()).toEqual(['shortness of breath / wheezing']);
 
       await user.clear(search);
       await user.type(search, 'throat');
-      expect(rows()).toEqual(['swelling (angioedema)', 'Use “throat”', 'unknown / patient unsure']);
+      expect(rows()).toEqual(['swelling (angioedema)', 'Use “throat”']);
 
       await user.clear(search);
       await user.type(search, 'GI upset');
@@ -469,6 +469,27 @@ describe('KnownAllergiesProviderColumn', () => {
         { allergies: [expect.objectContaining({ reactions: ['upset stomach'] })] },
         expect.any(Object)
       );
+    });
+
+    it('"unknown / patient unsure" shows only while the search is empty or matches it', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      expect(option('unknown / patient unsure')).toBeInTheDocument();
+      expect(within(screen.getByRole('listbox', { name: 'Reactions' })).getByRole('separator')).toBeInTheDocument();
+
+      await user.type(search, 'rash');
+      expect(screen.queryByRole('option', { name: 'unknown / patient unsure' })).not.toBeInTheDocument();
+      expect(within(screen.getByRole('listbox', { name: 'Reactions' })).queryByRole('separator')).toBeNull();
+
+      await user.clear(search);
+      await user.type(search, 'UNK');
+      await user.click(option('unknown / patient unsure'));
+      expect(screen.queryByRole('listbox', { name: 'Reactions' })).not.toBeInTheDocument();
+      expect(reactionBlank()).toHaveTextContent(/^unknown$/);
     });
 
     it('the note box saves the reactions the allergy has now, not those from when the switch last changed', async () => {

@@ -83,6 +83,7 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
   const shown = all.filter((name) => allergyReactionMatchesSearch(name, typed));
   // A search word names its list item, so it isn't offered as a typed reaction.
   const showUse = Boolean(typed) && !all.some((name) => allergyReactionMatchesSearch(name, typed, true));
+  const showUnknown = allergyReactionMatchesSearch(ALLERGY_REACTION_UNKNOWN, typed);
 
   const toggle = (name: string): void => {
     const others = draft.filter((reaction) => !isUnknownAllergyReaction(reaction));
@@ -151,17 +152,21 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                     Use “{typed}”
                   </ReactionRow>
                 )}
-                <Divider component="li" sx={{ my: '6px' }} />
-                <ReactionRow
-                  selected={unknownPicked}
-                  onClick={() => {
-                    setDraft(unknownPicked ? [] : [ALLERGY_REACTION_UNKNOWN]);
-                    // Only picking it closes the list: staff who unpick it go on to pick what they now know.
-                    if (!unknownPicked) close();
-                  }}
-                >
-                  {ALLERGY_REACTION_UNKNOWN}
-                </ReactionRow>
+                {showUnknown && (
+                  <>
+                    <Divider component="li" sx={{ my: '6px' }} />
+                    <ReactionRow
+                      selected={unknownPicked}
+                      onClick={() => {
+                        setDraft(unknownPicked ? [] : [ALLERGY_REACTION_UNKNOWN]);
+                        // Only picking it closes the list: staff who unpick it go on to pick what they now know.
+                        if (!unknownPicked) close();
+                      }}
+                    >
+                      {ALLERGY_REACTION_UNKNOWN}
+                    </ReactionRow>
+                  </>
+                )}
               </List>
             </>
           )}
