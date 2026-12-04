@@ -215,7 +215,13 @@ export const VaccineScheduleAdminPage = (): ReactElement => {
 
   return (
     <Stack spacing={2}>
-      <Tabs value={tab} onChange={(_, value: VaccineScheduleTab) => setTab(value)} aria-label="Vaccine schedule">
+      <Tabs
+        value={tab}
+        onChange={(_, value: VaccineScheduleTab) => setTab(value)}
+        aria-label="Vaccine schedule"
+        variant="scrollable"
+        scrollButtons="auto"
+      >
         {TABS.map(({ value, label }) => (
           <Tab
             key={value}

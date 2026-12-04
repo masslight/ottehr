@@ -323,11 +323,9 @@ function uiStatus(
   seriesStatus: CdsiSeriesStatus,
   next: NextDose | null,
   asOf: IsoDate,
-  anyValid: boolean,
-  seasonOver: boolean
+  anyValid: boolean
 ): ImmunizationGroupStatus {
   if (seriesStatus === 'Immune') return 'immune';
-  if (seasonOver) return anyValid ? 'uptodate' : 'notyet';
   if ((seriesStatus === 'Aged Out' || seriesStatus === 'Not Recommended') && !anyValid) return 'agedout';
   if (seriesStatus !== 'Not Complete' || !next) return 'complete';
   if (asOf < next.recommended) return anyValid ? 'uptodate' : 'notyet';
@@ -461,9 +459,11 @@ function buildGroupForecast(
   const seasonOver =
     seriesStatus === 'Not Recommended' &&
     contained.some((s) => s.forecast.status === 'Not Recommended' && !!s.forecast.seasonEnd);
-  const status: ImmunizationGroupStatus = mark
-    ? mark.type
-    : uiStatus(seriesStatus, next, ctx.asOf, anyValid, seasonOver);
+  const givenThisSeason = doses.some((d) => d.counted && d.doseNumber !== null);
+  let status: ImmunizationGroupStatus;
+  if (mark) status = mark.type;
+  else if (seasonOver) status = givenThisSeason ? 'uptodate' : 'notyet';
+  else status = uiStatus(seriesStatus, next, ctx.asOf, anyValid);
 
   return {
     group: definition.id,

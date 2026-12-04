@@ -40,6 +40,14 @@ describe('forecast labels, season ends and dose numbers', () => {
     expect(flu.notes).toContain('Next dose falls after the seasonal recommendation end date');
     expect(groupFor('flu', '2027-01-10', '2027-06-15')).toMatchObject({ status: 'notyet', next: null });
     expect(groupFor('flu', '1980-01-01', '2027-07-15').status).toBe('notyet');
+    expect(groupFor('flu', '1980-01-01', '2027-07-15', [given('f1', '2025-10-01', '150')]).status).toBe('notyet');
+  });
+
+  it('is aged out of the infant RSV dose after its season ends, rather than waiting for the next season', () => {
+    for (const dob of ['2024-01-10', '2010-08-07']) {
+      expect(groupFor('rsv', dob, '2027-06-25'), dob).toMatchObject({ status: 'agedout', seriesStatus: 'Aged Out' });
+    }
+    expect(groupFor('rsv', '2027-02-20', '2027-06-25')).toMatchObject({ status: 'notyet', next: null });
   });
 
   it('numbers counted, forecast and not-needed doses the same way', () => {

@@ -499,15 +499,15 @@ export function evaluateAndForecastSeries(
       cvx: dates.cvx,
       priority: dates.priority,
     };
-    if (seasonEnd && ctx.asOf > seasonEnd) {
+    if (dates.maxAgeDate && ctx.asOf >= dates.maxAgeDate) {
+      series.forecast = { ...common, status: 'Aged Out', reason: 'Patient has exceeded the maximum age' };
+    } else if (seasonEnd && ctx.asOf > seasonEnd) {
       series.forecast = {
         ...common,
         status: 'Not Recommended',
         reason: 'Past seasonal recommendation end date',
         seasonEnd,
       };
-    } else if (dates.maxAgeDate && ctx.asOf >= dates.maxAgeDate) {
-      series.forecast = { ...common, status: 'Aged Out', reason: 'Patient has exceeded the maximum age' };
     } else if (dates.maxAgeDate && dates.earliest >= dates.maxAgeDate) {
       series.forecast = {
         ...common,
