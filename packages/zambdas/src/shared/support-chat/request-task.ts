@@ -2,8 +2,10 @@ import Oystehr from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
 import {
   Appointment,
+  Bundle,
   Communication,
   Encounter,
+  FhirResource,
   Location,
   Patient,
   Practitioner,
@@ -13,6 +15,7 @@ import {
   Task,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { chunkThings } from 'utils/lib/fhir/chat';
 import { TASK_INPUT_SYSTEM, TASK_LOCATION_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
@@ -27,6 +30,7 @@ import { TIMEZONES } from 'utils/lib/types/constants';
 import { getTaskInputValue, MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { getPractitionerRoles } from '../auth';
+import { mapWithConcurrency } from '../concurrency';
 import { createOwnerReference, createTask } from '../tasks';
 import { mapEncountersToAppointmentIds } from '../visits';
 import { PatientRequestCode } from './bot';
@@ -35,6 +39,8 @@ import { makeThreadTag, threadTagSearchParam } from './thread';
 const MAX_QUOTED_TITLE_LENGTH = 100;
 const VISIT_LOOKBACK_YEARS = 3;
 const VISITS_PER_PATIENT = 5;
+const VISIT_SEARCHES_PER_BATCH = 20;
+const VISIT_BATCH_CONCURRENCY = 4;
 const EXCLUDED_VISIT_STATUSES: Appointment['status'][] = ['entered-in-error'];
 
 export interface Visit {
@@ -47,12 +53,22 @@ export interface Visit {
   label: string;
 }
 
-export async function getVisits(oystehr: Oystehr, patients: Patient[]): Promise<Visit[]> {
+export async function getVisits(
+  oystehr: Oystehr,
+  patients: Patient[],
+  selectedAppointmentId?: string
+): Promise<Visit[]> {
   if (!patients.length) return [];
 
-  const resources = await searchVisitResources(oystehr, patients);
+  const resources = await searchVisitResources(oystehr, patients, selectedAppointmentId);
 
   const encounters = mapEncountersToAppointmentIds(resources);
+  const patientsById = new Map(patients.map((patient) => [patient.id, patient]));
+
+  const places = resources.filter(
+    (resource): resource is Location | Schedule =>
+      resource.resourceType === 'Location' || resource.resourceType === 'Schedule'
+  );
 
   return resources
     .filter((resource): resource is Appointment => resource.resourceType === 'Appointment')
@@ -62,14 +78,14 @@ export async function getVisits(oystehr: Oystehr, patients: Patient[]): Promise<
     )
     .sort((a, b) => b.start!.localeCompare(a.start!))
     .flatMap((appointment) => {
-      const patient = patients.find((p) => p.id === getParticipantIdFromAppointment(appointment, 'Patient'));
+      const patient = patientsById.get(getParticipantIdFromAppointment(appointment, 'Patient'));
 
       if (!patient) return [];
 
       const encounter = encounters[appointment.id!];
       const locationId = encounter.location?.[0]?.location?.reference?.replace('Location/', '');
-      const location = resources.find((r): r is Location => r.resourceType === 'Location' && r.id === locationId);
-      const date = DateTime.fromISO(appointment.start!, { zone: getLocationTimezone(locationId, resources) }).toFormat(
+      const location = places.find((r): r is Location => r.resourceType === 'Location' && r.id === locationId);
+      const date = DateTime.fromISO(appointment.start!, { zone: getLocationTimezone(locationId, places) }).toFormat(
         'MM/dd/yyyy'
       );
 
@@ -94,34 +110,56 @@ export const getDefaultPatientId = (thread: Communication[], visits: Visit[]): s
   thread.findLast((message) => message.about && message.subject)?.subject?.reference?.replace('Patient/', '') ??
   visits[0]?.patient.id;
 
-async function searchVisitResources(oystehr: Oystehr, patients: Patient[]): Promise<Resource[]> {
+async function searchVisitResources(
+  oystehr: Oystehr,
+  patients: Patient[],
+  selectedAppointmentId?: string
+): Promise<Resource[]> {
   const since = DateTime.now().minus({ years: VISIT_LOOKBACK_YEARS }).toISODate();
 
-  const results = await Promise.allSettled(
-    patients.map(async (patient) =>
-      (
-        await oystehr.fhir.search<Appointment | Encounter>({
-          resourceType: 'Appointment',
-          params: [
-            { name: '_tag', value: [OTTEHR_MODULE.TM, OTTEHR_MODULE.IP].join(',') },
-            { name: 'patient', value: `Patient/${patient.id}` },
-            { name: 'date', value: `ge${since}` },
-            { name: 'status:not', value: EXCLUDED_VISIT_STATUSES.join(',') },
-            { name: '_sort', value: '-date' },
-            { name: '_count', value: VISITS_PER_PATIENT },
-            { name: '_revinclude', value: 'Encounter:appointment' },
-          ],
-        })
-      ).unbundle()
-    )
+  const tags = [OTTEHR_MODULE.TM, OTTEHR_MODULE.IP].join(',');
+  const excludedStatuses = EXCLUDED_VISIT_STATUSES.join(',');
+
+  const latest = await mapWithConcurrency(
+    chunkThings(patients, VISIT_SEARCHES_PER_BATCH),
+    VISIT_BATCH_CONCURRENCY,
+    async (group) => {
+      const bundle = await oystehr.fhir.batch<FhirResource>({
+        requests: group.map((patient) => ({
+          method: 'GET',
+          url: `/Appointment?_tag=${tags}&patient=Patient/${patient.id}&date=ge${since}&status:not=${excludedStatuses}&_sort=-date&_count=${VISITS_PER_PATIENT}&_revinclude=Encounter:appointment`,
+        })),
+      });
+
+      return (bundle.entry ?? []).flatMap((entry) => {
+        if (entry.response?.outcome?.id !== 'ok' || entry.resource?.resourceType !== 'Bundle') {
+          throw new Error(`Failed to load visits: ${JSON.stringify(entry.response)}`);
+        }
+
+        return ((entry.resource as Bundle<Appointment | Encounter>).entry ?? []).flatMap((item) => item.resource ?? []);
+      });
+    }
   );
 
-  const visits = results.flatMap((result, index) => {
-    if (result.status === 'fulfilled') return result.value;
+  const visits = latest.flat();
 
-    console.error(`Failed to load the visits of Patient/${patients[index].id}`, result.reason);
-    return [];
-  });
+  const isSelectedLoaded =
+    !selectedAppointmentId ||
+    visits.some((resource) => resource.resourceType === 'Appointment' && resource.id === selectedAppointmentId);
+
+  if (!isSelectedLoaded) {
+    const selected = await oystehr.fhir.search<Appointment | Encounter>({
+      resourceType: 'Appointment',
+      params: [
+        { name: '_id', value: selectedAppointmentId },
+        { name: '_tag', value: tags },
+        { name: 'status:not', value: excludedStatuses },
+        { name: '_revinclude', value: 'Encounter:appointment' },
+      ],
+    });
+
+    visits.push(...selected.unbundle());
+  }
 
   const locationIds = new Set(
     visits.flatMap((resource) =>
@@ -216,13 +254,30 @@ export async function getVisitProviderOwner(
   }
 }
 
-export function canAutoAssign(task: Task, visits: Visit[]): boolean {
+export function canAutoAssign(task: Task, linkedProviderId: string | undefined): boolean {
   if (task.status !== 'ready' && task.status !== 'in-progress') return false;
   if (!task.owner) return true;
 
-  const linkedVisit = visits.find((visit) => task.encounter?.reference === `Encounter/${visit.encounterId}`);
+  return !!linkedProviderId && task.owner.reference === `Practitioner/${linkedProviderId}`;
+}
 
-  return !!linkedVisit?.providerId && task.owner.reference === `Practitioner/${linkedVisit.providerId}`;
+export async function getLinkedProviderId(oystehr: Oystehr, task: Task, visits: Visit[]): Promise<string | undefined> {
+  const encounterId = task.encounter?.reference?.replace('Encounter/', '');
+
+  if (!task.owner || !encounterId) return undefined;
+
+  const loaded = visits.find((visit) => visit.encounterId === encounterId);
+
+  if (loaded) return loaded.providerId;
+
+  try {
+    return getAttendingPractitionerId(
+      await oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId })
+    );
+  } catch (error) {
+    console.warn(`Could not read Encounter/${encounterId} of task ${task.id}; keeping its assignee`, error);
+    return undefined;
+  }
 }
 
 export function moveRequestTask(task: Task, next: Task, reassign: boolean): Task {

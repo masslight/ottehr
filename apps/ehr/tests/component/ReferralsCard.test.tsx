@@ -1,9 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { PacketDocumentAvailability } from 'utils/lib/types/api/document-packet.types';
+import {
+  PACKET_DOCUMENT_ORDER,
+  PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
+  PacketDocumentAvailability,
+} from 'utils/lib/types/api/document-packet.types';
 import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -70,6 +74,7 @@ const faxOpen = vi.hoisted(() => vi.fn());
 const accessibility = vi.hoisted(() => ({ isAppointmentReadOnly: false }));
 const packetPreview = vi.hoisted(() => ({
   current: undefined as { documents: PacketDocumentAvailability[] } | undefined,
+  loading: false,
   calls: [] as { input: unknown; enabled: boolean }[],
 }));
 const progressNoteConfig = vi.hoisted(() => ({
@@ -90,7 +95,8 @@ vi.mock('src/hooks/useProgressNoteConfig', () => ({ useProgressNoteConfig: () =>
 vi.mock('src/features/send-documents/hooks/useDocumentPacketPreview', () => ({
   useDocumentPacketPreview: (input: unknown, enabled: boolean) => {
     packetPreview.calls.push({ input, enabled });
-    return { data: enabled ? packetPreview.current : undefined };
+    const runs = enabled && !!input;
+    return { data: runs ? packetPreview.current : undefined, isPending: !runs || packetPreview.loading };
   },
 }));
 vi.mock('src/features/send-documents/hooks/useSendDocuments', () => ({
@@ -111,13 +117,18 @@ vi.mock('src/features/visits/shared/stores/appointment/appointment.store', () =>
 import { PatientReferralsTab } from '../../src/features/referrals/PatientReferralsTab';
 import { ReferralsCard } from '../../src/features/referrals/ReferralsCard';
 
+const scrollIntoView = vi.fn();
+Element.prototype.scrollIntoView = scrollIntoView;
+
 const faxInput = (form: HTMLElement): HTMLInputElement =>
   within(form).getByTestId(dataTestIds.referrals.recipientFax).querySelector('input')!;
 
-const renderCard = (): void => {
+const renderCard = (url = '/in-person/appointment-1/plan'): void => {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ReferralsCard />
+      <MemoryRouter initialEntries={[url]}>
+        <ReferralsCard />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 };
@@ -148,6 +159,67 @@ describe('ReferralsCard', () => {
     expect(second).toHaveTextContent('No recipient: patient chooses a provider their insurance covers');
     expect(second).toHaveTextContent('GIVEN TO PATIENT');
     expect(api.listReferrals).toHaveBeenCalledWith(expect.anything(), { encounterId: 'encounter-1' });
+  });
+
+  it("puts a new referral's form above the referrals already made", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    const firstRow = await screen.findByTestId(dataTestIds.referrals.row(referrals[0].id));
+    await user.click(screen.getByTestId(dataTestIds.referrals.addButton));
+
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(form.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens the referral the link names, alone, and scrolls to it', async () => {
+    renderCard(`/in-person/appointment-1/plan?referralId=${referrals[1].id}`);
+
+    const linked = await screen.findByTestId(dataTestIds.referrals.row(referrals[1].id));
+    expect(within(linked).getByTestId(dataTestIds.referrals.form)).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId(dataTestIds.referrals.row(referrals[0].id))).queryByTestId(dataTestIds.referrals.form)
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(scrollIntoView.mock.contexts[0]).toBe(linked);
+  });
+
+  it('reopens the linked referral when its link is followed again, but not when the list refreshes', async () => {
+    const link = `/in-person/appointment-1/plan?referralId=${referrals[1].id}`;
+    const FollowLink = (): JSX.Element => {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(link)}>Follow the link again</button>;
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[link]}>
+          <ReferralsCard />
+          <FollowLink />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const toggle = await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[1].id));
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    api.listReferrals.mockResolvedValue({
+      referrals: referrals.map((referral) =>
+        referral.id === referrals[1].id ? { ...referral, status: 'sent' } : referral
+      ),
+    });
+    await act(() => client.invalidateQueries());
+    const row = screen.getByTestId(dataTestIds.referrals.row(referrals[1].id));
+    expect(await within(row).findByText('SENT')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Follow the link again' }));
+
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
 
   it('expands a referral into its form, offering the fax when the recipient has a fax number', async () => {
@@ -498,6 +570,7 @@ describe('ReferralsCard: documents this visit does not have', () => {
     vi.clearAllMocks();
     accessibility.isAppointmentReadOnly = false;
     packetPreview.calls = [];
+    packetPreview.loading = false;
     progressNoteConfig.current = { data: undefined, isLoading: false };
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
@@ -568,7 +641,79 @@ describe('ReferralsCard: documents this visit does not have', () => {
     expect(api.saveReferral.mock.calls[0][1].includeDocuments).toEqual(['progress-note']);
   });
 
-  it('keeps the chosen kinds as they are until availability has loaded', async () => {
+  describe('patient education the discharge summary contains', () => {
+    const educationInSummary: PacketDocumentAvailability[] = [
+      ...noLabsOrImaging.filter((document) => document.kind !== 'patient-education'),
+      {
+        kind: 'patient-education',
+        available: false,
+        count: 1,
+        unavailableReason: PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
+      },
+    ];
+
+    it('can be sent on its own while the discharge summary is unticked', async () => {
+      packetPreview.current = { documents: educationInSummary };
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await addReferral(user);
+      expect(includeBox(form, 'discharge-summary')).not.toBeChecked();
+      await user.click(includeBox(form, 'patient-education'));
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+      await waitFor(() => expect(api.saveReferral).toHaveBeenCalledTimes(1));
+      expect(api.saveReferral.mock.calls[0][1].includeDocuments).toEqual(['progress-note', 'patient-education']);
+    });
+
+    it('is held as included once the discharge summary is ticked, saying why on hover', async () => {
+      packetPreview.current = { documents: educationInSummary };
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await addReferral(user);
+      await user.click(includeBox(form, 'discharge-summary'));
+
+      expect(includeBox(form, 'patient-education')).toBeDisabled();
+      await user.hover(within(form).getByText('Patient Education'));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON
+      );
+    });
+  });
+
+  it('offers the visit documents, and saving, only once their availability has loaded', async () => {
+    packetPreview.current = undefined;
+    packetPreview.loading = true;
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(within(form).getByTestId(dataTestIds.referrals.includeDocumentsLoading)).toBeInTheDocument();
+    PACKET_DOCUMENT_ORDER.forEach((kind) =>
+      expect(within(form).queryByTestId(dataTestIds.referrals.includeDocument(kind))).not.toBeInTheDocument()
+    );
+    [
+      dataTestIds.referrals.saveButton,
+      dataTestIds.referrals.previewButton,
+      dataTestIds.referrals.sendMenuButton,
+    ].forEach((action) => expect(within(form).getByTestId(action)).toBeDisabled());
+
+    packetPreview.current = { documents: noLabsOrImaging };
+    packetPreview.loading = false;
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.specialty)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'ENT' }));
+
+    expect(within(form).queryByTestId(dataTestIds.referrals.includeDocumentsLoading)).not.toBeInTheDocument();
+    expect(includeBox(form, 'progress-note')).toBeChecked();
+    expect(includeBox(form, 'progress-note')).toBeEnabled();
+    expect(includeBox(form, 'lab-results')).toBeDisabled();
+    expect(includeBox(form, 'lab-results')).not.toBeChecked();
+    expect(within(form).getByTestId(dataTestIds.referrals.saveButton)).toBeEnabled();
+  });
+
+  it('keeps the chosen kinds as they are when availability cannot be loaded', async () => {
     packetPreview.current = undefined;
     const user = userEvent.setup();
     renderCard();
@@ -815,6 +960,22 @@ describe('PatientReferralsTab', () => {
     expect(row).not.toHaveTextContent('No recipient: patient chooses');
     expect(screen.getByTestId(dataTestIds.referrals.card)).toHaveTextContent('Referrals2');
     expect(screen.getByTestId(dataTestIds.referrals.addButton)).toBeEnabled();
+  });
+
+  it("links a referral's visit to that visit's Plan tab, with the referral open", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <PatientReferralsTab patientId="patient-1" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const row = await screen.findByTestId(dataTestIds.referrals.row(referrals[0].id));
+    expect(within(row).getByRole('link', { name: 'Visit' })).toHaveAttribute(
+      'href',
+      `/in-person/appointment-1/plan?referralId=${referrals[0].id}`
+    );
   });
 
   it('adds a referral without a visit from the patient record', async () => {

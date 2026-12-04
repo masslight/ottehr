@@ -36,6 +36,10 @@ const referralTask = (overrides: Partial<Task> = {}): Task => ({
   restriction: { period: { end: '2026-11-01T12:00:00.000Z' } },
   input: [
     {
+      type: { coding: [{ system: TASK_INPUT_SYSTEM, code: REFERRAL_TASK.input.referralId }] },
+      valueReference: { reference: 'ServiceRequest/sr-1' },
+    },
+    {
       type: { coding: [{ system: TASK_INPUT_SYSTEM, code: REFERRAL_TASK.input.patient }] },
       valueReference: { reference: 'Patient/pat-1', display: 'Example, Maya' },
     },
@@ -105,8 +109,11 @@ describe('referral notification target', () => {
     ...overrides,
   });
 
-  it('stamps the patient on `about` for a referral task', () => {
-    expect(buildTaskNotificationAbout(referralTask())).toEqual([{ reference: 'Patient/pat-1' }]);
+  it('stamps the patient and the referral on `about` for a referral task, so the bell can open that referral', () => {
+    expect(buildTaskNotificationAbout(referralTask())).toEqual([
+      { reference: 'Patient/pat-1' },
+      { reference: 'ServiceRequest/sr-1' },
+    ]);
     expect(buildTaskNotificationAbout(referralTask({ input: undefined }))).toBeUndefined();
   });
 
@@ -132,6 +139,21 @@ describe('referral notification target', () => {
         new Map([['enc-1', visitEncounter]])
       )
     ).toEqual({ type: 'referral', patientId: 'pat-1', appointmentId: 'appt-1' });
+  });
+
+  it('names the referral in the target when the notification carries it, so it opens expanded', () => {
+    const about = [{ reference: 'Patient/pat-1' }, { reference: 'ServiceRequest/sr-1' }];
+    expect(resolveNotificationTarget(referralNotification({ about }), new Map())).toEqual({
+      type: 'referral',
+      patientId: 'pat-1',
+      referralId: 'sr-1',
+    });
+    expect(
+      resolveNotificationTarget(
+        referralNotification({ encounter: { reference: 'Encounter/enc-1' }, about }),
+        new Map([['enc-1', visitEncounter]])
+      )
+    ).toEqual({ type: 'referral', patientId: 'pat-1', appointmentId: 'appt-1', referralId: 'sr-1' });
   });
 
   it('falls back to the patient’s referrals when the encounter was not included in the search', () => {

@@ -7,7 +7,11 @@ import { getAccountForUser, UserAccount } from 'utils/lib/auth/user-auth.helper'
 import { makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getPatchBinary, getPatchOperationForNewMetaTag } from 'utils/lib/fhir/resourcePatch';
-import { SendSupportChatMessageInputSchema, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
+import {
+  SendSupportChatMessageInputSchema,
+  SUPPORT_CHAT_NO_VISIT_OPTION_ID,
+  SUPPORT_CHAT_UNREAD_TAG,
+} from 'utils/lib/types/api/support-chat.types';
 import { PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
 import { INVALID_INPUT_ERROR, NOT_AUTHORIZED } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../../shared/auth';
@@ -21,6 +25,7 @@ import {
   findOpenTasks,
   getAttachOperations,
   getDefaultPatientId,
+  getLinkedProviderId,
   getTaskPatientId,
   getVisitProviderOwner,
   getVisits,
@@ -63,7 +68,13 @@ export const index = wrapHandler(
 
     const [thread, visits, openTasks] = await Promise.all([
       searchThread(oystehr, threadId),
-      getVisits(oystehr, account.patients),
+      getVisits(
+        oystehr,
+        account.patients,
+        action.action === 'select-visit' && action.appointmentId !== SUPPORT_CHAT_NO_VISIT_OPTION_ID
+          ? action.appointmentId
+          : undefined
+      ),
       findOpenTasks(oystehr, threadId),
     ]);
 
@@ -127,7 +138,7 @@ export const index = wrapHandler(
       }
 
       const task = await oystehr.fhir.get<Task>({ resourceType: 'Task', id: taskId });
-      const reassign = canAutoAssign(task, visits);
+      const reassign = canAutoAssign(task, await getLinkedProviderId(oystehr, task, visits));
       const owner = reassign ? await getVisitProviderOwner(oystehr, visit) : undefined;
       const next = buildRequestTask({
         code: PATIENT_REQUEST_TASK.code.followUp,
