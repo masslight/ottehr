@@ -68,6 +68,8 @@ export type PatientVaccinationDTO = {
 export interface AiSuggestionItem {
   display: string;
   searchTerms: string[];
+  /** Allergies only: names from the allergy reaction list, filtered on the server. */
+  reactions?: string[];
 }
 
 export type ObservationDateFieldDTO = {

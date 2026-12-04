@@ -281,6 +281,23 @@ describe('weight recommendation label', () => {
   });
 });
 
+describe('allergy recommendation', () => {
+  it('shows the suggested reactions on a second line and keeps them on the action it applies', () => {
+    const [rec] = analyse([{ kind: 'add-allergy', display: 'Penicillins', reactions: ['hives', 'rash'] }]);
+    expect(describeRecommendation(rec)).toMatchObject({ primary: 'Penicillins', secondary: 'hives, rash' });
+    expect(toPlannedAction(rec)).toMatchObject({
+      kind: 'add-allergy',
+      display: 'Penicillins',
+      reactions: ['hives', 'rash'],
+    });
+  });
+
+  it('has no second line without reactions', () => {
+    const [rec] = analyse([{ kind: 'add-allergy', display: 'Penicillins' }]);
+    expect(describeRecommendation(rec).secondary).toBeUndefined();
+  });
+});
+
 describe('exam findings', () => {
   // A catalogue small enough to reason about: one box that matches on its own, two that tie, and nothing
   // for a finding the exam has no box for.

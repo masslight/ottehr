@@ -193,6 +193,9 @@ export interface AllergyDTO extends SaveableDTO {
   note?: string;
   current?: boolean;
   lastUpdated?: string;
+  /** Reaction names: from the reaction list (allergy-reactions.ts), "unknown / patient unsure", or as typed.
+   * Every save sends them: the server rewrites the whole AllergyIntolerance. */
+  reactions?: string[];
 }
 
 export const EXAM_OBSERVATION_META_SYSTEM = 'exam-observation-field';

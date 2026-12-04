@@ -115,6 +115,11 @@ export const PATIENT_LAYERS = {
             name: z.string().describe('Allergen, same value as in allergies[].'),
             current: z.boolean().describe('Marked active on the chart (false = no longer current).'),
             note: z.string().describe('Note on the entry (the chart shows it for inactive allergies). "" when none.'),
+            reactions: z
+              .array(z.string())
+              .describe(
+                'Reactions recorded on the allergy, as names from the reaction list or as typed. Empty when none were recorded.'
+              ),
           })
         )
         .describe('One record per charted allergy, with whether it is still current. Empty when none.'),

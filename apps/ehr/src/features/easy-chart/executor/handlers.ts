@@ -5,6 +5,7 @@
 import { buildExamLeafCatalogue, ExamLeaf } from 'utils/lib/config-helpers/exam-leaves';
 import { chartableFollowUpDays, PlannableVitalField } from 'utils/lib/easy-chart/actions';
 import { chartKeyForNoteField, NOTE_FIELD_LABELS } from 'utils/lib/easy-chart/note-fields';
+import { addsAllergyReactions, findCurrentAllergy, mergeAllergyReactions } from 'utils/lib/fhir/allergy-reactions';
 import { HeightMeasurement } from 'utils/lib/helpers/vitals/vitals-height.helper';
 import { fahrenheitToCelsius } from 'utils/lib/helpers/vitals/vitals-temperature.helper';
 import { lbsToKg } from 'utils/lib/helpers/vitals/vitals-weight.helper';
@@ -19,6 +20,7 @@ import {
   CatalogueMatch,
   CatalogueQuery,
   CatalogueResult,
+  ChartSnapshot,
   failed,
   Handler,
   HandlerContext,
@@ -42,7 +44,8 @@ async function addFromCatalogue(
   options: {
     search: (q: CatalogueQuery) => Promise<CatalogueResult>;
     noun: string;
-    write: (match: CatalogueMatch) => Promise<string[]>;
+    /** The created ids, or the step's own outcome when it wrote something else (or nothing). */
+    write: (match: CatalogueMatch) => Promise<string[] | StepOutcome>;
     /** Instead of skipping when the catalogue holds nothing for these words (exam findings only). */
     onNoMatch?: () => Promise<StepOutcome>;
   }
@@ -62,6 +65,7 @@ async function addFromCatalogue(
     return skipped(`no ${options.noun} in the catalogue matches "${subject}"`);
   }
   const created = await options.write(pick.match);
+  if (!Array.isArray(created)) return created;
   return applied(created, { lowConfidence: pick.lowConfidence, note: pick.note, matchedId: pick.match.id });
 }
 
@@ -208,23 +212,41 @@ export const HANDLERS: HandlerTable = {
     return applied([], { note: 'suggested only — not applied', matchedId: action.templateId });
   },
 
-  // The same row the Allergies tab writes for an eRx pick.
-  'add-allergy': async (action, context) =>
-    addFromCatalogue(action, context, {
+  // The same row the Allergies tab writes for an eRx pick. An allergy already current on the chart gets the
+  // new reactions instead (keeping its own); an inactive one does not count, so a new allergy is added.
+  // Matched by name before the catalogue search, then by the matched allergen's eRx id.
+  'add-allergy': async (action, context) => {
+    const reactions = action.reactions ?? [];
+    const addTo = async (charted: ChartSnapshot['allergies'][number]): Promise<StepOutcome> =>
+      addsAllergyReactions(charted.reactions, reactions)
+        ? applied(
+            await context.writer.save({
+              allergies: [{ ...charted, reactions: mergeAllergyReactions(charted.reactions, reactions) }],
+            })
+          )
+        : skipped(`"${charted.name}" is already on the chart`);
+    const named = findCurrentAllergy(context.chart.allergies, { name: action.display });
+    if (named) return addTo(named);
+    return addFromCatalogue(action, context, {
       search: withErxId(context.catalogue.allergies),
       noun: 'allergy',
-      write: (match) =>
-        context.writer.save({
+      write: async (match) => {
+        const charted = findCurrentAllergy(context.chart.allergies, { id: erxId(match.payload), name: match.display });
+        if (charted) return addTo(charted);
+        return context.writer.save({
           allergies: [
             {
               name: match.display,
               id: erxId(match.payload),
+              ...(reactions.length ? { reactions } : {}),
               current: true,
               lastUpdated: new Date().toISOString(),
             },
           ],
-        }),
-    }),
+        });
+      },
+    });
+  },
 
   // No catalogue: the server already confirmed the ICD-10 code, exactly as for add-diagnosis.
   'add-condition': async (action, context) => {

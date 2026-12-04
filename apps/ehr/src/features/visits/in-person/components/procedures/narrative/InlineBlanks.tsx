@@ -29,6 +29,7 @@ import {
   KeyboardEvent,
   MouseEvent,
   ReactNode,
+  Ref,
   useCallback,
   useEffect,
   useId,
@@ -106,6 +107,11 @@ interface BlankButtonProps {
   /** Marks the blank invalid for assistive tech; `describedBy` points at the error text. */
   invalid?: boolean;
   describedBy?: string;
+  /** Not clickable, in the disabled text colour (the caller's tooltip says why). */
+  disabled?: boolean;
+  /** A filled value that needs attention (a life-threatening allergy reaction): the theme's dark error colour. */
+  danger?: boolean;
+  buttonRef?: Ref<HTMLElement>;
 }
 
 /** The clickable value inside a sentence. Read-only surfaces get the same words as plain text. */
@@ -122,14 +128,19 @@ export const BlankButton: FC<BlankButtonProps> = ({
   popupId,
   invalid,
   describedBy,
+  disabled,
+  danger,
+  buttonRef,
 }) => {
   if (readOnly) return <ReadOnlyBlank label={label} value={value} dataTestId={dataTestId} />;
   // An inline span rather than <button>: a long value then wraps across lines like the surrounding text.
   return (
     <Box
+      ref={buttonRef}
       component="span"
       role="button"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled || undefined}
       aria-expanded={expanded}
       aria-controls={expanded ? popupId : undefined}
       aria-haspopup={popupId ? 'dialog' : undefined}
@@ -139,9 +150,9 @@ export const BlankButton: FC<BlankButtonProps> = ({
       aria-describedby={describedBy}
       data-testid={dataTestId}
       data-needed={!value && need ? true : undefined}
-      onClick={(event: MouseEvent<HTMLElement>) => onClick(event.currentTarget)}
+      onClick={(event: MouseEvent<HTMLElement>) => !disabled && onClick(event.currentTarget)}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (!disabled && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           onClick(event.currentTarget);
         }
@@ -156,6 +167,10 @@ export const BlankButton: FC<BlankButtonProps> = ({
         boxDecorationBreak: 'clone',
         WebkitBoxDecorationBreak: 'clone',
         ...(value ? filledSx(theme) : ghost ? ghostSx(theme) : emptySx(theme, need ?? false)),
+        ...(value && danger ? { color: theme.palette.error.dark } : {}),
+        ...(disabled
+          ? { color: theme.palette.text.disabled, borderColor: theme.palette.text.disabled, cursor: 'default' }
+          : {}),
         '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
       })}
     >
@@ -164,13 +179,15 @@ export const BlankButton: FC<BlankButtonProps> = ({
   );
 };
 
-interface PopoverBlankProps extends Omit<BlankButtonProps, 'onClick'> {
+interface PopoverBlankProps extends Omit<BlankButtonProps, 'onClick' | 'buttonRef'> {
   /** Popover heading; defaults to the blank's label. */
   title?: string;
   hideTitle?: boolean;
   paperSx?: SxProps<Theme>;
   children: (close: () => void) => ReactNode;
   onClose?: () => void;
+  /** Opens the popover each time it changes (not on the first render): a pick in another blank opens this one. */
+  openSignal?: number;
 }
 
 /** Start with the search input or selected option when the popover has been positioned. */
@@ -211,9 +228,24 @@ const POPOVER_MODIFIERS = [{ name: 'preventOverflow', options: { padding: 8 } }]
 
 /** Non-modal on purpose: a modal popover's backdrop swallowed the first click on Save / Clear Form /
  * another blank. Here the click away closes the popover and still reaches its target. */
-export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx, children, onClose, ...blank }) => {
+export const PopoverBlank: FC<PopoverBlankProps> = ({
+  title,
+  hideTitle,
+  paperSx,
+  children,
+  onClose,
+  openSignal,
+  ...blank
+}) => {
   const popupId = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const buttonEl = useRef<HTMLElement | null>(null);
+  const seenSignal = useRef(openSignal);
+  useEffect(() => {
+    if (openSignal === seenSignal.current) return;
+    seenSignal.current = openSignal;
+    if (!blank.disabled) setAnchor(buttonEl.current);
+  }, [openSignal, blank.disabled]);
   // Focus moves into the paper only after Popper has placed it: focusing earlier opens an autocomplete
   // list (openOnFocus) while the paper still sits at the top-left corner, and that list stays there.
   const paperEl = useRef<HTMLDivElement | null>(null);
@@ -251,6 +283,7 @@ export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx,
       <BlankButton
         {...blank}
         onClick={anchor ? () => close() : setAnchor}
+        buttonRef={buttonEl}
         expanded={Boolean(anchor)}
         popupId={popupId}
       />
@@ -588,6 +621,9 @@ interface TextBlankProps {
   dataTestId?: string;
   invalid?: boolean;
   describedBy?: string;
+  autoFocus?: boolean;
+  disabled?: boolean;
+  onBlur?: () => void;
 }
 
 /** Borderless input that sits in the sentence: numbers and short free text. */
@@ -606,6 +642,9 @@ export const TextBlank: FC<TextBlankProps> = ({
   dataTestId,
   invalid,
   describedBy,
+  autoFocus,
+  disabled,
+  onBlur,
 }) => {
   const text = value === undefined ? '' : String(value);
   if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} />;
@@ -615,7 +654,10 @@ export const TextBlank: FC<TextBlankProps> = ({
       type={kind}
       value={text}
       placeholder={placeholder}
+      autoFocus={autoFocus}
+      disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
+      onBlur={onBlur}
       inputProps={{
         'aria-label': label,
         'aria-invalid': invalid || undefined,

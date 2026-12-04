@@ -50,6 +50,8 @@ const actionFields = {
   kind: z.string().transform((kind) => cleanModelText(kind).toLowerCase()),
   display: text,
   searchTerms: terms,
+  // Filtered to the allergy reaction list by the registry shape.
+  reactions: terms,
   code: text,
   isPrimary: flag,
   field: text,
