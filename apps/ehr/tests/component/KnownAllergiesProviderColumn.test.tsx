@@ -492,6 +492,43 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(reactionBlank()).toHaveTextContent(/^unknown$/);
     });
 
+    it('Enter picks the only listed match, even with "Use …" shown, and otherwise adds the typed reaction', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      await user.type(search, 'Hives{Enter}');
+      expect(search).toHaveValue('');
+      expect(option('hives')).toHaveAttribute('aria-selected', 'true');
+
+      // Already picked: Enter keeps it picked.
+      await user.type(search, 'hiv{Enter}');
+      expect(option('hives')).toHaveAttribute('aria-selected', 'true');
+
+      // "itch" shows itching and "Use “itch”": Enter picks the listed one.
+      await user.type(search, 'itch');
+      expect(option('Use “itch”')).toBeInTheDocument();
+      await user.type(search, '{Enter}');
+      expect(option('itching')).toHaveAttribute('aria-selected', 'true');
+
+      // Two listed matches and no "Use …": Enter does nothing.
+      await user.type(search, 'swelling{Enter}');
+      expect(search).toHaveValue('swelling');
+      await user.clear(search);
+
+      // No listed match: Enter adds the typed reaction.
+      await user.type(search, 'Swollen eyes{Enter}');
+      expect(option('Swollen eyes')).toHaveAttribute('aria-selected', 'true');
+
+      await user.click(document.body);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ reactions: ['hives', 'itching', 'Swollen eyes'] })] },
+        expect.any(Object)
+      );
+    });
+
     it('the note box saves the reactions the allergy has now, not those from when the switch last changed', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy([], false)] };

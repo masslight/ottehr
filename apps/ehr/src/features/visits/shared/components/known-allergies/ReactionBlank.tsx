@@ -121,11 +121,13 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && showUse) {
-                      event.preventDefault();
-                      toggle(typed);
-                      setQuery('');
-                    }
+                    // Enter picks the only listed match (it beats "Use …": a listed reaction is coded), else uses the text.
+                    const only = typed && shown.length === 1 ? shown[0] : undefined;
+                    if (event.key !== 'Enter' || (!only && !showUse)) return;
+                    event.preventDefault();
+                    if (!only) toggle(typed);
+                    else if (!picked(only)) toggle(only);
+                    setQuery('');
                   }}
                   inputProps={{ autoComplete: 'off' }}
                 />
