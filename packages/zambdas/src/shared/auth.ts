@@ -243,6 +243,32 @@ export async function checkOrCreateM2MClientToken(token: string, secrets: Secret
   return await getAuth0Token(secrets);
 }
 
+export type ZambdaTokenSource = 'execution-role' | 'shared-m2m';
+
+export interface ZambdaToken {
+  token: string;
+  source: ZambdaTokenSource;
+}
+
+let sharedM2MToken: string;
+
+/**
+ * The token a zambda makes its own Oystehr calls with.
+ *
+ * A zambda with an execution role (`executionRoleId` in zambdas.json) is handed a token limited to that role's
+ * access policy on every invocation, so there is nothing to mint or cache. Without one — a zambda that has no
+ * role, an environment where the role is not attached yet, the local server — it falls back to the shared M2M
+ * client every zambda can still read from its secrets. `source` says which one it was, so a zambda can log it:
+ * the fallback is far more privileged, and the two are otherwise indistinguishable from inside the handler.
+ */
+export async function getZambdaToken(input: Pick<ZambdaInput, 'accessToken' | 'secrets'>): Promise<ZambdaToken> {
+  if (input.accessToken) {
+    return { token: input.accessToken, source: 'execution-role' };
+  }
+  sharedM2MToken = await checkOrCreateM2MClientToken(sharedM2MToken, input.secrets);
+  return { token: sharedM2MToken, source: 'shared-m2m' };
+}
+
 export const isM2MClient = (token: string): boolean => {
   const decoded = decodeJwt(token);
   return decoded.sub?.endsWith('@clients') || false;

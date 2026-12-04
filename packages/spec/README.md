@@ -215,6 +215,40 @@ Example zambda spec:
 }
 ```
 
+### Execution roles
+
+By default a zambda calls Oystehr as the shared `ZAMBDAS_ADMIN` M2M client, whose credentials every zambda reads from
+its secrets. A zambda with an execution role is instead handed a token limited to that role's access policy on every
+invocation, as `accessToken` on its input (`getZambdaToken` in `packages/zambdas/src/shared/auth.ts` picks it up).
+
+Define the role next to the other zambda roles in `config/oystehr-core/zambda-roles.json`, and reference it from the
+zambda:
+
+```json
+{
+  "zambdas": {
+    "MY-ZAMBDA": {
+      "name": "my-zambda",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MY_ZAMBDA/id}"
+    }
+  }
+}
+```
+
+The `oystehr` provider has no argument for the role on `oystehr_zambda` (as of `0.0.25`), so generation emits a
+`terraform_data` per zambda that runs `npm run set-zambda-execution-role` in `packages/zambdas` whenever the zambda or
+the role is created or replaced. That script sets the role through the Zambda API as the M2M client in
+`config/.env/<env>.json`, which must be allowed to update zambdas. Terraform does not see a role changed outside of it.
+
+To detach a role, set `"executionRoleId": null` and apply. Do not delete the key first: Terraform drops the resource
+together with the provisioner that would detach the role, so the zambda keeps it. Once the `null` has been applied in
+every environment, the key and the role can be deleted. A role can also be detached by hand:
+
+```bash
+cd packages/zambdas
+npm run set-zambda-execution-role -- <env> <zambda id> none
+```
+
 ## Testing
 
 ```bash
@@ -229,6 +263,7 @@ Tests cover:
 - Successful merge of unique resources
 - Unknown key rejection
 - Required resource type validation
+- Zambda execution role attachment and detachment
 
 ## Usage in Deploy
 

@@ -75,6 +75,7 @@
     "sync-lab-specimen-dates": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/labs/sync-specimen-dates.ts",
     "reset-lab-order": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/labs/reset-lab-order.ts",
     "seed-runtime-resources": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/seed-runtime-resources.ts",
+    "set-zambda-execution-role": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/set-zambda-execution-role.ts",
     "dedupe-scheduling-resources": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/dedupe-scheduling-resources.ts",
     "delete-billing-system-tag-basics": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/delete-billing-system-tag-basics.ts",
     "migrate-invoicing-to-billing": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/migrate-invoicing-to-billing.ts",

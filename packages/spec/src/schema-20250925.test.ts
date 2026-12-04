@@ -422,6 +422,17 @@ describe('Schema20250925 generate()', () => {
       expect(() => new Schema20250925(specs, {}, tmpDir, '/zambdas')).not.toThrow();
     });
 
+    it('resolves every zambda execution role to a committed role', async () => {
+      const specs = (await Promise.all(CONFIG_DIRS.map(readSpecFiles))).flat();
+      const schema = new Schema20250925(specs, {}, tmpDir, '/zambdas');
+      const withRole = Object.entries(schema.resources.zambdas).filter(([, zambda]) => 'executionRoleId' in zambda);
+
+      expect(withRole.map(([key]) => key)).toContain('GET-APPOINTMENTS');
+      for (const [key, zambda] of withRole) {
+        expect(() => schema.zambdaExecutionRoleResource(key, zambda.executionRoleId)).not.toThrow();
+      }
+    });
+
     it('suffixes every archived canonical resource key with a version', async () => {
       const specs = await readSpecFiles('config/oystehr');
       const offenders: string[] = [];
@@ -434,6 +445,87 @@ describe('Schema20250925 generate()', () => {
         }
       }
       expect(offenders).toEqual([]);
+    });
+  });
+
+  describe('zambda execution roles', () => {
+    const zambdaSpecWith = (zambda: Record<string, unknown>): { path: string; spec: Record<string, unknown> } => ({
+      path: 'zambdas.json',
+      spec: {
+        'schema-version': '2025-09-25',
+        roles: { MY_ROLE: { name: 'My Role', accessPolicy: [] } },
+        zambdas: {
+          'MY-ZAMBDA': { name: 'my-zambda', type: 'http_auth', runtime: 'nodejs22.x', zip: 'my-zambda.zip', ...zambda },
+        },
+      },
+    });
+
+    const generateZambdas = async (zambda: Record<string, unknown>): Promise<any> => {
+      await new Schema20250925([zambdaSpecWith(zambda)], {}, tmpDir, '/zambdas').generate();
+      return JSON.parse(await fs.readFile(path.join(tmpDir, 'zambdas.tf.json'), 'utf8'));
+    };
+
+    it('sets the role when the zambda or the role is created or replaced', async () => {
+      const zambdas = await generateZambdas({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
+
+      const attachment = zambdas.resource.terraform_data['MY-ZAMBDA_execution_role'];
+      expect(attachment.triggers_replace).toEqual({
+        environment: '${var.environment}',
+        zambda_id: '${oystehr_zambda.MY-ZAMBDA.id}',
+        execution_role_id: '${oystehr_role.MY_ROLE.id}',
+      });
+      expect(attachment.provisioner[0]['local-exec']).toEqual({
+        working_dir: '${path.root}/../packages/zambdas',
+        command:
+          'npm run set-zambda-execution-role -- ${self.triggers_replace.environment} ' +
+          '${self.triggers_replace.zambda_id} ${self.triggers_replace.execution_role_id}',
+      });
+    });
+
+    it('detaches the old role when the zambda or the role is replaced', async () => {
+      const zambdas = await generateZambdas({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
+
+      const { provisioner } = zambdas.resource.terraform_data['MY-ZAMBDA_execution_role'];
+      expect(provisioner).toHaveLength(2);
+      expect(provisioner[1]['local-exec']).toEqual({
+        when: 'destroy',
+        on_failure: 'continue',
+        working_dir: '${path.root}/../packages/zambdas',
+        command:
+          'npm run set-zambda-execution-role -- ${self.triggers_replace.environment} ' +
+          '${self.triggers_replace.zambda_id} none',
+      });
+    });
+
+    it('leaves the role out of the zambda resource, which the provider would reject', async () => {
+      const zambdas = await generateZambdas({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
+
+      expect(JSON.stringify(zambdas.resource.oystehr_zambda)).not.toContain('oystehr_role');
+    });
+
+    // Deleting the key would drop the resource, and with it the provisioner that detaches the role.
+    it('detaches the role when executionRoleId is null', async () => {
+      const zambdas = await generateZambdas({ executionRoleId: null });
+
+      const attachment = zambdas.resource.terraform_data['MY-ZAMBDA_execution_role'];
+      expect(attachment.triggers_replace).toEqual({
+        environment: '${var.environment}',
+        zambda_id: '${oystehr_zambda.MY-ZAMBDA.id}',
+        execution_role_id: 'none',
+      });
+      expect(attachment.provisioner[0]['local-exec'].command).toContain('${self.triggers_replace.execution_role_id}');
+    });
+
+    it('emits nothing for a zambda without an execution role', async () => {
+      const zambdas = await generateZambdas({});
+
+      expect(zambdas.resource).not.toHaveProperty('terraform_data');
+    });
+
+    it('throws when the execution role does not resolve to a role in the spec', async () => {
+      await expect(generateZambdas({ executionRoleId: '#{ref/roles/NO_SUCH_ROLE/id}' })).rejects.toThrow(
+        'Zambda "MY-ZAMBDA" has an executionRoleId that does not resolve: "#{ref/roles/NO_SUCH_ROLE/id}"'
+      );
     });
   });
 
