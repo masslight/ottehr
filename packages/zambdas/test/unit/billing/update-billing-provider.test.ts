@@ -4,11 +4,22 @@ import { FHIR_IDENTIFIER_CODE_STATE_LICENSE } from 'utils/lib/fhir/constants';
 import { CODE_SYSTEM_CLAIM_SECONDARY_IDENTIFIER_TYPE } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_PROVENANCE_DIFF_EXTENSION_URL, ClaimFieldChange } from 'utils/lib/types/data/billing/claim-history';
 import { describe, expect, it, vi } from 'vitest';
+import { humanClaimActor } from '../../../src/billing/provenance';
 import { getProviderLicense, LICENSE_TAG } from '../../../src/billing/shared';
-import { performEffect } from '../../../src/billing/update-billing-provider';
+import { complexValidation, performEffect } from '../../../src/billing/update-billing-provider';
 
 const CLAIM_ID = '22222222-2222-4222-8222-222222222222';
-const agent: ProvenanceAgent = { who: { reference: 'Practitioner/test-user' } };
+const agent: ProvenanceAgent = humanClaimActor({ reference: 'Practitioner/test-user' });
+
+vi.mock('utils/lib/auth/user-me.helper', () => ({
+  userMe: vi.fn(async () => ({ profile: 'Practitioner/test-user' })),
+}));
+
+const updateProvider = async (
+  oystehr: Oystehr,
+  params: Parameters<typeof performEffect>[1]
+): Promise<Awaited<ReturnType<typeof performEffect>>> =>
+  performEffect(oystehr, params, await complexValidation(oystehr, params, 'Bearer test-token'));
 
 const provider: Practitioner = {
   resourceType: 'Practitioner',
@@ -36,20 +47,16 @@ describe('update-billing-provider', () => {
   it('writes the update and its claim-history Provenance in one transaction when claim-scoped', async () => {
     const { oystehr, update, transaction } = makeOystehr();
 
-    const result = await performEffect(
-      oystehr,
-      {
-        kind: 'individual',
-        providerId: 'prov-1',
-        claimId: CLAIM_ID,
-        firstName: 'John',
-        lastName: 'Jones',
-        roles: ['rendering'],
-        npi: '1234567893',
-        secrets: {},
-      },
-      agent
-    );
+    const result = await updateProvider(oystehr, {
+      kind: 'individual',
+      providerId: 'prov-1',
+      claimId: CLAIM_ID,
+      firstName: 'John',
+      lastName: 'Jones',
+      roles: ['rendering'],
+      npi: '1234567893',
+      secrets: {},
+    });
 
     expect(result).toEqual({ id: 'prov-1' });
     expect(update).not.toHaveBeenCalled();
@@ -73,18 +80,14 @@ describe('update-billing-provider', () => {
   it('keeps the plain update (no Provenance) when no claimId is given', async () => {
     const { oystehr, update, transaction } = makeOystehr();
 
-    const result = await performEffect(
-      oystehr,
-      {
-        kind: 'individual',
-        providerId: 'prov-1',
-        firstName: 'John',
-        lastName: 'Jones',
-        roles: ['rendering'],
-        secrets: {},
-      },
-      undefined
-    );
+    const result = await updateProvider(oystehr, {
+      kind: 'individual',
+      providerId: 'prov-1',
+      firstName: 'John',
+      lastName: 'Jones',
+      roles: ['rendering'],
+      secrets: {},
+    });
 
     expect(result).toEqual({ id: 'prov-1' });
     expect(update).toHaveBeenCalledTimes(1);
@@ -102,7 +105,7 @@ describe('update-billing-provider', () => {
     };
     const { oystehr, update } = makeOystehr(existing);
 
-    await performEffect(oystehr, {
+    await updateProvider(oystehr, {
       kind: 'individual',
       providerId: 'prov-1',
       firstName: 'John',

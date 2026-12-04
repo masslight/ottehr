@@ -27,9 +27,9 @@ import { PROVIDER_NOTIFICATION_TAG_SYSTEM } from 'utils/lib/types/api/practition
 import { SUPPORT_CHAT_TOPIC_LABEL, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { TIMEZONES } from 'utils/lib/types/constants';
 import { getTaskInputValue, MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { getPractitionerRoles } from '../auth';
-import { mapWithConcurrency } from '../concurrency';
 import { createOwnerReference, createTask } from '../tasks';
 import { mapEncountersToAppointmentIds } from '../visits';
 import { PatientRequestCode } from './bot';

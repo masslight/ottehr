@@ -14,6 +14,7 @@ import {
 import { FHIR_RESOURCE_NOT_FOUND_CUSTOM, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import { resolveClaimActor } from '../provenance';
@@ -35,8 +36,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
 
-  const kickoffs = await complexValidation(oystehr, params);
-  const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
+  const { kickoffs, agent } = await complexValidation(oystehr, params, input.headers?.Authorization);
   const response = await performEffect(oystehr, kickoffs, agent);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
@@ -54,8 +54,17 @@ export interface RulesEngineKickoff {
 // caller gets a clear error rather than silently orphaned Tasks or unhandled claims.
 export async function complexValidation(
   oystehr: Oystehr,
-  params: RunBillingRulesEngineParams
-): Promise<RulesEngineKickoff[]> {
+  params: RunBillingRulesEngineParams,
+  authorizationHeader: string | undefined
+): Promise<{ kickoffs: RulesEngineKickoff[]; agent: ProvenanceAgent }> {
+  const [kickoffsResult, agentResult] = await Promise.allSettled([
+    resolveKickoffs(oystehr, params),
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+  ]);
+  return { kickoffs: settledValueOrThrow(kickoffsResult), agent: settledValueOrThrow(agentResult) };
+}
+
+async function resolveKickoffs(oystehr: Oystehr, params: RunBillingRulesEngineParams): Promise<RulesEngineKickoff[]> {
   const result = await oystehr.fhir.search<Claim>({
     resourceType: 'Claim',
     params: [
