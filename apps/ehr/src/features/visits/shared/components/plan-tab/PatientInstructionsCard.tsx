@@ -54,8 +54,8 @@ export const PatientInstructionsCard: FC = () => {
   const [editingInstruction, setEditingInstruction] = useState<CommunicationDTO>();
   const { mutate: savePatientInstruction, isPending: isSavePatientInstructionLoading } = useSavePatientInstruction();
   const { mutate: saveChartData, isPending: isSaveChartDataLoading } = useSaveChartData();
-  const { mutate: deleteChartData } = useDeleteChartData();
-  const isLoading = isSavePatientInstructionLoading || isSaveChartDataLoading;
+  const { mutate: deleteChartData, isPending: isDeleteChartDataLoading } = useDeleteChartData();
+  const isLoading = isSavePatientInstructionLoading || isSaveChartDataLoading || isDeleteChartDataLoading;
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
   const { chartData, setPartialChartData } = useChartData();
   const allInstructions = chartData?.instructions || [];
@@ -277,7 +277,7 @@ export const PatientInstructionsCard: FC = () => {
                           >
                             <EditOutlinedIcon fontSize="small" />
                           </IconButton>
-                          <DeleteIconButton disabled={!value.resourceId} onClick={() => onDelete(value)} />
+                          <DeleteIconButton disabled={!value.resourceId || isLoading} onClick={() => onDelete(value)} />
                         </Box>
                       )
               }
