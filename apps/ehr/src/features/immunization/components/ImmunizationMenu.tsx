@@ -4,13 +4,10 @@ import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types
 import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import { ImmunizationOrderDetails } from 'utils/lib/types/data/immunization/types';
 
-/** A vaccine as an order holds it: its id is its CVX code. */
 type OrderVaccine = ImmunizationOrderDetails['medication'];
 
-// Every vaccine that can be ordered.
 const VACCINES: OrderVaccine[] = CVX_VACCINES.map((vaccine) => ({ id: vaccine.cvx, name: vaccine.name }));
 
-/** A pick in the immunization menu. */
 type ImmunizationMenuPick =
   | { kind: 'quickPick'; quickPick: ImmunizationQuickPickData }
   | { kind: 'vaccine'; vaccine: OrderVaccine };
@@ -30,8 +27,6 @@ const MenuMessage: FC<{ children: ReactNode }> = ({ children }) => (
   </Typography>
 );
 
-/** The immunization blank's popup: tall enough for the menu's columns and, when there are two of them, twice the
- * other blanks' width, within the screen. */
 export const immunizationMenuPaperSx = (twoColumns: boolean): Record<string, string> => ({
   maxHeight: 'min(440px, calc(100dvh - 32px))',
   ...(twoColumns && {
@@ -40,10 +35,6 @@ export const immunizationMenuPaperSx = (twoColumns: boolean): Record<string, str
   }),
 });
 
-/** The immunization menu: the practice's quick picks in the left column, the vaccine list in the right, both
- * narrowed by what's typed (a quick pick by its name or its vaccine's). Without `quickPicks` it is the vaccine list
- * alone. Focus stays in the field: Up/Down move within a column, Left/Right (once a row is highlighted) between
- * them, Enter picks. */
 export const ImmunizationMenu: FC<{
   quickPicks?: ImmunizationQuickPickData[];
   quickPicksLoading?: boolean;
@@ -64,13 +55,10 @@ export const ImmunizationMenu: FC<{
   ).map((vaccine) => ({ kind: 'vaccine', vaccine }));
   const columns = [quickPickPicks, vaccinePicks];
   const [active, setActive] = useState<{ column: number; row: number }>();
-  // A highlight the lists no longer reach is none.
   const highlighted = active && columns[active.column][active.row] ? active : undefined;
   const optionId = (column: number, row: number): string => `${id}-option-${column}-${row}`;
   const activeId = highlighted && optionId(highlighted.column, highlighted.row);
-  // A row the keyboard moves to is scrolled into view within its column only. Never on hover: scrolling to a
-  // half-shown hovered row moved the rows under the pointer, which hovered the next one, and so on (scrollIntoView
-  // also scrolled the popup itself).
+  // Keyboard moves only: on hover this moved rows under the pointer. scrollIntoView would scroll the popup too.
   const keyboardMoved = useRef(false);
   useEffect(() => {
     const row = activeId ? document.getElementById(activeId) : null;
@@ -131,7 +119,6 @@ export const ImmunizationMenu: FC<{
         {pick.kind === 'vaccine' ? (
           pick.vaccine.name
         ) : (
-          // A quick pick shows only its name, which the practice words as it likes.
           <Box component="span" sx={{ fontStyle: 'italic' }}>
             {pick.quickPick.name}
           </Box>
@@ -140,14 +127,11 @@ export const ImmunizationMenu: FC<{
     );
   };
 
-  // Each column scrolls on its own (the rows' offsets measured from it); on a narrow screen the vaccines go under the
-  // quick picks. A fixed height, not a maximum: one following the rows resized the popup as typing emptied and
-  // refilled the columns.
   const columnSx = {
-    position: 'relative',
+    position: 'relative', // the rows' offsetTop is measured from the column
     flex: 1,
     minWidth: 0,
-    height: 180,
+    height: 180, // fixed: a height following the rows resized the popup while typing
     [theme.breakpoints.up('sm')]: { height: 300 },
     overflowY: 'auto',
   };

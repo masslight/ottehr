@@ -1,8 +1,5 @@
 export interface ImmunizationOrderDetails {
-  /**
-   * The vaccine. `id` is its CVX code in the vaccine list (CVX_VACCINES). An order placed before that list
-   * existed keeps the id of the Medication resource it was ordered from, which the list does not have.
-   */
+  /** `id` is the vaccine's CVX code; an order placed before the CVX list keeps its Medication resource id. */
   medication: {
     id: string;
     name: string;

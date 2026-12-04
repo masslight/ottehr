@@ -8,7 +8,6 @@ import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types
 import { ImmunizationFormValues, immunizationQuickPickFrom } from '../components/immunizationForm';
 
 interface UseImmunizationQuickPickManagementProps {
-  /** The form's values as they stand when a quick pick is saved from them. */
   getValues: () => ImmunizationFormValues;
 }
 
@@ -25,8 +24,6 @@ interface UseImmunizationQuickPickManagementReturn {
   onSaveAsQuickPick: (overwriteId?: string) => Promise<void>;
 }
 
-/** The practice's immunization quick picks and the admins' save dialog. The caller applies a pick to its form with
- * `applyImmunizationQuickPick`. */
 export const useImmunizationQuickPickManagement = ({
   getValues,
 }: UseImmunizationQuickPickManagementProps): UseImmunizationQuickPickManagementReturn => {

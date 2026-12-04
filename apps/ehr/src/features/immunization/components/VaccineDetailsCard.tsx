@@ -53,13 +53,11 @@ interface Props {
   onFinished?: () => void;
 }
 
-/** The reason the confirmation dialog asks for when the order isn't marked administered. */
 interface ReasonValues {
   reason?: string;
   otherReason: string;
 }
 
-/** The order as the form holds it. The dose is taken to be given now unless a date was entered with the order. */
 const formValuesFromOrder = (order: ImmunizationOrder): ImmunizationFormValues => {
   const values = immunizationFormFromOrder(order);
   return {
@@ -128,7 +126,6 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
   const onQuickPickSelect = (quickPick: ImmunizationQuickPickData): void =>
     setValues(applyImmunizationQuickPick(values, quickPick, false));
 
-  /** What still has to be filled in before the order can be marked this way. */
   const errorsFor = (type: AdministrationType): string[] => [
     ...immunizationOrderErrors(values),
     ...(type === NOT_ADMINISTERED ? [] : administrationErrors(values, order.administrationDetails?.cvx)),

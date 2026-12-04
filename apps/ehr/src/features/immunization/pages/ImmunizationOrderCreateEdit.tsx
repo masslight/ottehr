@@ -90,7 +90,6 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
 
   const finish = onFinished ?? ((): void => navigate(getImmunizationMARUrl(appointmentId!)));
 
-  // What has been entered. A new order starts from its draft; the order being edited is loaded below.
   const [entered, setEntered] = useState<ImmunizationFormValues>(() => {
     const empty = emptyImmunizationForm();
     if (!isCreating) return empty;
@@ -100,8 +99,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
       administrationDetails: { ...empty.administrationDetails, ...administrationDetails },
     };
   });
-  // The form: on a new order the current provider is "Ordered by" until another is picked. A default is not a
-  // change of the user's, so it starts no draft.
+  // The default provider is not the user's change, so it starts no draft.
   const values = useMemo<ImmunizationFormValues>(
     () =>
       isCreating && defaultProvider && !entered.details.orderedProvider
@@ -112,7 +110,6 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const [dirty, setDirty] = useState(false);
   const [orderAttempted, setOrderAttempted] = useState(false);
 
-  /** A change of the user's: a new order's draft follows it. */
   const changeValues = (next: ImmunizationFormValues): void => {
     setDirty(true);
     setEntered(next);
@@ -252,7 +249,6 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
             <ImmunizationSentences
               values={values}
               onChange={changeValues}
-              // Quick picks start a new order; an order being edited keeps what it has.
               quickPicks={isCreating ? mergedQuickPicks : undefined}
               quickPicksLoading={mergedQuickPicksLoading}
               onQuickPick={onQuickPickSelect}

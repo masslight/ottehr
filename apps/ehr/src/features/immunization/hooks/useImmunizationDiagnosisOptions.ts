@@ -5,7 +5,6 @@ import { ImmunizationOrderDetails } from 'utils/lib/types/data/immunization/type
 
 export type ImmunizationDiagnosisOption = NonNullable<ImmunizationOrderDetails['associatedDx']>;
 
-/** The visit's charted diagnoses an immunization can be associated with; on a follow-up, the main visit's. */
 export const useImmunizationDiagnosisOptions = (): ImmunizationDiagnosisOption[] => {
   const { chartData } = useChartData();
   const { visitType } = useGetAppointmentAccessibility();

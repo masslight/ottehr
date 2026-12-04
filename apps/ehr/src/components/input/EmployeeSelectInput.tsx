@@ -18,7 +18,6 @@ export interface EmployeeOption {
   name: string;
 }
 
-/** The employees a select offers, by name; `undefined` while they load. */
 export const useEmployeeOptions = (
   filter?: (employee: EmployeeDetails) => boolean
 ): { options: EmployeeOption[] | undefined; isLoading: boolean } => {

@@ -168,11 +168,7 @@ export function makeVaccineMedication(vaccine: CvxVaccine): Medication {
   };
 }
 
-/**
- * The CVX code recorded with an order vaccine's administration codes. A vaccine from the vaccine list has its CVX
- * code as its id, and that is the code. A vaccine ordered before the list existed has no code of its own, so it
- * keeps the one already recorded with it, if any.
- */
+/** A list vaccine's own CVX code, or the one recorded on an order placed before the CVX list. */
 export function getOrderVaccineCvx(medication: Medication): string | undefined {
   const vaccineId = medication.extension?.find((e) => e.url === IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL)
     ?.valueString;

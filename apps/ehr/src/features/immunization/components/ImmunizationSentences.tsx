@@ -41,7 +41,6 @@ import {
 } from './immunizationForm';
 import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
 
-/** The admins' button under the sentences that saves the form as a quick pick. */
 export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
 
 const UNIT_OPTIONS = BASE_UNIT_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
@@ -50,7 +49,6 @@ const LOCATION_BLANK_OPTIONS = VACCINE_SITE_OPTIONS.map((option) => ({ value: op
 
 const toDate = (value: string | undefined): DateTime | null => (value ? DateTime.fromISO(value) : null);
 
-// A blue bar down the immunization's left edge; its sentences sit line under line.
 const SENTENCES_SX = {
   display: 'flex',
   flexDirection: 'column',
@@ -59,7 +57,6 @@ const SENTENCES_SX = {
   pl: 1.5,
 } as const;
 
-/** The small uppercase heading over a group of sentences. */
 export const ImmunizationSectionLabel: FC<{ children: ReactNode; spaced?: boolean }> = ({ children, spaced }) => (
   <Typography
     component="h3"
@@ -75,14 +72,12 @@ export const ImmunizationSectionLabel: FC<{ children: ReactNode; spaced?: boolea
   </Typography>
 );
 
-/** The small "×" after a part of the sentence that takes it away. */
 const RemoveButton: FC<{ label: string; onClick: () => void }> = ({ label, onClick }) => (
   <IconButton size="small" aria-label={label} onClick={onClick} sx={{ p: '2px', ml: '2px' }}>
     <Close sx={{ fontSize: 16 }} />
   </IconButton>
 );
 
-/** A blank's popup that picks one of a list by typing: the visit's diagnoses, the providers. */
 const OptionSearch = <T,>({
   label,
   options,
@@ -125,26 +120,17 @@ const OptionSearch = <T,>({
 interface ImmunizationSentencesProps {
   values: ImmunizationFormValues;
   onChange: (next: ImmunizationFormValues) => void;
-  /** The practice's quick picks, offered in the immunization menu. Absent where none can be applied: an order being
-   * edited. */
   quickPicks?: ImmunizationQuickPickData[];
   quickPicksLoading?: boolean;
   onQuickPick: (quickPick: ImmunizationQuickPickData) => void;
-  /** Admins save the form as a quick pick; absent for everyone else. */
   onSaveQuickPick?: () => void;
-  /** What is missing, shown once ordering or administering has been tried. */
   errors: string[];
   readOnly: boolean;
-  /** Marks the administration blanks required: the details card, where they are needed to administer. */
   needAdministration?: boolean;
-  /** The order page: Administration starts collapsed under a one-line summary of what it holds, and opens on a click. */
   collapseAdministration?: boolean;
-  /** More sentences after the administration ones (the details card's emergency contact). */
   children?: ReactNode;
 }
 
-/** One immunization as sentences: what and for what, how much and where, by whom, and the administration details
- * that can be entered at order time. */
 export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   values,
   onChange,
@@ -165,14 +151,11 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
     onChange({ ...values, administrationDetails: { ...administrationDetails, ...patch } });
   const diagnoses = useImmunizationDiagnosisOptions();
   const { options: providers, isLoading: providersLoading } = useEmployeeOptions(PROVIDERS_FILTER);
-  // The ordering provider reads as the provider list names them; by the name saved with the order when not listed.
   const orderedByName =
     providers?.find((provider) => provider.id === details.orderedProvider?.id)?.name ?? details.orderedProvider?.name;
-  // The instructions blank is offered as a link, and stays once opened or written in.
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const instructionsShown = instructionsOpen || !!details.instructions;
 
-  // The date and time blanks share the one administered date-time.
   const administered = toDate(administrationDetails.administeredDateTime);
   const unfinished = values.unfinishedDates ?? {};
   const pick =
@@ -190,7 +173,6 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   const [administrationOpen, setAdministrationOpen] = useState(false);
   const administrationShown = !collapseAdministration || administrationOpen;
   const summary = administrationShown ? [] : administrationSummary(values);
-  // On its own row under the last sentence, once there is a vaccine to save.
   const saveButton = onSaveQuickPick && !readOnly && details.medication?.id && (
     <Button size="small" startIcon={<SaveOutlined />} onClick={onSaveQuickPick} sx={{ alignSelf: 'flex-start' }}>
       {SAVE_QUICK_PICK_LABEL}
@@ -200,7 +182,6 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   return (
     <Box sx={SENTENCES_SX}>
       <Sentence>
-        {/* The vaccine, a little larger than the rest; its menu lists the quick picks and the vaccines. */}
         <Box component="span" sx={{ fontSize: '1.125em' }}>
           <PopoverBlank
             label="immunization"
@@ -229,7 +210,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             )}
           </PopoverBlank>
         </Box>{' '}
-        for {/* A chosen diagnosis stays a blank: clicking it picks again to swap it. */}
+        for{' '}
         <PopoverBlank
           label={details.associatedDx ? 'diagnosis' : 'add diagnosis'}
           title="Associated Dx"
@@ -345,7 +326,6 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
         )}
       </Sentence>
 
-      {/* On a line of its own, so typed instructions wrap in a box that fits them. */}
       {instructionsShown && (
         <Sentence>
           Instructions:{' '}
@@ -457,7 +437,6 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             .
           </Sentence>
           <Sentence>
-            {/* One pick sets the manufacturer's name and its MVX code. */}
             Manufacturer{' '}
             <SelectBlank
               label="manufacturer"

@@ -14,8 +14,6 @@ import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lo
 
 export type DateBlank = 'givenDate' | 'givenTime' | 'expDate' | 'visGivenDate';
 
-/** What the immunization form holds, in the shape the create endpoint takes: the order's details and the
- * administration details that can be entered at order time. */
 export interface ImmunizationFormValues {
   details: Partial<InputImmunizationOrderDetails>;
   administrationDetails: InputImmunizationOrderAdministrationDetails;
@@ -23,7 +21,6 @@ export interface ImmunizationFormValues {
   unfinishedDates?: Partial<Record<DateBlank, DateTime>>;
 }
 
-// The administration details of a form nothing has been entered in.
 export const EMPTY_ADMINISTRATION_DETAILS: InputImmunizationOrderAdministrationDetails = {
   lot: '',
   ndc: '',
@@ -47,8 +44,7 @@ const withoutBlanks = (
 const manufacturerName = (name: string | undefined, mvx: string | undefined): string | undefined =>
   name?.trim() ? name : getMvxManufacturer(mvx?.trim())?.name ?? name;
 
-/** The form's values for a saved order, without what the server works out itself: when it was ordered, who
- * administered it, the emergency contact and the CVX code. */
+/** The order's values less what the server works out itself. */
 export const immunizationFormFromOrder = (order: ImmunizationOrder): ImmunizationFormValues => {
   const { orderedDateTime: _orderedDateTime, ...details } = order.details;
   const {
@@ -63,10 +59,6 @@ export const immunizationFormFromOrder = (order: ImmunizationOrder): Immunizatio
   };
 };
 
-/**
- * The quick pick's values over the form's. On the order page it fills the order as well (`applyOrderDetails`); on an
- * order's details card only what is recorded at administration, so the order stays as it was placed.
- */
 export const applyImmunizationQuickPick = (
   values: ImmunizationFormValues,
   quickPick: ImmunizationQuickPickData,
@@ -96,7 +88,6 @@ export const applyImmunizationQuickPick = (
   unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
 });
 
-/** The form saved as a quick pick. Its CVX code is the vaccine's, its MVX code the picked manufacturer's. */
 export const immunizationQuickPickFrom = (
   { details, administrationDetails }: ImmunizationFormValues,
   name: string
@@ -124,7 +115,6 @@ const UNFINISHED_DATE_ERRORS: Record<DateBlank, string> = {
   visGivenDate: 'Finish entering the date the VIS was given',
 };
 
-/** What ordering requires: the immunization, a positive dose, its units and who ordered, and no date left half-typed. */
 export const immunizationOrderErrors = ({ details, unfinishedDates }: ImmunizationFormValues): string[] => {
   const errors: string[] = [];
   if (!details.medication?.id) errors.push('Pick the immunization');
@@ -135,12 +125,7 @@ export const immunizationOrderErrors = ({ details, unfinishedDates }: Immunizati
   return [...errors, ...new Set(unfinished.map((blank) => UNFINISHED_DATE_ERRORS[blank]))];
 };
 
-/**
- * What marking the order administered or partly administered requires on top of the order: when the dose was given,
- * its lot, expiration date and NDC code, the manufacturer by MVX code, and the date the VIS was given. The dose is
- * recorded with the vaccine's CVX code, which only a vaccine ordered before the vaccine list can lack: such an order
- * needs the code it was saved with (`recordedCvx`) or a vaccine from the list.
- */
+/** `recordedCvx`: the CVX code saved with an order placed before the vaccine list, whose vaccine has none. */
 export const administrationErrors = (
   { details, administrationDetails, unfinishedDates = {} }: ImmunizationFormValues,
   recordedCvx: string | undefined
@@ -177,11 +162,6 @@ export const immunizationOrderRequest = (
   };
 };
 
-/**
- * The administered date-time after its date or its time blank changes: the two blanks share the one value, and each
- * changes only its own part. The part not entered yet is taken from now: a date picked first is at the current time,
- * a time picked first is today.
- */
 export const mergeAdministeredDateTime = (
   current: string | undefined,
   next: DateTime,
@@ -218,7 +198,6 @@ const savedDate = (
   }
 };
 
-/** The form after a date or time blank's picker hands over `next`; a date still being typed stays in its blank. */
 export const pickDate = (
   values: ImmunizationFormValues,
   blank: DateBlank,
@@ -248,11 +227,7 @@ const MVX_OPTIONS: BlankOption[] = MVX_MANUFACTURERS.map((manufacturer) => ({
 /** The manufacturer blank's option for a manufacturer saved before the list: none of the MVX codes. */
 export const SAVED_MANUFACTURER = 'saved';
 
-/**
- * The manufacturer blank: one pick from the MVX list sets the manufacturer's name and its MVX code together. A name
- * typed before the list existed, or a typed MVX code the list does not have, is offered first as it was saved and
- * stays picked until a manufacturer from the list replaces it. `label` is the picked option as the blank reads.
- */
+/** A manufacturer saved before the list is offered first, as it was saved, until one from the list replaces it. */
 export const manufacturerBlank = ({
   details,
   administrationDetails,
@@ -268,7 +243,6 @@ export const manufacturerBlank = ({
   return { value: SAVED_MANUFACTURER, label, options: [{ value: SAVED_MANUFACTURER, label }, ...MVX_OPTIONS] };
 };
 
-/** The manufacturer blank's pick as the form saves it: the list's name and MVX code, or neither when cleared. */
 export const pickManufacturer = (values: ImmunizationFormValues, mvx: string | undefined): ImmunizationFormValues => {
   const manufacturer = getMvxManufacturer(mvx);
   // the saved manufacturer is not a new pick
@@ -285,8 +259,6 @@ const formatDate = (isoDate: string): string => {
   return date.isValid ? date.toLocaleString(DateTime.DATE_MED) : isoDate;
 };
 
-/** What the Administration block already holds, in the order of its sentences: shown while it is collapsed, so
- * nothing entered is out of sight. */
 export const administrationSummary = (values: ImmunizationFormValues): string[] => {
   const { administeredDateTime, lot, expDate, ndc, visGivenDate, cptCodes } = values.administrationDetails;
   const given = administeredDateTime ? DateTime.fromISO(administeredDateTime) : undefined;
