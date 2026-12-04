@@ -2,7 +2,7 @@
  * Public input/output types of the immunization forecast engine. See ./README.md.
  */
 
-/** Output lanes (vaccine groups) as shown in Flowsheets › Immunizations and the Due today box. */
+/** Output lanes (vaccine groups) of the forecast and the Vaccine Schedule page. */
 export type ImmunizationGroupId =
   | 'hepb'
   | 'rota'
@@ -28,7 +28,7 @@ export type ForecastPatientSex = 'female' | 'male' | 'other' | 'unknown';
 
 /**
  * Source of an external (historical) dose, as the CDC NIP001 "Immunization information source" code set used in
- * HL7 RXA-9 and FHIR Immunization.reportOrigin. Decision #5 wording in parentheses.
+ * HL7 RXA-9 and FHIR Immunization.reportOrigin. Plain-language wording in parentheses.
  */
 export const IMMUNIZATION_REPORT_ORIGIN = {
   /** 00 New immunization record (administered here). */
@@ -87,7 +87,7 @@ export interface ImmunizationForecastInput {
   /** Assessment date, ISO yyyy-mm-dd (CDSi "assessment date"); normally today in the practice's time zone. */
   asOf: string;
   doses: ForecastDoseInput[];
-  /** Active per-vaccine marks (decision #6, option C). A mark overrides the group's status. */
+  /** Active per-vaccine marks. A mark overrides the group's status. */
   marks?: Partial<Record<ImmunizationGroupId, ForecastMarkInput>>;
   /** Restrict the output to these groups; default = every group. */
   groups?: ImmunizationGroupId[];
@@ -178,13 +178,3 @@ export interface ImmunizationForecast {
   /** Input doses whose CVX maps to none of the forecast antigens (e.g. travel vaccines); they are listed nowhere else. */
   unmappedDoses: ForecastDoseInput[];
 }
-
-/** A later dose on the timeline, if each dose before it is given on its recommended date (display only). */
-export interface ProjectedDose {
-  n: number;
-  earliest: string;
-  recommended: string;
-  pastDue: string | null;
-}
-
-export type ProjectedDoses = Partial<Record<ImmunizationGroupId, ProjectedDose[]>>;

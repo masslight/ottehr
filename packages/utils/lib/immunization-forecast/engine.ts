@@ -2,6 +2,7 @@
  * Immunization forecast engine: CDSi logic specification v4.6 processing model (chapter 4) on the rules data
  * under ./data. Public entry point: forecastImmunizations(). See ./README.md.
  */
+import { guidanceFor } from './data/aap-overrides';
 import { getRulesData, RulesData } from './data/rules-data';
 import { addDuration, ageInYears, isIsoDate, IsoDate, maxDate, minDate } from './dates';
 import {
@@ -30,7 +31,7 @@ import {
   NextDose,
 } from './types';
 
-/** Patients this old at the assessment date get the adult pneumococcal / RSV lanes. */
+/** From this birthday on, patients get the adult pneumococcal / RSV lanes and the CDC schedule in place of the AAP's. */
 const ADULT_AGE_YEARS = 19;
 
 /** Ottehr runs US practices; the CDSi varicella immunity rule (born before 1980) applies to US-born patients. */
@@ -378,7 +379,8 @@ function buildGroupForecast(
     const doseNumbers = notComplete.map((s) => s.forecast.doseNumber ?? 1);
     const administerFull = rules.vaccineGroupAdministerFull.get(definition.vaccineGroup) ?? false;
     const cvx = [...new Set(notComplete.flatMap((s) => s.forecast.cvx))];
-    const guidance = notComplete.find((s) => s.rule.seriesAdminGuidance.length)?.rule.seriesAdminGuidance[0];
+    const child = ctx.asOf < ctx.adultFrom;
+    const guidance = notComplete.map((s) => guidanceFor(s.rule, child)).find((lines) => lines.length)?.[0];
     next = {
       n: administerFull ? Math.min(...doseNumbers) : Math.max(...doseNumbers),
       earliest,
@@ -511,6 +513,23 @@ function timing(
 // Public API
 // ---------------------------------------------------------------------------------------------------------
 
+function evaluationContext(
+  input: ImmunizationForecastInput,
+  rules: RulesData,
+  history: OrganizedHistory
+): EvaluationContext {
+  return {
+    dob: input.dob,
+    adultFrom: addDuration(input.dob, { years: ADULT_AGE_YEARS, months: 0, days: 0 }),
+    asOf: input.asOf,
+    sex: toCdsiSex(input.sex),
+    birthCountry: input.birthCountry ?? DEFAULT_BIRTH_COUNTRY,
+    patientDoses: history.patientDoses,
+    conflictsByCurrentCvx: rules.conflictsByCurrentCvx,
+    isSeriesGroupComplete: () => false,
+  };
+}
+
 /**
  * Evaluates the patient's immunization history and forecasts the next dose of every vaccine group,
  * following the CDC CDSi logic specification v4.6 with the rules data under ./data.
@@ -525,18 +544,10 @@ export function forecastImmunizations(
   if (!isIsoDate(input.asOf)) throw new Error(`forecastImmunizations: asOf must be an ISO date, got "${input.asOf}"`);
 
   const history = organizeHistory(rules, input.dob, input.doses);
-  const ctx: EvaluationContext = {
-    dob: input.dob,
-    asOf: input.asOf,
-    sex: toCdsiSex(input.sex),
-    birthCountry: input.birthCountry ?? DEFAULT_BIRTH_COUNTRY,
-    patientDoses: history.patientDoses,
-    conflictsByCurrentCvx: rules.conflictsByCurrentCvx,
-    isSeriesGroupComplete: () => false,
-  };
+  const ctx = evaluationContext(input, rules, history);
 
   const wanted = new Set<ImmunizationGroupId>(input.groups ?? FORECAST_GROUPS.map((g) => g.id));
-  const isAdult = ageInYears(input.dob, input.asOf) >= ADULT_AGE_YEARS;
+  const isAdult = input.asOf >= ctx.adultFrom;
   const antigenResults = new Map<string, AntigenResult>();
   const groups: ImmunizationGroupForecast[] = [];
 
@@ -577,15 +588,7 @@ export function evaluateAntigenForTests(
   rules: RulesData = getRulesData()
 ): { best: PatientSeries[]; all: PatientSeries[]; evaluations: DoseEvaluation[][] } {
   const history = organizeHistory(rules, input.dob, input.doses);
-  const ctx: EvaluationContext = {
-    dob: input.dob,
-    asOf: input.asOf,
-    sex: toCdsiSex(input.sex),
-    birthCountry: input.birthCountry ?? DEFAULT_BIRTH_COUNTRY,
-    patientDoses: history.patientDoses,
-    conflictsByCurrentCvx: rules.conflictsByCurrentCvx,
-    isSeriesGroupComplete: () => false,
-  };
+  const ctx = evaluationContext(input, rules, history);
   const result = evaluateAntigen(ctx, rules, antigen, history.byAntigen.get(antigen) ?? []);
   return { best: [...result.best.values()], all: result.all, evaluations: result.all.map((s) => s.evaluations) };
 }

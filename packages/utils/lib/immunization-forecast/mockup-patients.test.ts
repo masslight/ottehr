@@ -1,7 +1,6 @@
 /**
- * Readable hand tests for the two mockup patients of documents/vaccine-schedule/mockups/immunization-views-concepts.html
- * (Maya, 4-month well visit; Leo, new-patient catch-up at 5 y), plus the Ottehr-specific input rules
- * (undated doses, self-reported doses, marks, combination vaccines).
+ * Readable hand tests for two mockup patients (Maya, 4-month well visit; Leo, new-patient catch-up at 5 y), plus the
+ * Ottehr-specific input rules (undated doses, self-reported doses, marks, combination vaccines).
  *
  * Where the hand-drawn mockup and the CDSi data disagree, the CDSi result is asserted and the mockup value is
  * noted in a comment.

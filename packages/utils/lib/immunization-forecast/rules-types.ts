@@ -171,6 +171,8 @@ export interface SeriesDoseRule {
   conditionalSkips: ConditionalSkipRule[];
   recurringDose: boolean;
   seasonalRecommendation?: { startDate?: IsoDate; endDate?: IsoDate };
+  /** The AAP's ages, used in place of `ages` on dates before the patient's 19th birthday (data/aap-overrides.ts). */
+  childAges?: SeriesAgeRule[];
 }
 
 export interface SeriesSelectRule {
@@ -196,6 +198,8 @@ export interface SeriesRule {
   /** True when the series needs a coded patient observation (indication); such series are not shipped. */
   requiresIndication: boolean;
   seriesAdminGuidance: string[];
+  /** The AAP's guidance, used in place of `seriesAdminGuidance` for patients under 19 (data/aap-overrides.ts). */
+  childAdminGuidance?: string[];
   doses: SeriesDoseRule[];
 }
 

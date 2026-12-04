@@ -17,8 +17,8 @@ describe('aged out: too old to start, with no dose given', () => {
     expect(statusOf('2026-02-11', 'rota')).toBe('agedout');
   });
 
-  it('the Adults tab gives the Td/Tdap booster in adult words', () => {
-    const dtap = buildVaccineScheduleView().adults.find((lane) => lane.group === 'dtap');
-    expect(dtap?.target).toBe('Td or Tdap every 10 years');
+  it('the Adults tab gives the Td/Tdap catch-up and booster in adult words', () => {
+    const dtap = buildVaccineScheduleView().adults.lanes.find((lane) => lane.group === 'dtap');
+    expect(dtap?.target).toBe('3, then a booster every 10 years');
   });
 });

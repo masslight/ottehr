@@ -1,11 +1,11 @@
 /**
  * Where the AAP childhood schedule differs from the CDC CDSi data we ship, applied on top of it.
- * The CDC data stays as converted; the CDSi test cases run against it without these overrides.
+ * The CDC values stay as converted. The AAP's ages and guidance go in `childAges` / `childAdminGuidance` and apply
+ * only before the patient's 19th birthday, so adults keep the CDC schedule and a dose keeps the reading it had on
+ * the day it was given. The CDSi test cases run against the CDC data without these overrides.
  * Quotes are from the AAP 2026 schedule (https://downloads.aap.org/AAP/PDF/AAP-Immunization-Schedule.pdf).
  */
-import { AntigenRules, RulesManifest, SeriesDoseRule, SeriesRule } from '../rules-types';
-
-export const AAP_SOURCE_ID = 'aap-2026';
+import { AntigenRules, RulesManifest, SeriesAgeRule, SeriesDoseRule, SeriesRule } from '../rules-types';
 
 const MMR_ANTIGENS = ['Measles', 'Mumps', 'Rubella', 'Varicella'];
 const DTAP_ANTIGENS = ['Diphtheria', 'Tetanus', 'Pertussis'];
@@ -28,15 +28,14 @@ export const HPV_GUIDANCE =
 function overrideHpv(antigen: AntigenRules): AntigenRules {
   return {
     ...antigen,
-    source: AAP_SOURCE_ID,
     series: antigen.series.map((series) => ({
       ...series,
-      seriesAdminGuidance: [HPV_GUIDANCE, ...series.seriesAdminGuidance.slice(1)],
+      childAdminGuidance: [HPV_GUIDANCE, ...series.seriesAdminGuidance.slice(1)],
       doses: series.doses.map((dose, index) =>
         index === 0 && dose.ages
           ? {
               ...dose,
-              ages: dose.ages.map((age) =>
+              childAges: dose.ages.map((age) =>
                 age.earliestRecAge === '11 years' ? { ...age, earliestRecAge: HPV_EARLIEST_REC_AGE } : age
               ),
             }
@@ -51,7 +50,8 @@ function overrideHpv(antigen: AntigenRules): AntigenRules {
  * or MMRV for toddlers receiving their first immunization of this kind … For the 2nd dose at 4–6 years, MMRV
  * generally is preferred". CDC 4.64 lists MMRV as preferable only from 4 years for both doses. Dose 1 takes MMRV as
  * preferable from 12 months; the dose 2 preference is guidance only, since CDSi ranks no vaccine above another
- * preferable one and a forecast vaccine type would stop the due-today matcher accepting MMR plus varicella.
+ * preferable one and a forecast vaccine type would stop a matcher on `next.cvx` accepting MMR plus varicella.
+ * The vaccine change needs no child-only copy: CVX 94's preferable window ends at 13 years.
  */
 const MMRV_CVX = '94';
 const MMRV_DOSE_1_BEGIN_AGE = '12 months';
@@ -66,12 +66,11 @@ const hasMmrv = (dose: SeriesDoseRule | undefined): boolean =>
 function overrideMmrv(antigen: AntigenRules): AntigenRules {
   return {
     ...antigen,
-    source: AAP_SOURCE_ID,
     series: antigen.series.map((series) =>
       hasMmrv(series.doses[0])
         ? {
             ...series,
-            seriesAdminGuidance: [MMRV_GUIDANCE, ...series.seriesAdminGuidance],
+            childAdminGuidance: [MMRV_GUIDANCE, ...series.seriesAdminGuidance],
             doses: series.doses.map((dose, index) =>
               index === 0
                 ? {
@@ -103,7 +102,7 @@ const overrideDtapDose4 = (series: SeriesRule): SeriesRule => ({
     dose.doseNumber === DTAP_DOSE_4
       ? {
           ...dose,
-          ages: dose.ages.map((age) =>
+          childAges: dose.ages.map((age) =>
             age.minAge === DTAP_DOSE_4_CDC_MIN_AGE ? { ...age, minAge: DTAP_DOSE_4_MIN_AGE } : age
           ),
         }
@@ -112,7 +111,7 @@ const overrideDtapDose4 = (series: SeriesRule): SeriesRule => ({
 });
 
 function overrideDtap(antigen: AntigenRules): AntigenRules {
-  return { ...antigen, source: AAP_SOURCE_ID, series: antigen.series.map(overrideDtapDose4) };
+  return { ...antigen, series: antigen.series.map(overrideDtapDose4) };
 }
 
 function overrideAntigen(antigen: AntigenRules): AntigenRules {
@@ -121,6 +120,14 @@ function overrideAntigen(antigen: AntigenRules): AntigenRules {
   if (DTAP_ANTIGENS.includes(antigen.antigen)) return overrideDtap(antigen);
   return antigen;
 }
+
+/** A dose's ages for a child (the AAP's where they differ) or an adult (the CDC's). */
+export const agesFor = (dose: SeriesDoseRule, child: boolean): SeriesAgeRule[] =>
+  (child && dose.childAges) || dose.ages;
+
+/** A series' guidance for a child (the AAP's where it differs) or an adult (the CDC's). */
+export const guidanceFor = (series: SeriesRule, child: boolean): string[] =>
+  (child && series.childAdminGuidance) || series.seriesAdminGuidance;
 
 export function applyAapOverrides(
   manifest: RulesManifest,

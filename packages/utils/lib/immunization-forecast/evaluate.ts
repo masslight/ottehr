@@ -2,6 +2,7 @@
  * Evaluation and forecasting of one relevant patient series (CDSi logic spec v4.6, chapters 6 and 7).
  * Rule ids in comments (CALCDTINT-1, FORECASTDT-2, …) refer to the specification's business rules.
  */
+import { agesFor } from './data/aap-overrides';
 import { addDays, addDuration, IsoDate, maxDate } from './dates';
 import {
   ConditionalSkipRule,
@@ -31,6 +32,8 @@ export interface PatientDose {
 
 export interface EvaluationContext {
   dob: IsoDate;
+  /** The 19th birthday: the AAP's childhood ages apply to dates before it, the CDC's from it on. */
+  adultFrom: IsoDate;
   asOf: IsoDate;
   sex: 'Female' | 'Male' | 'Unknown';
   birthCountry: string;
@@ -113,9 +116,10 @@ function inForce<T extends Dated>(rules: T[], date: IsoDate): T[] {
   );
 }
 
-function ageRuleOn(rule: SeriesDoseRule, date: IsoDate): SeriesAgeRule | undefined {
-  const inForceRules = inForce(rule.ages, date);
-  return inForceRules[0] ?? rule.ages[0];
+/** The age rule in force on `date`: a dose given, or forecast, before the 19th birthday reads the childhood ages. */
+function ageRuleOn(ctx: EvaluationContext, rule: SeriesDoseRule, date: IsoDate): SeriesAgeRule | undefined {
+  const ages = agesFor(rule, date < ctx.adultFrom);
+  return inForce(ages, date)[0] ?? ages[0];
 }
 
 const ageDate = (dob: IsoDate, age?: string): IsoDate | undefined => (age ? addDuration(dob, age) : undefined);
@@ -262,7 +266,7 @@ function evaluateDose(
   }
 
   // 6.4 Age (table 6-15)
-  const age = ageRuleOn(rule, dose.date);
+  const age = ageRuleOn(ctx, rule, dose.date);
   const absMinAgeDate = ageDate(ctx.dob, age?.absMinAge);
   const maxAgeDate = ageDate(ctx.dob, age?.maxAge);
   let ageResult: 'valid' | 'too-young' | 'too-old' = 'valid';
@@ -362,7 +366,7 @@ function forecastDates(
   excludeDoseId?: string
 ): ForecastDates {
   const rule = series.targets[targetIndex].rule;
-  const age = ageRuleOn(rule, referenceDate);
+  const age = ageRuleOn(ctx, rule, referenceDate);
   const minAgeDate = ageDate(ctx.dob, age?.minAge);
   const earliestRecAgeDate = ageDate(ctx.dob, age?.earliestRecAge);
   const latestRecAgeDate = ageDate(ctx.dob, age?.latestRecAge);
@@ -618,5 +622,5 @@ export function seriesFinishDate(ctx: EvaluationContext, series: PatientSeries):
 
 export function lastTargetMaxAgeDate(ctx: EvaluationContext, series: PatientSeries): IsoDate | undefined {
   const last = series.rule.doses[series.rule.doses.length - 1];
-  return ageDate(ctx.dob, ageRuleOn(last, ctx.asOf)?.maxAge);
+  return ageDate(ctx.dob, ageRuleOn(ctx, last, ctx.asOf)?.maxAge);
 }
