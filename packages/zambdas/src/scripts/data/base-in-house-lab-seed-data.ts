@@ -542,6 +542,33 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
+  {
+    name: 'Transcutaneous bilirubin (TcB)',
+    methods: {
+      analyzer: { device: 'Skin meter (transcutaneous bilirubinometer)' },
+    },
+    method: 'Analyzer',
+    device: 'Skin meter (transcutaneous bilirubinometer)',
+    cptCode: [{ code: '88720', display: 'Bilirubin, total, transcutaneous' }],
+    loincCode: ['58941-6'],
+    repeatTest: false,
+    components: [
+      {
+        componentName: 'TcB',
+        loincCode: ['58941-6'],
+        dataType: 'Quantity' as const,
+        normalRange: {
+          unit: 'mg/dL',
+          precision: 1,
+        },
+        display: {
+          type: 'Numeric',
+          nullOption: false,
+        },
+      },
+    ],
+  },
 ];
 
 // console.log('testItems in module:', testItems);
