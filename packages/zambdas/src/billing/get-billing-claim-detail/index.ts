@@ -52,6 +52,7 @@ import { getCLIA } from '../service-facility.helpers';
 import {
   buildClaimRemits,
   CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM,
+  ClinicalPatientIds,
   CODE_SYSTEM_NUBC_REVENUE,
   copySourceId,
   createBillingClient,
@@ -77,6 +78,7 @@ import {
   getTaxonomy,
   readClaimItemDrug,
   readClaimItemOrderingProvider,
+  resolveClinicalPatientIds,
   resolvedPayerId,
   resolvePayersByRef,
   toAddressParts,
@@ -122,14 +124,17 @@ export async function performEffect(
       const encounterId =
         graph.claim.identifier?.find((i) => i.system === ottehrIdentifierSystem('claim-encounter-id'))?.value ?? '';
       // Other claims via Person lookup, its patient payments, and its non-insurance payer (when stamped)
-      const [otherClaims, paymentsByEncounter, nonInsurancePayer] = await Promise.all([
+      const [otherClaims, paymentsByEncounter, nonInsurancePayer, clinicalPatientIds] = await Promise.all([
         fetchOtherClaims(oystehr, graph.patient?.id, claimId),
         encounterId
           ? fetchPatientPaymentsByEncounterIds(oystehr, [encounterId])
           : Promise.resolve(new Map<string, PaymentNotice[]>()),
         resolveNonInsurancePayerDetail(oystehr, graph.claim),
+        graph.patient
+          ? resolveClinicalPatientIds({ oystehr, patient: graph.patient })
+          : Promise.resolve<ClinicalPatientIds>({}),
       ]);
-      return { graph, encounterId, otherClaims, paymentsByEncounter, nonInsurancePayer };
+      return { graph, encounterId, otherClaims, paymentsByEncounter, nonInsurancePayer, clinicalPatientIds };
     })(),
     fetchErasForClaim(oystehr, claimId),
     fetchClaimFirstSubmittedDate(untaggedClient, claimId),
@@ -139,7 +144,8 @@ export async function performEffect(
       : Promise.resolve<Invoice[]>([]),
     fetchNioPaymentsByClaimIds(oystehr, [claimId]),
   ]);
-  const { graph, encounterId, otherClaims, paymentsByEncounter, nonInsurancePayer } = settledValueOrThrow(graphResult);
+  const { graph, encounterId, otherClaims, paymentsByEncounter, nonInsurancePayer, clinicalPatientIds } =
+    settledValueOrThrow(graphResult);
   const { claimResponses, paymentReconciliationById, paymentReconciliationIdByClaimResponseId } =
     settledValueOrThrow(claimResponsesResult);
   const firstSubmittedDate = settledValueOrThrow(firstSubmittedDateResult);
@@ -279,6 +285,8 @@ export async function performEffect(
     patientGender: patient?.gender ?? '',
     patientId: patient?.id ?? '',
     patientOriginalId: copySourceId(patient) ?? '',
+    patientClinicalId: clinicalPatientIds.clinicalId ?? '',
+    patientFriendlyId: clinicalPatientIds.clinicalFriendlyId ?? '',
     patientAddress: formatAddress(patientAddr),
     patientAddressParts: toAddressParts(patientAddr),
     coverageFhirId: coverage?.id ?? '',

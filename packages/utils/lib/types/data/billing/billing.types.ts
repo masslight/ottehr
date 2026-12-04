@@ -567,8 +567,10 @@ export interface ClaimDetailResponse {
   patientDob: string;
   patientGender: string;
   patientId: string;
-  // Clinical Patient behind the claim's working copy (from its source identifier) — used to list coverages.
+  // Billing Patient the claim's working copy was made from (its source reference) — used to list coverages.
   patientOriginalId: string;
+  patientClinicalId: string;
+  patientFriendlyId: string;
   patientAddress: string;
   patientAddressParts: {
     line1: string;
