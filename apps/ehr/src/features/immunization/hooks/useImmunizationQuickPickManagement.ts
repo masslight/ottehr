@@ -6,7 +6,7 @@ import { useApiClients } from 'src/hooks/useAppClients';
 import { sortQuickPicks, useMergedImmunizationQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { BASE_ROUTE_OPTIONS } from 'src/shared/utils/options';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 
 interface UseImmunizationQuickPickManagementProps {
   methods: UseFormReturn;

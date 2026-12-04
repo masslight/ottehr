@@ -18,7 +18,7 @@ import {
   medicationApplianceLocations,
   medicationApplianceRoutes,
 } from 'utils/lib/types/api/medication-administration.types';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 
 interface VaccineInfo {
   vaccine: string;
