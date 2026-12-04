@@ -333,7 +333,7 @@ export async function createAppointment(
     oystehr: oystehr,
     updatePatientRequest,
     createPatientRequest,
-    performPreProcessing: Boolean(user) && !isTestUser(user!),
+    performPreProcessing: Boolean(m2m) || (Boolean(user) && !isTestUser(user!)),
     listRequests,
     newPatientDob: (createPatientRequest?.resource as Patient | undefined)?.birthDate,
     createdBy,
