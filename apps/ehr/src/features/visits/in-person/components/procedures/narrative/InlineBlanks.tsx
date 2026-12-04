@@ -623,6 +623,7 @@ interface TextBlankProps {
   describedBy?: string;
   autoFocus?: boolean;
   disabled?: boolean;
+  onBlur?: () => void;
 }
 
 /** Borderless input that sits in the sentence: numbers and short free text. */
@@ -643,6 +644,7 @@ export const TextBlank: FC<TextBlankProps> = ({
   describedBy,
   autoFocus,
   disabled,
+  onBlur,
 }) => {
   const text = value === undefined ? '' : String(value);
   if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} />;
@@ -655,6 +657,7 @@ export const TextBlank: FC<TextBlankProps> = ({
       autoFocus={autoFocus}
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
+      onBlur={onBlur}
       inputProps={{
         'aria-label': label,
         'aria-invalid': invalid || undefined,

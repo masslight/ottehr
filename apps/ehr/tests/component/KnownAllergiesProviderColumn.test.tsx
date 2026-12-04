@@ -277,6 +277,26 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(agentBlank()).toHaveTextContent('agent/substance');
     });
 
+    it(
+      'clicking outside an empty "Other" box returns the agent/substance blank; typed text stays',
+      { timeout: 30_000 },
+      async () => {
+        const user = userEvent.setup();
+        render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+        await searchAndPick(user, 'Bana', 'Other');
+        expect(screen.getByPlaceholderText('Please specify')).toHaveFocus();
+        await user.click(document.body);
+        expect(screen.queryByPlaceholderText('Please specify')).not.toBeInTheDocument();
+        expect(agentBlank()).toHaveTextContent('agent/substance');
+
+        await searchAndPick(user, 'Bana', 'Other');
+        await user.type(screen.getByPlaceholderText('Please specify'), 'Kiwi');
+        await user.click(document.body);
+        expect(screen.getByPlaceholderText('Please specify')).toHaveValue('Kiwi');
+      }
+    );
+
     it('should rollback on save failure', { timeout: 30_000 }, async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [] };

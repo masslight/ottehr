@@ -464,6 +464,8 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
             placeholder="Please specify"
             value={otherName}
             onChange={(raw) => setOtherName(raw === '' ? null : raw)}
+            // Left empty: back to the agent/substance blank, so the search is there again.
+            onBlur={() => !otherName?.trim() && setOtherName(null)}
             readOnly={false}
             autoFocus
             disabled={Boolean(busyReason)}
