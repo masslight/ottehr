@@ -179,6 +179,17 @@ export default function ReceiveShipmentDialog({
       enqueueSnackbar(`Received ${formatQuantity(quantity, inventory.countedAs)} of ${name} at ${locationName}`, {
         variant: 'success',
       });
+      if (result.manufacturerMismatch) {
+        const { lotManufacturer, shipmentManufacturer } = result.manufacturerMismatch;
+        enqueueSnackbar(
+          `Quantity successfully received. The manufacturer was not changed: lot ${form.lotNumber.trim()} is already recorded as ${
+            lotManufacturer.name
+          }, while ${
+            shipmentManufacturer.name
+          } was selected for this shipment. The existing manufacturer remains assigned to the lot.`,
+          { variant: 'warning', autoHideDuration: 12000 }
+        );
+      }
       onClose();
     } catch (error) {
       console.error('Error receiving shipment', error);

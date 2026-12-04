@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS, MedicationUnitOptions } from '../../../fhir/medication-administration';
+import type { MvxManufacturer } from '../../data/immunization/vaccine-codes';
 import { VaccineFundingSource, VaccineFundingSourceSchema } from '../../data/immunization/vaccine-funding-source';
 import { findCvxVaccine } from '../../data/immunization/vaccine-lookup';
 
@@ -216,8 +217,13 @@ export interface ReceiveExpirationConflict {
   unit: string;
 }
 
+export interface ReceiveManufacturerMismatch {
+  lotManufacturer: MvxManufacturer;
+  shipmentManufacturer: MvxManufacturer;
+}
+
 export type ReceiveMedicationShipmentResponse =
-  | InventoryStockWriteResponse
+  | (InventoryStockWriteResponse & { manufacturerMismatch?: ReceiveManufacturerMismatch })
   | { expirationConflict: ReceiveExpirationConflict };
 
 export const LookupNdcInputSchema = z.object({

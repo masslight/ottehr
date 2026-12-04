@@ -10,14 +10,17 @@ import {
   parseInventoryLot,
   parseInventoryStockEntry,
   withLotDetails,
+  withLotManufacturer,
 } from 'utils/lib/fhir/medication-inventory';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
+  ReceiveManufacturerMismatch,
   ReceiveMedicationShipmentInput,
   ReceiveMedicationShipmentInputSchema,
   ReceiveMedicationShipmentResponse,
 } from 'utils/lib/types/api/config/in-house-medications';
 import { INVENTORY_STAFF_ROLES } from 'utils/lib/types/api/user.types';
+import { MvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-codes';
 import { VACCINE_FUNDING_SOURCE_LABELS } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
@@ -58,6 +61,22 @@ export const index = wrapHandler(
     };
   }
 );
+
+const lotManufacturerOnReceipt = (
+  lot: Medication,
+  shipment: MvxManufacturer | undefined
+): { fill?: MvxManufacturer; mismatch?: ReceiveManufacturerMismatch } => {
+  const recorded = parseInventoryLot(lot);
+  if (!shipment || !recorded) return {};
+  if (!recorded.mvx && !recorded.manufacturer) return { fill: shipment };
+  if (!recorded.mvx || recorded.mvx === shipment.mvx) return {};
+  return {
+    mismatch: {
+      lotManufacturer: { mvx: recorded.mvx, name: recorded.manufacturer ?? recorded.mvx },
+      shipmentManufacturer: shipment,
+    },
+  };
+};
 
 export const performEffect = async (
   oystehr: Oystehr,
@@ -150,6 +169,7 @@ export const performEffect = async (
         vendor,
       };
       let written: { lot: Medication; entry: Observation | undefined };
+      let manufacturerMismatch: ReceiveManufacturerMismatch | undefined;
       if (otherExpiration && confirmedLot && params.expirationConflict === 'correct-existing') {
         const previous = confirmedLot.batch?.expirationDate ?? '';
         const corrected: StockEntryWrite = {
@@ -162,14 +182,21 @@ export const performEffect = async (
           effectiveDateTime: received.effectiveDateTime,
           note: `Expiration changed from ${formatDateForDisplay(previous)} to ${formatDateForDisplay(expirationDate)}`,
         };
+        const { fill, mismatch } = lotManufacturerOnReceipt(confirmedLot, vaccineManufacturer);
+        manufacturerMismatch = mismatch;
         written = await writeInventoryStockEntryOnce(oystehr, confirmedLot, [corrected, received], {
           reviseLot: (lot) =>
-            withLotDetails({ ...lot, batch: { ...lot.batch, expirationDate } }, { vendor, fundingSource }),
+            withLotDetails(
+              { ...(fill ? withLotManufacturer(lot, fill) : lot), batch: { ...lot.batch, expirationDate } },
+              { vendor, fundingSource }
+            ),
           guard,
         });
       } else if (existingLot) {
+        const { fill, mismatch } = lotManufacturerOnReceipt(existingLot, vaccineManufacturer);
+        manufacturerMismatch = mismatch;
         written = await writeInventoryStockEntryOnce(oystehr, existingLot, received, {
-          reviseLot: (lot) => withLotDetails(lot, { vendor, fundingSource }),
+          reviseLot: (lot) => withLotDetails(fill ? withLotManufacturer(lot, fill) : lot, { vendor, fundingSource }),
           guard,
         });
       } else {
@@ -194,7 +221,7 @@ export const performEffect = async (
       const parsedLot = parseInventoryLot(written.lot);
       const parsedEntry = written.entry && parseInventoryStockEntry(written.entry);
       if (!parsedLot || !parsedEntry) throw new Error('Stock entry was written but could not be read back');
-      return { lot: parsedLot, entry: parsedEntry };
+      return { lot: parsedLot, entry: parsedEntry, ...(manufacturerMismatch ? { manufacturerMismatch } : {}) };
     },
     {
       onConflict: (attempt) =>

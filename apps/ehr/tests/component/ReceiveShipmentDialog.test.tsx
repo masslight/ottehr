@@ -355,6 +355,27 @@ describe('Receive Shipment dialog', () => {
       );
     });
 
+    it('warns, beside the usual confirmation, that the lot kept the manufacturer it is recorded under', async () => {
+      vi.mocked(receiveMedicationShipment).mockResolvedValue({
+        manufacturerMismatch: {
+          lotManufacturer: { mvx: 'PMC', name: 'Sanofi Pasteur' },
+          shipmentManufacturer: { mvx: 'MSD', name: 'Merck and Co., Inc.' },
+        },
+      } as never);
+      const user = userEvent.setup();
+      await fillLot(user);
+      await chooseFundingSource(user, 'VFC');
+
+      await user.click(screen.getByRole('button', { name: 'Receive 10 Doses' }));
+
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(enqueueSnackbar).toHaveBeenCalledWith('Received 10 doses of MMR at Main Street', { variant: 'success' });
+      expect(enqueueSnackbar).toHaveBeenCalledWith(
+        'Quantity successfully received. The manufacturer was not changed: lot Y0112 is already recorded as Sanofi Pasteur, while Merck and Co., Inc. was selected for this shipment. The existing manufacturer remains assigned to the lot.',
+        { variant: 'warning', autoHideDuration: 12000 }
+      );
+    });
+
     it('offers the manufacturers list for the manufacturer, with none picked to begin with', async () => {
       const user = userEvent.setup();
       expect(screen.getByTestId(dataTestIds.receiveShipmentDialog.manufacturerSelect)).toContainElement(manufacturer());

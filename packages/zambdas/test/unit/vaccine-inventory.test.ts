@@ -15,7 +15,6 @@ import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
   AdjustMedicationInventoryInput,
   InHouseMedicationInventory,
-  InventoryStockWriteResponse,
   ReceiveMedicationShipmentInputSchema,
   ReceiveMedicationShipmentResponse,
   VACCINE_DEFAULT_INVENTORY,
@@ -246,7 +245,9 @@ const receiveBody = {
 };
 
 describe('receive-medication-shipment for a vaccine', () => {
-  const written = (result: ReceiveMedicationShipmentResponse): InventoryStockWriteResponse => {
+  const written = (
+    result: ReceiveMedicationShipmentResponse
+  ): Exclude<ReceiveMedicationShipmentResponse, { expirationConflict: unknown }> => {
     if ('expirationConflict' in result) throw new Error('expected a write, got an expiration conflict');
     return result;
   };
@@ -570,6 +571,182 @@ describe('receive-medication-shipment for a vaccine', () => {
       );
 
       expect(result.lot).toMatchObject({ lotNumber: 'Y0112', expirationDate: '2028-01-01', fundingSource: 'private' });
+    });
+  });
+
+  describe('the manufacturer of the lot a shipment goes into', () => {
+    const merck = { mvx: 'MSD', name: 'Merck and Co., Inc.' };
+    const sanofi = { mvx: 'PMC', name: 'Sanofi Pasteur' };
+    const pfizer = { mvx: 'PFR', name: 'Pfizer, Inc' };
+    const madeBy = ({ mvx, name }: { mvx: string; name: string }): Partial<InventoryLotInput> => ({
+      mvx,
+      manufacturer: name,
+    });
+
+    const lotWritten = (oystehr: MockOystehr, lotId: string, call = 0): Medication =>
+      oystehr.fhir.transaction.mock.calls[call][0].requests.find((r: any) => r.url === `/Medication/${lotId}`)
+        ?.resource;
+    const mvxCodes = (lot: Medication): (string | undefined)[] =>
+      (lot.code?.coding ?? []).filter((coding) => coding.system === MVX_CODE_SYSTEM_URL).map((coding) => coding.code);
+
+    it('receives a shipment from another manufacturer into the lot, keeps the manufacturer the lot has, and says so', async () => {
+      const oystehr = makeMockOystehr({ lots: [vaccineLot('lot-1', 8)], ledger: [received('lot-1', 8)] });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+
+      const result = written(await receivePerformEffect(oystehr, { ...receiveBody, mvx: sanofi.mvx }, performer));
+
+      expect(result.lot).toMatchObject({ id: 'lot-1', onHand: 18, manufacturer: merck.name, mvx: merck.mvx });
+      expect(result.entry).toMatchObject({ type: 'received', quantity: 10 });
+      expect(result.manufacturerMismatch).toEqual({ lotManufacturer: merck, shipmentManufacturer: sanofi });
+      expect(lotWritten(oystehr, 'lot-1').manufacturer).toEqual({ display: merck.name });
+      expect(mvxCodes(lotWritten(oystehr, 'lot-1'))).toEqual([merck.mvx]);
+    });
+
+    it('says nothing about the manufacturer when the shipment is from the one the lot has, and leaves it as it was', async () => {
+      const lot = vaccineLot('lot-1', 8);
+      const oystehr = makeMockOystehr({ lots: [lot], ledger: [received('lot-1', 8)] });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+
+      const result = written(await receivePerformEffect(oystehr, receiveBody, performer));
+
+      expect(result).not.toHaveProperty('manufacturerMismatch');
+      expect(result.lot).toMatchObject({ onHand: 18 });
+      expect(lotWritten(oystehr, 'lot-1').manufacturer).toEqual(lot.manufacturer);
+      expect(lotWritten(oystehr, 'lot-1').code).toEqual(lot.code);
+    });
+
+    it('gives a lot with no manufacturer recorded the one the shipment is from, by name and MVX code, without a warning', async () => {
+      const oystehr = makeMockOystehr({
+        lots: [vaccineLot('lot-1', 8, { manufacturer: undefined, mvx: undefined })],
+        ledger: [received('lot-1', 8)],
+      });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+
+      const result = written(await receivePerformEffect(oystehr, { ...receiveBody, mvx: sanofi.mvx }, performer));
+
+      expect(result).not.toHaveProperty('manufacturerMismatch');
+      expect(result.lot).toMatchObject({ onHand: 18, manufacturer: sanofi.name, mvx: sanofi.mvx });
+      expect(mvxCodes(lotWritten(oystehr, 'lot-1'))).toEqual([sanofi.mvx]);
+    });
+
+    it('leaves a lot that has a manufacturer name but no MVX code as it is, without guessing a code or warning', async () => {
+      const oystehr = makeMockOystehr({
+        lots: [vaccineLot('lot-1', 8, { manufacturer: 'Merck', mvx: undefined })],
+        ledger: [received('lot-1', 8)],
+      });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+
+      const result = written(await receivePerformEffect(oystehr, { ...receiveBody, mvx: sanofi.mvx }, performer));
+
+      expect(result).not.toHaveProperty('manufacturerMismatch');
+      expect(result.lot).toMatchObject({ onHand: 18, manufacturer: 'Merck' });
+      expect(result.lot).not.toHaveProperty('mvx');
+      expect(mvxCodes(lotWritten(oystehr, 'lot-1'))).toEqual([]);
+    });
+
+    it('creates a new lot under another expiration date with the manufacturer of the shipment, whatever the lot of the same number has, without a warning', async () => {
+      const oystehr = makeMockOystehr({
+        lots: [vaccineLot('lot-1', 8, madeBy(sanofi))],
+        ledger: [received('lot-1', 8)],
+      });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+
+      const result = written(
+        await receivePerformEffect(
+          oystehr,
+          { ...receiveBody, expirationDate: '2028-01-01', expirationConflict: 'separate-lot' },
+          performer
+        )
+      );
+
+      expect(result).not.toHaveProperty('manufacturerMismatch');
+      expect(result.lot).toMatchObject({ expirationDate: '2028-01-01', manufacturer: merck.name, mvx: merck.mvx });
+      expect(lotWritten(oystehr, 'lot-1')).toBeUndefined();
+    });
+
+    it('compares the manufacturer only with the lot of the same expiration date, not with another lot of its number', async () => {
+      const oystehr = makeMockOystehr({
+        lots: [vaccineLot('lot-1', 8), vaccineLot('lot-2', 5, { ...madeBy(sanofi), expirationDate: '2028-01-01' })],
+        ledger: [received('lot-1', 8)],
+      });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+
+      const result = written(await receivePerformEffect(oystehr, receiveBody, performer));
+
+      expect(result).not.toHaveProperty('manufacturerMismatch');
+      expect(result.lot).toMatchObject({ id: 'lot-1', manufacturer: merck.name, mvx: merck.mvx });
+      expect(lotWritten(oystehr, 'lot-2')).toBeUndefined();
+    });
+
+    it('compares the manufacturer with the lot whose expiration date staff correct', async () => {
+      const oystehr = makeMockOystehr({
+        lots: [vaccineLot('lot-1', 8, madeBy(sanofi))],
+        ledger: [received('lot-1', 8)],
+      });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+
+      const result = written(
+        await receivePerformEffect(
+          oystehr,
+          { ...receiveBody, expirationDate: '2028-01-01', expirationConflict: 'correct-existing', lotId: 'lot-1' },
+          performer
+        )
+      );
+
+      expect(result.manufacturerMismatch).toEqual({ lotManufacturer: sanofi, shipmentManufacturer: merck });
+      expect(result.lot).toMatchObject({
+        id: 'lot-1',
+        expirationDate: '2028-01-01',
+        onHand: 18,
+        manufacturer: sanofi.name,
+        mvx: sanofi.mvx,
+      });
+      expect(mvxCodes(lotWritten(oystehr, 'lot-1'))).toEqual([sanofi.mvx]);
+    });
+
+    it('after a version conflict, decides on the manufacturer the lot has by then, and keeps one written meanwhile', async () => {
+      const lots = [vaccineLot('lot-1', 8, { manufacturer: undefined, mvx: undefined })];
+      const oystehr = makeMockOystehr({ lots, ledger: [received('lot-1', 8)] });
+      oystehr.fhir.get.mockResolvedValue(vaccine);
+      oystehr.fhir.transaction.mockImplementationOnce(async () => {
+        lots[0] = vaccineLot('lot-1', 8, madeBy(pfizer));
+        throw Object.assign(new Error('412 Precondition Failed'), { code: 412 });
+      });
+
+      const result = written(await receivePerformEffect(oystehr, receiveBody, performer));
+
+      expect(oystehr.fhir.transaction).toHaveBeenCalledTimes(2);
+      expect(mvxCodes(lotWritten(oystehr, 'lot-1', 0))).toEqual([merck.mvx]);
+      expect(lotWritten(oystehr, 'lot-1', 1).manufacturer).toEqual({ display: pfizer.name });
+      expect(mvxCodes(lotWritten(oystehr, 'lot-1', 1))).toEqual([pfizer.mvx]);
+      expect(result.manufacturerMismatch).toEqual({ lotManufacturer: pfizer, shipmentManufacturer: merck });
+    });
+
+    it('leaves the manufacturer of a medication lot as it was, whatever the shipment carries', async () => {
+      const lot = { ...medicationLot, meta: { ...medicationLot.meta, versionId: '2' } };
+      const oystehr = makeMockOystehr({ lots: [lot], ledger: [received('med-lot', 6, 'vial')] });
+      oystehr.fhir.get.mockResolvedValue(medication);
+
+      const result = written(
+        await receivePerformEffect(
+          oystehr,
+          {
+            ...receiveBody,
+            medicationId: 'ondansetron',
+            lotNumber: 'A123',
+            expirationDate: '2027-03-31',
+            manufacturer: 'Fresenius Kabi',
+            mvx: sanofi.mvx,
+          },
+          performer
+        )
+      );
+
+      expect(result).not.toHaveProperty('manufacturerMismatch');
+      expect(result.lot).toMatchObject({ id: 'med-lot', onHand: 16 });
+      expect(result.lot.manufacturer).toBeUndefined();
+      expect(lotWritten(oystehr, 'med-lot').manufacturer).toBeUndefined();
+      expect(mvxCodes(lotWritten(oystehr, 'med-lot'))).toEqual([]);
     });
   });
 });
