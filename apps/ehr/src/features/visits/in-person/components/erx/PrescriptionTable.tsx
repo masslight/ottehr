@@ -1,6 +1,7 @@
 import BlockIcon from '@mui/icons-material/Block';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
 import ReplayIcon from '@mui/icons-material/Replay';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { Alert, Box, Button, Chip, CircularProgress, IconButton, Paper, Tooltip, Typography } from '@mui/material';
 import { Stack } from '@mui/system';
@@ -142,7 +143,12 @@ const TakingChip: FC<{ prescription: PrescribedMedicationDTO; onToggle: () => vo
       <span>
         <Chip
           size="small"
-          label={label}
+          label={
+            <Stack component="span" direction="row" alignItems="center" gap="3px">
+              {label}
+              <SwapHorizIcon sx={{ fontSize: 14, opacity: 0.8 }} />
+            </Stack>
+          }
           disabled={!!unavailable}
           onClick={onToggle}
           sx={{
