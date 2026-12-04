@@ -1,3 +1,4 @@
+import { useAuth0 } from '@auth0/auth0-react';
 import Oystehr from '@oystehr/sdk';
 import { useEffect } from 'react';
 import { getSelectors } from 'utils/lib/store';
@@ -14,6 +15,7 @@ const useApiClientsStore = create<ApiClientsState>()(() => ({
 
 export function useApiClients(): ApiClientsState {
   const token = useAuthToken();
+  const { getAccessTokenSilently } = useAuth0();
   const { oystehrZambda } = getSelectors(useApiClientsStore, ['oystehrZambda']);
 
   useEffect(() => {
@@ -24,6 +26,11 @@ export function useApiClients(): ApiClientsState {
         projectApiUrl: import.meta.env.VITE_APP_PROJECT_API_ZAMBDA_URL,
         projectId: import.meta.env.VITE_APP_PROJECT_ID,
         retry: { retries: 0 },
+        fetch: async (request: Request): Promise<Response> => {
+          const headers = new Headers(request.headers);
+          headers.set('Authorization', `Bearer ${await getAccessTokenSilently()}`);
+          return fetch(new Request(request, { headers }));
+        },
       };
       if (import.meta.env.VITE_APP_IS_LOCAL === 'true') {
         config.services = {
@@ -32,7 +39,7 @@ export function useApiClients(): ApiClientsState {
       }
       useApiClientsStore.setState({ oystehrZambda: new Oystehr(config) });
     }
-  }, [oystehrZambda, token]);
+  }, [getAccessTokenSilently, oystehrZambda, token]);
 
   return { oystehrZambda };
 }
