@@ -3,6 +3,7 @@ import { Operation } from 'fast-json-patch';
 import { Extension } from 'fhir/r4b';
 import { getPresignedURL } from 'utils/lib/helpers/presigned-file-url/helpers';
 import { Secrets } from 'utils/lib/secrets';
+import { OCR_SOURCE_IMAGE_UNAVAILABLE_ERROR } from 'utils/lib/types/errors';
 import { assertZ3UrlInProject } from '../../shared/presigned-file-urls/helpers';
 
 /**
@@ -123,9 +124,11 @@ export function extractFieldsWithAllNullFold<TFields>(
  * back to the DocumentReference attachment's own recorded contentType before defaulting to
  * image/jpeg, rather than treating a real image as unsupported.
  *
- * Throws on any failure — a download failure is often transient (network blip, presigned url
- * race), so callers should let this propagate rather than swallowing it into a 200 that would
- * strand the DocumentReference unprocessed.
+ * Throws on any failure so callers don't swallow it into a 200 that would strand the
+ * DocumentReference unprocessed. A 4xx from storage (403/404: object missing or inaccessible — retrying
+ * won't change it; 408/429 excepted) or an empty body is a permanent input problem and throws an
+ * OCR_SOURCE_IMAGE_UNAVAILABLE APIError (422), not a bare Error that surfaces as a 500. 5xx and
+ * network failures stay plain errors: those are the transient ones.
  */
 export async function downloadOcrSourceImage(input: {
   attachmentUrl: string;
@@ -138,13 +141,30 @@ export async function downloadOcrSourceImage(input: {
   const presignedUrl = await getPresignedURL(attachmentUrl, token);
   const imageResponse = await fetch(presignedUrl);
   if (!imageResponse.ok) {
-    throw new Error(`Failed to download image at ${attachmentUrl}: HTTP ${imageResponse.status}`);
+    const { status } = imageResponse;
+    if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+      console.error(`Image download rejected by storage: HTTP ${status} for ${attachmentUrl}`);
+      throw OCR_SOURCE_IMAGE_UNAVAILABLE_ERROR(`storage returned HTTP ${status}`);
+    }
+    throw new Error(`Failed to download image at ${attachmentUrl}: HTTP ${status}`);
   }
   const bytes = Buffer.from(await imageResponse.arrayBuffer());
+  assertNonEmptyImage(bytes);
   const fetchedContentType = imageResponse.headers.get('Content-Type')?.split(';')[0].trim();
   const mimeType =
     fetchedContentType && fetchedContentType !== 'application/octet-stream'
       ? fetchedContentType
       : fallbackContentType?.split(';')[0].trim() ?? 'image/jpeg';
   return { bytes, mimeType };
+}
+
+/**
+ * An empty image becomes an empty `inlineData.data`, which Vertex rejects with a 400
+ * ("empty inlineData parameter") — after the model-call retry ladder, and as a 500. Catch it before
+ * the model call instead.
+ */
+export function assertNonEmptyImage(bytes: Buffer): void {
+  if (bytes.length === 0) {
+    throw OCR_SOURCE_IMAGE_UNAVAILABLE_ERROR('the image file is empty');
+  }
 }
