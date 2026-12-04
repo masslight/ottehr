@@ -153,7 +153,9 @@ export const CAPABILITIES = {
   Prefer the specific agent or class for other drug allergies ("penicillin" → Penicillins).
   REACTIONS: list each reaction stated for this allergen ("penicillin gave her hives" → reactions
   ["hives"]), picked from the listed values only; leave it out when no reaction is stated. An allergen
-  already on the chart with a newly stated reaction is still an add-allergy, carrying that reaction.`,
+  already on the chart with a newly stated reaction is still an add-allergy, carrying that reaction.
+  Swelling of the lips, tongue, face or throat is "swelling (angioedema)"; plain "swelling" is only for
+  other places, such as the ankles.`,
   },
 
   'add-condition': {
