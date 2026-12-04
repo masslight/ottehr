@@ -9,6 +9,8 @@ export interface AllergyReactionOption {
   codes: readonly Coding[];
   /** Can mean a life-threatening reaction: shown red on the Allergies screen. */
   dangerous?: boolean;
+  /** Other words staff type for it: the Allergies screen's reaction search only, never saved or shown. */
+  searchWords?: readonly string[];
 }
 
 const snomed = (code: string, display: string): Coding => ({ system: SNOMED_CODE_SYSTEM, code, display });
@@ -27,7 +29,9 @@ export const ALLERGY_REACTIONS: readonly AllergyReactionOption[] = [
     codes: [snomed('267036007', 'Shortness of breath'), snomed('56018004', 'Wheezing')],
     dangerous: true,
   },
+  { label: 'swelling', codes: [snomed('65124004', 'Swelling')] },
   { label: 'swelling (angioedema)', codes: [snomed('41291007', 'Angioedema')], dangerous: true },
+  { label: 'upset stomach', codes: [snomed('162059005', 'Upset stomach')] },
 ];
 
 /** Asked, and the patient didn't know. Saved as DataAbsentReason "unknown", never with a SNOMED code. */

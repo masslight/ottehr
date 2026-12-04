@@ -339,11 +339,15 @@ describe('KnownAllergiesProviderColumn', () => {
         'rash',
         'runny nose / sneezing',
         'shortness of breath / wheezing',
+        'swelling',
         'swelling (angioedema)',
+        'upset stomach',
         'unknown / patient unsure',
       ]);
       expect(option('hives')).toHaveAttribute('aria-selected', 'true');
       expect(within(option('anaphylaxis')).getByText('anaphylaxis')).toHaveStyle({ color: 'rgb(198, 40, 40)' });
+      expect(within(option('swelling')).getByText('swelling')).not.toHaveStyle({ color: 'rgb(198, 40, 40)' });
+      expect(within(option('upset stomach')).getByText('upset stomach')).not.toHaveStyle({ color: 'rgb(198, 40, 40)' });
     });
 
     it('saves the whole allergy with its reactions when the list closes', async () => {

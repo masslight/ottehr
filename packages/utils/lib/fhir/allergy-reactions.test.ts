@@ -27,7 +27,9 @@ describe('reaction list', () => {
       'rash',
       'runny nose / sneezing',
       'shortness of breath / wheezing',
+      'swelling',
       'swelling (angioedema)',
+      'upset stomach',
     ]);
     expect(Object.fromEntries(ALLERGY_REACTIONS.map((r) => [r.label, r.codes.map((c) => c.code)]))).toEqual({
       anaphylaxis: ['39579001'],
@@ -38,7 +40,9 @@ describe('reaction list', () => {
       rash: ['271807003'],
       'runny nose / sneezing': ['64531003', '76067001'],
       'shortness of breath / wheezing': ['267036007', '56018004'],
+      swelling: ['65124004'],
       'swelling (angioedema)': ['41291007'],
+      'upset stomach': ['162059005'],
     });
     expect(ALLERGY_REACTIONS.every((r) => r.codes.every((c) => c.system === SNOMED))).toBe(true);
   });
@@ -103,6 +107,20 @@ describe('FHIR round trip', () => {
     expect(allergyReactionsToFhir([])).toBeUndefined();
     expect(allergyReactionsToFhir(undefined)).toBeUndefined();
     expect(allergyReactionsFromFhir(undefined)).toEqual([]);
+  });
+
+  it('codes "swelling", "swelling (angioedema)" and "upset stomach" apart and reads each back', () => {
+    const fhir = allergyReactionsToFhir(['Upset stomach', 'swelling (angioedema)', 'SWELLING']);
+    expect(fhir).toEqual([
+      {
+        manifestation: [
+          { coding: [{ system: SNOMED, code: '65124004', display: 'Swelling' }] },
+          { coding: [{ system: SNOMED, code: '41291007', display: 'Angioedema' }] },
+          { coding: [{ system: SNOMED, code: '162059005', display: 'Upset stomach' }] },
+        ],
+      },
+    ]);
+    expect(allergyReactionsFromFhir(fhir)).toEqual(['swelling', 'swelling (angioedema)', 'upset stomach']);
   });
 
   it('reads a two-code item from either of its codes as one item', () => {
