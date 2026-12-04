@@ -438,6 +438,39 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
+    it('search words find their list item, and are not offered as a typed reaction', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      const rows = (): (string | null)[] =>
+        within(screen.getByRole('listbox', { name: 'Reactions' }))
+          .getAllByRole('option')
+          .map((row) => row.textContent);
+
+      await user.type(search, 'Urticaria');
+      expect(rows()).toEqual(['hives', 'unknown / patient unsure']);
+
+      await user.clear(search);
+      await user.type(search, 'sob');
+      expect(rows()).toEqual(['shortness of breath / wheezing', 'unknown / patient unsure']);
+
+      await user.clear(search);
+      await user.type(search, 'throat');
+      expect(rows()).toEqual(['swelling (angioedema)', 'Use “throat”', 'unknown / patient unsure']);
+
+      await user.clear(search);
+      await user.type(search, 'GI upset');
+      await user.click(option('upset stomach'));
+      await user.click(document.body);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ reactions: ['upset stomach'] })] },
+        expect.any(Object)
+      );
+    });
+
     it('the note box saves the reactions the allergy has now, not those from when the switch last changed', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy([], false)] };

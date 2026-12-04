@@ -3,6 +3,7 @@ import {
   addsAllergyReactions,
   ALLERGY_REACTION_UNKNOWN,
   ALLERGY_REACTIONS,
+  allergyReactionMatchesSearch,
   allergyReactionsFromFhir,
   allergyReactionsToFhir,
   findCurrentAllergy,
@@ -53,6 +54,43 @@ describe('reaction list', () => {
       'shortness of breath / wheezing',
       'swelling (angioedema)',
     ]);
+  });
+});
+
+describe('reaction search', () => {
+  it('has the agreed search words, and they are search-only (never saved, never a label)', () => {
+    expect(
+      Object.fromEntries(ALLERGY_REACTIONS.filter((r) => r.searchWords).map((r) => [r.label, r.searchWords]))
+    ).toEqual({
+      anaphylaxis: ['anaphylactic'],
+      hives: ['urticaria', 'welts'],
+      itching: ['pruritus', 'itchy'],
+      'nausea / vomiting': ['throwing up'],
+      'shortness of breath / wheezing': ['SOB', 'dyspnea'],
+      'swelling (angioedema)': ['lip swelling', 'tongue swelling', 'throat swelling'],
+      'upset stomach': ['GI upset', 'stomach ache'],
+    });
+    expect(allergyReactionsToFhir(['hives'])).toEqual(allergyReactionsToFhir(['Hives']));
+    expect(JSON.stringify(allergyReactionsToFhir(ALLERGY_REACTIONS.map((r) => r.label)))).not.toMatch(
+      /urticaria|welts|pruritus|dyspnea|GI upset/
+    );
+  });
+
+  it('matches the name or a search word, anywhere in it, ignoring capitals', () => {
+    expect(allergyReactionMatchesSearch('hives', 'URTIC')).toBe(true);
+    expect(allergyReactionMatchesSearch('hives', 'hiv')).toBe(true);
+    expect(allergyReactionMatchesSearch('shortness of breath / wheezing', 'sob')).toBe(true);
+    expect(allergyReactionMatchesSearch('swelling (angioedema)', 'throat')).toBe(true);
+    expect(allergyReactionMatchesSearch('upset stomach', 'stomach ache')).toBe(true);
+    expect(allergyReactionMatchesSearch('rash', 'urticaria')).toBe(false);
+    expect(allergyReactionMatchesSearch('swollen lips', 'lips')).toBe(true);
+    expect(allergyReactionMatchesSearch('rash', '')).toBe(true);
+  });
+
+  it('exact asks for the whole name or search word', () => {
+    expect(allergyReactionMatchesSearch('hives', ' Welts ', true)).toBe(true);
+    expect(allergyReactionMatchesSearch('hives', 'welt', true)).toBe(false);
+    expect(allergyReactionMatchesSearch('hives', 'HIVES', true)).toBe(true);
   });
 });
 

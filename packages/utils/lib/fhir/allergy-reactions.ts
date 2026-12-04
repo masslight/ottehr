@@ -17,21 +17,27 @@ const snomed = (code: string, display: string): Coding => ({ system: SNOMED_CODE
 
 /** Alphabetical: this is the order reactions are listed and saved in everywhere. */
 export const ALLERGY_REACTIONS: readonly AllergyReactionOption[] = [
-  { label: 'anaphylaxis', codes: [snomed('39579001', 'Anaphylaxis')], dangerous: true },
+  { label: 'anaphylaxis', codes: [snomed('39579001', 'Anaphylaxis')], dangerous: true, searchWords: ['anaphylactic'] },
   { label: 'diarrhea', codes: [snomed('62315008', 'Diarrhea')] },
-  { label: 'hives', codes: [snomed('247472004', 'Hives')] },
-  { label: 'itching', codes: [snomed('418363000', 'Itching of skin')] },
-  { label: 'nausea / vomiting', codes: [snomed('16932000', 'Nausea and vomiting')] },
+  { label: 'hives', codes: [snomed('247472004', 'Hives')], searchWords: ['urticaria', 'welts'] },
+  { label: 'itching', codes: [snomed('418363000', 'Itching of skin')], searchWords: ['pruritus', 'itchy'] },
+  { label: 'nausea / vomiting', codes: [snomed('16932000', 'Nausea and vomiting')], searchWords: ['throwing up'] },
   { label: 'rash', codes: [snomed('271807003', 'Rash')] },
   { label: 'runny nose / sneezing', codes: [snomed('64531003', 'Nasal discharge'), snomed('76067001', 'Sneezing')] },
   {
     label: 'shortness of breath / wheezing',
     codes: [snomed('267036007', 'Shortness of breath'), snomed('56018004', 'Wheezing')],
     dangerous: true,
+    searchWords: ['SOB', 'dyspnea'],
   },
   { label: 'swelling', codes: [snomed('65124004', 'Swelling')] },
-  { label: 'swelling (angioedema)', codes: [snomed('41291007', 'Angioedema')], dangerous: true },
-  { label: 'upset stomach', codes: [snomed('162059005', 'Upset stomach')] },
+  {
+    label: 'swelling (angioedema)',
+    codes: [snomed('41291007', 'Angioedema')],
+    dangerous: true,
+    searchWords: ['lip swelling', 'tongue swelling', 'throat swelling'],
+  },
+  { label: 'upset stomach', codes: [snomed('162059005', 'Upset stomach')], searchWords: ['GI upset', 'stomach ache'] },
 ];
 
 /** Asked, and the patient didn't know. Saved as DataAbsentReason "unknown", never with a SNOMED code. */
@@ -50,6 +56,13 @@ export const findAllergyReaction = (name: string): AllergyReactionOption | undef
   ALLERGY_REACTIONS.find((reaction) => sameText(reaction.label, name));
 
 export const isUnknownAllergyReaction = (name: string): boolean => sameText(name, ALLERGY_REACTION_UNKNOWN);
+
+/** The reaction search on the Allergies screen: the name or one of its search words contains the typed
+ * text; `exact` asks for the whole name or search word (capitals don't count). */
+export const allergyReactionMatchesSearch = (name: string, search: string, exact = false): boolean =>
+  [name, ...(findAllergyReaction(name)?.searchWords ?? [])].some((word) =>
+    exact ? sameText(word, search) : word.toLowerCase().includes(search.trim().toLowerCase())
+  );
 
 export const isDangerousAllergyReaction = (name: string): boolean => Boolean(findAllergyReaction(name)?.dangerous);
 

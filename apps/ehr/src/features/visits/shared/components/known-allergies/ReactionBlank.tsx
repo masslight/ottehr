@@ -5,6 +5,7 @@ import { formatList } from 'src/shared/utils/formatList';
 import {
   ALLERGY_REACTION_UNKNOWN,
   ALLERGY_REACTIONS,
+  allergyReactionMatchesSearch,
   findAllergyReaction,
   isDangerousAllergyReaction,
   isUnknownAllergyReaction,
@@ -79,8 +80,9 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
   const picked = (name: string): boolean => draft.some((reaction) => sameText(reaction, name));
   const typedReactions = draft.filter((name) => !findAllergyReaction(name) && !isUnknownAllergyReaction(name));
   const all = [...ALLERGY_REACTIONS.map((reaction) => reaction.label), ...typedReactions];
-  const shown = all.filter((name) => !typed || name.toLowerCase().includes(typed.toLowerCase()));
-  const showUse = Boolean(typed) && !all.some((name) => sameText(name, typed));
+  const shown = all.filter((name) => allergyReactionMatchesSearch(name, typed));
+  // A search word names its list item, so it isn't offered as a typed reaction.
+  const showUse = Boolean(typed) && !all.some((name) => allergyReactionMatchesSearch(name, typed, true));
 
   const toggle = (name: string): void => {
     const others = draft.filter((reaction) => !isUnknownAllergyReaction(reaction));
