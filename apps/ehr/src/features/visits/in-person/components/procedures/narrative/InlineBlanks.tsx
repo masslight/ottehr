@@ -81,11 +81,19 @@ const ghostSx = (theme: Theme): Record<string, unknown> => ({
   '&:hover': { backgroundColor: theme.palette.action.hover, color: theme.palette.text.primary },
 });
 
-const ReadOnlyBlank: FC<{ label: string; value?: string; dataTestId?: string }> = ({ label, value, dataTestId }) => (
+const ReadOnlyBlank: FC<{ label: string; value?: string; dataTestId?: string; multiline?: boolean }> = ({
+  label,
+  value,
+  dataTestId,
+  multiline,
+}) => (
   <Box
     component="span"
     data-testid={dataTestId}
-    sx={(theme) => (value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' })}
+    sx={(theme) => ({
+      ...(value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' }),
+      ...(multiline && { whiteSpace: 'pre-wrap' }),
+    })}
   >
     {value || `[${label}]`}
   </Box>
@@ -585,6 +593,8 @@ interface TextBlankProps {
   max?: number;
   step?: number;
   width?: string;
+  /** Free text that wraps onto more lines and grows as it is typed (text only). */
+  multiline?: boolean;
   dataTestId?: string;
   invalid?: boolean;
   describedBy?: string;
@@ -603,16 +613,19 @@ export const TextBlank: FC<TextBlankProps> = ({
   max,
   step,
   width,
+  multiline,
   dataTestId,
   invalid,
   describedBy,
 }) => {
   const text = value === undefined ? '' : String(value);
-  if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} />;
+  const grows = multiline && kind === 'text';
+  if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} multiline={grows} />;
   const placeholder = placeholderProp ?? label;
   return (
     <InputBase
-      type={kind}
+      type={grows ? undefined : kind}
+      multiline={grows}
       value={text}
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
@@ -639,6 +652,17 @@ export const TextBlank: FC<TextBlankProps> = ({
             ...(text ? { ...filledSx(theme), padding: '1px 2px' } : {}),
             ...(kind === 'number' ? numberInputSx : {}),
           },
+          // A growing blank renders a textarea: it takes the same look, and its first line sits on the sentence's
+          // baseline like the other blanks.
+          ...(grows
+            ? {
+                '& textarea': {
+                  ...(inline['& input'] as Record<string, unknown>),
+                  ...(text ? { ...filledSx(theme), padding: '1px 2px' } : {}),
+                },
+                verticalAlign: 'baseline',
+              }
+            : {}),
           maxWidth: '100%',
           // The box hugs its content: the placeholder at first, then whatever is typed.
           width: width ?? `calc(${(text || placeholder).length + 1}ch + 8px)`,
@@ -764,7 +788,8 @@ const JOIN = '\u2060';
 /** Inputs and pickers are atomic inlines: browsers may still break right after them, joiner or not, so
  * those blanks and their punctuation share a no-break wrapper. Text blanks keep wrapping internally. */
 const isAtomicBlank = (node: ReactNode): boolean =>
-  isValidElement(node) && (node.type === TextBlank || node.type === DateTimeBlank || node.type === ClockTimeBlank);
+  isValidElement<{ multiline?: boolean }>(node) &&
+  ((node.type === TextBlank && !node.props.multiline) || node.type === DateTimeBlank || node.type === ClockTimeBlank);
 
 /** Flattens fragments and keeps punctuation with its blank: a trailing ". " or ")" is joined to the
  * blank before it and an opening "(" to the blank after it, so a line never starts with a full stop or

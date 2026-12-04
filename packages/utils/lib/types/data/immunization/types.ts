@@ -1,4 +1,8 @@
 export interface ImmunizationOrderDetails {
+  /**
+   * The vaccine. `id` is its CVX code in the vaccine list (CVX_VACCINES). An order placed before that list
+   * existed keeps the id of the Medication resource it was ordered from, which the list does not have.
+   */
   medication: {
     id: string;
     name: string;
@@ -32,7 +36,9 @@ export interface ImmunizationEmergencyContact {
 export interface ImmunizationOrderAdministrationDetails {
   lot: string;
   expDate: string;
+  /** The manufacturer's MVX code; its name is the order's `details.manufacturer`. */
   mvx: string;
+  /** The vaccine's CVX code. The server records it from the order's vaccine, so no request carries it. */
   cvx: string;
   cptCodes?: { code: string; display: string }[];
   ndc: string;
@@ -59,7 +65,7 @@ export type InputImmunizationOrderDetails = Omit<ImmunizationOrderDetails, 'orde
 
 // Administration fields that can be entered at order time, before administration
 export type InputImmunizationOrderAdministrationDetails = Partial<
-  Omit<ImmunizationOrderAdministrationDetails, 'administeredProvider' | 'emergencyContact'>
+  Omit<ImmunizationOrderAdministrationDetails, 'administeredProvider' | 'emergencyContact' | 'cvx'>
 >;
 
 export interface CreateUpdateImmunizationOrderRequest {
@@ -88,7 +94,7 @@ export interface AdministerImmunizationOrderRequest {
   type: 'administered' | 'administered-partly' | 'administered-not';
   reason?: string;
   details: InputImmunizationOrderDetails;
-  administrationDetails: Omit<ImmunizationOrderAdministrationDetails, 'administeredProvider'>;
+  administrationDetails: Omit<ImmunizationOrderAdministrationDetails, 'administeredProvider' | 'cvx'>;
 }
 
 export interface CancelImmunizationOrderRequest {
