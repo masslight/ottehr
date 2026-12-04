@@ -195,7 +195,7 @@ describe('Leo Okafor, DOB 2021-09-14, new-patient catch-up visit on 2026-11-10',
   it('DTaP: at 5 y with 3 doses the 15-month dose is skipped and the 4–6 y dose is due', () => {
     const dtap = group(leo, 'dtap');
     expect(dtap.doses.filter((d) => d.counted)).toHaveLength(3);
-    expect(dtap.notNeeded).toEqual([4]);
+    expect(dtap.notNeeded).toEqual([]);
     expect(dtap.notes).toContain('Dose is not required for those 4 years or older');
     expect(dtap.status).toBe('due');
     expect(dtap.next).toMatchObject({ n: 4, earliest: '2025-09-14', recommended: '2025-09-14', pastDue: '2028-09-13' });

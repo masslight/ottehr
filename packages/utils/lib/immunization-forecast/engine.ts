@@ -9,6 +9,7 @@ import {
   lastTargetMaxAgeDate,
   PatientDose,
   PatientSeries,
+  satisfiedDoseNumber,
   seriesFinishDate,
 } from './evaluate';
 import { FORECAST_GROUPS, ForecastGroupDefinition } from './groups';
@@ -101,6 +102,7 @@ interface AntigenResult {
   antigen: string;
   best: Map<number, PatientSeries>;
   all: PatientSeries[];
+  startsAs: Map<PatientSeries, PatientSeries>;
 }
 
 function evaluateAntigen(
@@ -110,7 +112,7 @@ function evaluateAntigen(
   doses: AntigenDose[]
 ): AntigenResult {
   const antigenRules = rules.antigens.get(antigen);
-  if (!antigenRules) return { antigen, best: new Map(), all: [] };
+  if (!antigenRules) return { antigen, best: new Map(), all: [], startsAs: new Map() };
 
   const relevant = antigenRules.series.filter(
     (s) => !s.requiresIndication && (!s.requiredGender?.length || s.requiredGender.includes(ctx.sex))
@@ -173,7 +175,28 @@ function evaluateAntigen(
     );
     if (!equivalentComplete) best.set(group, series);
   }
-  return { antigen, best, all };
+  const startsAs = new Map<PatientSeries, PatientSeries>();
+  for (const [group, series] of best) {
+    const start = startingSeries(ctx, byGroup.get(group)!, series);
+    if (start !== series) startsAs.set(series, start);
+  }
+  return { antigen, best, all, startsAs };
+}
+
+const canStartOn = (ctx: EvaluationContext, rule: SeriesRule): boolean => {
+  const { minAgeToStart, maxAgeToStart } = rule.select;
+  return (
+    (!minAgeToStart || ctx.asOf >= addDuration(ctx.dob, minAgeToStart)) &&
+    (!maxAgeToStart || ctx.asOf < addDuration(ctx.dob, maxAgeToStart))
+  );
+};
+
+function startingSeries(ctx: EvaluationContext, group: PatientSeries[], chosen: PatientSeries): PatientSeries {
+  if (chosen.validCount > 0 || canStartOn(ctx, chosen.rule)) return chosen;
+  const startable = group
+    .filter((s) => s.rule.seriesType === 'Standard' && !s.rule.select.productPath && canStartOn(ctx, s.rule))
+    .sort((a, b) => a.rule.select.seriesPreference - b.rule.select.seriesPreference);
+  return startable[0] ?? chosen;
 }
 
 const firstValidDoseDate = (s: PatientSeries): IsoDate | undefined => {
@@ -284,6 +307,7 @@ interface GroupInputs {
   definition: ForecastGroupDefinition;
   antigens: string[];
   seriesByAntigen: Map<string, PatientSeries[]>;
+  startsAs: Map<PatientSeries, PatientSeries>;
 }
 
 function pickSeriesStatus(forecasts: PatientSeries[]): CdsiSeriesStatus {
@@ -299,9 +323,11 @@ function uiStatus(
   seriesStatus: CdsiSeriesStatus,
   next: NextDose | null,
   asOf: IsoDate,
-  anyValid: boolean
+  anyValid: boolean,
+  seasonOver: boolean
 ): ImmunizationGroupStatus {
   if (seriesStatus === 'Immune') return 'immune';
+  if (seasonOver) return anyValid ? 'uptodate' : 'notyet';
   if ((seriesStatus === 'Aged Out' || seriesStatus === 'Not Recommended') && !anyValid) return 'agedout';
   if (seriesStatus !== 'Not Complete' || !next) return 'complete';
   if (asOf < next.recommended) return anyValid ? 'uptodate' : 'notyet';
@@ -320,6 +346,7 @@ function buildGroupForecast(
   const contained = inputs.antigens.flatMap((a) => inputs.seriesByAntigen.get(a) ?? []);
   const seriesStatus = pickSeriesStatus(contained);
   const notComplete = contained.filter((s) => s.forecast.status === 'Not Complete');
+  const startsAs = (s: PatientSeries): PatientSeries => inputs.startsAs.get(s) ?? s;
   const notes: string[] = [];
 
   let next: NextDose | null = null;
@@ -341,7 +368,7 @@ function buildGroupForecast(
     const administerFull = rules.vaccineGroupAdministerFull.get(definition.vaccineGroup) ?? false;
     const cvx = [...new Set(notComplete.flatMap((s) => s.forecast.cvx))];
     const child = ctx.asOf < ctx.adultFrom;
-    const guidance = notComplete.map((s) => guidanceFor(s.rule, child)).find((lines) => lines.length)?.[0];
+    const guidance = notComplete.map((s) => guidanceFor(startsAs(s).rule, child)).find((lines) => lines.length)?.[0];
     next = {
       n: administerFull ? Math.min(...doseNumbers) : Math.max(...doseNumbers),
       earliest,
@@ -364,12 +391,6 @@ function buildGroupForecast(
   const seen = new Set<string>();
   const ordered = primary ? [primary, ...contained.filter((s) => s !== primary)] : [];
   for (const series of ordered) {
-    const targetNumber = new Map<number, number>();
-    let n = 0;
-    series.targets.forEach((t, i) => {
-      if (t.status !== 'skipped') n++;
-      targetNumber.set(i, n);
-    });
     for (const ev of series.evaluations) {
       const dose = series.doses[ev.doseIndex];
       if (seen.has(dose.input.id)) continue;
@@ -381,7 +402,7 @@ function buildGroupForecast(
         id: dose.input.id,
         date: dose.date,
         cvx: dose.cvx,
-        doseNumber: valid && ev.targetIndex !== undefined ? targetNumber.get(ev.targetIndex)! : null,
+        doseNumber: valid && ev.targetIndex !== undefined ? satisfiedDoseNumber(series, ev.targetIndex) : null,
         status: valid ? 'valid' : ev.status === 'Extraneous' ? 'extraneous' : 'invalid',
         reason: valid ? undefined : ev.reason,
         counted: valid,
@@ -409,13 +430,8 @@ function buildGroupForecast(
   let targetText = '';
   if (primary) {
     const base = primary.targets.filter((t) => !t.inserted);
-    const noMoreDoses = seriesStatus === 'Aged Out' || seriesStatus === 'Not Recommended';
-    let k = 0;
-    base.forEach((t) => {
-      k++;
-      if (t.status === 'skipped' || (noMoreDoses && t.status === 'not-satisfied')) notNeeded.push(k);
-    });
-    const named = /(\d+)-dose/i.exec(primary.rule.seriesName);
+    const labelled = startsAs(primary);
+    const named = /(\d+)-dose/i.exec(labelled.rule.seriesName);
     if (definition.seasonal) {
       targetText = 'Every season';
     } else if (definition.targetDoses !== undefined) {
@@ -425,7 +441,7 @@ function buildGroupForecast(
       targetDoses = Number(named[1]);
       targetText = named[1];
     } else {
-      targetDoses = base.filter((t) => t.status !== 'skipped').length;
+      targetDoses = labelled.targets.filter((t) => !t.inserted && t.status !== 'skipped').length;
       targetText = String(targetDoses);
     }
     for (const t of base) {
@@ -433,19 +449,28 @@ function buildGroupForecast(
       const description = t.rule.conditionalSkips.flatMap((s) => s.sets).find((s) => s.description)?.description;
       if (description && !notes.includes(description)) notes.push(description);
     }
-    if (targetDoses !== null) notNeeded.splice(0, notNeeded.length, ...notNeeded.filter((n) => n <= targetDoses!));
+    const noMoreDoses = seriesStatus === 'Aged Out' || seriesStatus === 'Not Recommended';
+    const needed = primary.targets.filter(
+      (t) => t.status === 'satisfied' || (!noMoreDoses && t.status === 'not-satisfied')
+    ).length;
+    for (let n = needed + 1; targetDoses !== null && n <= targetDoses; n++) notNeeded.push(n);
   }
 
   const mark = input.marks?.[definition.id];
   const anyValid = doses.some((d) => d.counted);
-  const status: ImmunizationGroupStatus = mark ? mark.type : uiStatus(seriesStatus, next, ctx.asOf, anyValid);
+  const seasonOver =
+    seriesStatus === 'Not Recommended' &&
+    contained.some((s) => s.forecast.status === 'Not Recommended' && !!s.forecast.seasonEnd);
+  const status: ImmunizationGroupStatus = mark
+    ? mark.type
+    : uiStatus(seriesStatus, next, ctx.asOf, anyValid, seasonOver);
 
   return {
     group: definition.id,
     label: definition.label,
     status,
     seriesStatus,
-    seriesNames: contained.map((s) => s.rule.seriesName),
+    seriesNames: contained.map((s) => startsAs(s).rule.seriesName),
     targetDoses,
     targetText,
     doses,
@@ -508,6 +533,7 @@ export function forecastImmunizations(
       if (!adultLane && isAdult && !hasDoses && !input.groups) continue;
     }
     const seriesByAntigen = new Map<string, PatientSeries[]>();
+    const startsAs = new Map<PatientSeries, PatientSeries>();
     for (const antigen of antigens) {
       let result = antigenResults.get(antigen);
       if (!result) {
@@ -518,8 +544,12 @@ export function forecastImmunizations(
         .filter(([group]) => !definition.seriesGroups || definition.seriesGroups.includes(group))
         .map(([, s]) => s);
       seriesByAntigen.set(antigen, series);
+      for (const s of series) {
+        const start = result.startsAs.get(s);
+        if (start) startsAs.set(s, start);
+      }
     }
-    groups.push(buildGroupForecast(ctx, rules, { definition, antigens, seriesByAntigen }, history, input));
+    groups.push(buildGroupForecast(ctx, rules, { definition, antigens, seriesByAntigen, startsAs }, history, input));
   }
 
   return { asOf: input.asOf, dataVersion: rules.manifest.version, groups, unmappedDoses: history.unmapped };

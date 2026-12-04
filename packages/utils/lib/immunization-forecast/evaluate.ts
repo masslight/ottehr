@@ -500,7 +500,12 @@ export function evaluateAndForecastSeries(
       priority: dates.priority,
     };
     if (seasonEnd && ctx.asOf > seasonEnd) {
-      series.forecast = { ...common, status: 'Not Recommended', reason: 'Past seasonal recommendation end date' };
+      series.forecast = {
+        ...common,
+        status: 'Not Recommended',
+        reason: 'Past seasonal recommendation end date',
+        seasonEnd,
+      };
     } else if (dates.maxAgeDate && ctx.asOf >= dates.maxAgeDate) {
       series.forecast = { ...common, status: 'Aged Out', reason: 'Patient has exceeded the maximum age' };
     } else if (dates.maxAgeDate && dates.earliest >= dates.maxAgeDate) {
@@ -508,6 +513,13 @@ export function evaluateAndForecastSeries(
         ...common,
         status: 'Aged Out',
         reason: 'Patient is unable to finish the series prior to the maximum age',
+      };
+    } else if (seasonEnd && dates.earliest > seasonEnd) {
+      series.forecast = {
+        ...common,
+        status: 'Not Recommended',
+        reason: 'Next dose falls after the seasonal recommendation end date',
+        seasonEnd,
       };
     } else {
       series.forecast = {
@@ -526,15 +538,21 @@ export function evaluateAndForecastSeries(
   }
 }
 
-function forecastDoseNumber(series: PatientSeries, targetIndex: number): number {
+function countsInSeasonOf(series: PatientSeries, targetIndex: number): (target: TargetDose) => boolean {
   const seasonStart = series.targets[targetIndex].rule.seasonalRecommendation?.startDate;
-  let n = 0;
-  for (const target of series.targets) {
-    if (target.status !== 'satisfied' || target.satisfiedBy === undefined) continue;
-    if (seasonStart && series.doses[target.satisfiedBy].date < seasonStart) continue;
-    n++;
-  }
-  return n + 1;
+  return (target) =>
+    target.status === 'satisfied' &&
+    target.satisfiedBy !== undefined &&
+    (!seasonStart || series.doses[target.satisfiedBy].date >= seasonStart);
+}
+
+function forecastDoseNumber(series: PatientSeries, targetIndex: number): number {
+  return series.targets.filter(countsInSeasonOf(series, targetIndex)).length + 1;
+}
+
+export function satisfiedDoseNumber(series: PatientSeries, targetIndex: number): number | null {
+  const counts = countsInSeasonOf(series, targetIndex);
+  return counts(series.targets[targetIndex]) ? series.targets.slice(0, targetIndex + 1).filter(counts).length : null;
 }
 
 export function seriesFinishDate(ctx: EvaluationContext, series: PatientSeries): IsoDate | undefined {
