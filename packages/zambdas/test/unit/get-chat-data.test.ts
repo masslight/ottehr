@@ -1,6 +1,7 @@
 import Oystehr from '@oystehr/sdk';
-import { Appointment, Encounter, Location, Person, RelatedPerson } from 'fhir/r4b';
+import { Appointment, Communication, Encounter, Location, Person, RelatedPerson } from 'fhir/r4b';
 import { PRIVATE_EXTENSION_BASE_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { PATIENT_MESSAGE_CODE, PATIENT_MESSAGE_SYSTEM } from 'utils/lib/types/api/messaging.types';
 import { LOCATION_SUPPORT_PHONE_EXTENSION_URL } from 'utils/lib/utils/support-dialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -36,10 +37,16 @@ const person = (phone: string, ...rpIds: string[]): Person => ({
 const search = vi.fn();
 const oystehr = { fhir: { search } } as unknown as Oystehr;
 
-const mockSearches = (byResourceType: { RelatedPerson?: unknown[]; Encounter?: unknown[] }): void => {
-  search.mockImplementation(async ({ resourceType }: { resourceType: 'RelatedPerson' | 'Encounter' }) => ({
-    unbundle: () => byResourceType[resourceType] ?? [],
-  }));
+const mockSearches = (byResourceType: {
+  RelatedPerson?: unknown[];
+  Encounter?: unknown[];
+  Communication?: unknown[];
+}): void => {
+  search.mockImplementation(
+    async ({ resourceType }: { resourceType: 'RelatedPerson' | 'Encounter' | 'Communication' }) => ({
+      unbundle: () => byResourceType[resourceType] ?? [],
+    })
+  );
 };
 
 beforeEach(() => {
@@ -90,6 +97,40 @@ describe('get-chat-data recipients', () => {
     mockSearches({ RelatedPerson: [relatedPerson('rp1', PATIENT_ID)] });
 
     expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).recipients).toEqual([]);
+  });
+});
+
+describe('get-chat-data unread state', () => {
+  const fromRelatedPerson = (read: boolean): Communication => ({
+    resourceType: 'Communication',
+    status: 'completed',
+    sender: { reference: 'RelatedPerson/rp1' },
+    meta: read ? { tag: [{ system: PATIENT_MESSAGE_SYSTEM, code: PATIENT_MESSAGE_CODE }] } : undefined,
+  });
+
+  it('reports unread when a RelatedPerson message has no read tag', async () => {
+    mockSearches({
+      RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')],
+      Communication: [fromRelatedPerson(true), fromRelatedPerson(false)],
+    });
+
+    expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(true);
+  });
+
+  it('reports read when every RelatedPerson message is tagged read', async () => {
+    mockSearches({
+      RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')],
+      Communication: [fromRelatedPerson(true)],
+    });
+
+    expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(false);
+  });
+
+  it('does not search messages for a patient with no RelatedPersons', async () => {
+    mockSearches({});
+
+    expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(false);
+    expect(search).toHaveBeenCalledTimes(1);
   });
 });
 

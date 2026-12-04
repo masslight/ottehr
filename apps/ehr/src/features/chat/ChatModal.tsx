@@ -24,9 +24,10 @@ import { Location, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { ChangeEvent, memo, ReactElement, UIEvent, useEffect, useMemo, useState } from 'react';
 import { getPatientName } from 'src/shared/utils/getPatientName';
-import { initialsFromName, markAllMessagesRead } from 'utils/lib/fhir/chat';
+import { initialsFromName } from 'utils/lib/fhir/chat';
 import { AppointmentMessaging, ConversationMessage } from 'utils/lib/types/api/messaging.types';
 import { Timezone } from 'utils/lib/types/common';
+import { markChatMessagesRead } from '../../api/api';
 import { CompleteConfiguration } from '../../components/CompleteConfiguration';
 import { LANGUAGES } from '../../constants';
 import { dataTestIds } from '../../constants/data-test-ids';
@@ -97,7 +98,7 @@ const ChatModal = memo(
     sendDisabled?: boolean;
   }): ReactElement => {
     const theme = useTheme();
-    const { oystehr } = useApiClients();
+    const { oystehrZambda } = useApiClients();
     const currentUser = useEvolveUser();
     const [_messages, _setMessages] = useState<MessageModel[]>([]);
     const [messageText, setMessageText] = useState<string>('');
@@ -129,7 +130,7 @@ const ChatModal = memo(
     }, [model?.recipients]);
 
     const sendMessagesMutation = useSendMessagesMutation(
-      model?.recipients || [],
+      patientFromAppointment.id,
       messageText,
       (sendResult) => {
         if (sendResult) {
@@ -137,13 +138,23 @@ const ChatModal = memo(
           setMessageText('');
           // The lock is released when this refetch settles, not when the selected ID shows up: get-conversation
           // dedupes identical multi-recipient sends and may drop the Communication this result points at.
+          const keepSendResult = (): void =>
+            _setMessages((previous) =>
+              previous.some((m) => m.id === sendResult.id) ? previous : [...previous, sendResult]
+            );
           void refetchMessages()
             .then((result) => {
-              if (result.data) {
+              if (result.data && !result.isError) {
                 _setMessages(result.data);
+              } else {
+                console.error('failed to refresh messages after send: ', result.error);
+                keepSendResult();
               }
             })
-            .catch((e) => console.error('failed to refresh messages after send: ', e))
+            .catch((e) => {
+              console.error('failed to refresh messages after send: ', e);
+              keepSendResult();
+            })
             .finally(() => setPendingMessageSend(undefined));
         } else {
           throw new Error('send message failed - no id returned');
@@ -183,12 +194,12 @@ const ChatModal = memo(
     const hasUnreadMessages = model?.hasUnreadMessages;
 
     const markAllRead = async (): Promise<void> => {
-      if (currentUser && oystehr && hasUnreadMessages) {
+      const unreadPatientMessageIds = messages.filter((m) => !m.isRead && m.isFromPatient).map((m) => m.id);
+      if (currentUser && oystehrZambda && hasUnreadMessages && unreadPatientMessageIds.length > 0) {
         try {
-          await markAllMessagesRead({
-            chat: messages,
-            user: currentUser,
-            oystehr,
+          await markChatMessagesRead(oystehrZambda, {
+            patientId: patientFromAppointment.id,
+            messageIds: unreadPatientMessageIds,
           });
           _setMessages(
             messages.map((m) => {
