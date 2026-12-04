@@ -2,9 +2,12 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useApiClients } from '../../src/hooks/useAppClients';
 
-const getAccessTokenSilently = vi.hoisted(() => vi.fn());
+const { getAccessTokenSilently, loginWithRedirect } = vi.hoisted(() => ({
+  getAccessTokenSilently: vi.fn(),
+  loginWithRedirect: vi.fn(),
+}));
 
-vi.mock('@auth0/auth0-react', () => ({ useAuth0: () => ({ getAccessTokenSilently }) }));
+vi.mock('@auth0/auth0-react', () => ({ useAuth0: () => ({ getAccessTokenSilently, loginWithRedirect }) }));
 vi.mock('../../src/hooks/useAuthToken', () => ({ useAuthToken: () => 'startup-token' }));
 
 describe('useApiClients', () => {
@@ -21,5 +24,15 @@ describe('useApiClients', () => {
     await result.current.oystehrZambda!.zambda.execute({ id: 'get-billing-claim-detail' });
 
     expect(fetchMock.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer renewed-token');
+  });
+
+  it('sends the user to login when Auth0 cannot renew the token without them', async () => {
+    const consentRequired = Object.assign(new Error('Consent required'), { error: 'consent_required' });
+    getAccessTokenSilently.mockRejectedValue(consentRequired);
+    const { result } = renderHook(() => useApiClients());
+
+    await expect(result.current.oystehrZambda!.zambda.execute({ id: 'get-billing-claim-detail' })).rejects.toThrow();
+
+    expect(loginWithRedirect).toHaveBeenCalled();
   });
 });

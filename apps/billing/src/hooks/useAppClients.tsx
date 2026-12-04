@@ -13,9 +13,11 @@ const useApiClientsStore = create<ApiClientsState>()(() => ({
   oystehrZambda: undefined,
 }));
 
+const LOGIN_NEEDED_ERRORS = ['login_required', 'consent_required', 'interaction_required'];
+
 export function useApiClients(): ApiClientsState {
   const token = useAuthToken();
-  const { getAccessTokenSilently } = useAuth0();
+  const { getAccessTokenSilently, loginWithRedirect } = useAuth0();
   const { oystehrZambda } = getSelectors(useApiClientsStore, ['oystehrZambda']);
 
   useEffect(() => {
@@ -27,8 +29,12 @@ export function useApiClients(): ApiClientsState {
         projectId: import.meta.env.VITE_APP_PROJECT_ID,
         retry: { retries: 0 },
         fetch: async (request: Request): Promise<Response> => {
+          const currentToken = await getAccessTokenSilently().catch(async (error) => {
+            if (LOGIN_NEEDED_ERRORS.includes(error?.error)) await loginWithRedirect();
+            throw error;
+          });
           const headers = new Headers(request.headers);
-          headers.set('Authorization', `Bearer ${await getAccessTokenSilently()}`);
+          headers.set('Authorization', `Bearer ${currentToken}`);
           return fetch(new Request(request, { headers }));
         },
       };
@@ -39,7 +45,7 @@ export function useApiClients(): ApiClientsState {
       }
       useApiClientsStore.setState({ oystehrZambda: new Oystehr(config) });
     }
-  }, [getAccessTokenSilently, oystehrZambda, token]);
+  }, [getAccessTokenSilently, loginWithRedirect, oystehrZambda, token]);
 
   return { oystehrZambda };
 }
