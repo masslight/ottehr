@@ -3,13 +3,25 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const PATIENT_ID = '11111111-1111-1111-1111-111111111111';
 
+const flags = vi.hoisted(() => ({ radiology: false }));
+
 vi.mock('../../src/constants/feature-flags', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/constants/feature-flags')>();
-  return { ...original, FEATURE_FLAGS: { ...original.FEATURE_FLAGS, RADIOLOGY_ENABLED: false } };
+  return {
+    ...original,
+    FEATURE_FLAGS: {
+      ...original.FEATURE_FLAGS,
+      LAB_ORDERS_ENABLED: true,
+      IN_HOUSE_LABS_ENABLED: true,
+      get RADIOLOGY_ENABLED() {
+        return flags.radiology;
+      },
+    },
+  };
 });
 vi.mock('src/features/send-documents/hooks/useSendDocuments', () => ({
   useSendDocuments: () => ({ isOpen: false, open: vi.fn(), close: vi.fn(), isSending: false }),
@@ -38,6 +50,9 @@ vi.mock('../../src/components/PatientEncountersGrid', () => ({ PatientEncounters
 vi.mock('../../src/components/PatientLabsTab', () => ({ PatientLabsTab: () => <div>labs panel</div> }));
 vi.mock('src/components/PatientInHouseLabsTab', () => ({ PatientInHouseLabsTab: () => <div /> }));
 vi.mock('src/components/PatientRadiologyTab', () => ({ PatientRadiologyTab: () => <div>radiology panel</div> }));
+vi.mock('src/features/flowsheets/components/PatientFlowsheets', () => ({
+  PatientFlowsheets: ({ patientId }: { patientId: string }) => <div>flowsheets panel of {patientId}</div>,
+}));
 vi.mock('src/features/referrals/PatientReferralsTab', () => ({
   PatientReferralsTab: () => <div>referrals panel</div>,
 }));
@@ -77,6 +92,37 @@ const renderPage = (entry: string | { pathname: string; state: unknown }): void 
 
 const selectedTab = (): string | null =>
   screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent ?? null;
+
+const tabNames = (): string[] => screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
+
+beforeEach(() => {
+  flags.radiology = false;
+});
+
+describe('PatientPage Flowsheets tab', () => {
+  it('sits right after Radiology', () => {
+    flags.radiology = true;
+    renderPage(`/patient/${PATIENT_ID}`);
+    const names = tabNames();
+    expect(names.slice(names.indexOf('Radiology'))).toEqual(['Radiology', 'Flowsheets', 'Referrals']);
+  });
+
+  it('follows In-House Labs when Radiology is turned off', () => {
+    renderPage(`/patient/${PATIENT_ID}`);
+    const names = tabNames();
+    expect(names.slice(names.indexOf('In-House Labs'))).toEqual(['In-House Labs', 'Flowsheets', 'Referrals']);
+  });
+
+  it("opens the patient's flowsheets and keeps the tab in the URL", async () => {
+    renderPage(`/patient/${PATIENT_ID}`);
+
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Flowsheets' }));
+
+    expect(selectedTab()).toBe('Flowsheets');
+    expect(screen.getByText(`flowsheets panel of ${PATIENT_ID}`)).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/patient/${PATIENT_ID}?tab=flowsheets`);
+  });
+});
 
 describe('PatientPage tabs', () => {
   it('opens the tab named by ?tab=', () => {

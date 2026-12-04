@@ -4,7 +4,6 @@ import { Operation } from 'fast-json-patch';
 import { Extension, FhirResource, Identifier, Invoice, PaymentNotice, ProvenanceAgent } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
-  BillingInvoiceClaim,
   getBillingInvoiceClaims,
   getInvoiceCardPaymentReservation,
   getInvoiceNumber,
@@ -26,7 +25,7 @@ import {
 } from 'utils/lib/types/errors';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { STRIPE_PAYMENT_ID_SYSTEM } from '../shared/stripeIntegration';
-import { getInvoiceBalanceInCents } from './claim-amounts';
+import { getInvoiceBalanceInCents, getInvoiceClaimBalanceInCents } from './claim-amounts';
 import {
   assertInvoiceTakesRecordedPayments,
   buildInvoicePaymentAttachment,
@@ -71,13 +70,12 @@ export async function readPayableInvoice({
   paymentId: string;
   amountInCents: number;
 }): Promise<PayableInvoice> {
-  const [invoice, notices] = await Promise.all([
-    fetchById<Invoice>(oystehr, 'Invoice', invoiceId),
-    fetchInvoicePaymentNotices(oystehr, [invoiceId]),
-  ]);
+  // invoice first, so a payment landing between the reads fails the caller's lock
+  const invoice = await fetchById<Invoice>(oystehr, 'Invoice', invoiceId);
+  const notices = await fetchInvoicePaymentNotices(oystehr, [invoiceId]);
   const recorded = notices.some((notice) => getNioInvoicePaymentId(notice) === paymentId);
   if (!recorded) {
-    assertInvoicePayableInFull({
+    assertInvoicePayable({
       invoice,
       notices,
       amountInCents,
@@ -107,7 +105,7 @@ export const cardPaymentReservationOperations = (
   },
 ];
 
-function assertInvoicePayableInFull({
+function assertInvoicePayable({
   invoice,
   notices,
   amountInCents,
@@ -128,15 +126,12 @@ function assertInvoicePayableInFull({
   if (reservation && reservation.paymentId !== paymentId) throw cardPaymentInProgressError(invoice);
 
   const balanceInCents = getInvoiceBalanceInCents(invoice, notices);
-  if (balanceInCents !== sumLines(getBillingInvoiceClaims(invoice))) {
-    throw INVALID_INPUT_ERROR(`Invoice ${invoiceNumber} already has a payment, and only full payments can be recorded`);
-  }
-  if (amountInCents !== balanceInCents) {
-    throw INVALID_INPUT_ERROR(`The payment must be the invoice balance of ${formatCurrency(balanceInCents / 100)}`);
+  if (amountInCents > balanceInCents) {
+    throw INVALID_INPUT_ERROR(
+      `The payment can't be more than the invoice balance of ${formatCurrency(balanceInCents / 100)}`
+    );
   }
 }
-
-const sumLines = (lines: BillingInvoiceClaim[]): number => lines.reduce((sum, line) => sum + line.amountCents, 0);
 
 // Locked to the invoice version the balance was read at; a writer that loses a race re-reads.
 export async function recordInvoicePayment({
@@ -149,15 +144,17 @@ export async function recordInvoicePayment({
   createdISO: string;
 }): Promise<void> {
   await withVersionConflictRetries(async () => {
-    const { invoice, recorded } = await readPayableInvoice({
+    const { invoice, notices, recorded } = await readPayableInvoice({
       oystehr,
       invoiceId: payment.invoiceId,
       paymentId: payment.paymentId,
       amountInCents: payment.amountInCents,
     });
     if (recorded) return;
+    const paysInFull = payment.amountInCents === getInvoiceBalanceInCents(invoice, notices);
     await oystehr.fhir.transaction<FhirResource>({
       requests: [
+        // always written, so concurrent payments can't overpay
         getPatchBinary({
           resourceType: 'Invoice',
           resourceId: payment.invoiceId,
@@ -166,13 +163,14 @@ export async function recordInvoicePayment({
             {
               op: 'replace',
               path: '/status',
-              value: 'balanced',
+              value: paysInFull ? 'balanced' : 'issued',
             },
             ...(getInvoiceCardPaymentReservation(invoice) ? cardPaymentReservationOperations(invoice, undefined) : []),
           ],
         }),
         ...invoicePaymentRequests({
           invoice,
+          notices,
           payment,
           createdISO,
         }),
@@ -223,18 +221,63 @@ export async function recordInvoiceCardPayment({
   });
 }
 
+// Fills claims' unpaid shares in invoice line order.
+function allocateInvoicePayment({
+  invoice,
+  notices,
+  amountInCents,
+}: {
+  invoice: Invoice;
+  notices: PaymentNotice[];
+  amountInCents: number;
+}): {
+  claimId: string;
+  amountCents: number;
+}[] {
+  let remainingCents = amountInCents;
+  const allocations = getBillingInvoiceClaims(invoice).flatMap(({ claimId }) => {
+    const allocatedCents = Math.min(
+      remainingCents,
+      getInvoiceClaimBalanceInCents({
+        invoice,
+        claimId,
+        notices,
+      })
+    );
+    remainingCents -= allocatedCents;
+    return allocatedCents > 0
+      ? [
+          {
+            claimId,
+            amountCents: allocatedCents,
+          },
+        ]
+      : [];
+  });
+  if (remainingCents > 0) {
+    throw new Error(
+      `The payment is ${formatCurrency(remainingCents / 100)} more than invoice ` +
+        `${getInvoiceNumber(invoice) ?? invoice.id}'s claims have left unpaid`
+    );
+  }
+  return allocations;
+}
+
 function invoicePaymentRequests({
   invoice,
+  notices,
   payment,
   createdISO,
 }: {
   invoice: Invoice;
+  notices: PaymentNotice[];
   payment: InvoicePayment;
   createdISO: string;
 }): BatchInputRequest<FhirResource>[] {
   const {
     invoiceId,
     paymentId,
+    amountInCents,
     paymentMethod,
     paymentDate,
     reference,
@@ -245,7 +288,11 @@ function invoicePaymentRequests({
     secrets,
   } = payment;
   if (attachment && !secrets) throw MISSING_REQUEST_SECRETS;
-  const lines = getBillingInvoiceClaims(invoice);
+  const lines = allocateInvoicePayment({
+    invoice,
+    notices,
+    amountInCents,
+  });
   const noticeFullUrls = lines.map(() => `urn:uuid:${randomUUID()}`);
   const noticeRequests = lines.flatMap(({ claimId, amountCents }, index): BatchInputRequest<FhirResource>[] => {
     const notice = buildPaymentNotice({

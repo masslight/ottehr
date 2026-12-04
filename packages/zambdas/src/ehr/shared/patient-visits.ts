@@ -85,7 +85,7 @@ export const getProviderFromEncounter = (
 
   if (providerResource && providerResource.id) {
     provider = {
-      name: `${getFirstName(providerResource)} ${getLastName(providerResource)}`,
+      name: [getFirstName(providerResource), getLastName(providerResource)].filter(Boolean).join(' '),
       id: providerResource.id,
     };
   }

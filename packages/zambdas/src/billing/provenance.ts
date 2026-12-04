@@ -42,6 +42,7 @@ import {
   CODE_SYSTEM_CLAIM_ACCIDENT_DATE_CODE,
   CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
 } from 'utils/lib/helpers/rcm/constants';
+import { paymentStatusLabel } from 'utils/lib/helpers/rcm/payment-status';
 import { Secrets } from 'utils/lib/secrets';
 import { CLAIM_TAG_SYSTEM, MEDICARE_SECONDARY_REASON_OPTIONS } from 'utils/lib/types/data/billing/billing.constants';
 import {
@@ -54,6 +55,7 @@ import {
   CLAIM_PROVENANCE_TRANSMIT_EXTENSION_URL,
   CLAIM_RULES_ENGINE_DEVICE_IDENTIFIER,
   CLAIM_RULES_ENGINE_DEVICE_NAME,
+  CLAIM_SUBMISSION_ERROR_FIELD,
   CLAIM_SYSTEM_DEVICE_IDENTIFIER,
   CLAIM_SYSTEM_DEVICE_NAME,
   ClaimAcknowledgmentEvent,
@@ -421,7 +423,7 @@ function projectPaymentNotice(notice: PaymentNotice): FieldProjection[] {
     {
       field: 'status',
       label: 'Status',
-      value: payment.status,
+      value: paymentStatusLabel(payment),
     },
     {
       // filters out refund reservations
@@ -1254,7 +1256,7 @@ export async function addErrorProvenanceForClaimSubmission(
     claimReference,
     extraChanges: [
       {
-        field: 'error',
+        field: CLAIM_SUBMISSION_ERROR_FIELD,
         label: 'Error',
         previousValue: null,
         newValue: error.message,

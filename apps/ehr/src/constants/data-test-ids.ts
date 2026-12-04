@@ -1156,6 +1156,7 @@ export const dataTestIds = {
     whoSchedules: 'referral-who-schedules',
     responseRequested: 'referral-response-requested',
     includeDocument: (kind: string) => `referral-include-${kind}`,
+    includeDocumentsLoading: 'referral-include-documents-loading',
     earlierDocument: (documentId: string) => `referral-earlier-document-${documentId}`,
     addEarlierDocumentsButton: 'referral-add-earlier-documents-button',
     documentsPicker: 'referral-documents-picker',

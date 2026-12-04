@@ -5,6 +5,7 @@ import { VitalAlertCriticality, VitalFieldNames } from 'utils/lib/types/api/char
 import { FlowsheetVisit, GetFlowsheetInput } from 'utils/lib/types/api/flowsheets.types';
 import { VitalsHeaderUnitSystem } from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PatientFlowsheets } from '../../src/features/flowsheets/components/PatientFlowsheets';
 import { VisitFlowsheets } from '../../src/features/flowsheets/pages/VisitFlowsheets';
 import { routesInPerson } from '../../src/features/visits/in-person/routing/routesInPerson';
 
@@ -150,6 +151,94 @@ describe('the visit Flowsheets page', () => {
     renderPage();
     expect(screen.getByText('Could not load the flowsheet. Please try again.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('the patient record Flowsheets tab', () => {
+  const renderTab = (): ReturnType<typeof render> =>
+    render(
+      <MemoryRouter>
+        <PatientFlowsheets patientId="p1" />
+      </MemoryRouter>
+    );
+
+  it('has the title with the Metric/Imperial switch next to it and opens on the Vitals tab', () => {
+    practiceSetting = 'imperial';
+    renderTab();
+    const title = screen.getByRole('heading', { name: 'Flowsheets' });
+    expect(within(title.parentElement!).getByRole('button', { name: 'Imperial' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(screen.getByRole('tab', { name: 'Vitals' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('asks for every visit, future ones included, and for no opened visit', () => {
+    renderTab();
+    expect(useGetFlowsheet).toHaveBeenCalledWith({
+      patientId: 'p1',
+      flowsheetId: 'vitals',
+      currentEncounterId: undefined,
+      includeFutureVisits: true,
+    });
+  });
+
+  it('marks no column as "This visit" and shows the same table, charts and Visits table', () => {
+    renderTab();
+    expect(screen.queryByText('This visit')).not.toBeInTheDocument();
+    expect(cellTexts(gridRow('Heart rate (/min)'))).toEqual(['92 + 1 more', '-', '182']);
+    expect(screen.getAllByTestId('chart')).toHaveLength(2);
+    expect(within(screen.getByRole('table', { name: 'Visits' })).getAllByRole('row')).toHaveLength(4);
+  });
+
+  it('switches units for the table without remembering the pick', async () => {
+    practiceSetting = 'imperial';
+    const { unmount } = renderTab();
+    expect(cellTexts(gridRow('Weight (lbs)'))).toEqual(['12.79', '-', '-']);
+    await userEvent.click(screen.getByRole('button', { name: 'Metric' }));
+    expect(cellTexts(gridRow('Weight (kg)'))).toEqual(['5.80', '-', '-']);
+    unmount();
+    renderTab();
+    expect(pressed('Imperial')).toBe('true');
+  });
+});
+
+describe('a patient without any reading', () => {
+  const blankVisits = [
+    visit('2026-11-14T14:05:00', { appointmentId: 'a1', encounterId: 'e1' }),
+    visit('2026-09-03T10:00:00'),
+  ];
+
+  const expectOnlyTheMessage = (): void => {
+    expect(screen.getAllByText('No data for this patient')).toHaveLength(1);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+    expect(screen.queryByText('Heart rate (/min)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Visits')).not.toBeInTheDocument();
+  };
+
+  it('sees one message in the visit, with no table, trend charts or Visits table', () => {
+    query = { data: { visits: blankVisits }, isPending: false, error: null };
+    renderPage();
+    expectOnlyTheMessage();
+    expect(screen.getByRole('tab', { name: 'Vitals' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Metric' })).toBeInTheDocument();
+  });
+
+  it('sees the same on the patient record, also when the patient has no visits at all', () => {
+    query = { data: { visits: [] }, isPending: false, error: null };
+    render(
+      <MemoryRouter>
+        <PatientFlowsheets patientId="p1" />
+      </MemoryRouter>
+    );
+    expectOnlyTheMessage();
+  });
+
+  it('keeps blank visit columns as soon as one visit has a reading', () => {
+    renderPage();
+    expect(cellTexts(gridRow('Heart rate (/min)'))).toEqual(['92 + 1 more', '-', '182']);
+    expect(screen.getAllByText('No data for this patient')).toHaveLength(5);
   });
 });
 

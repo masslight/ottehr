@@ -4,6 +4,7 @@ import { dataTestIds } from 'src/constants/data-test-ids';
 import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { ReferralForm } from './ReferralForm';
 import { NO_RECIPIENT_TEXT } from './referralForm.helpers';
+import { referralElementId } from './referralPaths';
 import { ReferralStatusChip, ReferralUrgencyChip } from './ReferralStatusChip';
 
 interface ReferralRowProps {
@@ -15,6 +16,7 @@ interface ReferralRowProps {
 
 export const ReferralRow: FC<ReferralRowProps> = ({ referral, expanded, onToggle, onSendFax }) => (
   <Box
+    id={referralElementId(referral.id)}
     sx={{ border: 1, borderColor: expanded ? 'primary.main' : 'divider', borderRadius: 1 }}
     data-testid={dataTestIds.referrals.row(referral.id)}
   >

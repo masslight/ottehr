@@ -47,6 +47,7 @@ import {
   CODE_SYSTEM_CLAIM_TYPE_CODE_NAMES,
   CODE_SYSTEM_SERVICE_CATEGORY_CODE_NAMES,
 } from 'utils/lib/helpers/rcm/constants';
+import { paymentStatusLabel } from 'utils/lib/helpers/rcm/payment-status';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { DrugUnitCode, MEDICARE_SECONDARY_REASON_OPTIONS } from 'utils/lib/types/data/billing/billing.constants';
@@ -134,6 +135,7 @@ import {
   InstitutionalClaimAdditionalFieldsData,
 } from '../components/InstitutionalClaimAdditionalFields';
 import { NioOption, NioSelect } from '../components/NioSelect';
+import { PatientIdMeta } from '../components/PatientIdMeta';
 import { ProviderDetailForm } from '../components/ProviderDetailSection';
 import { ReadOnlySection, thSx } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
@@ -148,7 +150,6 @@ import {
   defaultCoverageFormValues,
 } from '../constants/coverage';
 import { invoicePaymentMethodLabel } from '../constants/invoice';
-import { paymentStatusLabel } from '../constants/payment';
 import { useApiClients } from '../hooks/useAppClients';
 import { useCoverage } from '../hooks/useCoverage';
 import { useFacilityOptionsSearch, useProviderOptionsSearch } from '../hooks/useOptionSearch';
@@ -403,6 +404,7 @@ export default function ClaimDetail(): ReactElement {
   const dos = claim.dos;
   // Which engine the run button triggers for this claim (none -> no button).
   const runEngine = applicableRulesEngine(claim);
+  const patientIdMeta = <PatientIdMeta friendlyId={claim.patientFriendlyId} uuid={claim.patientClinicalId} />;
 
   const startHeaderEdit = (): void => {
     setServiceDate(claim.serviceLines[0]?.serviceDate ?? claim.created);
@@ -451,6 +453,7 @@ export default function ClaimDetail(): ReactElement {
           </Box>
           {!editingHeader ? (
             <Box sx={{ display: 'flex', gap: 3, mt: 0.5, flexWrap: 'wrap' }}>
+              {patientIdMeta}
               <Meta label="Date of Service" value={dos} />
               <Meta label="Claim ID" value={claim.id} copyable={true} />
               <Meta label="Claim Type" value={formatAntCaseString(claim.type)} />
@@ -461,6 +464,7 @@ export default function ClaimDetail(): ReactElement {
           ) : (
             <>
               <Box sx={{ display: 'flex', gap: 2.5, mt: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                {patientIdMeta}
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     Date of Service
@@ -968,6 +972,11 @@ export function InsuranceSection({
         ...coverageToUpdateInput({ ...data, insuranceType: undefined }, coverageId),
         claimId: claim.id,
       });
+      // Clear medicare secondary reason, which is a claim property
+      if (!isMedicarePlanType(data.planType)) {
+        const err = await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: '' });
+        if (err) return err;
+      }
       resetFields();
       await refetchCoverage();
       return null;
@@ -1138,9 +1147,7 @@ function MedicareSecondaryReasonSection({
   });
   const isMedicareSecondary = useMemo(
     () =>
-      [secondaryCoverage?.planType, tertiaryCoverage?.planType, quaternaryCoverage?.planType].some((type) =>
-        ['MA', 'MB'].includes(type ?? '')
-      ),
+      [secondaryCoverage?.planType, tertiaryCoverage?.planType, quaternaryCoverage?.planType].some(isMedicarePlanType),
     [secondaryCoverage, tertiaryCoverage, quaternaryCoverage]
   );
   const handleSave = useCallback(async () => {
@@ -2197,4 +2204,8 @@ function TagAdder({
       )}
     </>
   );
+}
+
+function isMedicarePlanType(type?: string): boolean {
+  return ['MA', 'MB'].includes(type ?? '');
 }
