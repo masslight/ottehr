@@ -316,14 +316,16 @@ describe('ImmunizationSentences - the order', () => {
   });
 
   it('shows the values as plain text, with nothing to change, when read-only', () => {
-    renderSentences(form({ medication: TDAP, dose: '0.5', instructions: 'After consent' }, { lot: 'L-42' }), {
-      readOnly: true,
-      onSaveQuickPick: vi.fn(),
-    });
+    renderSentences(
+      form({ medication: TDAP, dose: '0.5', instructions: 'After consent\nObserve 15 minutes' }, { lot: 'L-42' }),
+      { readOnly: true, onSaveQuickPick: vi.fn() }
+    );
 
     expect(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine)).toHaveTextContent('Tdap');
     expect(screen.getByTestId(dataTestIds.orderVaccinePage.dose)).toHaveTextContent('0.5');
     expect(screen.getByTestId(dataTestIds.vaccineDetailsPage.lotNumber)).toHaveTextContent('L-42');
+    // the instructions keep their lines
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.instructions)).toHaveStyle({ whiteSpace: 'pre-wrap' });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
@@ -450,6 +452,58 @@ describe('ImmunizationSentences - the administration details', () => {
     expect(cptCodes).toHaveTextContent('90715, 90471');
     await userEvent.setup().click(cptCodes);
     expect(screen.getByTestId('cpt-codes-input')).toBeInTheDocument();
+  });
+
+  it('correcting the time of a dose given on another day keeps that day', async () => {
+    const givenEarlier = DateTime.fromISO('2026-11-10T09:30:00').toISO()!;
+    const { saved } = renderWithState(form({ medication: TDAP }, { administeredDateTime: givenEarlier }));
+    const user = userEvent.setup();
+    const date = screen.getByTestId(dataTestIds.vaccineDetailsPage.administeredDate);
+    const time = screen.getByTestId(dataTestIds.vaccineDetailsPage.administeredTime);
+
+    // A click picks the hour and Backspace empties it. The picker then hands over an invalid date, which used to
+    // empty both blanks; once the hour was typed again, the day was taken from today.
+    await user.click(time);
+    await user.keyboard('{Backspace}');
+    expect(time).toHaveValue('hh:30 AM');
+    expect(date).toHaveValue('11/10/2026');
+    expect(saved().administrationDetails.administeredDateTime).toBe(givenEarlier);
+
+    await user.keyboard('10');
+    expect(time).toHaveValue('10:30 AM');
+    expect(date).toHaveValue('11/10/2026');
+    const given = DateTime.fromISO(saved().administrationDetails.administeredDateTime ?? '');
+    expect(given.toFormat('yyyy-MM-dd HH:mm')).toBe('2026-11-10 10:30');
+    expect(saved().unfinishedDates).toEqual({});
+  });
+
+  it('emptying a part of the expiration date leaves the rest of it to finish', async () => {
+    const { saved } = renderWithState(form({ medication: TDAP }, { expDate: '2027-01-15' }));
+    const user = userEvent.setup();
+    const expiry = screen.getByTestId(dataTestIds.vaccineDetailsPage.expiredDate);
+
+    await user.click(expiry);
+    await user.keyboard('{Backspace}');
+    // the whole date used to be emptied
+    expect(expiry).toHaveValue('MM/15/2027');
+
+    await user.keyboard('02');
+    expect(expiry).toHaveValue('02/15/2027');
+    expect(saved().administrationDetails.expDate).toBe('2027-02-15');
+  });
+
+  it('keeps a two-digit year in the expiration date blank, unsaved, until the year is typed in full', async () => {
+    const { saved } = renderWithState(form({ medication: TDAP }));
+    const user = userEvent.setup();
+    const expiry = screen.getByTestId(dataTestIds.vaccineDetailsPage.expiredDate);
+
+    await user.click(expiry);
+    await user.keyboard('010130');
+
+    // "30" is the year 30: it used to be saved, and only the server turned it down
+    expect(expiry).toHaveValue('01/01/0030');
+    expect(saved().administrationDetails.expDate).toBe('');
+    expect(saved().unfinishedDates?.expDate?.year).toBe(30);
   });
 
   it('a typed given date keeps the date and opens at the current time', async () => {

@@ -15,6 +15,7 @@ import {
   immunizationQuickPickFrom,
   manufacturerBlank,
   mergeAdministeredDateTime,
+  pickDate,
   pickManufacturer,
   SAVED_MANUFACTURER,
 } from './immunizationForm';
@@ -77,6 +78,19 @@ describe('immunizationFormFromOrder', () => {
     expect(immunizationFormFromOrder({ ...order, administrationDetails: undefined }).administrationDetails).toEqual(
       emptyImmunizationForm().administrationDetails
     );
+  });
+
+  it('names a manufacturer saved by its MVX code alone as the list does, so the name it shows is saved', () => {
+    // The old form had the name and the MVX code as two separate fields. The blank shows the list's name for a
+    // code alone, which used to leave the order saved without a manufacturer.
+    const byCodeAlone = { ...order, details: { ...order.details, manufacturer: undefined } };
+
+    expect(immunizationFormFromOrder(byCodeAlone).details.manufacturer).toBe(MERCK.name);
+    // a typed name stays as it was saved
+    expect(immunizationFormFromOrder(order).details.manufacturer).toBe('Merck');
+    // and a code the list does not have has no name to give
+    const unlisted = { ...byCodeAlone, administrationDetails: { ...order.administrationDetails!, mvx: '1111fff' } };
+    expect(immunizationFormFromOrder(unlisted).details.manufacturer).toBeUndefined();
   });
 });
 
@@ -153,6 +167,25 @@ describe('applyImmunizationQuickPick', () => {
     expect(values.administrationDetails.lot).toBeUndefined();
     expect(values.administrationDetails.cptCodes).toEqual([]);
   });
+
+  it('names a manufacturer the quick pick saved by its MVX code alone as the list does', () => {
+    const values = applyImmunizationQuickPick(form(), { ...quickPick, manufacturer: undefined }, false);
+
+    expect(values.details.manufacturer).toBe('GlaxoSmithKline');
+    expect(values.administrationDetails.mvx).toBe('SKB');
+  });
+
+  it('replaces an expiration date being typed with its own, and leaves the other dates being typed', () => {
+    const typing = DateTime.invalid('a part is empty');
+    const values = applyImmunizationQuickPick(
+      { ...form(ORDERABLE), unfinishedDates: { expDate: typing, visGivenDate: typing } },
+      quickPick,
+      false
+    );
+
+    expect(values.administrationDetails.expDate).toBe('2027-01-31');
+    expect(values.unfinishedDates).toEqual({ visGivenDate: typing });
+  });
 });
 
 describe('immunizationQuickPickFrom', () => {
@@ -197,6 +230,23 @@ describe('immunizationOrderErrors', () => {
   it.each(['0', '-1', 'abc'])('rejects the dose "%s"', (dose) => {
     expect(immunizationOrderErrors(form({ ...ORDERABLE, dose }))).toEqual(['Dose must be positive']);
   });
+
+  it('asks to finish a date left half-typed, once for the date and time given', () => {
+    // What a blank shows while it is being typed is not saved, so neither ordering nor administering may go on
+    // while one shows anything but what will be saved.
+    const typing = DateTime.invalid('a part is empty');
+
+    expect(
+      immunizationOrderErrors({
+        ...form(ORDERABLE),
+        unfinishedDates: { visGivenDate: typing, givenTime: typing, givenDate: typing, expDate: typing },
+      })
+    ).toEqual([
+      'Finish entering the date and time given',
+      'Finish entering the expiration date',
+      'Finish entering the date the VIS was given',
+    ]);
+  });
 });
 
 describe('administrationErrors', () => {
@@ -230,6 +280,16 @@ describe('administrationErrors', () => {
 
   it('accepts an MVX code typed before the list', () => {
     expect(administrationErrors(form(ORDERABLE, { ...ADMINISTRABLE, mvx: '1111fff' }), undefined)).toEqual([]);
+  });
+
+  it('does not ask to enter a date that is being typed: ordering already asks to finish it', () => {
+    const typing = DateTime.invalid('a part is empty');
+    const values = {
+      ...form(ORDERABLE, { ...ADMINISTRABLE, administeredDateTime: '', expDate: '', visGivenDate: undefined }),
+      unfinishedDates: { givenTime: typing, expDate: typing, visGivenDate: typing },
+    };
+
+    expect(administrationErrors(values, undefined)).toEqual([]);
   });
 
   it('asks for a list vaccine when the order was placed before the list and has no CVX code', () => {
@@ -310,18 +370,92 @@ describe('mergeAdministeredDateTime', () => {
 
     expect(DateTime.fromISO(merged!).toFormat("yyyy-MM-dd'T'HH:mm")).toBe('2026-11-11T22:40');
   });
+});
 
-  it('keeps what is saved while a year is still being typed', () => {
-    const saved = DateTime.fromISO('2026-11-11T08:15:00').toISO()!;
+describe('pickDate', () => {
+  const now = DateTime.fromISO('2026-11-19T21:24:37.123');
+  const givenEarlier = DateTime.fromISO('2026-11-10T09:30:00').toISO()!;
+  // What the pickers hand over while a blank is being typed: an invalid date once a part of it is emptied, and a
+  // real date for every digit of a year on its way to 2026 (0002, 0020, 0202).
+  const typing = DateTime.invalid('a part is empty');
+  const inYear = (year: number): DateTime => DateTime.fromObject({ year, month: 11, day: 11 });
+  const given = (values: ImmunizationFormValues): string =>
+    DateTime.fromISO(values.administrationDetails.administeredDateTime ?? '').toFormat('yyyy-MM-dd HH:mm');
 
-    expect(mergeAdministeredDateTime(saved, DateTime.fromISO('0202-11-11T00:00:00'), 'date', now)).toBe(saved);
+  it('holds a part being typed in its blank, and keeps the date and time given as they were', () => {
+    const values = pickDate(form(ORDERABLE, { administeredDateTime: givenEarlier }), 'givenTime', typing, now);
+
+    expect(values.administrationDetails.administeredDateTime).toBe(givenEarlier);
+    expect(values.unfinishedDates).toEqual({ givenTime: typing });
   });
 
-  it('is empty once a blank is cleared', () => {
-    const saved = DateTime.fromISO('2026-11-11T08:15:00').toISO()!;
+  it('changes only the part typed again once it is whole: the other part is never taken from now', () => {
+    // Saving nothing while the hour was typed again used to give the dose today's date, and the reverse for a day
+    // typed again: the time of a dose given earlier became the current time.
+    const typed = pickDate(form(ORDERABLE, { administeredDateTime: givenEarlier }), 'givenTime', typing, now);
 
-    expect(mergeAdministeredDateTime(saved, null, 'date', now)).toBeUndefined();
-    expect(mergeAdministeredDateTime(saved, DateTime.invalid('typing'), 'time', now)).toBeUndefined();
+    const values = pickDate(typed, 'givenTime', DateTime.fromISO('2026-11-19T10:45:00'), now);
+
+    expect(given(values)).toBe('2026-11-10 10:45');
+    expect(values.unfinishedDates).toEqual({});
+  });
+
+  it('saves a part made whole while the other is still being typed, and still holds the other', () => {
+    const typed = pickDate(form(ORDERABLE, { administeredDateTime: givenEarlier }), 'givenDate', typing, now);
+
+    const values = pickDate(typed, 'givenTime', DateTime.fromISO('2026-11-19T10:45:00'), now);
+
+    expect(given(values)).toBe('2026-11-10 10:45');
+    expect(values.unfinishedDates).toEqual({ givenDate: typing });
+  });
+
+  it.each([2, 20, 202])('holds the year %i in its blank: a year is saved once it is typed in full', (year) => {
+    // Browsers give such years local-mean-time offsets with seconds (-04:56:02), which a saved ISO date-time
+    // drops: saving every keystroke moved the time back a little, past midnight into the day before.
+    const values = pickDate(form(ORDERABLE, { administeredDateTime: givenEarlier }), 'givenDate', inYear(year), now);
+
+    expect(values.administrationDetails.administeredDateTime).toBe(givenEarlier);
+    expect(values.unfinishedDates?.givenDate?.year).toBe(year);
+    expect(given(pickDate(values, 'givenDate', inYear(2025), now))).toBe('2025-11-11 09:30');
+  });
+
+  it('clearing either blank clears the date and time given, and what was being typed in the other', () => {
+    const typed = pickDate(form(ORDERABLE, { administeredDateTime: givenEarlier }), 'givenTime', typing, now);
+
+    const cleared = pickDate(typed, 'givenDate', null, now);
+
+    expect(cleared.administrationDetails.administeredDateTime).toBeUndefined();
+    expect(cleared.unfinishedDates).toEqual({});
+  });
+
+  it('keeps a two-digit year out of the expiration date, and saves the date once its year is whole', () => {
+    // "01/01/30" is the year 30: it used to be saved, and only the server turned it down
+    const typed = pickDate(form(ORDERABLE, ADMINISTRABLE), 'expDate', DateTime.fromISO('0030-01-01'), now);
+
+    expect(typed.administrationDetails.expDate).toBe(ADMINISTRABLE.expDate);
+    expect(immunizationOrderErrors(typed)).toEqual(['Finish entering the expiration date']);
+
+    const whole = pickDate(typed, 'expDate', DateTime.fromISO('2030-01-01'), now);
+    expect(whole.administrationDetails.expDate).toBe('2030-01-01');
+    expect(immunizationOrderErrors(whole)).toEqual([]);
+  });
+
+  it('records the VIS as given on its date, and not given once the date is cleared', () => {
+    const recorded = pickDate(form(), 'visGivenDate', DateTime.fromISO('2026-11-10'), now);
+    expect(recorded.administrationDetails).toMatchObject({ visGivenDate: '2026-11-10', visGiven: true });
+
+    const cleared = pickDate(recorded, 'visGivenDate', null, now);
+    expect(cleared.administrationDetails.visGivenDate).toBeUndefined();
+    expect(cleared.administrationDetails.visGiven).toBe(false);
+  });
+
+  it('keeps the dates being typed when another blank changes', () => {
+    const typed = pickDate(form(), 'visGivenDate', typing, now);
+
+    expect(pickManufacturer(typed, 'MSD').unfinishedDates).toEqual({ visGivenDate: typing });
+    expect(pickDate(typed, 'expDate', DateTime.fromISO('2027-01-31'), now).unfinishedDates).toEqual({
+      visGivenDate: typing,
+    });
   });
 });
 

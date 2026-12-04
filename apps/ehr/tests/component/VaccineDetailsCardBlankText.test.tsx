@@ -295,7 +295,9 @@ describe('VaccineDetailsCard - blank administration text', () => {
       orderId: 'order-1',
       type: 'administered',
       reason: undefined,
-      details: ORDER_DETAILS,
+      // The order was saved with its MVX code (SKB) alone, as the old form allowed: the manufacturer blank shows the
+      // list's name for it, and that name is saved too instead of the order going on without a manufacturer.
+      details: { ...ORDER_DETAILS, manufacturer: 'GlaxoSmithKline' },
       administrationDetails: {
         lot: 'L1',
         ...COMPLETE_ADMINISTRATION,

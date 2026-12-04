@@ -12,11 +12,15 @@ import {
 } from 'utils/lib/types/data/immunization/types';
 import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
 
+export type DateBlank = 'givenDate' | 'givenTime' | 'expDate' | 'visGivenDate';
+
 /** What the immunization form holds, in the shape the create endpoint takes: the order's details and the
  * administration details that can be entered at order time. */
 export interface ImmunizationFormValues {
   details: Partial<InputImmunizationOrderDetails>;
   administrationDetails: InputImmunizationOrderAdministrationDetails;
+  /** What a date or time blank shows while it is still being typed; the saved value stays as it was. */
+  unfinishedDates?: Partial<Record<DateBlank, DateTime>>;
 }
 
 // The administration details of a form nothing has been entered in.
@@ -34,6 +38,15 @@ export const emptyImmunizationForm = (): ImmunizationFormValues => ({
   administrationDetails: { ...EMPTY_ADMINISTRATION_DETAILS },
 });
 
+const withoutBlanks = (
+  unfinishedDates: ImmunizationFormValues['unfinishedDates'],
+  blanks: DateBlank[]
+): ImmunizationFormValues['unfinishedDates'] =>
+  Object.fromEntries(Object.entries(unfinishedDates ?? {}).filter(([blank]) => !blanks.includes(blank as DateBlank)));
+
+const manufacturerName = (name: string | undefined, mvx: string | undefined): string | undefined =>
+  name?.trim() ? name : getMvxManufacturer(mvx?.trim())?.name ?? name;
+
 /** The form's values for a saved order, without what the server works out itself: when it was ordered, who
  * administered it, the emergency contact and the CVX code. */
 export const immunizationFormFromOrder = (order: ImmunizationOrder): ImmunizationFormValues => {
@@ -44,7 +57,10 @@ export const immunizationFormFromOrder = (order: ImmunizationOrder): Immunizatio
     cvx: _cvx,
     ...administrationDetails
   } = order.administrationDetails ?? {};
-  return { details, administrationDetails: { ...EMPTY_ADMINISTRATION_DETAILS, ...administrationDetails } };
+  return {
+    details: { ...details, manufacturer: manufacturerName(details.manufacturer, order.administrationDetails?.mvx) },
+    administrationDetails: { ...EMPTY_ADMINISTRATION_DETAILS, ...administrationDetails },
+  };
 };
 
 /**
@@ -67,7 +83,7 @@ export const applyImmunizationQuickPick = (
       location: quickPick.location,
       instructions: quickPick.instructions,
     }),
-    manufacturer: quickPick.manufacturer,
+    manufacturer: manufacturerName(quickPick.manufacturer, quickPick.mvx),
   },
   administrationDetails: {
     ...values.administrationDetails,
@@ -77,6 +93,7 @@ export const applyImmunizationQuickPick = (
     cptCodes: quickPick.cptCodes ?? [],
     ndc: quickPick.ndc,
   },
+  unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
 });
 
 /** The form saved as a quick pick. Its CVX code is the vaccine's, its MVX code the picked manufacturer's. */
@@ -100,14 +117,22 @@ export const immunizationQuickPickFrom = (
   expDate: administrationDetails.expDate,
 });
 
-/** What ordering requires: the immunization, a positive dose, its units and who ordered. */
-export const immunizationOrderErrors = ({ details }: ImmunizationFormValues): string[] => {
+const UNFINISHED_DATE_ERRORS: Record<DateBlank, string> = {
+  givenDate: 'Finish entering the date and time given',
+  givenTime: 'Finish entering the date and time given',
+  expDate: 'Finish entering the expiration date',
+  visGivenDate: 'Finish entering the date the VIS was given',
+};
+
+/** What ordering requires: the immunization, a positive dose, its units and who ordered, and no date left half-typed. */
+export const immunizationOrderErrors = ({ details, unfinishedDates }: ImmunizationFormValues): string[] => {
   const errors: string[] = [];
   if (!details.medication?.id) errors.push('Pick the immunization');
   if (!(parseFloat(details.dose ?? '') > 0)) errors.push(details.dose ? 'Dose must be positive' : 'Enter the dose');
   if (!details.units) errors.push('Pick the units');
   if (!details.orderedProvider?.id) errors.push('Pick the ordering provider');
-  return errors;
+  const unfinished = (Object.keys(UNFINISHED_DATE_ERRORS) as DateBlank[]).filter((blank) => unfinishedDates?.[blank]);
+  return [...errors, ...new Set(unfinished.map((blank) => UNFINISHED_DATE_ERRORS[blank]))];
 };
 
 /**
@@ -117,19 +142,23 @@ export const immunizationOrderErrors = ({ details }: ImmunizationFormValues): st
  * needs the code it was saved with (`recordedCvx`) or a vaccine from the list.
  */
 export const administrationErrors = (
-  { details, administrationDetails }: ImmunizationFormValues,
+  { details, administrationDetails, unfinishedDates = {} }: ImmunizationFormValues,
   recordedCvx: string | undefined
 ): string[] => {
   const errors: string[] = [];
   if (details.medication?.id && !findCvxVaccine(details.medication.id) && !recordedCvx?.trim()) {
     errors.push('Pick the immunization from the list: this one has no CVX code');
   }
-  if (!administrationDetails.administeredDateTime) errors.push('Enter the date and time given');
+  if (!administrationDetails.administeredDateTime && !unfinishedDates.givenDate && !unfinishedDates.givenTime) {
+    errors.push('Enter the date and time given');
+  }
   if (!administrationDetails.lot?.trim()) errors.push('Enter the lot number');
-  if (!administrationDetails.expDate) errors.push('Enter the expiration date');
+  if (!administrationDetails.expDate && !unfinishedDates.expDate) errors.push('Enter the expiration date');
   if (!administrationDetails.ndc?.trim()) errors.push('Enter the NDC code');
   if (!administrationDetails.mvx?.trim()) errors.push('Pick the manufacturer from the list');
-  if (!administrationDetails.visGivenDate) errors.push('Enter the date the VIS was given');
+  if (!administrationDetails.visGivenDate && !unfinishedDates.visGivenDate) {
+    errors.push('Enter the date the VIS was given');
+  }
   return errors;
 };
 
@@ -155,14 +184,10 @@ export const immunizationOrderRequest = (
  */
 export const mergeAdministeredDateTime = (
   current: string | undefined,
-  next: DateTime | null,
+  next: DateTime,
   part: 'date' | 'time',
   now: DateTime = DateTime.now()
 ): string | undefined => {
-  if (!next?.isValid) return undefined;
-  // A year still being typed (0002, 0020, 0202) is skipped: its old local-mean-time offset has seconds, which the
-  // saved ISO drops, so each keystroke would move the time back a little, past midnight into the day before.
-  if (next.year < 1900) return current;
   const saved = current ? DateTime.fromISO(current) : undefined;
   const base = saved?.isValid ? saved : now.set({ second: 0, millisecond: 0 });
   const merged =
@@ -170,6 +195,49 @@ export const mergeAdministeredDateTime = (
       ? base.set({ year: next.year, month: next.month, day: next.day })
       : base.set({ hour: next.hour, minute: next.minute, second: 0, millisecond: 0 });
   return merged.toISO() ?? undefined;
+};
+
+const savedDate = (
+  saved: InputImmunizationOrderAdministrationDetails,
+  blank: DateBlank,
+  next: DateTime | null,
+  now: DateTime
+): InputImmunizationOrderAdministrationDetails => {
+  const date = next?.toISODate() ?? undefined;
+  switch (blank) {
+    case 'expDate':
+      return { expDate: date ?? '' };
+    case 'visGivenDate':
+      return { visGivenDate: date, visGiven: Boolean(date) };
+    default:
+      return {
+        administeredDateTime: next
+          ? mergeAdministeredDateTime(saved.administeredDateTime, next, blank === 'givenDate' ? 'date' : 'time', now)
+          : undefined,
+      };
+  }
+};
+
+/** The form after a date or time blank's picker hands over `next`; a date still being typed stays in its blank. */
+export const pickDate = (
+  values: ImmunizationFormValues,
+  blank: DateBlank,
+  next: DateTime | null,
+  now: DateTime = DateTime.now()
+): ImmunizationFormValues => {
+  // a year before 1900 is one still being typed (0002, 0020, 0202)
+  if (next && !(next.isValid && next.year >= 1900)) {
+    return { ...values, unfinishedDates: { ...values.unfinishedDates, [blank]: next } };
+  }
+  const clearsGiven = !next && (blank === 'givenDate' || blank === 'givenTime');
+  return {
+    ...values,
+    administrationDetails: {
+      ...values.administrationDetails,
+      ...savedDate(values.administrationDetails, blank, next, now),
+    },
+    unfinishedDates: withoutBlanks(values.unfinishedDates, clearsGiven ? ['givenDate', 'givenTime'] : [blank]),
+  };
 };
 
 const MVX_OPTIONS: BlankOption[] = MVX_MANUFACTURERS.map((manufacturer) => ({
@@ -206,6 +274,7 @@ export const pickManufacturer = (values: ImmunizationFormValues, mvx: string | u
   // the saved manufacturer is not a new pick
   if (mvx && !manufacturer) return values;
   return {
+    ...values,
     details: { ...values.details, manufacturer: manufacturer?.name ?? '' },
     administrationDetails: { ...values.administrationDetails, mvx: manufacturer?.mvx ?? '' },
   };

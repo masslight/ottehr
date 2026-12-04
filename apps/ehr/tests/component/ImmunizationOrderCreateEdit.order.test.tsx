@@ -210,6 +210,34 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(useImmunizationOrderStore.getState().hasDraft('enc-1')).toBe(false);
   });
 
+  it('does not order while a date is half-typed, and orders once it is finished', async () => {
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+    await pickVaccine(user, 'Tdap');
+    await user.type(screen.getByTestId(dataTestIds.orderVaccinePage.dose), '0.5');
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.units));
+    await user.click(screen.getByRole('option', { name: 'mL' }));
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.administrationToggle));
+    const expiry = screen.getByTestId(dataTestIds.vaccineDetailsPage.expiredDate);
+
+    // "30" is the year 30, which used to be sent and turned down by the server
+    await user.click(expiry);
+    await user.keyboard('010130');
+    await user.click(orderButton());
+
+    expect(createUpdateOrder).not.toHaveBeenCalled();
+    expect(screen.getByText('Finish entering the expiration date.')).toBeInTheDocument();
+
+    // the year is picked, emptied and typed again
+    await user.click(expiry);
+    await user.keyboard('{ArrowRight}{ArrowRight}{Backspace}2030');
+    expect(expiry).toHaveValue('01/01/2030');
+    await user.click(orderButton());
+
+    await waitFor(() => expect(createUpdateOrder).toHaveBeenCalledTimes(1));
+    expect(createUpdateOrder.mock.calls[0][0].administrationDetails).toEqual({ expDate: '2030-01-01' });
+  });
+
   it('fills the order and its administration details from a quick pick picked in the immunization menu', async () => {
     const user = userEvent.setup();
     render(<ImmunizationOrderCreateEdit />);

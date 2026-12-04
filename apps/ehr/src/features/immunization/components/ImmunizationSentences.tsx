@@ -33,9 +33,10 @@ import {
 import { ImmunizationDiagnosisOption, useImmunizationDiagnosisOptions } from '../hooks/useImmunizationDiagnosisOptions';
 import {
   administrationSummary,
+  DateBlank,
   ImmunizationFormValues,
   manufacturerBlank,
-  mergeAdministeredDateTime,
+  pickDate,
   pickManufacturer,
 } from './immunizationForm';
 import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
@@ -173,10 +174,11 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
 
   // The date and time blanks share the one administered date-time.
   const administered = toDate(administrationDetails.administeredDateTime);
-  const setAdministered = (next: DateTime | null, part: 'date' | 'time'): void =>
-    updateAdministration({
-      administeredDateTime: mergeAdministeredDateTime(administrationDetails.administeredDateTime, next, part),
-    });
+  const unfinished = values.unfinishedDates ?? {};
+  const pick =
+    (blank: DateBlank) =>
+    (next: DateTime | null): void =>
+      onChange(pickDate(values, blank, next));
   // A site saved before it left the list still reads by its name.
   const savedLocation = details.location;
   const locationOptions =
@@ -405,8 +407,8 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             <DateTimeBlank
               kind="date"
               label="date"
-              value={administered}
-              onChange={(next) => setAdministered(next, 'date')}
+              value={unfinished.givenDate ?? administered}
+              onChange={pick('givenDate')}
               readOnly={readOnly}
               need={needAdministration}
               dataTestId={dataTestIds.vaccineDetailsPage.administeredDate}
@@ -415,8 +417,8 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             <DateTimeBlank
               kind="time"
               label="time"
-              value={administered}
-              onChange={(next) => setAdministered(next, 'time')}
+              value={unfinished.givenTime ?? administered}
+              onChange={pick('givenTime')}
               readOnly={readOnly}
               need={needAdministration}
               dataTestId={dataTestIds.vaccineDetailsPage.administeredTime}
@@ -437,8 +439,8 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             <DateTimeBlank
               kind="date"
               label="exp. date"
-              value={toDate(administrationDetails.expDate)}
-              onChange={(next) => updateAdministration({ expDate: next?.toISODate() ?? '' })}
+              value={unfinished.expDate ?? toDate(administrationDetails.expDate)}
+              onChange={pick('expDate')}
               readOnly={readOnly}
               need={needAdministration}
               dataTestId={dataTestIds.vaccineDetailsPage.expiredDate}
@@ -477,11 +479,8 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             <DateTimeBlank
               kind="date"
               label="VIS date"
-              value={toDate(administrationDetails.visGivenDate)}
-              onChange={(next) => {
-                const visGivenDate = next?.toISODate() ?? undefined;
-                updateAdministration({ visGivenDate, visGiven: Boolean(visGivenDate) });
-              }}
+              value={unfinished.visGivenDate ?? toDate(administrationDetails.visGivenDate)}
+              onChange={pick('visGivenDate')}
               readOnly={readOnly}
               need={needAdministration}
               dataTestId={dataTestIds.vaccineDetailsPage.visGivenDate}

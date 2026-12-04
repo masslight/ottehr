@@ -81,11 +81,19 @@ const ghostSx = (theme: Theme): Record<string, unknown> => ({
   '&:hover': { backgroundColor: theme.palette.action.hover, color: theme.palette.text.primary },
 });
 
-const ReadOnlyBlank: FC<{ label: string; value?: string; dataTestId?: string }> = ({ label, value, dataTestId }) => (
+const ReadOnlyBlank: FC<{ label: string; value?: string; dataTestId?: string; multiline?: boolean }> = ({
+  label,
+  value,
+  dataTestId,
+  multiline,
+}) => (
   <Box
     component="span"
     data-testid={dataTestId}
-    sx={(theme) => (value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' })}
+    sx={(theme) => ({
+      ...(value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' }),
+      ...(multiline && { whiteSpace: 'pre-wrap' }),
+    })}
   >
     {value || `[${label}]`}
   </Box>
@@ -612,7 +620,7 @@ export const TextBlank: FC<TextBlankProps> = ({
 }) => {
   const text = value === undefined ? '' : String(value);
   const grows = multiline && kind === 'text';
-  if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} />;
+  if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} multiline={grows} />;
   const placeholder = placeholderProp ?? label;
   return (
     <InputBase
@@ -780,7 +788,8 @@ const JOIN = '\u2060';
 /** Inputs and pickers are atomic inlines: browsers may still break right after them, joiner or not, so
  * those blanks and their punctuation share a no-break wrapper. Text blanks keep wrapping internally. */
 const isAtomicBlank = (node: ReactNode): boolean =>
-  isValidElement(node) && (node.type === TextBlank || node.type === DateTimeBlank || node.type === ClockTimeBlank);
+  isValidElement<{ multiline?: boolean }>(node) &&
+  ((node.type === TextBlank && !node.props.multiline) || node.type === DateTimeBlank || node.type === ClockTimeBlank);
 
 /** Flattens fragments and keeps punctuation with its blank: a trailing ". " or ")" is joined to the
  * blank before it and an opening "(" to the blank after it, so a line never starts with a full stop or
