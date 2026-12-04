@@ -1,7 +1,19 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Coding, Medication } from 'fhir/r4b';
-import { makeMedicationInventoryExtension } from 'utils/lib/fhir/medication-inventory';
+import { randomUUID } from 'crypto';
+import { Coding, List, ListEntry, Medication } from 'fhir/r4b';
+import {
+  isVersionConflictError,
+  makeOptimisticLockIfMatchHeader,
+  withVersionConflictRetries,
+} from 'utils/lib/fhir/helpers';
+import {
+  getMedicationCvx,
+  isVaccineCatalogMedication,
+  makeMedicationInventoryExtension,
+} from 'utils/lib/fhir/medication-inventory';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { ottehrCodeSystemUrl } from 'utils/lib/fhir/systemUrls';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
   CreateInHouseMedicationRequestSchema,
@@ -18,7 +30,7 @@ import {
 } from 'utils/lib/types/api/medication-administration.constants';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
-import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { APIError, INVALID_INPUT_ERROR, VACCINE_CATALOG_CONFLICT_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
@@ -50,46 +62,140 @@ export const index = wrapHandler(
   }
 );
 
+export const VACCINE_CATALOG_LIST_TAG_SYSTEM = ottehrCodeSystemUrl('vaccine-catalog-list');
+
+export const findVaccineCatalogList = async (oystehr: Oystehr): Promise<List> => {
+  const lists = (
+    await oystehr.fhir.search<List>({
+      resourceType: 'List',
+      params: [{ name: '_tag', value: `${VACCINE_CATALOG_LIST_TAG_SYSTEM}|` }],
+    })
+  ).unbundle();
+  if (lists.length !== 1) throw new Error(`Expected one vaccine catalog List, found ${lists.length}`);
+  return lists[0];
+};
+
 export const createVaccine = async (oystehr: Oystehr, cvx: string): Promise<Medication> => {
   const vaccine = findCvxVaccine(cvx);
   if (!vaccine) throw INVALID_INPUT_ERROR(`CVX ${cvx} is not in the vaccine list`);
-  const findSameCvx = async (): Promise<Medication[]> =>
-    (
-      await oystehr.fhir.search<Medication>({
-        resourceType: 'Medication',
-        params: [
-          { name: 'identifier', value: `${MEDICATION_TYPE_SYSTEM}|${INVENTORY_VACCINE_TYPE_CODE}` },
-          { name: 'code', value: `${CVX_CODE_SYSTEM_URL}|${cvx}` },
-        ],
-      })
-    ).unbundle();
-  const existing = await findSameCvx();
-  const match = existing.find((medication) => medication.id);
-  if (match?.id) {
-    if (match.status === 'active') return match;
-    return oystehr.fhir.patch<Medication>({
-      resourceType: 'Medication',
-      id: match.id,
-      operations: [{ op: match.status ? 'replace' : 'add', path: '/status', value: 'active' }],
-    });
-  }
-  const created = await oystehr.fhir.create<Medication>({
-    resourceType: 'Medication',
-    identifier: [
-      { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
-      { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: vaccine.name },
-    ],
-    status: 'active',
-    code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: vaccine.cvx, display: vaccine.fullName }] },
-    extension: [makeMedicationInventoryExtension(VACCINE_DEFAULT_INVENTORY)],
-  });
-  if ((await findSameCvx()).some((medication) => medication.id !== created.id)) {
-    await oystehr.fhir.delete({ resourceType: 'Medication', id: created.id! });
-    throw INVALID_INPUT_ERROR(
-      `${vaccine.name} was added by someone else at the same time. Reload the list, and add it again if it is not there.`
+  const listsCvx = (entry: ListEntry): boolean =>
+    entry.item.identifier?.system === CVX_CODE_SYSTEM_URL && entry.item.identifier.value === cvx;
+  const listingConflict = (listings: ListEntry[], match?: Medication): APIError => {
+    console.error(
+      `CVX ${cvx} has vaccine catalog List entries [${listings
+        .map((entry) => entry.item.reference)
+        .join(', ')}] that do not match its catalog entry ${match ? `Medication/${match.id}` : '(none)'}`
+    );
+    return VACCINE_CATALOG_CONFLICT_ERROR(
+      `${vaccine.name} has a conflicting entry in the vaccine catalog, so it can't be added. Contact support to correct it.`
+    );
+  };
+  let catalogListId: string | undefined;
+  try {
+    return await withVersionConflictRetries(
+      async () => {
+        const catalogList = catalogListId
+          ? await oystehr.fhir.get<List>({ resourceType: 'List', id: catalogListId })
+          : await findVaccineCatalogList(oystehr);
+        catalogListId = catalogList.id;
+        const listings = (catalogList.entry ?? []).filter(listsCvx);
+        const listedIds = listings.map((entry) => getIdFromReference(entry.item.reference, 'Medication'));
+        if (listedIds.length > 1 || listedIds.some((id) => !id)) throw listingConflict(listings);
+        const [listedId] = listedIds;
+        const found = (
+          await oystehr.fhir.search<Medication>({
+            resourceType: 'Medication',
+            params: [
+              { name: 'identifier', value: `${MEDICATION_TYPE_SYSTEM}|${INVENTORY_VACCINE_TYPE_CODE}` },
+              { name: 'code', value: `${CVX_CODE_SYSTEM_URL}|${cvx}` },
+            ],
+          })
+        ).unbundle();
+        const listedFound = found.some((medication) => medication.id === listedId);
+        const listed =
+          listedId && !listedFound
+            ? await oystehr.fhir
+                .get<Medication>({ resourceType: 'Medication', id: listedId })
+                .catch((error: { code?: unknown }) => {
+                  if (error?.code !== 410) throw error;
+                  console.warn(`The vaccine catalog List names deleted Medication/${listedId} for CVX ${cvx}`);
+                  return undefined;
+                })
+            : undefined;
+        const matches = [...found, ...(listed ? [listed] : [])].filter(
+          (medication) => isVaccineCatalogMedication(medication) && getMedicationCvx(medication) === cvx
+        );
+        if (matches.length > 1) {
+          console.error(
+            `CVX ${cvx} has ${matches.length} vaccine catalog entries: ${matches
+              .map((medication) => `Medication/${medication.id}`)
+              .join(', ')}`
+          );
+          throw VACCINE_CATALOG_CONFLICT_ERROR(
+            `${vaccine.name} is in the vaccine catalog more than once, so it can't be added. Contact support to remove the extra entry.`
+          );
+        }
+        const [match] = matches;
+        const registered = Boolean(listedId) && (listedFound || Boolean(listed));
+        if (registered && listedId !== match?.id) throw listingConflict(listings, match);
+        if (match?.status === 'active' && registered) return match;
+
+        const medicationUrn = `urn:uuid:${randomUUID()}`;
+        const writeMedication: BatchInputRequest<Medication> | undefined = !match
+          ? {
+              method: 'POST',
+              url: '/Medication',
+              fullUrl: medicationUrn,
+              resource: {
+                resourceType: 'Medication',
+                identifier: [
+                  { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+                  { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: vaccine.name },
+                ],
+                status: 'active',
+                code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: vaccine.cvx, display: vaccine.fullName }] },
+                extension: [makeMedicationInventoryExtension(VACCINE_DEFAULT_INVENTORY)],
+              },
+            }
+          : match.status === 'active'
+          ? undefined
+          : {
+              method: 'PATCH',
+              url: `/Medication/${match.id}`,
+              operations: [{ op: match.status ? 'replace' : 'add', path: '/status', value: 'active' }],
+            };
+        const listing: ListEntry = {
+          item: {
+            reference: match ? `Medication/${match.id}` : medicationUrn,
+            identifier: { system: CVX_CODE_SYSTEM_URL, value: cvx },
+          },
+        };
+        const result = await oystehr.fhir.transaction<Medication | List>({
+          requests: [
+            ...(writeMedication ? [writeMedication] : []),
+            {
+              method: 'PUT',
+              url: `/List/${catalogList.id}`,
+              resource: { ...catalogList, entry: [...(catalogList.entry ?? []).filter((e) => !listsCvx(e)), listing] },
+              ifMatch: makeOptimisticLockIfMatchHeader(catalogList),
+            },
+          ],
+        });
+        return writeMedication ? (result.entry?.[0]?.resource as Medication) : match;
+      },
+      {
+        onConflict: (attempt) =>
+          console.log(
+            `The vaccine catalog changed while adding CVX ${cvx}, re-reading it and retrying (attempt ${attempt})`
+          ),
+      }
+    );
+  } catch (error) {
+    if (!isVersionConflictError(error)) throw error;
+    throw VACCINE_CATALOG_CONFLICT_ERROR(
+      'The vaccine catalog was being changed by someone else at the same time. Please try again.'
     );
   }
-  return created;
 };
 
 export const performEffect = async (

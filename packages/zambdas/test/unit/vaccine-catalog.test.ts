@@ -1,6 +1,6 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Medication } from 'fhir/r4b';
+import { List, ListEntry, Medication } from 'fhir/r4b';
 import {
   getCatalogMedicationType,
   getMedicationCvx,
@@ -28,7 +28,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZambdaInput } from '../../src/shared/types/common';
 
 const { mockOystehr, mockUserMe } = vi.hoisted(() => ({
-  mockOystehr: { fhir: { search: vi.fn(), create: vi.fn(), patch: vi.fn() } },
+  mockOystehr: { fhir: { search: vi.fn(), get: vi.fn(), create: vi.fn(), patch: vi.fn(), transaction: vi.fn() } },
   mockUserMe: vi.fn(),
 }));
 
@@ -60,6 +60,7 @@ vi.mock('@sentry/node-core/light', async (importOriginal) => ({
 import {
   createVaccine,
   index as createRaw,
+  VACCINE_CATALOG_LIST_TAG_SYSTEM,
 } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
 import { performEffect as getCatalog } from '../../src/ehr/configuration/in-house-medications/get-in-house-medications/index';
 import { validateWithSchema } from '../../src/shared/validation';
@@ -72,6 +73,33 @@ const input = (body: Record<string, unknown>): ZambdaInput => ({
 });
 
 const bundle = <T>(resources: T[]): { unbundle: () => T[] } => ({ unbundle: () => resources });
+
+const listing = (cvx: string, reference: string): ListEntry => ({
+  item: { reference, identifier: { system: CVX_CODE_SYSTEM_URL, value: cvx } },
+});
+
+const catalogList = (entry: ListEntry[] = []): List & { id: string } => ({
+  resourceType: 'List',
+  id: 'vaccine-catalog-list',
+  meta: { versionId: 'list-v1', tag: [{ system: VACCINE_CATALOG_LIST_TAG_SYSTEM, code: 'vaccine-catalog-list' }] },
+  status: 'current',
+  mode: 'working',
+  entry,
+});
+
+const searchFinding =
+  (list: List, found: Medication[]) =>
+  async ({ resourceType }: { resourceType: string }): Promise<{ unbundle: () => (List | Medication)[] }> =>
+    bundle<List | Medication>(resourceType === 'List' ? [list] : found);
+
+type Transaction = { requests: BatchInputRequest<Medication | List>[] };
+
+const commit = async ({ requests }: Transaction): Promise<{ entry: { resource: unknown }[] }> => ({
+  entry: requests.map((request) => {
+    const resource = 'resource' in request ? request.resource : undefined;
+    return { resource: request.method === 'POST' ? { ...resource, id: 'new-id' } : resource };
+  }),
+});
 
 const vaccineMedication = (
   id: string,
@@ -161,9 +189,8 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
   });
 
   it('creates one catalog entry per CVX, named as the CDC names it, set up for inventory in doses', async () => {
-    const create = vi.fn().mockImplementation(async (resource: Medication) => ({ ...resource, id: 'new-id' }));
     const oystehr = {
-      fhir: { search: vi.fn().mockResolvedValue(bundle([])), create, patch: vi.fn() },
+      fhir: { search: vi.fn(searchFinding(catalogList(), [])), get: vi.fn(), transaction: vi.fn(commit) },
     } as unknown as Oystehr;
 
     const created = await createVaccine(oystehr, '03');
@@ -189,32 +216,238 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
     });
   });
 
+  it('creates the entry and lists it in the catalog List in one transaction, conditional on the version it read', async () => {
+    const list = catalogList([listing('08', 'Medication/hep-b-id')]);
+    const transaction = vi.fn(commit);
+    const oystehr = {
+      fhir: { search: vi.fn(searchFinding(list, [])), get: vi.fn(), transaction },
+    } as unknown as Oystehr;
+
+    await createVaccine(oystehr, '03');
+
+    expect(transaction).toHaveBeenCalledOnce();
+    const [create, guard] = transaction.mock.calls[0][0].requests;
+    expect(create).toMatchObject({ method: 'POST', url: '/Medication', fullUrl: expect.stringMatching(/^urn:uuid:/) });
+    expect(guard).toEqual({
+      method: 'PUT',
+      url: '/List/vaccine-catalog-list',
+      ifMatch: 'W/"list-v1"',
+      resource: {
+        ...list,
+        entry: [listing('08', 'Medication/hep-b-id'), listing('03', (create as { fullUrl: string }).fullUrl)],
+      },
+    });
+  });
+
   it('adding a vaccine again reactivates the entry instead of making a second one', async () => {
     const existing = vaccineMedication('mmr-id', '03', 'MMR', 'inactive');
-    const patch = vi.fn().mockResolvedValue({ ...existing, status: 'active' });
+    const list = catalogList();
+    const transaction = vi.fn(async () => ({
+      entry: [{ resource: { ...existing, status: 'active' } }, { resource: list }],
+    }));
     const oystehr = {
-      fhir: { search: vi.fn().mockResolvedValue(bundle([existing])), create: vi.fn(), patch },
+      fhir: { search: vi.fn(searchFinding(list, [existing])), get: vi.fn(), transaction },
     } as unknown as Oystehr;
 
     const result = await createVaccine(oystehr, '03');
 
-    expect(oystehr.fhir.create).not.toHaveBeenCalled();
-    expect(patch).toHaveBeenCalledWith({
-      resourceType: 'Medication',
-      id: 'mmr-id',
-      operations: [{ op: 'replace', path: '/status', value: 'active' }],
+    expect(transaction).toHaveBeenCalledWith({
+      requests: [
+        {
+          method: 'PATCH',
+          url: '/Medication/mmr-id',
+          operations: [{ op: 'replace', path: '/status', value: 'active' }],
+        },
+        {
+          method: 'PUT',
+          url: '/List/vaccine-catalog-list',
+          ifMatch: 'W/"list-v1"',
+          resource: { ...list, entry: [listing('03', 'Medication/mmr-id')] },
+        },
+      ],
     });
-    expect(result.status).toBe('active');
+    expect(result).toMatchObject({ id: 'mmr-id', status: 'active' });
   });
 
-  it('an active entry is returned as is', async () => {
+  it('an active entry the catalog List already names is returned as is, with no write', async () => {
     const existing = vaccineMedication('mmr-id', '03', 'MMR');
     const oystehr = {
-      fhir: { search: vi.fn().mockResolvedValue(bundle([existing])), create: vi.fn(), patch: vi.fn() },
+      fhir: {
+        search: vi.fn(searchFinding(catalogList([listing('03', 'Medication/mmr-id')]), [existing])),
+        get: vi.fn(),
+        transaction: vi.fn(),
+      },
     } as unknown as Oystehr;
     expect(await createVaccine(oystehr, '03')).toBe(existing);
-    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
-    expect(oystehr.fhir.create).not.toHaveBeenCalled();
+    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    expect(oystehr.fhir.get).not.toHaveBeenCalled();
+  });
+
+  it('an active entry the catalog List does not name yet is listed by a List-only write, then returned unchanged', async () => {
+    const existing = vaccineMedication('mmr-id', '03', 'MMR');
+    const untouched = structuredClone(existing);
+    const list = catalogList([listing('08', 'Medication/hep-b-id')]);
+    const transaction = vi.fn(commit);
+    const oystehr = {
+      fhir: { search: vi.fn(searchFinding(list, [existing])), get: vi.fn(), transaction },
+    } as unknown as Oystehr;
+
+    expect(await createVaccine(oystehr, '03')).toBe(existing);
+    expect(existing).toEqual(untouched);
+    expect(transaction).toHaveBeenCalledWith({
+      requests: [
+        {
+          method: 'PUT',
+          url: '/List/vaccine-catalog-list',
+          ifMatch: 'W/"list-v1"',
+          resource: { ...list, entry: [listing('08', 'Medication/hep-b-id'), listing('03', 'Medication/mmr-id')] },
+        },
+      ],
+    });
+  });
+
+  it('when that listing loses to another add, it re-reads the List and returns the entry the winner listed, writing no more', async () => {
+    const existing = vaccineMedication('mmr-id', '03', 'MMR');
+    const before = catalogList([listing('08', 'Medication/hep-b-id')]);
+    const after = {
+      ...before,
+      meta: { ...before.meta, versionId: 'list-v2' },
+      entry: [listing('08', 'Medication/hep-b-id'), listing('03', 'Medication/mmr-id')],
+    };
+    const transaction = vi.fn().mockRejectedValueOnce({ code: 412, message: 'Pre condition Failed!' });
+    const oystehr = {
+      fhir: { search: vi.fn(searchFinding(before, [existing])), get: vi.fn().mockResolvedValue(after), transaction },
+    } as unknown as Oystehr;
+
+    expect(await createVaccine(oystehr, '03')).toBe(existing);
+    expect(oystehr.fhir.get).toHaveBeenCalledExactlyOnceWith({ resourceType: 'List', id: 'vaccine-catalog-list' });
+    expect(transaction).toHaveBeenCalledOnce();
+  });
+
+  it('lists the active entry the search finds in place of a listing of a deleted Medication', async () => {
+    const existing = vaccineMedication('mmr-id', '03', 'MMR');
+    const list = catalogList([listing('08', 'Medication/hep-b-id'), listing('03', 'Medication/deleted-id')]);
+    const transaction = vi.fn(commit);
+    const oystehr = {
+      fhir: {
+        search: vi.fn(searchFinding(list, [existing])),
+        get: vi.fn().mockRejectedValue({ code: 410, message: 'Gone' }),
+        transaction,
+      },
+    } as unknown as Oystehr;
+
+    expect(await createVaccine(oystehr, '03')).toBe(existing);
+    const [guard, ...others] = transaction.mock.calls[0][0].requests;
+    expect(others).toEqual([]);
+    expect((guard as { resource: List }).resource.entry).toEqual([
+      listing('08', 'Medication/hep-b-id'),
+      listing('03', 'Medication/mmr-id'),
+    ]);
+  });
+
+  it.each([
+    {
+      conflict: 'two List entries for the CVX',
+      entry: [listing('03', 'Medication/mmr-id'), listing('03', 'Medication/mmr-id')],
+      listed: undefined,
+    },
+    {
+      conflict: 'a List entry for the CVX that names no Medication',
+      entry: [{ item: { identifier: { system: CVX_CODE_SYSTEM_URL, value: '03' } } }],
+      listed: undefined,
+    },
+    {
+      conflict: 'a List entry for the CVX naming another Medication than its catalog entry',
+      entry: [listing('03', 'Medication/hep-b-id')],
+      listed: vaccineMedication('hep-b-id', '08', 'Hep B'),
+    },
+  ])('refuses $conflict with the catalog conflict error, and writes nothing', async ({ entry, listed }) => {
+    const existing = vaccineMedication('mmr-id', '03', 'MMR');
+    const oystehr = {
+      fhir: {
+        search: vi.fn(searchFinding(catalogList(entry), [existing])),
+        get: vi.fn().mockResolvedValue(listed),
+        transaction: vi.fn(),
+      },
+    } as unknown as Oystehr;
+
+    await expect(createVaccine(oystehr, '03')).rejects.toMatchObject({
+      code: APIErrorCode.VACCINE_CATALOG_CONFLICT,
+      statusCode: 409,
+    });
+    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { path: 'reactivation', found: [vaccineMedication('mmr-id', '03', 'MMR', 'inactive')] },
+    { path: 'creation', found: [] },
+  ])(
+    'on $path, refuses a List entry for the CVX naming another live Medication, and writes nothing',
+    async ({ found }) => {
+      const oystehr = {
+        fhir: {
+          search: vi.fn(searchFinding(catalogList([listing('03', 'Medication/hep-b-id')]), found)),
+          get: vi.fn().mockResolvedValue(vaccineMedication('hep-b-id', '08', 'Hep B')),
+          transaction: vi.fn(),
+        },
+      } as unknown as Oystehr;
+
+      await expect(createVaccine(oystehr, '03')).rejects.toMatchObject({
+        code: APIErrorCode.VACCINE_CATALOG_CONFLICT,
+        statusCode: 409,
+      });
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    }
+  );
+
+  it('returns the entry the catalog List names for the CVX, though the search does not find it', async () => {
+    const listed = vaccineMedication('mmr-id', '03', 'MMR');
+    const oystehr = {
+      fhir: {
+        search: vi.fn(searchFinding(catalogList([listing('03', 'Medication/mmr-id')]), [])),
+        get: vi.fn().mockResolvedValue(listed),
+        transaction: vi.fn(),
+      },
+    } as unknown as Oystehr;
+
+    expect(await createVaccine(oystehr, '03')).toBe(listed);
+    expect(oystehr.fhir.get).toHaveBeenCalledWith({ resourceType: 'Medication', id: 'mmr-id' });
+    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+  });
+
+  it('creates a new entry in place of a listed one that was deleted, keeping the other listings', async () => {
+    const list = catalogList([listing('08', 'Medication/hep-b-id'), listing('03', 'Medication/deleted-id')]);
+    const transaction = vi.fn(commit);
+    const oystehr = {
+      fhir: {
+        search: vi.fn(searchFinding(list, [])),
+        get: vi.fn().mockRejectedValue({ code: 410, message: 'Gone' }),
+        transaction,
+      },
+    } as unknown as Oystehr;
+
+    expect(await createVaccine(oystehr, '03')).toMatchObject({ id: 'new-id' });
+    const [create, guard] = transaction.mock.calls[0][0].requests;
+    expect((guard as { resource: List }).resource.entry).toEqual([
+      listing('08', 'Medication/hep-b-id'),
+      listing('03', (create as { fullUrl: string }).fullUrl),
+    ]);
+  });
+
+  it('answers 409 when the catalog List changes under every attempt, re-reading it before each retry', async () => {
+    const list = catalogList();
+    const transaction = vi.fn().mockRejectedValue({ code: 412, message: 'Pre condition Failed!' });
+    const oystehr = {
+      fhir: { search: vi.fn(searchFinding(list, [])), get: vi.fn().mockResolvedValue(list), transaction },
+    } as unknown as Oystehr;
+
+    await expect(createVaccine(oystehr, '03')).rejects.toMatchObject({
+      code: APIErrorCode.VACCINE_CATALOG_CONFLICT,
+      statusCode: 409,
+    });
+    expect(transaction).toHaveBeenCalledTimes(3);
+    expect(oystehr.fhir.get).toHaveBeenCalledTimes(2);
+    expect(oystehr.fhir.get).toHaveBeenCalledWith({ resourceType: 'List', id: 'vaccine-catalog-list' });
   });
 
   it('rejects a CVX that is not offered, before any FHIR call', async () => {
@@ -237,8 +470,9 @@ describe('create-in-house-medication - caller role', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockOystehr.fhir.search.mockResolvedValue(bundle([]));
+    mockOystehr.fhir.search.mockImplementation(searchFinding(catalogList(), []));
     mockOystehr.fhir.create.mockImplementation(async (resource: Medication) => ({ ...resource, id: 'new-id' }));
+    mockOystehr.fhir.transaction.mockImplementation(commit);
   });
 
   it.each(refusedRoles)('refuses to add a vaccine for a %s, before any FHIR call', async (role) => {
@@ -250,7 +484,7 @@ describe('create-in-house-medication - caller role', () => {
     expect(JSON.parse(result.body).code).toBe(APIErrorCode.NOT_AUTHORIZED);
     expect(mockUserMe).toHaveBeenCalledWith('caller-token', secrets);
     expect(mockOystehr.fhir.search).not.toHaveBeenCalled();
-    expect(mockOystehr.fhir.create).not.toHaveBeenCalled();
+    expect(mockOystehr.fhir.transaction).not.toHaveBeenCalled();
   });
 
   it.each(allowedRoles)('adds the vaccine for a %s', async (role) => {
@@ -260,7 +494,7 @@ describe('create-in-house-medication - caller role', () => {
 
     expect(result.statusCode).toBe(200);
     expect(getCatalogMedicationType(JSON.parse(result.body))).toBe('vaccine');
-    expect(mockOystehr.fhir.create).toHaveBeenCalledOnce();
+    expect(mockOystehr.fhir.transaction).toHaveBeenCalledOnce();
   });
 
   it.each(refusedRoles)('refuses to add a medication for a %s, before any FHIR call', async (role) => {
@@ -292,8 +526,9 @@ describe('create-in-house-medication - a request with a vaccine field', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUserMe.mockResolvedValue({ roles: [{ id: 'role-admin', name: RoleType.Administrator }] });
-    mockOystehr.fhir.search.mockResolvedValue(bundle([]));
+    mockOystehr.fhir.search.mockImplementation(searchFinding(catalogList(), []));
     mockOystehr.fhir.create.mockImplementation(async (resource: Medication) => ({ ...resource, id: 'new-id' }));
+    mockOystehr.fhir.transaction.mockImplementation(commit);
   });
 
   it('adds the vaccine, though medication fields come with it', async () => {
@@ -312,6 +547,7 @@ describe('create-in-house-medication - a request with a vaccine field', () => {
       expect(JSON.parse(result.body).code).toBe(APIErrorCode.INVALID_INPUT);
       expect(mockUserMe).not.toHaveBeenCalled();
       expect(mockOystehr.fhir.create).not.toHaveBeenCalled();
+      expect(mockOystehr.fhir.transaction).not.toHaveBeenCalled();
     }
   );
 });
