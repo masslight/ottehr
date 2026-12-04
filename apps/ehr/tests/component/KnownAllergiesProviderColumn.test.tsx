@@ -477,6 +477,11 @@ describe('KnownAllergiesProviderColumn', () => {
       await user.type(search, 'sob');
       expect(rows()).toEqual(['shortness of breath / wheezing']);
 
+      // A whole search word counts as an exact match: no "Use …".
+      await user.clear(search);
+      await user.type(search, 'swollen');
+      expect(rows()).toEqual(['swelling']);
+
       await user.clear(search);
       await user.type(search, 'throat');
       expect(rows()).toEqual(['swelling (angioedema)', 'Use “throat”']);

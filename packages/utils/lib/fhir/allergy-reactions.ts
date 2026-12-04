@@ -30,7 +30,7 @@ export const ALLERGY_REACTIONS: readonly AllergyReactionOption[] = [
     dangerous: true,
     searchWords: ['SOB', 'dyspnea'],
   },
-  { label: 'swelling', codes: [snomed('65124004', 'Swelling')] },
+  { label: 'swelling', codes: [snomed('65124004', 'Swelling')], searchWords: ['swollen'] },
   {
     label: 'swelling (angioedema)',
     codes: [snomed('41291007', 'Angioedema')],

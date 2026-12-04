@@ -67,6 +67,7 @@ describe('reaction search', () => {
       itching: ['pruritus', 'itchy'],
       'nausea / vomiting': ['throwing up'],
       'shortness of breath / wheezing': ['SOB', 'dyspnea'],
+      swelling: ['swollen'],
       'swelling (angioedema)': ['lip swelling', 'tongue swelling', 'throat swelling'],
       'upset stomach': ['GI upset', 'stomach ache'],
     });
@@ -91,6 +92,7 @@ describe('reaction search', () => {
     expect(allergyReactionMatchesSearch('hives', ' Welts ', true)).toBe(true);
     expect(allergyReactionMatchesSearch('hives', 'welt', true)).toBe(false);
     expect(allergyReactionMatchesSearch('hives', 'HIVES', true)).toBe(true);
+    expect(allergyReactionMatchesSearch('swelling', 'Swollen', true)).toBe(true);
   });
 });
 
