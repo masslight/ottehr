@@ -296,7 +296,7 @@ export default function UpdateMedicationPage(): ReactElement {
     setLoading(false);
   }
 
-  async function updateStatus(newStatus: string): Promise<void> {
+  async function updateStatus(newStatus: 'active' | 'inactive'): Promise<void> {
     if (!oystehrZambda || !medication?.id) {
       return;
     }

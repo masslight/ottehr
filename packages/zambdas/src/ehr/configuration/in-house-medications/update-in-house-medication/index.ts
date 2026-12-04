@@ -16,6 +16,7 @@ import {
   MEDICATION_COUNTED_AS_LABELS,
   MEDICATION_COUNTED_AS_OPTIONS,
   UpdateInHouseMedicationInput,
+  UpdateInHouseMedicationInputSchema,
 } from 'utils/lib/types/api/config/in-house-medications';
 import {
   INVENTORY_VACCINE_TYPE_CODE,
@@ -30,7 +31,7 @@ import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
-import { validateRequestParameters } from './validateRequestParameters';
+import { validateWithSchema } from '../../../../shared/validation';
 
 let m2mToken: string;
 
@@ -38,7 +39,7 @@ export const index = wrapHandler(
   'admin-update-in-house-medication',
   async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
     const { medicationID, status, name, ndc, medispanID, medispanIDForInteractions, inventory, secrets } =
-      validateRequestParameters(input);
+      validateWithSchema(UpdateInHouseMedicationInputSchema, input);
 
     await requireUserWithRole(getUserToken(input), secrets, ADMIN_TIER_ROLES);
 

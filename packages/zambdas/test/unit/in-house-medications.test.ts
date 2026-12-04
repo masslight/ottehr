@@ -12,6 +12,7 @@ import { CODE_SYSTEM_CPT, CODE_SYSTEM_HL7_HCPCS, CODE_SYSTEM_NDC } from 'utils/l
 import {
   CreateInHouseMedicationRequestSchema,
   InHouseMedicationInventory,
+  UpdateInHouseMedicationInputSchema,
   VACCINE_DEFAULT_INVENTORY,
 } from 'utils/lib/types/api/config/in-house-medications';
 import {
@@ -32,9 +33,8 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { performEffect as createPerformEffect } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
 import { performEffect as updatePerformEffect } from '../../src/ehr/configuration/in-house-medications/update-in-house-medication/index';
-import { validateRequestParameters } from '../../src/ehr/configuration/in-house-medications/update-in-house-medication/validateRequestParameters';
 import { ZambdaInput } from '../../src/shared/types/common';
-import { validateWithSchema } from '../../src/shared/validation';
+import { ValidatedZambdaInput, validateWithSchema } from '../../src/shared/validation';
 
 // Local const so that DEPRECATED system doesn't get imported from utils
 const CODE_SYSTEM_HCPCS = 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'; // formerly used by Ottehr clinical in-house meds
@@ -98,37 +98,59 @@ describe('create-in-house-medication - request validation', () => {
   });
 });
 
-// ─── update-in-house-medication/validateRequestParameters ─────────────────────
+// ─── update-in-house-medication request validation ────────────────────────────
 
-describe('update-in-house-medication - validateRequestParameters', () => {
-  it('validates status update', () => {
-    const result = validateRequestParameters(createInput({ medicationID: 'med-123', status: 'active' }));
-    expect(result.medicationID).toBe('med-123');
-    expect(result.status).toBe('active');
+const updateSecrets = { ENVIRONMENT: 'development' };
+const validateUpdate = (input: ZambdaInput): ValidatedZambdaInput<typeof UpdateInHouseMedicationInputSchema> =>
+  validateWithSchema(UpdateInHouseMedicationInputSchema, input);
+const updateRequest = (body: Record<string, unknown>): ZambdaInput => ({
+  ...createInput(body),
+  secrets: updateSecrets,
+});
+
+describe('update-in-house-medication - request validation', () => {
+  it('accepts a status change', () => {
+    expect(validateUpdate(updateRequest({ medicationID: 'med-123', status: 'active' }))).toEqual({
+      medicationID: 'med-123',
+      status: 'active',
+      secrets: updateSecrets,
+    });
   });
 
-  it('validates name update', () => {
-    const result = validateRequestParameters(
-      createInput({ medicationID: 'med-123', name: 'Updated Name', medispanID: 'DRUG456' })
+  it('accepts a rename', () => {
+    const body = { medicationID: 'med-123', name: 'Updated Name', medispanID: 'DRUG456' };
+    expect(validateUpdate(updateRequest(body))).toEqual({ ...body, secrets: updateSecrets });
+  });
+
+  it.each([
+    ['medicationID is missing', { name: 'Drug' }, 'medicationID'],
+    ['status is neither active nor inactive', { medicationID: 'med-123', status: 'deleted' }, 'status'],
+    ['status is empty', { medicationID: 'med-123', status: '', name: 'Drug' }, 'status'],
+    ['neither status nor name is given', { medicationID: 'med-123' }, 'name'],
+    ['name is empty', { medicationID: 'med-123', status: 'active', name: '' }, 'name'],
+    ['ndc is not a string', { medicationID: 'med-123', name: 'Drug', ndc: 1234567890 }, 'ndc'],
+    ['medispanID is not a string', { medicationID: 'med-123', name: 'Drug', medispanID: 123 }, 'medispanID'],
+    [
+      'medispanIDForInteractions is not a string',
+      { medicationID: 'med-123', name: 'Drug', medispanIDForInteractions: 456 },
+      'medispanIDForInteractions',
+    ],
+  ])('rejects an update whose %s', (_, body, field) => {
+    expect(() => validateUpdate(updateRequest(body))).toThrow(
+      expect.objectContaining({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining(`"${field}"`) })
     );
-    expect(result.name).toBe('Updated Name');
   });
 
-  it('throws when body is missing', () => {
-    const input: ZambdaInput = { body: '', headers: { Authorization: 'Bearer test-token' }, secrets: null };
-    expect(() => validateRequestParameters(input)).toThrow();
-  });
-
-  it('throws when medicationID is missing', () => {
-    expect(() => validateRequestParameters(createInput({ name: 'Drug' }))).toThrow('medicationID');
-  });
-
-  it('throws for invalid status value', () => {
-    expect(() => validateRequestParameters(createInput({ medicationID: 'med-123', status: 'deleted' }))).toThrow();
-  });
-
-  it('throws when neither status nor name is provided', () => {
-    expect(() => validateRequestParameters(createInput({ medicationID: 'med-123' }))).toThrow('name');
+  it('rejects a request without a body, with malformed JSON, or without secrets', () => {
+    expect(() => validateUpdate({ ...updateRequest({}), body: '' })).toThrow(
+      expect.objectContaining(MISSING_REQUEST_BODY)
+    );
+    expect(() => validateUpdate({ ...updateRequest({}), body: '{"medicationID":' })).toThrow(
+      expect.objectContaining(INVALID_INPUT_ERROR('Invalid JSON in request body'))
+    );
+    expect(() => validateUpdate(createInput({ medicationID: 'med-123', status: 'active' }))).toThrow(
+      expect.objectContaining(MISSING_REQUEST_SECRETS)
+    );
   });
 });
 
@@ -363,19 +385,17 @@ describe('update-in-house-medication - inventory validation', () => {
   it('accepts a full inventory setup and defaults reorderLevels', () => {
     const { countedAs, eachContains, use } = inventory;
     const withoutLevels = { countedAs, eachContains, use };
-    const result = validateRequestParameters(
-      createInput({ medicationID: 'med-123', name: 'Drug', inventory: withoutLevels })
-    );
+    const result = validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug', inventory: withoutLevels }));
     expect(result.inventory).toEqual({ ...withoutLevels, reorderLevels: [] });
   });
 
   it('passes null through so the setup can be cleared', () => {
-    const result = validateRequestParameters(createInput({ medicationID: 'med-123', name: 'Drug', inventory: null }));
+    const result = validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug', inventory: null }));
     expect(result.inventory).toBeNull();
   });
 
   it('leaves inventory undefined when not sent', () => {
-    const result = validateRequestParameters(createInput({ medicationID: 'med-123', name: 'Drug' }));
+    const result = validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug' }));
     expect(result.inventory).toBeUndefined();
   });
 
@@ -387,9 +407,9 @@ describe('update-in-house-medication - inventory validation', () => {
     ['negative reorder level', { ...inventory, reorderLevels: [{ locationId: 'loc-main', level: -1 }] }],
     ['fractional reorder level', { ...inventory, reorderLevels: [{ locationId: 'loc-main', level: 1.5 }] }],
   ])('rejects %s', (_label, bad) => {
-    expect(() =>
-      validateRequestParameters(createInput({ medicationID: 'med-123', name: 'Drug', inventory: bad }))
-    ).toThrow();
+    expect(() => validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug', inventory: bad }))).toThrow(
+      expect.objectContaining({ code: APIErrorCode.INVALID_INPUT })
+    );
   });
 });
 

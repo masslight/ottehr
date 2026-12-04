@@ -89,12 +89,22 @@ export const VACCINE_DEFAULT_INVENTORY: InHouseMedicationInventory = {
   reorderLevels: [],
 };
 
-export type UpdateInHouseMedicationInput = Partial<CreateInHouseMedicationInput> & {
-  medicationID: string;
-  status?: string;
-  /** `undefined` leaves the inventory setup unchanged; `null` clears it so the drug is no longer tracked. */
-  inventory?: InHouseMedicationInventory | null;
-};
+export const UpdateInHouseMedicationInputSchema = z
+  .object({
+    medicationID: z.string().min(1),
+    status: z.enum(['active', 'inactive']).optional(),
+    name: z.string().min(1).optional(),
+    ndc: z.string().optional(),
+    medispanID: z.string().optional(),
+    medispanIDForInteractions: z.string().optional(),
+    /** `undefined` leaves the inventory setup unchanged; `null` clears it so the drug is no longer tracked. */
+    inventory: InHouseMedicationInventorySchema.nullable().optional(),
+  })
+  .refine((input) => input.status !== undefined || input.name !== undefined, {
+    message: 'Required unless status is given',
+    path: ['name'],
+  });
+export type UpdateInHouseMedicationInput = z.infer<typeof UpdateInHouseMedicationInputSchema>;
 
 export const INVENTORY_ENTRY_TYPES = [
   'received',
