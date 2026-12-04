@@ -1,7 +1,3 @@
-/**
- * Immunization forecast engine on the rules data under ./data. Public entry point: forecastImmunizations().
- * See ./README.md.
- */
 import { guidanceFor } from './data/aap-overrides';
 import { getRulesData, RulesData } from './data/rules-data';
 import { addDuration, ageInYears, isIsoDate, IsoDate, maxDate, minDate } from './dates';
@@ -31,13 +27,9 @@ import {
   NextDose,
 } from './types';
 
-/** From this birthday on, patients get the adult pneumococcal / RSV lanes and the CDC schedule in place of the AAP's. */
 const ADULT_AGE_YEARS = 19;
 
-/**
- * CDC rule for undocumented (recalled) doses: only written, dated records count, except COVID-19, influenza,
- * PPSV23 and polio in adults, where self-report is accepted.
- */
+// CDC: recalled doses count only for COVID-19, influenza, PPSV23 and adult polio.
 const SELF_REPORT_ANTIGENS = new Set(['COVID-19', 'Influenza']);
 const PPSV23_CVX = '33';
 
@@ -50,16 +42,12 @@ function toCdsiSex(sex?: ForecastPatientSex): CdsiSex {
 }
 
 interface OrganizedHistory {
-  /** antigen → dated, counted doses in ascending date order. */
   byAntigen: Map<string, AntigenDose[]>;
   patientDoses: PatientDose[];
-  /** Doses shown but never counted, with the antigens they would have belonged to. */
   notCounted: { input: ForecastDoseInput; antigens: string[]; reason: string }[];
   unmapped: ForecastDoseInput[];
 }
 
-/** Splits doses into per-antigen records. Doses without a real date, or dated after the assessment date, are shown
- * as not counted and take no part in evaluation or live-virus conflicts. */
 function organizeHistory(rules: RulesData, dob: IsoDate, asOf: IsoDate, doses: ForecastDoseInput[]): OrganizedHistory {
   const byAntigen = new Map<string, AntigenDose[]>();
   const patientDoses: PatientDose[] = [];
@@ -109,13 +97,8 @@ function organizeHistory(rules: RulesData, dob: IsoDate, asOf: IsoDate, doses: F
   return { byAntigen, patientDoses, notCounted, unmapped };
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Relevant series, evaluation of each, best series per series group
-// ---------------------------------------------------------------------------------------------------------
-
 interface AntigenResult {
   antigen: string;
-  /** Series group → best patient series. */
   best: Map<number, PatientSeries>;
   all: PatientSeries[];
 }
@@ -133,15 +116,13 @@ function evaluateAntigen(
     (s) => !s.requiresIndication && (!s.requiredGender?.length || s.requiredGender.includes(ctx.sex))
   );
 
-  // Immunity by date of birth only: the engine has no coded clinical history. A rule that names a birth country
-  // (varicella: U.S.) needs the patient's to match, so an unknown birthplace is never immune.
+  // An unknown birthplace is never immune: varicella's rule requires "U.S.".
   const immunity = antigenRules.immunity;
   const immune =
     !!immunity &&
     ctx.dob < immunity.birthDate &&
     (!immunity.birthCountry || immunity.birthCountry === ctx.birthCountry);
 
-  // Series are evaluated lazily so "Completed Series" skip conditions can look at other series groups.
   const results = new Map<string, PatientSeries>();
   const inProgress = new Set<string>();
   const evaluate = (rule: SeriesRule): PatientSeries => {
@@ -179,7 +160,6 @@ function evaluateAntigen(
     if (p) prioritized.set(group, p);
   }
 
-  // Best series per series group (Risk series are not shipped, so none are considered).
   const best = new Map<number, PatientSeries>();
   for (const [group, series] of prioritized) {
     const complete = series.forecast.status === 'Complete';
@@ -211,7 +191,6 @@ function prioritizedSeries(ctx: EvaluationContext, group: PatientSeries[]): Pati
     if (seriesType === 'Evaluation Only') return s.forecast.status === 'Complete';
     if (seriesType !== 'Standard') return false;
     if (s.validCount > 0) {
-      // CDSi checks only the maximum age to start; minAgeToStart is informational.
       return !maxAgeToStart || firstValidDoseDate(s)! < addDuration(ctx.dob, maxAgeToStart);
     }
     return noValidAnywhere && defaults.length === 0;
@@ -245,14 +224,12 @@ function prioritizedSeries(ctx: EvaluationContext, group: PatientSeries[]): Pati
   return withScores[0].s;
 }
 
-/** Nothing scorable and no default series: keep the series with the most valid doses so a forecast still exists. */
 function fallbackSeries(group: PatientSeries[]): PatientSeries | undefined {
   return group
     .slice()
     .sort((a, b) => b.validCount - a.validCount || a.rule.select.seriesPreference - b.rule.select.seriesPreference)[0];
 }
 
-/** +1 / 0 / -1 for a condition true of this series alone / of several / not of this series. */
 function award(points: number, s: PatientSeries, peers: PatientSeries[], test: (x: PatientSeries) => boolean): number {
   const mine = test(s);
   if (!mine) return -points;
@@ -303,19 +280,13 @@ function scoreNoValidDoses(ctx: EvaluationContext, s: PatientSeries, peers: Pati
   return score;
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Vaccine group forecast + Ottehr presentation
-// ---------------------------------------------------------------------------------------------------------
-
 interface GroupInputs {
   definition: ForecastGroupDefinition;
   antigens: string[];
-  /** Best series (across the lane's series groups) per antigen. */
   seriesByAntigen: Map<string, PatientSeries[]>;
 }
 
 function pickSeriesStatus(forecasts: PatientSeries[]): CdsiSeriesStatus {
-  // Contraindicated and Immune come from marks, not series.
   const statuses = forecasts.map((s) => s.forecast.status);
   if (statuses.includes('Aged Out')) return 'Aged Out';
   if (statuses.includes('Not Recommended')) return 'Not Recommended';
@@ -331,7 +302,6 @@ function uiStatus(
   anyValid: boolean
 ): ImmunizationGroupStatus {
   if (seriesStatus === 'Immune') return 'immune';
-  // Aged out or not recommended with no dose ever given: nothing was completed, so not "complete".
   if ((seriesStatus === 'Aged Out' || seriesStatus === 'Not Recommended') && !anyValid) return 'agedout';
   if (seriesStatus !== 'Not Complete' || !next) return 'complete';
   if (asOf < next.recommended) return anyValid ? 'uptodate' : 'notyet';
@@ -389,9 +359,6 @@ function buildGroupForecast(
     }
   }
 
-  // Evaluated doses: shown once per input dose, taken from the primary antigen (the first one still not
-  // complete) when it holds the dose, otherwise from the first contained series that does (e.g. a mumps-only
-  // dose in the MMR lane).
   const primary = notComplete[0] ?? contained[0];
   const doses: EvaluatedDose[] = [];
   const seen = new Set<string>();
@@ -437,7 +404,6 @@ function buildGroupForecast(
   }
   doses.sort((a, b) => ((a.date ?? '9999') < (b.date ?? '9999') ? -1 : 1));
 
-  // Target count and skipped doses from the primary series
   const notNeeded: number[] = [];
   let targetDoses: number | null = null;
   let targetText = '';
@@ -467,7 +433,6 @@ function buildGroupForecast(
       const description = t.rule.conditionalSkips.flatMap((s) => s.sets).find((s) => s.description)?.description;
       if (description && !notes.includes(description)) notes.push(description);
     }
-    // Alternate target doses beyond the nominal count (e.g. dose 5 of the "4-dose" PCV series) are not shown.
     if (targetDoses !== null) notNeeded.splice(0, notNeeded.length, ...notNeeded.filter((n) => n <= targetDoses!));
   }
 
@@ -500,10 +465,6 @@ function timing(
   return 'on-time';
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------------------------------------
-
 function evaluationContext(
   input: ImmunizationForecastInput,
   rules: RulesData,
@@ -521,12 +482,6 @@ function evaluationContext(
   };
 }
 
-/**
- * Evaluates the patient's immunization history and forecasts the next dose of every vaccine group,
- * following the CDC CDSi logic specification v4.6 with the rules data under ./data.
- *
- * Pure and synchronous: no I/O, no clock (the caller passes `asOf`).
- */
 export function forecastImmunizations(
   input: ImmunizationForecastInput,
   rules: RulesData = getRulesData()
@@ -546,8 +501,6 @@ export function forecastImmunizations(
     if (!wanted.has(definition.id)) continue;
     const antigens = rules.vaccineGroupAntigens.get(definition.vaccineGroup) ?? [];
     const hasDoses = antigens.some((a) => (history.byAntigen.get(a)?.length ?? 0) > 0);
-    // Adult-only lanes appear for adults; the childhood lane of a split group appears for children or when it has doses.
-    // Zoster is adult-only too, unless a child has a Zoster dose.
     if (definition.id === 'zoster' && !isAdult && !hasDoses && !input.groups) continue;
     if (definition.seriesGroups) {
       const adultLane = definition.id === 'pneumo-adult' || definition.id === 'rsv-adult';
@@ -572,7 +525,6 @@ export function forecastImmunizations(
   return { asOf: input.asOf, dataVersion: rules.manifest.version, groups, unmappedDoses: history.unmapped };
 }
 
-/** Exposed for tests and tooling: the per-series CDSi evaluation for one antigen. */
 export function evaluateAntigenForTests(
   input: ImmunizationForecastInput,
   antigen: string,

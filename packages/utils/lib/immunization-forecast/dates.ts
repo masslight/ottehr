@@ -1,8 +1,3 @@
-/**
- * Date arithmetic with the CDSi rules for adding durations.
- * Dates are ISO yyyy-mm-dd strings so they compare with < and > directly.
- */
-
 export type IsoDate = string;
 
 export interface Duration {
@@ -14,10 +9,6 @@ export interface Duration {
 const DAY_MS = 86_400_000;
 const durationCache = new Map<string, Duration>();
 
-/**
- * Parses a CDSi duration such as "6 weeks - 4 days", "3 months + 4 weeks", "16 years - 4 months", "0 days".
- * Weeks are folded into days.
- */
 export function parseDuration(text: string): Duration {
   const cached = durationCache.get(text);
   if (cached) return cached;
@@ -55,10 +46,6 @@ function daysInMonth(y: number, m: number): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
-/**
- * date + duration: years first, then months (keeping the day), then days.
- * A day that does not exist in the resulting month moves forward to the first of the next month.
- */
 export function addDuration(iso: IsoDate, duration: Duration | string): IsoDate {
   const dur = typeof duration === 'string' ? parseDuration(duration) : duration;
   const { y, m, d } = split(iso);
@@ -89,7 +76,6 @@ export function daysBetween(from: IsoDate, to: IsoDate): number {
   return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / DAY_MS);
 }
 
-/** A real calendar date in yyyy-mm-dd form (Date.parse would accept 2025-02-31 as March 3). */
 export function isIsoDate(value: unknown): value is IsoDate {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const { y, m, d } = split(value);
@@ -108,7 +94,6 @@ export function minDate(...dates: (IsoDate | undefined | null)[]): IsoDate | und
   return best;
 }
 
-/** Whole years of age on `on`, for the self-report rule and series-group picking. */
 export function ageInYears(dob: IsoDate, on: IsoDate): number {
   let years = 0;
   while (addDuration(dob, { years: years + 1, months: 0, days: 0 }) <= on) years++;

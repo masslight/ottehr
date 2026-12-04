@@ -17,7 +17,6 @@ const lane = (lanes: VaccineScheduleLane[], key: string): VaccineScheduleLane =>
 const labels = (l: VaccineScheduleLane): string[] => l.doses.map((d) => d.label);
 const given = (id: string, date: string, cvx: string): ForecastDoseInput => ({ id, date, cvx, source: 'administered' });
 
-/** A vaccine of each adult lane, used to give the forecast dose. */
 const ADULT_CVX: Partial<Record<string, string>> = {
   hepb: '43',
   dtap: '115',
@@ -37,10 +36,6 @@ interface Step {
   doseNumber: string;
 }
 
-/**
- * Gives each forecast dose on its recommended date (or today, if that has passed) and records the forecast's dose
- * number and the CDSi series and dose the given dose counted as.
- */
 function walk(
   group: ImmunizationGroupId,
   cvx: string,
@@ -218,7 +213,6 @@ describe('buildVaccineScheduleView', () => {
       expect(lane(view.adults.lanes, 'hpv').doses[0]).toMatchObject({ recommendedAge: '15 years', maxAge: '46 years' });
       expect(lane(view.adults.lanes, 'menacwy').doses[0]).toMatchObject({ maxAge: '22 years' });
       expect(lane(view.adults.lanes, 'menb').doses[0]).toMatchObject({ maxAge: '24 years' });
-      // a completion lane keeps the interval from the dose given earlier
       expect(lane(view.adults.lanes, 'hepa').doses[0]).toMatchObject({ minIntervals: [{ value: '6 months' }] });
     });
 
@@ -406,7 +400,6 @@ describe('buildVaccineScheduleView', () => {
           expect(l.classifications.length, `${tab} ${keyOf(tab, l)}`).toBeGreaterThan(0);
           for (const entry of l.classifications)
             expect(!!entry.level !== entry.basis.startsWith('Awaiting clinical review'), entry.basis).toBe(true);
-          // several entries for one vaccine must say whom each covers
           if (l.classifications.length > 1) expect(l.classifications.every((entry) => entry.who)).toBe(true);
         }
         expect(Object.keys(SCHEDULE_CLASSIFICATIONS[tab]).sort()).toEqual(

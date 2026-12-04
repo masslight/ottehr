@@ -1,22 +1,11 @@
-/**
- * The Routine / Shared decision / Risk-based tag of every vaccine on the Vaccine Schedule page, per tab and, where the
- * tag changes with age or risk, per group of patients. The supporting data has no tag field, so every entry records
- * what it rests on: wording in the shipped data, a confirmed clinical decision, or the CDSi Standard series rule.
- * An entry without a `level` is awaiting clinical review and shows as such; nothing falls back to Routine.
- *
- * The Standard series rule applies to the CDC CDSi data only (the ticket's "routine schedule"). The AIRA seasonal and
- * adult RSV data is tagged from its wording alone.
- */
 export type VaccineScheduleLevel = 'Routine' | 'Shared decision' | 'Risk-based';
 
 export type VaccineScheduleTab = 'children' | 'adults' | 'seasonal';
 
 export interface VaccineScheduleClassification {
-  /** The patients the entry covers when the tag differs within a vaccine, e.g. "27–45 years". */
   who?: string;
-  /** Omitted while the tag awaits clinical review. */
+  /** Omitted until clinically reviewed; never fall back to Routine. */
   level?: VaccineScheduleLevel;
-  /** What the tag rests on; for a tag awaiting review, what is unresolved. */
   basis: string;
 }
 
@@ -32,7 +21,6 @@ const RSV_ADULT_GUIDANCE =
   'indication (60 years and older) but below the AAFP\'s risk-based threshold; shared decision-making is appropriate".';
 const NO_AIRA_WORDING = 'Awaiting clinical review: the AIRA data has no Routine, shared-decision or risk wording';
 
-/** Children and adult lanes by lane id; seasonal lanes by CDSi series name. */
 export const SCHEDULE_CLASSIFICATIONS: Record<VaccineScheduleTab, Record<string, VaccineScheduleClassification[]>> = {
   children: {
     hepb: routine,

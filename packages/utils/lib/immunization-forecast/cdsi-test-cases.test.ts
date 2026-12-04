@@ -1,20 +1,3 @@
-/**
- * Runs the CDC CDSi "Healthy Childhood and Adult" test cases (test-data/cdsi-test-cases.json) through the engine.
- *
- * Every case is run; the per-group pass/fail counts are printed, and the set of failing case ids must equal
- * test-data/cdsi-known-failures.json so a regression (or an unexpected fix) fails the suite. Known failures are
- * never hidden: see README.md "CDSi test cases".
- *
- * The CDC cases for the seasonal groups (FLU, COVID-19, RSV) describe the 2025–26 season, so those groups run
- * against the CDC 4.64 seasonal antigen files under test-data/cdc-4.64/ instead of the shipped AIRA 26.1
- * (2026–27) data. Everything else runs on the shipped data.
- *
- * The same cases also run on the shipped rules, AAP overrides included: adults must match CDC in every case, and
- * children may differ only where the AAP schedule moves a date (see data/aap-overrides.ts).
- *
- * Print the report with:
- *   cd packages/utils && npx vitest run lib/immunization-forecast/cdsi-test-cases.test.ts --silent=false
- */
 import { describe, expect, it } from 'vitest';
 import { buildRulesData, getRulesData, getSourceRulesData, RulesData } from './data/rules-data';
 import { ageInYears } from './dates';
@@ -85,7 +68,6 @@ interface CaseResult {
   problems: string[];
 }
 
-/** The given data with the three seasonal antigens replaced by the CDC 4.64 (2025–26 season) versions. */
 const withSeason2025 = (rules: RulesData): RulesData =>
   buildRulesData(rules.manifest, rules.schedule, [
     ...[...rules.antigens.values()].filter((a) => !['Influenza', 'COVID-19', 'RSV'].includes(a.antigen)),
@@ -134,8 +116,6 @@ export function runCase(c: FixtureCase, { rules: base, season2025 }: CaseRules =
     const actual = group.doses.find((x) => x.id === `d${i + 1}`);
     const expected = EVAL_STATUS[d.status] ?? d.status;
     if (!actual) {
-      // Test cases list doses of other vaccine groups too (e.g. a varicella dose in an MMR case); only doses
-      // that map to this lane's antigens are expected in the lane.
       const antigens = rules.cvxMap.get(d.cvx.padStart(2, '0'))?.associations.map((a) => a.antigen) ?? [];
       const laneAntigens = laneAntigensFor(rules, groupId);
       if (antigens.some((a) => laneAntigens.includes(a)))

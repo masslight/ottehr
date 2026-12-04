@@ -1,10 +1,3 @@
-/**
- * Readable hand tests for two mockup patients (Maya, 4-month well visit; Leo, new-patient catch-up at 5 y), plus the
- * Ottehr-specific input rules (undated doses, self-reported doses, marks, combination vaccines).
- *
- * Where the hand-drawn mockup and the CDSi data disagree, the CDSi result is asserted and the mockup value is
- * noted in a comment.
- */
 import { describe, expect, it } from 'vitest';
 import { forecastImmunizations } from './engine';
 import {
@@ -55,9 +48,9 @@ describe('Maya Rivera, DOB 2026-07-08, 4-month well visit on 2026-11-10', () => 
     sex: 'female',
     asOf: TODAY,
     doses: [
-      external('m1', '2026-07-08', CVX.engerixPeds), // birth dose at Mercy Hospital
+      external('m1', '2026-07-08', CVX.engerixPeds),
       given('m2', '2026-08-10', CVX.engerixPeds),
-      given('m3', '2026-09-09', CVX.pentacel), // DTaP + IPV + Hib in one shot
+      given('m3', '2026-09-09', CVX.pentacel),
       given('m4', '2026-09-09', CVX.pcv20),
       given('m5', '2026-09-09', CVX.rotaTeq),
       given('m6', '2026-10-06', CVX.beyfortus),
@@ -78,9 +71,7 @@ describe('Maya Rivera, DOB 2026-07-08, 4-month well visit on 2026-11-10', () => 
       ['m1', 'valid', 1],
       ['m2', 'valid', 2],
     ]);
-    // 24 weeks (2026-12-23) is later than 8 weeks after dose 2 (2026-10-05)
     expect(hepb.next).toMatchObject({ n: 3, earliest: '2026-12-23', recommended: '2027-01-08' });
-    // past due = 19 months + 4 weeks − 1 day (the mockup showed 2028-02-08, i.e. 19 months)
     expect(hepb.next?.pastDue).toBe('2028-03-06');
   });
 
@@ -93,11 +84,10 @@ describe('Maya Rivera, DOB 2026-07-08, 4-month well visit on 2026-11-10', () => 
         id
       ).toEqual([1]);
       expect(g.next, id).toMatchObject({ n: 2, earliest: '2026-10-07', recommended: '2026-11-08' });
-      // CDSi: latest recommended age 5 months + 4 weeks → past due 2027-01-04 (mockup showed 2026-12-08)
       expect(g.next?.pastDue, id).toBe('2027-01-04');
     }
     expect(group(maya, 'dtap').targetText).toBe('5, then Tdap at 11–12 y');
-    expect(group(maya, 'pcv').next?.cvx).toEqual(['215', '216']); // PCV15 / PCV20 recommended
+    expect(group(maya, 'pcv').next?.cvx).toEqual(['215', '216']);
   });
 
   it('dose 1 windows: given on time at 2 months', () => {
@@ -180,7 +170,6 @@ describe('Leo Okafor, DOB 2021-09-14, new-patient catch-up visit on 2026-11-10',
       lakeside('l12', '2022-03-15', CVX.pcv13),
       lakeside('l13', '2022-09-20', CVX.mmr),
       lakeside('l14', '2022-09-20', CVX.havrix),
-      // Undated, recalled by the family: shown but never counted
       external('l15', null, CVX.mmr, IMMUNIZATION_REPORT_ORIGIN.RECALL),
     ],
     marks: {
@@ -208,8 +197,6 @@ describe('Leo Okafor, DOB 2021-09-14, new-patient catch-up visit on 2026-11-10',
     expect(dtap.doses.filter((d) => d.counted)).toHaveLength(3);
     expect(dtap.notNeeded).toEqual([4]);
     expect(dtap.notes).toContain('Dose is not required for those 4 years or older');
-    // The mockup called this "past due"; CDSi recommends the 4–6 y dose from the 4th birthday with
-    // past due at 7 y, so today it is "due".
     expect(dtap.status).toBe('due');
     expect(dtap.next).toMatchObject({ n: 4, earliest: '2025-09-14', recommended: '2025-09-14', pastDue: '2028-09-13' });
   });
@@ -329,7 +316,7 @@ describe('input rules', () => {
       doses: [
         given('d1', '2021-01-15', CVX.mmr),
         given('future', '2027-01-15', CVX.mmr),
-        given('feb31', '2025-02-31', '94'), // MMRV
+        given('feb31', '2025-02-31', '94'),
       ],
     });
     const mmr = group(f, 'mmr');
@@ -343,7 +330,6 @@ describe('input rules', () => {
       ['feb31', 'not-counted', 'Invalid date'],
     ]);
     expect(group(f, 'var').next).toMatchObject({ n: 1 });
-    // a dose given on the assessment date itself counts
     const today = forecastImmunizations({
       dob: '2020-01-01',
       asOf: TODAY,
@@ -365,11 +351,11 @@ describe('input rules', () => {
     const f = forecastImmunizations({
       dob: '2026-06-01',
       asOf: TODAY,
-      doses: [given('a', '2026-07-01', CVX.pentacel)], // 4 weeks old: below the 6 weeks − 4 days absolute minimum
+      doses: [given('a', '2026-07-01', CVX.pentacel)],
     });
     const hib = group(f, 'hib');
     expect(hib.doses[0]).toMatchObject({ status: 'invalid', reason: 'Too young', counted: false });
-    expect(hib.next).toMatchObject({ n: 1, earliest: '2026-07-13', recommended: '2026-08-01' }); // 6 weeks / 2 months
+    expect(hib.next).toMatchObject({ n: 1, earliest: '2026-07-13', recommended: '2026-08-01' });
   });
 
   it('a live vaccine within 28 days of another live vaccine is invalid', () => {

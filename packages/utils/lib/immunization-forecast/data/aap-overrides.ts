@@ -1,10 +1,3 @@
-/**
- * Where the AAP childhood schedule differs from the CDC CDSi data we ship, applied on top of it.
- * The CDC values stay as converted. The AAP's ages and guidance go in `childAges` / `childAdminGuidance` and apply
- * only before the patient's 19th birthday, so adults keep the CDC schedule and a dose keeps the reading it had on
- * the day it was given. The CDSi test cases run against the CDC data without these overrides.
- * Quotes are from the AAP 2026 schedule (https://downloads.aap.org/AAP/PDF/AAP-Immunization-Schedule.pdf).
- */
 import { AntigenRules, RulesManifest, SeriesAgeRule, SeriesDoseRule, SeriesRule } from '../rules-types';
 
 const MMR_ANTIGENS = ['Measles', 'Mumps', 'Rubella', 'Varicella'];
@@ -18,9 +11,7 @@ export const AAP_SOURCE: RulesManifest['sources'][number] = {
   antigens: ['HPV', ...MMR_ANTIGENS, ...DTAP_ANTIGENS],
 };
 
-/** AAP 2026: HPV is recommended from 9 years (CDC 4.64: 11 years). */
 const HPV_EARLIEST_REC_AGE = '9 years';
-/** Replaces the CDC guidance "ACIP recommends routine HPV vaccination at age 11 or 12 years …". */
 export const HPV_GUIDANCE =
   'The AAP recommends starting the HPV series between the ages of 9 and 12 years, at an age the pediatric health ' +
   'care professional deems optimal for acceptance and completion of the vaccination series.';
@@ -45,14 +36,6 @@ function overrideHpv(antigen: AntigenRules): AntigenRules {
   };
 }
 
-/**
- * AAP 2026, MMR and Varicella notes: "The AAP expresses no preference between MMR plus monovalent varicella vaccine
- * or MMRV for toddlers receiving their first immunization of this kind … For the 2nd dose at 4–6 years, MMRV
- * generally is preferred". CDC 4.64 lists MMRV as preferable only from 4 years for both doses. Dose 1 takes MMRV as
- * preferable from 12 months; the dose 2 preference is guidance only, since CDSi ranks no vaccine above another
- * preferable one and a forecast vaccine type would stop a matcher on `next.cvx` accepting MMR plus varicella.
- * The vaccine change needs no child-only copy: CVX 94's preferable window ends at 13 years.
- */
 const MMRV_CVX = '94';
 const MMRV_DOSE_1_BEGIN_AGE = '12 months';
 export const MMRV_GUIDANCE =
@@ -87,11 +70,6 @@ function overrideMmrv(antigen: AntigenRules): AntigenRules {
   };
 }
 
-/**
- * AAP 2026, DTaP notes: "Dose 4 may be administered as early as age 12 months if at least 6 months have elapsed
- * since dose 3." CDC 4.64 forecasts dose 4 from 15 months (`minAge`); the 6-month interval, the recommended age
- * of 15 months and the retrospective 4-month allowable interval are already in the data and stay as they are.
- */
 const DTAP_DOSE_4 = 'Dose 4';
 const DTAP_DOSE_4_CDC_MIN_AGE = '15 months';
 const DTAP_DOSE_4_MIN_AGE = '12 months';
@@ -121,11 +99,9 @@ function overrideAntigen(antigen: AntigenRules): AntigenRules {
   return antigen;
 }
 
-/** A dose's ages for a child (the AAP's where they differ) or an adult (the CDC's). */
 export const agesFor = (dose: SeriesDoseRule, child: boolean): SeriesAgeRule[] =>
   (child && dose.childAges) || dose.ages;
 
-/** A series' guidance for a child (the AAP's where it differs) or an adult (the CDC's). */
 export const guidanceFor = (series: SeriesRule, child: boolean): string[] =>
   (child && series.childAdminGuidance) || series.seriesAdminGuidance;
 

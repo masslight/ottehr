@@ -1,23 +1,11 @@
 import { ImmunizationGroupId } from './types';
 
-/**
- * Output lanes and how they map onto the CDSi vaccine groups. Pneumococcal and RSV each hold a childhood and
- * an adult series group in one CDSi vaccine group; the UI shows them as separate lanes, so `seriesGroups`
- * restricts which CDSi series groups feed a lane.
- */
 export interface ForecastGroupDefinition {
   id: ImmunizationGroupId;
   label: string;
-  /** CDSi vaccine group name (ScheduleSupportingData vaccineGroupToAntigenMap). */
   vaccineGroup: string;
-  /** CDSi series group numbers included; undefined = all. */
   seriesGroups?: number[];
-  /** Seasonal lanes repeat every season; their target reads "Every season". */
   seasonal?: boolean;
-  /**
-   * Target shown for the lane when the series name does not say "N-dose" (the DTaP/Tdap/Td series carry 11
-   * target doses of which most are age-conditional alternates).
-   */
   targetDoses?: number;
   targetText?: string;
 }

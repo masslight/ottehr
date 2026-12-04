@@ -1,8 +1,3 @@
-/**
- * Minimal XML reader for the CDSi supporting data and xlsx sheet XML: elements, attributes, text.
- * No namespaces, CDATA, processing-instruction or DTD handling beyond skipping them.
- */
-
 export interface XmlElement {
   name: string;
   attrs: Record<string, string>;
@@ -83,7 +78,6 @@ export function children(el: XmlElement, name: string): XmlElement[] {
   return el.children.filter((c) => c.name === name);
 }
 
-/** Trimmed text of a child element, or undefined when the element is missing or empty. */
 export function text(el: XmlElement, name: string): string | undefined {
   const t = child(el, name)?.text.trim();
   return t ? t : undefined;

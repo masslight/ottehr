@@ -1,10 +1,3 @@
-/**
- * The read-only Vaccine Schedule reference (Admin › Clinical › Vaccine Schedule), built from the shipped rules data:
- * per vaccine the series and doses with their ages and intervals as the CDSi data words them, its tags
- * (data/schedule-classifications.ts) and the sources each tab reads. Nothing here is editable.
- *
- * Children read the AAP's childhood values; adults read the CDC's, as the forecast does from the 19th birthday.
- */
 import { AAP_SOURCE, agesFor, guidanceFor } from './data/aap-overrides';
 import { getRulesData, RulesData } from './data/rules-data';
 import {
@@ -17,26 +10,19 @@ import { SeriesDoseRule, SeriesIntervalRule, SeriesRule } from './rules-types';
 import { ImmunizationGroupId } from './types';
 
 export interface VaccineScheduleDose {
-  /** "Dose 1", "Dose 2", … as the data names it; "Booster" for a recurring dose, "(every season)" on seasonal ones. */
   label: string;
   recurring: boolean;
   minAge?: string;
   recommendedAge?: string;
-  /** The end of the recommended window (CDSi latest recommended age): the dose is past due after it. */
   pastDueAge?: string;
-  /** The dose is not given at or after this age. */
   maxAge?: string;
-  /** Every interval the data sets for the dose, the one from the previous dose first. */
   minIntervals?: VaccineScheduleInterval[];
   recommendedIntervals?: VaccineScheduleInterval[];
-  /** Seasonal doses: when the forecast skips the dose, in the data's words. */
   conditions?: string[];
 }
 
 export interface VaccineScheduleInterval {
-  /** "8 weeks". */
   value: string;
-  /** The earlier dose it is measured from, as its table labels it ("Dose 1"); absent when from the previous dose. */
   from?: string;
 }
 
@@ -46,13 +32,10 @@ export interface VaccineScheduleLane {
   antigen: string;
   seriesName: string;
   classifications: VaccineScheduleClassification[];
-  /** "4", "Every season", "5, then Tdap at 11–12 y". */
   target: string;
   doses: VaccineScheduleDose[];
   guidance: string[];
-  /** Adults: the forecast continues the series when it was started earlier but does not start it at 19 or older. */
   completionOnly?: boolean;
-  /** Seasonal series: the season dates the data gives; no end date means the season is open. */
   season?: { start?: string; end?: string };
 }
 
@@ -63,7 +46,6 @@ export interface VaccineScheduleSource {
 }
 
 export interface VaccineScheduleSection {
-  /** The sources this tab reads, each with the antigens it supplies to the tab. */
   sources: VaccineScheduleSource[];
   lanes: VaccineScheduleLane[];
 }
@@ -73,25 +55,17 @@ export interface VaccineScheduleView {
   children: VaccineScheduleSection;
   adults: VaccineScheduleSection;
   seasonal: VaccineScheduleSection;
-  /** Vaccines on the Children tab that the forecast has no adult series for. */
   notForecastForAdults: string[];
 }
 
 interface AdultLane {
-  /** The series the forecast uses for adults. */
   seriesName: string;
-  /** The CDSi doses an adult gets, labelled as the forecast numbers them; default: the series' target doses. */
   doses?: { doseNumber: string; label?: string }[];
   completionOnly?: true;
 }
 
-/**
- * What the forecast does for patients 19 and older without risk conditions, as the engine runs it
- * (schedule-view.test.ts walks every lane through the engine). Lanes left out have no adult series.
- */
 export const ADULT_LANES: Partial<Record<ImmunizationGroupId, AdultLane>> = {
   hepb: { seriesName: 'HepB 19+ 3-dose series' },
-  // Doses 1–6 are skipped from 7 years; Doses 7–9 are the catch-up series, Dose 11 the booster every 10 years.
   dtap: {
     seriesName: 'Diphtheria start at 12 months series',
     doses: [
@@ -102,12 +76,10 @@ export const ADULT_LANES: Partial<Record<ImmunizationGroupId, AdultLane>> = {
     ],
   },
   ipv: { seriesName: 'Polio adult catch-up series', completionOnly: true },
-  // Dose 2 "is not required for those 19 years or older".
   mmr: { seriesName: 'Measles 2-dose series', doses: [{ doseNumber: 'Dose 1' }] },
   var: { seriesName: 'Varicella 13+ 2-dose series' },
   hepa: { seriesName: 'HepA 2-dose series', doses: [{ doseNumber: 'Dose 2' }], completionOnly: true },
   hpv: { seriesName: 'HPV 3-dose series' },
-  // Dose 1 is skipped from 16 years, so the single catch-up dose is the series' Dose 2.
   menacwy: { seriesName: 'Meningococcal ACWY 2-dose series', doses: [{ doseNumber: 'Dose 2', label: 'Dose 1' }] },
   menb: { seriesName: 'Meningococcal B 2-dose series MenB-4C Shared Clinical Decision Making' },
   zoster: { seriesName: 'Zoster 2-dose series' },
@@ -116,7 +88,6 @@ export const ADULT_LANES: Partial<Record<ImmunizationGroupId, AdultLane>> = {
 };
 
 const ADULT_ONLY_LANES: ImmunizationGroupId[] = ['pneumo-adult', 'rsv-adult', 'zoster'];
-/** A target dose past the lane's count, shown under its own name: DTaP's adolescent Tdap is CDSi Dose 10. */
 const EXTRA_TARGET_DOSES: Partial<Record<ImmunizationGroupId, { doseNumber: string; label: string }>> = {
   dtap: { doseNumber: 'Dose 10', label: 'Tdap' },
 };
@@ -132,13 +103,11 @@ const preferred = (candidates: SeriesRule[]): SeriesRule | undefined =>
   candidates.find((series) => series.select.defaultSeries) ??
   [...candidates].sort((a, b) => a.select.seriesPreference - b.select.seriesPreference)[0];
 
-/** The age rule in force today: the one without a cessation date. */
 const currentAge = (dose: SeriesDoseRule, child: boolean): SeriesDoseRule['ages'][number] | undefined => {
   const ages = agesFor(dose, child);
   return ages.find((age) => !age.cessationDate) ?? ages[0];
 };
 
-/** When the forecast skips the dose, in the data's words (evaluation-only skips do not affect the forecast). */
 const skipConditions = (dose: SeriesDoseRule): string[] =>
   dose.conditionalSkips
     .filter((skip) => skip.context !== 'Evaluation')
@@ -146,16 +115,12 @@ const skipConditions = (dose: SeriesDoseRule): string[] =>
 
 interface DoseRowOptions {
   child: boolean;
-  /** The patient's first dose of the series: its intervals are from another vaccine, so none is shown. */
   first: boolean;
   label: string;
   seasonal?: boolean;
-  /** The label of the series' dose N in this table. */
   labelOf: (doseNumber: number) => string;
 }
 
-/** The intervals from the previous dose and from earlier doses of the series, the previous dose first. Intervals from
- * another vaccine (e.g. PPSV23) or a coded observation depend on the patient's history and are not shown. */
 const intervalsOf = (
   dose: SeriesDoseRule,
   labelOf: DoseRowOptions['labelOf'],
@@ -183,7 +148,6 @@ const doseRow = (
     recurring: dose.recurringDose,
     ...(age?.minAge && { minAge: age.minAge }),
     ...(age?.earliestRecAge && { recommendedAge: age.earliestRecAge }),
-    // past due at the minimum age says nothing more, so it is left blank
     ...(age?.latestRecAge && age.latestRecAge !== age.minAge && { pastDueAge: age.latestRecAge }),
     ...(age?.maxAge && { maxAge: age.maxAge }),
     ...(minIntervals.length && { minIntervals }),
@@ -197,8 +161,6 @@ interface PickedDose {
   label?: string;
 }
 
-/** The table's rows: each picked dose under its label ("Booster", "Dose 2 (every season)" for recurring doses unless
- * relabelled), with intervals from earlier doses naming them as the table does. */
 const doseRows = (
   series: SeriesRule,
   picked: PickedDose[],
@@ -231,8 +193,6 @@ const targetCount = (lane: ForecastGroupDefinition, series: SeriesRule): number 
 const targetText = (lane: ForecastGroupDefinition, series: SeriesRule): string =>
   lane.targetText ?? (lane.seasonal ? 'Every season' : String(targetCount(lane, series)));
 
-/** The doses that make up the target: the first non-recurring doses up to its count, then any extra target dose
- * (DTaP's Tdap) and the recurring booster. CDSi's spare positions (DTaP Doses 6–9, PCV Dose 5) are left out. */
 const targetDoses = (lane: ForecastGroupDefinition, series: SeriesRule): PickedDose[] => {
   const extra = EXTRA_TARGET_DOSES[lane.id];
   const extraDose = extra && series.doses.find((dose) => dose.doseNumber === extra.doseNumber);
@@ -260,7 +220,6 @@ const adultDoses = (spec: AdultLane, lane: ForecastGroupDefinition, series: Seri
   });
 };
 
-/** "3", or "3, then a booster every 10 years" when the lane ends in a recurring dose. */
 const adultTarget = (doses: VaccineScheduleDose[]): string => {
   const count = String(doses.filter((dose) => !dose.recurring).length);
   const every = doses.find((dose) => dose.recurring)?.recommendedIntervals?.find((interval) => !interval.from)?.value;
@@ -347,7 +306,6 @@ export function buildVaccineScheduleView(rules: RulesData = getRulesData()): Vac
     });
   }
 
-  // The AAP schedule is applied to children only.
   const sourcesFor = (tab: VaccineScheduleTab): VaccineScheduleSource[] =>
     rules.manifest.sources
       .filter((source) => tab === 'children' || source.name !== AAP_SOURCE.name)

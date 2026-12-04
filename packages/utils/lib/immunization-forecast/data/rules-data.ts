@@ -1,7 +1,3 @@
-/**
- * Loads the current rules data version and builds the lookups the engine needs.
- * To move to a new data version: convert it into a sibling folder (see ../README.md) and change the imports here.
- */
 import { AntigenRules, CvxMapEntry, LiveVirusConflictRule, RulesManifest, ScheduleRules } from '../rules-types';
 import covid19 from './2026-11/antigens/covid-19.json';
 import diphtheria from './2026-11/antigens/diphtheria.json';
@@ -32,9 +28,7 @@ export interface RulesData {
   schedule: ScheduleRules;
   antigens: Map<string, AntigenRules>;
   cvxMap: Map<string, CvxMapEntry>;
-  /** currentCvx → conflict rules whose impacted (current) vaccine is that CVX. */
   conflictsByCurrentCvx: Map<string, LiveVirusConflictRule[]>;
-  /** Vaccine group name → antigens. */
   vaccineGroupAntigens: Map<string, string[]>;
   vaccineGroupAdministerFull: Map<string, boolean>;
 }
@@ -85,7 +79,6 @@ export function buildRulesData(manifest: RulesManifest, schedule: ScheduleRules,
 let current: RulesData | undefined;
 let cdcOnly: RulesData | undefined;
 
-/** The rules data shipped with this build, with the AAP overrides applied (built once, then cached). */
 export function getRulesData(): RulesData {
   if (!current) {
     const { manifest, antigens } = applyAapOverrides(manifestJson as RulesManifest, ANTIGEN_FILES);
@@ -94,7 +87,6 @@ export function getRulesData(): RulesData {
   return current;
 }
 
-/** The converted source data without the AAP overrides; the CDSi test cases run against this. */
 export function getSourceRulesData(): RulesData {
   if (!cdcOnly) {
     cdcOnly = buildRulesData(manifestJson as RulesManifest, scheduleJson as unknown as ScheduleRules, ANTIGEN_FILES);

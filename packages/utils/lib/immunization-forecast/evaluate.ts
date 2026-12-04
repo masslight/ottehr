@@ -1,4 +1,3 @@
-/** Evaluation and forecasting of one relevant patient series. */
 import { agesFor } from './data/aap-overrides';
 import { addDays, addDuration, IsoDate, maxDate } from './dates';
 import {
@@ -13,14 +12,12 @@ import {
 } from './rules-types';
 import { CdsiSeriesStatus, DoseWindow, ForecastDoseInput } from './types';
 
-/** One antigen's share of a counted, dated dose (CDSi "antigen administered record"). */
 export interface AntigenDose {
   input: ForecastDoseInput;
   date: IsoDate;
   cvx: string;
 }
 
-/** Every counted, dated dose of the patient, any antigen; used for vaccine conflicts. */
 export interface PatientDose {
   date: IsoDate;
   cvx: string;
@@ -29,15 +26,12 @@ export interface PatientDose {
 
 export interface EvaluationContext {
   dob: IsoDate;
-  /** The 19th birthday: the AAP's childhood ages apply to dates before it, the CDC's from it on. */
   adultFrom: IsoDate;
   asOf: IsoDate;
   sex: 'Female' | 'Male' | 'Unknown';
-  /** Undefined when unknown. */
   birthCountry?: string;
   patientDoses: PatientDose[];
   conflictsByCurrentCvx: Map<string, LiveVirusConflictRule[]>;
-  /** Whether a relevant series in one of these series groups is complete (for "Completed Series" skips). */
   isSeriesGroupComplete: (seriesGroups: number[]) => boolean;
 }
 
@@ -46,11 +40,8 @@ export type TargetDoseStatus = 'not-satisfied' | 'satisfied' | 'skipped';
 export interface TargetDose {
   rule: SeriesDoseRule;
   status: TargetDoseStatus;
-  /** Index into the antigen dose list of the dose that satisfied this target dose. */
   satisfiedBy?: number;
-  /** Window this target dose was due in, as forecast from the history before the satisfying dose. */
   window?: DoseWindow;
-  /** True for the copy of a recurring dose inserted after the recurring dose was satisfied. */
   inserted: boolean;
 }
 
@@ -70,7 +61,6 @@ export interface DoseEvaluation {
   status: CdsiEvaluationStatus;
   reason?: EvaluationReason;
   inadvertent: boolean;
-  /** Index of the target dose the dose was evaluated against (undefined when the series was already complete). */
   targetIndex?: number;
 }
 
@@ -85,11 +75,8 @@ export interface SeriesForecast {
   latest?: IsoDate;
   unadjustedRecommended?: IsoDate;
   unadjustedPastDue?: IsoDate;
-  /** The seasonal recommendation's end date, for a seasonal dose whose data has one. */
   seasonEnd?: IsoDate;
-  /** Recommended CVX codes for the forecast dose. */
   cvx: string[];
-  /** Every preferable interval of the forecast dose is an override interval. */
   priority: boolean;
 }
 
@@ -107,14 +94,12 @@ interface Dated {
   cessationDate?: IsoDate;
 }
 
-/** Picks the rule instance in force on `date` (effective ≤ date ≤ cessation); undated instances apply always. */
 function inForce<T extends Dated>(rules: T[], date: IsoDate): T[] {
   return rules.filter(
     (r) => (!r.effectiveDate || r.effectiveDate <= date) && (!r.cessationDate || date <= r.cessationDate)
   );
 }
 
-/** The age rule in force on `date`: a dose given, or forecast, before the 19th birthday reads the childhood ages. */
 function ageRuleOn(ctx: EvaluationContext, rule: SeriesDoseRule, date: IsoDate): SeriesAgeRule | undefined {
   const ages = agesFor(rule, date < ctx.adultFrom);
   return inForce(ages, date)[0] ?? ages[0];
@@ -122,18 +107,12 @@ function ageRuleOn(ctx: EvaluationContext, rule: SeriesDoseRule, date: IsoDate):
 
 const ageDate = (dob: IsoDate, age?: string): IsoDate | undefined => (age ? addDuration(dob, age) : undefined);
 
-// ---------------------------------------------------------------------------------------------------------
-// Conditional skip
-// ---------------------------------------------------------------------------------------------------------
-
 interface SkipInput {
   ctx: EvaluationContext;
   series: PatientSeries;
   context: 'Evaluation' | 'Forecast';
   referenceDate: IsoDate;
-  /** Doses that may be counted: evaluated doses before the current one (evaluation) or all (forecast). */
   countable: DoseEvaluation[];
-  /** Date of the immediate previous dose administered, for Interval conditions. */
   previousDoseDate?: IsoDate;
 }
 
@@ -205,10 +184,6 @@ function canSkip(input: SkipInput, target: TargetDose): boolean {
     .some((s) => skipRuleMet(input, s));
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Reference doses for intervals
-// ---------------------------------------------------------------------------------------------------------
-
 function referenceDoseDate(
   series: PatientSeries,
   interval: { fromPrevious: boolean; fromTargetDose?: number; fromMostRecent?: string[]; fromRelevantObs?: string },
@@ -235,13 +210,8 @@ function referenceDoseDate(
     }
     return undefined;
   }
-  // An interval from a coded observation: the engine has no observations, so it does not apply.
   return null;
 }
-
-// ---------------------------------------------------------------------------------------------------------
-// Evaluate one dose against one target dose
-// ---------------------------------------------------------------------------------------------------------
 
 function evaluateDose(
   ctx: EvaluationContext,
@@ -324,10 +294,6 @@ function evaluateDose(
   return { ...base, status: 'Valid' };
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Forecast dates for a target dose
-// ---------------------------------------------------------------------------------------------------------
-
 interface ForecastDates {
   earliest: IsoDate;
   recommended: IsoDate;
@@ -340,17 +306,12 @@ interface ForecastDates {
   priority: boolean;
 }
 
-/**
- * Forecast dates for `targetIndex` given the doses evaluated so far (`evaluated`) and the patient doses
- * administered up to `referenceDate` (the assessment date, or an administered dose's date for a window).
- */
 function forecastDates(
   ctx: EvaluationContext,
   series: PatientSeries,
   targetIndex: number,
   evaluated: DoseEvaluation[],
   referenceDate: IsoDate,
-  /** When computing the window of an administered dose: that dose must not conflict with itself. */
   excludeDoseId?: string
 ): ForecastDates {
   const rule = series.targets[targetIndex].rule;
@@ -372,7 +333,6 @@ function forecastDates(
     if (interval.latestRecInt) latestRecIntDates.push(addDuration(ref, interval.latestRecInt));
   }
 
-  // The forecast dose waits until earlier doses no longer conflict with a preferable vaccine.
   let conflictEnd: IsoDate | undefined;
   for (const preferable of rule.preferableVaccines) {
     const rules = ctx.conflictsByCurrentCvx.get(preferable.cvx);
@@ -439,15 +399,10 @@ function toWindow(d: ForecastDates): DoseWindow {
   return { earliest: d.earliest, recommended: d.recommended, pastDue: d.pastDue ?? null };
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// Evaluate and forecast a relevant patient series
-// ---------------------------------------------------------------------------------------------------------
-
 export function evaluateAndForecastSeries(
   ctx: EvaluationContext,
   rule: SeriesRule,
   doses: AntigenDose[],
-  /** The patient has evidence of immunity to the antigen (by date of birth). */
   immune = false
 ): PatientSeries {
   const series: PatientSeries = {
@@ -472,7 +427,6 @@ export function evaluateAndForecastSeries(
     previousDoseDate: countable.length ? series.doses[countable[countable.length - 1].doseIndex].date : undefined,
   });
 
-  // --- Evaluation (figure 4-6) ---
   let t = 0;
   for (let i = 0; i < doses.length; i++) {
     const dose = doses[i];
@@ -505,11 +459,9 @@ export function evaluateAndForecastSeries(
     }
   }
 
-  // --- Forecast ---
   const all = series.evaluations;
   let f = series.targets.findIndex((target) => target.status === 'not-satisfied');
   if (f < 0) f = series.targets.length;
-  // Immunity applies only to an incomplete series: a complete one stays Complete.
   if (immune && f < series.targets.length) {
     series.forecast = { status: 'Immune', reason: 'Patient has evidence of immunity', cvx: [], priority: false };
     return series;
@@ -534,7 +486,6 @@ export function evaluateAndForecastSeries(
     const target = series.targets[f];
     const dates = forecastDates(ctx, series, f, all, ctx.asOf);
 
-    // Would the dose be skipped on its earliest date?
     if (dates.earliest > ctx.asOf && canSkip(skipInput('Forecast', dates.earliest, all), target)) {
       target.status = 'skipped';
       f++;
@@ -575,7 +526,6 @@ export function evaluateAndForecastSeries(
   }
 }
 
-/** Satisfied target doses + 1; for seasonal doses, only those given on or after the season start count. */
 function forecastDoseNumber(series: PatientSeries, targetIndex: number): number {
   const seasonStart = series.targets[targetIndex].rule.seasonalRecommendation?.startDate;
   let n = 0;
@@ -587,7 +537,6 @@ function forecastDoseNumber(series: PatientSeries, targetIndex: number): number 
   return n + 1;
 }
 
-/** Dates needed by the series-selection scoring. */
 export function seriesFinishDate(ctx: EvaluationContext, series: PatientSeries): IsoDate | undefined {
   const start = series.forecast.earliest;
   if (!start) return undefined;

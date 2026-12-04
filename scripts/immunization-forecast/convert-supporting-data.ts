@@ -1,22 +1,3 @@
-/**
- * Converts CDSi supporting data (CDC XML, plus AIRA's medical-societies XML for the seasonal antigens)
- * into the JSON the immunization forecast engine ships under
- * packages/utils/lib/immunization-forecast/data/<version>/.
- *
- * Usage:
- *   npx tsx scripts/immunization-forecast/convert-supporting-data.ts \
- *     --cdc-zip "<downloaded CDC zip>" --cdc-zip-url "<URL it was downloaded from>" --cdc-version 4.64 \
- *     --aira-zip "<downloaded AIRA zip>" --aira-zip-url "<URL it was downloaded from>" --aira-version 26.1 \
- *     --out packages/utils/lib/immunization-forecast/data/2026-11
- *
- * The XML is read straight from the zips (with `unzip`), so the SHA-256 that manifest.json records for each zip is
- * the hash of the archive the rules came from. The zips themselves are not committed: anyone can download the same
- * file and check its hash against the manifest.
- *
- * Antigens present in the AIRA zip replace the CDC ones (AIRA 26.1 ships Influenza, RSV, COVID-19 only).
- * Series that require a coded patient observation (Risk series with indications) are dropped: the engine
- * has no coded conditions (decision #6, option C: per-vaccine marks instead).
- */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -42,7 +23,6 @@ import type {
 } from '../../packages/utils/lib/immunization-forecast/rules-types';
 import { child, children, parseXml, text, XmlElement } from './xml';
 
-/** Antigens the v1 engine forecasts (decision #6: everything routine, children + adults). */
 const ANTIGENS = [
   'COVID-19',
   'Diphtheria',
@@ -78,17 +58,14 @@ function arg(name: string, required = true): string | undefined {
   return process.argv[i + 1];
 }
 
-/** File name, download URL and SHA-256 of a downloaded archive, for the manifest. */
-function archive(zipArg: string, urlArg: string): { file: string; downloadedFrom: string; sha256: string } {
-  const zip = arg(zipArg)!;
+function archive(zip: string, downloadedFrom: string): { file: string; downloadedFrom: string; sha256: string } {
   return {
     file: path.basename(zip),
-    downloadedFrom: arg(urlArg)!,
+    downloadedFrom,
     sha256: createHash('sha256').update(fs.readFileSync(zip)).digest('hex'),
   };
 }
 
-/** An XML file inside a downloaded supporting-data zip. */
 interface ZipXml {
   zip: string;
   entry: string;
@@ -96,10 +73,6 @@ interface ZipXml {
 
 const zipListings = new Map<string, Map<string, string>>();
 
-/**
- * The zip's XML file with this base name, ignoring case and the "-508" accessibility suffix
- * ("AntigenSupportingData- HepB" finds "Version 4.64 - 508/XML/AntigenSupportingData- HepB-508.xml").
- */
 function findXml(zip: string, name: string): ZipXml | undefined {
   let listing = zipListings.get(zip);
   if (!listing) {
@@ -117,7 +90,6 @@ function findXml(zip: string, name: string): ZipXml | undefined {
 }
 
 function readXml({ zip, entry }: ZipXml): XmlElement {
-  // unzip reads its entry arguments as wildcard patterns; a bracket would turn into a character class
   if (/[[\]]/.test(entry)) throw new Error(`${zip}: cannot read "${entry}" by name`);
   const raw = execFileSync('unzip', ['-p', zip, entry], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).replace(
     /\r\n?/g,
@@ -415,10 +387,12 @@ function main(): void {
   const airaVersion = arg('aira-version', false);
   const outDir = arg('out')!;
   const version = path.basename(outDir);
-  // --antigens "Influenza,RSV" converts only those antigens and writes no schedule or manifest (test fixtures).
   const onlyAntigens = arg('antigens', false)
     ?.split(',')
     .map((a) => a.trim());
+  if (!airaZip !== !airaVersion) throw new Error('--aira-zip and --aira-version must be given together');
+  const cdcZipUrl = onlyAntigens ? undefined : arg('cdc-zip-url')!;
+  const airaZipUrl = onlyAntigens || !airaZip ? undefined : arg('aira-zip-url')!;
 
   fs.mkdirSync(path.join(outDir, 'antigens'), { recursive: true });
 
@@ -450,7 +424,6 @@ function main(): void {
   };
   const schedule = convertSchedule(scheduleFile(cdcZip));
   if (airaZip) {
-    // AIRA ships its own schedule file with the CVX codes its seasonal antigens need (e.g. CVX 338).
     const airaSchedule = convertSchedule(scheduleFile(airaZip));
     const known = new Set(schedule.cvxToAntigen.map((m) => m.cvx));
     for (const m of airaSchedule.cvxToAntigen) if (!known.has(m.cvx)) schedule.cvxToAntigen.push(m);
@@ -469,7 +442,7 @@ function main(): void {
         name: 'CDC CDSi Supporting Data',
         version: cdcVersion,
         url: CDC_URL,
-        ...archive('cdc-zip', 'cdc-zip-url'),
+        ...archive(cdcZip, cdcZipUrl!),
         antigens: fromCdc,
       },
       ...(airaSource
@@ -478,7 +451,7 @@ function main(): void {
               name: 'AIRA medical societies (AAP/AAFP/ACOG/IDSA) Supporting Data',
               version: airaVersion!,
               url: AIRA_URL,
-              ...archive('aira-zip', 'aira-zip-url'),
+              ...archive(airaZip!, airaZipUrl!),
               antigens: fromAira,
             },
           ]

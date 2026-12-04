@@ -79,7 +79,6 @@ describe('VaccineScheduleAdminPage', () => {
     expect(within(hpv).getByText('19–26 years:').nextSibling).toHaveTextContent('Awaiting clinical review');
     expect(within(hpv).getByText('27–45 years:').nextSibling).toHaveTextContent('Shared decision');
     expect(within(hpv).getByRole('row', { name: /^Dose 1 / })).toHaveTextContent('46 years');
-    // intervals: a lone one from the previous dose stays plain, any other names the dose it is measured from
     const intervalCells = (row: string): string[][] =>
       within(within(laneCard('Hep B')).getByRole('row', { name: new RegExp(`^${row} `) }))
         .getAllByRole('cell')
@@ -114,7 +113,7 @@ describe('VaccineScheduleAdminPage', () => {
     expect(firstCells(laneCard('RSV antibody'))).toEqual(['Dose 1']);
   });
 
-  it('opens from the Admin nav, which loads the page and its rules data on demand', async () => {
+  it('renders the page from its Admin nav route', async () => {
     const { allAdminNavItems } = await import('../../src/features/admin/adminNav');
     const item = allAdminNavItems.find((candidate) => candidate.path === '/admin/vaccine-schedule')!;
     render(<>{item.render({})}</>);

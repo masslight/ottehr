@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import manifest from './data/2026-11/manifest.json';
 import fixture from './test-data/cdsi-test-cases.json';
 
-// The CDC and AIRA downloads are not committed. What is committed is each one's file name, the URL it was
-// downloaded from and its SHA-256, so the same file can be fetched again and checked.
 describe('schedule data sources', () => {
   const SHA256 = /^[0-9a-f]{64}$/;
 

@@ -1,15 +1,3 @@
-/**
- * Converts the CDC CDSi "Healthy Childhood and Adult" test case workbook into the JSON fixture used by
- * packages/utils/lib/immunization-forecast/cdsi-test-cases.test.ts.
- *
- * Usage:
- *   npx tsx scripts/immunization-forecast/convert-test-cases.ts \
- *     --xlsx "<CDSi_Healthy_Childhood_and_Adult_Test_Cases_v4.45.xlsx>" --version 4.45 \
- *     --url "<URL the workbook was downloaded from>" \
- *     --out packages/utils/lib/immunization-forecast/test-data/cdsi-test-cases.json
- *
- * The workbook is read with `unzip -p` (no xlsx dependency); only the "FITS Exported TestCases" sheet is used.
- */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -20,7 +8,6 @@ export interface CdsiTestDose {
   date: string;
   cvx: string;
   name: string;
-  /** Expected CDSi evaluation status: Valid | Not Valid | Extraneous | Sub-standard. */
   status: string;
   reason?: string;
 }
@@ -32,7 +19,6 @@ export interface CdsiTestCase {
   gender: string;
   assessmentDate: string;
   vaccineGroup: string;
-  /** Expected series status: Complete | Not complete | Aged out | Immune | Contraindicated | Not recommended. */
   seriesStatus: string;
   doses: CdsiTestDose[];
   forecast?: { doseNumber?: number; earliest?: string; recommended?: string; pastDue?: string };
@@ -72,7 +58,6 @@ function collectText(el: XmlElement): string {
   return out;
 }
 
-/** Excel serial date (1900 system) to ISO yyyy-mm-dd. */
 function serialToIso(serial: number): string {
   const ms = Math.round((serial - 25569) * 86400 * 1000);
   return new Date(ms).toISOString().slice(0, 10);

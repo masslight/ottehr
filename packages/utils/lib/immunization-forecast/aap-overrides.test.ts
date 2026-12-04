@@ -77,7 +77,6 @@ describe('AAP overrides', () => {
       expect(varicella?.guidance[0]).toBe(MMRV_GUIDANCE);
       expect(varicella?.guidance[1]).toMatch(/HIV-infected/);
       expect(laneOf(view.adults.lanes, 'var')?.guidance.join(' ')).not.toContain(MMRV_GUIDANCE);
-      // the 13+ series has no MMRV and takes no MMRV text
       expect(getRulesData().antigens.get('Varicella')?.series[1].childAdminGuidance).toBeUndefined();
     });
   });
@@ -138,7 +137,6 @@ describe('children follow the AAP schedule, adults the CDC one', () => {
     expect(adult.next?.recommended).toBe(addDuration(onBirthday(19), '11 years'));
     expect(child.next?.note).toBe(HPV_GUIDANCE);
     expect(adult.next?.note).toMatch(/ACIP recommends routine HPV vaccination/);
-    // nothing else moves at the boundary
     expect([child.status, adult.status]).toEqual(['pastdue', 'pastdue']);
     expect(adult.next?.earliest).toBe(addDuration(onBirthday(19), '9 years'));
     expect(adult.next?.pastDue).toBe(addDuration(child.next!.pastDue!, '-1 day'));
@@ -150,9 +148,9 @@ describe('children follow the AAP schedule, adults the CDC one', () => {
       given('d1', '2001-05-01', '20'),
       given('d2', '2001-07-01', '20'),
       given('d3', '2001-09-01', '20'),
-      given('d4', '2002-03-02', '20'), // DTaP dose 4 at 12 months: the AAP's minimum, under the CDC's 15 months
-      given('mmrv', '2002-03-01', '94'), // MMRV dose 1 at 12 months
-      given('hpv1', '2010-09-01', '165'), // HPV at 9 years 6 months: early for the CDC (11 years), on time for the AAP
+      given('d4', '2002-03-02', '20'),
+      given('mmrv', '2002-03-01', '94'),
+      given('hpv1', '2010-09-01', '165'),
       given('hpv2', '2011-03-01', '165'),
     ];
     const at = (asOfDate: string, rules = getRulesData()): ImmunizationForecast =>
@@ -222,7 +220,6 @@ describe('children follow the AAP schedule, adults the CDC one', () => {
         group.doses.forEach((dose, d) => {
           const same = other.doses[d];
           expect([dose.status, dose.doseNumber], `${group.group} ${dose.date}`).toEqual([same.status, same.doseNumber]);
-          // a dose given as an adult reads as the CDC reads it; one given as a child keeps the AAP reading
           if (dose.date && dose.date >= adultFrom)
             expect([dose.window, dose.timing]).toEqual([same.window, same.timing]);
         });

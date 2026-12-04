@@ -60,7 +60,6 @@ import { ADMIN_TIER_ROLES, INVENTORY_STAFF_ROLES, RoleType } from 'utils/lib/typ
 import PaperworkFlowsAdminPage from '../visits/telemed/components/admin/paperwork-flows/PaperworkFlowsAdminPage';
 import QuestionnaireAdminPage from '../visits/telemed/components/admin/questionnaires/QuestionnaireAdminPage';
 
-// Loaded when opened: the page carries the immunization rules data, which nothing else in the app loads yet.
 const VaccineScheduleAdminPage = lazy(() => import('src/features/admin/vaccine-schedule/VaccineScheduleAdminPage'));
 
 /** Context derived from the URL that the deeper-nested admin pages still rely on. */

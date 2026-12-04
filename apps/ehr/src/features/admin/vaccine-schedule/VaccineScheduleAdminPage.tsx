@@ -44,11 +44,9 @@ const AWAITING_REVIEW = 'Awaiting clinical review';
 
 const formatDate = (iso: string): string => DateTime.fromISO(iso).toFormat(DATE_FORMAT);
 
-/** "A, B and C". */
 const listText = (items: string[]): string =>
   items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items.join('');
 
-/** "CDC CDSi Supporting Data 4.64, with AIRA … 26.1 for RSV". */
 const sourcesText = (sources: VaccineScheduleSource[]): string => {
   const [main, ...others] = [...sources].sort((a, b) => b.antigens.length - a.antigens.length);
   if (!main) return '';
@@ -56,7 +54,6 @@ const sourcesText = (sources: VaccineScheduleSource[]): string => {
   return `${main.name} ${main.version}${extras.length ? `, with ${extras.join('; ')}` : ''}`;
 };
 
-// Every vaccine is its own table; fixed widths keep their columns lined up down the page.
 const LANE_COLUMNS = [
   { label: 'Dose', width: '19%' },
   { label: 'Recommended age', width: '13.5%' },
@@ -67,7 +64,6 @@ const LANE_COLUMNS = [
   { label: 'Recommended interval', width: '13.5%' },
 ];
 
-/** A lone interval from the previous dose reads as the column always has; otherwise each names its dose. */
 const IntervalCell = ({ intervals }: { intervals?: VaccineScheduleInterval[] }): ReactElement => {
   if (!intervals?.length) return <TableCell>—</TableCell>;
   const plain = intervals.length === 1 && !intervals[0].from;
@@ -211,7 +207,6 @@ const LaneTable = ({ lane }: { lane: VaccineScheduleLane }): ReactElement => {
   );
 };
 
-/** Admin › Clinical › Vaccine Schedule: a read-only reference built from the forecast engine's rules data. */
 export const VaccineScheduleAdminPage = (): ReactElement => {
   const [tab, setTab] = useState<VaccineScheduleTab>('children');
   const view = useMemo(() => buildVaccineScheduleView(), []);
