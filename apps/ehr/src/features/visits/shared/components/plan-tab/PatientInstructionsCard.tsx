@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
 import DoneIcon from '@mui/icons-material/Done';
-import { Box, TextField, Typography } from '@mui/material';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import { Box, IconButton, TextField, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useState } from 'react';
 import { CommunicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
@@ -16,12 +17,41 @@ import { PatientInstructionsTemplatesDialog } from './components/PatientInstruct
 
 const nonBlankOrUndefined = (value: string): string | undefined => (value.trim() ? value : undefined);
 
+const InstructionFields: FC<{
+  title: string;
+  text: string;
+  onTitleChange: (value: string) => void;
+  onTextChange: (value: string) => void;
+  placeholder: string;
+}> = ({ title, text, onTitleChange, onTextChange, placeholder }) => (
+  <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, gap: 2 }}>
+    <TextField
+      value={title}
+      onChange={(e) => onTitleChange(e.target.value)}
+      size="small"
+      label="Instruction title"
+      placeholder="Instruction title"
+      fullWidth
+    />
+    <TextField
+      value={text}
+      onChange={(e) => onTextChange(e.target.value)}
+      size="small"
+      label="Instruction"
+      placeholder={placeholder}
+      multiline
+      fullWidth
+    />
+  </Box>
+);
+
 export const PatientInstructionsCard: FC = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [myQuickPicksOpen, setMyQuickPicksOpen] = useState(false);
   const [practiceQuickPicksOpen, setPracticeQuickPicksOpen] = useState(false);
   const [instruction, setInstruction] = useState('');
   const [instructionTitle, setInstructionTitle] = useState('');
+  const [editingInstruction, setEditingInstruction] = useState<CommunicationDTO>();
   const { mutate: savePatientInstruction, isPending: isSavePatientInstructionLoading } = useSavePatientInstruction();
   const { mutate: saveChartData, isPending: isSaveChartDataLoading } = useSaveChartData();
   const { mutate: deleteChartData } = useDeleteChartData();
@@ -92,6 +122,42 @@ export const PatientInstructionsCard: FC = () => {
     setInstructionTitle('');
   };
 
+  const onSaveEdit = (): void => {
+    if (!editingInstruction) return;
+
+    const updatedInstruction = {
+      ...editingInstruction,
+      title: nonBlankOrUndefined(editingInstruction.title ?? ''),
+      text: nonBlankOrUndefined(editingInstruction.text ?? ''),
+    };
+
+    const prevInstructions = [...allInstructions];
+
+    setPartialChartData(
+      {
+        instructions: allInstructions.map((item) =>
+          item.resourceId === updatedInstruction.resourceId ? updatedInstruction : item
+        ),
+      },
+      { invalidateQueries: false }
+    );
+
+    setEditingInstruction(undefined);
+
+    saveChartData(
+      { instructions: [updatedInstruction] },
+      {
+        onError: () => {
+          enqueueSnackbar('An error has occurred while updating patient instruction. Please try again.', {
+            variant: 'error',
+          });
+          setPartialChartData({ instructions: prevInstructions });
+          setEditingInstruction(editingInstruction);
+        },
+      }
+    );
+  };
+
   const onDelete = (value: CommunicationDTO): void => {
     const prevInstructions = [...allInstructions];
     // Optimistic update
@@ -131,25 +197,13 @@ export const PatientInstructionsCard: FC = () => {
           {!isReadOnly && (
             <>
               <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-start' }}>
-                <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, gap: 2 }}>
-                  <TextField
-                    value={instructionTitle}
-                    onChange={(e) => setInstructionTitle(e.target.value)}
-                    size="small"
-                    label="Instruction title"
-                    placeholder="Instruction title"
-                    fullWidth
-                  />
-                  <TextField
-                    value={instruction}
-                    onChange={(e) => setInstruction(e.target.value)}
-                    size="small"
-                    label="Instruction"
-                    placeholder="Enter a new instruction or select from My Quick Picks or Practice Quick Picks"
-                    multiline
-                    fullWidth
-                  />
-                </Box>
+                <InstructionFields
+                  title={instructionTitle}
+                  text={instruction}
+                  onTitleChange={setInstructionTitle}
+                  onTextChange={setInstruction}
+                  placeholder="Enter a new instruction or select from My Quick Picks or Practice Quick Picks"
+                />
                 <RoundedButton onClick={() => setMyQuickPicksOpen(true)}>My Quick Picks</RoundedButton>
                 <RoundedButton onClick={() => setPracticeQuickPicksOpen(true)}>Practice Quick Picks</RoundedButton>
               </Box>
@@ -176,16 +230,56 @@ export const PatientInstructionsCard: FC = () => {
             <ActionsList
               data={instructionsWithoutEduDocs}
               getKey={(value, index) => value.resourceId || index}
-              renderItem={(value) => (
-                <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                  {value.title && <Typography fontWeight={600}>{value.title}</Typography>}
-                  {value.text && <Typography style={{ whiteSpace: 'pre-line' }}>{value.text}</Typography>}
-                </Box>
-              )}
+              renderItem={(value) =>
+                editingInstruction && editingInstruction.resourceId === value.resourceId ? (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, gap: 2 }}>
+                    <InstructionFields
+                      title={editingInstruction.title ?? ''}
+                      text={editingInstruction.text ?? ''}
+                      onTitleChange={(title) => setEditingInstruction({ ...editingInstruction, title })}
+                      onTextChange={(text) => setEditingInstruction({ ...editingInstruction, text })}
+                      placeholder="Instruction"
+                    />
+                    <Box sx={{ display: 'flex', gap: 2 }}>
+                      <RoundedButton onClick={() => setEditingInstruction(undefined)}>Cancel</RoundedButton>
+                      <RoundedButton
+                        variant="contained"
+                        onClick={onSaveEdit}
+                        disabled={(!editingInstruction.title?.trim() && !editingInstruction.text?.trim()) || isLoading}
+                      >
+                        Save
+                      </RoundedButton>
+                    </Box>
+                  </Box>
+                ) : (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', pt: 2 }}>
+                    {value.title && (
+                      <Typography fontWeight={600} sx={{ mb: '1lh' }}>
+                        {value.title}
+                      </Typography>
+                    )}
+                    {value.text && <Typography style={{ whiteSpace: 'pre-line' }}>{value.text}</Typography>}
+                  </Box>
+                )
+              }
               renderActions={
                 isReadOnly
                   ? undefined
-                  : (value) => <DeleteIconButton disabled={!value.resourceId} onClick={() => onDelete(value)} />
+                  : (value) =>
+                      editingInstruction && editingInstruction.resourceId === value.resourceId ? null : (
+                        <Box sx={{ display: 'flex' }}>
+                          <IconButton
+                            size="small"
+                            aria-label="edit"
+                            sx={{ color: 'primary.dark' }}
+                            disabled={!value.resourceId}
+                            onClick={() => setEditingInstruction(value)}
+                          >
+                            <EditOutlinedIcon fontSize="small" />
+                          </IconButton>
+                          <DeleteIconButton disabled={!value.resourceId} onClick={() => onDelete(value)} />
+                        </Box>
+                      )
               }
               divider
               gap={1}
