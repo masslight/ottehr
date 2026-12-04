@@ -31,6 +31,7 @@ import {
 import { RoleType } from 'utils/lib/types/api/user.types';
 import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { APIError, INVALID_INPUT_ERROR, VACCINE_CATALOG_CONFLICT_ERROR } from 'utils/lib/types/errors';
+import { z } from 'zod';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
@@ -52,9 +53,7 @@ export const index = wrapHandler(
     const oystehr = createClinicalOystehrClient(m2mToken, secrets);
     console.log('Created Oystehr client');
 
-    const response = params.vaccine
-      ? await createVaccine(oystehr, params.vaccine.cvx)
-      : await performEffect(oystehr, params.name, params.ndc, params.medispanID, params.medispanIDForInteractions);
+    const response = await performEffect(oystehr, params);
     return {
       statusCode: 200,
       body: JSON.stringify(response),
@@ -75,7 +74,7 @@ export const findVaccineCatalogList = async (oystehr: Oystehr): Promise<List> =>
   return lists[0];
 };
 
-export const createVaccine = async (oystehr: Oystehr, cvx: string): Promise<Medication> => {
+const createVaccine = async (oystehr: Oystehr, cvx: string): Promise<Medication> => {
   const vaccine = findCvxVaccine(cvx);
   if (!vaccine) throw INVALID_INPUT_ERROR(`CVX ${cvx} is not in the vaccine list`);
   const listsCvx = (entry: ListEntry): boolean =>
@@ -199,6 +198,14 @@ export const createVaccine = async (oystehr: Oystehr, cvx: string): Promise<Medi
 };
 
 export const performEffect = async (
+  oystehr: Oystehr,
+  params: z.output<typeof CreateInHouseMedicationRequestSchema>
+): Promise<Medication> =>
+  params.vaccine
+    ? createVaccine(oystehr, params.vaccine.cvx)
+    : createMedication(oystehr, params.name, params.ndc, params.medispanID, params.medispanIDForInteractions);
+
+const createMedication = async (
   oystehr: Oystehr,
   name: string,
   ndc: string | undefined,

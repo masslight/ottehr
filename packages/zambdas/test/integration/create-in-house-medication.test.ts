@@ -18,8 +18,8 @@ import {
 import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  createVaccine,
   findVaccineCatalogList,
+  performEffect as createInProcess,
 } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
 import { addProcessIdMetaTagToResource, setupIntegrationTest } from '../helpers/integration-test-seed-data-setup';
 
@@ -301,7 +301,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
 
     let created: Medication;
     try {
-      created = own(await createVaccine(oystehrAdmin, cvx));
+      created = own(await createInProcess(oystehrAdmin, { vaccine: { cvx } }));
       expect(spy).toHaveBeenCalledTimes(2);
     } finally {
       spy.mockRestore();
@@ -333,7 +333,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
     );
 
     try {
-      expect((await createVaccine(oystehrAdmin, cvx)).id).toBe(existing.id);
+      expect((await createInProcess(oystehrAdmin, { vaccine: { cvx } })).id).toBe(existing.id);
       for (const write of writes) expect(write).not.toHaveBeenCalled();
     } finally {
       writes.forEach((write) => write.mockRestore());
@@ -393,7 +393,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
       });
 
     try {
-      expect((await createVaccine(oystehrAdmin, cvx)).id).toBe(seeded.id);
+      expect((await createInProcess(oystehrAdmin, { vaccine: { cvx } })).id).toBe(seeded.id);
       expect(spy).toHaveBeenCalledOnce();
     } finally {
       spy.mockRestore();

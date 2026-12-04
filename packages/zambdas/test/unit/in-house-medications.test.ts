@@ -169,7 +169,12 @@ describe('create-in-house-medication - performEffect', () => {
 
   it('creates medication with all fields', async () => {
     const oystehr = makeMockOystehr();
-    const result = await createPerformEffect(oystehr, 'Ibuprofen 200mg', '12345-678-90', 'DRUG123', 'DRUG456');
+    const result = await createPerformEffect(oystehr, {
+      name: 'Ibuprofen 200mg',
+      ndc: '12345-678-90',
+      medispanID: 'DRUG123',
+      medispanIDForInteractions: 'DRUG456',
+    });
 
     expect(oystehr.fhir.create).toHaveBeenCalledOnce();
     const callArg = vi.mocked(oystehr.fhir.create).mock.calls[0][0] as Medication;
@@ -195,7 +200,7 @@ describe('create-in-house-medication - performEffect', () => {
 
   it('creates medication without optional ndc', async () => {
     const oystehr = makeMockOystehr();
-    await createPerformEffect(oystehr, 'Ibuprofen 200mg', undefined, 'DRUG123');
+    await createPerformEffect(oystehr, { name: 'Ibuprofen 200mg', medispanID: 'DRUG123' });
 
     const callArg = vi.mocked(oystehr.fhir.create).mock.calls[0][0] as Medication;
     const codings = callArg.code?.coding ?? [];

@@ -58,8 +58,8 @@ vi.mock('@sentry/node-core/light', async (importOriginal) => ({
 }));
 
 import {
-  createVaccine,
   index as createRaw,
+  performEffect as createPerformEffect,
   VACCINE_CATALOG_LIST_TAG_SYSTEM,
 } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
 import { performEffect as getCatalog } from '../../src/ehr/configuration/in-house-medications/get-in-house-medications/index';
@@ -193,7 +193,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       fhir: { search: vi.fn(searchFinding(catalogList(), [])), get: vi.fn(), transaction: vi.fn(commit) },
     } as unknown as Oystehr;
 
-    const created = await createVaccine(oystehr, '03');
+    const created = await createPerformEffect(oystehr, { vaccine: { cvx: '03' } });
 
     expect(created.id).toBe('new-id');
     expect(created.status).toBe('active');
@@ -223,7 +223,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       fhir: { search: vi.fn(searchFinding(list, [])), get: vi.fn(), transaction },
     } as unknown as Oystehr;
 
-    await createVaccine(oystehr, '03');
+    await createPerformEffect(oystehr, { vaccine: { cvx: '03' } });
 
     expect(transaction).toHaveBeenCalledOnce();
     const [create, guard] = transaction.mock.calls[0][0].requests;
@@ -249,7 +249,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       fhir: { search: vi.fn(searchFinding(list, [existing])), get: vi.fn(), transaction },
     } as unknown as Oystehr;
 
-    const result = await createVaccine(oystehr, '03');
+    const result = await createPerformEffect(oystehr, { vaccine: { cvx: '03' } });
 
     expect(transaction).toHaveBeenCalledWith({
       requests: [
@@ -278,7 +278,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
         transaction: vi.fn(),
       },
     } as unknown as Oystehr;
-    expect(await createVaccine(oystehr, '03')).toBe(existing);
+    expect(await createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).toBe(existing);
     expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
     expect(oystehr.fhir.get).not.toHaveBeenCalled();
   });
@@ -292,7 +292,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       fhir: { search: vi.fn(searchFinding(list, [existing])), get: vi.fn(), transaction },
     } as unknown as Oystehr;
 
-    expect(await createVaccine(oystehr, '03')).toBe(existing);
+    expect(await createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).toBe(existing);
     expect(existing).toEqual(untouched);
     expect(transaction).toHaveBeenCalledWith({
       requests: [
@@ -319,7 +319,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       fhir: { search: vi.fn(searchFinding(before, [existing])), get: vi.fn().mockResolvedValue(after), transaction },
     } as unknown as Oystehr;
 
-    expect(await createVaccine(oystehr, '03')).toBe(existing);
+    expect(await createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).toBe(existing);
     expect(oystehr.fhir.get).toHaveBeenCalledExactlyOnceWith({ resourceType: 'List', id: 'vaccine-catalog-list' });
     expect(transaction).toHaveBeenCalledOnce();
   });
@@ -336,7 +336,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       },
     } as unknown as Oystehr;
 
-    expect(await createVaccine(oystehr, '03')).toBe(existing);
+    expect(await createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).toBe(existing);
     const [guard, ...others] = transaction.mock.calls[0][0].requests;
     expect(others).toEqual([]);
     expect((guard as { resource: List }).resource.entry).toEqual([
@@ -371,7 +371,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       },
     } as unknown as Oystehr;
 
-    await expect(createVaccine(oystehr, '03')).rejects.toMatchObject({
+    await expect(createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).rejects.toMatchObject({
       code: APIErrorCode.VACCINE_CATALOG_CONFLICT,
       statusCode: 409,
     });
@@ -392,7 +392,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
         },
       } as unknown as Oystehr;
 
-      await expect(createVaccine(oystehr, '03')).rejects.toMatchObject({
+      await expect(createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).rejects.toMatchObject({
         code: APIErrorCode.VACCINE_CATALOG_CONFLICT,
         statusCode: 409,
       });
@@ -410,7 +410,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       },
     } as unknown as Oystehr;
 
-    expect(await createVaccine(oystehr, '03')).toBe(listed);
+    expect(await createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).toBe(listed);
     expect(oystehr.fhir.get).toHaveBeenCalledWith({ resourceType: 'Medication', id: 'mmr-id' });
     expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
   });
@@ -426,7 +426,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       },
     } as unknown as Oystehr;
 
-    expect(await createVaccine(oystehr, '03')).toMatchObject({ id: 'new-id' });
+    expect(await createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).toMatchObject({ id: 'new-id' });
     const [create, guard] = transaction.mock.calls[0][0].requests;
     expect((guard as { resource: List }).resource.entry).toEqual([
       listing('08', 'Medication/hep-b-id'),
@@ -441,7 +441,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
       fhir: { search: vi.fn(searchFinding(list, [])), get: vi.fn().mockResolvedValue(list), transaction },
     } as unknown as Oystehr;
 
-    await expect(createVaccine(oystehr, '03')).rejects.toMatchObject({
+    await expect(createPerformEffect(oystehr, { vaccine: { cvx: '03' } })).rejects.toMatchObject({
       code: APIErrorCode.VACCINE_CATALOG_CONFLICT,
       statusCode: 409,
     });
@@ -452,7 +452,7 @@ describe('adding a vaccine (create-in-house-medication with `vaccine`)', () => {
 
   it('rejects a CVX that is not offered, before any FHIR call', async () => {
     const oystehr = { fhir: { search: vi.fn(), create: vi.fn(), patch: vi.fn() } } as unknown as Oystehr;
-    await expect(createVaccine(oystehr, '318')).rejects.toMatchObject({
+    await expect(createPerformEffect(oystehr, { vaccine: { cvx: '318' } })).rejects.toMatchObject({
       code: APIErrorCode.INVALID_INPUT,
       message: expect.stringContaining('318'),
     });
