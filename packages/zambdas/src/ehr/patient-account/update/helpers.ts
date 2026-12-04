@@ -1,4 +1,4 @@
-import Oystehr, { User } from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue, User } from '@oystehr/sdk';
 import { Patient, Questionnaire, QuestionnaireResponseItem } from 'fhir/r4b';
 import { getCriticalUpdateTagOp, getStaffCriticalUpdateBy } from 'utils/lib/fhir/helpers';
 import { patchFromFreshRead } from 'utils/lib/fhir/resourcePatch';
@@ -31,7 +31,7 @@ export const patchPatientFromAccountItems = (
   items: QuestionnaireResponseItem[],
   questionnaire: Questionnaire,
   user: User
-): Promise<Patient> =>
+): Promise<FhirResourceReturnValue<Patient>> =>
   patchFromFreshRead<Patient>(oystehr, 'Patient', patientId, (patient) => {
     const operations = getPatientAccountPatchOperations(items, questionnaire, patient, user).patient
       .patchOpsForDirectUpdate;

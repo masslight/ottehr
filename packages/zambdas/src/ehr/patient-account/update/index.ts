@@ -98,7 +98,7 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
   if (pharmacyPatchOps.length > 0) {
     await oystehr.fhir.patch<Patient>({
       resourceType: 'Patient',
-      id: patientResource.id!,
+      id: patientResource.id,
       operations: pharmacyPatchOps,
     });
   } else {
