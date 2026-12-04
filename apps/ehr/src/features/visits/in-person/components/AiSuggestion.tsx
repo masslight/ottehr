@@ -25,7 +25,12 @@ import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useChartDataArrayValue } from 'src/features/visits/shared/hooks/useChartDataArrayValue';
 import { useSaveChartData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { addsAllergyReactions, findCurrentAllergy, mergeAllergyReactions } from 'utils/lib/fhir/allergy-reactions';
+import {
+  addsAllergyReactions,
+  findCurrentAllergy,
+  mergeAllergyReactions,
+  normalizeAllergyReactions,
+} from 'utils/lib/fhir/allergy-reactions';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { AiObservationField } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import {
@@ -142,6 +147,11 @@ const HighlightedText = memo(function HighlightedText({
   if (activeItems.length === 0) {
     return <>{text}</>;
   }
+
+  // An allergy match shows the reactions picking it adds: "Penicillins — hives, itching".
+  const activeReactions = normalizeAllergyReactions(items?.find((item) => item.display === activeItem)?.reactions);
+  const matchName = (name: string): string =>
+    activeReactions.length ? `${name} — ${activeReactions.join(', ')}` : name;
 
   // Build a list of match ranges, case-insensitive, using display text for highlighting.
   // If the exact display doesn't match, try searchTerms and common variations as fallbacks.
@@ -271,7 +281,7 @@ const HighlightedText = memo(function HighlightedText({
                     onClick={() => handleSelectResult(result)}
                   >
                     <ListItemText
-                      primary={result.name}
+                      primary={matchName(result.name)}
                       secondary={result.strength || undefined}
                       primaryTypographyProps={{ variant: 'body2' }}
                       secondaryTypographyProps={{ variant: 'caption' }}

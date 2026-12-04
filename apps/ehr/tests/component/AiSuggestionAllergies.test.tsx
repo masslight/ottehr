@@ -36,7 +36,10 @@ const content = [
     field: 'ai-allergies',
     value: 'Penicillin gave her hives.',
     resourceId: 'obs-1',
-    items: [{ display: 'Penicillin', searchTerms: ['penicillin'], reactions: ['hives'] }],
+    items: [
+      { display: 'Penicillin', searchTerms: ['penicillin'], reactions: ['hives'] },
+      { display: 'latex', searchTerms: ['latex'] },
+    ],
   },
 ] as any;
 
@@ -50,8 +53,30 @@ describe('Oystehr AI allergy suggestion', () => {
     await waitFor(() => expect(mockSearchAllergens).toHaveBeenCalled());
     await act(async () => undefined);
     await user.click(screen.getByText('Penicillin'));
-    await user.click(await screen.findByRole('button', { name: 'Penicillin G' }));
+    await user.click(await screen.findByRole('button', { name: 'Penicillin G — hives' }));
   };
+
+  it('shows the reactions each match adds, in list order, and the name only when there are none', async () => {
+    const user = userEvent.setup();
+    const twoReactions = [
+      {
+        ...content[0],
+        value: 'Penicillin gave her itching and hives. Also latex.',
+        items: [{ ...content[0].items[0], reactions: ['itching', 'hives'] }, content[0].items[1]],
+      },
+    ];
+    render(<AiSuggestion title="Allergies" chartData={chartData} content={twoReactions} hideHeader />);
+    await waitFor(() => expect(mockSearchAllergens).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+
+    await user.click(screen.getByText('Penicillin'));
+    expect(await screen.findByRole('button', { name: 'Penicillin G — hives, itching' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByText(/Matches for/)).not.toBeInTheDocument());
+
+    await user.click(screen.getByText('latex'));
+    expect(await screen.findByRole('button', { name: 'Penicillin G' })).toBeInTheDocument();
+  });
 
   it('adds its reactions to the current allergy with the same allergen id, whatever its name', async () => {
     mockSaveChartData.mockResolvedValue({ chartData: { allergies: [] } });
