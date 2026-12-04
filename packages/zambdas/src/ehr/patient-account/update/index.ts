@@ -1,4 +1,4 @@
-import Oystehr, { BatchInputPatchRequest } from '@oystehr/sdk';
+import Oystehr, { BatchInputPatchRequest, User } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Operation } from 'fast-json-patch';
 import type { Account, DocumentReference, Encounter, Patient, Questionnaire } from 'fhir/r4b';
@@ -42,13 +42,13 @@ import { getStripeClient } from '../../../shared/stripeIntegration';
 import { ZambdaInput } from '../../../shared/types/common';
 import { safeJsonParse } from '../../../shared/validation';
 import {
-  createMasterRecordPatchOperations,
   createUpdatePharmacyPatchOps,
   getAccountAndCoverageResourcesForPatient,
   mergeEncounterAccounts,
   updatePatientAccountFromQuestionnaire,
   updateStripeCustomer,
 } from '../../shared/harvest';
+import { getPatientAccountPatchOperations } from './helpers';
 
 const ZAMBDA_NAME = 'update-patient-account';
 
@@ -81,6 +81,7 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
     providerProfileReference,
     preserveOmittedCoverages,
     questionnaireForEnableWhenFiltering,
+    user,
   } = input;
 
   let patientResource = await oystehr.fhir.get<Patient>({
@@ -89,13 +90,11 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
   });
 
   console.log('creating patch operations');
-  const patientPatchOps = createMasterRecordPatchOperations(
-    {
-      questionnaireResponseItems: items || [],
-      sourceQuestionnaire: questionnaireForEnableWhenFiltering,
-      options: { filterByEnableWhen: true },
-    },
-    patientResource
+  const patientPatchOps = getPatientAccountPatchOperations(
+    items || [],
+    questionnaireForEnableWhenFiltering,
+    patientResource,
+    user
   );
 
   console.log('All Patient patch operations being attempted: ', JSON.stringify(patientPatchOps, null, 2));
@@ -469,6 +468,7 @@ const validateRequestParameters = (input: ZambdaInput): BasicInput => {
 };
 
 interface FinishedInput extends BasicInput {
+  user: User;
   providerProfileReference: string;
   items: QuestionnaireResponseItem[];
   preserveOmittedCoverages: boolean;
@@ -559,6 +559,7 @@ const complexValidation = async (input: BasicInput): Promise<FinishedInput> => {
 
   return {
     ...input,
+    user,
     providerProfileReference,
     items,
     preserveOmittedCoverages,
