@@ -22,9 +22,15 @@ const storedPatient: Patient = {
 };
 
 const patch = vi.fn();
-const mockApiClients = { oystehr: { fhir: { patch } } };
+const get = vi.fn();
+const mockApiClients = { oystehr: { fhir: { get, patch } } };
 vi.mock('../../src/hooks/useAppClients', () => ({
   useApiClients: () => mockApiClients,
+}));
+
+const editor = { id: 'user-1', email: 'editor@example.com' };
+vi.mock('../../src/hooks/useEvolveUser', () => ({
+  default: () => editor,
 }));
 
 const appointmentData = { patient: storedPatient, appointmentSetState: vi.fn() };
@@ -56,6 +62,9 @@ describe('EditPatientDialog blank text', () => {
   beforeEach(() => {
     patch.mockReset();
     patch.mockResolvedValue(storedPatient);
+    get.mockReset();
+    get.mockResolvedValue(storedPatient);
+    appointmentData.appointmentSetState.mockReset();
   });
 
   it.each([/^First Name/, /^Last Name/])('disables Save and does not patch for a whitespace-only %s', async (label) => {
@@ -88,5 +97,31 @@ describe('EditPatientDialog blank text', () => {
     expect(patchedValue('/address')).toEqual([
       { line: ['1 Main St'], city: 'Shelbyville', state: 'NY', postalCode: '12345' },
     ]);
+    expect(patchedValue('/meta/tag')).toEqual([
+      expect.objectContaining({ system: 'critical-update-by', code: 'user-1', display: 'Staff editor@example.com' }),
+    ]);
+    expect(appointmentData.appointmentSetState).toHaveBeenCalledWith({ patient: storedPatient });
+  });
+
+  it('retries from a fresh read when the Patient changed since it was read', async () => {
+    const user = userEvent.setup();
+    get.mockReset();
+    get
+      .mockResolvedValueOnce({ ...storedPatient, meta: { versionId: 'v1' } })
+      .mockResolvedValueOnce({ ...storedPatient, meta: { versionId: 'v2' } });
+    patch.mockRejectedValueOnce(
+      Object.assign(new Error('Test operation failed for {"path":"/meta/versionId"}'), { code: 422 })
+    );
+    renderDialog();
+
+    await replaceText(user, /^First Name/, 'Jane');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+    expect(patch.mock.calls.map((call) => call[0].operations[0])).toEqual([
+      { op: 'test', path: '/meta/versionId', value: 'v1' },
+      { op: 'test', path: '/meta/versionId', value: 'v2' },
+    ]);
+    await waitFor(() => expect(appointmentData.appointmentSetState).toHaveBeenCalledWith({ patient: storedPatient }));
   });
 });
