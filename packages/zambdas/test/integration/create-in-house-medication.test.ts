@@ -1,14 +1,11 @@
 import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
-import { Coding, List, ListEntry, Medication } from 'fhir/r4b';
+import { Basic, Coding, List, ListEntry, Medication } from 'fhir/r4b';
 import { M2MClientMockType } from 'utils/lib/auth/user-me.helper';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { withVersionConflictRetries } from 'utils/lib/fhir/helpers';
-import {
-  getMedicationCvx,
-  getMedicationInventoryConfig,
-  makeMedicationInventoryExtension,
-} from 'utils/lib/fhir/medication-inventory';
+import { getCoding, withVersionConflictRetries } from 'utils/lib/fhir/helpers';
+import { getMedicationName, getMedicationTypeCode } from 'utils/lib/fhir/medication-administration';
+import { getMedicationInventoryConfig, makeMedicationInventoryExtension } from 'utils/lib/fhir/medication-inventory';
 import { VACCINE_DEFAULT_INVENTORY } from 'utils/lib/types/api/config/in-house-medications';
 import {
   CVX_CODE_SYSTEM_URL,
@@ -42,47 +39,50 @@ describe('create-in-house-medication integration — happy path', () => {
   }, 60_000);
 
   afterAll(async () => {
-    if (medicationId) {
-      try {
-        await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: medicationId });
-      } catch {
-        // best-effort
-      }
+    try {
+      if (medicationId) await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: medicationId });
+    } finally {
+      await cleanup();
     }
-    await cleanup();
   });
 
   it('creates an in-house medication', async () => {
-    const response = await oystehrZambdas.zambda.execute({
-      id: 'create-in-house-medication',
-      name: `IT Medication ${randomUUID().slice(0, 8)}`,
-      medispanID: `IT-${randomUUID().slice(0, 8)}`,
-    });
+    const name = `IT Medication ${randomUUID().slice(0, 8)}`;
+    const medispanID = `IT-${randomUUID().slice(0, 8)}`;
+    const response = await oystehrZambdas.zambda.execute({ id: 'create-in-house-medication', name, medispanID });
     const output = response.output as { id: string };
     expect(output).toBeDefined();
     expect(typeof output.id).toBe('string');
     medicationId = output.id;
+
+    const stored = await oystehrAdmin.fhir.get<Medication>({ resourceType: 'Medication', id: output.id });
+    expect(stored.id).toBe(output.id);
+    expect(stored.status).toBe('active');
+    expect(getMedicationName(stored)).toBe(name);
+    expect(getMedicationTypeCode(stored)).toBe(INVENTORY_MEDICATION_TYPE_CODE);
+    expect(getCoding(stored.code, MEDICATION_DISPENSABLE_DRUG_ID)?.code).toBe(medispanID);
   });
 });
 
 describe('create-in-house-medication integration — one catalog entry per CVX under concurrent adds', () => {
   const CONCURRENT_ADDS = 6;
+  const CVX_CLAIM_SYSTEM = 'INTEGRATION_TEST_CVX_CLAIM_SYSTEM';
   let oystehrAdmin: Oystehr;
   let oystehrZambdas: Oystehr;
   let cleanup: () => Promise<void>;
   let processId: string;
   let catalogListId: string;
-  const usedCvx = new Set<string>();
-  const seededIds: string[] = [];
-  let freeCvx: string[] = [];
+  const unclaimedCvx = CVX_VACCINES.map((vaccine) => vaccine.cvx);
+  const claims = new Map<string, string>();
+  const owned = new Set<string>();
 
-  const catalogVaccines = async (cvx?: string): Promise<Medication[]> =>
+  const catalogVaccines = async (cvx: string): Promise<Medication[]> =>
     getAllFhirSearchPages<Medication>(
       {
         resourceType: 'Medication',
         params: [
           { name: 'identifier', value: `${MEDICATION_TYPE_SYSTEM}|${INVENTORY_VACCINE_TYPE_CODE}` },
-          ...(cvx ? [{ name: 'code', value: `${CVX_CODE_SYSTEM_URL}|${cvx}` }] : []),
+          { name: 'code', value: `${CVX_CODE_SYSTEM_URL}|${cvx}` },
         ],
       },
       oystehrAdmin
@@ -112,6 +112,11 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
     item: { reference: `Medication/${medicationId}`, identifier: { system: CVX_CODE_SYSTEM_URL, value: cvx } },
   });
 
+  const own = <T extends Medication>(medication: T): T => {
+    if (medication.id) owned.add(medication.id);
+    return medication;
+  };
+
   const seed = async (type: string, code: Coding): Promise<Medication & { id: string }> => {
     const medication = (await oystehrAdmin.fhir.create<Medication>(
       addProcessIdMetaTagToResource(
@@ -128,8 +133,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
         processId
       ) as Medication
     )) as Medication & { id: string };
-    seededIds.push(medication.id);
-    return medication;
+    return own(medication);
   };
 
   const seedVaccine = (cvx: string): Promise<Medication & { id: string }> =>
@@ -138,21 +142,36 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   const reread = (medication: Medication): Promise<Medication> =>
     oystehrAdmin.fhir.get<Medication>({ resourceType: 'Medication', id: medication.id! });
 
-  const takeFreeCvx = (): string => {
-    const [cvx] = freeCvx.splice(Math.floor(Math.random() * freeCvx.length), 1);
-    if (!cvx) throw new Error('Every CVX in the list already has a catalog entry in this project');
-    usedCvx.add(cvx);
-    return cvx;
-  };
-
-  const takeUnlistedCvx = async (): Promise<string> => {
-    const cvx = takeFreeCvx();
-    await editCatalogList((entry) => entry.filter((listing) => listedCvx(listing) !== cvx));
-    return cvx;
+  const reserveCvx = async (): Promise<string> => {
+    while (unclaimedCvx.length) {
+      const [cvx] = unclaimedCvx.splice(Math.floor(Math.random() * unclaimedCvx.length), 1);
+      const claim = await oystehrAdmin.fhir.create<Basic>(
+        addProcessIdMetaTagToResource(
+          { resourceType: 'Basic', code: { coding: [{ system: CVX_CLAIM_SYSTEM, code: cvx }] } },
+          processId
+        ) as Basic
+      );
+      claims.set(cvx, claim.id!);
+      const claimsOnCvx = (
+        await oystehrAdmin.fhir.search<Basic>({
+          resourceType: 'Basic',
+          params: [{ name: 'code', value: `${CVX_CLAIM_SYSTEM}|${cvx}` }],
+        })
+      ).unbundle();
+      const exclusive = claimsOnCvx.length === 1 && claimsOnCvx[0].id === claim.id;
+      if (exclusive && !(await catalogVaccines(cvx)).length && !(await catalogListing(cvx)).length) return cvx;
+      await oystehrAdmin.fhir.delete({ resourceType: 'Basic', id: claim.id! });
+      claims.delete(cvx);
+    }
+    throw new Error(
+      `No CVX left to reserve: each of the ${CVX_VACCINES.length} is in this project's vaccine catalog or claimed by another test`
+    );
   };
 
   const addVaccine = async (cvx: string): Promise<Medication> =>
-    (await oystehrZambdas.zambda.execute({ id: 'create-in-house-medication', vaccine: { cvx } })).output as Medication;
+    own(
+      (await oystehrZambdas.zambda.execute({ id: 'create-in-house-medication', vaccine: { cvx } })).output as Medication
+    );
 
   const addConcurrently = (cvx: string): Promise<PromiseSettledResult<Medication>[]> =>
     Promise.allSettled(Array.from({ length: CONCURRENT_ADDS }, () => addVaccine(cvx)));
@@ -167,27 +186,45 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
     cleanup = setup.cleanup;
     processId = setup.processId;
     catalogListId = (await findVaccineCatalogList(oystehrAdmin)).id!;
-    const inCatalog = new Set((await catalogVaccines()).map(getMedicationCvx));
-    freeCvx = CVX_VACCINES.map((vaccine) => vaccine.cvx).filter((cvx) => !inCatalog.has(cvx));
   }, 60_000);
 
   afterAll(async () => {
-    for (const id of seededIds) {
-      await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id }).catch(() => undefined);
-    }
-    for (const cvx of usedCvx) {
-      for (const medication of await catalogVaccines(cvx)) {
-        await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: medication.id! }).catch(() => undefined);
+    const failures: string[] = [];
+    const attempt = async (step: string, run: () => Promise<unknown>): Promise<void> => {
+      try {
+        await run();
+      } catch (error) {
+        failures.push(`${step}: ${error}`);
       }
+    };
+    for (const id of owned) {
+      await attempt(`delete Medication/${id}`, () => oystehrAdmin.fhir.delete({ resourceType: 'Medication', id }));
     }
-    const isUsed = (entry: ListEntry): boolean => usedCvx.has(listedCvx(entry) ?? '');
-    await editCatalogList((entry) => entry.filter((listing) => !isUsed(listing)));
+    if (owned.size) {
+      const ownedReferences = new Set([...owned].map((id) => `Medication/${id}`));
+      await attempt("remove the vaccine catalog List entries naming this test's Medications", () =>
+        editCatalogList((entry) => entry.filter((listing) => !ownedReferences.has(listing.item.reference ?? '')))
+      );
+    }
+    for (const [cvx, claimId] of claims) {
+      await attempt(`check that reserved CVX ${cvx} has nothing left in the vaccine catalog`, async () => {
+        const left = [
+          ...(await catalogVaccines(cvx)).map((medication) => `Medication/${medication.id}`),
+          ...(await catalogListing(cvx)).map((reference) => `a List entry naming ${reference}`),
+        ];
+        if (left.length) throw new Error(`still has ${left.join(', ')}`);
+      });
+      await attempt(`release the claim on CVX ${cvx} (Basic/${claimId})`, () =>
+        oystehrAdmin.fhir.delete({ resourceType: 'Basic', id: claimId })
+      );
+    }
     await cleanup();
+    if (failures.length) throw new Error(`Cleanup failed:\n${failures.join('\n')}`);
   }, 120_000);
 
   it('concurrent adds of a vaccine not yet in the catalog all get the one entry that persists, round after round', async () => {
     for (let round = 0; round < 3; round++) {
-      const cvx = takeFreeCvx();
+      const cvx = await reserveCvx();
 
       const results = await addConcurrently(cvx);
 
@@ -203,7 +240,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('concurrent adds of a vaccine already active in the catalog return that entry and write nothing', async () => {
-    const cvx = takeFreeCvx();
+    const cvx = await reserveCvx();
     const existing = await addVaccine(cvx);
 
     const results = await addConcurrently(cvx);
@@ -215,7 +252,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('concurrent adds of a deactivated vaccine reactivate that entry and make no other', async () => {
-    const cvx = takeFreeCvx();
+    const cvx = await reserveCvx();
     const existing = await addVaccine(cvx);
     await oystehrAdmin.fhir.patch({
       resourceType: 'Medication',
@@ -233,7 +270,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('concurrent adds of different vaccines each leave exactly one entry, and the catalog List keeps all of them', async () => {
-    const cvxs = [takeFreeCvx(), takeFreeCvx(), takeFreeCvx()];
+    const cvxs = [await reserveCvx(), await reserveCvx(), await reserveCvx()];
 
     const results = await Promise.allSettled(cvxs.map(addVaccine));
 
@@ -246,7 +283,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('a transaction that loses the race on the catalog List writes nothing, and the retry adds its own vaccine', async () => {
-    const [cvx, otherCvx] = [takeFreeCvx(), takeFreeCvx()];
+    const [cvx, otherCvx] = [await reserveCvx(), await reserveCvx()];
     let competing: Medication | undefined;
     let firstAttemptError: unknown;
     const transaction = oystehrAdmin.fhir.transaction.bind(oystehrAdmin.fhir);
@@ -264,7 +301,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
 
     let created: Medication;
     try {
-      created = await createVaccine(oystehrAdmin, cvx);
+      created = own(await createVaccine(oystehrAdmin, cvx));
       expect(spy).toHaveBeenCalledTimes(2);
     } finally {
       spy.mockRestore();
@@ -278,7 +315,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('refuses to add a vaccine the catalog already holds twice, and deletes neither entry', async () => {
-    const cvx = await takeUnlistedCvx();
+    const cvx = await reserveCvx();
     const seeded = await Promise.all([seedVaccine(cvx), seedVaccine(cvx)]);
 
     await expect(addVaccine(cvx)).rejects.toMatchObject({ message: expect.stringContaining('more than once') });
@@ -289,7 +326,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('an active vaccine the catalog List already names is returned with no write at all', async () => {
-    const cvx = takeFreeCvx();
+    const cvx = await reserveCvx();
     const existing = await addVaccine(cvx);
     const writes = (['transaction', 'patch', 'update', 'create'] as const).map((method) =>
       vi.spyOn(oystehrAdmin.fhir, method)
@@ -305,7 +342,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('an active vaccine the catalog List does not name yet is listed, and returned unchanged', async () => {
-    const cvx = takeFreeCvx();
+    const cvx = await reserveCvx();
     const seeded = await seedVaccine(cvx);
 
     const returned = await addVaccine(cvx);
@@ -317,7 +354,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('concurrent adds of an active vaccine the List does not name yet each return only once it is listed, and list it once', async () => {
-    const [cvx, otherCvx] = [takeFreeCvx(), takeFreeCvx()];
+    const [cvx, otherCvx] = [await reserveCvx(), await reserveCvx()];
     const other = await addVaccine(otherCvx);
     const seeded = await seedVaccine(cvx);
 
@@ -338,7 +375,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('a listing that loses to another add of the same vaccine re-reads the List, sees it listed, and writes no more', async () => {
-    const cvx = takeFreeCvx();
+    const cvx = await reserveCvx();
     const seeded = await seedVaccine(cvx);
     let competing: Medication | undefined;
     let firstAttemptError: unknown;
@@ -369,7 +406,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('refuses a vaccine the catalog List names twice, and changes nothing', async () => {
-    const cvx = await takeUnlistedCvx();
+    const cvx = await reserveCvx();
     const seeded = await seedVaccine(cvx);
     await editCatalogList((entry) => [...entry, listingOf(cvx, seeded.id), listingOf(cvx, seeded.id)]);
 
@@ -381,7 +418,7 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   });
 
   it('refuses a vaccine the catalog List maps to another Medication, and changes neither', async () => {
-    const cvx = await takeUnlistedCvx();
+    const cvx = await reserveCvx();
     const seeded = await seedVaccine(cvx);
     const unrelated = await seed(INVENTORY_MEDICATION_TYPE_CODE, {
       system: MEDICATION_DISPENSABLE_DRUG_ID,

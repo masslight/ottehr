@@ -1,20 +1,18 @@
 import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
-import { Operation } from 'fast-json-patch';
 import { Medication } from 'fhir/r4b';
 import { M2MClientMockType } from 'utils/lib/auth/user-me.helper';
-import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { patchWithOptimisticLock } from 'utils/lib/fhir/helpers';
 import { getMedicationName } from 'utils/lib/fhir/medication-administration';
-import { getMedicationCvx } from 'utils/lib/fhir/medication-inventory';
+import { makeMedicationInventoryExtension } from 'utils/lib/fhir/medication-inventory';
+import { VACCINE_DEFAULT_INVENTORY } from 'utils/lib/types/api/config/in-house-medications';
 import {
+  CVX_CODE_SYSTEM_URL,
   INVENTORY_VACCINE_TYPE_CODE,
+  MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { findVaccineCatalogList } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
-import { setupIntegrationTest } from '../helpers/integration-test-seed-data-setup';
+import { addProcessIdMetaTagToResource, setupIntegrationTest } from '../helpers/integration-test-seed-data-setup';
 
 // Happy path for update-in-house-medication: rename an existing in-house
 // Medication. Created in setup; removed afterwards.
@@ -22,7 +20,7 @@ describe('update-in-house-medication integration — happy path', () => {
   let oystehrAdmin: Oystehr;
   let oystehrZambdas: Oystehr;
   let cleanup: () => Promise<void>;
-  let medicationId: string;
+  let medication: Medication & { id: string };
   const medispanID = `IT-${randomUUID().slice(0, 8)}`;
 
   beforeAll(async () => {
@@ -35,27 +33,32 @@ describe('update-in-house-medication integration — happy path', () => {
       name: `IT Medication ${randomUUID().slice(0, 8)}`,
       medispanID,
     });
-    medicationId = (created.output as { id: string }).id;
+    medication = created.output as Medication & { id: string };
   }, 60_000);
 
   afterAll(async () => {
     try {
-      await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: medicationId });
-    } catch {
-      // best-effort
+      if (medication?.id) await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: medication.id });
+    } finally {
+      await cleanup();
     }
-    await cleanup();
   });
 
   it('updates an in-house medication', async () => {
+    const name = `IT Medication Updated ${randomUUID().slice(0, 8)}`;
     const response = await oystehrZambdas.zambda.execute({
       id: 'update-in-house-medication',
-      medicationID: medicationId,
-      name: `IT Medication Updated ${randomUUID().slice(0, 8)}`,
-      status: 'active',
+      medicationID: medication.id,
+      name,
+      status: 'inactive',
       medispanID,
     });
-    expect(response.output).toBeDefined();
+
+    expect((response.output as Medication).id).toBe(medication.id);
+    const stored = await oystehrAdmin.fhir.get<Medication>({ resourceType: 'Medication', id: medication.id });
+    expect(getMedicationName(stored)).toBe(name);
+    expect(stored.status).toBe('inactive');
+    expect(stored.code).toEqual(medication.code);
   });
 });
 
@@ -64,59 +67,35 @@ describe('update-in-house-medication integration — vaccine catalog name', () =
   let oystehrZambdas: Oystehr;
   let cleanup: () => Promise<void>;
   let vaccine: Medication & { id: string };
-  let vaccineCvx: string;
 
   beforeAll(async () => {
     const setup = await setupIntegrationTest('update-in-house-medication.test.ts', M2MClientMockType.provider);
     oystehrAdmin = setup.oystehr;
     oystehrZambdas = setup.oystehrTestUserM2M;
     cleanup = setup.cleanup;
-    const inCatalog = new Set(
-      (
-        await getAllFhirSearchPages<Medication>(
-          {
-            resourceType: 'Medication',
-            params: [{ name: 'identifier', value: `${MEDICATION_TYPE_SYSTEM}|${INVENTORY_VACCINE_TYPE_CODE}` }],
-          },
-          oystehrAdmin
-        )
-      ).map(getMedicationCvx)
-    );
-    const freeCvx = CVX_VACCINES.map((entry) => entry.cvx).filter((cvx) => !inCatalog.has(cvx));
-    const cvx = freeCvx[Math.floor(Math.random() * freeCvx.length)];
-    if (!cvx) throw new Error('Every CVX in the list already has a catalog entry in this project');
-    vaccineCvx = cvx;
-    vaccine = (await oystehrZambdas.zambda.execute({ id: 'create-in-house-medication', vaccine: { cvx } }))
-      .output as Medication & { id: string };
+    vaccine = (await oystehrAdmin.fhir.create<Medication>(
+      addProcessIdMetaTagToResource(
+        {
+          resourceType: 'Medication',
+          status: 'active',
+          identifier: [
+            { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+            { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: `IT Vaccine ${randomUUID().slice(0, 8)}` },
+          ],
+          code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: `IT-${randomUUID().slice(0, 8)}` }] },
+          extension: [makeMedicationInventoryExtension(VACCINE_DEFAULT_INVENTORY)],
+        },
+        setup.processId
+      ) as Medication
+    )) as Medication & { id: string };
   }, 60_000);
 
   afterAll(async () => {
-    const failures: string[] = [];
-    if (vaccine?.id) {
-      const reference = `Medication/${vaccine.id}`;
-      try {
-        await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: vaccine.id });
-      } catch (e) {
-        failures.push(`Failed to delete fixture ${reference}: ${e}`);
-      }
-      try {
-        const catalogList = await findVaccineCatalogList(oystehrAdmin);
-        await patchWithOptimisticLock(oystehrAdmin, { ...catalogList, id: catalogList.id! }, (list) => {
-          const entries = list.entry ?? [];
-          const operations: Operation[] = [];
-          for (let i = entries.length - 1; i >= 0; i--) {
-            if (entries[i].item.reference === reference) operations.push({ op: 'remove', path: `/entry/${i}` });
-          }
-          return operations;
-        });
-      } catch (e) {
-        failures.push(
-          `Failed to remove the CVX ${vaccineCvx} entry for fixture ${reference} from the vaccine catalog List: ${e}`
-        );
-      }
+    try {
+      if (vaccine?.id) await oystehrAdmin.fhir.delete({ resourceType: 'Medication', id: vaccine.id });
+    } finally {
+      await cleanup();
     }
-    await cleanup();
-    if (failures.length) throw new Error(failures.join('\n'));
   });
 
   it('refuses to rename a vaccine and writes nothing else from the same request', async () => {

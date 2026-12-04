@@ -73,28 +73,64 @@ describe('receive-medication-shipment integration — concurrent receipts into o
   }, 60_000);
 
   afterAll(async () => {
+    const failures: string[] = [];
+    const attempt = async (step: string, run: () => Promise<unknown>): Promise<void> => {
+      try {
+        await run();
+      } catch (error) {
+        failures.push(`${step}: ${error}`);
+      }
+    };
     if (vaccine?.id) {
-      const lots = await getAllFhirSearchPages<Medication>(
-        {
-          resourceType: 'Medication',
-          params: [{ name: 'identifier', value: `${INVENTORY_LOT_DRUG_IDENTIFIER_SYSTEM}|${vaccine.id}` }],
-        },
-        oystehr
-      );
-      for (const lot of lots) {
-        const entries = await getAllFhirSearchPages<Observation>(
-          { resourceType: 'Observation', params: [{ name: 'subject', value: `Medication/${lot.id}` }] },
+      const lotsOfVaccine = (): Promise<Medication[]> =>
+        getAllFhirSearchPages<Medication>(
+          {
+            resourceType: 'Medication',
+            params: [{ name: 'identifier', value: `${INVENTORY_LOT_DRUG_IDENTIFIER_SYSTEM}|${vaccine.id}` }],
+          },
           oystehr
         );
+      const entriesOfLot = (lotId: string): Promise<Observation[]> =>
+        getAllFhirSearchPages<Observation>(
+          { resourceType: 'Observation', params: [{ name: 'subject', value: `Medication/${lotId}` }] },
+          oystehr
+        );
+      const lotIds: string[] = [];
+      await attempt(`find the lots of Medication/${vaccine.id}`, async () => {
+        lotIds.push(...(await lotsOfVaccine()).map((lot) => lot.id!));
+      });
+      for (const lotId of lotIds) {
+        let entries: Observation[] = [];
+        await attempt(`find the stock entries of lot Medication/${lotId}`, async () => {
+          entries = await entriesOfLot(lotId);
+        });
         for (const entry of entries) {
-          await oystehr.fhir.delete({ resourceType: 'Observation', id: entry.id! }).catch(() => undefined);
+          await attempt(`delete stock entry Observation/${entry.id}`, () =>
+            oystehr.fhir.delete({ resourceType: 'Observation', id: entry.id! })
+          );
         }
-        await oystehr.fhir.delete({ resourceType: 'Medication', id: lot.id! }).catch(() => undefined);
+        await attempt(`delete lot Medication/${lotId}`, () =>
+          oystehr.fhir.delete({ resourceType: 'Medication', id: lotId })
+        );
       }
-      await oystehr.fhir.delete({ resourceType: 'Medication', id: vaccine.id }).catch(() => undefined);
+      await attempt(`delete Medication/${vaccine.id}`, () =>
+        oystehr.fhir.delete({ resourceType: 'Medication', id: vaccine.id })
+      );
+      await attempt(`check that no lot or stock entry of Medication/${vaccine.id} remains`, async () => {
+        const left = [
+          ...(await lotsOfVaccine()).map((lot) => `lot Medication/${lot.id}`),
+          ...(await Promise.all(lotIds.map(entriesOfLot))).flat().map((entry) => `stock entry Observation/${entry.id}`),
+        ];
+        if (left.length) throw new Error(`still has ${left.join(', ')}`);
+      });
     }
-    if (location?.id) await oystehr.fhir.delete({ resourceType: 'Location', id: location.id }).catch(() => undefined);
+    if (location?.id) {
+      await attempt(`delete Location/${location.id}`, () =>
+        oystehr.fhir.delete({ resourceType: 'Location', id: location.id })
+      );
+    }
     await cleanup();
+    if (failures.length) throw new Error(`Cleanup failed:\n${failures.join('\n')}`);
   }, 120_000);
 
   const newLotNumber = (): string => `IT-${randomUUID().slice(0, 8)}`;
