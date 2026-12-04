@@ -159,8 +159,7 @@ describe('receive-medication-shipment integration — concurrent receipts into o
   const makeEmptyLot = async (
     lotNumber: string,
     lotExpirationDate: string,
-    fundingSource?: VaccineFundingSource,
-    madeBy: { manufacturer?: string; mvx?: string } = { manufacturer: 'Merck and Co., Inc.', mvx: 'MSD' }
+    fundingSource?: VaccineFundingSource
   ): Promise<string> => {
     const lot = await oystehr.fhir.create<Medication>(
       addProcessIdMetaTagToResource(
@@ -169,7 +168,8 @@ describe('receive-medication-shipment integration — concurrent receipts into o
           lotNumber,
           expirationDate: lotExpirationDate,
           ndc: '00006-4681-00',
-          ...madeBy,
+          manufacturer: 'Merck and Co., Inc.',
+          mvx: 'MSD',
           fundingSource,
           unit: VACCINE_DEFAULT_INVENTORY.countedAs,
         }),
@@ -401,9 +401,39 @@ describe('receive-medication-shipment integration — concurrent receipts into o
     ]);
   });
 
-  it('a receipt whose write loses a version conflict to one that gave the lot its manufacturer keeps that manufacturer, and says so', async () => {
+  it('correcting the expiration date of a lot keeps its manufacturer when the shipment is from another one, and the response says so', async () => {
     const lotNumber = newLotNumber();
-    const lotId = await makeEmptyLot(lotNumber, expirationDate, 'vfc', {});
+    const lotId = await makeEmptyLot(lotNumber, expirationDate, 'vfc');
+
+    const response = await receive(
+      shipment(lotNumber, {
+        expirationDate: laterExpirationDate,
+        expirationConflict: 'correct-existing',
+        lotId,
+        mvx: 'PMC',
+        quantity: 6,
+      })
+    );
+
+    expect(response.manufacturerMismatch).toEqual({
+      lotManufacturer: { mvx: 'MSD', name: 'Merck and Co., Inc.' },
+      shipmentManufacturer: { mvx: 'PMC', name: 'Sanofi Pasteur' },
+    });
+    const lots = await storedLots(lotNumber);
+    expect(lots).toEqual([
+      expect.objectContaining({
+        id: lotId,
+        expirationDate: laterExpirationDate,
+        manufacturer: 'Merck and Co., Inc.',
+        mvx: 'MSD',
+        onHand: 6,
+      }),
+    ]);
+    expect(sortedQuantities(await storedEntries(lots))).toEqual([0, 6]);
+  });
+
+  it('a first receipt whose write loses a version conflict to one that created the lot from another manufacturer keeps that manufacturer, and says so', async () => {
+    const lotNumber = newLotNumber();
     let competing: Received | undefined;
     const transaction = beforeTransaction(async () => {
       competing = await receive(shipment(lotNumber, { mvx: 'PFR', quantity: 4 }));
@@ -417,17 +447,19 @@ describe('receive-medication-shipment integration — concurrent receipts into o
       transaction.mockRestore();
     }
 
-    expect(competing?.lot).toMatchObject({ id: lotId, manufacturer: 'Pfizer, Inc', mvx: 'PFR', onHand: 4 });
+    expect(competing?.lot).toMatchObject({ manufacturer: 'Pfizer, Inc', mvx: 'PFR', onHand: 4 });
     expect(competing?.manufacturerMismatch).toBeUndefined();
     expect(written).toMatchObject({
-      lot: { id: lotId, manufacturer: 'Pfizer, Inc', mvx: 'PFR', onHand: 10 },
+      lot: { id: competing?.lot.id, manufacturer: 'Pfizer, Inc', mvx: 'PFR', onHand: 10 },
       manufacturerMismatch: {
         lotManufacturer: { mvx: 'PFR', name: 'Pfizer, Inc' },
         shipmentManufacturer: { mvx: 'MSD', name: 'Merck and Co., Inc.' },
       },
     });
     const lots = await storedLots(lotNumber);
-    expect(lots).toEqual([expect.objectContaining({ id: lotId, manufacturer: 'Pfizer, Inc', mvx: 'PFR', onHand: 10 })]);
+    expect(lots).toEqual([
+      expect.objectContaining({ id: competing?.lot.id, manufacturer: 'Pfizer, Inc', mvx: 'PFR', onHand: 10 }),
+    ]);
     expect(sortedQuantities(await storedEntries(lots))).toEqual([4, 6]);
   });
 });

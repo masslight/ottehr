@@ -10,7 +10,6 @@ import {
   parseInventoryLot,
   parseInventoryStockEntry,
   withLotDetails,
-  withLotManufacturer,
 } from 'utils/lib/fhir/medication-inventory';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
@@ -62,19 +61,15 @@ export const index = wrapHandler(
   }
 );
 
-const lotManufacturerOnReceipt = (
+const lotManufacturerMismatch = (
   lot: Medication,
   shipment: MvxManufacturer | undefined
-): { fill?: MvxManufacturer; mismatch?: ReceiveManufacturerMismatch } => {
+): ReceiveManufacturerMismatch | undefined => {
   const recorded = parseInventoryLot(lot);
-  if (!shipment || !recorded) return {};
-  if (!recorded.mvx && !recorded.manufacturer) return { fill: shipment };
-  if (!recorded.mvx || recorded.mvx === shipment.mvx) return {};
+  if (!shipment || !recorded?.mvx || recorded.mvx === shipment.mvx) return undefined;
   return {
-    mismatch: {
-      lotManufacturer: { mvx: recorded.mvx, name: recorded.manufacturer ?? recorded.mvx },
-      shipmentManufacturer: shipment,
-    },
+    lotManufacturer: { mvx: recorded.mvx, name: recorded.manufacturer ?? recorded.mvx },
+    shipmentManufacturer: shipment,
   };
 };
 
@@ -182,21 +177,16 @@ export const performEffect = async (
           effectiveDateTime: received.effectiveDateTime,
           note: `Expiration changed from ${formatDateForDisplay(previous)} to ${formatDateForDisplay(expirationDate)}`,
         };
-        const { fill, mismatch } = lotManufacturerOnReceipt(confirmedLot, vaccineManufacturer);
-        manufacturerMismatch = mismatch;
+        manufacturerMismatch = lotManufacturerMismatch(confirmedLot, vaccineManufacturer);
         written = await writeInventoryStockEntryOnce(oystehr, confirmedLot, [corrected, received], {
           reviseLot: (lot) =>
-            withLotDetails(
-              { ...(fill ? withLotManufacturer(lot, fill) : lot), batch: { ...lot.batch, expirationDate } },
-              { vendor, fundingSource }
-            ),
+            withLotDetails({ ...lot, batch: { ...lot.batch, expirationDate } }, { vendor, fundingSource }),
           guard,
         });
       } else if (existingLot) {
-        const { fill, mismatch } = lotManufacturerOnReceipt(existingLot, vaccineManufacturer);
-        manufacturerMismatch = mismatch;
+        manufacturerMismatch = lotManufacturerMismatch(existingLot, vaccineManufacturer);
         written = await writeInventoryStockEntryOnce(oystehr, existingLot, received, {
-          reviseLot: (lot) => withLotDetails(fill ? withLotManufacturer(lot, fill) : lot, { vendor, fundingSource }),
+          reviseLot: (lot) => withLotDetails(lot, { vendor, fundingSource }),
           guard,
         });
       } else {

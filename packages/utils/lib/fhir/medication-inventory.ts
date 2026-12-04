@@ -249,18 +249,6 @@ export const withLotDetails = (
   details: { vendor?: string; fundingSource?: VaccineFundingSource }
 ): Medication => replaceLotExtension(lot, details, readLotExtension(lot)?.onHand ?? 0);
 
-export const withLotManufacturer = (lot: Medication, { mvx, name }: { mvx: string; name: string }): Medication => ({
-  ...lot,
-  code: {
-    ...lot.code,
-    coding: [
-      ...(lot.code?.coding ?? []).filter((coding) => coding.system !== MVX_CODE_SYSTEM_URL),
-      { system: MVX_CODE_SYSTEM_URL, code: mvx },
-    ],
-  },
-  manufacturer: { display: name },
-});
-
 export const parseInventoryLot = (lot: Medication): InventoryLot | undefined => {
   const details = readLotExtension(lot);
   const catalogMedicationId = lot.identifier?.find(
