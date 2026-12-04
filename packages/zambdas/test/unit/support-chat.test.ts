@@ -222,6 +222,14 @@ describe('support chat bot', () => {
 
       expect(result.task).toMatchObject({ type: 'create', patientId: OLIVER.id, appointmentId: 'appointment-2' });
     });
+
+    it('creates the request for the default patient when the patient types at an old prompt without a patient', () => {
+      const legacy: ThreadMessage = { ...topicVisitPrompt, patientId: undefined };
+      const result = step({ last: legacy, action: { action: 'text', text: 'Asap' }, defaultPatientId: OLIVER.id });
+
+      expect(kinds(result)).toEqual(['text', 'confirmation']);
+      expect(result.task).toMatchObject({ type: 'create', patientId: OLIVER.id, details: 'Asap' });
+    });
   });
 
   describe('free-text request', () => {

@@ -80,7 +80,13 @@ export const index = wrapHandler(
 
     const openTask = openTasks.at(0);
 
-    const last = getLastThreadMessage(thread);
+    const lastMessage = getLastThreadMessage(thread);
+    const isRequestTaskClosed = !!lastMessage?.taskId && !openTasks.some((task) => task.id === lastMessage.taskId);
+
+    const last =
+      lastMessage && isRequestTaskClosed && action.action === 'text'
+        ? { ...lastMessage, taskId: undefined, requestText: undefined }
+        : lastMessage;
 
     const step = resolveStep({
       last,

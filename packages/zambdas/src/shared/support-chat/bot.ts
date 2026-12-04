@@ -262,7 +262,9 @@ export function resolveStep(input: ResolveStepInput): BotStep {
         return { messages: [message], task: { type: 'attach', text: action.text, taskId: request.taskId } };
 
       if (request && last?.kind === 'visit-prompt') {
-        const patient = findPatient(request.patientId, patients);
+        const patient = request.patientId
+          ? findPatient(request.patientId, patients)
+          : findPatient(undefined, patients) ?? findPatient(input.defaultPatientId, patients) ?? patients[0];
 
         if (patient) {
           const step = finishRequest(request, patient, { details: action.text });

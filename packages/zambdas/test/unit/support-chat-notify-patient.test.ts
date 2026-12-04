@@ -11,7 +11,9 @@ vi.mock('../../src/shared/communication', () => ({
   sendSmsForPatient: vi.fn(),
 }));
 
-vi.mock('../../src/shared/errors', () => ({ sendErrors: vi.fn() }));
+const sendErrors = vi.fn();
+
+vi.mock('../../src/shared/errors', () => ({ sendErrors: (...args: unknown[]) => sendErrors(...args) }));
 
 import { notifyPatient } from '../../src/shared/support-chat/notify-patient';
 
@@ -74,6 +76,7 @@ describe('notifyPatient', () => {
 
     expect(sentEmail()['subject-text']).toBe(`You have a new message from ${BRANDING_CONFIG.projectName}`);
     expect(sentEmail().content).not.toContain('contact us at');
+    expect(sendErrors).toHaveBeenCalled();
   });
 
   it('still sends the email when the practice is not configured', async () => {

@@ -33,7 +33,7 @@ export async function notifyPatient(input: {
       return;
     }
 
-    const practice = location ? undefined : await loadPractice(oystehr, secrets);
+    const practice = location ? undefined : await loadPractice(oystehr, secrets, environment);
 
     const senderName = location?.name ?? practice?.name ?? BRANDING_CONFIG.projectName;
 
@@ -59,12 +59,17 @@ export async function notifyPatient(input: {
   }
 }
 
-async function loadPractice(oystehr: Oystehr, secrets: Secrets | null): Promise<Organization | undefined> {
+async function loadPractice(
+  oystehr: Oystehr,
+  secrets: Secrets | null,
+  environment: string
+): Promise<Organization | undefined> {
   try {
     const id = getSecret(SecretsKeys.ORGANIZATION_ID, secrets);
     return await oystehr.fhir.get<Organization>({ resourceType: 'Organization', id });
   } catch (error) {
     console.error('Failed to load the practice for a support chat notification', error);
+    await sendErrors(error, environment);
     return undefined;
   }
 }
