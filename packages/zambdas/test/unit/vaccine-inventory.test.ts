@@ -13,6 +13,7 @@ import {
 } from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
+  AdjustMedicationInventoryInput,
   InHouseMedicationInventory,
   InventoryStockWriteResponse,
   ReceiveMedicationShipmentInputSchema,
@@ -660,6 +661,186 @@ describe('adjust-medication-inventory on a vaccine lot', () => {
     );
 
     expect(result.lot).toMatchObject({ fundingSource: 'vfc', onHand: 0, status: 'inactive' });
+  });
+
+  const oystehrWithLots = (
+    lots: Medication[],
+    ledger: Observation[] = [],
+    catalog: Medication = vaccine
+  ): MockOystehr => {
+    const oystehr = makeMockOystehr({ lots, ledger });
+    oystehr.fhir.get.mockImplementation(async ({ id }: { id: string }) =>
+      id === catalog.id ? catalog : lots.find((lot) => lot.id === id)
+    );
+    return oystehr;
+  };
+  const catalogGuard = { method: 'PUT', url: '/Medication/mmr', resource: vaccine, ifMatch: 'W/"1"' };
+  const addThree: AdjustMedicationInventoryInput = { action: 'adjust', lotId: 'lot-1', direction: 'add', quantity: 3 };
+  const countThree: AdjustMedicationInventoryInput = { action: 'count', lotId: 'lot-1', counted: 3 };
+  const privateLot = (onHand: number): Medication =>
+    vaccineLot('lot-2', onHand, { expirationDate: '2028-01-01', fundingSource: 'private' });
+
+  it.each([
+    ['an Adjust Add', addThree],
+    ['a Count above on hand', countThree],
+  ])(
+    'refuses %s while another lot of its number holds stock of another funding source, and writes nothing',
+    async (_label, request) => {
+      const oystehr = oystehrWithLots([vaccineLot('lot-1', 0), privateLot(5)]);
+
+      await expect(adjustPerformEffect(oystehr, request, performer)).rejects.toMatchObject({
+        code: APIErrorCode.INVALID_INPUT,
+        message:
+          'Lot Y0112 at this location is Private stock with 5 on hand, so VFC stock cannot be added to it. Add the stock to the Private lot, or adjust that lot to zero first.',
+      });
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each<[string, AdjustMedicationInventoryInput, number]>([
+    ['removes stock', { action: 'adjust', lotId: 'lot-1', direction: 'remove', quantity: 2, reason: 'expired' }, -2],
+    ['counts less than on hand', { action: 'count', lotId: 'lot-1', counted: 6 }, -2],
+    ['counts what is on hand', { action: 'count', lotId: 'lot-1', counted: 8 }, 0],
+  ])(
+    '%s beside another funding source without checking the lot number or taking the catalog guard',
+    async (_label, request, quantity) => {
+      const oystehr = oystehrWithLots([vaccineLot('lot-1', 8), privateLot(5)], [received('lot-1', 8)]);
+
+      const result = await adjustPerformEffect(oystehr, request, performer);
+
+      expect(oystehr.fhir.transaction.mock.calls[0][0].requests.map((r: any) => r.method)).toEqual(['POST', 'PUT']);
+      expect(result.entry).toMatchObject({ quantity });
+      expect(oystehr.fhir.get).not.toHaveBeenCalledWith({ resourceType: 'Medication', id: 'mmr' });
+      expect(oystehr.fhir.search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'Medication' }));
+    }
+  );
+
+  describe('a lot that is below zero beside another funding source', () => {
+    const administered: Observation = {
+      ...makeInventoryStockEntry({
+        lotReference: 'Medication/lot-1',
+        locationId: 'loc-a',
+        type: 'administered',
+        quantity: -3,
+        unit: 'dose',
+        effectiveDateTime: '2026-11-02T10:00:00Z',
+      }),
+      id: 'administered-lot-1',
+    };
+    const belowZero = (): MockOystehr =>
+      oystehrWithLots([vaccineLot('lot-1', -2), privateLot(5)], [received('lot-1', 1), administered]);
+
+    it('can be counted back up to zero', async () => {
+      const oystehr = belowZero();
+
+      const result = await adjustPerformEffect(oystehr, { action: 'count', lotId: 'lot-1', counted: 0 }, performer);
+
+      expect(oystehr.fhir.transaction.mock.calls[0][0].requests.map((r: any) => r.method)).toEqual(['POST', 'PUT']);
+      expect(result.lot).toMatchObject({ onHand: 0, fundingSource: 'vfc' });
+    });
+
+    it('cannot be counted above zero, and is not told to add the stock to the other lot, which would be refused too', async () => {
+      const oystehr = belowZero();
+
+      await expect(
+        adjustPerformEffect(oystehr, { action: 'count', lotId: 'lot-1', counted: 1 }, performer)
+      ).rejects.toMatchObject({
+        code: APIErrorCode.INVALID_INPUT,
+        message:
+          'Lot Y0112 at this location is Private stock with 5 on hand, so VFC stock cannot be added to it. Adjust that lot to zero first.',
+      });
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ['is empty under another funding source', privateLot(0)],
+    ['holds stock of the same funding source', vaccineLot('lot-2', 5, { expirationDate: '2028-01-01' })],
+  ])('adds stock while the other lot of its number %s, guarded by the catalog drug', async (_label, other) => {
+    for (const request of [addThree, countThree]) {
+      const oystehr = oystehrWithLots([vaccineLot('lot-1', 0), other]);
+
+      const result = await adjustPerformEffect(oystehr, request, performer);
+
+      const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
+      expect(requests.map((r: any) => r.method)).toEqual(['POST', 'PUT', 'PUT']);
+      expect(requests[2]).toEqual(catalogGuard);
+      expect(result.lot).toMatchObject({ id: 'lot-1', fundingSource: 'vfc', onHand: 3 });
+    }
+  });
+
+  it('refuses stock beside a lot of its number that holds doses with no funding source recorded', async () => {
+    const noFundingSource = vaccineLot('lot-2', 4, { expirationDate: '2028-01-01', fundingSource: undefined });
+    const oystehr = oystehrWithLots([vaccineLot('lot-1', 0), noFundingSource]);
+
+    await expect(adjustPerformEffect(oystehr, addThree, performer)).rejects.toMatchObject({
+      code: APIErrorCode.INVALID_INPUT,
+      message:
+        'Lot Y0112 at this location has 4 on hand with no funding source recorded, so VFC stock cannot be added to it. Adjust that stock to zero first.',
+    });
+    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+  });
+
+  it('adds no stock to a lot with no funding source recorded, and still lets it be adjusted to zero', async () => {
+    const noFundingSource = vaccineLot('lot-1', 4, { fundingSource: undefined });
+    const message =
+      'Lot Y0112 at this location has no funding source recorded, so stock cannot be added to it. Adjust it to zero if it holds stock, then receive the doses as a shipment to record their funding source.';
+
+    for (const request of [addThree, { ...countThree, counted: 5 }]) {
+      const oystehr = oystehrWithLots([noFundingSource], [received('lot-1', 4)]);
+      await expect(adjustPerformEffect(oystehr, request, performer)).rejects.toMatchObject({
+        code: APIErrorCode.INVALID_INPUT,
+        message,
+      });
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    }
+
+    const oystehr = oystehrWithLots([noFundingSource], [received('lot-1', 4)]);
+    const result = await adjustPerformEffect(oystehr, { action: 'count', lotId: 'lot-1', counted: 0 }, performer);
+    expect(result.lot).toMatchObject({ onHand: 0 });
+    expect(result.lot).not.toHaveProperty('fundingSource');
+  });
+
+  it('re-reads the catalog drug and the lots of its number after a version conflict, and refuses once another funding source holds stock', async () => {
+    const lots = [vaccineLot('lot-1', 0), privateLot(0)];
+    const oystehr = oystehrWithLots(lots);
+    oystehr.fhir.transaction.mockImplementationOnce(async () => {
+      lots[1] = privateLot(6);
+      throw Object.assign(new Error('412 Precondition Failed'), { code: 412 });
+    });
+
+    await expect(adjustPerformEffect(oystehr, addThree, performer)).rejects.toMatchObject({
+      code: APIErrorCode.INVALID_INPUT,
+      message: expect.stringContaining('is Private stock with 6 on hand'),
+    });
+    expect(oystehr.fhir.transaction).toHaveBeenCalledTimes(1);
+    expect(oystehr.fhir.transaction.mock.calls[0][0].requests[2]).toEqual(catalogGuard);
+    const catalogReads = oystehr.fhir.get.mock.calls.filter(([query]) => query.id === 'mmr');
+    expect(catalogReads).toHaveLength(2);
+  });
+});
+
+describe('adjust-medication-inventory on a medication lot', () => {
+  it('adds stock as before, without a lot-number check or a catalog guard', async () => {
+    const sameNumber = {
+      ...medicationLot,
+      id: 'med-lot-2',
+      batch: { lotNumber: 'A123', expirationDate: '2028-01-01' },
+    };
+    const oystehr = makeMockOystehr({ lots: [medicationLot, sameNumber], ledger: [received('med-lot', 6, 'vial')] });
+    oystehr.fhir.get.mockImplementation(async ({ id }: { id: string }) =>
+      id === medication.id ? medication : medicationLot
+    );
+
+    const result = await adjustPerformEffect(
+      oystehr,
+      { action: 'adjust', lotId: 'med-lot', direction: 'add', quantity: 3 },
+      performer
+    );
+
+    expect(oystehr.fhir.transaction.mock.calls[0][0].requests.map((r: any) => r.method)).toEqual(['POST', 'PUT']);
+    expect(oystehr.fhir.search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'Medication' }));
+    expect(result.lot).toMatchObject({ id: 'med-lot', onHand: 9 });
   });
 });
 

@@ -297,7 +297,7 @@ describe('writeInventoryStockEntry', () => {
     const oystehr = makeMockOystehr();
     const reviseLot = vi.fn((lot: Medication) => ({ ...lot, batch: { ...lot.batch, expirationDate: '2030-12-31' } }));
 
-    await writeInventoryStockEntry(oystehr, makeInventoryLot(catalog, lotInput), received, reviseLot);
+    await writeInventoryStockEntry(oystehr, makeInventoryLot(catalog, lotInput), received, { reviseLot });
 
     const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
     const createLot = requests.find((r: any) => r.method === 'POST' && r.url === '/Medication');

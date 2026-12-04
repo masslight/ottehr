@@ -34,6 +34,7 @@ import {
 } from 'utils/lib/fhir/medication-inventory';
 import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
 import { MEDICATION_IDENTIFIER_NAME_SYSTEM } from 'utils/lib/types/api/medication-administration.constants';
+import { VaccineFundingSource } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 
 const INVENTORY_CATEGORY_PARAM = `${INVENTORY_STOCK_ENTRY_CATEGORY_SYSTEM}|${INVENTORY_STOCK_ENTRY_CODE}`;
 
@@ -61,6 +62,14 @@ export async function findInventoryLotsByNumber(
   ).unbundle();
   return lots.filter((lot) => isInventoryLot(lot) && lot.batch?.lotNumber === lotNumber);
 }
+
+export const findFundingSourceConflict = (
+  sameNumber: Medication[],
+  fundingSource: VaccineFundingSource
+): InventoryLot | undefined =>
+  sameNumber
+    .flatMap((lot) => parseInventoryLot(lot) ?? [])
+    .find((held) => held.fundingSource !== fundingSource && held.onHand !== 0);
 
 export async function getInventoryLotsOnHand(
   oystehr: Oystehr,
@@ -123,6 +132,12 @@ type StockEntryWrites =
   | StockEntryWrite[]
   | ((onHand: number, lotEntries: Observation[]) => StockEntryWrite | undefined);
 
+interface StockEntryWriteOptions {
+  reviseLot?: (lot: Medication) => Medication;
+  guard?: Medication;
+  guardChange?: (lot: Medication, onHand: { before: number; after: number }) => Promise<Medication | undefined>;
+}
+
 /**
  * Recomputes on-hand stock from ledger entries and writes changes atomically.
  * Existing lots use optimistic locking with retries.
@@ -131,9 +146,9 @@ export async function writeInventoryStockEntry(
   oystehr: Oystehr,
   lot: Medication,
   entry: StockEntryWrites,
-  reviseLot: (lot: Medication) => Medication = (lot) => lot
+  options: Omit<StockEntryWriteOptions, 'guard'> = {}
 ): Promise<{ lot: Medication; entry: Observation | undefined }> {
-  if (!lot.id) return writeInventoryStockEntryOnce(oystehr, lot, entry, { reviseLot });
+  if (!lot.id) return writeInventoryStockEntryOnce(oystehr, lot, entry, options);
 
   const lotId = lot.id;
   let current = lot;
@@ -142,7 +157,7 @@ export async function writeInventoryStockEntry(
       if (attempt > 1) {
         current = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: lotId });
       }
-      return writeInventoryStockEntryOnce(oystehr, current, entry, { reviseLot });
+      return writeInventoryStockEntryOnce(oystehr, current, entry, options);
     },
     {
       onConflict: (attempt) =>
@@ -167,7 +182,7 @@ export async function writeInventoryStockEntryOnce(
   oystehr: Oystehr,
   lot: Medication,
   entry: StockEntryWrites,
-  { reviseLot = (lot) => lot, guard }: { reviseLot?: (lot: Medication) => Medication; guard?: Medication } = {}
+  { reviseLot = (lot) => lot, guard, guardChange }: StockEntryWriteOptions = {}
 ): Promise<{ lot: Medication; entry: Observation | undefined }> {
   const entriesAt = (onHand: number, lotEntries: Observation[]): StockEntryWrite[] =>
     typeof entry === 'function' ? [entry(onHand, lotEntries) ?? []].flat() : Array.isArray(entry) ? entry : [entry];
@@ -204,6 +219,7 @@ export async function writeInventoryStockEntryOnce(
   const entries = entriesAt(balance, existingEntries);
   if (entries.length === 0) return { lot, entry: undefined };
   const onHand = balance + entries.reduce((total, written) => total + written.quantity, 0);
+  const changeGuard = await guardChange?.(lot, { before: balance, after: onHand });
   const createEntries = entries.map(
     (written): BatchInputPostRequest<Observation> => ({
       method: 'POST',
@@ -218,7 +234,7 @@ export async function writeInventoryStockEntryOnce(
     ifMatch: makeOptimisticLockIfMatchHeader(lot),
   };
   const result = await oystehr.fhir.transaction<Medication | Observation>({
-    requests: [...createEntries, updateLot, ...guardWrite],
+    requests: [...createEntries, updateLot, ...guardWrite, ...(changeGuard ? [putUnchangedIfMatch(changeGuard)] : [])],
   });
   return {
     entry: result.entry?.[entries.length - 1]?.resource as Observation,

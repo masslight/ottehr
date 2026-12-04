@@ -25,6 +25,7 @@ import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import {
+  findFundingSourceConflict,
   findInventoryLotsByNumber,
   StockEntryWrite,
   writeInventoryStockEntryOnce,
@@ -103,9 +104,8 @@ export const performEffect = async (
         guard = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: catalog.id });
         sameNumber = await findInventoryLotsByNumber(oystehr, lotKey);
       }
-      for (const lot of sameNumber) {
-        const held = parseInventoryLot(lot);
-        if (!fundingSource || !held || held.fundingSource === fundingSource || held.onHand === 0) continue;
+      const held = fundingSource && findFundingSourceConflict(sameNumber, fundingSource);
+      if (fundingSource && held) {
         if (!held.fundingSource) {
           throw INVALID_INPUT_ERROR(
             `Lot ${lotNumber} at this location has ${held.onHand} on hand with no funding source recorded, so it cannot be received as ${VACCINE_FUNDING_SOURCE_LABELS[fundingSource]}. Adjust the lot to zero first to set its funding source.`
