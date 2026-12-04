@@ -8,6 +8,10 @@ import {
 } from 'src/features/visits/telemed/utils/school-work-excuse.helper';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+vi.mock('utils/lib/ottehr-config/branding', () => ({
+  BRANDING_CONFIG: Object.freeze({ projectName: 'Ottehr' }),
+}));
+
 const RETURN_DATE = DateTime.fromISO('2026-03-15');
 
 const buildValues = (isSchool: boolean): ReturnType<typeof getDefaultExcuseFormValues> =>
