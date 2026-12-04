@@ -127,8 +127,8 @@ describe('buildVaccineScheduleView', () => {
         minAge: '4 weeks',
         recommendedAge: '1 month',
         pastDueAge: '3 months + 4 weeks',
-        minInterval: '4 weeks',
-        recommendedInterval: '4 weeks',
+        minIntervals: [{ value: '4 weeks' }],
+        recommendedIntervals: [{ value: '4 weeks' }],
       });
       expect(lane(view.children.lanes, 'dtap').target).toBe('5, then Tdap at 11–12 y');
       expect(lane(view.children.lanes, 'dtap').doses[3]).toMatchObject({ label: 'Dose 4', minAge: '12 months' });
@@ -197,24 +197,52 @@ describe('buildVaccineScheduleView', () => {
           recurring: false,
           minAge: '7 years',
           recommendedAge: '7 years',
-          minInterval: '4 weeks',
-          recommendedInterval: '4 weeks',
+          minIntervals: [{ value: '4 weeks' }],
+          recommendedIntervals: [{ value: '4 weeks' }],
         },
         {
           label: 'Dose 3',
           recurring: false,
           minAge: '7 years',
           recommendedAge: '7 years',
-          minInterval: '6 months',
-          recommendedInterval: '6 months',
+          minIntervals: [{ value: '6 months' }],
+          recommendedIntervals: [{ value: '6 months' }],
         },
-        { label: 'Booster', recurring: true, minInterval: '5 years', recommendedInterval: '10 years' },
+        {
+          label: 'Booster',
+          recurring: true,
+          minIntervals: [{ value: '5 years' }],
+          recommendedIntervals: [{ value: '10 years' }],
+        },
       ]);
       expect(lane(view.adults.lanes, 'hpv').doses[0]).toMatchObject({ recommendedAge: '15 years', maxAge: '46 years' });
       expect(lane(view.adults.lanes, 'menacwy').doses[0]).toMatchObject({ maxAge: '22 years' });
       expect(lane(view.adults.lanes, 'menb').doses[0]).toMatchObject({ maxAge: '24 years' });
       // a completion lane keeps the interval from the dose given earlier
-      expect(lane(view.adults.lanes, 'hepa').doses[0]).toMatchObject({ minInterval: '6 months' });
+      expect(lane(view.adults.lanes, 'hepa').doses[0]).toMatchObject({ minIntervals: [{ value: '6 months' }] });
+    });
+
+    it('every interval the data sets, naming the earlier dose it is measured from', () => {
+      const intervals = (tab: 'children' | 'adults', key: string, label: string): object => {
+        const { minIntervals, recommendedIntervals } = lane(view[tab].lanes, key).doses.find((d) => d.label === label)!;
+        return { minIntervals, recommendedIntervals };
+      };
+      expect(intervals('children', 'hepb', 'Dose 3')).toEqual({
+        minIntervals: [{ value: '8 weeks' }, { value: '16 weeks', from: 'Dose 1' }],
+        recommendedIntervals: [{ value: '8 weeks' }],
+      });
+      expect(intervals('adults', 'hepb', 'Dose 3')).toEqual({
+        minIntervals: [{ value: '8 weeks' }, { value: '16 weeks', from: 'Dose 1' }],
+        recommendedIntervals: [{ value: '6 months', from: 'Dose 1' }],
+      });
+      expect(intervals('adults', 'hpv', 'Dose 3')).toEqual({
+        minIntervals: [{ value: '12 weeks' }, { value: '5 months', from: 'Dose 1' }],
+        recommendedIntervals: [{ value: '6 months', from: 'Dose 1' }],
+      });
+      expect(intervals('children', 'menb', 'Dose 2')).toEqual({
+        minIntervals: [{ value: '4 months' }, { value: '6 months', from: 'Dose 1' }],
+        recommendedIntervals: [{ value: '4 months' }, { value: '6 months', from: 'Dose 1' }],
+      });
     });
 
     it('the CDC guidance, not the AAP childhood text', () => {
@@ -305,13 +333,13 @@ describe('buildVaccineScheduleView', () => {
         ['COVID-19', 'COVID-19 start at 2 years+ series', '2026-09-02', 'Open', ['Dose 1 (every season)', 'Dose 2']],
       ]);
       expect(lane(view.seasonal.lanes, 'Influenza standard series').doses[1]).toMatchObject({
-        minInterval: '4 weeks',
-        recommendedInterval: '4 weeks',
+        minIntervals: [{ value: '4 weeks' }],
+        recommendedIntervals: [{ value: '4 weeks' }],
       });
       expect(lane(view.seasonal.lanes, 'COVID-19 start at 2 years+ series').doses[1]).toMatchObject({
         minAge: '65 years',
-        minInterval: '8 weeks',
-        recommendedInterval: '6 months',
+        minIntervals: [{ value: '8 weeks' }],
+        recommendedIntervals: [{ value: '6 months' }],
       });
     });
 
@@ -432,15 +460,27 @@ describe('buildVaccineScheduleView', () => {
       ]);
     });
 
-    it('every quote a tag rests on is in the shipped data, word for word', () => {
-      const guidance = [...rules.antigens.values()]
-        .flatMap((antigen) => antigen.series)
-        .flatMap((series) => [...series.seriesAdminGuidance, ...(series.childAdminGuidance ?? [])])
-        .join('\n');
-      const entries = Object.values(SCHEDULE_CLASSIFICATIONS).flatMap((tab) => Object.values(tab).flat());
-      const quotes = entries.flatMap((entry) => [...entry.basis.matchAll(/"([^"]+)"/g)].map((match) => match[1]));
-      expect(quotes.length).toBeGreaterThan(10);
-      for (const quote of quotes) expect(guidance, quote).toContain(quote);
+    it('every quote a tag rests on is in the guidance its own table shows, word for word', () => {
+      let quotes = 0;
+      for (const tab of ['children', 'adults', 'seasonal'] as const) {
+        for (const l of view[tab].lanes) {
+          const guidance = l.guidance.join('\n');
+          for (const entry of l.classifications) {
+            for (const [, quote] of entry.basis.matchAll(/"([^"]+)"/g)) {
+              quotes++;
+              expect(guidance, `${tab} ${keyOf(tab, l)}: ${quote}`).toContain(quote);
+            }
+          }
+        }
+      }
+      expect(quotes).toBeGreaterThan(10);
+    });
+
+    it('the childhood HPV tag cites the AAP ages the Children tab shows, not the CDC 11 or 12', () => {
+      const hpv = lane(view.children.lanes, 'hpv');
+      expect(hpv.doses[0].recommendedAge).toBe('9 years');
+      expect(hpv.classifications[0].basis).toMatch(/between the ages of 9 and 12 years/);
+      expect(hpv.classifications[0].basis).not.toMatch(/11 or 12/);
     });
   });
 });

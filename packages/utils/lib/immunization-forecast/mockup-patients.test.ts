@@ -315,11 +315,50 @@ describe('input rules', () => {
   });
 
   it('immunity by date of birth: measles for patients born before 1957, varicella before 1980 (US-born)', () => {
-    const f = forecastImmunizations({ dob: '1955-06-01', asOf: TODAY, doses: [] });
+    const f = forecastImmunizations({ dob: '1955-06-01', asOf: TODAY, birthCountry: 'U.S.', doses: [] });
     expect(group(f, 'mmr')).toMatchObject({ status: 'immune', seriesStatus: 'Immune' });
     expect(group(f, 'var')).toMatchObject({ status: 'immune' });
     const abroad = forecastImmunizations({ dob: '1975-06-01', asOf: TODAY, birthCountry: 'Mexico', doses: [] });
     expect(group(abroad, 'var').status).not.toBe('immune');
+  });
+
+  it('doses dated after the assessment date, or on a day that does not exist, are listed but not counted', () => {
+    const f = forecastImmunizations({
+      dob: '2020-01-01',
+      asOf: TODAY,
+      doses: [
+        given('d1', '2021-01-15', CVX.mmr),
+        given('future', '2027-01-15', CVX.mmr),
+        given('feb31', '2025-02-31', '94'), // MMRV
+      ],
+    });
+    const mmr = group(f, 'mmr');
+    expect(mmr.doses.map((d) => [d.id, d.status, d.reason ?? null])).toEqual([
+      ['d1', 'valid', null],
+      ['feb31', 'not-counted', 'Invalid date'],
+      ['future', 'not-counted', 'Future date'],
+    ]);
+    expect(mmr).toMatchObject({ status: 'due', next: { n: 2 } });
+    expect(group(f, 'var').doses.map((d) => [d.id, d.status, d.reason ?? null])).toEqual([
+      ['feb31', 'not-counted', 'Invalid date'],
+    ]);
+    expect(group(f, 'var').next).toMatchObject({ n: 1 });
+    // a dose given on the assessment date itself counts
+    const today = forecastImmunizations({
+      dob: '2020-01-01',
+      asOf: TODAY,
+      doses: [given('d1', '2021-01-15', CVX.mmr), given('d2', TODAY, CVX.mmr)],
+    });
+    expect(group(today, 'mmr').status).toBe('complete');
+  });
+
+  it('an unknown birthplace gives no varicella immunity by date of birth; the measles rule names no country', () => {
+    const f = forecastImmunizations({ dob: '1975-06-01', asOf: TODAY, doses: [] });
+    expect(group(f, 'var')).toMatchObject({ status: 'pastdue', seriesStatus: 'Not Complete' });
+    expect(group(f, 'var').next).toMatchObject({ n: 1 });
+    const older = forecastImmunizations({ dob: '1955-06-01', asOf: TODAY, doses: [] });
+    expect(group(older, 'mmr').status).toBe('immune');
+    expect(group(older, 'var').status).not.toBe('immune');
   });
 
   it('a dose given too early is invalid and dose 1 is forecast again from the minimum age', () => {

@@ -80,8 +80,8 @@ export interface ImmunizationForecastInput {
   dob: string;
   sex?: ForecastPatientSex;
   /**
-   * Country of birth as the CDSi data spells it ("U.S."); default "U.S.". Only used for immunity by date of birth
-   * (varicella: born in the U.S. before 1980).
+   * Country of birth as the CDSi data spells it ("U.S."); leave it out when unknown. Only used for immunity by date of
+   * birth: varicella immunity (born in the U.S. before 1980) needs "U.S." here.
    */
   birthCountry?: string;
   /** Assessment date, ISO yyyy-mm-dd (CDSi "assessment date"); normally today in the practice's time zone. */
@@ -105,7 +105,7 @@ export type ImmunizationGroupStatus =
   | 'contraindicated'
   | 'declined';
 
-/** CDSi patient series status (logic spec table 7-10), kept for callers who need the fine distinction. */
+/** CDSi patient series status, kept for callers who need the fine distinction. */
 export type CdsiSeriesStatus = 'Not Complete' | 'Complete' | 'Not Recommended' | 'Aged Out' | 'Immune';
 
 export type EvaluatedDoseStatus = 'valid' | 'invalid' | 'extraneous' | 'not-counted';
@@ -134,7 +134,7 @@ export interface EvaluatedDose {
 }
 
 export interface NextDose {
-  /** 1-based target dose number (CDSi FORECASTDN-1). */
+  /** 1-based target dose number. */
   n: number;
   earliest: string;
   recommended: string;

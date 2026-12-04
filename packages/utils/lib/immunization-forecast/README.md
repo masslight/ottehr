@@ -24,7 +24,7 @@ const result: ImmunizationForecast = forecastImmunizations(input);
 | --- | --- |
 | `dob` | ISO `yyyy-mm-dd`. |
 | `sex` | FHIR administrative gender; only the HPV series depend on it. |
-| `birthCountry` | Default `"U.S."`; only used for varicella immunity by date of birth. |
+| `birthCountry` | As the data spells it (`"U.S."`); leave it out when unknown. Only used for varicella immunity by date of birth, which needs `"U.S."`. |
 | `asOf` | Assessment date (CDSi "assessment date"), ISO. Pass today in the practice's time zone. |
 | `doses[]` | `{ id, date: string \| null, cvx, source: 'administered' \| 'external', externalSource? }`. `externalSource` is the NIP001 code (`IMMUNIZATION_REPORT_ORIGIN`): `'04'` = the patient's or family's recall. |
 | `marks` | Per group: `{ type: 'immune' \| 'contraindicated' \| 'declined', date, by, note? }`. A mark overrides the group's status. |
@@ -32,7 +32,7 @@ const result: ImmunizationForecast = forecastImmunizations(input);
 
 Input rules:
 
-- Undated doses are shown (`status: 'not-counted'`, reason "Date unknown") but never counted.
+- Doses without a date, with a day that does not exist (2025-02-31) or dated after `asOf` are shown (`status: 'not-counted'`, reason "Date unknown", "Invalid date" or "Future date") but never counted, and take no part in live-virus spacing.
 - Recalled doses (`externalSource: '04'`) are not counted, **except** COVID-19, influenza, PPSV23 (CVX 33) and polio
   given at 18 y or older (the CDC self-report rule).
 - Every other external source counts like an administered dose.
@@ -125,18 +125,17 @@ came from AIRA's mirror.
 ### Updating the data (each season, and when CDC/AIRA publish)
 
 1. Download the zips: CDC from https://www.cdc.gov/iis/cdsi/index.html (use a browser), AIRA from
-   https://www.immregistries.org/clinical-decision-support. Keep each zip and unzip it into its own folder.
+   https://www.immregistries.org/clinical-decision-support. Keep the zips as downloaded; there is no need to unzip them.
 2. Convert:
    ```sh
    npx tsx scripts/immunization-forecast/convert-supporting-data.ts \
-     --cdc "<cdc folder>/XML" --cdc-version 4.66 \
-     --cdc-zip "<cdc zip>" --cdc-zip-url "<URL the cdc zip was downloaded from>" \
-     --aira "<aira folder>/XML" --aira-version 27.1 \
-     --aira-zip "<aira zip>" --aira-zip-url "<URL the aira zip was downloaded from>" \
+     --cdc-zip "<cdc zip>" --cdc-zip-url "<URL the cdc zip was downloaded from>" --cdc-version 4.66 \
+     --aira-zip "<aira zip>" --aira-zip-url "<URL the aira zip was downloaded from>" --aira-version 27.1 \
      --out packages/utils/lib/immunization-forecast/data/2027-09
    ```
-   Antigens present in the AIRA folder replace the CDC ones. The converter writes each zip's file name, download
-   URL and SHA-256 into `manifest.json`.
+   The converter reads the XML straight from the zips (with `unzip`), so the file name, download URL and SHA-256 it
+   writes into `manifest.json` for each zip belong to the archive the rules came from. Antigens present in the AIRA
+   zip replace the CDC ones.
 3. Point `data/rules-data.ts` at the new folder (imports + nothing else).
 4. Refresh the CDSi test fixture if a new test-case workbook exists:
    ```sh
@@ -154,8 +153,9 @@ SHA-256 checksums are: `data/<version>/manifest.json` has them for the two suppo
 `test-data/cdsi-test-cases.json` has them for the test-case workbook. To check a download is the file the data was
 converted from, compare `shasum -a 256 <file>` with the recorded value.
 
-The 2026-11 data was re-converted from fresh downloads on 2026-11-20 and matched the committed files byte for
-byte. The seasonal test fixtures under `test-data/cdc-4.64/` come from the same CDC zip.
+The 2026-11 data was re-converted from fresh downloads on 2026-11-20, and again on 2026-12-04 straight from the zips
+(whose SHA-256 matched the manifest). Both times the rules and the seasonal test fixtures under `test-data/cdc-4.64/`
+matched the committed files byte for byte; only the manifest's `generatedAt` date differs.
 
 ## Vaccine Schedule page tags
 

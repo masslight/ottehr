@@ -13,7 +13,7 @@ import {
   VaccineScheduleTab,
 } from './data/schedule-classifications';
 import { FORECAST_GROUPS, ForecastGroupDefinition } from './groups';
-import { SeriesDoseRule, SeriesRule } from './rules-types';
+import { SeriesDoseRule, SeriesIntervalRule, SeriesRule } from './rules-types';
 import { ImmunizationGroupId } from './types';
 
 export interface VaccineScheduleDose {
@@ -26,10 +26,18 @@ export interface VaccineScheduleDose {
   pastDueAge?: string;
   /** The dose is not given at or after this age. */
   maxAge?: string;
-  minInterval?: string;
-  recommendedInterval?: string;
+  /** Every interval the data sets for the dose, the one from the previous dose first. */
+  minIntervals?: VaccineScheduleInterval[];
+  recommendedIntervals?: VaccineScheduleInterval[];
   /** Seasonal doses: when the forecast skips the dose, in the data's words. */
   conditions?: string[];
+}
+
+export interface VaccineScheduleInterval {
+  /** "8 weeks". */
+  value: string;
+  /** The earlier dose it is measured from, as its table labels it ("Dose 1"); absent when from the previous dose. */
+  from?: string;
 }
 
 export interface VaccineScheduleLane {
@@ -140,30 +148,80 @@ interface DoseRowOptions {
   child: boolean;
   /** The patient's first dose of the series: its intervals are from another vaccine, so none is shown. */
   first: boolean;
-  label?: string;
+  label: string;
   seasonal?: boolean;
+  /** The label of the series' dose N in this table. */
+  labelOf: (doseNumber: number) => string;
 }
 
-const doseRow = (dose: SeriesDoseRule, { child, first, label, seasonal }: DoseRowOptions): VaccineScheduleDose => {
+/** The intervals from the previous dose and from earlier doses of the series, the previous dose first. Intervals from
+ * another vaccine (e.g. PPSV23) or a coded observation depend on the patient's history and are not shown. */
+const intervalsOf = (
+  dose: SeriesDoseRule,
+  labelOf: DoseRowOptions['labelOf'],
+  value: (rule: SeriesIntervalRule) => string | undefined
+): VaccineScheduleInterval[] =>
+  dose.intervals
+    .filter((rule) => !rule.cessationDate && (rule.fromPrevious || rule.fromTargetDose))
+    .sort((a, b) => Number(b.fromPrevious) - Number(a.fromPrevious))
+    .flatMap((rule) => {
+      const interval = value(rule);
+      if (!interval) return [];
+      return [{ value: interval, ...(!rule.fromPrevious && { from: labelOf(rule.fromTargetDose!) }) }];
+    });
+
+const doseRow = (
+  dose: SeriesDoseRule,
+  { child, first, label, seasonal, labelOf }: DoseRowOptions
+): VaccineScheduleDose => {
   const age = currentAge(dose, child);
-  const interval = first
-    ? undefined
-    : dose.intervals.find((rule) => rule.fromPrevious && !rule.cessationDate) ??
-      dose.intervals.find((rule) => !rule.cessationDate);
+  const minIntervals = first ? [] : intervalsOf(dose, labelOf, (rule) => rule.minInt);
+  const recommendedIntervals = first ? [] : intervalsOf(dose, labelOf, (rule) => rule.earliestRecInt);
   const conditions = seasonal ? skipConditions(dose) : [];
-  const recurringLabel = seasonal ? `${dose.doseNumber} (every season)` : 'Booster';
   return {
-    label: label ?? (dose.recurringDose ? recurringLabel : dose.doseNumber),
+    label,
     recurring: dose.recurringDose,
     ...(age?.minAge && { minAge: age.minAge }),
     ...(age?.earliestRecAge && { recommendedAge: age.earliestRecAge }),
     // past due at the minimum age says nothing more, so it is left blank
     ...(age?.latestRecAge && age.latestRecAge !== age.minAge && { pastDueAge: age.latestRecAge }),
     ...(age?.maxAge && { maxAge: age.maxAge }),
-    ...(interval?.minInt && { minInterval: interval.minInt }),
-    ...(interval?.earliestRecInt && { recommendedInterval: interval.earliestRecInt }),
+    ...(minIntervals.length && { minIntervals }),
+    ...(recommendedIntervals.length && { recommendedIntervals }),
     ...(conditions.length && { conditions }),
   };
+};
+
+interface PickedDose {
+  dose: SeriesDoseRule;
+  label?: string;
+}
+
+/** The table's rows: each picked dose under its label ("Booster", "Dose 2 (every season)" for recurring doses unless
+ * relabelled), with intervals from earlier doses naming them as the table does. */
+const doseRows = (
+  series: SeriesRule,
+  picked: PickedDose[],
+  options: { child: boolean; seasonal?: boolean; isFirst: (dose: SeriesDoseRule, index: number) => boolean }
+): VaccineScheduleDose[] => {
+  const recurringLabel = (dose: SeriesDoseRule): string =>
+    options.seasonal ? `${dose.doseNumber} (every season)` : 'Booster';
+  const shown = new Map(
+    picked.map(({ dose, label }) => [dose, label ?? (dose.recurringDose ? recurringLabel(dose) : dose.doseNumber)])
+  );
+  const labelOf = (doseNumber: number): string => {
+    const dose = series.doses[doseNumber - 1];
+    return (dose && shown.get(dose)) ?? `Dose ${doseNumber}`;
+  };
+  return picked.map(({ dose }, index) =>
+    doseRow(dose, {
+      child: options.child,
+      first: options.isFirst(dose, index),
+      label: shown.get(dose)!,
+      seasonal: options.seasonal,
+      labelOf,
+    })
+  );
 };
 
 const targetCount = (lane: ForecastGroupDefinition, series: SeriesRule): number =>
@@ -175,7 +233,7 @@ const targetText = (lane: ForecastGroupDefinition, series: SeriesRule): string =
 
 /** The doses that make up the target: the first non-recurring doses up to its count, then any extra target dose
  * (DTaP's Tdap) and the recurring booster. CDSi's spare positions (DTaP Doses 6–9, PCV Dose 5) are left out. */
-const targetDoses = (lane: ForecastGroupDefinition, series: SeriesRule): { dose: SeriesDoseRule; label?: string }[] => {
+const targetDoses = (lane: ForecastGroupDefinition, series: SeriesRule): PickedDose[] => {
   const extra = EXTRA_TARGET_DOSES[lane.id];
   const extraDose = extra && series.doses.find((dose) => dose.doseNumber === extra.doseNumber);
   return [
@@ -196,20 +254,17 @@ const adultDoses = (spec: AdultLane, lane: ForecastGroupDefinition, series: Seri
         return { dose, label };
       })
     : targetDoses(lane, series);
-  return picked.map(({ dose, label }, index) =>
-    doseRow(dose, {
-      child: false,
-      first: dose === series.doses[0] || (index === 0 && !spec.completionOnly),
-      label,
-    })
-  );
+  return doseRows(series, picked, {
+    child: false,
+    isFirst: (dose, index) => dose === series.doses[0] || (index === 0 && !spec.completionOnly),
+  });
 };
 
 /** "3", or "3, then a booster every 10 years" when the lane ends in a recurring dose. */
 const adultTarget = (doses: VaccineScheduleDose[]): string => {
   const count = String(doses.filter((dose) => !dose.recurring).length);
-  const booster = doses.find((dose) => dose.recurring);
-  return booster?.recommendedInterval ? `${count}, then a booster every ${booster.recommendedInterval}` : count;
+  const every = doses.find((dose) => dose.recurring)?.recommendedIntervals?.find((interval) => !interval.from)?.value;
+  return every ? `${count}, then a booster every ${every}` : count;
 };
 
 const classificationsFor = (tab: VaccineScheduleTab, key: string): VaccineScheduleClassification[] =>
@@ -244,7 +299,11 @@ export function buildVaccineScheduleView(rules: RulesData = getRulesData()): Vac
           seriesName: series.seriesName,
           classifications: classificationsFor('seasonal', series.seriesName),
           target: targetText(lane, series),
-          doses: series.doses.map((dose, index) => doseRow(dose, { child: false, first: index === 0, seasonal: true })),
+          doses: doseRows(
+            series,
+            series.doses.map((dose) => ({ dose })),
+            { child: false, seasonal: true, isFirst: (_, index) => index === 0 }
+          ),
           guidance: series.seriesAdminGuidance,
           season: {
             ...(season?.startDate && { start: season.startDate }),
@@ -261,9 +320,10 @@ export function buildVaccineScheduleView(rules: RulesData = getRulesData()): Vac
         seriesName: childSeries.seriesName,
         classifications: classificationsFor('children', lane.id),
         target: targetText(lane, childSeries),
-        doses: targetDoses(lane, childSeries).map(({ dose, label }, index) =>
-          doseRow(dose, { child: true, first: index === 0, label })
-        ),
+        doses: doseRows(childSeries, targetDoses(lane, childSeries), {
+          child: true,
+          isFirst: (_, index) => index === 0,
+        }),
         guidance: guidanceFor(childSeries, true),
       });
     }

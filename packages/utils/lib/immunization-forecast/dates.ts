@@ -1,5 +1,5 @@
 /**
- * Date arithmetic for the CDSi logic specification (v4.6, section 3.4 "Date calculations").
+ * Date arithmetic with the CDSi rules for adding durations.
  * Dates are ISO yyyy-mm-dd strings so they compare with < and > directly.
  */
 
@@ -16,7 +16,7 @@ const durationCache = new Map<string, Duration>();
 
 /**
  * Parses a CDSi duration such as "6 weeks - 4 days", "3 months + 4 weeks", "16 years - 4 months", "0 days".
- * Weeks are folded into days (CALCDT-3).
+ * Weeks are folded into days.
  */
 export function parseDuration(text: string): Duration {
   const cached = durationCache.get(text);
@@ -56,8 +56,8 @@ function daysInMonth(y: number, m: number): number {
 }
 
 /**
- * date + duration per CALCDT-1..6: years first, then months (keeping the day), then days.
- * A day that does not exist in the resulting month moves forward to the first of the next month (CALCDT-5).
+ * date + duration: years first, then months (keeping the day), then days.
+ * A day that does not exist in the resulting month moves forward to the first of the next month.
  */
 export function addDuration(iso: IsoDate, duration: Duration | string): IsoDate {
   const dur = typeof duration === 'string' ? parseDuration(duration) : duration;
@@ -89,8 +89,11 @@ export function daysBetween(from: IsoDate, to: IsoDate): number {
   return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / DAY_MS);
 }
 
+/** A real calendar date in yyyy-mm-dd form (Date.parse would accept 2025-02-31 as March 3). */
 export function isIsoDate(value: unknown): value is IsoDate {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const { y, m, d } = split(value);
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
 }
 
 export function maxDate(...dates: (IsoDate | undefined | null)[]): IsoDate | undefined {

@@ -5,19 +5,19 @@
  *
  * Usage:
  *   npx tsx scripts/immunization-forecast/convert-supporting-data.ts \
- *     --cdc "<unzipped CDC folder>/XML" --cdc-version 4.64 \
- *     --cdc-zip "<downloaded CDC zip>" --cdc-zip-url "<URL it was downloaded from>" \
- *     --aira "<unzipped AIRA folder>/XML" --aira-version 26.1 \
- *     --aira-zip "<downloaded AIRA zip>" --aira-zip-url "<URL it was downloaded from>" \
+ *     --cdc-zip "<downloaded CDC zip>" --cdc-zip-url "<URL it was downloaded from>" --cdc-version 4.64 \
+ *     --aira-zip "<downloaded AIRA zip>" --aira-zip-url "<URL it was downloaded from>" --aira-version 26.1 \
  *     --out packages/utils/lib/immunization-forecast/data/2026-11
  *
- * The zips themselves are not committed: manifest.json records each one's file name, download URL and SHA-256,
- * so anyone can download the same file and check it is the one the data was converted from.
+ * The XML is read straight from the zips (with `unzip`), so the SHA-256 that manifest.json records for each zip is
+ * the hash of the archive the rules came from. The zips themselves are not committed: anyone can download the same
+ * file and check its hash against the manifest.
  *
- * Antigens present in the AIRA folder replace the CDC ones (AIRA 26.1 ships Influenza, RSV, COVID-19 only).
+ * Antigens present in the AIRA zip replace the CDC ones (AIRA 26.1 ships Influenza, RSV, COVID-19 only).
  * Series that require a coded patient observation (Risk series with indications) are dropped: the engine
  * has no coded conditions (decision #6, option C: per-vaccine marks instead).
  */
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -88,10 +88,43 @@ function archive(zipArg: string, urlArg: string): { file: string; downloadedFrom
   };
 }
 
-function readXml(file: string): XmlElement {
-  const raw = fs.readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
+/** An XML file inside a downloaded supporting-data zip. */
+interface ZipXml {
+  zip: string;
+  entry: string;
+}
+
+const zipListings = new Map<string, Map<string, string>>();
+
+/**
+ * The zip's XML file with this base name, ignoring case and the "-508" accessibility suffix
+ * ("AntigenSupportingData- HepB" finds "Version 4.64 - 508/XML/AntigenSupportingData- HepB-508.xml").
+ */
+function findXml(zip: string, name: string): ZipXml | undefined {
+  let listing = zipListings.get(zip);
+  if (!listing) {
+    listing = new Map();
+    const entries = execFileSync('unzip', ['-Z1', zip], { encoding: 'utf8' }).split('\n');
+    for (const entry of entries.filter((e) => e.toLowerCase().endsWith('.xml') && !e.startsWith('__MACOSX/'))) {
+      const key = path.basename(entry, path.extname(entry)).toLowerCase().replace(/-508$/, '');
+      if (listing.has(key)) throw new Error(`${zip}: more than one XML file for "${key}"`);
+      listing.set(key, entry);
+    }
+    zipListings.set(zip, listing);
+  }
+  const entry = listing.get(name.toLowerCase());
+  return entry ? { zip, entry } : undefined;
+}
+
+function readXml({ zip, entry }: ZipXml): XmlElement {
+  // unzip reads its entry arguments as wildcard patterns; a bracket would turn into a character class
+  if (/[[\]]/.test(entry)) throw new Error(`${zip}: cannot read "${entry}" by name`);
+  const raw = execFileSync('unzip', ['-p', zip, entry], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).replace(
+    /\r\n?/g,
+    '\n'
+  );
   const doc = parseXml(raw);
-  if (doc.children.length !== 1) throw new Error(`${file}: expected one root element`);
+  if (doc.children.length !== 1) throw new Error(`${entry}: expected one root element`);
   return doc.children[0];
 }
 
@@ -311,12 +344,12 @@ function convertSeries(el: XmlElement): SeriesRule {
   });
 }
 
-function convertAntigen(file: string, source: string): AntigenRules {
+function convertAntigen(file: ZipXml, source: string): AntigenRules {
   const root = readXml(file);
   const allSeries = children(root, 'series').map(convertSeries);
   const series = allSeries.filter((s) => !s.requiresIndication);
   const antigen = series[0]?.targetDisease ?? allSeries[0]?.targetDisease;
-  if (!antigen) throw new Error(`${file}: no series found`);
+  if (!antigen) throw new Error(`${file.entry}: no series found`);
   const immunityEl = child(root, 'immunity');
   const birth = immunityEl ? children(immunityEl, 'dateOfBirth')[0] : undefined;
   const birthDate = birth ? text(birth, 'immunityBirthDate') : undefined;
@@ -328,7 +361,7 @@ function convertAntigen(file: string, source: string): AntigenRules {
   return strip({ antigen, source, immunity, series });
 }
 
-function convertSchedule(file: string): ScheduleRules {
+function convertSchedule(file: ZipXml): ScheduleRules {
   const root = readXml(file);
   const cvxToAntigen: CvxMapEntry[] = children(child(root, 'cvxToAntigenMap')!, 'cvxMap').map((m) => ({
     cvx: text(m, 'cvx') ?? '',
@@ -375,22 +408,10 @@ function convertSchedule(file: string): ScheduleRules {
   };
 }
 
-function findAntigenFile(dir: string, antigen: string): string | undefined {
-  const files = fs.readdirSync(dir);
-  const wanted = `antigensupportingdata- ${antigen}`.toLowerCase();
-  return files
-    .filter((f) => f.toLowerCase().endsWith('.xml'))
-    .map((f) => path.join(dir, f))
-    .find((f) => {
-      const base = path.basename(f, '.xml').toLowerCase().replace(/-508$/, '');
-      return base === wanted;
-    });
-}
-
 function main(): void {
-  const cdcDir = arg('cdc')!;
+  const cdcZip = arg('cdc-zip')!;
   const cdcVersion = arg('cdc-version')!;
-  const airaDir = arg('aira', false);
+  const airaZip = arg('aira-zip', false);
   const airaVersion = arg('aira-version', false);
   const outDir = arg('out')!;
   const version = path.basename(outDir);
@@ -408,8 +429,8 @@ function main(): void {
 
   console.log('Antigens:');
   for (const antigen of onlyAntigens ?? ANTIGENS) {
-    const airaFile = airaDir ? findAntigenFile(airaDir, antigen) : undefined;
-    const file = airaFile ?? findAntigenFile(cdcDir, antigen);
+    const airaFile = airaZip ? findXml(airaZip, `AntigenSupportingData- ${antigen}`) : undefined;
+    const file = airaFile ?? findXml(cdcZip, `AntigenSupportingData- ${antigen}`);
     if (!file) throw new Error(`No supporting data file for ${antigen}`);
     const source = airaFile && airaSource ? airaSource : cdcSource;
     (airaFile ? fromAira : fromCdc).push(antigen);
@@ -422,11 +443,15 @@ function main(): void {
     return;
   }
 
-  const scheduleFile = path.join(cdcDir, 'ScheduleSupportingData.xml');
-  const schedule = convertSchedule(scheduleFile);
-  if (airaDir) {
+  const scheduleFile = (zip: string): ZipXml => {
+    const file = findXml(zip, 'ScheduleSupportingData');
+    if (!file) throw new Error(`${zip}: no ScheduleSupportingData.xml`);
+    return file;
+  };
+  const schedule = convertSchedule(scheduleFile(cdcZip));
+  if (airaZip) {
     // AIRA ships its own schedule file with the CVX codes its seasonal antigens need (e.g. CVX 338).
-    const airaSchedule = convertSchedule(path.join(airaDir, 'ScheduleSupportingData.xml'));
+    const airaSchedule = convertSchedule(scheduleFile(airaZip));
     const known = new Set(schedule.cvxToAntigen.map((m) => m.cvx));
     for (const m of airaSchedule.cvxToAntigen) if (!known.has(m.cvx)) schedule.cvxToAntigen.push(m);
   }

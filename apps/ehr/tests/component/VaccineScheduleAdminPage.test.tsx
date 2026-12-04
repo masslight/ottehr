@@ -78,7 +78,18 @@ describe('VaccineScheduleAdminPage', () => {
     const hpv = laneCard('HPV');
     expect(within(hpv).getByText('19–26 years:').nextSibling).toHaveTextContent('Awaiting clinical review');
     expect(within(hpv).getByText('27–45 years:').nextSibling).toHaveTextContent('Shared decision');
-    expect(within(hpv).getByRole('row', { name: /Dose 1/ })).toHaveTextContent('46 years');
+    expect(within(hpv).getByRole('row', { name: /^Dose 1 / })).toHaveTextContent('46 years');
+    // intervals: a lone one from the previous dose stays plain, any other names the dose it is measured from
+    const intervalCells = (row: string): string[][] =>
+      within(within(laneCard('Hep B')).getByRole('row', { name: new RegExp(`^${row} `) }))
+        .getAllByRole('cell')
+        .slice(5)
+        .map((cell) => Array.from(cell.children, (line) => line.textContent ?? ''));
+    expect(intervalCells('Dose 2')).toEqual([['4 weeks'], ['4 weeks']]);
+    expect(intervalCells('Dose 3')).toEqual([
+      ['8 weeks from previous dose', '16 weeks from Dose 1'],
+      ['6 months from Dose 1'],
+    ]);
   });
 
   it('Seasonal shows each series dose by dose, the season dates, "Open", and the conditional doses', () => {
@@ -101,6 +112,13 @@ describe('VaccineScheduleAdminPage', () => {
       'Risk-based'
     );
     expect(firstCells(laneCard('RSV antibody'))).toEqual(['Dose 1']);
+  });
+
+  it('opens from the Admin nav, which loads the page and its rules data on demand', async () => {
+    const { allAdminNavItems } = await import('../../src/features/admin/adminNav');
+    const item = allAdminNavItems.find((candidate) => candidate.path === '/admin/vaccine-schedule')!;
+    render(<>{item.render({})}</>);
+    expect(await screen.findByRole('tab', { name: 'Children' })).toBeInTheDocument();
   });
 
   it('opens and closes a vaccine guidance and tag basis from the keyboard', async () => {

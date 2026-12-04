@@ -44,7 +44,12 @@ export const SCHEDULE_CLASSIFICATIONS: Record<VaccineScheduleTab, Record<string,
     mmr: routine,
     var: routine,
     hepa: routine,
-    hpv: [{ level: 'Routine', basis: 'CDC data: "ACIP recommends routine HPV vaccination at age 11 or 12 years."' }],
+    hpv: [
+      {
+        level: 'Routine',
+        basis: `${CDSI_STANDARD} AAP schedule: "The AAP recommends starting the HPV series between the ages of 9 and 12 years".`,
+      },
+    ],
     menacwy: routine,
     menb: [{ level: 'Shared decision', basis: MENB_SHARED }],
   },

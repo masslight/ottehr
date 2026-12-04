@@ -207,7 +207,7 @@ export interface AntigenRules {
   antigen: string;
   /** Source id from the manifest, e.g. "cdc-4.64" or "aira-26.1". */
   source: string;
-  /** Evidence of immunity by date of birth (CDSi 7.2), e.g. measles for patients born before 1957. */
+  /** Evidence of immunity by date of birth, e.g. measles for patients born before 1957. */
   immunity?: {
     birthDate: IsoDate;
     /** Country of birth the rule is limited to (e.g. "U.S." for varicella); undefined = any country. */

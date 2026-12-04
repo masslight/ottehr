@@ -24,6 +24,7 @@ import {
 } from 'utils/lib/immunization-forecast/data/schedule-classifications';
 import {
   buildVaccineScheduleView,
+  VaccineScheduleInterval,
   VaccineScheduleLane,
   VaccineScheduleSource,
 } from 'utils/lib/immunization-forecast/schedule-view';
@@ -65,6 +66,19 @@ const LANE_COLUMNS = [
   { label: 'Minimum interval', width: '13.5%' },
   { label: 'Recommended interval', width: '13.5%' },
 ];
+
+/** A lone interval from the previous dose reads as the column always has; otherwise each names its dose. */
+const IntervalCell = ({ intervals }: { intervals?: VaccineScheduleInterval[] }): ReactElement => {
+  if (!intervals?.length) return <TableCell>—</TableCell>;
+  const plain = intervals.length === 1 && !intervals[0].from;
+  return (
+    <TableCell>
+      {intervals.map(({ value, from }) => (
+        <Box key={`${value}-${from ?? 'previous'}`}>{plain ? value : `${value} from ${from ?? 'previous dose'}`}</Box>
+      ))}
+    </TableCell>
+  );
+};
 
 const TagChip = ({ classification }: { classification: VaccineScheduleClassification }): ReactElement => {
   const { level, who } = classification;
@@ -168,8 +182,8 @@ const LaneTable = ({ lane }: { lane: VaccineScheduleLane }): ReactElement => {
               <TableCell>{dose.minAge ?? '—'}</TableCell>
               <TableCell>{dose.pastDueAge ?? '—'}</TableCell>
               <TableCell>{dose.maxAge ?? '—'}</TableCell>
-              <TableCell>{dose.minInterval ?? '—'}</TableCell>
-              <TableCell>{dose.recommendedInterval ?? '—'}</TableCell>
+              <IntervalCell intervals={dose.minIntervals} />
+              <IntervalCell intervals={dose.recommendedIntervals} />
             </TableRow>
           ))}
         </TableBody>

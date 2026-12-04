@@ -1,6 +1,6 @@
 /**
- * Immunization forecast engine: CDSi logic specification v4.6 processing model (chapter 4) on the rules data
- * under ./data. Public entry point: forecastImmunizations(). See ./README.md.
+ * Immunization forecast engine on the rules data under ./data. Public entry point: forecastImmunizations().
+ * See ./README.md.
  */
 import { guidanceFor } from './data/aap-overrides';
 import { getRulesData, RulesData } from './data/rules-data';
@@ -34,9 +34,6 @@ import {
 /** From this birthday on, patients get the adult pneumococcal / RSV lanes and the CDC schedule in place of the AAP's. */
 const ADULT_AGE_YEARS = 19;
 
-/** Ottehr runs US practices; the CDSi varicella immunity rule (born before 1980) applies to US-born patients. */
-const DEFAULT_BIRTH_COUNTRY = 'U.S.';
-
 /**
  * CDC rule for undocumented (recalled) doses: only written, dated records count, except COVID-19, influenza,
  * PPSV23 and polio in adults, where self-report is accepted.
@@ -61,8 +58,9 @@ interface OrganizedHistory {
   unmapped: ForecastDoseInput[];
 }
 
-/** 4.2 Organize immunization history: split doses into antigen administered records. */
-function organizeHistory(rules: RulesData, dob: IsoDate, doses: ForecastDoseInput[]): OrganizedHistory {
+/** Splits doses into per-antigen records. Doses without a real date, or dated after the assessment date, are shown
+ * as not counted and take no part in evaluation or live-virus conflicts. */
+function organizeHistory(rules: RulesData, dob: IsoDate, asOf: IsoDate, doses: ForecastDoseInput[]): OrganizedHistory {
   const byAntigen = new Map<string, AntigenDose[]>();
   const patientDoses: PatientDose[] = [];
   const notCounted: OrganizedHistory['notCounted'] = [];
@@ -76,8 +74,9 @@ function organizeHistory(rules: RulesData, dob: IsoDate, doses: ForecastDoseInpu
       continue;
     }
     const allAntigens = map.associations.map((a) => a.antigen);
-    if (!input.date || !isIsoDate(input.date)) {
-      notCounted.push({ input, antigens: allAntigens, reason: 'Date unknown' });
+    if (!input.date || !isIsoDate(input.date) || input.date > asOf) {
+      const reason = !input.date ? 'Date unknown' : !isIsoDate(input.date) ? 'Invalid date' : 'Future date';
+      notCounted.push({ input, antigens: allAntigens, reason });
       continue;
     }
     const date = input.date;
@@ -111,12 +110,12 @@ function organizeHistory(rules: RulesData, dob: IsoDate, doses: ForecastDoseInpu
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Chapter 5 + 8: relevant series, evaluation of each, best series per series group
+// Relevant series, evaluation of each, best series per series group
 // ---------------------------------------------------------------------------------------------------------
 
 interface AntigenResult {
   antigen: string;
-  /** Series group → best patient series (chapter 8.8). */
+  /** Series group → best patient series. */
   best: Map<number, PatientSeries>;
   all: PatientSeries[];
 }
@@ -130,12 +129,12 @@ function evaluateAntigen(
   const antigenRules = rules.antigens.get(antigen);
   if (!antigenRules) return { antigen, best: new Map(), all: [] };
 
-  // 5.1 Relevant patient series: Standard / Evaluation Only series for the patient's gender.
   const relevant = antigenRules.series.filter(
     (s) => !s.requiresIndication && (!s.requiredGender?.length || s.requiredGender.includes(ctx.sex))
   );
 
-  // 7.2 Evidence of immunity by date of birth (coded clinical history is not available to the engine).
+  // Immunity by date of birth only: the engine has no coded clinical history. A rule that names a birth country
+  // (varicella: U.S.) needs the patient's to match, so an unknown birthplace is never immune.
   const immunity = antigenRules.immunity;
   const immune =
     !!immunity &&
@@ -180,7 +179,7 @@ function evaluateAntigen(
     if (p) prioritized.set(group, p);
   }
 
-  // 8.8 Determine best patient series (table 8-14; Risk series are not shipped).
+  // Best series per series group (Risk series are not shipped, so none are considered).
   const best = new Map<number, PatientSeries>();
   for (const [group, series] of prioritized) {
     const complete = series.forecast.status === 'Complete';
@@ -202,25 +201,22 @@ const firstValidDoseDate = (s: PatientSeries): IsoDate | undefined => {
   return ev ? s.doses[ev.doseIndex].date : undefined;
 };
 
-/** 8.1 – 8.7 for one series group. */
 function prioritizedSeries(ctx: EvaluationContext, group: PatientSeries[]): PatientSeries | undefined {
   const defaults = group.filter((s) => s.rule.select.defaultSeries);
   const noValidAnywhere = group.every((s) => s.validCount === 0);
 
-  // SELECTSCORE-2
   const scorable = group.filter((s) => {
     const { seriesType } = s.rule;
     const { maxAgeToStart } = s.rule.select;
     if (seriesType === 'Evaluation Only') return s.forecast.status === 'Complete';
     if (seriesType !== 'Standard') return false;
     if (s.validCount > 0) {
-      // The spec checks only the maximum age to start (minAgeToStart is informational).
+      // CDSi checks only the maximum age to start; minAgeToStart is informational.
       return !maxAgeToStart || firstValidDoseDate(s)! < addDuration(ctx.dob, maxAgeToStart);
     }
     return noValidAnywhere && defaults.length === 0;
   });
 
-  // Table 8-3
   const complete = scorable.filter((s) => s.forecast.status === 'Complete');
   const inProcess = scorable.filter((s) => s.validCount > 0 && s.forecast.status === 'Not Complete');
   if (scorable.length === 0) return defaults[0] ?? fallbackSeries(group);
@@ -231,7 +227,6 @@ function prioritizedSeries(ctx: EvaluationContext, group: PatientSeries[]): Pati
     return defaults[0];
   }
 
-  // Table 8-5: which scorable series are scored
   let scored: PatientSeries[];
   let scoreFn: (s: PatientSeries, peers: PatientSeries[]) => number;
   if (complete.length >= 2) {
@@ -268,7 +263,6 @@ function mostValidDoses(s: PatientSeries, peers: PatientSeries[]): boolean {
   return peers.every((p) => p.validCount <= s.validCount);
 }
 
-/** Table 8-7 */
 function scoreComplete(s: PatientSeries, peers: PatientSeries[]): number {
   return award(1, s, peers, (x) => mostValidDoses(x, peers));
 }
@@ -279,7 +273,6 @@ function isCompletable(ctx: EvaluationContext, s: PatientSeries): boolean {
   return !!finish && (!maxAge || finish < maxAge);
 }
 
-/** Table 8-9 */
 function scoreInProcess(ctx: EvaluationContext, s: PatientSeries, peers: PatientSeries[]): number {
   let score = 0;
   const allValid = (x: PatientSeries): boolean =>
@@ -298,7 +291,6 @@ function scoreInProcess(ctx: EvaluationContext, s: PatientSeries, peers: Patient
   return score;
 }
 
-/** Table 8-11 */
 function scoreNoValidDoses(ctx: EvaluationContext, s: PatientSeries, peers: PatientSeries[]): number {
   let score = 0;
   const start = (x: PatientSeries): IsoDate | undefined => x.forecast.earliest;
@@ -312,7 +304,7 @@ function scoreNoValidDoses(ctx: EvaluationContext, s: PatientSeries, peers: Pati
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Chapter 9: vaccine group forecast + Ottehr presentation
+// Vaccine group forecast + Ottehr presentation
 // ---------------------------------------------------------------------------------------------------------
 
 interface GroupInputs {
@@ -323,7 +315,7 @@ interface GroupInputs {
 }
 
 function pickSeriesStatus(forecasts: PatientSeries[]): CdsiSeriesStatus {
-  // Table 9-4 (Contraindicated / Immune come from marks, not series)
+  // Contraindicated and Immune come from marks, not series.
   const statuses = forecasts.map((s) => s.forecast.status);
   if (statuses.includes('Aged Out')) return 'Aged Out';
   if (statuses.includes('Not Recommended')) return 'Not Recommended';
@@ -360,7 +352,6 @@ function buildGroupForecast(
   const notComplete = contained.filter((s) => s.forecast.status === 'Not Complete');
   const notes: string[] = [];
 
-  // Forecast dates (9.2 / 9.3 and FORECASTVG-2/3/4, FORECASTDN-2)
   let next: NextDose | null = null;
   if (seriesStatus === 'Not Complete' && notComplete.length) {
     const groupDoses = history.patientDoses.filter((d) =>
@@ -523,7 +514,7 @@ function evaluationContext(
     adultFrom: addDuration(input.dob, { years: ADULT_AGE_YEARS, months: 0, days: 0 }),
     asOf: input.asOf,
     sex: toCdsiSex(input.sex),
-    birthCountry: input.birthCountry ?? DEFAULT_BIRTH_COUNTRY,
+    birthCountry: input.birthCountry,
     patientDoses: history.patientDoses,
     conflictsByCurrentCvx: rules.conflictsByCurrentCvx,
     isSeriesGroupComplete: () => false,
@@ -543,7 +534,7 @@ export function forecastImmunizations(
   if (!isIsoDate(input.dob)) throw new Error(`forecastImmunizations: dob must be an ISO date, got "${input.dob}"`);
   if (!isIsoDate(input.asOf)) throw new Error(`forecastImmunizations: asOf must be an ISO date, got "${input.asOf}"`);
 
-  const history = organizeHistory(rules, input.dob, input.doses);
+  const history = organizeHistory(rules, input.dob, input.asOf, input.doses);
   const ctx = evaluationContext(input, rules, history);
 
   const wanted = new Set<ImmunizationGroupId>(input.groups ?? FORECAST_GROUPS.map((g) => g.id));
@@ -587,7 +578,7 @@ export function evaluateAntigenForTests(
   antigen: string,
   rules: RulesData = getRulesData()
 ): { best: PatientSeries[]; all: PatientSeries[]; evaluations: DoseEvaluation[][] } {
-  const history = organizeHistory(rules, input.dob, input.doses);
+  const history = organizeHistory(rules, input.dob, input.asOf, input.doses);
   const ctx = evaluationContext(input, rules, history);
   const result = evaluateAntigen(ctx, rules, antigen, history.byAntigen.get(antigen) ?? []);
   return { best: [...result.best.values()], all: result.all, evaluations: result.all.map((s) => s.evaluations) };
