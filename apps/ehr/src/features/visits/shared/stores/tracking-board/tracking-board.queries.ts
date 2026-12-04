@@ -1,8 +1,10 @@
+import { captureException } from '@sentry/react';
 import { useMutation, UseMutationResult } from '@tanstack/react-query';
 import { Patient } from 'fhir/r4b';
 import { EditablePatientField, getEditPatientInformationOperations } from 'src/helpers/editPatientInformation';
 import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
+import { patchFromFreshRead } from 'utils/lib/fhir/resourcePatch';
 import { InitTelemedSessionRequestParams } from 'utils/lib/types/api/init-telemed-session/init-telemed-session.types';
 import { SignAppointmentInput } from 'utils/lib/types/api/sign-appointment/sign-appointment.types';
 import { PromiseReturnType } from 'utils/lib/types/common';
@@ -75,18 +77,13 @@ export const useEditPatientInformationMutation = () => {
       if (!id) {
         throw new Error('Patient id not provided');
       }
-      const currentPatient = await oystehr.fhir.get<Patient>({ resourceType: 'Patient', id });
-      const operations = getEditPatientInformationOperations({
-        currentPatient,
-        updatedPatientData,
-        fieldsToUpdate,
-        user,
-      });
-      if (operations.length === 0) return currentPatient;
-      return oystehr.fhir.patch<Patient>({ resourceType: 'Patient', id, operations });
+      return patchFromFreshRead<Patient>(oystehr, 'Patient', id, (currentPatient) =>
+        getEditPatientInformationOperations({ currentPatient, updatedPatientData, fieldsToUpdate, user })
+      );
     },
     onError: (err) => {
       console.error('Error during editing patient information: ', err);
+      captureException(err);
     },
   });
 };

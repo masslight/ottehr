@@ -48,7 +48,7 @@ import {
   updatePatientAccountFromQuestionnaire,
   updateStripeCustomer,
 } from '../../shared/harvest';
-import { getPatientAccountPatchOperations } from './helpers';
+import { patchPatientFromAccountItems } from './helpers';
 
 const ZAMBDA_NAME = 'update-patient-account';
 
@@ -84,32 +84,15 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
     user,
   } = input;
 
-  let patientResource = await oystehr.fhir.get<Patient>({
-    resourceType: 'Patient',
-    id: patientId,
-  });
-
-  console.log('creating patch operations');
-  const patientPatchOps = getPatientAccountPatchOperations(
+  console.time('patching patient resource');
+  const patientResource = await patchPatientFromAccountItems(
+    oystehr,
+    patientId,
     items || [],
     questionnaireForEnableWhenFiltering,
-    patientResource,
     user
   );
-
-  console.log('All Patient patch operations being attempted: ', JSON.stringify(patientPatchOps, null, 2));
-
-  if (patientPatchOps.patient.patchOpsForDirectUpdate.length > 0) {
-    console.time('patching patient resource');
-    patientResource = await oystehr.fhir.patch({
-      resourceType: 'Patient',
-      id: patientResource.id!,
-      operations: patientPatchOps.patient.patchOpsForDirectUpdate,
-    });
-    console.timeEnd('patching patient resource');
-  } else {
-    console.log('no patient patch operations to perform--skipping');
-  }
+  console.timeEnd('patching patient resource');
   const pharmacyPatchOps = createUpdatePharmacyPatchOps(patientResource, flattenQuestionnaireAnswers(items));
   console.log('Pharmacy patch operations being attempted: ', JSON.stringify(pharmacyPatchOps, null, 2));
   if (pharmacyPatchOps.length > 0) {
