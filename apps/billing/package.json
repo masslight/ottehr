@@ -1,6 +1,6 @@
 {
   "name": "billing-ui",
-  "version": "1.48.20",
+  "version": "1.48.21",
   "private": true,
   "type": "module",
   "engines": {
