@@ -22,7 +22,9 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
-import { ReactElement, ReactNode } from 'react';
+import VaccinesOutlinedIcon from '@mui/icons-material/VaccinesOutlined';
+import { lazy, ReactElement, ReactNode, Suspense } from 'react';
+import { LoadingScreen } from 'src/components/LoadingScreen';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { ActionLogsTabs } from 'src/features/action-logs/ActionLogsTabs';
 import { FeeSchedulesIcon } from 'src/features/admin/icons/FeeSchedulesIcon';
@@ -57,6 +59,8 @@ import { GLOBAL_ACTION_LOG_VIEWER_ROLES } from 'utils/lib/types/api/action-logs.
 import { ADMIN_TIER_ROLES, INVENTORY_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import PaperworkFlowsAdminPage from '../visits/telemed/components/admin/paperwork-flows/PaperworkFlowsAdminPage';
 import QuestionnaireAdminPage from '../visits/telemed/components/admin/questionnaires/QuestionnaireAdminPage';
+
+const VaccineScheduleAdminPage = lazy(() => import('src/features/admin/vaccine-schedule/VaccineScheduleAdminPage'));
 
 /** Context derived from the URL that the deeper-nested admin pages still rely on. */
 export interface AdminNavContext {
@@ -166,6 +170,16 @@ export const adminNavGroups: AdminNavGroup[] = [
         path: '/admin/medications',
         icon: <MedicationOutlinedIcon />,
         render: () => <MedicationsConfigurationPage />,
+      },
+      {
+        label: 'Vaccine Schedule',
+        path: '/admin/vaccine-schedule',
+        icon: <VaccinesOutlinedIcon />,
+        render: () => (
+          <Suspense fallback={<LoadingScreen />}>
+            <VaccineScheduleAdminPage />
+          </Suspense>
+        ),
       },
       {
         label: 'Medications Inventory',
