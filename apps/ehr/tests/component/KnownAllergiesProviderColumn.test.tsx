@@ -568,16 +568,44 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
-    it('the switch keeps the reactions', async () => {
+    it('the status chip keeps the reactions', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy(['rash'])] };
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      await user.click(screen.getByRole('switch'));
+      await user.click(screen.getByRole('button', { name: 'Current' }));
       expect(mockSaveMutate).toHaveBeenCalledWith(
         { allergies: [expect.objectContaining({ current: false, reactions: ['rash'] })] },
         expect.any(Object)
       );
+    });
+
+    it('the status chip says Current or Inactive, with "Mark inactive" / "Mark current" on hover, and a click switches it', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy(['rash'], false)] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      const chip = screen.getByRole('button', { name: 'Inactive' });
+      expect(chip.closest('[aria-label="Mark current"]')).not.toBeNull();
+      await user.click(chip);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ current: true })] },
+        expect.any(Object)
+      );
+
+      mockChartData = { allergies: [savedAllergy(['rash'])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+      expect(screen.getByRole('button', { name: 'Current' }).closest('[aria-label="Mark inactive"]')).not.toBeNull();
+    });
+
+    it('disables the status chip while its allergy saves, with the "Saving…" hover', () => {
+      vi.mocked(useSaveChartData).mockReturnValue({ mutate: mockSaveMutate, isPending: true } as any);
+      mockChartData = { allergies: [savedAllergy(['rash'])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      const chip = screen.getByRole('button', { name: 'Current' });
+      expect(chip).toHaveAttribute('aria-disabled', 'true');
+      expect(chip.closest('[aria-label="Saving…"]')).not.toBeNull();
     });
 
     it('in the grey box, picking an agent opens its reaction list and Add saves the reactions with it', async () => {
@@ -645,7 +673,7 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(items).toEqual(
         expect.arrayContaining([
           'Aspirin (hives, itching) | Current',
-          'Aspirin (reaction unknown) | Inactive now | Note: old',
+          'Aspirin (reaction unknown) | Inactive | Note: old',
           'Tree Nuts | Current',
         ])
       );

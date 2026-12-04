@@ -1,15 +1,6 @@
 import { otherColors } from '@ehrTheme/colors';
-import {
-  Box,
-  CircularProgress,
-  debounce,
-  Divider,
-  FormControlLabel,
-  Switch,
-  TextField,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import { Box, Chip, CircularProgress, debounce, Divider, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo, useRef, useState } from 'react';
 import { RoundedButton } from 'src/components/RoundedButton';
@@ -38,6 +29,7 @@ import {
   useDeleteChartData,
   useSaveChartData,
 } from '../../stores/appointment/appointment.store';
+import { medicationStatusMapper } from '../plan-tab/ERxContainer';
 import { ProviderSideListSkeleton } from '../ProviderSideListSkeleton';
 import { ReactionBlank } from './ReactionBlank';
 
@@ -250,7 +242,7 @@ const AllergyListItem: FC<{
       {isReadOnly ? (
         <Typography sx={{ color: (theme) => (!value.current ? theme.palette.text.secondary : undefined) }}>
           {formatAllergyWithReactions(value.name ?? '', value.reactions)}
-          {` | ${value.current ? 'Current' : 'Inactive now'}${value.note ? ' | Note: ' + value.note : ''}`}
+          {` | ${value.current ? 'Current' : 'Inactive'}${value.note ? ' | Note: ' + value.note : ''}`}
         </Typography>
       ) : (
         <Box sx={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
@@ -270,18 +262,10 @@ const AllergyListItem: FC<{
             </Sentence>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pt: '2px' }}>
-            <FormControlLabel
-              control={<Switch checked={value.current} onChange={(e) => updateCurrent(e.target.checked)} />}
-              label={value.current ? 'Current' : 'Inactive now'}
+            <StatusChip
+              current={!!value.current}
               disabled={isLoadingOrAwaiting || !isAlreadySaved}
-              labelPlacement="start"
-              sx={{
-                '& .MuiFormControlLabel-label': {
-                  marginRight: 1,
-                  textAlign: 'right',
-                  color: (theme) => (!value.current ? theme.palette.text.secondary : undefined),
-                },
-              }}
+              onToggle={() => updateCurrent(!value.current)}
             />
             <DeleteIconButton
               disabled={isLoadingOrAwaiting || !isAlreadySaved}
@@ -316,6 +300,45 @@ const AllergyListItem: FC<{
 
       {isReadOnly && index + 1 !== length && <Divider />}
     </Box>
+  );
+};
+
+const statusChipColors = {
+  current: medicationStatusMapper.active,
+  inactive: { background: { primary: '#EEEEEE' }, color: { primary: '#616161' } },
+};
+
+/** Current or Inactive, styled as the eRx status chip; a click switches it. Disabled with "Saving…" while it saves. */
+const StatusChip: FC<{ current: boolean; disabled: boolean; onToggle: () => void }> = ({
+  current,
+  disabled,
+  onToggle,
+}) => {
+  const colors = statusChipColors[current ? 'current' : 'inactive'];
+  return (
+    <Tooltip title={disabled ? 'Saving…' : `Mark ${current ? 'inactive' : 'current'}`} disableInteractive>
+      <span>
+        <Chip
+          size="small"
+          label={
+            <Stack component="span" direction="row" alignItems="center" gap="3px">
+              {current ? 'Current' : 'Inactive'}
+              <SwapHorizIcon sx={{ fontSize: 14, opacity: 0.8 }} />
+            </Stack>
+          }
+          disabled={disabled}
+          onClick={onToggle}
+          sx={{
+            borderRadius: '4px',
+            fontWeight: 500,
+            textTransform: 'uppercase',
+            background: colors.background.primary,
+            color: colors.color.primary,
+            '&:hover, &:focus-visible': { background: colors.background.primary, filter: 'brightness(.95)' },
+          }}
+        />
+      </span>
+    </Tooltip>
   );
 };
 
