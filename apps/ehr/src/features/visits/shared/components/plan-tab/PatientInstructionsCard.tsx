@@ -231,7 +231,7 @@ export const PatientInstructionsCard: FC = () => {
               data={instructionsWithoutEduDocs}
               getKey={(value, index) => value.resourceId || index}
               renderItem={(value) =>
-                editingInstruction && editingInstruction.resourceId === value.resourceId ? (
+                !isReadOnly && editingInstruction && editingInstruction.resourceId === value.resourceId ? (
                   <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, gap: 2 }}>
                     <InstructionFields
                       title={editingInstruction.title ?? ''}
@@ -272,7 +272,7 @@ export const PatientInstructionsCard: FC = () => {
                             size="small"
                             aria-label="edit"
                             sx={{ color: 'primary.dark' }}
-                            disabled={!value.resourceId}
+                            disabled={!value.resourceId || isLoading}
                             onClick={() => setEditingInstruction(value)}
                           >
                             <EditOutlinedIcon fontSize="small" />
