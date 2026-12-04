@@ -2,11 +2,13 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Communication, RelatedPerson } from 'fhir/r4b';
 import { getMessageHasBeenRead, makeMessageReadStatusTag } from 'utils/lib/fhir/chat';
+import { isVersionConflictError, makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
 import { getPatchBinary, getPatchOperationForNewMetaTag } from 'utils/lib/fhir/resourcePatch';
 import {
   MarkChatMessagesReadInputSchema,
   MarkChatMessagesReadResponse,
 } from 'utils/lib/types/api/chat-messaging.types';
+import { PRECONDITION_FAILED } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { lambdaResponse } from '../../shared/lambda';
@@ -76,14 +78,22 @@ export const performEffect = async (
   if (toTag.length === 0) return { markedCount: 0 };
 
   const tag = makeMessageReadStatusTag({ userId, timeRead });
-  await oystehr.fhir.batch({
-    requests: toTag.map((comm) =>
-      getPatchBinary({
-        resourceId: comm.id!,
-        resourceType: 'Communication',
-        patchOperations: [getPatchOperationForNewMetaTag(comm, tag)],
-      })
-    ),
-  });
+  try {
+    await oystehr.fhir.transaction({
+      requests: toTag.map((comm) =>
+        getPatchBinary({
+          resourceId: comm.id!,
+          resourceType: 'Communication',
+          patchOperations: [getPatchOperationForNewMetaTag(comm, tag)],
+          ifMatch: makeOptimisticLockIfMatchHeader(comm),
+        })
+      ),
+    });
+  } catch (error) {
+    if (isVersionConflictError(error)) {
+      throw { ...PRECONDITION_FAILED('Messages changed while being marked read, try again'), statusCode: 412 };
+    }
+    throw error;
+  }
   return { markedCount: toTag.length };
 };

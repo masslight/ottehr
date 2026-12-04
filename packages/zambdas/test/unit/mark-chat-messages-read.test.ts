@@ -1,6 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { Communication, RelatedPerson } from 'fhir/r4b';
 import { PATIENT_MESSAGE_CODE, PATIENT_MESSAGE_SYSTEM } from 'utils/lib/types/api/messaging.types';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
@@ -17,11 +18,12 @@ const comm = (id: string, senderRef: string): Communication => ({
   id,
   status: 'completed',
   sender: { reference: senderRef },
+  meta: { versionId: `v-${id}` },
 });
 
 const search = vi.fn();
-const batch = vi.fn();
-const oystehr = { fhir: { search, batch } } as unknown as Oystehr;
+const transaction = vi.fn();
+const oystehr = { fhir: { search, transaction } } as unknown as Oystehr;
 
 const givenSearches = (relatedPersons: RelatedPerson[], communications: Communication[]): void => {
   search.mockImplementation(async ({ resourceType }: { resourceType: string }) => ({
@@ -51,22 +53,21 @@ describe('mark-chat-messages-read', () => {
     );
 
     expect(result).toEqual({ markedCount: 1 });
-    const [request] = batch.mock.calls[0][0].requests;
+    const [request] = transaction.mock.calls[0][0].requests;
     expect(request.url).toBe(`/Communication/${MESSAGE_1}`);
+    expect(request.ifMatch).toBe(`W/"v-${MESSAGE_1}"`);
     const ops = JSON.parse(Buffer.from(request.resource.data, 'base64').toString());
     expect(ops).toEqual([
       {
         op: 'add',
-        path: '/meta',
-        value: {
-          tag: [
-            {
-              system: PATIENT_MESSAGE_SYSTEM,
-              code: PATIENT_MESSAGE_CODE,
-              display: 'user-1-2026-12-01T10:00:00.000Z',
-            },
-          ],
-        },
+        path: '/meta/tag',
+        value: [
+          {
+            system: PATIENT_MESSAGE_SYSTEM,
+            code: PATIENT_MESSAGE_CODE,
+            display: 'user-1-2026-12-01T10:00:00.000Z',
+          },
+        ],
       },
     ]);
   });
@@ -84,13 +85,16 @@ describe('mark-chat-messages-read', () => {
     });
 
     expect(result).toEqual({ markedCount: 0 });
-    expect(batch).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
 
   it('leaves a message someone already read untouched', async () => {
     const alreadyRead: Communication = {
       ...comm(MESSAGE_1, 'RelatedPerson/rp1'),
-      meta: { tag: [{ system: PATIENT_MESSAGE_SYSTEM, code: PATIENT_MESSAGE_CODE, display: 'user-0-earlier' }] },
+      meta: {
+        versionId: 'v1',
+        tag: [{ system: PATIENT_MESSAGE_SYSTEM, code: PATIENT_MESSAGE_CODE, display: 'user-0-earlier' }],
+      },
     };
     givenSearches([rp('rp1')], [alreadyRead, comm(MESSAGE_2, 'RelatedPerson/rp1')]);
 
@@ -101,8 +105,17 @@ describe('mark-chat-messages-read', () => {
     });
 
     expect(result).toEqual({ markedCount: 1 });
-    const requests = batch.mock.calls[0][0].requests;
+    const requests = transaction.mock.calls[0][0].requests;
     expect(requests.map((r: { url: string }) => r.url)).toEqual([`/Communication/${MESSAGE_2}`]);
+  });
+
+  it('fails as a retryable precondition error when a message changed since it was read', async () => {
+    givenSearches([rp('rp1')], [comm(MESSAGE_1, 'RelatedPerson/rp1')]);
+    transaction.mockRejectedValue({ code: 412, message: 'Precondition Failed' });
+
+    await expect(
+      performEffect(oystehr, 'user-1', { patientId: PATIENT_ID, messageIds: [MESSAGE_1], secrets })
+    ).rejects.toMatchObject({ code: APIErrorCode.PRECONDITION_FAILED, statusCode: 412 });
   });
 
   it('does nothing for a patient with no RelatedPersons', async () => {
@@ -115,6 +128,6 @@ describe('mark-chat-messages-read', () => {
     });
 
     expect(result).toEqual({ markedCount: 0 });
-    expect(batch).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
 });
