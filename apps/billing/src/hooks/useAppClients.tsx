@@ -13,7 +13,7 @@ const useApiClientsStore = create<ApiClientsState>()(() => ({
   oystehrZambda: undefined,
 }));
 
-const LOGIN_NEEDED_ERRORS = ['login_required', 'consent_required', 'interaction_required'];
+const LOGIN_NEEDED_ERRORS = ['consent_required', 'interaction_required'];
 
 export function useApiClients(): ApiClientsState {
   const token = useAuthToken();
