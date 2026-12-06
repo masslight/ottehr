@@ -77,6 +77,7 @@ export const NAIL = 'Nail Trephination (Subungual Hematoma Drainage)';
 export const NEBULIZER = 'Nebulizer Treatment';
 export const IV_LINE = 'Intravenous (IV) Catheter Placement';
 export const IV_LINE_REMOVAL = 'Intravenous (IV) Catheter Removal';
+export const NAIL_REMOVAL = 'Nail Removal (Avulsion / Matrixectomy)';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
 //  1. EAR WAX REMOVAL
@@ -972,9 +973,16 @@ export const OTHER_VISITS: Visit[] = [
     suggests: ['11740 x2'],
   },
   {
-    visit: 'The nail was taken off — a different code',
+    visit: 'The nail was taken off — chart it as its own procedure',
     procedure: NAIL,
     answers: { 'Nail removed': true },
+    suggests: [],
+    tells: 'Chart the nail removal as a Nail Removal (Avulsion / Matrixectomy) procedure.',
+  },
+  {
+    visit: 'The nail bed was repaired — a different code',
+    procedure: NAIL,
+    answers: { 'Nail bed repaired': true },
     suggests: [],
     tells: "This case needs a coder's judgment — Nail removal or nail-bed repair uses other codes.",
   },
@@ -1029,6 +1037,135 @@ export const OTHER_VISITS: Visit[] = [
     tells: 'Record whether the catheter tip was intact.',
   },
 ];
+
+// ════════════════════════════════════════════════════════════════════════════════════════════
+//  8a. NAIL REMOVAL — each nail is one line. The matrix (the tissue the nail grows from) decides
+//      the code: left intact → 11730 for the first nail and +11732 for each additional nail;
+//      destroyed (phenol or another chemical) or cut out → 11750 for that nail. Partial or complete
+//      removal does not change the code. Every line carries the modifier for its digit and side;
+//      modifier 50 is never used for digits.
+// ════════════════════════════════════════════════════════════════════════════════════════════
+//  Read the rules:
+//    Medicare RVU26A rows 11730, 11732 and 11750 — code identities: https://www.cms.gov/files/zip/rvu26a.zip
+//    NCCI MUE table — 11732 is allowed at most 4 units a day (five avulsed nails in all):
+//    https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits/medicare-ncci-medically-unlikely-edits-mues
+//    Digit modifiers: FA left thumb, F1–F4 left 2nd–5th fingers, F5 right thumb, F6–F9 right 2nd–5th
+//    fingers; TA left great toe, T1–T4 left 2nd–5th toes, T5 right great toe, T6–T9 right 2nd–5th toes.
+const nail = (
+  digit: string,
+  side: string,
+  matrix = 'left intact',
+  extent = 'complete'
+): Record<string, string | number | boolean> => ({
+  Extent: extent,
+  Digit: digit,
+  Side: side,
+  'Matrix treatment': matrix,
+});
+
+export const NAIL_REMOVAL_VISITS: Visit[] = [
+  {
+    visit: 'One ingrown great toenail edge taken off, left foot, matrix left alone — the nail grows back',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('great toe', 'left', 'left intact', 'partial – lateral border')] },
+    suggests: ['11730-TA'],
+  },
+  {
+    visit: 'Three nails avulsed: left great toe, left 2nd toe, right great toe — one line each, own modifier',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('great toe', 'left'), nail('2nd toe', 'left'), nail('great toe', 'right')] },
+    suggests: ['11730-TA', '11732-T1', '11732-T5'],
+  },
+  {
+    visit: 'A right thumbnail removed for good with phenol, 3 applications of 30 seconds',
+    procedure: NAIL_REMOVAL,
+    answers: {
+      Nails: [
+        {
+          ...nail('thumb', 'right', 'destroyed chemically (phenol)', 'partial – medial border'),
+          Applications: 3,
+          'Seconds per application': 30,
+        },
+      ],
+    },
+    suggests: ['11750-F5'],
+  },
+  {
+    visit: 'The matrix cut out surgically — the same permanent-removal code as phenol',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('little finger', 'left', 'excised surgically')] },
+    suggests: ['11750-F4'],
+  },
+  {
+    visit: 'Another chemical than phenol — still permanent removal',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('4th toe', 'right', 'destroyed chemically (other)')] },
+    suggests: ['11750-T8'],
+  },
+  {
+    visit: 'Both great toenails removed for good — two lines, never modifier 50',
+    procedure: NAIL_REMOVAL,
+    answers: {
+      Nails: [
+        nail('great toe', 'left', 'destroyed chemically (phenol)'),
+        nail('great toe', 'right', 'excised surgically'),
+      ],
+    },
+    suggests: ['11750-TA', '11750-T5'],
+  },
+  {
+    visit: 'A mixed session: left great toe matrix destroyed, right index and middle fingernails avulsed',
+    procedure: NAIL_REMOVAL,
+    answers: {
+      Nails: [
+        nail('great toe', 'left', 'destroyed chemically (phenol)'),
+        nail('index finger', 'right'),
+        nail('middle finger', 'right'),
+      ],
+    },
+    suggests: ['11750-TA', '11730-F6', '11732-F7'],
+  },
+  {
+    visit: 'Five nails avulsed — the fifth is the fourth and last 11732 Medicare allows',
+    procedure: NAIL_REMOVAL,
+    answers: {
+      Nails: [
+        nail('great toe', 'left'),
+        nail('2nd toe', 'left'),
+        nail('3rd toe', 'left'),
+        nail('great toe', 'right'),
+        nail('2nd toe', 'right'),
+      ],
+    },
+    suggests: ['11730-TA', '11732-T1', '11732-T2', '11732-T5', '11732-T6'],
+  },
+  {
+    visit: 'Six nails avulsed — only the first four additional nails are suggested, with a payer note',
+    procedure: NAIL_REMOVAL,
+    answers: {
+      Nails: [
+        nail('great toe', 'left'),
+        nail('2nd toe', 'left'),
+        nail('3rd toe', 'left'),
+        nail('great toe', 'right'),
+        nail('2nd toe', 'right'),
+        nail('3rd toe', 'right'),
+      ],
+    },
+    suggests: ['11730-TA', '11732-T1', '11732-T2', '11732-T5', '11732-T6'],
+  },
+  {
+    visit: 'The left great toe entered twice — no codes until each nail is charted once',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('great toe', 'left'), nail('great toe', 'left', 'excised surgically')] },
+    suggests: [],
+    tells: 'The left great toe nail is charted twice. Chart each nail once.',
+  },
+];
+
+/** The payer note shown with the six-nail visit above. */
+export const NAIL_REMOVAL_CAP_NOTE =
+  'Medicare allows at most 4 units of 11732 per day. Extra units are denied unless appealed with documentation.';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
 //  9. WOUND REPAIR — the code depends on where the wound is, how deep the repair was,
@@ -1333,6 +1470,18 @@ export const UNFINISHED_FORMS: { visit: string; procedure: string; answers: Form
     answers: {},
     asksFor: ['Foreign body location'],
   },
+  {
+    visit: 'The nail removal form was opened and nothing filled in — one nail sentence is waiting',
+    procedure: NAIL_REMOVAL,
+    answers: {},
+    asksFor: ['Nail 1: Extent', 'Nail 1: Digit', 'Nail 1: Side', 'Nail 1: Matrix treatment'],
+  },
+  {
+    visit: 'A first nail is complete, a second one was added with only its digit',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('great toe', 'left'), { Digit: '2nd toe' }] },
+    asksFor: ['Nail 2: Extent', 'Nail 2: Side', 'Nail 2: Matrix treatment'],
+  },
 ];
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
@@ -1347,6 +1496,7 @@ export const ALL_VISITS: Visit[] = [
   ...EKG_VISITS,
   ...BURN_VISITS,
   ...OTHER_VISITS,
+  ...NAIL_REMOVAL_VISITS,
   ...WOUND_REPAIR_VISITS,
 ];
 
@@ -1521,5 +1671,20 @@ export const CODE_CHECKS: {
     answers: { Wounds: [{ Site: 'trunk', 'Length (cm)': 2 }] },
     billed: { code: '12001' },
     verdict: 'not checked',
+  },
+  {
+    visit: 'Three nails avulsed, and the additional nails billed as one line of two units without a digit',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('great toe', 'left'), nail('2nd toe', 'left'), nail('great toe', 'right')] },
+    billed: { code: '11732', units: 2 },
+    verdict: 'not supported',
+    because: 'The answers support 11732 with modifier T1 and with modifier T5.',
+  },
+  {
+    visit: 'The same three nails, with the first nail billed with its digit',
+    procedure: NAIL_REMOVAL,
+    answers: { Nails: [nail('great toe', 'left'), nail('2nd toe', 'left'), nail('great toe', 'right')] },
+    billed: { code: '11730', modifiers: ['TA'] },
+    verdict: 'supported',
   },
 ];

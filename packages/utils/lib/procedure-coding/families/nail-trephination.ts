@@ -7,7 +7,7 @@
  */
 import { buildEvaluation, coder, missing, MueAdjudication } from '../cpt';
 import { NAIL_TREPHINATION_PTP_EDITS } from '../medicare-ptp';
-import { ProcedureFamilyModel } from '../model.types';
+import { ENTRY_SCOPE, NOTHING_TO_CITE, ProcedureFamilyModel } from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
 import { readNumber } from '../structured-fields';
 
@@ -29,7 +29,19 @@ export const nailTrephinationFamily: ProcedureFamilyModel<NailTrephinationCode> 
   ],
   codes: Object.values(NAIL_TREPHINATION_CODES),
   suggest: (facts) => {
-    if (facts.nailRemoved || facts.nailBedRepaired) return coder('Nail removal or nail-bed repair uses other codes.');
+    if (facts.nailRemoved)
+      return buildEvaluation({
+        findings: [
+          {
+            level: 'required',
+            scope: ENTRY_SCOPE,
+            evidence: NOTHING_TO_CITE,
+            message: 'Chart the nail removal as a Nail Removal (Avulsion / Matrixectomy) procedure.',
+          },
+        ],
+      });
+
+    if (facts.nailBedRepaired) return coder('Nail removal or nail-bed repair uses other codes.');
 
     const count = readNumber(facts, 'count');
 

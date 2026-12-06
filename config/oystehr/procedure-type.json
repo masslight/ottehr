@@ -5,7 +5,7 @@
       "resource": {
         "resourceType": "ValueSet",
         "url": "https://fhir.ottehr.com/ValueSet/procedure-type",
-        "version": "1.0.2",
+        "version": "1.0.3",
         "name": "Procedures - Procedure type",
         "status": "active",
         "expansion": {
@@ -50,6 +50,11 @@
               "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",
               "code": "nail-trephination",
               "display": "Nail Trephination (Subungual Hematoma Drainage)"
+            },
+            {
+              "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",
+              "code": "nail-removal",
+              "display": "Nail Removal (Avulsion / Matrixectomy)"
             },
             {
               "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",
