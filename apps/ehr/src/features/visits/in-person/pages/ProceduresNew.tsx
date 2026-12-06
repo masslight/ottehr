@@ -22,12 +22,20 @@ import { TRACKING_BOARD_QUERY_KEY } from 'src/hooks/useGetTrackingBoard';
 import { sortQuickPicks, useMergedProcedureQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
 import { useMarkDraftNavigatedAway, useProcedureStore } from 'src/state/draft-data.store';
+import { examConfig } from 'utils/lib/ottehr-config/examination';
 import { PROCEDURES_CONFIG } from 'utils/lib/ottehr-config/procedures';
 import { detectProcedureFamily } from 'utils/lib/procedure-coding/evaluate';
 import { ekgFamily } from 'utils/lib/procedure-coding/families/ekg';
+import { nebulizerFamily } from 'utils/lib/procedure-coding/families/nebulizer';
+import { mergeLungsComment, postNebulizerLungsComment } from 'utils/lib/procedure-coding/families/nebulizer-note';
 import { resolveFamilyFacts } from 'utils/lib/procedure-coding/family-support';
 import { CodeOutcomeKind, StandardProcedureField } from 'utils/lib/procedure-coding/model.types';
+import { readRows } from 'utils/lib/procedure-coding/structured-fields';
 import { CPTCodeDTO, DiagnosisDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import {
+  inHouseMedicationsMedicationApplianceRoutes,
+  MedicationOrderStatuses,
+} from 'utils/lib/types/api/medication-administration.types';
 import { ProcedureQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import { isPediatricOnDate } from 'utils/lib/utils/dateUtils';
@@ -36,11 +44,13 @@ import { QuickPickSaveDialogs } from '../../shared/components/QuickPickSaveDialo
 import { QuickPicksButton } from '../../shared/components/QuickPicksButton';
 import { useChartData } from '../../shared/hooks/useChartData';
 import { useGetAppointmentAccessibility } from '../../shared/hooks/useGetAppointmentAccessibility';
+import { useGetMedicationOrders } from '../../shared/stores/appointment/appointment.queries';
 import {
   useAppointmentData,
   useDeleteChartData,
   useSaveChartData,
 } from '../../shared/stores/appointment/appointment.store';
+import { useExamObservations } from '../../telemed/hooks/useExamObservations';
 import { CodingAssistPanel } from '../components/procedures/coding-assist/CodingAssistPanel';
 import { bestPracticeFindings, CodingFindingList } from '../components/procedures/coding-assist/CodingFindingList';
 import { DocumentationCheck } from '../components/procedures/coding-assist/DocumentationCheck';
@@ -55,6 +65,7 @@ import {
   SelectBlank,
   Sentence,
 } from '../components/procedures/narrative/InlineBlanks';
+import { InhalationOrder, NebulizerSentences } from '../components/procedures/narrative/NebulizerSentences';
 import { ProcedureDiagnosesSentence } from '../components/procedures/narrative/ProcedureDiagnosesSentence';
 import {
   DOCUMENTED_BY_OPTIONS,
@@ -64,6 +75,7 @@ import { ProcedureCodingColumn } from '../components/procedures/ProcedureCodingC
 import { ProcedureCptCodesField } from '../components/procedures/ProcedureCptCodesField';
 import { useProcedureSelectOptions } from '../components/procedures/useProcedureSelectOptions';
 import { ProcedureCodingEvaluationStateKind, useProcedureCoding } from '../hooks/useProcedureCoding';
+import { getNewMedicationOrderUrl } from '../routing/helpers';
 import { ROUTER_PATH } from '../routing/routesInPerson';
 import { procedureFormResolver, ProcedureFormValues } from './procedureFormValidation';
 import {
@@ -98,6 +110,9 @@ const CODING_COLUMN_QUERY = `@container (min-width: ${
   FORM_COLUMN_MIN_WIDTH + COLUMN_GAP_PX + CODING_COLUMN_MIN_WIDTH
 }px)`;
 const CONSENT = ['obtained', 'not obtained'];
+/** The Exam page's "Lungs comment", where a nebulizer treatment's after-treatment findings are added. */
+const LUNGS_COMMENT_FIELD =
+  Object.keys(examConfig.default.components.lungs?.components.comment ?? {})[0] ?? 'lungs-comment';
 
 const sentenceOf = (parts: (ReactElement | false)[]): ReactElement | null => {
   const shown = parts.filter((part): part is ReactElement => part !== false);
@@ -276,6 +291,46 @@ export default function ProceduresNew({
     [codingFamily, procedureFacts, state.structuredFacts]
   );
   const codingAssist = useProcedureCoding(procedureFacts);
+
+  const isNebulizer = codingFamily?.id === nebulizerFamily.id;
+  // The treatment sentences pick from this visit's inhalation orders, looked up by encounter on the server.
+  const { data: medicationOrders } = useGetMedicationOrders(
+    isNebulizer && encounter.id ? { field: 'encounterId', value: encounter.id } : { field: 'encounterIds', value: [] }
+  );
+  const inhalationOrders = useMemo(
+    (): InhalationOrder[] =>
+      (medicationOrders?.orders ?? [])
+        .filter((order) => order.route === inHouseMedicationsMedicationApplianceRoutes.INHALATION.code)
+        .map((order) => {
+          const given =
+            order.status === MedicationOrderStatuses.administered ||
+            order.status === MedicationOrderStatuses['administered-partly'];
+          const givenAt = order.effectiveDateTime ? DateTime.fromISO(order.effectiveDateTime) : undefined;
+          return {
+            id: order.id,
+            medication: [order.medicationName, order.dose, order.units].filter(Boolean).join(' '),
+            status: given
+              ? [
+                  'given',
+                  givenAt?.isValid ? givenAt.toLocaleString(DateTime.TIME_SIMPLE) : undefined,
+                  order.administeredProvider ? `by ${order.administeredProvider}` : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+              : 'not given yet',
+            given,
+            cptCodes: (order.cptCodes ?? []).map((line) => ({ code: line.code, units: line.billableUnits ?? 1 })),
+          };
+        }),
+    [medicationOrders]
+  );
+  // Read-only here: the drug's codes are billed from the medication order, never added by the procedure.
+  const medicationBilling = isNebulizer
+    ? readRows(resolvedStructuredFacts ?? {}, 'treatments')
+        .flatMap((row) => inhalationOrders.filter((order) => order.id === row.medicationOrderId))
+        .flatMap((order) => order.cptCodes.map((line) => `${line.code} ×${line.units}`))
+    : [];
+  const lungsComment = useExamObservations(LUNGS_COMMENT_FIELD);
 
   const codingEvaluations =
     codingAssist.evaluationState.kind === ProcedureCodingEvaluationStateKind.Ready
@@ -485,6 +540,17 @@ export default function ProceduresNew({
             },
           ],
         });
+      }
+
+      if (isNebulizer) {
+        // The after-treatment findings go to the Exam page's Lungs comment; the procedure owns that line, so a
+        // save replaces the one it added before (edits made to it on the Exam page included).
+        const existing = lungsComment.value.note;
+        const merged = mergeLungsComment(existing, postNebulizerLungsComment(resolvedStructuredFacts ?? {}));
+        if ((merged ?? '') !== (existing?.trim() ?? '')) {
+          if (merged) lungsComment.update({ ...lungsComment.value, field: LUNGS_COMMENT_FIELD, note: merged });
+          else lungsComment.delete(lungsComment.value);
+        }
       }
 
       void queryClient.invalidateQueries({
@@ -917,6 +983,15 @@ export default function ProceduresNew({
                         readOnly={isReadOnly}
                         isChild={isPediatricOnDate(patient?.birthDate, state.procedureDate?.toISO() ?? undefined)}
                       />
+                    ) : isNebulizer ? (
+                      <NebulizerSentences
+                        family={codingFamily}
+                        value={resolvedStructuredFacts ?? {}}
+                        onChange={(value) => updateState((state) => (state.structuredFacts = value))}
+                        readOnly={isReadOnly}
+                        orders={inhalationOrders}
+                        orderMedicationUrl={getNewMedicationOrderUrl(appointmentId ?? '')}
+                      />
                     ) : (
                       <ProcedureFamilySentences
                         family={codingFamily}
@@ -1158,6 +1233,15 @@ export default function ProceduresNew({
                     selectedCodes={state.cptCodes ?? []}
                     onAddCodes={addRecommendedCptCodes}
                   />
+
+                  {medicationBilling.length > 0 && (
+                    <Typography
+                      sx={{ fontSize: '15px', color: 'text.secondary' }}
+                      data-testid={dataTestIds.documentProcedurePage.medicationBilling}
+                    >
+                      Medication billing: {medicationBilling.join(', ')}, from In-house Medications
+                    </Typography>
+                  )}
 
                   <DocumentationCheck evaluation={codingEvaluations?.defense} suggestionVisible={suggestionVisible} />
 

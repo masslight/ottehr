@@ -51,13 +51,15 @@ export interface Visit {
   answers: FormAnswers;
   /** Codes the system must suggest, in order. Empty when it must suggest nothing. */
   suggests: string[];
-  /** The sentence shown to the provider when no code is suggested. */
+  /** The sentence shown to the provider when no code is suggested, or a payer note shown beside the codes. */
   tells?: string;
+  /** ICD-10 codes on the procedure, for the families that need a diagnosis before they suggest a code. */
+  diagnoses?: string[];
 }
 
 export type FormAnswers = Record<
   string,
-  string | number | boolean | string[] | Record<string, string | number | boolean>[]
+  string | number | boolean | string[] | Record<string, string | number | boolean | string[]>[]
 >;
 
 // The names below are exactly what the provider sees in the procedure-type dropdown.
@@ -826,8 +828,7 @@ export const BURN_VISITS: Visit[] = [
 //    https://www.cms.gov/files/document/04-chapter4-ncci-medicare-policy-manual-2026-final.pdf
 //    Nail trephination — NCCI Chapter 3 and RVU26A row 11740:
 //    https://www.cms.gov/files/document/03-chapter3-ncci-medicare-policy-manual-2026-final.pdf
-//    Nebulizer and IV placement — NCCI Chapter 11 §J.7–8 (one treatment per episode) and §B.4
-//    (the IV line is part of the administration it serves):
+//    IV placement — NCCI Chapter 11 §B.4 (the IV line is part of the administration it serves):
 //    https://www.cms.gov/files/document/11-chapter11a-ncci-medicare-policy-manual-2026-final.pdf
 export const OTHER_VISITS: Visit[] = [
   {
@@ -979,26 +980,6 @@ export const OTHER_VISITS: Visit[] = [
     tells: "This case needs a coder's judgment — Nail removal or nail-bed repair uses other codes.",
   },
   {
-    visit: 'One breathing treatment given',
-    procedure: NEBULIZER,
-    answers: {},
-    suggests: ['94640'],
-  },
-  {
-    visit: 'Two separate breathing treatments the same day',
-    procedure: NEBULIZER,
-    answers: { 'Episodes of care': 2 },
-    suggests: ['94640', '94640-76'],
-  },
-  {
-    visit: 'Continuous breathing treatment lasting over an hour',
-    procedure: NEBULIZER,
-    answers: { 'Continuous treatment over one hour': true },
-    suggests: [],
-    tells:
-      "This case needs a coder's judgment — Continuous inhalation treatment lasting over one hour is coded separately.",
-  },
-  {
     visit: 'A drip line put in and nothing else — charting it is the documentation',
     procedure: IV_LINE,
     answers: {},
@@ -1031,7 +1012,176 @@ export const OTHER_VISITS: Visit[] = [
 ];
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
-//  9. WOUND REPAIR — the code depends on where the wound is, how deep the repair was,
+//  9. BREATHING TREATMENTS (NEBULIZER)
+// ════════════════════════════════════════════════════════════════════════════════════════════
+//  Read the rules:
+//    NCCI Chapter 11 §J.7–8 — one 94640 per episode, modifier 76 for a separate episode later the
+//    same day, and 94644/94645 for continuous or back-to-back treatment "exceeding one hour" (so
+//    exactly 60 minutes is still 94640):
+//    https://www.cms.gov/files/document/11-chapter11a-ncci-medicare-policy-manual-2026-final.pdf
+//    NCCI MUE table — 94640 at most 4 units a day, 94645 at most 2:
+//    https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits/medicare-ncci-medically-unlikely-edits-mues
+//    A code is suggested only once the visit is documented: a diagnosis, the drug, device and times
+//    of each treatment, the findings before and after, and the response. The drug's own code stays
+//    on the medication order.
+const ASTHMA = ['J45.901'];
+const BREATHING_BEFORE: FormAnswers = {
+  'Before treatment: SpO2 (%)': 91,
+  'Before treatment: Breath sounds': ['expiratory wheezes'],
+  'Before treatment: Work of breathing': 'moderately increased (retractions)',
+};
+const BREATHING_AFTER: FormAnswers = {
+  'After treatment: SpO2 (%)': 96,
+  'After treatment: Breath sounds': ['expiratory wheezes'],
+  'After treatment: Work of breathing': 'mildly increased',
+  Response: 'improved',
+};
+const albuterol = (start: string, stop: string): Record<string, string> => ({
+  Medication: 'albuterol 2.5 mg',
+  Device: 'mask',
+  'Start time': start,
+  'End time': stop,
+});
+const BREATHING_VISIT: FormAnswers = { ...BREATHING_BEFORE, ...BREATHING_AFTER };
+const CAP_94640 =
+  'Medicare allows at most 4 units of 94640 per day. Extra units are denied unless appealed with documentation.';
+const CAP_94645 =
+  'Medicare allows at most 2 units of 94645 per day. Extra units are denied unless appealed with documentation.';
+export const NEBULIZER_VISITS: Visit[] = [
+  {
+    visit: 'One ten-minute breathing treatment, fully documented',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('19:05', '19:15')] },
+    suggests: ['94640'],
+  },
+  {
+    visit: 'Three back-to-back treatments adding up to 45 minutes — still one code',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: {
+      ...BREATHING_VISIT,
+      Treatments: [albuterol('19:00', '19:15'), albuterol('19:15', '19:30'), albuterol('19:30', '19:45')],
+    },
+    suggests: ['94640'],
+  },
+  {
+    visit: 'Exactly sixty minutes of back-to-back treatment — not yet the continuous code',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('19:00', '19:30'), albuterol('19:30', '20:00')] },
+    suggests: ['94640'],
+  },
+  {
+    visit: 'Sixty-one minutes of back-to-back treatment — the continuous code takes over',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('19:00', '19:30'), albuterol('19:30', '20:01')] },
+    suggests: ['94644'],
+  },
+  {
+    visit: 'Ninety minutes of continuous treatment — the first hour only',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('19:00', '20:30')] },
+    suggests: ['94644'],
+  },
+  {
+    visit: 'Ninety-one minutes — the first additional hour is earned',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('19:00', '20:31')] },
+    suggests: ['94644', '94645'],
+  },
+  {
+    visit: 'A hundred and fifty minutes — still one additional hour',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('18:00', '20:30')] },
+    suggests: ['94644', '94645'],
+  },
+  {
+    visit: 'A hundred and fifty-one minutes — two additional hours',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('18:00', '20:31')] },
+    suggests: ['94644', '94645 x2'],
+  },
+  {
+    visit: 'Four hours of continuous treatment — Medicare stops at two additional hours',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('16:00', '20:00')] },
+    suggests: ['94644', '94645 x2'],
+    tells: CAP_94645,
+  },
+  {
+    visit: 'Two separate breathing treatments the same day',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, 'Episodes of care': 2, Treatments: [albuterol('19:05', '19:15')] },
+    suggests: ['94640', '94640-76'],
+  },
+  {
+    visit: 'Five separate episodes — Medicare stops at four units',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, 'Episodes of care': 5, Treatments: [albuterol('19:05', '19:15')] },
+    suggests: ['94640', '94640-76 x3'],
+    tells: CAP_94640,
+  },
+  {
+    visit: 'Over an hour of continuous treatment, then a separate episode later that day',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, 'Episodes of care': 2, Treatments: [albuterol('09:00', '10:15')] },
+    suggests: ['94644', '94640-76'],
+  },
+  {
+    visit: 'A treatment and then inhaler teaching — a different device is a separate service',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, 'Device teaching': 'MDI with spacer', Treatments: [albuterol('19:05', '19:15')] },
+    suggests: ['94640', '94664'],
+  },
+  {
+    visit: 'A treatment and then nebulizer teaching — the same device is part of the treatment',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, 'Device teaching': 'nebulizer', Treatments: [albuterol('19:05', '19:15')] },
+    suggests: ['94640'],
+  },
+  {
+    visit: 'Sputum induction — no before/after findings needed',
+    procedure: NEBULIZER,
+    diagnoses: ['R05.9'],
+    answers: {
+      'Treatment context': 'sputum induction',
+      Treatments: [
+        { Medication: 'hypertonic saline 3%', Device: 'mouthpiece', 'Start time': '10:00', 'End time': '10:15' },
+      ],
+    },
+    suggests: ['94640'],
+  },
+  {
+    visit: 'A procedure saved before treatment times were recorded, with "over one hour" ticked',
+    procedure: NEBULIZER,
+    answers: { 'Continuous treatment over one hour': true },
+    suggests: [],
+    tells:
+      "This case needs a coder's judgment — Continuous inhalation treatment lasting over one hour is coded separately.",
+  },
+  {
+    visit: 'No breathing treatment was given',
+    procedure: NEBULIZER,
+    answers: { 'Treatment context': 'no treatment' },
+    suggests: [],
+    tells: 'No inhalation treatment documented.',
+  },
+];
+
+// ════════════════════════════════════════════════════════════════════════════════════════════
+//  10. WOUND REPAIR — the code depends on where the wound is, how deep the repair was,
 //     and how long the wound is. Read each table as: this site, this length → this code.
 //     A length is the first length that falls into that band.
 // ════════════════════════════════════════════════════════════════════════════════════════════
@@ -1159,7 +1309,7 @@ export const WOUND_REPAIR_VISITS: Visit[] = [
 ];
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
-//  10. WHEN THE FORM IS NOT FINISHED — the system must ask, never guess.
+//  11. WHEN THE FORM IS NOT FINISHED — the system must ask, never guess.
 //      Each line: what is left blank → the exact sentence the provider must see.
 // ════════════════════════════════════════════════════════════════════════════════════════════
 //  No outside source to read here: this is the product rule that the system asks rather than
@@ -1333,10 +1483,27 @@ export const UNFINISHED_FORMS: { visit: string; procedure: string; answers: Form
     answers: {},
     asksFor: ['Foreign body location'],
   },
+  {
+    visit: 'A breathing treatment with the drug and times, but no findings before or after',
+    procedure: NEBULIZER,
+    answers: {
+      Treatments: [{ Medication: 'albuterol 2.5 mg', Device: 'mask', 'Start time': '19:05', 'End time': '19:15' }],
+    },
+    asksFor: [
+      'Diagnosis',
+      'Before treatment: SpO2 (%)',
+      'Before treatment: Breath sounds',
+      'Before treatment: Work of breathing',
+      'After treatment: SpO2 (%)',
+      'After treatment: Breath sounds',
+      'After treatment: Work of breathing',
+      'Response',
+    ],
+  },
 ];
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
-//  11. EVERY VISIT IN ONE LIST — the tests run this list from top to bottom.
+//  12. EVERY VISIT IN ONE LIST — the tests run this list from top to bottom.
 // ════════════════════════════════════════════════════════════════════════════════════════════
 export const ALL_VISITS: Visit[] = [
   ...EAR_WAX,
@@ -1347,11 +1514,12 @@ export const ALL_VISITS: Visit[] = [
   ...EKG_VISITS,
   ...BURN_VISITS,
   ...OTHER_VISITS,
+  ...NEBULIZER_VISITS,
   ...WOUND_REPAIR_VISITS,
 ];
 
 // ════════════════════════════════════════════════════════════════════════════════════════════
-//  12. CHECKING THE CODES ALREADY ON THE BILL
+//  13. CHECKING THE CODES ALREADY ON THE BILL
 //      The first table above is about what the system SUGGESTS. This one is the other direction:
 //      the provider has put a code on the visit, and the system says whether the answers back it up.
 //
@@ -1368,6 +1536,7 @@ export const CODE_CHECKS: {
   visit: string;
   procedure: string;
   answers: FormAnswers;
+  diagnoses?: string[];
   billed: { code: string; units?: number; modifiers?: string[] };
   verdict: 'supported' | 'not supported' | 'not checked';
   because?: string;
@@ -1521,5 +1690,14 @@ export const CODE_CHECKS: {
     answers: { Wounds: [{ Site: 'trunk', 'Length (cm)': 2 }] },
     billed: { code: '12001' },
     verdict: 'not checked',
+  },
+  {
+    visit: 'Seventy-five minutes of back-to-back treatment, but the single-treatment code was billed',
+    procedure: NEBULIZER,
+    diagnoses: ASTHMA,
+    answers: { ...BREATHING_VISIT, Treatments: [albuterol('19:00', '20:15')] },
+    billed: { code: '94640' },
+    verdict: 'not supported',
+    because: 'The answers support 94644 instead.',
   },
 ];
