@@ -3,7 +3,7 @@
  * https://www.acepnow.com/article/coding-wizard-how-to-document-burn-treatment/
  * Full licensed CPT 2026 guideline verification remains outstanding.
  */
-import { buildEvaluation, coder, DailyUnitLimits, missing, MueAdjudication } from '../cpt';
+import { buildEvaluation, candidate, DailyUnitLimits, missing, MueAdjudication } from '../cpt';
 import { BURN_TREATMENT_PTP_EDITS } from '../medicare-ptp';
 import { FamilyEvaluation, ProcedureFamilyModel } from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
@@ -77,10 +77,49 @@ const BURN_DAILY_LIMITS: DailyUnitLimits<BurnTreatmentCode> = {
 function suggestBurnTreatment(facts: StructuredFacts): FamilyEvaluation {
   if (!facts.degree) return missing('Deepest burn degree treated');
 
-  // Product coverage: this family implements local first-degree/partial-thickness treatment only.
-  // Full-thickness care needs a different coding pathway; the degree alone cannot choose that procedure.
+  // Coding policy (dabrams, 2026-12-05): these codes describe the escharotomy, debridement and eschar removal a
+  // full-thickness burn may need; no source says what dressing-only care bills, so the form cannot pick one.
   if (facts.degree === BURN_DEGREE.FullThickness)
-    return coder('Treatment of a full-thickness burn is coded outside the local burn treatment codes.');
+    return buildEvaluation({
+      possible: {
+        summary:
+          '16020–16030 are for partial-thickness burns. Full-thickness care uses the codes below. Dressing-only care with referral has no burn code.',
+        candidates: [
+          candidate(
+            '16035',
+            'Escharotomy, initial incision',
+            'Escharotomy (cutting through eschar, the hard dead skin of a deep burn): first cut'
+          ),
+          candidate(
+            '16036',
+            'Escharotomy, each additional incision',
+            'Escharotomy (cutting through eschar, the hard dead skin of a deep burn): each additional cut',
+            '16035'
+          ),
+          candidate(
+            '11042',
+            'Debridement, subcutaneous tissue, first 20 sq cm',
+            'Burn tissue debrided (cut away) down to the fat under the skin: first 20 sq cm'
+          ),
+          candidate(
+            '11045',
+            'Debridement, subcutaneous tissue, each additional 20 sq cm',
+            'Burn tissue debrided (cut away) down to the fat under the skin: each additional 20 sq cm',
+            '11042'
+          ),
+          candidate(
+            '15002',
+            'Surgical preparation of graft site, trunk, arms or legs',
+            'Eschar cut away to prepare a skin graft site: trunk, arms or legs'
+          ),
+          candidate(
+            '15004',
+            'Surgical preparation of graft site, face, hands, feet or genitalia',
+            'Eschar cut away to prepare a skin graft site: face, scalp, eyelids, mouth, neck, ears, hands, feet or genitalia'
+          ),
+        ],
+      },
+    });
 
   // ACEP source above, CPT 16000 paragraph: first-degree local treatment.
   // Product assumption: initial treatment, with no extra initial/follow-up attestation on the form.

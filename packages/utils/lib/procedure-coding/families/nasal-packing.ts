@@ -3,7 +3,7 @@
  * Original, Ch.V: "Control of bleeding is an integral component of endoscopic procedures, and is not separately reportable."
  * https://www.cms.gov/files/document/05-chapter5-ncci-medicare-policy-manual-2026-final.pdf
  */
-import { buildEvaluation, coder, CPT_MODIFIERS, missing, MueAdjudication, noCode } from '../cpt';
+import { buildEvaluation, CPT_MODIFIERS, lateralityModifiers, missing, MueAdjudication, noCode } from '../cpt';
 import { NASAL_PACKING_PTP_EDITS } from '../medicare-ptp';
 import { CodeSuggestion, ProcedureFamilyModel } from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
@@ -14,8 +14,11 @@ const NASAL_PACKING_CODES = {
   ExtensiveAnteriorControl: '30903',
   InitialPosteriorControl: '30905',
   RepeatPosteriorControl: '30906',
+  EndoscopicControl: '31238',
 } as const;
 type NasalPackingCode = (typeof NASAL_PACKING_CODES)[keyof typeof NASAL_PACKING_CODES];
+
+const TREATED_EFFORTS: readonly unknown[] = ['limited', 'extensive'];
 
 const fields: readonly CodingField[] = [
   {
@@ -83,7 +86,27 @@ export const nasalPackingFamily: ProcedureFamilyModel<NasalPackingCode> = {
     // NCCI Ch.V: control during the causative procedure is included; endoscopic control has its own pathway.
     if (facts.procedureCaused) return noCode('Bleeding control is included in the procedure that caused it.');
 
-    if (facts.endoscope) return coder('Endoscopic bleeding control needs a different procedure code.');
+    // Endoscopic control replaces the packing codes (30901–30906). A side counts when its anterior treatment is
+    // limited or extensive, or when the posterior side names it.
+    if (facts.endoscope) {
+      const treated = (side: 'left' | 'right'): boolean =>
+        TREATED_EFFORTS.includes(facts[side === 'left' ? 'leftEffort' : 'rightEffort']) ||
+        (facts.posterior !== 'none' && (facts.posteriorSide === side || facts.posteriorSide === 'both'));
+      const left = treated('left');
+      const right = treated('right');
+
+      return buildEvaluation({
+        suggestions: [
+          {
+            code: NASAL_PACKING_CODES.EndoscopicControl,
+            display: 'Nasal endoscopy with control of hemorrhage',
+            justification: 'Bleeding controlled through an endoscope.',
+            units: 1,
+            modifiers: lateralityModifiers(left && right ? 'both' : left ? 'left' : right ? 'right' : undefined),
+          },
+        ],
+      });
+    }
 
     const lines: CodeSuggestion[] = [];
 
@@ -172,15 +195,20 @@ export const nasalPackingFamily: ProcedureFamilyModel<NasalPackingCode> = {
       maxUnits: 1,
       adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
     },
+    [NASAL_PACKING_CODES.EndoscopicControl]: {
+      maxUnits: 1,
+      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+    },
   },
+  // The packing reminders describe 30901–30906, so they stay off when the endoscope code is suggested.
   documentationChecklist: (facts) => [
     'Record bleeding source and side, cautery/packing method and materials, whether packing remained in place, control achieved and follow-up.',
-    ...(facts.leftEffort === 'extensive' || facts.rightEffort === 'extensive'
+    ...((facts.leftEffort === 'extensive' || facts.rightEffort === 'extensive') && !facts.endoscope
       ? [
           'Describe failed initial control, repeated cautery or layered/deeper packing; a tampon or balloon alone does not establish extensive treatment.',
         ]
       : []),
-    ...(facts.posterior === 'repeat'
+    ...(facts.posterior === 'repeat' && !facts.endoscope
       ? ['Reference prior control of the same posterior bleed and describe recurrence and repeat treatment.']
       : []),
   ],

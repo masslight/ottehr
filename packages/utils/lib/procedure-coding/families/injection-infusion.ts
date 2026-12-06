@@ -16,19 +16,30 @@
  *  - Claims Processing Manual Ch.12 §30.5.E (Rev. 13012, eff. 2025-01-01): "The physician may report the
  *    infusion code for 'each additional hour' only if the infusion interval is greater than 30 minutes beyond
  *    the 1 hour increment." Stated generically for every "each additional hour" code; §30.5.A names Hydration
- *    as one of the three categories the section governs.
+ *    as one of the three categories the section governs. The same section gives the initial code to the
+ *    "key or primary reason for the encounter", whatever order the administrations came in.
  *  - Noridian JE A54635, Billing and Coding: Hydration Services (current version effective 2025-09-25):
  *    "a minimum time duration of 31 minutes of hydration infusion is required to report the service."
- * Deliberately NOT implemented: the initial-code hierarchy for an encounter mixing hydration with a drug
- * administration. CMS states only that one initial code owns the encounter (Ch.12 §30.5.E, "key or primary
- * reason for the encounter") and that an add-on may be billed under an initial code from another section --
- * stated in the deleted 90760/90761 numbering. How hydration hours are then counted is not settled in either
- * source, so that combination is handed to a coder rather than guessed.
+ *  - Medicare NCCI add-on code edits (practitioner): the base codes each add-on may be billed with.
+ *    https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits/medicare-ncci-add-code-edits
+ * Hydration with a drug administration: the administration marked "Primary reason for visit" takes the initial
+ * code (Ch.12 §30.5.E). Hydration minutes concurrent with a drug infusion are dropped (§B.6); the rest take
+ * 96361 when a medication is primary, or 96360 (+96361) when the hydration is primary and 31 minutes remain.
+ * Coding policy (dabrams, 2026-12-05): with fewer than 31 minutes left the hydration isn't billable, so the
+ * first push (row order) or the first drug infusion (start order) is the only initial service left.
  */
 import { buildEvaluation, coder, CPT_MODIFIERS, missing, MueAdjudication, noCode } from '../cpt';
 import { INJECTION_INFUSION_PTP_EDITS } from '../medicare-ptp';
-import { CodeSuggestion, FamilyEvaluation, LegacyProcedureFields, ProcedureFamilyModel } from '../model.types';
+import {
+  CodeSuggestion,
+  ENTRY_SCOPE,
+  Finding,
+  LegacyProcedureFields,
+  NOTHING_TO_CITE,
+  ProcedureFamilyModel,
+} from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
+import { CODING_SOURCES } from '../sources';
 import { CodingField, readRows, ScalarCodingField } from '../structured-fields';
 
 const INJECTION_INFUSION_CODES = {
@@ -36,13 +47,48 @@ const INJECTION_INFUSION_CODES = {
   AdditionalHydrationHour: '96361',
   InitialIvInfusion: '96365',
   AdditionalInfusionHour: '96366',
+  SequentialInfusionNewDrug: '96367',
+  ConcurrentInfusion: '96368',
   IntramuscularOrSubcutaneousInjection: '96372',
   InitialIvPush: '96374',
+  SequentialPushNewDrug: '96375',
   NormalSaline1000: 'J7030',
   NormalSaline500: 'J7040',
   NormalSaline250: 'J7050',
 } as const;
 type InjectionInfusionCode = (typeof INJECTION_INFUSION_CODES)[keyof typeof INJECTION_INFUSION_CODES];
+
+/** Medicare add-on code edits (practitioner): an add-on is backed by any one of these base codes. */
+const ADD_ON_BASE_CODES = {
+  [INJECTION_INFUSION_CODES.AdditionalHydrationHour]: [
+    INJECTION_INFUSION_CODES.InitialHydration,
+    INJECTION_INFUSION_CODES.InitialIvInfusion,
+    INJECTION_INFUSION_CODES.InitialIvPush,
+  ],
+  [INJECTION_INFUSION_CODES.AdditionalInfusionHour]: [
+    INJECTION_INFUSION_CODES.InitialHydration,
+    INJECTION_INFUSION_CODES.InitialIvInfusion,
+    INJECTION_INFUSION_CODES.SequentialInfusionNewDrug,
+  ],
+  [INJECTION_INFUSION_CODES.SequentialInfusionNewDrug]: [
+    INJECTION_INFUSION_CODES.InitialHydration,
+    INJECTION_INFUSION_CODES.InitialIvInfusion,
+    INJECTION_INFUSION_CODES.InitialIvPush,
+  ],
+  [INJECTION_INFUSION_CODES.ConcurrentInfusion]: [
+    INJECTION_INFUSION_CODES.InitialHydration,
+    INJECTION_INFUSION_CODES.InitialIvInfusion,
+    INJECTION_INFUSION_CODES.AdditionalInfusionHour,
+  ],
+  [INJECTION_INFUSION_CODES.SequentialPushNewDrug]: [
+    INJECTION_INFUSION_CODES.InitialHydration,
+    INJECTION_INFUSION_CODES.InitialIvInfusion,
+    INJECTION_INFUSION_CODES.InitialIvPush,
+  ],
+} as const;
+
+/** A saline bag is billed with the hydration service it belongs to. */
+const HYDRATION_CODES = [INJECTION_INFUSION_CODES.InitialHydration, INJECTION_INFUSION_CODES.AdditionalHydrationHour];
 
 const SALINE_CODE_BY_VOLUME: Record<string, InjectionInfusionCode> = {
   '250 mL': INJECTION_INFUSION_CODES.NormalSaline250,
@@ -78,12 +124,6 @@ const administrationFields: ScalarCodingField[] = [
     kind: 'checkbox',
     defaultValue: false,
   },
-  {
-    key: 'distinctService',
-    label: 'Separate IM/SC service from IV administration',
-    kind: 'checkbox',
-    defaultValue: false,
-  },
 ];
 for (const field of administrationFields) {
   if (['start', 'stop', 'event'].includes(field.key))
@@ -95,7 +135,7 @@ for (const field of administrationFields) {
       facts.route === ADMINISTRATION_ROUTE.IvPush ||
       facts.route === ADMINISTRATION_ROUTE.IvHydration;
   if (field.key === 'salineVolume') field.visible = (facts) => facts.route === ADMINISTRATION_ROUTE.IvHydration;
-  if (['event', 'separateInitial', 'distinctService'].includes(field.key)) field.details = true;
+  if (['event', 'separateInitial'].includes(field.key)) field.details = true;
   field.neededForCoding = ['route', 'drug', 'site', 'start', 'stop'].includes(field.key);
 }
 const fields: CodingField[] = [
@@ -119,6 +159,8 @@ const ADDITIONAL_HOUR_MIN_MINUTES = 31;
 const MIN_HYDRATION_MINUTES = 31;
 const FIRST_ADDITIONAL_HOUR_MINUTES = MINUTES_PER_HOUR + ADDITIONAL_HOUR_MIN_MINUTES;
 
+const HYDRATION_KEY = 'hydration';
+
 interface InfusionInterval {
   startMinutes: number;
   endMinutes: number;
@@ -131,14 +173,22 @@ interface AdministrationEvent {
   minutes: number;
   primary: boolean;
   separate: boolean;
-  distinct: boolean;
   intervals: InfusionInterval[];
   salineVolumes: string[];
+  /** Index of the first form row, so pushes (which have no times) keep the order they were listed in. */
+  order: number;
 }
 
 /** Hydration is timed exactly like a therapeutic infusion: elapsed clock time from start to stop. */
 const isTimedInfusion = (route: unknown): boolean =>
   route === ADMINISTRATION_ROUTE.IvInfusion || route === ADMINISTRATION_ROUTE.IvHydration;
+
+/** Ch.12 §30.5: an infusion of 15 minutes or less is a push, tested on the administration after joining. */
+const isPush = (event: AdministrationEvent): boolean =>
+  event.route === ADMINISTRATION_ROUTE.IvPush || event.minutes <= MAX_IV_PUSH_MINUTES;
+
+/** "Same drug" ignores capital letters and spaces at the start or end. */
+const drugKey = (drug: unknown): string => String(drug).trim().toLowerCase();
 
 export function clockMinutes(value: unknown): number | undefined {
   if (typeof value !== 'string' || !/^\d{2}:\d{2}$/.test(value)) return undefined;
@@ -157,56 +207,35 @@ export function infusionMinutes(start: unknown, stop: unknown): number | undefin
   return stopMinutes > startMinutes ? stopMinutes - startMinutes : stopMinutes + MINUTES_PER_DAY - startMinutes;
 }
 
-/**
- * Hydration alone in the encounter. A54635 sets the 31-minute floor; Ch.12 §30.5.E allows an additional
- * hour only when the interval runs more than 30 minutes past the previous hour, which is the same
- * arithmetic the therapeutic infusion uses below.
- */
-function suggestHydration(events: AdministrationEvent[]): FamilyEvaluation {
-  if (events.length > 1) return coder('Separate fluid replacements in one visit need a coder to assign the codes.');
-
-  const minutes = events[0].minutes;
-
-  if (minutes < MIN_HYDRATION_MINUTES)
-    return noCode('Fluid replacement shorter than 31 minutes is not reported separately.');
-
-  const lines: CodeSuggestion[] = [
-    {
-      code: INJECTION_INFUSION_CODES.InitialHydration,
-      display: 'Initial hydration infusion',
-      justification: `Hydration: ${minutes} minutes.`,
-      units: 1,
-      modifiers: [],
-    },
-  ];
-
-  if (minutes >= FIRST_ADDITIONAL_HOUR_MINUTES)
-    lines.push({
-      requiresCode: INJECTION_INFUSION_CODES.InitialHydration,
-      code: INJECTION_INFUSION_CODES.AdditionalHydrationHour,
-      display: 'Additional hydration hour',
-      justification: 'Additional elapsed hydration time.',
-      units: Math.floor((minutes - ADDITIONAL_HOUR_MIN_MINUTES) / MINUTES_PER_HOUR),
-      modifiers: [],
-    });
-
-  for (const volume of events[0].salineVolumes)
-    lines.push({
-      requiresCode: INJECTION_INFUSION_CODES.InitialHydration,
-      code: SALINE_CODE_BY_VOLUME[volume],
-      display: `Normal saline infusion, ${volume}`,
-      justification: 'Normal saline given as hydration.',
-      units: 1,
-      modifiers: [],
-    });
-
-  return buildEvaluation({
-    suggestions: lines,
-    payerNotes: [
-      'Fluid given only to keep a line open, or as the carrier for a medication, is not reported separately.',
-    ],
-  });
+/** Compare adjacent dates as well, because an interval may cross midnight. */
+function overlaps(a: readonly InfusionInterval[], b: readonly InfusionInterval[]): boolean {
+  return a.some((x) =>
+    b.some((y) =>
+      [-MINUTES_PER_DAY, 0, MINUTES_PER_DAY].some(
+        (dayOffset) => x.startMinutes + dayOffset < y.endMinutes && x.endMinutes + dayOffset > y.startMinutes
+      )
+    )
+  );
 }
+
+/** The clock minutes the intervals cover, so bags running at the same time count once. */
+function coveredMinutes(intervals: readonly InfusionInterval[]): Set<number> {
+  const covered = new Set<number>();
+  for (const { startMinutes, endMinutes } of intervals)
+    for (let minute = startMinutes; minute < endMinutes; minute++) covered.add(minute % MINUTES_PER_DAY);
+  return covered;
+}
+
+const startOf = (event: AdministrationEvent): number =>
+  Math.min(...event.intervals.map((interval) => interval.startMinutes));
+
+/** Start order; ties go to the row listed first. */
+const byStart = (events: AdministrationEvent[]): AdministrationEvent[] =>
+  [...events].sort((a, b) => startOf(a) - startOf(b) || a.order - b.order);
+
+/** Ch.12 §30.5: each additional hour needs more than 30 minutes beyond the prior hour. */
+const additionalHours = (minutes: number): number =>
+  minutes >= FIRST_ADDITIONAL_HOUR_MINUTES ? Math.floor((minutes - ADDITIONAL_HOUR_MIN_MINUTES) / MINUTES_PER_HOUR) : 0;
 
 export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode> = {
   codePairEdits: INJECTION_INFUSION_PTP_EDITS,
@@ -224,6 +253,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
     if (!rows.length) return missing('Administrations');
 
     const events = new Map<string, AdministrationEvent>();
+    const groupKeys = new Map<string, string>();
 
     for (const [i, row] of rows.entries()) {
       // Name the row as the form numbers it, and name only what is actually unanswered: several
@@ -248,109 +278,98 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
             .concat(row.start && row.stop ? [inRow('Start'), inRow('Stop')] : [])
         );
 
-      const key = isTimedInfusion(row.route) && row.event ? `group:${String(row.event)}` : `row:${i}`;
+      // One administration: all hydration rows together, and infusion rows of the same drug at the same site.
+      const key =
+        row.route === ADMINISTRATION_ROUTE.IvHydration
+          ? HYDRATION_KEY
+          : row.route === ADMINISTRATION_ROUTE.IvInfusion
+          ? `infusion:${drugKey(row.drug)}|${String(row.site)}`
+          : `row:${i}`;
 
-      const existing = events.get(key);
-
-      if (
-        existing &&
-        (existing.route !== row.route ||
-          existing.drug !== row.drug ||
-          existing.site !== row.site ||
-          !isTimedInfusion(row.route))
-      ) {
-        return missing('Consistent drug, route and site within one infusion group');
+      // Rows the provider puts in one group are joined too, so they must describe one administration.
+      if (isTimedInfusion(row.route) && row.event) {
+        const group = String(row.event);
+        if (groupKeys.has(group) && groupKeys.get(group) !== key)
+          return missing('Consistent drug, route and site within one infusion group');
+        groupKeys.set(group, key);
       }
 
-      const event = existing ?? {
+      const event = events.get(key) ?? {
         route: String(row.route),
-        drug: String(row.drug),
+        drug: drugKey(row.drug),
         site: String(row.site ?? ''),
         minutes: 0,
         primary: false,
         separate: false,
-        distinct: false,
         intervals: [],
         salineVolumes: [],
+        order: i,
       };
 
       if (isTimedInfusion(row.route)) {
         const startMinutes = clockMinutes(row.start)!;
-        const endMinutes = startMinutes + minutes;
+        const interval = { startMinutes, endMinutes: startMinutes + minutes };
 
-        // Compare adjacent dates as well, because an interval may cross midnight.
-        const overlapsPreviousSegment = event.intervals.some((interval) =>
-          [-MINUTES_PER_DAY, 0, MINUTES_PER_DAY].some(
-            (dayOffset) =>
-              startMinutes + dayOffset < interval.endMinutes && endMinutes + dayOffset > interval.startMinutes
-          )
-        );
-        if (overlapsPreviousSegment) return missing('Non-overlapping intervals within an administration');
-        event.intervals.push({ startMinutes, endMinutes });
+        // Bags of fluid may run at the same time; one drug's segments may not.
+        if (row.route === ADMINISTRATION_ROUTE.IvInfusion && overlaps([interval], event.intervals))
+          return missing('Non-overlapping intervals within an administration');
+        event.intervals.push(interval);
       }
 
       event.minutes += minutes;
       event.primary ||= row.primary === true;
       event.separate ||= row.separateInitial === true;
-      event.distinct ||= row.distinctService === true;
       if (row.salineVolume) event.salineVolumes.push(String(row.salineVolume));
       events.set(key, event);
     }
+
+    const hydration = events.get(HYDRATION_KEY);
+
+    if (hydration) hydration.minutes = coveredMinutes(hydration.intervals).size;
     if ([...events.values()].some((event) => event.minutes > MAX_INFUSION_MINUTES)) return missing('Start', 'Stop');
 
     const everyEvent = [...events.values()];
-    const hydration = everyEvent.filter((event) => event.route === ADMINISTRATION_ROUTE.IvHydration);
-    const all = everyEvent.filter((event) => event.route !== ADMINISTRATION_ROUTE.IvHydration);
+    const injections = everyEvent.filter((event) => event.route === ADMINISTRATION_ROUTE.IntramuscularOrSubcutaneous);
+    const meds = everyEvent.filter(
+      (event) => event.route === ADMINISTRATION_ROUTE.IvPush || event.route === ADMINISTRATION_ROUTE.IvInfusion
+    );
+    const ivAdministrations = [...meds, ...(hydration ? [hydration] : [])];
+    const drugInfusions = meds.filter((event) => !isPush(event));
 
-    // NCCI XI §B.6: hydration concurrent with other drug administration is not separately reportable, and
-    // §B.5 makes the fluid carrying a drug incidental. Where the two are sequential, one initial code still
-    // owns the encounter (Ch.12 §30.5.E) but the hour counting for the other service is unsettled.
-    if (hydration.length && all.length)
-      return coder('Fluid replacement given alongside a medication in this visit needs a coder to assign the codes.');
+    // NCCI XI §B.6: hydration minutes concurrent with a drug infusion are not reportable; §B.5 makes the fluid
+    // carrying a drug incidental, so only hydration rows count at all.
+    const drugMinutes = coveredMinutes(drugInfusions.flatMap((event) => event.intervals));
+    const hydrationMinutes = hydration
+      ? [...coveredMinutes(hydration.intervals)].filter((minute) => !drugMinutes.has(minute)).length
+      : 0;
+    const hydrationBillable = hydrationMinutes >= MIN_HYDRATION_MINUTES;
 
-    if (hydration.length) return suggestHydration(hydration);
+    if (hydration && !meds.length && !hydrationBillable)
+      return noCode('Fluid replacement shorter than 31 minutes is not reported separately.');
 
-    const iv = all.filter((event) => event.route !== ADMINISTRATION_ROUTE.IntramuscularOrSubcutaneous);
-    const markedPrimary = iv.filter((event) => event.primary);
+    // Ch.12 §30.5.E: the initial code goes to the primary reason for the visit, whatever order the rows came in.
+    const markedPrimary = ivAdministrations.filter((event) => event.primary);
     let primary: AdministrationEvent | undefined;
 
-    if (iv.length === 1) primary = iv[0];
+    if (ivAdministrations.length === 1) primary = ivAdministrations[0];
     else if (markedPrimary.length === 1) primary = markedPrimary[0];
 
-    if (iv.length > 1 && !primary) return missing('Primary reason for visit');
+    if (ivAdministrations.length > 1 && !primary) return missing('Primary reason for visit');
+
+    // Coding policy (dabrams, 2026-12-05): hydration under 31 minutes isn't billable, so the first drug
+    // infusion (start order) or else the first push (row order) is the only initial service left.
+    const initial =
+      primary === hydration && hydration && !hydrationBillable
+        ? drugInfusions.length
+          ? byStart(drugInfusions)[0]
+          : meds[0]
+        : primary;
 
     const lines: CodeSuggestion[] = [];
-    for (const event of all) {
-      if (event.route === ADMINISTRATION_ROUTE.IntramuscularOrSubcutaneous) {
-        if (iv.length && !event.distinct)
-          return coder('Confirm a separately reportable IM/SC service alongside IV administration.');
-        lines.push({
-          code: INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection,
-          display: 'Therapeutic injection',
-          justification: 'One IM/SC administration.',
-          units: 1,
-          modifiers: iv.length ? [CPT_MODIFIERS.DistinctService] : [],
-        });
-        continue;
-      }
+    const findings: Finding[] = [];
 
-      // NCCI XI §B.2: a second initial needs medically justified separate access; primary selection follows Ch.12 §30.5.
-      if (
-        event !== primary &&
-        !event.separate &&
-        event.route === ADMINISTRATION_ROUTE.IvPush &&
-        primary?.route === ADMINISTRATION_ROUTE.IvPush &&
-        event.drug === primary.drug &&
-        event.site === primary.site
-      )
-        continue;
-
-      if (event !== primary && !event.separate)
-        return coder('Additional intravenous administrations in this visit need a coder to assign their codes.');
-
-      const modifiers = event !== primary ? [CPT_MODIFIERS.DistinctService] : [];
-
-      if (event.route === ADMINISTRATION_ROUTE.IvPush || event.minutes <= MAX_IV_PUSH_MINUTES) {
+    const addInitial = (event: AdministrationEvent, modifiers: string[]): void => {
+      if (isPush(event)) {
         lines.push({
           code: INJECTION_INFUSION_CODES.InitialIvPush,
           display: 'Initial therapeutic IV push',
@@ -358,7 +377,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
           units: 1,
           modifiers,
         });
-        continue;
+        return;
       }
 
       lines.push({
@@ -369,18 +388,205 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
         modifiers,
       });
 
-      // Ch.12 §30.5 requires more than 30 minutes beyond the prior hour for each additional hour.
-      if (event.minutes >= FIRST_ADDITIONAL_HOUR_MINUTES)
+      if (additionalHours(event.minutes))
         lines.push({
-          requiresCode: INJECTION_INFUSION_CODES.InitialIvInfusion,
+          requiresCode: ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.AdditionalInfusionHour],
           code: INJECTION_INFUSION_CODES.AdditionalInfusionHour,
           display: 'Additional therapeutic infusion hour',
           justification: 'Additional elapsed infusion time.',
-          units: Math.floor((event.minutes - ADDITIONAL_HOUR_MIN_MINUTES) / MINUTES_PER_HOUR),
+          units: additionalHours(event.minutes),
           modifiers: [],
         });
+    };
+
+    if (initial && initial !== hydration) addInitial(initial, []);
+
+    if (hydration && initial === hydration) {
+      lines.push({
+        code: INJECTION_INFUSION_CODES.InitialHydration,
+        display: 'Initial hydration infusion',
+        justification: `Hydration: ${hydrationMinutes} minutes.`,
+        units: 1,
+        modifiers: [],
+      });
+
+      if (additionalHours(hydrationMinutes))
+        lines.push({
+          requiresCode: ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.AdditionalHydrationHour],
+          code: INJECTION_INFUSION_CODES.AdditionalHydrationHour,
+          display: 'Additional hydration hour',
+          justification: 'Additional elapsed hydration time.',
+          units: additionalHours(hydrationMinutes),
+          modifiers: [],
+        });
+    } else if (hydration && hydrationBillable) {
+      // Hydration as an additional service: 31 to 90 minutes is 1 unit, then 1 more for each hour past 30.
+      lines.push({
+        requiresCode: ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.AdditionalHydrationHour],
+        code: INJECTION_INFUSION_CODES.AdditionalHydrationHour,
+        display: 'Additional hydration hour',
+        justification: `Hydration: ${hydrationMinutes} minutes not concurrent with a medication.`,
+        units: Math.floor((hydrationMinutes - ADDITIONAL_HOUR_MIN_MINUTES) / MINUTES_PER_HOUR) + 1,
+        modifiers: [],
+      });
     }
-    return buildEvaluation({ suggestions: lines });
+
+    // NCCI XI §B.2: a second initial needs medically justified separate access. Same-drug rows that aren't
+    // joined (a different site, or an infusion beside the initial push of that drug) stay with a coder.
+    const sameDrugUnjoined = (event: AdministrationEvent): boolean =>
+      meds.some(
+        (other) =>
+          other !== event &&
+          other.drug === event.drug &&
+          (other.site !== event.site || (isPush(other) && !isPush(event)))
+      );
+
+    for (const event of meds.filter((candidate) => candidate !== initial && isPush(candidate))) {
+      if (event.separate) {
+        addInitial(event, [CPT_MODIFIERS.DistinctService]);
+        continue;
+      }
+
+      if (sameDrugUnjoined(event))
+        return coder('Additional intravenous administrations in this visit need a coder to assign their codes.');
+
+      // A repeat push of the same drug at the same site has no practitioner code (96376 is facility only), also
+      // after an initial infusion of that drug.
+      const repeat = meds.some(
+        (other) =>
+          other !== event &&
+          other.drug === event.drug &&
+          other.site === event.site &&
+          (other === initial || (isPush(other) && other.order < event.order))
+      );
+
+      if (repeat) continue;
+
+      lines.push({
+        requiresCode: ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.SequentialPushNewDrug],
+        code: INJECTION_INFUSION_CODES.SequentialPushNewDrug,
+        display: 'Additional sequential IV push, new drug',
+        justification: 'IV push of a different drug after the initial service.',
+        units: 1,
+        modifiers: [],
+      });
+    }
+
+    // Drug infusions in start order. An infusion overlapping the initial infusion or an earlier drug infusion is
+    // concurrent (96368, once per procedure, not time based); otherwise it is sequential (96367 + 96366).
+    const earlierInfusions: AdministrationEvent[] =
+      initial && initial !== hydration && !isPush(initial) ? [initial] : [];
+    const others = byStart(drugInfusions.filter((candidate) => candidate !== initial));
+    let concurrentUsed = false;
+
+    for (const [index, event] of others.entries()) {
+      if (event.separate) {
+        addInitial(event, [CPT_MODIFIERS.DistinctService]);
+        earlierInfusions.push(event);
+        continue;
+      }
+
+      if (sameDrugUnjoined(event))
+        return coder('Additional intravenous administrations in this visit need a coder to assign their codes.');
+
+      // With hydration primary, the first drug infusion is concurrent when it overlaps the hydration, unless two
+      // drug infusions overlap each other: then the one that started first is sequential and the other concurrent.
+      const concurrent =
+        initial === hydration && index === 0
+          ? overlaps(event.intervals, hydration!.intervals) &&
+            !others.slice(1).some((later) => overlaps(event.intervals, later.intervals))
+          : earlierInfusions.some((earlier) => overlaps(event.intervals, earlier.intervals));
+
+      earlierInfusions.push(event);
+
+      if (!concurrent) {
+        lines.push({
+          requiresCode: ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.SequentialInfusionNewDrug],
+          code: INJECTION_INFUSION_CODES.SequentialInfusionNewDrug,
+          display: 'Additional sequential IV infusion, new drug',
+          justification: `Infusion of a different drug: ${event.minutes} minutes.`,
+          units: 1,
+          modifiers: [],
+        });
+
+        if (additionalHours(event.minutes))
+          lines.push({
+            requiresCode: ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.AdditionalInfusionHour],
+            code: INJECTION_INFUSION_CODES.AdditionalInfusionHour,
+            display: 'Additional therapeutic infusion hour',
+            justification: 'Additional elapsed infusion time.',
+            units: additionalHours(event.minutes),
+            modifiers: [],
+          });
+        continue;
+      }
+
+      if (concurrentUsed) {
+        findings.push({
+          level: 'bestPractice',
+          scope: ENTRY_SCOPE,
+          evidence: NOTHING_TO_CITE,
+          message: 'Medicare allows 1 concurrent infusion (96368) per day.',
+          source: CODING_SOURCES.MedicareMueTable,
+        });
+        continue;
+      }
+
+      const concurrentBases: readonly string[] = ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.ConcurrentInfusion];
+
+      if (!lines.some((line) => concurrentBases.includes(line.code))) {
+        findings.push({
+          level: 'bestPractice',
+          scope: ENTRY_SCOPE,
+          evidence: NOTHING_TO_CITE,
+          message: 'Medicare allows 96368 only with an initial infusion or hydration code.',
+          source: CODING_SOURCES.MedicareAddOnCodeEdits,
+        });
+        continue;
+      }
+
+      concurrentUsed = true;
+      lines.push({
+        requiresCode: ADD_ON_BASE_CODES[INJECTION_INFUSION_CODES.ConcurrentInfusion],
+        code: INJECTION_INFUSION_CODES.ConcurrentInfusion,
+        display: 'Concurrent IV infusion',
+        justification: 'Infusion of a different drug running at the same time as another.',
+        units: 1,
+        modifiers: [],
+      });
+    }
+
+    // Coding policy (dabrams, 2026-12-05): an IM/SC shot is always a separate stick at a separate site from the
+    // IV line, and Medicare allows 96372 with 96360, 96365 or 96374 when a modifier is used.
+    injections.forEach(() =>
+      lines.push({
+        code: INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection,
+        display: 'Therapeutic injection',
+        justification: 'One IM/SC administration.',
+        units: 1,
+        modifiers: ivAdministrations.length ? [CPT_MODIFIERS.DistinctService] : [],
+      })
+    );
+
+    // Each bag adds its saline code; the line needs a hydration code in the procedure.
+    if (hydration && lines.some((line) => HYDRATION_CODES.some((code) => code === line.code)))
+      for (const volume of hydration.salineVolumes)
+        lines.push({
+          requiresCode: HYDRATION_CODES,
+          code: SALINE_CODE_BY_VOLUME[volume],
+          display: `Normal saline infusion, ${volume}`,
+          justification: 'Normal saline given as hydration.',
+          units: 1,
+          modifiers: [],
+        });
+
+    return buildEvaluation({
+      suggestions: lines,
+      findings,
+      payerNotes: hydration
+        ? ['Fluid given only to keep a line open, or as the carrier for a medication, is not reported separately.']
+        : [],
+    });
   },
   dailyLimits: {
     // 96360 and 96361 are deliberately absent. CMS distributes the practitioner MUE table only as a ZIP,
@@ -396,12 +602,24 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
       maxUnits: 8,
       adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
     },
+    [INJECTION_INFUSION_CODES.SequentialInfusionNewDrug]: {
+      maxUnits: 4,
+      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+    },
+    [INJECTION_INFUSION_CODES.ConcurrentInfusion]: {
+      maxUnits: 1,
+      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+    },
     [INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection]: {
       maxUnits: 4,
       adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
     },
     [INJECTION_INFUSION_CODES.InitialIvPush]: {
       maxUnits: 1,
+      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+    },
+    [INJECTION_INFUSION_CODES.SequentialPushNewDrug]: {
+      maxUnits: 6,
       adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
     },
   },
@@ -423,9 +641,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
         'Document the IV push and continuous clinician presence, or the timed infusion lasting no more than 15 minutes.'
       );
     if (administrations.some((row) => row.route === ADMINISTRATION_ROUTE.IntramuscularOrSubcutaneous))
-      checklist.push(
-        'Document each injection separately when billing multiple units; identify why an IM/SC service is distinct from any IV administration.'
-      );
+      checklist.push('Document each injection separately when billing multiple units.');
     checklist.push('Record the patient response and any complications.');
     return checklist;
   },
