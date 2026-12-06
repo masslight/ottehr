@@ -1,6 +1,8 @@
-import { Box, Typography } from '@mui/material';
-import { FC, ReactElement } from 'react';
+import { Box, Link, Typography } from '@mui/material';
+import { FC, Fragment, ReactElement } from 'react';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import {
+  CodingSource,
   EvaluationResult,
   EvidenceSource,
   Finding,
@@ -54,11 +56,27 @@ function findingCitation(evidence: FindingEvidence): ReactElement | null {
   }
 }
 
-const findingLine = (finding: Finding, key: number | string): ReactElement => (
-  <Typography key={key} sx={{ fontSize: '16px', color: 'text.primary' }}>
-    {finding.message}
-    {finding.level === 'contradiction' && findingCitation(finding.evidence)}
+/** The source is a fixed address from sources.ts, never built from form input; it opens in a new tab. */
+export const SourceLine: FC<{ source: CodingSource }> = ({ source }) => (
+  <Typography
+    sx={{ fontSize: '15px', color: 'text.secondary' }}
+    data-testid={dataTestIds.documentProcedurePage.codingSourceLine}
+  >
+    Source:{' '}
+    <Link href={source.url} target="_blank" rel="noopener noreferrer">
+      {source.name}
+    </Link>
   </Typography>
+);
+
+const findingLine = (finding: Finding, key: number | string): ReactElement => (
+  <Fragment key={key}>
+    <Typography sx={{ fontSize: '16px', color: 'text.primary' }}>
+      {finding.message}
+      {finding.level === 'contradiction' && findingCitation(finding.evidence)}
+    </Typography>
+    {finding.source && <SourceLine source={finding.source} />}
+  </Fragment>
 );
 
 interface CodingFindingListProps {
@@ -91,11 +109,7 @@ export const CodingFindingList: FC<CodingFindingListProps> = ({ findings, dataTe
             .map((finding, index) => findingLine(finding, index))}
         </Box>
       ))}
-      {bestPractices.map((finding, index) => (
-        <Typography key={`best-practice-${index}`} sx={{ fontSize: '16px', color: 'text.primary' }}>
-          {finding.message}
-        </Typography>
-      ))}
+      {bestPractices.map((finding, index) => findingLine(finding, `best-practice-${index}`))}
     </Box>
   );
 };

@@ -592,9 +592,7 @@ export default function ProceduresNew({
 
   const suggestionVisible =
     forwardEvaluation?.outcome?.kind === CodeOutcomeKind.Suggestions ||
-    forwardEvaluation?.outcome?.kind === CodeOutcomeKind.Determined ||
-    forwardEvaluation?.outcome?.kind === CodeOutcomeKind.DeterminedWithAlternates ||
-    forwardEvaluation?.outcome?.kind === CodeOutcomeKind.Open;
+    forwardEvaluation?.outcome?.kind === CodeOutcomeKind.Determined;
 
   useEffect(() => {
     if (procedureId && !initialFormStateSet) {

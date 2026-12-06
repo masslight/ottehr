@@ -21,7 +21,7 @@ vi.mock('@mui/x-date-pickers', () => ({
   ),
 }));
 
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import {
@@ -66,12 +66,35 @@ function evaluation(
 const noDefense = (): EvaluationResult => evaluation({ kind: CodeOutcomeKind.NotApplicable });
 
 function suggestionVisible(kind: CodeOutcomeKind): boolean {
-  return (
-    kind === CodeOutcomeKind.Determined ||
-    kind === CodeOutcomeKind.DeterminedWithAlternates ||
-    kind === CodeOutcomeKind.Open
-  );
+  return kind === CodeOutcomeKind.Determined || kind === CodeOutcomeKind.Suggestions;
 }
+
+function renderPanel(
+  suggestion: EvaluationResult,
+  selectedCodes: Array<{ code: string; display: string; billableUnits?: number; modifier?: { code: string }[] }> = []
+): { onAddCodes: ReturnType<typeof vi.fn>; rerender: (codes: typeof selectedCodes) => void } {
+  const onAddCodes = vi.fn();
+  const panel = (codes: typeof selectedCodes): ReactNode => (
+    <CodingAssistPanel
+      evaluation={suggestion}
+      isEvaluating={false}
+      procedureTypeSelected
+      isReadOnly={false}
+      selectedCodes={codes.map((code) => ({
+        ...code,
+        modifier: code.modifier?.map((m) => ({ code: m.code, display: m.code })),
+      }))}
+      onAddCodes={onAddCodes}
+    />
+  );
+  const { rerender } = render(panel(selectedCodes));
+  return { onAddCodes, rerender: (codes) => rerender(panel(codes)) };
+}
+
+const NCCI_CHAPTER_4 = {
+  name: 'NCCI Policy Manual, Ch. IV',
+  url: 'https://www.cms.gov/files/document/04-chapter4-ncci-medicare-policy-manual-2026-final.pdf',
+};
 
 function renderAssistance(
   suggestion: EvaluationResult,
@@ -152,45 +175,160 @@ describe('procedure coding assistance presentation', () => {
     );
   });
 
-  it('renders compact and enumerated open outcomes', () => {
-    const { rerender } = render(
-      <CodingAssistPanel
-        evaluation={evaluation({
-          kind: CodeOutcomeKind.Open,
-          summary: '12041–12047 — wound length (cm) determines the exact code',
+  it('renders a range-only summary with its source link and no list', () => {
+    renderPanel(
+      evaluation({
+        kind: CodeOutcomeKind.Suggestions,
+        suggestions: [],
+        possible: {
+          summary: 'The cast or splint is included in the fracture treatment code.',
           candidates: [],
-        })}
-        isEvaluating={false}
-        procedureTypeSelected
-        isReadOnly={false}
-        selectedCodes={[]}
-        onAddCodes={vi.fn()}
-      />
+          source: NCCI_CHAPTER_4,
+        },
+      })
     );
-    expect(screen.getByText('12041–12047 — wound length (cm) determines the exact code')).toBeVisible();
+    expect(screen.getByText('The cast or splint is included in the fracture treatment code.')).toBeVisible();
+    expect(screen.queryByText('Possible codes')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('open-candidates-list')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add CPT code/ })).not.toBeInTheDocument();
 
-    rerender(
-      <CodingAssistPanel
-        evaluation={evaluation({
-          kind: CodeOutcomeKind.Open,
-          summary: 'The documented EKG service determines the code.',
+    const sourceLine = screen.getByTestId('coding-source-line');
+    expect(sourceLine).toHaveTextContent('Source: NCCI Policy Manual, Ch. IV');
+    const link = screen.getByRole('link', { name: 'NCCI Policy Manual, Ch. IV' });
+    expect(link).toHaveAttribute('href', NCCI_CHAPTER_4.url);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('lists possible codes with a use-when line and adds one with 1 unit and no modifier', async () => {
+    const user = userEvent.setup();
+    const { onAddCodes } = renderPanel(
+      evaluation({
+        kind: CodeOutcomeKind.Suggestions,
+        suggestions: [],
+        possible: {
+          summary: 'Site and defect size (sq cm) pick the code.',
           candidates: [
-            { code: '93000', display: 'Tracing and interpretation' },
-            { code: '93005', display: 'Tracing only' },
-            { code: '93010', display: 'Interpretation only' },
+            {
+              code: '14000',
+              display: 'Tissue transfer, trunk, small',
+              justification: 'Trunk: defect 10 sq cm or less',
+              units: 1,
+              modifiers: [],
+            },
+            {
+              code: '14001',
+              display: 'Tissue transfer, trunk, medium',
+              justification: 'Trunk: defect 10.1 to 30 sq cm',
+              units: 1,
+              modifiers: [],
+            },
+            {
+              code: '14302',
+              display: 'Tissue transfer, each additional',
+              justification: 'Any area: each additional 30 sq cm',
+              units: 1,
+              modifiers: [],
+              requiresCode: '14301',
+            },
           ],
-        })}
-        isEvaluating={false}
-        procedureTypeSelected
-        isReadOnly={false}
-        selectedCodes={[]}
-        onAddCodes={vi.fn()}
-      />
+        },
+      })
     );
-    const candidates = screen.getByTestId('open-candidates-list');
-    expect(candidates).toHaveTextContent('93000');
-    expect(candidates).toHaveTextContent('93005');
-    expect(candidates).toHaveTextContent('93010');
+
+    expect(screen.getByText('Possible codes')).toBeVisible();
+    const row = screen.getByTestId('open-candidate-14001');
+    expect(row).toHaveTextContent('14001');
+    expect(row).toHaveTextContent('Trunk: defect 10.1 to 30 sq cm');
+    expect(screen.getByTestId('open-candidate-14302')).toHaveTextContent('+14302');
+    expect(screen.queryByText('Suggested option')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('cpt-code-quick-add-14001'));
+    expect(onAddCodes).toHaveBeenCalledWith([{ code: '14001', display: 'Tissue transfer, trunk, medium' }]);
+  });
+
+  it('keeps the green check on a listed or suggested code once it is in Billing, whatever its units or modifiers', () => {
+    const { rerender } = renderPanel(
+      evaluation({
+        kind: CodeOutcomeKind.Suggestions,
+        suggestions: [
+          { code: '29075', display: 'Short arm cast', justification: 'Forearm cast.', units: 1, modifiers: ['LT'] },
+        ],
+        alsoPossible: {
+          summary: 'Also possible: 29085 if the cast covers only the hand and lower forearm.',
+          candidates: [
+            {
+              code: '29085',
+              display: 'Gauntlet cast',
+              justification: 'Hand and lower forearm',
+              units: 1,
+              modifiers: ['LT'],
+            },
+          ],
+        },
+      })
+    );
+
+    expect(screen.getByText('Also possible')).toBeVisible();
+    expect(screen.getByTestId('cpt-code-quick-add-29085')).toBeVisible();
+    expect(screen.queryByTestId('coding-source-line')).not.toBeInTheDocument();
+
+    // Added with 1 unit and no modifier, then LT added in Billing: still the check, no second add button.
+    rerender([{ code: '29085', display: 'Gauntlet cast', billableUnits: 1, modifier: [{ code: 'LT' }] }]);
+    expect(screen.queryByTestId('cpt-code-quick-add-29085')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'CPT code 29085 already added' })).toBeInTheDocument();
+
+    // The suggested code keeps its check after the units change too.
+    rerender([{ code: '29075', display: 'Short arm cast', billableUnits: 2 }]);
+    expect(screen.queryByTestId('cpt-code-quick-add-29075')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'CPT code 29075 already added' })).toBeInTheDocument();
+  });
+
+  it('shows the suggested codes first, then the possible codes list, and links a source under a finding', () => {
+    const sourced: Finding = {
+      level: 'bestPractice',
+      message: 'Medicare allows 1 concurrent infusion (96368) per day.',
+      scope: { kind: FindingScopeKind.Entry },
+      evidence: { source: EvidenceSource.Absence },
+      source: {
+        name: 'Medicare MUE table',
+        url: 'https://www.cms.gov/medicare/coding-billing/national-correct-coding-initiative-ncci-edits/medicare-ncci-medically-unlikely-edits-mues',
+      },
+    };
+    renderAssistance(
+      evaluation(
+        {
+          kind: CodeOutcomeKind.Suggestions,
+          suggestions: [
+            { code: '12002', display: 'Simple repair', justification: 'Wound 1.', units: 1, modifiers: [] },
+          ],
+          possible: {
+            summary: "The repair isn't coded with a tissue transfer for the same wound.",
+            candidates: [
+              {
+                code: '14000',
+                display: 'Tissue transfer, trunk',
+                justification: 'Trunk: defect 10 sq cm or less',
+                units: 1,
+                modifiers: [],
+              },
+            ],
+          },
+        },
+        { findings: [sourced] }
+      )
+    );
+
+    const panel = screen.getByTestId('coding-assist-panel');
+    const suggested = screen.getByTestId('best-match-cpt-code');
+    const listed = screen.getByTestId('open-candidates-line');
+    expect(panel).toContainElement(suggested);
+    expect(suggested.compareDocumentPosition(listed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const guidance = screen.getByTestId('coding-guidance');
+    expect(guidance).toHaveTextContent('Medicare allows 1 concurrent infusion (96368) per day.');
+    expect(guidance).toHaveTextContent('Source: Medicare MUE table');
+    expect(screen.getByRole('link', { name: 'Medicare MUE table' })).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('groups defense findings by code and cites contradictory note text', () => {
@@ -255,7 +393,7 @@ describe('procedure coding assistance presentation', () => {
     );
   });
 
-  it('adds a compound suggestion with add-on units and stays actionable until units match', async () => {
+  it('adds a compound suggestion with add-on units, and shows the check once both codes are in Billing', async () => {
     const user = userEvent.setup();
     const suggestion = evaluation({
       kind: CodeOutcomeKind.Determined,
@@ -275,7 +413,6 @@ describe('procedure coding assistance presentation', () => {
     });
     const { onAddCodes } = renderAssistance(suggestion, noDefense(), [
       { code: '13132', display: 'Complex repair, initial length' },
-      { code: '13133', display: 'Each additional 5 cm', billableUnits: 1 },
     ]);
 
     const addButton = screen.getByTestId('cpt-code-quick-add-13132');
@@ -284,6 +421,36 @@ describe('procedure coding assistance presentation', () => {
       expect.objectContaining({ code: '13132' }),
       expect.objectContaining({ code: '13133', billableUnits: 2 }),
     ]);
+
+    // Units set by the provider in Billing don't bring the add button back.
+    cleanup();
+    renderAssistance(suggestion, noDefense(), [
+      { code: '13132', display: 'Complex repair, initial length' },
+      { code: '13133', display: 'Each additional 5 cm', billableUnits: 1 },
+    ]);
+    expect(screen.queryByTestId('cpt-code-quick-add-13132')).not.toBeInTheDocument();
+  });
+
+  it('folds an add-on under the first suggested line that is one of its base codes', () => {
+    renderPanel(
+      evaluation({
+        kind: CodeOutcomeKind.Suggestions,
+        suggestions: [
+          { code: '96374', display: 'Initial IV push', justification: 'Primary.', units: 1, modifiers: [] },
+          {
+            code: '96361',
+            display: 'Additional hydration hour',
+            justification: 'Hydration beside a medication.',
+            units: 1,
+            modifiers: [],
+            requiresCode: ['96360', '96365', '96374'],
+          },
+        ],
+      })
+    );
+    const row = screen.getByTestId('best-match-cpt-code');
+    expect(row).toHaveTextContent('96374');
+    expect(row).toHaveTextContent('+ 96361 × 1');
   });
 });
 
