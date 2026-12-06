@@ -8,6 +8,7 @@ import {
 import { OutreachAction, OutreachConfigResponse } from 'utils/lib/types/api/scheduled-outreach.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OutreachConfiguration from '../../src/pages/OutreachConfiguration';
+import { clearTemplate, templateText } from './templateEditor';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -68,7 +69,9 @@ describe('Outreach Configuration', () => {
     const user = userEvent.setup();
     await openConfiguration(user);
     expect(section('Invoice Issue Date').getByRole('group', { name: 'Send Notification action' })).toBeVisible();
-    expect(section('Invoice Issue Date').getByRole('textbox', { name: 'SMS Template' })).toHaveValue('Pay {{amount}}');
+    expect(templateText(section('Invoice Issue Date').getByRole('textbox', { name: 'SMS Template' }))).toBe(
+      'Pay {{amount}}'
+    );
     expect(
       section('Invoice Due Date').getByText('Automated referral to collections action is not yet available.')
     ).toBeVisible();
@@ -148,7 +151,7 @@ describe('Outreach Configuration', () => {
   it('blocks saving an empty template', async () => {
     const user = userEvent.setup();
     await openConfiguration(user);
-    await user.clear(screen.getByRole('textbox', { name: 'SMS Template' }));
+    await clearTemplate(user, screen.getByRole('textbox', { name: 'SMS Template' }));
     await user.click(saveButton());
     expect(screen.getByText('SMS Template is required')).toBeVisible();
     expect(mocks.save).not.toHaveBeenCalled();
