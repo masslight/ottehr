@@ -608,7 +608,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
     },
     [INJECTION_INFUSION_CODES.ConcurrentInfusion]: {
       maxUnits: 1,
-      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+      adjudicationIndicator: MueAdjudication.DateOfServicePolicy,
     },
     [INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection]: {
       maxUnits: 4,

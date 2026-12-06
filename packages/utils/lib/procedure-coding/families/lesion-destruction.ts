@@ -180,19 +180,19 @@ export const lesionDestructionFamily: ProcedureFamilyModel<LesionDestructionCode
     },
     [LESION_DESTRUCTION_CODES.FirstPremalignantLesion]: {
       maxUnits: 1,
-      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+      adjudicationIndicator: MueAdjudication.DateOfServicePolicy,
     },
     [LESION_DESTRUCTION_CODES.AdditionalPremalignantLesion]: {
       maxUnits: 13,
-      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+      adjudicationIndicator: MueAdjudication.DateOfServicePolicy,
     },
     [LESION_DESTRUCTION_CODES.AtLeast15PremalignantLesions]: {
       maxUnits: 1,
-      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+      adjudicationIndicator: MueAdjudication.DateOfServicePolicy,
     },
     [LESION_DESTRUCTION_CODES.UpTo15SkinTags]: {
       maxUnits: 1,
-      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+      adjudicationIndicator: MueAdjudication.DateOfServicePolicy,
     },
     [LESION_DESTRUCTION_CODES.AdditionalTenSkinTags]: {
       maxUnits: 1,
