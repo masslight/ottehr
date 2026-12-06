@@ -2301,6 +2301,13 @@ export const CODE_CHECKS: {
     verdict: 'supported',
   },
   {
+    visit: 'A knee cast, and a cast code added from the "Possible codes" list — the form cannot judge it',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'knee' },
+    billed: { code: '29345' },
+    verdict: 'not checked',
+  },
+  {
     visit: 'The same cast, but the gauntlet code was billed without the side',
     procedure: SPLINT,
     answers: { Device: 'cast', 'Body region': 'forearm', Side: 'left' },

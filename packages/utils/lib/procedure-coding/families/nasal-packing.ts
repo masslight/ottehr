@@ -200,16 +200,19 @@ export const nasalPackingFamily: ProcedureFamilyModel<NasalPackingCode> = {
       adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
     },
   },
-  // The packing reminders describe 30901–30906, so they stay off when the endoscope code is suggested.
-  documentationChecklist: (facts) => [
-    'Record bleeding source and side, cautery/packing method and materials, whether packing remained in place, control achieved and follow-up.',
-    ...((facts.leftEffort === 'extensive' || facts.rightEffort === 'extensive') && !facts.endoscope
-      ? [
-          'Describe failed initial control, repeated cautery or layered/deeper packing; a tampon or balloon alone does not establish extensive treatment.',
-        ]
-      : []),
-    ...(facts.posterior === 'repeat' && !facts.endoscope
-      ? ['Reference prior control of the same posterior bleed and describe recurrence and repeat treatment.']
-      : []),
-  ],
+  // The packing reminders describe 30901–30906, so none of them shows next to the endoscope code.
+  documentationChecklist: (facts) =>
+    facts.endoscope
+      ? []
+      : [
+          'Record bleeding source and side, cautery/packing method and materials, whether packing remained in place, control achieved and follow-up.',
+          ...(facts.leftEffort === 'extensive' || facts.rightEffort === 'extensive'
+            ? [
+                'Describe failed initial control, repeated cautery or layered/deeper packing; a tampon or balloon alone does not establish extensive treatment.',
+              ]
+            : []),
+          ...(facts.posterior === 'repeat'
+            ? ['Reference prior control of the same posterior bleed and describe recurrence and repeat treatment.']
+            : []),
+        ],
 };

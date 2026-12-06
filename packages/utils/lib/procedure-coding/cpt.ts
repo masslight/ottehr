@@ -145,6 +145,13 @@ function checkedLines(evaluation: FamilyEvaluation): CodeSuggestion[] {
     : [];
 }
 
+/** Codes in a "Possible codes" list: no answer on the form picks between them, so a billed one is not assessed. */
+function listedCodes(evaluation: FamilyEvaluation): string[] {
+  return evaluation.outcome.kind === CodeOutcomeKind.Suggestions
+    ? (evaluation.outcome.possible?.candidates ?? []).map((line) => line.code)
+    : [];
+}
+
 /** Billing format only. The caller decides whether this procedure supports a side modifier. */
 export function lateralityModifiers(side: unknown): string[] {
   if (side === 'both') return [CPT_MODIFIERS.Bilateral];
@@ -238,11 +245,12 @@ export function defendAgainst(
   const unresolved = suggestion.findings.some(
     (f) => f.scope.kind === 'entry' && (f.level === 'determines' || f.level === 'required')
   );
+  const listed = listedCodes(suggestion);
 
   for (const line of input.cptCodes ?? []) {
     let kind = CodeAssessmentKind.NotAssessed;
 
-    if (inventory.includes(line.code) && !unresolved) {
+    if (inventory.includes(line.code) && !unresolved && !listed.includes(line.code)) {
       const key = lineKey(
         line.code,
         (line.modifier ?? []).map((m) => m.code)
