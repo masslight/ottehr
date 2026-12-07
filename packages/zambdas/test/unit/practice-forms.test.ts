@@ -5,6 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { mockGetAllPages } = vi.hoisted(() => ({ mockGetAllPages: vi.fn() }));
 vi.mock('utils/lib/fhir/getAllFhirSearchPages', () => ({ getAllFhirSearchPages: mockGetAllPages }));
 
+vi.mock('../../src/shared/errors', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendErrors: vi.fn(),
+  sendWarning: vi.fn(),
+}));
+
 import {
   FORM_PLACEMENT_TAG_SYSTEM,
   PAPERWORK_FLOW_TAG,
@@ -12,6 +18,7 @@ import {
   QR_DISTRIBUTION_TAG,
   TIMEZONE_EXTENSION_URL,
 } from 'utils/lib/fhir/constants';
+import { sendErrors, sendWarning } from '../../src/shared/errors';
 import { getEncounterFormResponses, getPatientFormResponses } from '../../src/shared/practice-forms';
 
 const form = (url: string, title: string, placement: string): Questionnaire => ({
@@ -201,5 +208,23 @@ describe('getEncounterFormResponses', () => {
 
     expect(forms).toEqual([]);
     expect(oystehr.fhir.search).not.toHaveBeenCalled();
+  });
+
+  // HOST-1264: an intake QR whose paperwork-flow Questionnaire can't be resolved is a data problem, not
+  // a code defect — it must warn (not error) and still return the rest of the visit's forms, never throw.
+  it('warns but does not fail when the intake paperwork Questionnaire cannot be resolved', async () => {
+    const unresolvableIntakeQr = qr('qr-intake', 'enc-main', 'missing-flow|1.0.0', false);
+
+    const forms = await getEncounterFormResponses(oystehr, 'enc-main', unresolvableIntakeQr, {
+      ENVIRONMENT: 'development',
+    });
+
+    expect(forms).toEqual([]);
+    expect(sendErrors).not.toHaveBeenCalled();
+    expect(sendWarning).toHaveBeenCalledWith(
+      'Could not load the Questionnaire for an intake paperwork QuestionnaireResponse',
+      'development',
+      expect.objectContaining({ questionnaireResponseId: 'qr-intake', questionnaire: 'missing-flow|1.0.0' })
+    );
   });
 });
