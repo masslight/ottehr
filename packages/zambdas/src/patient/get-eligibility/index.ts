@@ -1,7 +1,8 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, CoverageEligibilityRequest } from 'fhir/r4b';
+import { Appointment, CoverageEligibilityRequest, CoverageEligibilityResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { makeCoverageEligibilityRequest, parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
 import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
@@ -14,12 +15,7 @@ import { getAuth0Token } from '../../shared/getAuth0Token';
 import { lambdaResponse } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
-import {
-  coverageHasCustomInsuranceOrgPayor,
-  getPayorRef,
-  makeCoverageEligibilityRequest,
-  parseEligibilityCheckResponsePromiseResult,
-} from './helpers';
+import { coverageHasCustomInsuranceOrgPayor, getPayorRef } from './helpers';
 import { prevalidationHandler } from './prevalidation-handler';
 import { complexInsuranceValidation, validateRequestParameters } from './validation';
 
@@ -118,8 +114,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
     const coverageEligibilityRequest = await oystehr.fhir.create<CoverageEligibilityRequest>(CER);
 
-    const projectApiURL = getSecret(SecretsKeys.PROJECT_API, secrets);
-
     let tagProps: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'> | undefined;
     if (appointment && appointmentId) {
       tagProps = {
@@ -132,8 +126,8 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
     console.log('coverageToCheck', coverageToCheck);
 
     const eligibilityCheckResult = await performEligibilityCheckAndReturnStatus(
+      oystehr,
       coverageEligibilityRequest.id,
-      projectApiURL,
       tagProps
     );
 
@@ -149,42 +143,29 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 });
 
 const performEligibilityCheckAndReturnStatus = async (
-  coverageEligibilityRequestId: string | undefined,
-  projectApiURL: string,
+  oystehr: Oystehr,
+  coverageEligibilityRequestId: string,
   tagProps?: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'>
 ): Promise<InsuranceCheckStatusWithDate> => {
   console.log('coverageEligibilityRequestId', coverageEligibilityRequestId);
-  console.log('projectApiURL', projectApiURL, coverageEligibilityRequestId);
-  const response = await fetch(`${projectApiURL}/rcm/eligibility-check`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      Authorization: `Bearer ${oystehrToken}`,
-    },
-    body: JSON.stringify({
-      eligibilityRequestId: coverageEligibilityRequestId,
-    }),
-  });
-
-  const now = new Date().toISOString();
-
-  if (!response.ok) {
-    console.error('eligibility check service failure reason: ', JSON.stringify(await response.json(), null, 2));
+  try {
+    const cer = await oystehr.rcm.eligibilityCheck({ eligibilityRequestId: coverageEligibilityRequestId });
+    return checkEligibility({ eligibilityCheckResponse: cer, tagProps });
+  } catch (err) {
+    const now = new Date().toISOString();
+    console.error('eligibility check service failure reason: ', JSON.stringify(err, null, 2));
     return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
   }
-  return checkEligibility({ eligibilityCheckResponse: response, tagProps });
 };
 
 const checkEligibility = async ({
   eligibilityCheckResponse,
   tagProps,
 }: {
-  eligibilityCheckResponse: Response;
+  eligibilityCheckResponse: CoverageEligibilityResponse;
   tagProps?: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'>;
 }): Promise<InsuranceCheckStatusWithDate> => {
-  const res = await parseEligibilityCheckResponsePromiseResult(
-    await Promise.resolve({ status: 'fulfilled', value: eligibilityCheckResponse } as PromiseFulfilledResult<Response>)
-  );
+  const res = parseCoverageEligibilityResponse(eligibilityCheckResponse);
   if (res.status === InsuranceEligibilityCheckStatus.eligibilityConfirmed) {
     return res;
   }

@@ -24,6 +24,7 @@ export interface ProviderForm {
   zip: string;
   renders: boolean;
   bills: boolean;
+  isDefaultBillingProvider: boolean;
 }
 
 export function emptyProviderForm(defaultRole: ProviderRole): ProviderForm {
@@ -46,6 +47,7 @@ export function emptyProviderForm(defaultRole: ProviderRole): ProviderForm {
     zip: '',
     renders: defaultRole === 'rendering',
     bills: defaultRole === 'billing',
+    isDefaultBillingProvider: false,
   };
 }
 
@@ -73,6 +75,7 @@ export function defaultProviderFormValues(
     zip: provider.addressParts?.postalCode ?? '',
     renders: provider.renders,
     bills: provider.bills,
+    isDefaultBillingProvider: provider.isDefaultBillingProvider,
   };
 }
 
@@ -82,8 +85,12 @@ export function providerToCreateInput(data: ProviderForm): CreateBillingProvider
     ...(data.renders ? (['rendering'] as const) : []),
   ];
   const address = buildAddressInput(data.line1, data.line2, data.city, data.state, data.zip);
-  const common: Pick<CreateBillingProviderInput, 'roles' | 'npi' | 'taxonomyCode' | 'taxId' | 'address'> = {
+  const common: Pick<
+    CreateBillingProviderInput,
+    'roles' | 'npi' | 'taxonomyCode' | 'taxId' | 'address' | 'isDefaultBillingProvider'
+  > = {
     roles,
+    isDefaultBillingProvider: data.isDefaultBillingProvider,
     ...(data.npi?.trim() ? { npi: data.npi.trim() } : {}),
     ...(data.taxonomyCode?.trim() ? { taxonomyCode: data.taxonomyCode.trim() } : {}),
     ...(data.taxId?.trim() ? { taxId: data.taxId.trim() } : {}),
@@ -114,10 +121,11 @@ export function providerToUpdateInput(data: ProviderForm, providerId: string): U
   const address = buildAddressInput(data.line1, data.line2, data.city, data.state, data.zip);
   const common: Pick<
     UpdateBillingProviderInput,
-    'providerId' | 'roles' | 'npi' | 'taxonomyCode' | 'taxId' | 'address'
+    'providerId' | 'roles' | 'npi' | 'taxonomyCode' | 'taxId' | 'address' | 'isDefaultBillingProvider'
   > = {
     providerId,
     roles,
+    isDefaultBillingProvider: data.isDefaultBillingProvider,
     ...(data.npi?.trim() ? { npi: data.npi.trim() } : {}),
     ...(data.taxonomyCode?.trim() ? { taxonomyCode: data.taxonomyCode.trim() } : {}),
     ...(data.taxId?.trim() ? { taxId: data.taxId.trim() } : {}),

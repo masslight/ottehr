@@ -53,6 +53,7 @@ import {
   FHIR_IDENTIFIER_CODE_TAX_EMPLOYER,
   FHIR_IDENTIFIER_CODE_TAX_SS,
   FHIR_IDENTIFIER_CODE_TAXONOMY,
+  FHIR_IDENTIFIER_NPI,
   FHIR_IDENTIFIER_SYSTEM,
   PATIENT_BILLING_ACCOUNT_TYPE,
   WORKERS_COMP_ACCOUNT_TYPE,
@@ -102,6 +103,7 @@ import { STATE_CODES } from 'utils/lib/types/common';
 import {
   asEraClaimStatusCode,
   CLAIM_TAG_SYSTEM,
+  DEFAULT_BILLING_PROVIDER_EXTENSION_URL,
   ERA_SOURCE,
   ERA_TAG_SYSTEM,
   EraSource,
@@ -2179,6 +2181,7 @@ export function mapProvider(resource: Practitioner | Organization): BillingProvi
     addressParts: toAddressParts(addr),
     renders: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_RENDERING),
     bills: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_BILLING),
+    isDefaultBillingProvider: isDefaultBillingProvider(resource),
     isWorkingCopy: hasTag(resource, BILLING_WORKING_COPY_TAG.system, BILLING_WORKING_COPY_TAG.code),
     workingCopyReferenceResourceId,
   };
@@ -2374,4 +2377,39 @@ export async function getInsuranceOrdinal(
     ?.sequence;
   if (!sequence) return undefined;
   return sequence === 1 ? 'primary' : sequence === 2 ? 'secondary' : sequence === 3 ? 'tertiary' : 'quaternary';
+}
+
+export async function getAllBillingProviders(oystehr: Oystehr): Promise<(Organization | Practitioner)[]> {
+  const [orgSearchBundle, pracSearchBundle] = await Promise.all([
+    oystehr.fhir.search<Organization>({
+      resourceType: 'Organization',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+    oystehr.fhir.search<Practitioner>({
+      resourceType: 'Practitioner',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+  ]);
+  return [...orgSearchBundle.unbundle(), ...pracSearchBundle.unbundle()];
+}
+
+export function isDefaultBillingProvider(bp: Organization | Practitioner): boolean {
+  return (
+    bp.extension?.some((ext) => ext.url === DEFAULT_BILLING_PROVIDER_EXTENSION_URL && ext.valueBoolean === true) ??
+    false
+  );
 }

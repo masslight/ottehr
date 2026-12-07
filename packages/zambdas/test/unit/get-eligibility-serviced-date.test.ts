@@ -1,11 +1,10 @@
 import Oystehr from '@oystehr/sdk';
 import { Appointment, CoverageEligibilityResponse, Location } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
+import { makeCoverageEligibilityRequest, parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
 import { TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { isFullFhirDateString } from 'utils/lib/utils/date';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeCoverageEligibilityRequest } from '../../src/patient/get-eligibility/helpers';
 import { getAppointmentDateOfService, validateRequestParameters } from '../../src/patient/get-eligibility/validation';
 
 const PATIENT_ID = '11111111-1111-4111-8111-111111111111';

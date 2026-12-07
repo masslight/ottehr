@@ -1,19 +1,11 @@
 import Oystehr from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
-import {
-  Coverage,
-  CoverageEligibilityRequest,
-  CoverageEligibilityResponse,
-  DomainResource,
-  Organization,
-} from 'fhir/r4b';
+import { Coverage, CoverageEligibilityResponse, Organization } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
 import { findOrgMatchingReference, getPayerUrl, isCustomInsuranceOrgReferenceUrl } from 'utils/lib/helpers/helpers';
-import { ELIGIBILITY_BENEFIT_CODES } from 'utils/lib/telemed/constants';
 import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
 import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
-import { removeTimeFromDate } from 'utils/lib/utils/date';
 
 interface InsuranceIds {
   primary: string;
@@ -30,60 +22,6 @@ export const getInsurancePlansAndOrgs = async (
   ];
 
   return orgs;
-};
-
-export interface MakeCoverageEligibilityRequestInput {
-  coverageReference: string;
-  payorReference: string;
-  providerReference: string;
-  patientReference: string;
-  /** Date of service (yyyy-MM-dd) the benefits are checked for. Defaults to today. */
-  servicedDate?: string;
-  contained?: DomainResource['contained'];
-}
-
-export const makeCoverageEligibilityRequest = (
-  input: MakeCoverageEligibilityRequestInput
-): CoverageEligibilityRequest => {
-  const { coverageReference, patientReference, payorReference, providerReference, servicedDate, contained } = input;
-  const today = removeTimeFromDate(DateTime.now().toISO());
-  const coverageEligibilityRequest: CoverageEligibilityRequest = {
-    resourceType: 'CoverageEligibilityRequest',
-    status: 'active',
-    purpose: ['benefits'],
-    created: today,
-    servicedDate: servicedDate ?? today,
-    contained,
-    patient: {
-      reference: patientReference,
-    },
-    insurer: {
-      reference: payorReference,
-    },
-    provider: {
-      reference: providerReference,
-    },
-    item: [
-      {
-        category: {
-          coding: [
-            {
-              system: 'http://terminology.oystehr.com/CodeSystem/benefit-category',
-              code: ELIGIBILITY_BENEFIT_CODES,
-            },
-          ],
-        },
-      },
-    ],
-    insurance: [
-      {
-        coverage: {
-          reference: coverageReference,
-        },
-      },
-    ],
-  };
-  return coverageEligibilityRequest;
 };
 
 export const parseEligibilityCheckResponsePromiseResult = async (
