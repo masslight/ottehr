@@ -85,7 +85,8 @@ describe('Outreach Tracker', () => {
     expect(failed.getByText('Card declined')).toBeVisible();
     expect(failed.getByRole('link', { name: '$125.00' })).toHaveAttribute('href', '/claims/claim-1');
     const pending = within(screen.getByTestId('row-task-2'));
-    expect(pending.getByText('Send Notification (SMS, Email)')).toBeVisible();
+    expect(pending.getByText('Send Notification (SMS, Email)').parentElement).toHaveClass('MuiChip-colorSuccess');
+    expect(failed.getByText('Charge Credit Card on File').parentElement).toHaveClass('MuiChip-colorWarning');
     expect(pending.getByRole('button', { name: 'Cancel' })).toBeVisible();
     expect(within(screen.getByTestId('row-task-3')).getByText('sms: not sent')).toBeVisible();
     await user.click(failed.getByRole('button', { name: 'Retry' }));

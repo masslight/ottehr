@@ -86,7 +86,14 @@ describe('Outreach Configuration', () => {
   it('shows saved actions under their trigger event and keeps Save disabled until an edit', async () => {
     const user = userEvent.setup();
     await openConfiguration(user);
-    expect(section('Invoice Issue Date').getByRole('group', { name: 'Send Notification action' })).toBeVisible();
+    const reminderRow = section('Invoice Issue Date').getByRole('group', { name: 'Send Notification action' });
+    expect(within(reminderRow).getByText('Day 3')).toBeVisible();
+    expect(reminderRow.querySelector('.MuiChip-colorSuccess')).toHaveTextContent('Send Notification');
+    expect(
+      section('Invoice Due Date')
+        .getByRole('group', { name: 'Refer to Collections action' })
+        .querySelector('.MuiChip-colorError')
+    ).toHaveTextContent('Refer to Collections');
     expect(templateText(section('Invoice Issue Date').getByRole('textbox', { name: 'SMS Template' }))).toBe(
       'Pay {{amount}}'
     );

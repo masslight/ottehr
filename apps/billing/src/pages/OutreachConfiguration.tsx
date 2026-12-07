@@ -9,6 +9,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   CircularProgress,
   Collapse,
   Divider,
@@ -31,6 +32,8 @@ import {
   ACTION_TYPE_LABELS,
   ALLOWED_ACTIONS,
   buildDefaultConfig,
+  dayChipBackground,
+  dayChipTextColor,
   DEFAULT_EMAIL_TEMPLATE,
   DEFAULT_SMS_TEMPLATE,
   MEDIUM_LABELS,
@@ -54,6 +57,7 @@ import {
 } from 'utils/lib/types/api/scheduled-outreach.types';
 import { getOutreachConfig, saveOutreachConfig } from '../api/api';
 import { InvoiceTemplateField } from '../components/InvoiceTemplateField';
+import { OutreachActionChip } from '../components/OutreachActionChip';
 import { OutreachTracker } from '../components/OutreachTracker';
 import { useApiClients } from '../hooks/useAppClients';
 
@@ -316,10 +320,19 @@ function ActionEditor({
         <IconButton size="small" aria-expanded={expanded} aria-label="Toggle action details">
           {expanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
         </IconButton>
-        <Typography variant="body2" fontWeight={600}>
-          Day {action.trigger.daysAfter}
-        </Typography>
-        <Typography variant="body2">{ACTION_TYPE_LABELS[action.actionType]}</Typography>
+        <Chip
+          label={`Day ${action.trigger.daysAfter}`}
+          size="small"
+          sx={{
+            borderRadius: '4px',
+            fontSize: 12,
+            fontWeight: 600,
+            minWidth: 65,
+            bgcolor: dayChipBackground(action.trigger),
+            color: dayChipTextColor(action.trigger),
+          }}
+        />
+        <OutreachActionChip actionType={action.actionType} label={ACTION_TYPE_LABELS[action.actionType]} />
         <FormControlLabel
           label="Enabled"
           control={

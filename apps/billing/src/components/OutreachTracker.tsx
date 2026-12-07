@@ -20,6 +20,7 @@ import { useDebounce } from '../hooks/useDebounce';
 import { formatDate, formatDateTime } from '../utils/format';
 import { dataGridSlots, dataGridSx } from './BillingDataGrid';
 import { InvoiceStatusChip } from './InvoiceStatusChip';
+import { OutreachActionChip } from './OutreachActionChip';
 
 const ALL_STATUSES = Object.keys(OUTREACH_TASK_STATUS_LABELS).join(',');
 
@@ -148,7 +149,14 @@ export function OutreachTracker(): ReactElement {
       display: 'flex',
       renderCell: ({ row }) => row.invoice && <InvoiceCell invoice={row.invoice} />,
     },
-    { field: 'actionType', headerName: 'Action', width: 220, valueGetter: (_value, row) => actionLabel(row) },
+    {
+      field: 'actionType',
+      headerName: 'Action',
+      width: 220,
+      display: 'flex',
+      valueGetter: (_value, row) => actionLabel(row),
+      renderCell: ({ row, value }) => <OutreachActionChip actionType={row.actionType} label={value} />,
+    },
     {
       field: 'triggerEvent',
       headerName: 'Trigger',
