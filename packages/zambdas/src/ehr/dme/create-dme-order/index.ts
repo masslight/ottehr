@@ -34,6 +34,25 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, params.secrets);
 
+  const validatedInput = await complexValidation(params, userToken, oystehr);
+  const response = await createDmeOrder(params, validatedInput, oystehr);
+  return {
+    statusCode: 200,
+    body: JSON.stringify(response),
+  };
+});
+
+interface CreateDmeOrderValidationOutput {
+  callerPractitionerId: string | undefined;
+  context: DmeEncounterContext;
+  orderingPractitioner: Practitioner;
+}
+
+const complexValidation = async (
+  params: ValidatedZambdaInput<typeof CreateDmeOrderInputSchema>,
+  userToken: string,
+  oystehr: Oystehr
+): Promise<CreateDmeOrderValidationOutput> => {
   const [visitEditableResult, callerPractitionerIdResult, contextResult, orderingPractitionerResult] =
     await Promise.allSettled([
       assertVisitIsEditable(oystehr, params.encounterId, ZAMBDA_NAME),
@@ -42,25 +61,16 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       fetchOrderingPractitioner(params.orderedByPractitionerId, oystehr),
     ]);
   settledValueOrThrow(visitEditableResult);
-  const callerPractitionerId = settledValueOrThrow(callerPractitionerIdResult);
-  const response = await createDmeOrder(
-    params,
-    callerPractitionerId,
-    settledValueOrThrow(contextResult),
-    settledValueOrThrow(orderingPractitionerResult),
-    oystehr
-  );
   return {
-    statusCode: 200,
-    body: JSON.stringify(response),
+    callerPractitionerId: settledValueOrThrow(callerPractitionerIdResult),
+    context: settledValueOrThrow(contextResult),
+    orderingPractitioner: settledValueOrThrow(orderingPractitionerResult),
   };
-});
+};
 
 const createDmeOrder = async (
   params: ValidatedZambdaInput<typeof CreateDmeOrderInputSchema>,
-  callerPractitionerId: string | undefined,
-  context: DmeEncounterContext,
-  orderingPractitioner: Practitioner,
+  { callerPractitionerId, context, orderingPractitioner }: CreateDmeOrderValidationOutput,
   oystehr: Oystehr
 ): Promise<CreateDmeOrderResponse> => {
   const { secrets: _secrets, encounterId, ...fields } = params;

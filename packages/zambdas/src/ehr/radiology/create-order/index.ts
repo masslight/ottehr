@@ -17,7 +17,6 @@ import {
 import { ServiceRequest as ServiceRequestR5 } from 'fhir/r5';
 import { DateTime } from 'luxon';
 import randomstring from 'randomstring';
-import { userMe } from 'utils/lib/auth/user-me.helper';
 import { FHIR_EXTENSION } from 'utils/lib/fhir/constants';
 import {
   ACCESSION_NUMBER_CODE_SYSTEM,
@@ -52,7 +51,6 @@ import { makeCptModifierExtension } from '../../../shared/candid';
 import { makeCPTCodeDTO } from '../../../shared/chart-data';
 import { createClinicalOystehrClient, fillMeta } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateInput, validateSecrets } from './validation';
 
@@ -72,6 +70,7 @@ export interface ValidatedCPTCode {
 export interface ValidatedInput {
   body: EnhancedBody;
   callerAccessToken: string;
+  callerProfile: string;
 }
 
 export interface EnhancedBody
@@ -101,14 +100,9 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-  const [validatedInputResult, callerUserResult] = await Promise.allSettled([
-    validateInput(unsafeInput, oystehr),
-    (async () => userMe(unsafeInput.headers.Authorization.replace('Bearer ', ''), secrets))(),
-  ]);
-  const validatedInput = settledValueOrThrow(validatedInputResult);
-  const callerUser = settledValueOrThrow(callerUserResult);
+  const validatedInput = await validateInput(unsafeInput, oystehr, secrets);
 
-  const output = await performEffect(validatedInput, callerUser.profile, secrets, oystehr);
+  const output = await performEffect(validatedInput, secrets, oystehr);
 
   return {
     statusCode: 200,
@@ -118,11 +112,10 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
 
 const performEffect = async (
   validatedInput: ValidatedInput,
-  practitionerRelativeReference: string,
   secrets: Secrets,
   oystehr: Oystehr
 ): Promise<CreateRadiologyZambdaOrderOutput> => {
-  const { body } = validatedInput;
+  const { body, callerProfile: practitionerRelativeReference } = validatedInput;
 
   // Grab the practitioner, and the advapacs location id from schedule owner extension if any
   const [ourPractitioner, advaPACSLocationId] = await Promise.all([

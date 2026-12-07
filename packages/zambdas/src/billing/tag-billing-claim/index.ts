@@ -22,8 +22,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const params = validateWithSchema(TagBillingClaimInputSchema, input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const { agent, claim } = await complexValidation(oystehr, params, input.headers?.Authorization);
-  const response = await performEffect(oystehr, params, claim, agent);
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
@@ -39,11 +39,16 @@ export async function assertTagCanBeAdded(oystehr: Oystehr, params: TagBillingCl
   }
 }
 
+interface TagClaimInput {
+  agent: ProvenanceAgent;
+  claim: Claim;
+}
+
 async function complexValidation(
   oystehr: Oystehr,
   params: TagBillingClaimParams,
   authorizationHeader: string | undefined
-): Promise<{ agent: ProvenanceAgent; claim: Claim }> {
+): Promise<TagClaimInput> {
   const [agentResult, tagResult, claimResult] = await Promise.allSettled([
     resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
     assertTagCanBeAdded(oystehr, params),
@@ -57,8 +62,7 @@ async function complexValidation(
 async function performEffect(
   oystehr: Oystehr,
   params: TagBillingClaimParams,
-  claim: Claim,
-  agent: ProvenanceAgent
+  { agent, claim }: TagClaimInput
 ): Promise<{ ok: true }> {
   const existingTags = claim.meta?.tag ?? [];
   const hasTag = existingTags.some((t) => t.system === CLAIM_TAG_SYSTEM && t.code === params.tagName);

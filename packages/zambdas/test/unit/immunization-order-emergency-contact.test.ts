@@ -108,7 +108,7 @@ const administer = async ({
       },
     })
   );
-  await administerImmunizationOrder(oystehr, validated, practitioner);
+  await administerImmunizationOrder(oystehr, validated, { userPractitioner: practitioner, medicationAdministration });
   return { administration: transaction.mock.calls[0][0].requests[0].resource, search };
 };
 

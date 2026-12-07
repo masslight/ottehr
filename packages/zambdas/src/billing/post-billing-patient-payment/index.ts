@@ -32,6 +32,7 @@ import {
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import {
   getStripeClient,
   isIdempotencyConflict,
@@ -85,7 +86,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const clinicalOystehr = createClinicalOystehrClient(m2mToken, secrets);
   const billingOystehr = createBillingClient(m2mToken, secrets);
 
-  const notice = await performEffect(params, user, clinicalOystehr, billingOystehr);
+  const validatedInput = await complexValidation(params, user, billingOystehr);
+  const notice = await performEffect(validatedInput, clinicalOystehr, billingOystehr);
 
   return { statusCode: 200, body: JSON.stringify({ notice, patientId, encounterId }) };
 });
@@ -94,12 +96,17 @@ interface EffectInput extends PostBillingPatientPaymentParams {
   submitterRef: Reference;
 }
 
-const performEffect = async (
+interface ComplexValidationOutput {
+  input: EffectInput;
+  dedupValue: string;
+  existing: PaymentNotice | undefined;
+}
+
+const complexValidation = async (
   params: PostBillingPatientPaymentParams,
   user: User,
-  clinicalOystehr: Oystehr,
   billingOystehr: Oystehr
-): Promise<PaymentNotice> => {
+): Promise<ComplexValidationOutput> => {
   const { encounterId, paymentDetails } = params;
   // every payment carries the identifier so billing AR picks it up; a request without a client
   // key simply cannot be replayed
@@ -109,7 +116,7 @@ const performEffect = async (
   // Idempotency guard: a replayed request (e.g. resent after a response was lost on a flaky
   // connection) returns the recorded notice instead of writing a duplicate, and for card payments
   // before charging Stripe again.
-  const [submitterRef, existing] = await Promise.all([
+  const [submitterRefResult, existingResult] = await Promise.allSettled([
     practitionerRefForBillingUser(user, billingOystehr),
     paymentDetails.idempotencyKey
       ? billingOystehr.fhir
@@ -120,7 +127,17 @@ const performEffect = async (
           .then((bundle) => bundle.unbundle()[0])
       : undefined,
   ]);
-  const input: EffectInput = { ...params, submitterRef };
+  const submitterRef = settledValueOrThrow(submitterRefResult);
+  const existing = settledValueOrThrow(existingResult);
+  return { input: { ...params, submitterRef }, dedupValue, existing };
+};
+
+const performEffect = async (
+  { input, dedupValue, existing }: ComplexValidationOutput,
+  clinicalOystehr: Oystehr,
+  billingOystehr: Oystehr
+): Promise<PaymentNotice> => {
+  const { encounterId, paymentDetails } = input;
   if (existing) {
     console.log('idempotent replay detected; returning existing PaymentNotice', existing.id);
     let replayNotice = existing;

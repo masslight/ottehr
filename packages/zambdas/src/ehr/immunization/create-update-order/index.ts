@@ -36,26 +36,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
   const userToken = input.headers.Authorization.replace('Bearer ', '');
-  const [userPractitionerIdResult, encounterResult] = await Promise.allSettled([
-    getMyPractitionerId(userToken, validatedParameters.secrets),
-    validatedParameters.orderId
-      ? undefined
-      : oystehr.fhir.get<Encounter>({
-          resourceType: 'Encounter',
-          id: validatedParameters.encounterId,
-        }),
-  ]);
-  const userPractitionerId = settledValueOrThrow(userPractitionerIdResult);
+  const validatedInput = await complexValidation(oystehr, validatedParameters, userToken);
   let response;
   if (validatedParameters.orderId) {
     response = await updateImmunizationOrder(oystehr, validatedParameters);
   } else {
-    response = await createImmunizationOrder(
-      oystehr,
-      validatedParameters,
-      userPractitionerId,
-      settledValueOrThrow(encounterResult)!
-    );
+    response = await createImmunizationOrder(oystehr, validatedParameters, validatedInput);
   }
   return {
     statusCode: 200,
@@ -63,13 +49,40 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
+interface ImmunizationOrderValidationOutput {
+  userPractitionerId: string;
+  encounter: Encounter | undefined;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  input: CreateUpdateImmunizationOrderRequest & Pick<ZambdaInput, 'secrets'>,
+  userToken: string
+): Promise<ImmunizationOrderValidationOutput> {
+  const [userPractitionerIdResult, encounterResult] = await Promise.allSettled([
+    getMyPractitionerId(userToken, input.secrets),
+    input.orderId
+      ? undefined
+      : oystehr.fhir.get<Encounter>({
+          resourceType: 'Encounter',
+          id: input.encounterId,
+        }),
+  ]);
+  return {
+    userPractitionerId: settledValueOrThrow(userPractitionerIdResult),
+    encounter: settledValueOrThrow(encounterResult),
+  };
+}
+
 async function createImmunizationOrder(
   oystehr: Oystehr,
   input: CreateUpdateImmunizationOrderRequest,
-  userPractitionerId: string,
-  encounter: Encounter
+  { userPractitionerId, encounter }: ImmunizationOrderValidationOutput
 ): Promise<CreateUpdateImmunizationOrderResponse> {
   const { details, administrationDetails } = input;
+  if (!encounter) {
+    throw new Error('Encounter is required to create an immunization order');
+  }
   if (!encounter.subject) {
     throw new Error(`Encounter ${encounter.id} has no subject`);
   }

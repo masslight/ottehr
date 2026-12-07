@@ -1,5 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { Encounter } from 'fhir/r4b';
+import { userMe } from 'utils/lib/auth/user-me.helper';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_ICD_10 } from 'utils/lib/helpers/rcm/constants';
 import { Secrets } from 'utils/lib/secrets';
 import {
@@ -15,17 +16,25 @@ import { ZambdaInput } from '../../../shared/types/common';
 import { safeValidate } from '../../../shared/validation';
 import { EnhancedBody, ValidatedCPTCode, ValidatedICD10Code, ValidatedInput } from '.';
 
-export const validateInput = async (input: ZambdaInput, oystehr: Oystehr): Promise<ValidatedInput> => {
-  const validatedBody = await validateBody(input, oystehr);
-
+export const validateInput = async (
+  input: ZambdaInput,
+  oystehr: Oystehr,
+  secrets: Secrets
+): Promise<ValidatedInput> => {
   const callerAccessToken = input.headers.Authorization.replace('Bearer ', '');
   if (callerAccessToken == null) {
     throw new Error('Caller access token is required');
   }
 
+  const [validatedBodyResult, callerUserResult] = await Promise.allSettled([
+    validateBody(input, oystehr),
+    userMe(callerAccessToken, secrets),
+  ]);
+
   return {
-    body: validatedBody,
+    body: settledValueOrThrow(validatedBodyResult),
     callerAccessToken,
+    callerProfile: settledValueOrThrow(callerUserResult).profile,
   };
 };
 

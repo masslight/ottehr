@@ -88,16 +88,10 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.log('Created zapToken, fhir and clients.');
 
   const billingOystehr = createBillingClient(m2mToken, validatedParameters.secrets);
-  const { orderId, orderData, newStatus } = validatedParameters;
   let response: Awaited<ReturnType<typeof performEffect>>;
   try {
-    const [practitionerIdResult, orderResourcesResult] = await Promise.allSettled([
-      getMyPractitionerId(userToken, validatedParameters.secrets),
-      orderId && (orderData || newStatus) ? getOrderResources(oystehr, orderId) : undefined,
-    ]);
-    const practitionerId = settledValueOrThrow(practitionerIdResult);
-    const orderResources = settledValueOrThrow(orderResourcesResult);
-    response = await performEffect(oystehr, billingOystehr, validatedParameters, practitionerId, orderResources);
+    const validatedInput = await complexValidation(oystehr, validatedParameters, userToken);
+    response = await performEffect(oystehr, billingOystehr, validatedParameters, validatedInput);
   } catch (error) {
     throw fhirValidationErrorToApiError(error) ?? error;
   }
@@ -107,16 +101,41 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
+interface MedicationOrderValidationOutput {
+  practitionerId: string;
+  orderResources: OrderPackage | undefined;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  params: UpdateMedicationOrderInput & Pick<ZambdaInput, 'secrets'>,
+  userToken: string
+): Promise<MedicationOrderValidationOutput> {
+  const { orderId, orderData, newStatus } = params;
+  const [practitionerIdResult, orderResourcesResult] = await Promise.allSettled([
+    getMyPractitionerId(userToken, params.secrets),
+    orderId && (orderData || newStatus) ? getOrderResources(oystehr, orderId) : undefined,
+  ]);
+  return {
+    practitionerId: settledValueOrThrow(practitionerIdResult),
+    orderResources: settledValueOrThrow(orderResourcesResult),
+  };
+}
+
+const requireOrderResources = (orderResources: OrderPackage | undefined): OrderPackage => {
+  if (!orderResources) throw new Error('Order resources were not loaded for this order');
+  return orderResources;
+};
+
 async function performEffect(
   oystehr: Oystehr,
   billingOystehr: Oystehr,
   params: UpdateMedicationOrderInput,
-  practitionerIdCalledZambda: string,
-  prefetchedOrderResources: OrderPackage | undefined
+  { practitionerId: practitionerIdCalledZambda, orderResources: loadedOrderResources }: MedicationOrderValidationOutput
 ): Promise<any> {
   const { orderId, newStatus, orderData } = params;
   if (orderId && orderData && newStatus !== 'cancelled') {
-    const orderResources = prefetchedOrderResources ?? (await getOrderResources(oystehr, orderId));
+    const orderResources = requireOrderResources(loadedOrderResources);
     // Captured before updateOrder writes the new status, so the vitals re-check can tell a real
     // transition into "administered" from a re-save of an already-administered order.
     const previousStatus = mapFhirToOrderStatus(orderResources.medicationAdministration);
@@ -158,7 +177,7 @@ async function performEffect(
       id: orderId,
     };
   } else if (orderId && newStatus) {
-    const orderResources = prefetchedOrderResources ?? (await getOrderResources(oystehr, orderId));
+    const orderResources = requireOrderResources(loadedOrderResources);
     const { retainedCptCodes, billingReviewRequired } = await changeOrderStatus(
       oystehr,
       billingOystehr,
