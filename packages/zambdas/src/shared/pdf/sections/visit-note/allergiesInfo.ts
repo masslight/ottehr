@@ -1,5 +1,5 @@
+import { formatAllergyWithReactions } from 'utils/lib/fhir/allergy-reactions';
 import { NOTE_TYPE } from 'utils/lib/types/api/chart-data/chart-data.types';
-import { mapResourceByNameField } from '../../helpers/mappers';
 import { drawBlockHeader } from '../../helpers/render/blockHeader';
 import { drawRegularText } from '../../helpers/render/regularText';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
@@ -8,9 +8,10 @@ import { AllChartData } from '../../visit-details-pdf/types';
 
 export const composeAllergies: DataComposer<{ allChartData: AllChartData }, AllergiesData> = ({ allChartData }) => {
   const { chartData, additionalChartData } = allChartData;
-  const allergies = chartData.allergies
-    ? mapResourceByNameField(chartData?.allergies?.filter((allergy) => allergy.current === true))
-    : [];
+  // "Aspirin (hives, itching)": the visit note PDF and the discharge summary both list these.
+  const allergies = (chartData.allergies ?? [])
+    .filter((allergy) => allergy.current === true && allergy.name)
+    .map((allergy) => formatAllergyWithReactions(allergy.name ?? '', allergy.reactions));
   const allergiesNotes = additionalChartData?.notes
     ?.filter((note) => note.type === NOTE_TYPE.ALLERGY)
     ?.map((note) => note.text);

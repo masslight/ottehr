@@ -1057,7 +1057,7 @@ The free-text "Notes" field on the Allergies screen is captured via the `notes` 
 **`current` defaults to `true` in the synthesizer.** The `save-chart-data` zambda
 maps `current: true` → `clinicalStatus: active`. If `current` is not sent, the
 zambda creates the AllergyIntolerance with no `clinicalStatus`, which the EHR
-reads back as **inactive** (showing "Inactive now" in gray). Only set
+reads back as **inactive** (showing "Inactive" in gray). Only set
 `current: false` when the scenario narrative explicitly says the allergy
 resolved or is no longer active.
 

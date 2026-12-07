@@ -151,7 +151,12 @@ const allergiesLayer = chartListLayer('allergies', 'AllergyIntolerance', 'known-
   return {
     allergies: names,
     allergyCount: names.length,
-    allergyDetails: allergies.map((a) => ({ name: a.name ?? '', current: !!a.current, note: a.note ?? '' })),
+    allergyDetails: allergies.map((a) => ({
+      name: a.name ?? '',
+      current: !!a.current,
+      note: a.note ?? '',
+      reactions: a.reactions ?? [],
+    })),
   };
 });
 

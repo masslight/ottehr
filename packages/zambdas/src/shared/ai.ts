@@ -12,6 +12,7 @@ import {
   narrativeExtension,
   TRANSCRIPT_ATTACHMENT_TITLE,
 } from 'utils/lib/easy-chart/narrative';
+import { ALLERGY_REACTIONS, suggestedAllergyReactions } from 'utils/lib/fhir/allergy-reactions';
 import {
   DOCUMENT_REFERENCE_SUMMARY_FROM_AUDIO,
   DOCUMENT_REFERENCE_SUMMARY_FROM_CHAT,
@@ -68,7 +69,9 @@ FORMAT RULES:
     For medications and allergies: always include the display term as the first entry (it may be a valid brand name). Add clinical synonyms when the display is colloquial (e.g. "Tylenol" -> ["Tylenol", "acetaminophen"]).
     For conditions, surgical history, and hospitalizations: use ONLY clinical/standard terms suitable for ICD-10 or CPT search. Do NOT include the lay display term if it differs from the clinical term (e.g. "ear infections" -> ["otitis media"], NOT ["ear infections", "otitis media"]).
 - For medications: display is the medication name from the prose. searchTerms are standard drug names.
-- For allergies: display is the allergen name from the prose. searchTerms are standard allergen names. Do NOT include reactions.
+- For allergies: display is the allergen name from the prose. searchTerms are standard allergen names. Each allergy item also has "reactions": the reactions stated for that allergen, using ONLY these exact values: ${ALLERGY_REACTIONS.map(
+    (reaction) => `"${reaction.label}"`
+  ).join(', ')}. Use an empty array when no reaction is stated or none of these values fits.
 - For conditions: display is the condition as stated in the prose. searchTerms are ICD-10 compatible clinical terms.
 - For surgical history: display is the procedure as stated. searchTerms are standard procedure names.
 - For hospitalizations: display is the reason as stated. searchTerms are standard clinical terms.
@@ -84,8 +87,8 @@ Example response:
   "pastSurgicalHistoryItems": [{"display": "appendectomy", "searchTerms": ["appendectomy"]}],
   "medicationsHistory": "Currently taking a blood thinner and Metformin twice daily.",
   "medicationsHistoryItems": [{"display": "blood thinner", "searchTerms": ["warfarin", "apixaban", "enoxaparin"]}, {"display": "Metformin", "searchTerms": ["Metformin"]}],
-  "allergies": "Allergic to penicillin, tree nuts, and sulfa drugs.",
-  "allergiesItems": [{"display": "penicillin", "searchTerms": ["penicillin"]}, {"display": "tree nuts", "searchTerms": ["tree nut"]}, {"display": "sulfa drugs", "searchTerms": ["sulfonamide"]}],
+  "allergies": "Allergic to penicillin (hives), tree nuts, and sulfa drugs.",
+  "allergiesItems": [{"display": "penicillin", "searchTerms": ["penicillin"], "reactions": ["hives"]}, {"display": "tree nuts", "searchTerms": ["tree nut"], "reactions": []}, {"display": "sulfa drugs", "searchTerms": ["sulfonamide"], "reactions": []}],
   "socialHistory": "Non-smoker, occasional alcohol use.",
   "familyHistory": "Father with coronary artery disease, mother with breast cancer.",
   "hospitalizationsHistory": "Hospitalized for pneumonia in January 2023.",
@@ -773,7 +776,9 @@ function createObservations(
                     Array.isArray(item.searchTerms) && item.searchTerms.every((t: unknown) => typeof t === 'string')
                       ? item.searchTerms
                       : [];
-                  return { display, searchTerms };
+                  // Allergy reactions only from the reaction list: anything else the model returned is dropped.
+                  const reactions = key === 'allergies' ? suggestedAllergyReactions(item.reactions) : [];
+                  return { display, searchTerms, ...(reactions.length ? { reactions } : {}) };
                 }
                 return undefined;
               })

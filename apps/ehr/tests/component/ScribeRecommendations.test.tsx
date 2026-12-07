@@ -1946,6 +1946,7 @@ describe('isAlreadyCharted', () => {
       allergies: [
         { name: 'Fentanyl', current: true },
         { name: 'Penicillin', current: false },
+        { name: 'Aspirin', current: true, reactions: ['hives', 'itching'] },
       ],
       medications: [
         { name: 'Ibuprofen', status: 'active', type: 'as-needed', intakeInfo: {} },
@@ -2023,6 +2024,14 @@ describe('isAlreadyCharted', () => {
     expect(charted({ kind: 'medication', name: 'IBUPROFEN' })).toBe(true);
     // a completed medication is history, not a current one
     expect(charted({ kind: 'medication', name: 'Amoxicillin' })).toBe(false);
+  });
+
+  it('counts a current allergy as charted only while it already has every suggested reaction', () => {
+    expect(charted({ kind: 'allergy', name: 'aspirin', reactions: ['hives'] })).toBe(true);
+    expect(charted({ kind: 'allergy', name: 'Aspirin', reactions: ['hives', 'rash'] })).toBe(false);
+    expect(charted({ kind: 'allergy', name: 'Fentanyl', reactions: ['rash'] })).toBe(false);
+    // an inactive allergy is still suggested as a new one
+    expect(charted({ kind: 'allergy', name: 'Penicillin', reactions: [] })).toBe(false);
   });
 
   it('matches a review-of-systems finding only on the side that was recorded', () => {
