@@ -6,6 +6,7 @@ import { getChatContainsUnreadMessages, ZAP_SMS_MEDIUM_CODE } from 'utils/lib/fh
 import { LOCATION_REVIEW_LINK_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { standardizePhoneNumber } from 'utils/lib/helpers/helpers';
 import { ChatVisitData, GetChatDataInputSchema, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
+import { PATIENT_MESSAGE_CODE, PATIENT_MESSAGE_SYSTEM } from 'utils/lib/types/api/messaging.types';
 import { LOCATION_SUPPORT_PHONE_EXTENSION_URL } from 'utils/lib/utils/support-dialog';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { getChatRecipients } from '../../shared/chat-recipients';
@@ -44,17 +45,18 @@ export const performEffect = async (oystehr: Oystehr, params: GetChatDataParams)
 
 const getHasUnreadMessages = async (oystehr: Oystehr, relatedPersons: RelatedPerson[]): Promise<boolean> => {
   if (relatedPersons.length === 0) return false;
-  const communications = (
+  const unread = (
     await oystehr.fhir.search<Communication>({
       resourceType: 'Communication',
       params: [
         { name: 'sender', value: relatedPersons.map((rp) => `RelatedPerson/${rp.id}`).join(',') },
         { name: 'medium', value: ZAP_SMS_MEDIUM_CODE },
-        { name: '_count', value: '1000' },
+        { name: '_tag:not', value: `${PATIENT_MESSAGE_SYSTEM}|${PATIENT_MESSAGE_CODE}` },
+        { name: '_count', value: '1' },
       ],
     })
   ).unbundle();
-  return getChatContainsUnreadMessages(communications);
+  return getChatContainsUnreadMessages(unread);
 };
 
 const getVisitData = async (

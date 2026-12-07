@@ -107,17 +107,39 @@ describe('get-chat-data unread state', () => {
     sender: { reference: 'RelatedPerson/rp1' },
     meta: read ? { tag: [{ system: PATIENT_MESSAGE_SYSTEM, code: PATIENT_MESSAGE_CODE }] } : undefined,
   });
+  const communicationSearchParams = (): { name: string; value: string }[] =>
+    search.mock.calls.find(([{ resourceType }]) => resourceType === 'Communication')![0].params;
 
-  it('reports unread when a RelatedPerson message has no read tag', async () => {
+  it('asks the server for at most one message without the read tag', async () => {
+    mockSearches({ RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')] });
+
+    await performEffect(oystehr, { patientId: PATIENT_ID, secrets });
+
+    expect(communicationSearchParams()).toEqual(
+      expect.arrayContaining([
+        { name: 'sender', value: 'RelatedPerson/rp1' },
+        { name: '_tag:not', value: `${PATIENT_MESSAGE_SYSTEM}|${PATIENT_MESSAGE_CODE}` },
+        { name: '_count', value: '1' },
+      ])
+    );
+  });
+
+  it('reports unread when the search finds a message without the read tag', async () => {
     mockSearches({
       RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')],
-      Communication: [fromRelatedPerson(true), fromRelatedPerson(false)],
+      Communication: [fromRelatedPerson(false)],
     });
 
     expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(true);
   });
 
-  it('reports read when every RelatedPerson message is tagged read', async () => {
+  it('reports read when the search finds no untagged message', async () => {
+    mockSearches({ RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')], Communication: [] });
+
+    expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(false);
+  });
+
+  it('does not count a read message the server returned despite the tag filter', async () => {
     mockSearches({
       RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')],
       Communication: [fromRelatedPerson(true)],
