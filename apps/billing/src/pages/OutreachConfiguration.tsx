@@ -1,10 +1,16 @@
-import { Add as AddIcon, DeleteOutline as DeleteIcon } from '@mui/icons-material';
+import {
+  Add as AddIcon,
+  DeleteOutline as DeleteIcon,
+  KeyboardArrowDown as KeyboardArrowDownIcon,
+  KeyboardArrowRight as KeyboardArrowRightIcon,
+} from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
   Checkbox,
   CircularProgress,
+  Collapse,
   Divider,
   FormControlLabel,
   FormGroup,
@@ -280,23 +286,40 @@ function ActionEditor({
   action,
   onChange,
   onDelete,
+  expanded,
+  onToggle,
   showErrors,
   disabled,
 }: {
   action: OutreachAction;
   onChange: (action: OutreachAction) => void;
   onDelete: () => void;
+  expanded: boolean;
+  onToggle: () => void;
   showErrors: boolean;
   disabled: boolean;
 }): ReactElement {
   return (
-    <Stack
+    <Box
       role="group"
       aria-label={`${ACTION_TYPE_LABELS[action.actionType]} action`}
-      spacing={2}
-      sx={{ border: `1px solid ${otherColors.lightDivider}`, borderRadius: 1, p: 2 }}
+      sx={{ border: `1px solid ${otherColors.lightDivider}`, borderRadius: 1 }}
     >
-      <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
+      <Stack
+        direction="row"
+        spacing={1}
+        alignItems="center"
+        useFlexGap
+        onClick={onToggle}
+        sx={{ px: 1, py: 0.5, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
+      >
+        <IconButton size="small" aria-expanded={expanded} aria-label="Toggle action details">
+          {expanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
+        </IconButton>
+        <Typography variant="body2" fontWeight={600}>
+          Day {action.trigger.daysAfter}
+        </Typography>
+        <Typography variant="body2">{ACTION_TYPE_LABELS[action.actionType]}</Typography>
         <FormControlLabel
           label="Enabled"
           control={
@@ -305,7 +328,41 @@ function ActionEditor({
               onChange={(event) => onChange({ ...action, enabled: event.target.checked })}
             />
           }
+          onClick={(event) => event.stopPropagation()}
+          sx={{ ml: 'auto' }}
         />
+        <IconButton
+          aria-label="Delete action"
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete();
+          }}
+          disabled={disabled}
+        >
+          <DeleteIcon />
+        </IconButton>
+      </Stack>
+      <Collapse in={expanded} unmountOnExit>
+        <ActionFields action={action} onChange={onChange} showErrors={showErrors} disabled={disabled} />
+      </Collapse>
+    </Box>
+  );
+}
+
+function ActionFields({
+  action,
+  onChange,
+  showErrors,
+  disabled,
+}: {
+  action: OutreachAction;
+  onChange: (action: OutreachAction) => void;
+  showErrors: boolean;
+  disabled: boolean;
+}): ReactElement {
+  return (
+    <Stack spacing={2} sx={{ p: 2 }}>
+      <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
         <TextField
           select
           label="Trigger Event"
@@ -366,9 +423,6 @@ function ActionEditor({
             </MenuItem>
           ))}
         </TextField>
-        <IconButton aria-label="Delete action" onClick={onDelete} disabled={disabled} sx={{ ml: 'auto' }}>
-          <DeleteIcon />
-        </IconButton>
       </Stack>
       {action.actionType === 'send-notification' && action.sendNotificationConfig && (
         <NotificationEditor
@@ -408,6 +462,7 @@ export default function OutreachConfiguration(): ReactElement {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [tab, setTab] = useState<'configuration' | 'tracker'>('tracker');
   const isLoaded = saved !== null;
 
@@ -445,7 +500,9 @@ export default function OutreachConfiguration(): ReactElement {
 
   const onSave = async (): Promise<void> => {
     if (!oystehrZambda || !edited) return;
-    if (edited.actions.some(actionHasProblem)) {
+    const problemIds = edited.actions.filter(actionHasProblem).map((action) => action.id);
+    if (problemIds.length > 0) {
+      setExpandedIds((ids) => [...new Set([...ids, ...problemIds])]);
       setShowErrors(true);
       setSaveError('Fix the highlighted problems before saving.');
       return;
@@ -524,6 +581,12 @@ export default function OutreachConfiguration(): ReactElement {
                       onDelete={() =>
                         setEdited({ ...edited, actions: edited.actions.filter((a) => a.id !== action.id) })
                       }
+                      expanded={expandedIds.includes(action.id)}
+                      onToggle={() =>
+                        setExpandedIds((ids) =>
+                          ids.includes(action.id) ? ids.filter((id) => id !== action.id) : [...ids, action.id]
+                        )
+                      }
                       showErrors={showErrors}
                       disabled={saving}
                     />
@@ -531,20 +594,22 @@ export default function OutreachConfiguration(): ReactElement {
                 <Box>
                   <Button
                     startIcon={<AddIcon />}
-                    onClick={() =>
+                    onClick={() => {
+                      const id = crypto.randomUUID();
                       setEdited({
                         ...edited,
                         actions: [
                           ...edited.actions,
                           {
-                            id: crypto.randomUUID(),
+                            id,
                             trigger: { event, daysAfter: 0 },
                             actionType: 'send-notification',
                             ...buildDefaultConfig('send-notification'),
                           },
                         ],
-                      })
-                    }
+                      });
+                      setExpandedIds((ids) => [...ids, id]);
+                    }}
                   >
                     Add action
                   </Button>

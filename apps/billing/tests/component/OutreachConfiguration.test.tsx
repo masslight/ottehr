@@ -51,6 +51,7 @@ async function openConfiguration(user: ReturnType<typeof userEvent.setup>): Prom
   render(<OutreachConfiguration />);
   await user.click(screen.getByRole('tab', { name: 'Configuration' }));
   await screen.findByRole('button', { name: 'Save changes' });
+  for (const toggle of screen.getAllByRole('button', { name: 'Toggle action details' })) await user.click(toggle);
 }
 const section = (label: string): ReturnType<typeof within> =>
   within(screen.getByRole('region', { name: `Triggered by ${label}` }));
@@ -63,6 +64,23 @@ describe('Outreach Configuration', () => {
     mocks.save.mockImplementation((_client, body: { actions: OutreachAction[] }) =>
       Promise.resolve(config(body.actions))
     );
+  });
+
+  it('starts every action collapsed and opens one that blocks saving', async () => {
+    const user = userEvent.setup();
+    mocks.get.mockResolvedValue(
+      config([{ ...reminder, sendNotificationConfig: { mediums: ['sms'], smsTemplate: '', emailTemplate: '' } }])
+    );
+    render(<OutreachConfiguration />);
+    await user.click(screen.getByRole('tab', { name: 'Configuration' }));
+    const toggle = await screen.findByRole('button', { name: 'Toggle action details' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('textbox', { name: 'SMS Template' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Restrict notifications to specific hours' }));
+    await user.click(saveButton());
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('SMS Template is required')).toBeVisible();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('shows saved actions under their trigger event and keeps Save disabled until an edit', async () => {
