@@ -71,6 +71,10 @@ const externalLabSchema = z
 
 const ApplyTemplateSchema = z.object({
   templateName: z.string().trim().min(1),
+  // Optional: the template List id. When present it uniquely identifies the template to apply
+  // (titles are not unique), so the server targets this exact template rather than searching by
+  // name. Older callers that only know the name omit it and fall back to the title lookup.
+  templateId: z.string().uuid().optional(),
   encounterId: z.string().uuid(),
   sectionActions: sectionActionsSchema,
   externalLabs: externalLabSchema,
@@ -96,6 +100,7 @@ export function validateRequestParameters(
   const parsed = JSON.parse(input.body) as unknown;
   const {
     templateName,
+    templateId,
     encounterId,
     sectionActions,
     externalLabs: validatedExternalLabs,
@@ -105,6 +110,7 @@ export function validateRequestParameters(
 
   return {
     templateName,
+    ...(templateId ? { templateId } : {}),
     encounterId,
     sectionActions: validatedSectionActions,
     ...(validatedExternalLabs ? { externalLabs: validatedExternalLabs } : {}),
