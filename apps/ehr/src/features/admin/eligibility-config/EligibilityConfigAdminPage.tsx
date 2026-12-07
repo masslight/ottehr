@@ -19,11 +19,14 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { ReactElement, useEffect, useMemo, useState } from 'react';
+import { ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { CopaySummary } from 'src/features/visits/shared/components/patient/CopaySummary';
 import { PatientPaymentBenefits } from 'src/features/visits/shared/components/patient/CopayWidget';
 import { useEligibilityConfig, useUpdateEligibilityConfig } from 'src/hooks/useEligibilityConfig';
-import { MAX_ELIGIBILITY_SHORT_LIST_CODES } from 'utils/lib/types/api/eligibility-config/eligibility-config.types';
+import {
+  EligibilityConfig,
+  MAX_ELIGIBILITY_SHORT_LIST_CODES,
+} from 'utils/lib/types/api/eligibility-config/eligibility-config.types';
 import {
   ELIGIBILITY_SERVICE_TYPES,
   EligibilityServiceType,
@@ -49,8 +52,13 @@ export default function EligibilityConfigAdminPage(): ReactElement {
   const [draft, setDraft] = useState<EligibilityConfigDraft | undefined>();
   const [search, setSearch] = useState('');
 
+  const baselineRef = useRef<EligibilityConfig>();
+
   useEffect(() => {
-    if (savedConfig) setDraft((current) => current ?? savedConfig);
+    if (!savedConfig) return;
+    const baseline = baselineRef.current;
+    setDraft((current) => (!current || !baseline || !isDraftDirty(current, baseline) ? savedConfig : current));
+    baselineRef.current = savedConfig;
   }, [savedConfig]);
 
   if (!savedConfig || !draft) {

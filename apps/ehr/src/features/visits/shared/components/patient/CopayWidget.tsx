@@ -5,7 +5,7 @@ import { Box, GridLegacy as Grid, Skeleton, Typography, useTheme } from '@mui/ma
 import { FC, useMemo } from 'react';
 import { useResolvedEligibilityConfig } from 'src/hooks/useEligibilityConfig';
 import { PatientPaymentBenefit } from 'utils/lib/types/data/telemed/eligibility.types';
-import { selectShortListBenefits } from 'utils/lib/utils/eligibility-config';
+import { getBenefitServiceTypeLabel, selectShortListBenefits } from 'utils/lib/utils/eligibility-config';
 
 interface CopayWidgetProps {
   copay: PatientPaymentBenefit[];
@@ -93,7 +93,7 @@ const BenefitSection: FC<BenefitSectionProps> = ({ title, titleIcon, emptyMessag
           >
             <Grid item xs={5} sx={{ pr: 1 }}>
               <Typography variant="body1" color={theme.palette.primary.dark}>
-                {benefit.description}
+                {getBenefitServiceTypeLabel(benefit)}
               </Typography>
             </Grid>
             <Grid item xs={5}>

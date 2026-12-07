@@ -51,15 +51,15 @@ beforeEach(() => {
 });
 
 describe('CopayWidget', () => {
-  it('shows only the configured service types with the primary first', async () => {
+  it('shows only the configured service types, primary first, named by service type', async () => {
     vi.mocked(getEligibilityConfig).mockResolvedValue({ shortListCodes: ['98', 'UC'], primaryCode: 'UC' });
     renderWithQueryClient(
       <CopayWidget
         copay={[
-          copay('98', 'Professional (Physician) Visit - Office', 15),
-          copay('33', 'Chiropractic', 20),
-          copay('UC', 'Urgent Care', 35),
-          copay('UC', 'Urgent Care', 50, false),
+          copay('98', 'Copay', 15),
+          copay('33', 'Copay', 20),
+          copay('UC', 'Copay', 35),
+          copay('UC', 'Copay', 50, false),
         ]}
       />
     );
@@ -108,6 +108,25 @@ describe('EligibilityConfigAdminPage', () => {
     await waitFor(() => expect(saveButton().disabled).toBe(true));
     expect(screen.queryByText('You have unsaved changes.')).toBeNull();
     expect(radio('Professional (Physician) Visit - Office').checked).toBe(true);
+  });
+
+  it('takes a config saved elsewhere when there are no unsaved edits', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <EligibilityConfigAdminPage />
+      </QueryClientProvider>
+    );
+    await screen.findByText('1 of 3 selected.');
+
+    await act(async () => {
+      queryClient.setQueryData(['eligibility-config'], { shortListCodes: ['98', 'UC'], primaryCode: '98' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByText('2 of 3 selected.')).toBeTruthy();
+    expect(radio('Professional (Physician) Visit - Office').checked).toBe(true);
+    expect(screen.queryByText('You have unsaved changes.')).toBeNull();
   });
 
   it('keeps unsaved edits when another save arrives in the background', async () => {
