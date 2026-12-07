@@ -8,7 +8,7 @@ import {
   MarkChatMessagesReadInputSchema,
   MarkChatMessagesReadResponse,
 } from 'utils/lib/types/api/chat-messaging.types';
-import { PRECONDITION_FAILED } from 'utils/lib/types/errors';
+import { APIError, PRECONDITION_FAILED } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { lambdaResponse } from '../../shared/lambda';
@@ -78,8 +78,9 @@ export const performEffect = async (
   if (toTag.length === 0) return { markedCount: 0 };
 
   const tag = makeMessageReadStatusTag({ userId, timeRead });
+  let entries: { response?: { status?: string } }[] | undefined;
   try {
-    await oystehr.fhir.transaction({
+    ({ entry: entries } = await oystehr.fhir.transaction({
       requests: toTag.map((comm) =>
         getPatchBinary({
           resourceId: comm.id!,
@@ -88,12 +89,27 @@ export const performEffect = async (
           ifMatch: makeOptimisticLockIfMatchHeader(comm),
         })
       ),
-    });
+    }));
   } catch (error) {
-    if (isVersionConflictError(error)) {
-      throw { ...PRECONDITION_FAILED('Messages changed while being marked read, try again'), statusCode: 412 };
-    }
+    if (isVersionConflictError(error)) throw messagesChangedError();
     throw error;
+  }
+
+  const failures = toTag
+    .map((comm, i) => ({ id: comm.id, status: entries?.[i]?.response?.status }))
+    .filter(({ status }) => !status?.startsWith('2'));
+  if (failures.length > 0) {
+    if (failures.some(({ status }) => status?.startsWith('412'))) throw messagesChangedError();
+    throw new Error(
+      `Failed to mark ${failures.length} of ${toTag.length} messages read: ${failures
+        .map(({ id, status }) => `${id} (${status ?? 'no response'})`)
+        .join(', ')}`
+    );
   }
   return { markedCount: toTag.length };
 };
+
+const messagesChangedError = (): APIError & { statusCode: number } => ({
+  ...PRECONDITION_FAILED('Messages changed while being marked read, try again'),
+  statusCode: 412,
+});

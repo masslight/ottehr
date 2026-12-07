@@ -37,8 +37,17 @@ const rp = (id: string): RelatedPerson => ({
   patient: { reference: `Patient/${PATIENT_ID}` },
 });
 
+const respondWith =
+  (...statuses: string[]) =>
+  async ({ requests }: { requests: unknown[] }) => ({
+    resourceType: 'Bundle',
+    type: 'transaction-response',
+    entry: requests.map((_, i) => ({ response: { status: statuses[i] ?? '200 OK' } })),
+  });
+
 beforeEach(() => {
   vi.clearAllMocks();
+  transaction.mockImplementation(respondWith());
 });
 
 describe('mark-chat-messages-read', () => {
@@ -116,6 +125,33 @@ describe('mark-chat-messages-read', () => {
     await expect(
       performEffect(oystehr, 'user-1', { patientId: PATIENT_ID, messageIds: [MESSAGE_1], secrets })
     ).rejects.toMatchObject({ code: APIErrorCode.PRECONDITION_FAILED, statusCode: 412 });
+  });
+
+  it('fails as a retryable precondition error when a patch entry comes back 412', async () => {
+    givenSearches([rp('rp1')], [comm(MESSAGE_1, 'RelatedPerson/rp1'), comm(MESSAGE_2, 'RelatedPerson/rp1')]);
+    transaction.mockImplementation(respondWith('200 OK', '412 Precondition Failed'));
+
+    await expect(
+      performEffect(oystehr, 'user-1', { patientId: PATIENT_ID, messageIds: [MESSAGE_1, MESSAGE_2], secrets })
+    ).rejects.toMatchObject({ code: APIErrorCode.PRECONDITION_FAILED, statusCode: 412 });
+  });
+
+  it('fails rather than reporting success when a patch entry was not saved', async () => {
+    givenSearches([rp('rp1')], [comm(MESSAGE_1, 'RelatedPerson/rp1'), comm(MESSAGE_2, 'RelatedPerson/rp1')]);
+    transaction.mockImplementation(respondWith('200 OK', '500 Internal Server Error'));
+
+    await expect(
+      performEffect(oystehr, 'user-1', { patientId: PATIENT_ID, messageIds: [MESSAGE_1, MESSAGE_2], secrets })
+    ).rejects.toThrow(`Failed to mark 1 of 2 messages read: ${MESSAGE_2} (500 Internal Server Error)`);
+  });
+
+  it('fails when the response has no entry for a patch', async () => {
+    givenSearches([rp('rp1')], [comm(MESSAGE_1, 'RelatedPerson/rp1')]);
+    transaction.mockResolvedValue({ resourceType: 'Bundle', type: 'transaction-response', entry: [] });
+
+    await expect(
+      performEffect(oystehr, 'user-1', { patientId: PATIENT_ID, messageIds: [MESSAGE_1], secrets })
+    ).rejects.toThrow(`${MESSAGE_1} (no response)`);
   });
 
   it('does nothing for a patient with no RelatedPersons', async () => {
