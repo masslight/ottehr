@@ -478,9 +478,10 @@ export const RefillRequestDialog: FC<RefillRequestDialogProps> = ({ taskId, onCl
             )}
             {change && (
               <Typography>
-                {/* No raw codes: a kind Ottehr doesn't know reads "Other change", and the sub-codes, with no plain names
-                    to show, are left out. */}
-                <b>{CHANGE_REQUEST_KINDS[change.code] ?? 'Other change'}.</b>
+                {/* NCPDP's description of the kind, as the eRx service sends it. No raw codes: an older request without
+                    one reads the short name, a kind Ottehr doesn't know "Other change", and the sub-codes, with no plain
+                    names to show, are left out. */}
+                <b>{change.codeDescription ?? `${CHANGE_REQUEST_KINDS[change.code] ?? 'Other change'}.`}</b>
                 {change.reason && ` “${change.reason}”`}
               </Typography>
             )}

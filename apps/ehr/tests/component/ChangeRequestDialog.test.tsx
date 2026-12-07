@@ -201,6 +201,13 @@ describe('Change request dialog', () => {
     expect(screen.queryByText(/sub-codes/)).not.toBeInTheDocument();
   });
 
+  it('shows NCPDP’s description of the kind when the eRx service sent one', async () => {
+    const description = 'Generic Substitution - A modification of the product prescribed to a generic equivalent.';
+    await open(CHANGE('G', { codeDescription: description, ...suggestions() }));
+    expect(screen.getByText(description)).toBeInTheDocument();
+    expect(screen.queryByText('Generic.')).not.toBeInTheDocument();
+  });
+
   it('shows a change kind it doesn’t know as "Other change"', async () => {
     await open(CHANGE('ZZ', { subCodes: ['C'], ...suggestions() }));
     expect(screen.getByText('Other change.')).toBeInTheDocument();

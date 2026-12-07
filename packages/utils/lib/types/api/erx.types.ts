@@ -167,6 +167,8 @@ export interface ErxPharmacyChangeRequest extends Omit<ErxPharmacyRefillRequest,
   changeTaskId: string;
   /** What it asks to change, a CHANGE_REQUEST_KINDS code, and the sub-codes it added */
   code: string;
+  /** NCPDP's description of the code, from the eRx service; absent on requests from before it sent one */
+  codeDescription?: string;
   subCodes: string[];
   /** The pharmacy's own words */
   reason?: string;

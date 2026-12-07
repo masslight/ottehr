@@ -385,6 +385,17 @@ describe('a pharmacy change request, as the dialog reads it', () => {
     });
   });
 
+  it("reads NCPDP's description of the kind, when the eRx service sent one", () => {
+    const description = 'Generic Substitution - A modification of the product prescribed to a generic equivalent.';
+    const request = readPharmacyChangeRequest([
+      change('requested', [input('change-code', 'G'), input('change-code-description', description)]),
+    ]);
+    expect(request).toMatchObject({ code: 'G', codeDescription: description });
+    expect(
+      readPharmacyChangeRequest([change('requested', [input('change-code', 'G')])]).codeDescription
+    ).toBeUndefined();
+  });
+
   it('has no suggestions for a prior authorization request', () => {
     const request = readPharmacyChangeRequest([change('requested', [input('change-code', 'P')])]);
     expect(request).toMatchObject({ code: 'P', subCodes: [], suggestions: [] });

@@ -293,6 +293,7 @@ export const readPharmacyChangeRequest = (versions: Task[]): ErxPharmacyChangeRe
     changeTaskId: latest.id!,
     ...readPharmacyRequest(versions),
     code: value('change-code') ?? '',
+    codeDescription: value('change-code-description'),
     subCodes: value('change-sub-codes')?.split(',') ?? [],
     reason: value('change-reason'),
     suggestions: suggestions.map((suggestion) => ({
