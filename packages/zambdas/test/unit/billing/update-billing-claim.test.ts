@@ -1,6 +1,7 @@
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { Claim, Coverage, FhirResource, Organization, ProvenanceAgent } from 'fhir/r4b';
 import { getClaimNonInsurancePayer } from 'utils/lib/fhir/billing';
+import { getPayerUrl } from 'utils/lib/helpers/helpers';
 import { UpdateBillingResourceInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import {
   CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM,
@@ -8,7 +9,7 @@ import {
   NIO_ORGANIZATION_KIND_SYSTEM,
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { describe, expect, it, vi } from 'vitest';
-import { performEffect } from '../../../src/billing/update-billing-claim/index';
+import { performEffect, resolvePromotableInsurers } from '../../../src/billing/update-billing-claim/index';
 import { validateWithSchema } from '../../../src/shared/validation';
 
 const CLAIM_ID = '5f2b8c9e-1a3d-4e6f-8a7b-9c0d1e2f3a4b';
@@ -461,6 +462,78 @@ describe('update-billing-claim performEffect', () => {
 
     const claimWrite = writtenResources(transaction).find((r) => r.resourceType === 'Claim') as Claim;
     expect(claimWrite.billablePeriod).toBeUndefined();
+  });
+});
+
+describe('update-billing-claim removing the primary coverage', () => {
+  const twoCoverageClaim: Claim = {
+    ...claim,
+    insurer: { reference: getPayerUrl('OLD'), display: 'Old Payer' },
+    insurance: [
+      { sequence: 1, focal: true, coverage: { reference: 'Coverage/cov-1' } },
+      { sequence: 2, focal: false, coverage: { reference: 'Coverage/cov-2' } },
+    ],
+  };
+  const removePrimary = {
+    resourceType: 'Claim',
+    resourceId: CLAIM_ID,
+    claimId: CLAIM_ID,
+    fields: { removeCoverage: 'cov-1' },
+    secrets: {},
+  } as const;
+
+  it('reads the insurers of the coverages that could be promoted before the effect runs', async () => {
+    const search = vi.fn().mockImplementation(({ resourceType }: { resourceType: string }) => {
+      if (resourceType === 'Claim') return Promise.resolve({ unbundle: () => [structuredClone(twoCoverageClaim)] });
+      if (resourceType === 'Coverage')
+        return Promise.resolve({
+          unbundle: () => [{ ...coverage, id: 'cov-2', payor: [{ reference: getPayerUrl('NEW') }] }],
+        });
+      return Promise.resolve({ unbundle: () => [] });
+    });
+    const getPayerByUrl = vi.fn().mockResolvedValue({ resourceType: 'Organization', id: 'new', name: 'New Payer' });
+    const oystehr = { fhir: { search }, rcm: { getPayerByUrl } } as unknown as Oystehr;
+
+    const insurers = await resolvePromotableInsurers(oystehr, removePrimary);
+
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ resourceType: 'Coverage', params: [{ name: '_id', value: 'cov-2' }] })
+    );
+    expect(insurers.get('Coverage/cov-2')).toMatchObject({ reference: getPayerUrl('NEW') });
+    expect(insurers.get('Coverage/cov-2')?.display).toContain('New Payer');
+  });
+
+  it('skips the lookup when no coverage is removed', async () => {
+    const search = vi.fn();
+    const insurers = await resolvePromotableInsurers(
+      { fhir: { search } } as unknown as Oystehr,
+      {
+        ...removePrimary,
+        fields: { type: 'professional' },
+      } as never
+    );
+    expect(insurers.size).toBe(0);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('re-points Claim.insurer at the promoted coverage from the prepared insurers, reading nothing else', async () => {
+    const search = vi
+      .fn()
+      .mockImplementation(() => Promise.resolve({ unbundle: () => [structuredClone(twoCoverageClaim)] }));
+    const transaction = vi.fn().mockResolvedValue({ entry: [] });
+    const oystehr = { fhir: { search, transaction } } as unknown as Oystehr;
+    const promoted = { reference: getPayerUrl('NEW'), display: 'New Payer' };
+
+    await performEffect(
+      oystehr,
+      { ...removePrimary, promotableInsurers: new Map([['Coverage/cov-2', promoted]]) },
+      agent
+    );
+
+    expect(search).toHaveBeenCalledTimes(1);
+    const claimWrite = writtenResources(transaction).find((r) => r.resourceType === 'Claim') as Claim;
+    expect(claimWrite.insurance).toEqual([{ sequence: 1, focal: true, coverage: { reference: 'Coverage/cov-2' } }]);
+    expect(claimWrite.insurer).toEqual(promoted);
   });
 });
 

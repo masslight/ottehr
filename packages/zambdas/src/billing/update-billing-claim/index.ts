@@ -10,6 +10,7 @@ import {
   Patient,
   Practitioner,
   ProvenanceAgent,
+  Reference,
   RelatedPerson,
 } from 'fhir/r4b';
 import { applyClaimNonInsurancePayerTag, claimNonInsurancePayerExtension } from 'utils/lib/fhir/billing';
@@ -94,18 +95,61 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   let response: Awaited<ReturnType<typeof performEffect>>;
   try {
-    response = await performEffect(oystehr, params, agent);
+    const promotableInsurers = await resolvePromotableInsurers(oystehr, params);
+    response = await performEffect(oystehr, { ...params, promotableInsurers }, agent);
   } catch (error) {
     throw fhirValidationErrorToApiError(error) ?? error;
   }
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
+// The insurer (payer reference + display) of each claim coverage, keyed by `Coverage/{id}`.
+type InsurerByCoverageRef = Map<string, Reference>;
+
+type UpdateBillingClaimEffectInput = UpdateBillingClaimParams & {
+  // From resolvePromotableInsurers: lets the effect re-point Claim.insurer without reading anything.
+  promotableInsurers?: InsurerByCoverageRef;
+};
+
+// Removing the focal coverage promotes another one, and Claim.insurer must follow it. The insurers of
+// the coverages that could be promoted are read here, before the effect starts writing, so a failed
+// lookup cannot leave behind the working copies the same request creates.
+export async function resolvePromotableInsurers(
+  oystehr: Oystehr,
+  params: UpdateBillingClaimParams
+): Promise<InsurerByCoverageRef> {
+  if (params.resourceType !== 'Claim' || !params.fields.removeCoverage) return new Map();
+  const claim = await fetchById<Claim>(oystehr, 'Claim', params.resourceId);
+  const removedRef = `Coverage/${params.fields.removeCoverage}`;
+  const coverageIds = (claim.insurance ?? [])
+    .map((entry) => entry.coverage.reference)
+    .filter((ref): ref is string => !!ref?.startsWith('Coverage/') && ref !== removedRef)
+    .map((ref) => ref.slice('Coverage/'.length));
+  if (!coverageIds.length) return new Map();
+  const coverages = (
+    await oystehr.fhir.search<Coverage>({
+      resourceType: 'Coverage',
+      params: [{ name: '_id', value: coverageIds.join(',') }],
+    })
+  ).unbundle();
+  const payersByRef = await resolvePayersByRef(
+    oystehr,
+    coverages.map((coverage) => coverage.payor?.[0]?.reference)
+  );
+  return new Map(
+    coverages.flatMap((coverage): [string, Reference][] => {
+      const payerRef = coverage.payor?.[0]?.reference;
+      if (!coverage.id || !payerRef) return [];
+      return [[`Coverage/${coverage.id}`, { reference: payerRef, display: payerDisplay(payersByRef.get(payerRef)) }]];
+    })
+  );
+}
+
 // Only fields present in the request are touched. Each branch snapshots the resource before mutating
 // so the change can be recorded as a Provenance written in the same transaction as the update.
 export async function performEffect(
   oystehr: Oystehr,
-  params: UpdateBillingClaimParams,
+  params: UpdateBillingClaimEffectInput,
   agent: ProvenanceAgent
 ): Promise<{ id: string | undefined }> {
   const claimReference = `Claim/${params.claimId}`;
@@ -235,7 +279,7 @@ async function saveCoverageSubscriber(input: {
 // Working copy of the chosen original + claim reference, same wiring as create-billing-claim.
 async function attachClaimResources(
   oystehr: Oystehr,
-  params: Extract<UpdateBillingClaimParams, { resourceType: 'Claim' }>,
+  params: Extract<UpdateBillingClaimEffectInput, { resourceType: 'Claim' }>,
   agent: ProvenanceAgent
 ): Promise<{ id: string | undefined }> {
   const claim = await fetchById<Claim>(oystehr, 'Claim', params.resourceId);
@@ -245,6 +289,8 @@ async function attachClaimResources(
   // Side-effect writes (e.g. re-pointing the attached coverage's payer) and their Provenances commit
   // in the same transaction as the claim update.
   const extraRequests: BatchInputRequest<FhirResource>[] = [];
+  // Insurers a removal may promote: the prepared ones plus any coverage this request attaches.
+  const insurerByCoverageRef: InsurerByCoverageRef = new Map(params.promotableInsurers);
 
   if (fields.type) {
     claim.type = { coding: [getClaimTypeCoding(fields.type)] };
@@ -301,6 +347,7 @@ async function attachClaimResources(
     const created = await oystehr.fhir.create(copy);
     const payerRef = created.payor?.[0]?.reference;
     const display = payerRef ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef)) : undefined;
+    if (payerRef) insurerByCoverageRef.set(`Coverage/${created.id}`, { reference: payerRef, display });
     attachCoverageToClaim({
       claim,
       coverageReference: `Coverage/${created.id}`,
@@ -329,13 +376,9 @@ async function attachClaimResources(
       }
       claim.insurance = newInsurance;
       if (focalRemoved) {
-        const promotedId = getIdFromReference(newInsurance[0].coverage.reference);
-        const promoted = promotedId ? await fetchById<Coverage>(oystehr, 'Coverage', promotedId) : undefined;
-        const payerRef = promoted?.payor?.[0]?.reference;
-        if (payerRef) {
-          const display = payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef));
-          claim.insurer = { reference: payerRef, display };
-        }
+        // Claim.insurer names the focal payer: follow the coverage promoted to primary.
+        const promotedInsurer = insurerByCoverageRef.get(newInsurance[0].coverage.reference ?? '');
+        if (promotedInsurer) claim.insurer = promotedInsurer;
       }
     }
   }
