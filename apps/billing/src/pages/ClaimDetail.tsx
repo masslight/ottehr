@@ -778,6 +778,7 @@ export default function ClaimDetail(): ReactElement {
               tertiaryPayerId={claim.tertiaryPayerId}
               quaternaryPayerName={claim.quaternaryPayerName}
               quaternaryPayerId={claim.quaternaryPayerId}
+              arStage={claim.statuses.arStage}
             />
           </TabPanel>
 
