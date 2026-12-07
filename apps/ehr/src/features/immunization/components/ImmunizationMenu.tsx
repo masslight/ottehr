@@ -58,16 +58,12 @@ export const ImmunizationMenu: FC<{
   const highlighted = active && columns[active.column][active.row] ? active : undefined;
   const optionId = (column: number, row: number): string => `${id}-option-${column}-${row}`;
   const activeId = highlighted && optionId(highlighted.column, highlighted.row);
-  // Keyboard moves only: on hover this moved rows under the pointer. scrollIntoView would scroll the popup too.
+  // Keyboard moves only: scrolling on hover moved the rows under the pointer.
   const keyboardMoved = useRef(false);
   useEffect(() => {
-    const row = activeId ? document.getElementById(activeId) : null;
-    const column = row?.closest<HTMLElement>('[data-menu-column]');
-    if (!row || !column || !keyboardMoved.current) return;
+    if (!activeId || !keyboardMoved.current) return;
     keyboardMoved.current = false;
-    const bottom = row.offsetTop + row.offsetHeight;
-    if (row.offsetTop < column.scrollTop) column.scrollTop = row.offsetTop;
-    else if (bottom > column.scrollTop + column.clientHeight) column.scrollTop = bottom - column.clientHeight;
+    document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeId]);
 
   const choose = (pick: ImmunizationMenuPick): void => {
@@ -128,7 +124,6 @@ export const ImmunizationMenu: FC<{
   };
 
   const columnSx = {
-    position: 'relative', // the rows' offsetTop is measured from the column
     flex: 1,
     minWidth: 0,
     height: 180, // fixed: a height following the rows resized the popup while typing
@@ -159,7 +154,7 @@ export const ImmunizationMenu: FC<{
       />
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, mt: 1 }}>
         {quickPicks && (
-          <Box data-menu-column sx={columnSx}>
+          <Box sx={columnSx}>
             <MenuHeading id={`${id}-quick-picks-heading`}>Quick picks</MenuHeading>
             <Box
               component="ul"
@@ -180,7 +175,6 @@ export const ImmunizationMenu: FC<{
           </Box>
         )}
         <Box
-          data-menu-column
           sx={{
             ...columnSx,
             ...(quickPicks && { borderLeft: { sm: 1 }, borderTop: { xs: 1, sm: 0 }, borderColor: 'divider' }),

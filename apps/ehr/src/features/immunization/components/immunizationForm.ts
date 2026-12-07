@@ -44,6 +44,11 @@ const withoutBlanks = (
 const manufacturerName = (name: string | undefined, mvx: string | undefined): string | undefined =>
   name?.trim() ? name : getMvxManufacturer(mvx?.trim())?.name ?? name;
 
+const listedVaccine = (id: string | undefined): InputImmunizationOrderDetails['medication'] | undefined => {
+  const vaccine = findCvxVaccine(id);
+  return vaccine && { id: vaccine.cvx, name: vaccine.name };
+};
+
 /** The order's values less what the server works out itself. */
 export const immunizationFormFromOrder = (order: ImmunizationOrder): ImmunizationFormValues => {
   const { orderedDateTime: _orderedDateTime, ...details } = order.details;
@@ -68,7 +73,7 @@ export const applyImmunizationQuickPick = (
     ...values.details,
     ...(applyOrderDetails && {
       // A quick pick saved against a vaccine that is not in the list leaves the vaccine for the user to pick.
-      medication: findCvxVaccine(quickPick.vaccine?.id) ? quickPick.vaccine : undefined,
+      medication: listedVaccine(quickPick.vaccine?.id),
       dose: quickPick.dose,
       units: quickPick.units,
       route: quickPick.route,

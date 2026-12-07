@@ -250,6 +250,31 @@ describe('ImmunizationSentences - the order', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('scrolls a row the keyboard moves to into view through every scrolling box, and never a row the pointer is on', async () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderSentences(form());
+      const user = userEvent.setup();
+      await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+      await user.click(screen.getByRole('combobox', { name: 'Immunization' }));
+      const vaccines = within(screen.getByRole('listbox', { name: 'Vaccines' })).getAllByRole('option');
+
+      await user.hover(vaccines[3]);
+      expect(vaccines[3]).toHaveAttribute('aria-selected', 'true');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      await user.keyboard('{ArrowDown}');
+      expect(vaccines[4]).toHaveAttribute('aria-selected', 'true');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scrollIntoView.mock.contexts[0]).toBe(vaccines[4]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('says so while the quick picks load', async () => {
     renderSentences(form(), { quickPicks: [], quickPicksLoading: true });
 

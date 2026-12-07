@@ -144,6 +144,12 @@ describe('applyImmunizationQuickPick', () => {
     expect(values.details.dose).toBe('0.5');
   });
 
+  it('names the vaccine as the list does, not as the quick pick saved it, since the order is saved by the id', () => {
+    const values = applyImmunizationQuickPick(form(), { ...quickPick, vaccine: { id: TDAP.id, name: 'MMR' } }, true);
+
+    expect(values.details.medication).toEqual(TDAP);
+  });
+
   it('fills only what is recorded at administration on an order already placed', () => {
     const placed = form({ ...ORDERABLE, dose: '1', instructions: 'Ordered instructions' }, { lot: 'OLD' });
 
