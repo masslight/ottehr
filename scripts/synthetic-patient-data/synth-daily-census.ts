@@ -54,6 +54,7 @@ import { createOystehrFromToken, mintAccessToken, need, searchAllPages } from '.
 import { withRetry } from './shared/retry';
 import { ensureSynthLocations } from './shared/synth-locations';
 import { ensureSynthM2MInProcess } from './shared/synth-m2m';
+import { findGlobalTemplateLists } from './shared/templates';
 import { type ZambdaCtx, zambdaPost } from './shared/zambda';
 
 const ENV = arg('--env', 'demo');
@@ -875,15 +876,7 @@ async function main(): Promise<void> {
   console.log(
     `[ready] env '${ENV}': locations + schedules OK, ${staff.providers.length} provider(s), ${staff.mas.length} intake employee(s).`
   );
-  // Templates warning (non-fatal). Paginate Lists filtering by the global-template code system.
-  const TEMPLATE_SYS = [
-    'https://fhir.ottehr.com/CodeSystem/global-template-in-person',
-    'https://fhir.ottehr.com/CodeSystem/global-template-telemed',
-  ];
-  const allLists = await searchAllPages<any>(o, 'List', []);
-  const tmplCount = allLists.filter((l: any) =>
-    (l.code?.coding ?? []).some((c: any) => TEMPLATE_SYS.includes(c.system))
-  ).length;
+  const tmplCount = (await findGlobalTemplateLists(o)).length;
   if (tmplCount === 0) {
     console.warn(
       `⚠ env '${ENV}' has no progress-note templates — templated archetypes will produce thin notes. Seed with copy-templates.ts.`
