@@ -4,6 +4,7 @@ import { GetAppointmentsZambdaOutput } from 'utils/lib/types/api/get-appointment
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import zambdaRolesSpec from '../../../../config/oystehr-core/zambda-roles.json';
 import zambdasSpec from '../../../../config/oystehr-core/zambdas.json';
+import { INCLUDE_TARGETS } from '../../scripts/zambda-permissions/include-targets';
 import { createMockSecrets, createMockZambdaInput } from './validate-request-parameters/helpers';
 
 /**
@@ -16,21 +17,6 @@ import { createMockSecrets, createMockZambdaInput } from './validate-request-par
  */
 
 type FhirAction = 'FHIR:Read' | 'FHIR:Search';
-
-// What each `_include` the handler asks for can bring back in an Ottehr project. An include that is not listed
-// fails the test: list it, and give the role its target types.
-const INCLUDE_TARGETS: Record<string, string[]> = {
-  'Appointment:patient': ['Patient'],
-  'Appointment:location': ['Location'],
-  'Appointment:actor': ['Patient', 'Location', 'Practitioner', 'HealthcareService'],
-  'Communication:sender': ['RelatedPerson'],
-  'ServiceRequest:instantiates-canonical': ['ActivityDefinition'],
-  'ServiceRequest:requester': ['Practitioner'],
-  'MedicationAdministration:subject': ['Patient'],
-  'MedicationAdministration:performer': ['Practitioner'],
-  'DeviceRequest:requester': ['Practitioner'],
-  'Observation:performer': ['Practitioner'],
-};
 
 const { fhirRequests, mockOystehr, getAuth0Token, boardResources } = vi.hoisted(() => {
   // A search is recorded as its parameters, a batch entry as its URL (`Type?name=value&...`).
@@ -162,7 +148,8 @@ const permissionsNeeded = (alsoSearched: string[] = []): Map<string, Set<FhirAct
       }
       if (directive === '_include') {
         const targets = INCLUDE_TARGETS[value];
-        if (!targets) throw new Error(`${resourceType} search has an _include this test does not know: ${value}`);
+        if (!targets)
+          throw new Error(`${resourceType} search has an _include that is not in INCLUDE_TARGETS: ${value}`);
         targets.forEach((target) => need(target, 'FHIR:Search'));
       }
     });

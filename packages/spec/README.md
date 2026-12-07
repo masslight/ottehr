@@ -239,6 +239,18 @@ Generation passes the role to `oystehr_zambda` as `execution_role_id`, which req
 `0.0.26` or later. To detach a role, remove `executionRoleId` from the zambda and apply: the provider clears the role of
 a zambda that has none set.
 
+A prototype in `packages/zambdas/scripts/zambda-permissions` derives the FHIR permissions a zambda's code needs by
+reading everything its handler can reach, which is what its role has to allow:
+
+```bash
+cd packages/zambdas
+npm run zambda-permissions -- GET-APPOINTMENTS --explain  # each permission, and the code it comes from
+npm run zambda-permissions -- --check                     # every zambda that has a role, against that role
+```
+
+It covers FHIR only, and reports any request whose resource type it cannot read from the code as unresolved. See the
+header of `analyzer.ts` for what it recognizes and how a helper tells it more (`@fhirPermission`).
+
 ## Testing
 
 ```bash
