@@ -11,14 +11,15 @@ import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { ThreadMessage } from './thread';
 
 export const BOT_TEXT = {
-  greeting:
-    'Hello! Here you can create the support request to our team. Please select one of the topics below or send you own message to initiate the request.',
+  greeting: 'Hello! How can I help you?',
   patientPrompt: 'Who is this request for?',
-  visitPrompt: 'Please select related visit:',
+  patientReprompt: 'Please choose who this request is for.',
+  visitPrompt: 'Select a visit',
   noVisit: 'Not about a specific visit',
   confirmation:
-    'Your request has been registered. You can write additional details of your request below if required.\nWe will contact you shortly!',
-  ack: 'Thank you! Our team received your message. We will contact you shortly!',
+    "I'll need to pass your question or comment along for a reply. Feel free to supply as much additional detail as you'd like, and I'll include it. Thank you!",
+  ack: "Got it, I'll include that.",
+  added: 'Added, thank you.',
 };
 
 export type PatientRequestCode = SupportChatTopic | typeof PATIENT_REQUEST_TASK.code.followUp;
@@ -64,6 +65,7 @@ export interface ResolveStepInput {
   visits: BotVisit[];
   defaultPatientId?: string;
   hasOpenTask: boolean;
+  hasStaffReplied?: boolean;
 }
 
 interface PendingRequest {
@@ -86,13 +88,16 @@ export const greetingMessage = (): MessageDraft => ({
 });
 
 const confirmation = (): MessageDraft => ({ author: 'bot', kind: 'confirmation', text: BOT_TEXT.confirmation });
-const ack = (): MessageDraft => ({ author: 'bot', kind: 'text', text: BOT_TEXT.ack });
-const recap = (text: string): MessageDraft => ({ author: 'patient', kind: 'recap', text });
+const botText = (text: string): MessageDraft => ({ author: 'bot', kind: 'text', text });
 
-const patientPrompt = (request: PendingRequest, patients: SupportChatOption[]): MessageDraft => ({
+const patientPrompt = (
+  request: PendingRequest,
+  patients: SupportChatOption[],
+  text = BOT_TEXT.patientPrompt
+): MessageDraft => ({
   author: 'bot',
   kind: 'patient-prompt',
-  text: BOT_TEXT.patientPrompt,
+  text,
   topic: request.topic,
   requestText: request.text,
   options: patients,
@@ -128,9 +133,9 @@ function getPendingRequest(last: ThreadMessage | undefined): PendingRequest | un
 function finishRequest(
   request: PendingRequest,
   patient: SupportChatOption,
-  options: { visit?: BotVisit; details?: string; recapText?: string } = {}
+  options: { visit?: BotVisit; details?: string } = {}
 ): BotStep {
-  const messages = [...(options.recapText ? [recap(options.recapText)] : []), confirmation()];
+  const messages = [confirmation()];
   const appointmentId = options.visit?.id;
 
   if (request.taskId) {
@@ -199,12 +204,7 @@ export function resolveStep(input: ResolveStepInput): BotStep {
     case 'select-topic': {
       if (last?.kind !== 'greeting') throw INVALID_INPUT_ERROR('A topic can be selected only after the greeting');
 
-      const step = continueRequest({ topic: action.topic }, input);
-
-      return {
-        ...step,
-        messages: [recap(`Initiated request: ${SUPPORT_CHAT_TOPIC_LABEL[action.topic]}`), ...step.messages],
-      };
+      return continueRequest({ topic: action.topic }, input);
     }
 
     case 'select-patient': {
@@ -215,14 +215,10 @@ export function resolveStep(input: ResolveStepInput): BotStep {
 
       const step = continueRequest({ ...request, patientId: patient.id }, input);
 
-      const recapText = request.topic
-        ? `Specified: ${SUPPORT_CHAT_TOPIC_LABEL[request.topic]} for ${patient.label}`
-        : `Selected: ${patient.label}`;
-
       const task: TaskIntent | undefined =
         step.task ?? (request.taskId ? { type: 'update', patientId: patient.id, text: request.text ?? '' } : undefined);
 
-      return { ...step, task, patientId: patient.id, messages: [recap(recapText), ...step.messages] };
+      return { ...step, task, patientId: patient.id };
     }
 
     case 'select-visit': {
@@ -235,11 +231,7 @@ export function resolveStep(input: ResolveStepInput): BotStep {
 
         if (!patient) throw INVALID_INPUT_ERROR('The visit is not available for selection');
 
-        return finishRequest(request, patient, {
-          recapText: request.topic
-            ? `Specified: ${BOT_TEXT.noVisit}`
-            : `Initiated request: ${request.text} for ${patient.label}`,
-        });
+        return finishRequest(request, patient);
       }
 
       const visit = visits.find((v) => v.id === action.appointmentId);
@@ -247,19 +239,21 @@ export function resolveStep(input: ResolveStepInput): BotStep {
 
       if (!visit || !patient) throw INVALID_INPUT_ERROR('The visit is not available for selection');
 
-      return finishRequest(request, patient, {
-        visit,
-        recapText: request.topic
-          ? `Specified: ${SUPPORT_CHAT_TOPIC_LABEL[request.topic]} for the visit of ${visit.label}`
-          : `Initiated request: ${request.text} for ${visit.label}`,
-      });
+      return finishRequest(request, patient, { visit });
     }
 
     case 'text': {
       const message: MessageDraft = { author: 'patient', kind: 'text', text: action.text };
 
-      if (request?.taskId)
-        return { messages: [message], task: { type: 'attach', text: action.text, taskId: request.taskId } };
+      const attach: TaskIntent | undefined = request?.taskId
+        ? { type: 'attach', text: action.text, taskId: request.taskId }
+        : undefined;
+
+      if (request && last?.kind === 'patient-prompt') {
+        return { messages: [message, patientPrompt(request, patients, BOT_TEXT.patientReprompt)], task: attach };
+      }
+
+      if (attach && last?.kind === 'visit-prompt') return { messages: [message, confirmation()], task: attach };
 
       if (request && last?.kind === 'visit-prompt') {
         const patient = request.patientId
@@ -275,8 +269,8 @@ export function resolveStep(input: ResolveStepInput): BotStep {
       if (request) return { messages: [message] };
 
       if (hasOpenTask && last?.kind !== 'greeting') {
-        const isFirstDetails = last?.kind === 'confirmation';
-        return { messages: isFirstDetails ? [message, ack()] : [message], task: { type: 'attach', text: action.text } };
+        const reply = last?.kind === 'confirmation' ? BOT_TEXT.ack : input.hasStaffReplied ? undefined : BOT_TEXT.added;
+        return { messages: reply ? [message, botText(reply)] : [message], task: { type: 'attach', text: action.text } };
       }
 
       const step = startFreeText(action.text, input);

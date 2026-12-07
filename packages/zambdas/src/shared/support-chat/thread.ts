@@ -178,6 +178,12 @@ export function getLastThreadMessage(thread: Communication[]): ThreadMessage | u
     : last;
 }
 
+export function hasStaffReplySinceConfirmation(thread: Communication[]): boolean {
+  const confirmationIndex = thread.map((message) => toThreadMessage(message).kind).lastIndexOf('confirmation');
+
+  return thread.slice(confirmationIndex + 1).some((message) => getAuthor(message) === 'staff');
+}
+
 export function toMessageDto(communication: Communication, viewer: SupportChatViewer): SupportChatMessageDto {
   const author = getAuthor(communication);
   const { kind, options } = toThreadMessage(communication);
