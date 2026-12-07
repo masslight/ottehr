@@ -1,9 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { DateTime } from 'luxon';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { BillingOutreachTask } from 'utils/lib/types/data/billing/billing.types';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { dateDayTestId } from '../../src/components/DateInput';
 import { OutreachTracker } from '../../src/components/OutreachTracker';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), retry: vi.fn(), client: {} }));
@@ -65,7 +67,59 @@ const task = (overrides: Partial<BillingOutreachTask>): BillingOutreachTask => (
   ...overrides,
 });
 
+const ALL_STATUSES = 'draft,requested,in-progress,completed,on-hold,failed,cancelled';
+
 describe('Outreach Tracker', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('filters by several statuses, action, trigger, due date and created date', async () => {
+    mocks.list.mockResolvedValue({ tasks: [], totalCount: 0, pageSize: 25, offset: 0 });
+    const user = userEvent.setup();
+    render(<OutreachTracker />, { wrapper: MemoryRouter });
+    const lastRequest = (): unknown => mocks.list.mock.lastCall?.[1];
+    const choose = async (filter: string, option: string): Promise<void> => {
+      await user.click(screen.getByRole('combobox', { name: filter }));
+      await user.click(await screen.findByRole('option', { name: option }));
+    };
+    const day = DateTime.now().startOf('month');
+    const pickDay = async (filter: string): Promise<void> => {
+      await user.click(screen.getByRole('textbox', { name: filter }));
+      await user.click(await screen.findByTestId(dateDayTestId(day.toISODate())));
+      await user.click(screen.getByTestId(dateDayTestId(day.toISODate())));
+    };
+
+    await waitFor(() => expect(lastRequest()).toEqual({ status: ALL_STATUSES, offset: 0, pageSize: 25 }));
+    await choose('Status', 'Pending');
+    expect(screen.getByRole('button', { name: 'Pending' })).toHaveStyle({ backgroundColor: 'rgb(238, 238, 238)' });
+    await user.click(screen.getByRole('option', { name: 'Failed' }));
+    await choose('Action', 'Charge Credit Card on File');
+    expect(screen.getByRole('button', { name: 'Charge Credit Card on File' })).toHaveClass('MuiChip-colorWarning');
+    await choose('Trigger', 'Invoice Due Date');
+    await pickDay('Due Date');
+    await pickDay('Created Date');
+
+    const bounds = { from: day.toISO(), to: day.endOf('day').toISO() };
+    await waitFor(() =>
+      expect(lastRequest()).toEqual({
+        status: 'draft,failed',
+        actionType: 'charge-card',
+        triggerEvent: 'invoice-due',
+        dueDateFrom: bounds.from,
+        dueDateTo: bounds.to,
+        createdFrom: bounds.from,
+        createdTo: bounds.to,
+        offset: 0,
+        pageSize: 25,
+      })
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(lastRequest()).toEqual({ status: ALL_STATUSES, offset: 0, pageSize: 25 }));
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
   it('retries a failed task and loads the list again', async () => {
     mocks.list.mockResolvedValue({
       tasks: [
@@ -87,6 +141,11 @@ describe('Outreach Tracker', () => {
     const pending = within(screen.getByTestId('row-task-2'));
     expect(pending.getByText('Send Notification (SMS, Email)').parentElement).toHaveClass('MuiChip-colorSuccess');
     expect(failed.getByText('Charge Credit Card on File').parentElement).toHaveClass('MuiChip-colorWarning');
+    expect(failed.getByText('Failed').parentElement).toHaveStyle({
+      backgroundColor: 'rgb(183, 28, 28)',
+      color: 'rgb(255, 255, 255)',
+    });
+    expect(pending.getByText('Pending').parentElement).toHaveStyle({ backgroundColor: 'rgb(238, 238, 238)' });
     expect(pending.getByRole('button', { name: 'Cancel' })).toBeVisible();
     expect(within(screen.getByTestId('row-task-3')).getByText('sms: not sent')).toBeVisible();
     await user.click(failed.getByRole('button', { name: 'Retry' }));

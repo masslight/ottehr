@@ -1002,8 +1002,17 @@ export const GetBillingInvoiceInputSchema = z.object({
   invoiceId: nonEmptyString.uuid(),
 });
 
+const offsetDateTime = z.string().datetime({ offset: true });
+
 export const ListBillingOutreachTasksInputSchema = z.object({
+  // status, actionType and triggerEvent each take one value or several separated by commas.
   status: nonEmptyString.optional(),
+  actionType: nonEmptyString.optional(),
+  triggerEvent: nonEmptyString.optional(),
+  dueDateFrom: offsetDateTime.optional(),
+  dueDateTo: offsetDateTime.optional(),
+  createdFrom: offsetDateTime.optional(),
+  createdTo: offsetDateTime.optional(),
   // A full billing patient, claim or invoice ID, or the start of a patient's name.
   searchText: nonEmptyString.optional(),
   offset: nonNegativeInt.optional(),

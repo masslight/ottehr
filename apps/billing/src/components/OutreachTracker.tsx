@@ -1,6 +1,7 @@
 import { Clear as ClearIcon, Refresh as RefreshIcon, Search as SearchIcon } from '@mui/icons-material';
-import { Alert, Box, Button, Chip, InputAdornment, Link, MenuItem, Stack, TextField, Tooltip } from '@mui/material';
+import { Alert, Box, Button, InputAdornment, Link, Stack, TextField, Tooltip } from '@mui/material';
 import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
+import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -11,7 +12,12 @@ import {
   OUTREACH_TASK_STATUS_LABELS,
   TRIGGER_EVENT_LABELS,
 } from 'utils/lib/helpers/rcm/scheduled-outreach-config';
-import { ActionType, NotificationMedium, TriggerEvent } from 'utils/lib/types/api/scheduled-outreach.types';
+import {
+  ActionType,
+  INVOICE_OUTREACH_TRIGGER_EVENTS,
+  NotificationMedium,
+  TriggerEvent,
+} from 'utils/lib/types/api/scheduled-outreach.types';
 import { BillingOutreachTask } from 'utils/lib/types/data/billing/billing.types';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { cancelOutreachTask, listOutreachTasks, retryOutreachTask } from '../api/api';
@@ -19,10 +25,43 @@ import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
 import { formatDate, formatDateTime } from '../utils/format';
 import { dataGridSlots, dataGridSx } from './BillingDataGrid';
+import { DateRangeInput } from './DateInput';
 import { InvoiceStatusChip } from './InvoiceStatusChip';
+import { MultiSelectFilter } from './MultiSelectFilter';
 import { OutreachActionChip } from './OutreachActionChip';
+import { OutreachStatusChip } from './OutreachStatusChip';
 
 const ALL_STATUSES = Object.keys(OUTREACH_TASK_STATUS_LABELS).join(',');
+const STATUS_OPTIONS = Object.entries(OUTREACH_TASK_STATUS_LABELS).map(([value, label]) => ({ value, label }));
+const ACTION_OPTIONS = (Object.keys(ACTION_TYPE_LABELS) as ActionType[]).map((value) => ({
+  value,
+  label: ACTION_TYPE_LABELS[value],
+}));
+const TRIGGER_OPTIONS = INVOICE_OUTREACH_TRIGGER_EVENTS.map((value) => ({ value, label: TRIGGER_EVENT_LABELS[value] }));
+
+// An empty list or date means that filter is off.
+interface Filters {
+  statuses: string[];
+  actionTypes: ActionType[];
+  triggerEvents: TriggerEvent[];
+  dueFrom: string;
+  dueTo: string;
+  createdFrom: string;
+  createdTo: string;
+}
+
+const NO_FILTERS: Filters = {
+  statuses: [],
+  actionTypes: [],
+  triggerEvents: [],
+  dueFrom: '',
+  dueTo: '',
+  createdFrom: '',
+  createdTo: '',
+};
+
+const dayBound = (date: string, edge: 'startOf' | 'endOf'): string | undefined =>
+  (date && DateTime.fromISO(date)[edge]('day').toISO()) || undefined;
 
 function taskNote(task: BillingOutreachTask): string {
   const unsent = (task.notificationResults ?? [])
@@ -73,7 +112,7 @@ export function OutreachTracker(): ReactElement {
   const [total, setTotal] = useState(0);
   const [searchInput, setSearchInput] = useState('');
   const [searchText, setSearchText] = useState('');
-  const [status, setStatus] = useState('');
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 25 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +126,13 @@ export function OutreachTracker(): ReactElement {
     setError(null);
     const { page, pageSize } = paginationModel;
     void listOutreachTasks(oystehrZambda, {
-      status: status || ALL_STATUSES,
+      status: filters.statuses.join(',') || ALL_STATUSES,
+      actionType: filters.actionTypes.join(',') || undefined,
+      triggerEvent: filters.triggerEvents.join(',') || undefined,
+      dueDateFrom: dayBound(filters.dueFrom, 'startOf'),
+      dueDateTo: dayBound(filters.dueTo, 'endOf'),
+      createdFrom: dayBound(filters.createdFrom, 'startOf'),
+      createdTo: dayBound(filters.createdTo, 'endOf'),
       searchText: searchText || undefined,
       offset: page * pageSize,
       pageSize,
@@ -109,9 +154,14 @@ export function OutreachTracker(): ReactElement {
     return () => {
       active = false;
     };
-  }, [oystehrZambda, status, searchText, paginationModel, reloads]);
+  }, [oystehrZambda, filters, searchText, paginationModel, reloads]);
 
   const toFirstPage = (): void => setPaginationModel((model) => ({ ...model, page: 0 }));
+
+  const applyFilters = (changes: Partial<Filters>): void => {
+    setFilters((current) => ({ ...current, ...changes }));
+    toFirstPage();
+  };
 
   const run = async (action: typeof retryOutreachTask, taskId: string, done: string): Promise<void> => {
     if (!oystehrZambda) return;
@@ -168,13 +218,7 @@ export function OutreachTracker(): ReactElement {
       headerName: 'Status',
       width: 110,
       display: 'flex',
-      renderCell: ({ row }) => (
-        <Chip
-          size="small"
-          label={OUTREACH_TASK_STATUS_LABELS[row.status] ?? row.status}
-          color={row.status === 'failed' ? 'error' : row.status === 'completed' ? 'success' : 'default'}
-        />
-      ),
+      renderCell: ({ row }) => <OutreachStatusChip status={row.status} />,
     },
     {
       field: 'dueDateTime',
@@ -250,28 +294,46 @@ export function OutreachTracker(): ReactElement {
         }}
         sx={{ mb: 2 }}
       />
-      <Box sx={{ display: 'flex', gap: 2, mb: 2, alignItems: 'center' }}>
-        <TextField
-          select
-          size="small"
+      <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+        <MultiSelectFilter
           label="Status"
-          value={status}
-          onChange={(event) => {
-            setStatus(event.target.value);
-            toFirstPage();
-          }}
-          SelectProps={{ displayEmpty: true }}
-          InputLabelProps={{ shrink: true }}
-          sx={{ width: 220 }}
-        >
-          <MenuItem value="">All statuses</MenuItem>
-          {Object.entries(OUTREACH_TASK_STATUS_LABELS).map(([value, label]) => (
-            <MenuItem key={value} value={value}>
-              {label}
-            </MenuItem>
-          ))}
-        </TextField>
-        {(searchInput || status) && (
+          options={STATUS_OPTIONS}
+          value={filters.statuses}
+          minWidth={180}
+          renderChip={(option, tagProps) => <OutreachStatusChip status={option.value} {...tagProps} />}
+          onChange={(statuses) => applyFilters({ statuses })}
+        />
+        <MultiSelectFilter
+          label="Action"
+          options={ACTION_OPTIONS}
+          value={filters.actionTypes}
+          minWidth={230}
+          maxWidth={340}
+          renderChip={(option, tagProps) => (
+            <OutreachActionChip actionType={option.value} label={option.label} {...tagProps} />
+          )}
+          onChange={(actionTypes) => applyFilters({ actionTypes })}
+        />
+        <MultiSelectFilter
+          label="Trigger"
+          options={TRIGGER_OPTIONS}
+          value={filters.triggerEvents}
+          minWidth={180}
+          onChange={(triggerEvents) => applyFilters({ triggerEvents })}
+        />
+        <DateRangeInput
+          label="Due Date"
+          valueFrom={filters.dueFrom}
+          valueTo={filters.dueTo}
+          onChange={(dueFrom, dueTo) => applyFilters({ dueFrom, dueTo })}
+        />
+        <DateRangeInput
+          label="Created Date"
+          valueFrom={filters.createdFrom}
+          valueTo={filters.createdTo}
+          onChange={(createdFrom, createdTo) => applyFilters({ createdFrom, createdTo })}
+        />
+        {(searchInput || Object.values(filters).some((value) => value.length > 0)) && (
           <Button
             variant="text"
             size="small"
@@ -280,7 +342,7 @@ export function OutreachTracker(): ReactElement {
               clear();
               setSearchInput('');
               setSearchText('');
-              setStatus('');
+              setFilters(NO_FILTERS);
               toFirstPage();
             }}
           >

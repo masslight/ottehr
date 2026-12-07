@@ -277,5 +277,45 @@ describe('billing outreach', () => {
         })
       );
     });
+
+    it('filters by action, trigger, due date and created date', async () => {
+      mockSearch.mockImplementation(async () => ({ total: 0, unbundle: () => [] }));
+      const body = {
+        status: 'draft,failed',
+        actionType: 'charge-card,log',
+        triggerEvent: 'invoice-due',
+        dueDateFrom: '2026-11-01T00:00:00.000-05:00',
+        dueDateTo: '2026-11-30T23:59:59.999-05:00',
+        createdFrom: '2026-10-01T00:00:00.000Z',
+        createdTo: '2026-10-31T23:59:59.999Z',
+      };
+
+      await listTasks({ headers: null, body: JSON.stringify(body), secrets: gateOn });
+
+      expect(mockSearch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resourceType: 'Task',
+          params: expect.arrayContaining([
+            { name: 'status', value: 'draft,failed' },
+            {
+              name: 'code',
+              value: `${BILLING_OUTREACH_TASK_CODE_SYSTEM}|charge-card,${BILLING_OUTREACH_TASK_CODE_SYSTEM}|log`,
+            },
+            { name: '_tag', value: `${OUTREACH_TASK_TAG_SYSTEM}|invoice-due` },
+            { name: 'period', value: `ge${body.dueDateFrom}` },
+            { name: 'period', value: `le${body.dueDateTo}` },
+            { name: 'authored-on', value: `ge${body.createdFrom}` },
+            { name: 'authored-on', value: `le${body.createdTo}` },
+          ]),
+        })
+      );
+    });
+
+    it('rejects a date filter that is not a timestamp', async () => {
+      await expect(
+        listTasks({ headers: null, body: JSON.stringify({ dueDateFrom: '2026-11-01' }), secrets: gateOn })
+      ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+      expect(mockSearch).not.toHaveBeenCalled();
+    });
   });
 });

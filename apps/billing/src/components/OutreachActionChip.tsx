@@ -9,9 +9,17 @@ const ACTION_CHIP_COLORS: Record<string, ChipProps['color']> = {
   log: 'default',
 } satisfies Record<ActionType, ChipProps['color']>;
 
-export function OutreachActionChip({ actionType, label }: { actionType: string; label: string }): ReactElement {
+export function OutreachActionChip({
+  actionType,
+  label,
+  ...chipProps
+}: { actionType: string; label: string } & Omit<
+  ChipProps,
+  'label' | 'color' | 'variant' | 'size' | 'sx'
+>): ReactElement {
   return (
     <Chip
+      {...chipProps}
       label={label}
       color={ACTION_CHIP_COLORS[actionType] ?? 'default'}
       variant="outlined"
@@ -23,6 +31,10 @@ export function OutreachActionChip({ actionType, label }: { actionType: string; 
         '&.MuiChip-colorWarning': {
           color: 'warning.dark',
           borderColor: (theme) => alpha(theme.palette.warning.dark, 0.7),
+          '& .MuiChip-deleteIcon': {
+            color: (theme) => alpha(theme.palette.warning.dark, 0.7),
+            '&:hover': { color: 'warning.dark' },
+          },
         },
       }}
     />
