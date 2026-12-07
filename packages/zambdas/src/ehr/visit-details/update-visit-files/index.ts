@@ -144,13 +144,12 @@ const complexValidation = async (input: Input, oystehr: Oystehr): Promise<Effect
       })
     ).unbundle();
 
-  const listPatientIdToPrefetch = appointmentId ? undefined : patientId;
-  const [patientResult, prefetchedListResourcesResult] = await Promise.allSettled([
+  const [patientResult, patientListResourcesResult] = await Promise.allSettled([
     oystehr.fhir.search<Appointment | Patient | Encounter>({
       resourceType,
       params,
     }),
-    listPatientIdToPrefetch ? searchListResources(listPatientIdToPrefetch) : undefined,
+    !appointmentId && patientId ? searchListResources(patientId) : undefined,
   ]);
   const patient = settledValueOrThrow(patientResult);
   const appointment = patient.entry?.find((entry) => entry.resource?.resourceType === 'Appointment')
@@ -171,7 +170,7 @@ const complexValidation = async (input: Input, oystehr: Oystehr): Promise<Effect
   }
 
   const listResources =
-    settledValueOrThrow(prefetchedListResourcesResult) ?? (await searchListResources(confirmedPatientId));
+    settledValueOrThrow(patientListResourcesResult) ?? (await searchListResources(confirmedPatientId));
 
   return {
     ...input,
