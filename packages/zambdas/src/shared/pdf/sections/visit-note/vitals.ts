@@ -2,6 +2,7 @@ import { mapVitalsToDisplay } from 'utils/lib/helpers/visit-note/map-vitals-to-d
 import { withoutBMIUnder24Months } from 'utils/lib/helpers/vitals/vitals-bmi.helper';
 import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import { NOTE_TYPE } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
 import { drawBlockHeader } from '../../helpers/render/blockHeader';
 import { drawRegularText } from '../../helpers/render/regularText';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
@@ -27,6 +28,9 @@ export const VITAL_LABELS: { [value in VitalFieldNames]: string } & { notes: str
   notes: 'Vitals notes',
 };
 
+export const vitalsNoteTexts = (additionalChartData: GetChartDataResponse | undefined): string[] =>
+  additionalChartData?.notes?.filter((note) => note.type === NOTE_TYPE.VITALS).map((note) => note.text) ?? [];
+
 export const composeVitals: DataComposer<ProgressNoteVisitDataInput, Vitals> = ({
   allChartData,
   appointmentPackage,
@@ -47,18 +51,16 @@ export const composeVitals: DataComposer<ProgressNoteVisitDataInput, Vitals> = (
       )
     : undefined;
 
-  const vitalsNotes = additionalChartData?.notes
-    ?.filter((note) => note.type === NOTE_TYPE.VITALS)
-    ?.map((note) => note.text);
+  const vitalsNotes = vitalsNoteTexts(additionalChartData);
 
-  if (!vitalsData && (!vitalsNotes || vitalsNotes.length === 0)) {
+  if (!vitalsData && vitalsNotes.length === 0) {
     return {};
   }
 
   return {
     vitals: {
       ...(vitalsData ?? {}),
-      ...(vitalsNotes && vitalsNotes.length > 0 ? { notes: vitalsNotes } : {}),
+      ...(vitalsNotes.length > 0 ? { notes: vitalsNotes } : {}),
     },
   };
 };
