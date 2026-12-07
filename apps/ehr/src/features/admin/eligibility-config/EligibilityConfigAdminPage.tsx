@@ -136,6 +136,8 @@ function ServiceTypeTable({ draft, search, onSearchChange, onDraftChange }: Serv
       </TableCell>
       <TableCell padding="checkbox">
         <Radio
+          name="eligibility-primary-service-type"
+          value={code}
           checked={draft.primaryCode === code}
           disabled={!selected}
           onChange={() => onDraftChange(setPrimaryCode(draft, code))}

@@ -182,6 +182,7 @@ describe('EligibilityConfigAdminPage', () => {
     await screen.findByText('1 of 3 selected.');
 
     fireEvent.click(checkbox('Surgical'));
+    expect(radio('Surgical').name).toBe(radio('Urgent Care').name);
     fireEvent.click(checkbox('Urgent Care'));
     expect(radio('Surgical').checked).toBe(true);
 
