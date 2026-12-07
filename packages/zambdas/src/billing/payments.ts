@@ -35,6 +35,7 @@ import { TIMEZONES } from 'utils/lib/types/constants';
 import { BILLING_RECORDABLE_PAYMENT_METHODS } from 'utils/lib/types/data/billing/billing.constants';
 import { MANUAL_PAYMENT_CONFLICT_ERROR } from 'utils/lib/types/errors';
 import { z } from 'zod';
+import { settledValueOrThrow } from '../shared/settled';
 import { PaymentNoticeChangeRecorder, STRIPE_PAYMENT_ID_SYSTEM } from '../shared/stripeIntegration';
 import { safeValidate } from '../shared/validation';
 import {
@@ -344,7 +345,16 @@ export const recordBillingManualRefund = async (
   const { encounterId, refundId, amountInCents, paymentMethod, createdISO, reason, refundedByReference, secrets } =
     input;
 
-  const claim = await findBillingClaimForEncounter(oystehr, encounterId);
+  const dedupIdentifier = {
+    system: MANUAL_REFUND_ID_SYSTEM,
+    value: refundId,
+  };
+  const [claimResult, existingRefundNoticeResult] = await Promise.allSettled([
+    findBillingClaimForEncounter(oystehr, encounterId),
+    findPaymentNotice(oystehr, dedupIdentifier),
+  ]);
+  const claim = settledValueOrThrow(claimResult);
+  const existingRefundNotice = settledValueOrThrow(existingRefundNoticeResult);
   const payeeRef: Reference = claim?.provider ?? {
     reference: getSecret(SecretsKeys.DEFAULT_BILLING_RESOURCE, secrets),
   };
@@ -376,11 +386,7 @@ export const recordBillingManualRefund = async (
     recipient: payeeRef,
   };
 
-  const dedupIdentifier = {
-    system: MANUAL_REFUND_ID_SYSTEM,
-    value: refundId,
-  };
-  if (!(await findPaymentNotice(oystehr, dedupIdentifier))) {
+  if (!existingRefundNotice) {
     await createPaymentNotice({
       oystehr,
       notice: desiredNotice,
@@ -604,7 +610,12 @@ export const recordBillingPatientPayment = async (
 
   safeValidate(RecordablePaymentSchema, { amountInCents, paymentMethod });
 
-  const claim = await findBillingClaimForEncounter(oystehr, encounterId);
+  const [claimResult, existingNoticeResult] = await Promise.allSettled([
+    findBillingClaimForEncounter(oystehr, encounterId),
+    findPaymentNotice(oystehr, dedupIdentifier),
+  ]);
+  const claim = settledValueOrThrow(claimResult);
+  const existingNotice = settledValueOrThrow(existingNoticeResult);
 
   const desiredNotice = buildPaymentNotice({
     request: claimRequestFor(claim, encounterId),
@@ -635,7 +646,7 @@ export const recordBillingPatientPayment = async (
   });
 
   const returned =
-    (await findPaymentNotice(oystehr, dedupIdentifier)) ??
+    existingNotice ??
     (
       await createPaymentNotice({
         oystehr,

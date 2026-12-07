@@ -91,18 +91,26 @@ export default function SendStatementToPatientDialog({
       setIsPreviewLoading(true);
       setPreviewError('');
       try {
-        const response = await oystehrZambda.zambda.execute({
-          id: 'get-statement-template',
-          template: 'statement-template',
-        });
+        const [templateResult, statementDetailsResult] = await Promise.allSettled([
+          oystehrZambda.zambda.execute({
+            id: 'get-statement-template',
+            template: 'statement-template',
+          }),
+          oystehrZambda.zambda.execute({
+            id: 'get-statement-details',
+            statementType,
+            encounterId,
+          }),
+        ]);
+        if (templateResult.status === 'rejected') throw templateResult.reason;
+        if (statementDetailsResult.status === 'rejected') throw statementDetailsResult.reason;
 
-        const templateResponse = chooseJson(response) as { template: string; fileName: string; logoBase64: string };
-        const statementDetailsResponse = await oystehrZambda.zambda.execute({
-          id: 'get-statement-details',
-          statementType,
-          encounterId,
-        });
-        const statementDetails = chooseJson(statementDetailsResponse) as StatementDetails;
+        const templateResponse = chooseJson(templateResult.value) as {
+          template: string;
+          fileName: string;
+          logoBase64: string;
+        };
+        const statementDetails = chooseJson(statementDetailsResult.value) as StatementDetails;
         const html = generateStatement(templateResponse.template, statementDetails);
         setGeneratedHtml(html);
       } catch (error) {

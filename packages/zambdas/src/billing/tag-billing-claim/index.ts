@@ -7,6 +7,7 @@ import { isSystemManagedTagName } from 'utils/lib/types/data/billing/system-tags
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import { commitClaimMetaTagsWithProvenance, resolveClaimActor } from '../provenance';
@@ -21,10 +22,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const params = validateWithSchema(TagBillingClaimInputSchema, input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
-
-  await complexValidation(oystehr, params);
-  const response = await performEffect(oystehr, params, agent);
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
@@ -32,7 +31,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 // tags; this closes the API path). Removal stays unrestricted so an orphaned tag — one whose
 // definition was deleted — can still be taken off a claim. System-managed tags are built into the
 // system and always allowed.
-export async function complexValidation(oystehr: Oystehr, params: TagBillingClaimParams): Promise<void> {
+export async function assertTagCanBeAdded(oystehr: Oystehr, params: TagBillingClaimParams): Promise<void> {
   if (params.action !== 'add' || isSystemManagedTagName(params.tagName)) return;
   const defined = await fetchDefinedTagNames(oystehr);
   if (!defined.has(params.tagName)) {
@@ -40,13 +39,31 @@ export async function complexValidation(oystehr: Oystehr, params: TagBillingClai
   }
 }
 
+interface TagClaimInput {
+  agent: ProvenanceAgent;
+  claim: Claim;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  params: TagBillingClaimParams,
+  authorizationHeader: string | undefined
+): Promise<TagClaimInput> {
+  const [agentResult, tagResult, claimResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    assertTagCanBeAdded(oystehr, params),
+    fetchById<Claim>(oystehr, 'Claim', params.claimId),
+  ]);
+  const agent = settledValueOrThrow(agentResult);
+  settledValueOrThrow(tagResult);
+  return { agent, claim: settledValueOrThrow(claimResult) };
+}
+
 async function performEffect(
   oystehr: Oystehr,
   params: TagBillingClaimParams,
-  agent: ProvenanceAgent
+  { agent, claim }: TagClaimInput
 ): Promise<{ ok: true }> {
-  const claim = await fetchById<Claim>(oystehr, 'Claim', params.claimId);
-
   const existingTags = claim.meta?.tag ?? [];
   const hasTag = existingTags.some((t) => t.system === CLAIM_TAG_SYSTEM && t.code === params.tagName);
 

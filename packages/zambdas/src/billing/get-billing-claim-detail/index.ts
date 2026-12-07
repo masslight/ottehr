@@ -34,6 +34,7 @@ import { getClaimStatusValues } from 'utils/lib/types/data/billing/claim-status'
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { isOttehrBillingInvoicingInBillingApp } from '../../shared/invoice-tasks';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import {
@@ -109,8 +110,48 @@ export async function performEffect(
   params: GetClaimDetailParams
 ): Promise<ClaimDetailResponse> {
   const { claimId } = params;
-  // One shared fetch of the claim + its referenced working copies (also used by the rules engine).
-  const graph = await fetchClaimGraph(oystehr, claimId);
+  const [
+    graphResult,
+    claimResponsesResult,
+    firstSubmittedDateResult,
+    writeOffResourcesResult,
+    invoicesResult,
+    nioPaymentsByClaimIdResult,
+  ] = await Promise.allSettled([
+    (async () => {
+      // One shared fetch of the claim + its referenced working copies (also used by the rules engine).
+      const graph = await fetchClaimGraph(oystehr, claimId);
+      const encounterId =
+        graph.claim.identifier?.find((i) => i.system === ottehrIdentifierSystem('claim-encounter-id'))?.value ?? '';
+      // Other claims via Person lookup, its patient payments, and its non-insurance payer (when stamped)
+      const [otherClaims, paymentsByEncounter, nonInsurancePayer, clinicalPatientIds] = await Promise.all([
+        fetchOtherClaims(oystehr, graph.patient?.id, claimId),
+        encounterId
+          ? fetchPatientPaymentsByEncounterIds(oystehr, [encounterId])
+          : Promise.resolve(new Map<string, PaymentNotice[]>()),
+        resolveNonInsurancePayerDetail(oystehr, graph.claim),
+        graph.patient
+          ? resolveClinicalPatientIds({ oystehr, patient: graph.patient })
+          : Promise.resolve<ClinicalPatientIds>({}),
+      ]);
+      return { graph, encounterId, otherClaims, paymentsByEncounter, nonInsurancePayer, clinicalPatientIds };
+    })(),
+    fetchErasForClaim(oystehr, claimId),
+    fetchClaimFirstSubmittedDate(untaggedClient, claimId),
+    fetchWriteOffs(oystehr, claimId),
+    isOttehrBillingInvoicingInBillingApp(params.secrets)
+      ? fetchClaimInvoices(oystehr, claimId)
+      : Promise.resolve<Invoice[]>([]),
+    fetchNioPaymentsByClaimIds(oystehr, [claimId]),
+  ]);
+  const { graph, encounterId, otherClaims, paymentsByEncounter, nonInsurancePayer, clinicalPatientIds } =
+    settledValueOrThrow(graphResult);
+  const { claimResponses, paymentReconciliationById, paymentReconciliationIdByClaimResponseId } =
+    settledValueOrThrow(claimResponsesResult);
+  const firstSubmittedDate = settledValueOrThrow(firstSubmittedDateResult);
+  const writeOffResources = settledValueOrThrow(writeOffResourcesResult);
+  const invoices = settledValueOrThrow(invoicesResult);
+  const nioPaymentsByClaimId = settledValueOrThrow(nioPaymentsByClaimIdResult);
   const {
     claim,
     patient,
@@ -127,37 +168,6 @@ export async function performEffect(
     ? graph.subscribers.find((s) => s.id === subscriberRef.replace('RelatedPerson/', ''))
     : undefined;
   const policyHolder = extractPolicyHolder(subscriber);
-
-  const encounterId =
-    claim.identifier?.find((i) => i.system === ottehrIdentifierSystem('claim-encounter-id'))?.value ?? '';
-
-  // Other claims via Person lookup, this claim's ERA adjudications and first submission, its patient
-  // payments, and its non-insurance payer (when stamped)
-  const [
-    otherClaims,
-    { claimResponses, paymentReconciliationById, paymentReconciliationIdByClaimResponseId },
-    firstSubmittedDate,
-    paymentsByEncounter,
-    nonInsurancePayer,
-    writeOffResources,
-    invoices,
-    nioPaymentsByClaimId,
-    clinicalPatientIds,
-  ] = await Promise.all([
-    fetchOtherClaims(oystehr, patient?.id, claimId),
-    fetchErasForClaim(oystehr, claimId),
-    fetchClaimFirstSubmittedDate(untaggedClient, claimId),
-    encounterId
-      ? fetchPatientPaymentsByEncounterIds(oystehr, [encounterId])
-      : Promise.resolve(new Map<string, PaymentNotice[]>()),
-    resolveNonInsurancePayerDetail(oystehr, claim),
-    fetchWriteOffs(oystehr, claimId),
-    isOttehrBillingInvoicingInBillingApp(params.secrets)
-      ? fetchClaimInvoices(oystehr, claimId)
-      : Promise.resolve<Invoice[]>([]),
-    fetchNioPaymentsByClaimIds(oystehr, [claimId]),
-    patient ? resolveClinicalPatientIds({ oystehr, patient }) : Promise.resolve<ClinicalPatientIds>({}),
-  ]);
 
   const patientPaymentNotices = paymentsByEncounter.get(encounterId) ?? [];
   const patientPaid = sumPatientPayments(patientPaymentNotices);

@@ -823,7 +823,7 @@ export interface VisitDetailsInput {
   questionnaireResponse?: QuestionnaireResponse;
   payments: PatientPaymentDTO[];
   coverageChecks: CoverageCheckWithDetails[] | undefined;
-  serviceCategories?: ServiceCategoryCatalogEntry[];
+  serviceCategories: ServiceCategoryCatalogEntry[];
 }
 
 /**

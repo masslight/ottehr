@@ -5,6 +5,7 @@ import { setNpi } from 'utils/lib/fhir/helpers';
 import { UpdateBillingProviderInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import { commitClaimResourceChange, resolveClaimActor } from '../provenance';
@@ -32,45 +33,53 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
 
-  const agent = await complexValidation(oystehr, params, input.headers?.Authorization);
-
-  const response = await performEffect(oystehr, params, agent);
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
+
+interface UpdateBillingProviderInput {
+  agent: ProvenanceAgent | undefined;
+  provider: Practitioner | Organization;
+}
 
 // A claim-scoped edit (the claim screen editing a provider working copy) is recorded in that
 // claim's history, so it needs the acting user; master-screen edits carry no claim context and
 // keep working without a resolvable caller.
-async function complexValidation(
+export async function complexValidation(
   oystehr: Oystehr,
   params: UpdateBillingProviderParams,
   authorizationHeader: string | undefined
-): Promise<ProvenanceAgent | undefined> {
-  if (!params.claimId) return undefined;
-  return resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets);
+): Promise<UpdateBillingProviderInput> {
+  const [agentResult, providerResult] = await Promise.allSettled([
+    params.claimId ? resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets) : undefined,
+    params.kind === 'individual'
+      ? fetchById<Practitioner>(oystehr, 'Practitioner', params.providerId)
+      : fetchById<Organization>(oystehr, 'Organization', params.providerId),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), provider: settledValueOrThrow(providerResult) };
 }
 
 export async function performEffect(
   oystehr: Oystehr,
   params: UpdateBillingProviderParams,
-  agent?: ProvenanceAgent
+  { agent, provider }: UpdateBillingProviderInput
 ): Promise<{ id: string }> {
+  const before = structuredClone(provider);
   if (params.kind === 'individual') {
-    const provider = await fetchById<Practitioner>(oystehr, 'Practitioner', params.providerId);
-    const before = structuredClone(provider);
-    provider.name = [{ family: params.lastName, given: [params.firstName] }];
-    applyIdentifiersAndAddress(provider, params);
-    applyTags(provider, params.roles, params.license?.type);
-    setStateLicense(provider, params.license);
-    return save(oystehr, params, provider, before, agent);
+    const practitioner = provider as Practitioner;
+    practitioner.name = [{ family: params.lastName, given: [params.firstName] }];
+    applyIdentifiersAndAddress(practitioner, params);
+    applyTags(practitioner, params.roles, params.license?.type);
+    setStateLicense(practitioner, params.license);
+    return save(oystehr, params, practitioner, before, agent);
   }
 
-  const provider = await fetchById<Organization>(oystehr, 'Organization', params.providerId);
-  const before = structuredClone(provider);
-  provider.name = params.name;
-  applyIdentifiersAndAddress(provider, params);
-  applyTags(provider, params.roles, undefined);
-  return save(oystehr, params, provider, before, agent);
+  const organization = provider as Organization;
+  organization.name = params.name;
+  applyIdentifiersAndAddress(organization, params);
+  applyTags(organization, params.roles, undefined);
+  return save(oystehr, params, organization, before, agent);
 }
 
 // Claim-scoped edits write the update and its claim-history Provenance in one transaction;

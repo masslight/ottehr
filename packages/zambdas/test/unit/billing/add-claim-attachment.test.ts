@@ -2,14 +2,24 @@ import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { CLAIM_PROVENANCE_ACTIVITY } from 'utils/lib/types/data/billing/claim-history';
 import { Mock, vi } from 'vitest';
-import { performEffect } from '../../../src/billing/add-claim-attachment';
+import { complexValidation, performEffect } from '../../../src/billing/add-claim-attachment';
 import { CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM, fetchById } from '../../../src/billing/shared';
-import { claimHistoryRequest, historyChanges, TEST_AGENT } from './claim-history-fixtures';
+import { claimHistoryRequest, historyChanges } from './claim-history-fixtures';
 
 vi.mock('../../../src/billing/shared', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchById: vi.fn(),
 }));
+vi.mock('../../../src/billing/provenance', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveClaimActor: vi.fn(async () => (await import('./claim-history-fixtures')).TEST_AGENT),
+}));
+
+const attach = async (
+  oystehr: Oystehr,
+  params: Parameters<typeof performEffect>[1]
+): Promise<Awaited<ReturnType<typeof performEffect>>> =>
+  performEffect(oystehr, params, await complexValidation(oystehr, params, 'Bearer test-token'));
 
 // each upload gets its own random prefix, so files with the same name never overwrite each other
 const OBJECT_PATH = /^claim-attachments\/claim-id\/[0-9a-f-]{36}-File\.new\.pdf$/;
@@ -58,12 +68,11 @@ describe('add-claim-attachment', () => {
     });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
+      attach(oystehr, {
         claimId: 'claim-id',
         name: 'My Title',
         fileName: 'File.new.pdf',
         secrets: { PROJECT_API: 'https://project-api.zapehr.com/v1', PROJECT_ID: 'project-id' },
-        agent: TEST_AGENT,
       })
     ).resolves.toEqual({ documentReferenceId: 'new-document-reference-id', uploadUrl: 'some-presigned-url' });
     expect(oystehr.fhir.transaction).toBeCalledTimes(1);
@@ -162,13 +171,12 @@ describe('add-claim-attachment', () => {
     });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
+      attach(oystehr, {
         claimId: 'claim-id',
         name: 'File Name',
         fileName: 'File.new.pdf',
         reportTypeCode: 'RR',
         secrets: { PROJECT_API: 'https://project-api.zapehr.com/v1', PROJECT_ID: 'project-id' },
-        agent: TEST_AGENT,
       })
     ).resolves.toEqual({ documentReferenceId: 'new-document-reference-id', uploadUrl: 'some-presigned-url' });
     expect(oystehr.fhir.transaction).toBeCalledTimes(1);
@@ -269,7 +277,7 @@ describe('add-claim-attachment', () => {
     });
     const oystehr = makeClient();
 
-    await performEffect(oystehr, {
+    await attach(oystehr, {
       claimId: 'claim-id',
       name: 'Timely Filing Report #7',
       fileName: 'Timely Filing Report #7.pdf',
@@ -277,7 +285,6 @@ describe('add-claim-attachment', () => {
         PROJECT_API: 'https://project-api.zapehr.com/v1',
         PROJECT_ID: 'project-id',
       },
-      agent: TEST_AGENT,
     });
 
     const { 'objectPath+': objectPath } = (oystehr.z3.getPresignedUrl as Mock).mock.calls[0][0];
@@ -314,25 +321,23 @@ describe('add-claim-attachment', () => {
 
     (fetchById as Mock<typeof fetchById>).mockResolvedValueOnce(claim);
     const reported = makeClient();
-    await performEffect(reported, {
+    await attach(reported, {
       claimId: 'claim-id',
       name: 'Op note',
       fileName: 'op-note.png',
       mimeType: 'image/png',
       secrets,
-      agent: TEST_AGENT,
     });
     expect(attachmentOf(reported).contentType).toBe('image/png');
 
     // the title has no extension; the file name still says what the file is
     (fetchById as Mock<typeof fetchById>).mockResolvedValueOnce(claim);
     const guessed = makeClient();
-    await performEffect(guessed, {
+    await attach(guessed, {
       claimId: 'claim-id',
       name: 'Scan',
       fileName: 'scan.jpeg',
       secrets,
-      agent: TEST_AGENT,
     });
     expect(attachmentOf(guessed).contentType).toBe('image/jpeg');
   });
@@ -355,12 +360,11 @@ describe('add-claim-attachment', () => {
       unbundle: () => [{ resourceType: 'DocumentReference' }],
     });
     await expect(
-      performEffect(oystehr, {
+      attach(oystehr, {
         claimId: 'claim-id',
         name: 'Op note',
         fileName: 'op-note.pdf',
         secrets: { PROJECT_API: 'https://project-api.zapehr.com/v1', PROJECT_ID: 'project-id' },
-        agent: TEST_AGENT,
       })
     ).rejects.toThrow('The claim attachment was created without an id');
   });
@@ -381,12 +385,11 @@ describe('add-claim-attachment', () => {
     const oystehr = makeClient();
     (oystehr.z3.getPresignedUrl as Mock).mockReset().mockRejectedValueOnce(new Error('z3 unavailable'));
     await expect(
-      performEffect(oystehr, {
+      attach(oystehr, {
         claimId: 'claim-id',
         name: 'Op note',
         fileName: 'op-note.pdf',
         secrets: { PROJECT_API: 'https://project-api.zapehr.com/v1', PROJECT_ID: 'project-id' },
-        agent: TEST_AGENT,
       })
     ).rejects.toThrow('z3 unavailable');
     expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
@@ -415,7 +418,7 @@ describe('add-claim-attachment', () => {
     });
     const oystehr = makeClient();
 
-    await performEffect(oystehr, {
+    await attach(oystehr, {
       claimId: 'claim-id',
       name: 'Op note',
       fileName: 'op-note.pdf',
@@ -423,7 +426,6 @@ describe('add-claim-attachment', () => {
         PROJECT_API: 'https://project-api.zapehr.com/v1',
         PROJECT_ID: 'project-id',
       },
-      agent: TEST_AGENT,
     });
 
     const [{ requests }] = (oystehr.fhir.transaction as Mock).mock.calls[0];

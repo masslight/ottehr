@@ -45,6 +45,7 @@ import {
 } from '../../../../shared/pdf/labs-results-form-pdf';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
 import { wrapHandler } from '../../../../shared/sentry';
+import { settledValueOrThrow } from '../../../../shared/settled';
 import { createOwnerReference } from '../../../../shared/tasks';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { diagnosticReportSpecificResultType, getExternalLabOrderResourcesViaServiceRequest } from '../../shared/labs';
@@ -545,24 +546,23 @@ const handleSaveCollectionData = async (
     mostRecentSampleCollectionDate = mostRecentCollectionDate;
   }
 
-  // if aoe answers (data) are passed, patch the QR & make QR completed
-  // not every order will have an AOE
-  if (questionnaireResponse !== undefined && questionnaireResponse.id) {
-    const qrPatchRequest = await makeQrPatchRequest(questionnaireResponse, data, m2mToken);
+  const [qrPatchRequestResult, pstCompletedRequestsResult] = await Promise.allSettled([
+    // if aoe answers (data) are passed, patch the QR & make QR completed
+    // not every order will have an AOE
+    questionnaireResponse !== undefined && questionnaireResponse.id
+      ? makeQrPatchRequest(questionnaireResponse, data, m2mToken)
+      : undefined,
+    // update pst task to complete, add agent and relevant history (provenance created)
+    // and create provenance with activity PROVENANCE_ACTIVITY_CODING_ENTITY.completePstTask
+    makePstCompletePatchRequests(oystehr, preSubmissionTask, serviceRequest, practitionerIdFromCurrentUser, now),
+  ]);
+  const qrPatchRequest = settledValueOrThrow(qrPatchRequestResult);
+  if (qrPatchRequest) {
     requests.push(qrPatchRequest);
   }
 
   let presignedLabelPdfUrl: string | undefined = undefined;
-  // update pst task to complete, add agent and relevant history (provenance created)
-  // and create provenance with activity PROVENANCE_ACTIVITY_CODING_ENTITY.completePstTask
-  const pstCompletedRequests = await makePstCompletePatchRequests(
-    oystehr,
-    preSubmissionTask,
-    serviceRequest,
-    practitionerIdFromCurrentUser,
-    now
-  );
-  requests.push(...pstCompletedRequests);
+  requests.push(...settledValueOrThrow(pstCompletedRequestsResult));
 
   // make specimen label
   if (!isPSCOrder(serviceRequest)) {

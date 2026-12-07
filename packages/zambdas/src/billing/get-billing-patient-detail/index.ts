@@ -7,6 +7,7 @@ import { hasReachedPatientAr } from 'utils/lib/types/data/billing/claim-status';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { fetchAllPages } from '../../shared/fhir';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import {
@@ -44,9 +45,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 });
 
 async function performEffect(oystehr: Oystehr, params: GetPatientDetailParams): Promise<PatientDetailResponse> {
-  const patient = await fetchById<Patient>(oystehr, 'Patient', params.patientId);
-
-  const { claims, balance } = await fetchPatientClaims(oystehr, params.patientId);
+  const [patientResult, patientClaimsResult] = await Promise.allSettled([
+    fetchById<Patient>(oystehr, 'Patient', params.patientId),
+    fetchPatientClaims(oystehr, params.patientId),
+  ]);
+  const patient = settledValueOrThrow(patientResult);
+  const { claims, balance } = settledValueOrThrow(patientClaimsResult);
 
   const {
     clinicalId,

@@ -560,8 +560,7 @@ export default function VisitDetailsPage(): ReactElement {
   });
 
   const refetchAllPaymentData = useCallback(async () => {
-    await refetchPaymentList();
-    await refetchPatientBalances();
+    await Promise.all([refetchPaymentList(), refetchPatientBalances()]);
   }, [refetchPaymentList, refetchPatientBalances]);
 
   const { insurance: insuranceData, isFetching } = usePatientData(patientId);
@@ -630,8 +629,10 @@ export default function VisitDetailsPage(): ReactElement {
       bookingDetails,
     });
     if (editDialogConfig.type === 'dob') {
-      await queryClient.invalidateQueries({ queryKey: ['patient-account-get'] });
-      await queryClient.invalidateQueries({ queryKey: ['useGetPatientPatientResources', patientId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['patient-account-get'] }),
+        queryClient.invalidateQueries({ queryKey: ['useGetPatientPatientResources', patientId] }),
+      ]);
     }
   };
 

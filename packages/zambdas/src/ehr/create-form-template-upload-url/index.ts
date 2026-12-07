@@ -13,6 +13,7 @@ import { createClinicalOystehrClient } from '../../shared/helpers';
 import { topLevelCatch } from '../../shared/lambda';
 import { makeZ3ObjectUrl } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { safeJsonParse, safeValidate } from '../../shared/validation';
 import { createPresignedUrl } from '../../shared/z3Utils';
@@ -89,19 +90,23 @@ const performEffect = async (
 
   const objectName = makeFormTemplateObjectName(validatedInput.fileName);
   const z3Url = makeZ3ObjectUrl({ secrets, bucketName: BUCKET_NAMES.FORM_TEMPLATES, objectName });
-  const presignedUploadUrl = await createPresignedUrl(token, z3Url, 'upload');
-
   // Replacing an existing template's PDF: hand back a candidate location and change nothing. The
   // template keeps pointing at its current file until the upload has been fetched and analysed, so a
   // failed replacement leaves a working template working.
   // Compared against undefined rather than tested for truth: that is the discriminant between the two
   // input shapes, and truthiness would not narrow it because a string can itself be falsy.
   if (validatedInput.documentReferenceId !== undefined) {
-    await getFormTemplateOrThrow(oystehr, validatedInput.documentReferenceId);
+    const [presignedUploadUrlResult, templateResult] = await Promise.allSettled([
+      createPresignedUrl(token, z3Url, 'upload'),
+      getFormTemplateOrThrow(oystehr, validatedInput.documentReferenceId),
+    ]);
+    const presignedUploadUrl = settledValueOrThrow(presignedUploadUrlResult);
+    settledValueOrThrow(templateResult);
     return { documentReferenceId: validatedInput.documentReferenceId, objectName, presignedUploadUrl };
   }
 
   // Created before the bytes exist: the browser does the uploading and needs somewhere to send them.
+  const presignedUploadUrl = await createPresignedUrl(token, z3Url, 'upload');
   const createdId = await createFormTemplateDraft({
     oystehr,
     title: validatedInput.title,

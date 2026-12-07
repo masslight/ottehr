@@ -219,19 +219,25 @@ export default function ClaimDetail(): ReactElement {
     quaternary: !!claim?.quaternaryCoverageFhirId,
   });
 
-  const fetchDetail = useCallback(async () => {
-    if (!oystehrZambda || !id) return;
+  const loadClaim = useCallback(async (): Promise<ClaimDetailResponse | undefined> => {
+    if (!oystehrZambda || !id) return undefined;
     setLoading(true);
     setError(null);
     try {
       const data = await getBillingClaimDetail(oystehrZambda, { claimId: id });
       setClaim(data);
+      return data;
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to load claim' }));
+      return undefined;
     } finally {
       setLoading(false);
     }
   }, [oystehrZambda, id]);
+
+  const fetchDetail = useCallback(async (): Promise<void> => {
+    await loadClaim();
+  }, [loadClaim]);
 
   useEffect(() => {
     void fetchDetail();
@@ -674,6 +680,7 @@ export default function ClaimDetail(): ReactElement {
               coverageType="primary"
               claim={claim}
               updateResource={updateResource}
+              refetchClaim={loadClaim}
               getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.coverageFhirId}
               showAddButton={!showCoverageMap.secondary}
               onAdd={() =>
@@ -690,6 +697,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="secondary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.secondaryCoverageFhirId}
                 showAddButton={!showCoverageMap.tertiary}
                 onAdd={() =>
@@ -709,6 +717,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="tertiary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.tertiaryCoverageFhirId}
                 showAddButton={!showCoverageMap.quaternary}
                 onAdd={() =>
@@ -728,6 +737,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="quaternary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.quaternaryCoverageFhirId}
                 showAddButton={false}
                 onAdd={() => {}}
@@ -739,7 +749,7 @@ export default function ClaimDetail(): ReactElement {
             <NonInsurancePayerSection claim={claim} updateResource={updateResource} />
             <RenderingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
             <FacilitySection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
-            <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+            <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={loadClaim} />
             <AccidentInfoSection claim={claim} updateResource={updateResource} />
             {claim.type === 'institutional' && (
               <InstitutionalClaimAdditionalFieldsSection claim={claim} updateResource={updateResource} />
@@ -893,6 +903,7 @@ export function InsuranceSection({
   getCoverageIdFromClaim,
   claim,
   updateResource,
+  refetchClaim,
   showAddButton,
   onAdd,
 }: {
@@ -900,6 +911,7 @@ export function InsuranceSection({
   getCoverageIdFromClaim: (claim: ClaimDetailResponse) => string | undefined;
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
+  refetchClaim: () => Promise<ClaimDetailResponse | undefined>;
   showAddButton: boolean;
   onAdd: () => void;
 }): ReactElement {
@@ -951,8 +963,15 @@ export function InsuranceSection({
       if (!coverageId) {
         if (selectedCoverage?.id) {
           // Selected from some base, add it to claim and update below
-          await updateResource('Claim', claim.id, { coverageId: selectedCoverage.id, coverageType });
-          const updatedClaim = await getBillingClaimDetail(oystehrZambda, { claimId: claim.id });
+          const attachError = await updateResource(
+            'Claim',
+            claim.id,
+            { coverageId: selectedCoverage.id, coverageType },
+            false
+          );
+          if (attachError) return attachError;
+          const updatedClaim = await refetchClaim();
+          if (!updatedClaim) return 'Failed to load claim';
           coverageId = getCoverageIdFromClaim(updatedClaim);
         } else {
           // No base selected, make a new one and attach it
@@ -1514,7 +1533,7 @@ function BillingProviderSection({
 }: {
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
-  refetchClaim: () => Promise<void>;
+  refetchClaim: () => Promise<ClaimDetailResponse | undefined>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
 
@@ -1553,14 +1572,20 @@ function BillingProviderSection({
         'providerId' in payload && payload.providerId && !selectedProvider ? payload.providerId : undefined;
       if (!providerId) {
         if (selectedProvider?.id) {
-          const attachError = await updateResource('Claim', claim.id, {
-            billingProvider: {
-              id: selectedProvider.id,
-              type: selectedProvider.kind === 'organization' ? 'Organization' : 'Practitioner',
+          const attachError = await updateResource(
+            'Claim',
+            claim.id,
+            {
+              billingProvider: {
+                id: selectedProvider.id,
+                type: selectedProvider.kind === 'organization' ? 'Organization' : 'Practitioner',
+              },
             },
-          });
+            false
+          );
           if (attachError) return attachError;
-          const updatedClaim = await getBillingClaimDetail(oystehrZambda, { claimId: claim.id });
+          const updatedClaim = await refetchClaim();
+          if (!updatedClaim) return 'Failed to load claim';
           providerId = updatedClaim.billingProviderFhirId;
           await updateBillingProvider(oystehrZambda, { ...payload, providerId, claimId: claim.id });
           await refetchClaim();

@@ -2,8 +2,12 @@ import Oystehr from '@oystehr/sdk';
 import { ClaimResponse, PaymentReconciliation } from 'fhir/r4b';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchClaimEraLinks } from '../../../src/billing/claim-amounts';
-import { performEffect as match } from '../../../src/billing/match-claim-response';
-import { performEffect as unmatch } from '../../../src/billing/unmatch-claim-response';
+import * as matchZambda from '../../../src/billing/match-claim-response';
+import * as unmatchZambda from '../../../src/billing/unmatch-claim-response';
+
+vi.mock('utils/lib/auth/user-me.helper', () => ({
+  userMe: vi.fn(async () => ({ profile: 'Practitioner/biller-1' })),
+}));
 
 vi.mock('../../../src/billing/claim-amounts', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -38,12 +42,11 @@ const params = {
   claimResponseId: 'cr-1',
   claimId: 'claim-1',
   secrets: {},
-  agent: {
-    who: {
-      reference: 'Practitioner/biller-1',
-    },
-  },
 };
+const match = async (oystehr: Oystehr, input: typeof params): Promise<ClaimResponse> =>
+  matchZambda.performEffect(oystehr, await matchZambda.complexValidation(oystehr, input, 'Bearer test-token'));
+const unmatch = async (oystehr: Oystehr, input: typeof params): Promise<ClaimResponse> =>
+  unmatchZambda.performEffect(oystehr, await unmatchZambda.complexValidation(oystehr, input, 'Bearer test-token'));
 const links = (eras: PaymentReconciliation[]): Awaited<ReturnType<typeof fetchClaimEraLinks>> => ({
   paymentReconciliations: eras,
   paymentReconciliationIdByClaimResponseId: new Map([['cr-1', 'era-1']]),
