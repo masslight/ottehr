@@ -1,6 +1,7 @@
 import Oystehr, { User } from '@oystehr/sdk';
 import { Basic } from 'fhir/r4b';
 import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
+import { defaultLayerSelection } from 'utils/lib/types/adhoc/datasets/meta';
 import { StartAdHocReportInput } from 'utils/lib/types/adhoc/generation/report-task';
 import {
   SavedAdHocReport,
@@ -63,8 +64,8 @@ export async function requireAdHocDatasetAccess(
     throw NOT_AUTHORIZED;
   }
 
-  const savedLayers = report.criteria.options;
-  if (savedLayers && Object.entries(input.options ?? {}).some(([layer, enabled]) => enabled && !savedLayers[layer])) {
+  const savedLayers = report.criteria.options ?? defaultLayerSelection(report.datasetId);
+  if (Object.entries(input.options ?? {}).some(([layer, enabled]) => enabled && !savedLayers[layer])) {
     throw NOT_AUTHORIZED;
   }
 }

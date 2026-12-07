@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { AdHocRow, LlmDatasetSchema } from 'utils/lib/types/adhoc/datasets/llm-schema';
+import { defaultLayerSelection } from 'utils/lib/types/adhoc/datasets/meta';
 import {
   AD_HOC_REPORT_DEFAULT_MODEL,
   AdHocReportModel,
@@ -95,14 +96,6 @@ function schemaDateRange(range: { start: string; end: string }): LlmDatasetSchem
 
 function toMultiDatasetRequest({ datasetIds, hint }: Pick<InferResult, 'datasetIds' | 'hint'>): MultiDatasetRequest {
   return { datasets: datasetIds.map((id) => getDataset(id)?.label ?? id), ...(hint ? { hint } : {}) };
-}
-
-function defaultOptionsFor(datasetId: string): Record<string, boolean> {
-  const out: Record<string, boolean> = {};
-  (getDataset(datasetId)?.options ?? []).forEach((opt) => {
-    out[opt.id] = !!opt.default;
-  });
-  return out;
 }
 
 interface LoadedData {
@@ -328,7 +321,7 @@ export function useReportBuilder(): UseReportBuilder {
         return { datasetIds, options: {}, unavailable: inferred.unavailable, hint: inferred.hint };
       }
 
-      const options = defaultOptionsFor(datasetIds[0]);
+      const options = defaultLayerSelection(datasetIds[0]);
 
       if (datasetIds.length > 1) return { datasetIds, options, hint: inferred.hint };
 
@@ -589,7 +582,7 @@ export function useReportBuilder(): UseReportBuilder {
         setSavedRoles(saved.roles);
         setLoadedSavedId(saved.id);
         setSavedName(saved.name);
-        const savedOptions = saved.criteria.options ?? defaultOptionsFor(saved.datasetId);
+        const savedOptions = saved.criteria.options ?? defaultLayerSelection(saved.datasetId);
         setDatasetOptions(savedOptions);
 
         const dataset = getDataset(saved.datasetId);
