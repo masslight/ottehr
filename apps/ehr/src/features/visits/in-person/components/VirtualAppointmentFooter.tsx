@@ -98,8 +98,10 @@ export const VirtualAppointmentFooter: FC = () => {
     }
     const encounterId = encounter.id;
     const statusAlreadyProvider = appointmentStatus === 'provider';
-    // init-telemed-session always creates a fresh Chime room and Oystehr replaces the addressString on
-    // the encounter, so this both starts the first call and restarts one after hang-up / room timeout.
+    // init-telemed-session provisions a fresh Chime room (Oystehr sets a new addressString on the
+    // encounter) when none is live, or reuses the existing room if one is still active — it answers
+    // idempotently rather than failing on Oystehr's 409 Conflict. So this both starts the first call
+    // and restarts one after hang-up / room timeout, and tolerates a duplicate/racing invocation.
     const response = await initTelemedSession.mutateAsync({
       apiClient,
       appointmentId: appointment.id,
