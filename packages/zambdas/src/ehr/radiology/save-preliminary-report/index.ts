@@ -111,7 +111,7 @@ async function performEffect(
         Array.isArray(serviceRequest.reasonCode) && serviceRequest.reasonCode.length > 0
       )
     : undefined;
-  console.group('Updating service request diagnosis in Oystehr');
+  console.group('Fetching service request from AdvaPACS');
   const [reasonCodePatchResult, advaPacsServiceRequestResult] = await Promise.allSettled([
     reasonCodeOperation
       ? oystehr.fhir.patch({
@@ -124,10 +124,9 @@ async function performEffect(
     fetchServiceRequestFromAdvaPACS(accessionNumber, secrets),
   ]);
   settledValueOrThrow(reasonCodePatchResult);
-  console.groupEnd();
   if (reasonCodeOperation) console.debug('Service request diagnosis updated successfully');
-
   const advaPacsServiceRequest = settledValueOrThrow(advaPacsServiceRequestResult);
+  console.groupEnd();
   console.debug('AdvaPACS service request fetched successfully');
 
   // Create a DiagnosticReport in AdvaPACS with the preliminary report

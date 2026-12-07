@@ -46,22 +46,20 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
 async function performEffect(oystehr: Oystehr, params: GetPatientDetailParams): Promise<PatientDetailResponse> {
   const [patientResult, patientClaimsResult] = await Promise.allSettled([
-    fetchById<Patient>(oystehr, 'Patient', params.patientId).then(async (patient) => ({
-      patient,
-      ...(await resolveClinicalPatientIds({
-        oystehr,
-        patient,
-      })),
-    })),
+    fetchById<Patient>(oystehr, 'Patient', params.patientId),
     fetchPatientClaims(oystehr, params.patientId),
   ]);
+  const patient = settledValueOrThrow(patientResult);
+  const { claims, balance } = settledValueOrThrow(patientClaimsResult);
+
   const {
-    patient,
     clinicalId,
     clinicalFriendlyId,
     workingCopyParentId: workingCopyReferenceResourceId,
-  } = settledValueOrThrow(patientResult);
-  const { claims, balance } = settledValueOrThrow(patientClaimsResult);
+  } = await resolveClinicalPatientIds({
+    oystehr,
+    patient,
+  });
   const phone = patient.telecom?.find((t) => t.system === 'phone')?.value ?? '';
   const email = patient.telecom?.find((t) => t.system === 'email')?.value ?? '';
   const addr = patient.address?.[0];

@@ -1,7 +1,7 @@
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { randomUUID } from 'crypto';
-import { Coverage, ProvenanceAgent, RelatedPerson } from 'fhir/r4b';
+import { Account, Coverage, Organization, ProvenanceAgent, RelatedPerson } from 'fhir/r4b';
 import { setCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { UpdateBillingCoverageInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
@@ -36,6 +36,9 @@ interface ComplexValidationResult {
   patientId: string;
   coverage: Coverage;
   agent?: ProvenanceAgent;
+  accounts: Account[];
+  payerOrg?: Organization;
+  currentSubscriber?: RelatedPerson;
 }
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
@@ -82,16 +85,6 @@ async function complexValidation(
   const { coverage, patientId } = settledValueOrThrow(coverageResult);
   const agent = settledValueOrThrow(agentResult);
 
-  return { patientId, coverage, agent };
-}
-
-export async function performEffect(
-  oystehr: Oystehr,
-  params: UpdateBillingCoverageParams,
-  cvo: ComplexValidationResult
-): Promise<{ id: string | undefined }> {
-  const { patientId, agent } = cvo;
-  let coverage = structuredClone(cvo.coverage);
   const currentSubscriberId = params.relationship
     ? getIdFromReference(coverage.subscriber?.reference, 'RelatedPerson')
     : undefined;
@@ -100,8 +93,24 @@ export async function performEffect(
     params.payerId ? resolvePayerOrganization(oystehr, params.payerId) : undefined,
     currentSubscriberId ? findById<RelatedPerson>(oystehr, 'RelatedPerson', currentSubscriberId) : undefined,
   ]);
-  const accounts = settledValueOrThrow(accountsResult);
-  const payerOrg = settledValueOrThrow(payerOrgResult);
+
+  return {
+    patientId,
+    coverage,
+    agent,
+    accounts: settledValueOrThrow(accountsResult),
+    payerOrg: settledValueOrThrow(payerOrgResult),
+    currentSubscriber: settledValueOrThrow(currentSubscriberResult),
+  };
+}
+
+export async function performEffect(
+  oystehr: Oystehr,
+  params: UpdateBillingCoverageParams,
+  cvo: ComplexValidationResult
+): Promise<{ id: string | undefined }> {
+  const { patientId, agent, accounts, payerOrg, currentSubscriber } = cvo;
+  let coverage = structuredClone(cvo.coverage);
 
   // Coverage status is not part of the billing product model; keep every coverage active.
   coverage.status = 'active';
@@ -122,7 +131,6 @@ export async function performEffect(
       if (coverage.class?.[0]) coverage.class[0].value = params.groupNumber;
     }
   }
-  const currentSubscriber = settledValueOrThrow(currentSubscriberResult);
 
   // RelatedPerson create/update happens before the Coverage PUT; a delete happens after (so the
   // coverage no longer references it). All of it goes in one transaction.

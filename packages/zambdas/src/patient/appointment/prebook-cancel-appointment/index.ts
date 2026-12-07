@@ -339,14 +339,14 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
     console.log('Cancelling silently. Skipping email and text.');
   }
 
-  const postCommitResults = await Promise.allSettled([
-    ...(silent ? [] : [sendCancellationEmail(), sendCancellationText()]),
-    createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets),
-  ]);
-  const postCommitFailure = postCommitResults.find(
+  const notifications: Promise<void>[] = silent ? [] : [sendCancellationEmail(), sendCancellationText()];
+  const notificationResults = await Promise.allSettled(notifications);
+  const notificationFailure = notificationResults.find(
     (result): result is PromiseRejectedResult => result.status === 'rejected'
   );
-  if (postCommitFailure) throw postCommitFailure.reason;
+  if (notificationFailure) throw notificationFailure.reason;
+
+  await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 
   const response: CancelAppointmentZambdaOutput = {};
 

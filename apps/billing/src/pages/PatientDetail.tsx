@@ -156,9 +156,15 @@ export default function PatientDetail(): ReactElement {
     [oystehrZambda, id, refetch]
   );
 
-  const waitingForPatient = loading && !patient;
+  if (loading && !patient) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '50vh' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
 
-  if (!waitingForPatient && (error || !patient)) {
+  if (error || !patient) {
     return (
       <Box sx={{ p: 0 }}>
         <Alert severity="error">{error ?? 'Patient not found'}</Alert>
@@ -171,44 +177,32 @@ export default function PatientDetail(): ReactElement {
 
   return (
     <Box sx={{ p: 0 }}>
-      {patient ? (
-        <>
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 1 }}>
-            <IconButton onClick={() => navigate('/patients')} size="small" sx={{ mt: 0.5 }}>
-              <ArrowBackIcon />
-            </IconButton>
-            <Box>
-              <Typography variant="h5" color="primary.dark" fontWeight={600}>
-                {commaFormattedName(patient)}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                DOB {patient.dob} | MRN {patient.clinicalId}
-                {patient.clinicalFriendlyId ? ` | ID ${patient.clinicalFriendlyId}` : ''}
-              </Typography>
-            </Box>
-          </Box>
-
-          <Card variant="outlined" sx={{ mb: 2, ml: 5 }}>
-            <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
-              <Box sx={{ display: 'flex', gap: 4 }}>
-                <BalanceItem label="Current Balance" value={formatCurrency(patient.balance.currentBalance)} />
-                <BalanceItem
-                  label="Claims with Patient Balance"
-                  value={String(patient.balance.claimsWithPatientBalance)}
-                />
-                <BalanceItem label="Pending Payments" value={formatCurrency(patient.balance.pendingPayments)} />
-              </Box>
-            </CardContent>
-          </Card>
-        </>
-      ) : (
-        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '50vh' }}>
-          <CircularProgress />
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 1 }}>
+        <IconButton onClick={() => navigate('/patients')} size="small" sx={{ mt: 0.5 }}>
+          <ArrowBackIcon />
+        </IconButton>
+        <Box>
+          <Typography variant="h5" color="primary.dark" fontWeight={600}>
+            {commaFormattedName(patient)}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            DOB {patient.dob} | MRN {patient.clinicalId}
+            {patient.clinicalFriendlyId ? ` | ID ${patient.clinicalFriendlyId}` : ''}
+          </Typography>
         </Box>
-      )}
+      </Box>
 
-      {/* mounted while the patient loads so the insurance and payments tabs fetch alongside it */}
-      <Box sx={{ ml: 5, ...(patient ? {} : { display: 'none' }) }}>
+      <Card variant="outlined" sx={{ mb: 2, ml: 5 }}>
+        <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+          <Box sx={{ display: 'flex', gap: 4 }}>
+            <BalanceItem label="Current Balance" value={formatCurrency(patient.balance.currentBalance)} />
+            <BalanceItem label="Claims with Patient Balance" value={String(patient.balance.claimsWithPatientBalance)} />
+            <BalanceItem label="Pending Payments" value={formatCurrency(patient.balance.pendingPayments)} />
+          </Box>
+        </CardContent>
+      </Card>
+
+      <Box sx={{ ml: 5 }}>
         <TabContext value={tab}>
           <TabList
             onChange={(_, v) => setTab(v)}
@@ -224,35 +218,33 @@ export default function PatientDetail(): ReactElement {
           </TabList>
 
           <TabPanel value="demographics" sx={{ px: 0, pt: 2 }}>
-            {patient && <PatientDemographicsSection patient={patient} onSave={savePatient} />}
+            <PatientDemographicsSection patient={patient} onSave={savePatient} />
           </TabPanel>
 
           <TabPanel value="insurance" sx={{ px: 0, pt: 2 }}>
-            <InsuranceTab patientId={id!} />
+            <InsuranceTab patientId={patient.id} />
           </TabPanel>
 
           <TabPanel value="claims" sx={{ px: 0, pt: 2 }}>
-            {patient && (
-              <DataGridPro
-                rows={patient.claims}
-                columns={claimColumns}
-                onRowClick={(params) => navigate(`/claims/${params.id}`)}
-                disableRowSelectionOnClick
-                disableColumnMenu
-                autoHeight
-                pageSizeOptions={[25, 50]}
-                initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-                slots={dataGridSlots()}
-                sx={{ ...dataGridSx }}
-              />
-            )}
+            <DataGridPro
+              rows={patient.claims}
+              columns={claimColumns}
+              onRowClick={(params) => navigate(`/claims/${params.id}`)}
+              disableRowSelectionOnClick
+              disableColumnMenu
+              autoHeight
+              pageSizeOptions={[25, 50]}
+              initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
+              slots={dataGridSlots()}
+              sx={{ ...dataGridSx }}
+            />
           </TabPanel>
 
           <TabPanel value="payments" sx={{ px: 0, pt: 2 }}>
             <PatientPaymentsTab
-              key={id}
-              patientId={id!}
-              clinicalPatientId={patient?.clinicalId || undefined}
+              key={patient.id}
+              patientId={patient.id}
+              clinicalPatientId={patient.clinicalId || undefined}
               onPaymentAdded={refetch}
             />
           </TabPanel>

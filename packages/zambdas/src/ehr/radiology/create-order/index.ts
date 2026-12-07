@@ -17,6 +17,7 @@ import {
 import { ServiceRequest as ServiceRequestR5 } from 'fhir/r5';
 import { DateTime } from 'luxon';
 import randomstring from 'randomstring';
+import { userMe } from 'utils/lib/auth/user-me.helper';
 import { FHIR_EXTENSION } from 'utils/lib/fhir/constants';
 import {
   ACCESSION_NUMBER_CODE_SYSTEM,
@@ -70,7 +71,6 @@ export interface ValidatedCPTCode {
 export interface ValidatedInput {
   body: EnhancedBody;
   callerAccessToken: string;
-  callerProfile: string;
 }
 
 export interface EnhancedBody
@@ -100,9 +100,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-  const validatedInput = await validateInput(unsafeInput, oystehr, secrets);
+  const validatedInput = await validateInput(unsafeInput, oystehr);
 
-  const output = await performEffect(validatedInput, secrets, oystehr);
+  const callerUser = await userMe(validatedInput.callerAccessToken, secrets);
+
+  const output = await performEffect(validatedInput, callerUser.profile, secrets, oystehr);
 
   return {
     statusCode: 200,
@@ -112,21 +114,17 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
 
 const performEffect = async (
   validatedInput: ValidatedInput,
+  practitionerRelativeReference: string,
   secrets: Secrets,
   oystehr: Oystehr
 ): Promise<CreateRadiologyZambdaOrderOutput> => {
-  const { body, callerProfile: practitionerRelativeReference } = validatedInput;
+  const { body } = validatedInput;
 
-  // Grab the practitioner, and the advapacs location id from schedule owner extension if any
-  const [ourPractitioner, advaPACSLocationId] = await Promise.all([
-    oystehr.fhir.get<Practitioner>({
-      resourceType: 'Practitioner',
-      id: practitionerRelativeReference.split('/')[1],
-    }),
-    body.external
-      ? undefined
-      : getAdvaPACSLocationForAppointmentOrEncounter({ encounterId: body.encounter.id }, oystehr),
-  ]);
+  // Grab the practitioner
+  const ourPractitioner = await oystehr.fhir.get<Practitioner>({
+    resourceType: 'Practitioner',
+    id: practitionerRelativeReference.split('/')[1],
+  });
 
   // Create the order in FHIR
   const ourServiceRequest = await writeOurServiceRequest(body, practitionerRelativeReference, oystehr);
@@ -145,6 +143,12 @@ const performEffect = async (
   }
 
   const { cptCodeDTO, procedure } = await writeOurProcedure(ourServiceRequest, body, secrets, oystehr);
+
+  // Grab advapacs location id from schedule owner extension if any
+  const advaPACSLocationId = await getAdvaPACSLocationForAppointmentOrEncounter(
+    { encounterId: body.encounter.id },
+    oystehr
+  );
 
   // Send the order to AdvaPACS
   try {

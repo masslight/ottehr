@@ -1,6 +1,5 @@
 import Oystehr from '@oystehr/sdk';
 import { Encounter } from 'fhir/r4b';
-import { userMe } from 'utils/lib/auth/user-me.helper';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_ICD_10 } from 'utils/lib/helpers/rcm/constants';
 import { Secrets } from 'utils/lib/secrets';
 import {
@@ -11,30 +10,21 @@ import {
 } from 'utils/lib/types/api/radiology';
 import { INVALID_INPUT_ERROR, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
 import { validateJsonBody } from '../../../shared/helpers';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { safeValidate } from '../../../shared/validation';
 import { EnhancedBody, ValidatedCPTCode, ValidatedICD10Code, ValidatedInput } from '.';
 
-export const validateInput = async (
-  input: ZambdaInput,
-  oystehr: Oystehr,
-  secrets: Secrets
-): Promise<ValidatedInput> => {
+export const validateInput = async (input: ZambdaInput, oystehr: Oystehr): Promise<ValidatedInput> => {
+  const validatedBody = await validateBody(input, oystehr);
+
   const callerAccessToken = input.headers.Authorization.replace('Bearer ', '');
   if (callerAccessToken == null) {
     throw new Error('Caller access token is required');
   }
 
-  const [validatedBodyResult, callerUserResult] = await Promise.allSettled([
-    validateBody(input, oystehr),
-    userMe(callerAccessToken, secrets),
-  ]);
-
   return {
-    body: settledValueOrThrow(validatedBodyResult),
+    body: validatedBody,
     callerAccessToken,
-    callerProfile: settledValueOrThrow(callerUserResult).profile,
   };
 };
 
@@ -58,14 +48,9 @@ const validateBody = async (input: ZambdaInput, oystehr: Oystehr): Promise<Enhan
 
   const isExternal = external === true;
 
-  const [diagnosesResult, cptResult, encounterResult] = await Promise.allSettled([
-    validateICD10Codes(diagnosisCodes, oystehr),
-    validateCPTCode(cptCode, oystehr),
-    fetchEncounter(encounterId, oystehr),
-  ]);
-  const diagnoses = settledValueOrThrow(diagnosesResult);
-  const cpt = settledValueOrThrow(cptResult);
-  const encounter = settledValueOrThrow(encounterResult);
+  const diagnoses = await validateICD10Codes(diagnosisCodes, oystehr);
+  const cpt = await validateCPTCode(cptCode, oystehr);
+  const encounter = await fetchEncounter(encounterId, oystehr);
 
   const trimmedClinicalHistory = clinicalHistory?.trim() ?? '';
 

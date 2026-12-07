@@ -94,19 +94,15 @@ export async function complexValidation(
   oystehr: Oystehr,
   params: SaveManualEraParams
 ): Promise<ValidatedManualEraSave> {
-  const [storedResult, headerProviderAndPayerResult, matchedClaimsResult] = await Promise.allSettled([
+  const [storedResult, matchedClaimsResult] = await Promise.allSettled([
     params.eraId ? loadManualEra(oystehr, params.eraId, params.expectedVersionId) : undefined,
-    params.header ? resolveManualEraBillingProviderAndPayer(oystehr, params.header) : undefined,
     loadMatchedClaims(oystehr, params.claims),
   ]);
-  if (storedResult.status === 'rejected') throw storedResult.reason;
-  const stored = storedResult.value;
+  const stored = settledValueOrThrow(storedResult);
   // a save without remit details keeps the stored ones; a new remit has none to keep
   const header = params.header ?? (stored ? manualEraHeaderFromFhir(stored.pr) : undefined);
   if (!header) throw INVALID_INPUT_ERROR('"header" is required to create a remit');
-  if (headerProviderAndPayerResult.status === 'rejected') throw headerProviderAndPayerResult.reason;
-  const billingProviderAndPayer =
-    headerProviderAndPayerResult.value ?? (await resolveManualEraBillingProviderAndPayer(oystehr, header));
+  const billingProviderAndPayer = await resolveManualEraBillingProviderAndPayer(oystehr, header);
 
   const storedById = new Map(
     (stored?.claimResponses ?? []).map((claimResponse) => [claimResponse.id ?? '', claimResponse])
@@ -131,8 +127,7 @@ export async function complexValidation(
   if (claimCount > MANUAL_ERA_LIMITS.claimsPerRemit) {
     throw INVALID_INPUT_ERROR(`A remit can have at most ${MANUAL_ERA_LIMITS.claimsPerRemit} claims`);
   }
-  if (matchedClaimsResult.status === 'rejected') throw matchedClaimsResult.reason;
-  const matchedClaims = matchedClaimsResult.value;
+  const matchedClaims = settledValueOrThrow(matchedClaimsResult);
 
   return { stored, header, billingProviderAndPayer, matchedClaims };
 }

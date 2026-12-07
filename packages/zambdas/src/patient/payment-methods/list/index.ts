@@ -64,7 +64,7 @@ export const index = wrapHandler('payment-list', async (input: ZambdaInput): Pro
   // we're performing effect at this point...
   try {
     if (customerId !== undefined) {
-      const [customer, paymentMethodsResponse] = await Promise.all([
+      const [customerResult, paymentMethodsResponseResult] = await Promise.allSettled([
         stripeClient.customers.retrieve(
           customerId,
           {
@@ -84,6 +84,8 @@ export const index = wrapHandler('payment-list', async (input: ZambdaInput): Pro
           }
         ),
       ]);
+      const customer = settledValueOrThrow(customerResult);
+      const paymentMethodsResponse = settledValueOrThrow(paymentMethodsResponseResult);
       const paymentMethods = paymentMethodsResponse?.data;
       console.log('payment methods', paymentMethods, JSON.stringify(customer, null, 2));
       if (

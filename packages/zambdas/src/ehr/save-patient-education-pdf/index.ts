@@ -21,6 +21,7 @@ import {
 } from '../../shared/pdf/patient-education-pdf';
 import { makeZ3Url } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
 import { createPresignedUrl } from '../../shared/z3Utils';
@@ -120,11 +121,16 @@ const performEffect = async (
 
   // Return a download URL alongside the DocumentReference so the UI can open the newly
   // approved PDF without a second round-trip (DocumentReference fetch + presign).
-  const [pdfBytes, presignedUploadUrl, presignedDownloadUrl, educationListRes] = await Promise.all([
-    validatedInput.sections
-      ? createPatientEducationPdf(validatedInput.sections, language)
-      : Uint8Array.from(Buffer.from(validatedInput.pdfBase64, 'base64')),
-    createPresignedUrl(token, z3Url, 'upload'),
+  const [uploadResult, presignedDownloadUrlResult, educationListResResult] = await Promise.allSettled([
+    (async () => {
+      const [pdfBytesResult, presignedUploadUrlResult] = await Promise.allSettled([
+        validatedInput.sections
+          ? createPatientEducationPdf(validatedInput.sections, language)
+          : Uint8Array.from(Buffer.from(validatedInput.pdfBase64, 'base64')),
+        createPresignedUrl(token, z3Url, 'upload'),
+      ]);
+      await uploadObjectToZ3(settledValueOrThrow(pdfBytesResult), settledValueOrThrow(presignedUploadUrlResult));
+    })(),
     createPresignedUrl(token, z3Url, 'download'),
     oystehr.fhir
       .search<List>({
@@ -136,7 +142,9 @@ const performEffect = async (
       })
       .then((bundle) => bundle.unbundle()),
   ]);
-  await uploadObjectToZ3(pdfBytes, presignedUploadUrl);
+  settledValueOrThrow(uploadResult);
+  const presignedDownloadUrl = settledValueOrThrow(presignedDownloadUrlResult);
+  const educationListRes = settledValueOrThrow(educationListResResult);
 
   const fileDoc: FileDocDataForDocReference = {
     url: z3Url,

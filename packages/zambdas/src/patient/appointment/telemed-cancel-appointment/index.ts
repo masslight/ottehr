@@ -226,12 +226,13 @@ async function performEffect(props: PerformEffectInput): Promise<APIGatewayProxy
         });
       }
     })(),
-    createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets),
   ]);
   const notificationFailure = notificationResults.find(
     (result): result is PromiseRejectedResult => result.status === 'rejected'
   );
   if (notificationFailure) throw notificationFailure.reason;
+
+  await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 
   return {
     statusCode: 200,

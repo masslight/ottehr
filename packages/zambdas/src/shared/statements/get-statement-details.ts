@@ -463,12 +463,11 @@ export async function getStatementDetails(input: GetStatementDetailsInput): Prom
     })(),
   ]);
   const { guarantorResource, coverages, insuranceOrgs } = settledValueOrThrow(accountResult);
-  const { serviceLines, totals } = settledValueOrThrow(statementLinesResult);
-  const billerDetails = settledValueOrThrow(billerDetailsResult);
-
   if (!guarantorResource) {
     throw new Error(`Guarantor resource not found for Patient/${resources.patient.id}`);
   }
+  const { serviceLines, totals } = settledValueOrThrow(statementLinesResult);
+  const billerDetails = settledValueOrThrow(billerDetailsResult);
 
   const insuranceDetails = getInsuranceDetails(coverages, insuranceOrgs);
   const paymentUrl = getSecret(SecretsKeys.PATIENT_LOGIN_REDIRECT_URL, secrets);

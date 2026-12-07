@@ -1,4 +1,4 @@
-// Preserves input order; the first rejection rejects the whole call and starts no further items, without cancelling work in flight.
+// The first rejection stops new items but does not cancel work already in flight.
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,

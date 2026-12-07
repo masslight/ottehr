@@ -91,6 +91,7 @@ interface OriginalResources {
 interface CreateClaimInput {
   agent: ProvenanceAgent;
   originals: OriginalResources;
+  payerName: string | undefined;
 }
 
 async function complexValidation(
@@ -106,29 +107,30 @@ async function complexValidation(
         oystehr,
         (params.serviceLines ?? []).map((line) => line.orderingProvider)
       );
-      return readOriginals(oystehr, params);
+      const originals = await readOriginals(oystehr, params);
+      // Resolve the payer's display up front so the claim's references (and therefore its history
+      // records) carry friendly names.
+      const payerRef = originals.coverage?.payor?.[0]?.reference;
+      const payerName = payerRef
+        ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef))
+        : undefined;
+      return { originals, payerName };
     })(),
   ]);
-  return { agent: settledValueOrThrow(agentResult), originals: settledValueOrThrow(originalsResult) };
+  return { agent: settledValueOrThrow(agentResult), ...settledValueOrThrow(originalsResult) };
 }
 
 async function performEffect(
   oystehr: Oystehr,
   params: CreateClaimParams,
-  { agent, originals }: CreateClaimInput
+  { agent, originals, payerName }: CreateClaimInput
 ): Promise<{ claimId: string }> {
   const copies = await createWorkingCopies(oystehr, originals);
 
-  // Resolve the payer's display up front so the claim's references (and therefore its history
-  // records) carry friendly names.
-  const payerRef = copies.coverage?.payor?.[0]?.reference;
-  const [payersByRefResult, linkResult] = await Promise.allSettled([
-    payerRef ? resolvePayersByRef(oystehr, [payerRef]) : undefined,
-    copies.patient?.id ? linkPatientCopyViaPerson(oystehr, params.patientId, copies.patient.id) : undefined,
-  ]);
-  settledValueOrThrow(linkResult);
-  const payersByRef = settledValueOrThrow(payersByRefResult);
-  const payerName = payerRef ? payerDisplay(payersByRef?.get(payerRef)) : undefined;
+  if (copies.patient?.id) {
+    await linkPatientCopyViaPerson(oystehr, params.patientId, copies.patient.id);
+  }
+
   const claim = buildClaim(copies, params, payerName);
 
   // Create the claim and its creation Provenance atomically; the Provenance targets the claim's

@@ -70,7 +70,6 @@ async function performEffect(
 
   const timezone = resolveTimezone(schedule, location);
   const visitDate = formatDateToMDYWithTime(appointment.start, timezone)?.date;
-  if (!visitDate) throw new Error('visit date is missing required field');
 
   const [stripeCustomerIdResult, placeholdersResult] = await Promise.allSettled([
     resolveInvoiceStripeCustomerId({
@@ -80,16 +79,18 @@ async function performEffect(
       account,
       stripeAccountId,
     }),
-    // Without an encounter reference this reads nothing from older Stripe invoices.
-    resolveTemplatePlaceholders({
-      patient,
-      oystehr,
-      secrets,
-      overrides: {
-        location: location?.name,
-        visitDate,
-      },
-    }),
+    visitDate
+      ? // Without an encounter reference this reads nothing from older Stripe invoices.
+        resolveTemplatePlaceholders({
+          patient,
+          oystehr,
+          secrets,
+          overrides: {
+            location: location?.name,
+            visitDate,
+          },
+        })
+      : Promise.reject(new Error('visit date is missing required field')),
   ]);
   const stripeCustomerId = settledValueOrThrow(stripeCustomerIdResult);
   const placeholders = settledValueOrThrow(placeholdersResult);

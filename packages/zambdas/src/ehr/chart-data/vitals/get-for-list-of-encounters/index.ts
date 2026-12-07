@@ -2,6 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Observation, Patient, Practitioner } from 'fhir/r4b';
 import { chunkThings } from 'utils/lib/fhir/chat';
+import { VitalsSchema } from 'utils/lib/helpers/vitals/config-schema';
 import { convertVitalsListToMap } from 'utils/lib/helpers/vitals/utils';
 import {
   GetVitalsForListOfEncountersRequestPayload,
@@ -12,6 +13,7 @@ import { isValidUUID } from 'utils/lib/validation/helper';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
+import { settledValueOrThrow } from '../../../../shared/settled';
 import { ZambdaInput } from '../../../../shared/types/common';
 import {
   parseVitalsObservationsToDTOs,
@@ -41,14 +43,12 @@ const performEffect = async (
   input: EffectInput,
   oystehr: Oystehr
 ): Promise<GetVitalsForListOfEncountersResponseData> => {
-  const { encounters, patientsById } = input;
-  const [vitalsAlertConfig, { observationsByEncounter, practitioners }] = await Promise.all([
-    getVitalsEngineConfig(oystehr),
-    fetchVitalsForEncounters(
-      encounters.map((encounter) => encounter.id),
-      oystehr
-    ),
-  ]);
+  const { encounters, patientsById, vitalsAlertConfig } = input;
+
+  const { observationsByEncounter, practitioners } = await fetchVitalsForEncounters(
+    encounters.map((encounter) => encounter.id),
+    oystehr
+  );
 
   // Every requested encounter appears in the response, with or without vitals — same as when this
   // built the map one encounter at a time.
@@ -144,12 +144,27 @@ interface EncounterWithIdAndPatientId extends Encounter {
   patientId: string;
 }
 
-interface EffectInput {
+interface EncountersInput {
   encounters: EncounterWithIdAndPatientId[];
   patientsById: Record<string, Patient>;
 }
 
+interface EffectInput extends EncountersInput {
+  vitalsAlertConfig: VitalsSchema;
+}
+
 const complexValidation = async (input: InputParameters, oystehr: Oystehr): Promise<EffectInput> => {
+  const [encountersInputResult, vitalsAlertConfigResult] = await Promise.allSettled([
+    validateEncounters(input, oystehr),
+    getVitalsEngineConfig(oystehr),
+  ]);
+  return {
+    ...settledValueOrThrow(encountersInputResult),
+    vitalsAlertConfig: settledValueOrThrow(vitalsAlertConfigResult),
+  };
+};
+
+const validateEncounters = async (input: InputParameters, oystehr: Oystehr): Promise<EncountersInput> => {
   // Add any complex validation logic here if needed
   const { encounterIds } = input;
   const resourcesFound = (

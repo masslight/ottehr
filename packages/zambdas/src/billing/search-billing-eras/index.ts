@@ -9,7 +9,6 @@ import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { fetchAllPages } from '../../shared/fhir';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { countEraClaims, fetchClaimEraLinks, fetchClaimResponsesByPaymentReconciliations } from '../claim-amounts';
 import { resolvePayerIssuerFilter } from '../custom-insurance-org.helpers';
@@ -46,30 +45,18 @@ export async function performEffect(
   const offset = params.offset ?? 0;
   const hasClaimFilters = params.claimStatus || params.dosFrom || params.dosTo || params.patientId || params.searchText;
 
-  const [payerIssuerFilterResult, claimFilterPrIdsResult] = await Promise.allSettled([
-    // Resolve the payer filter to Oystehr payer list URLs; null when no payer matches the name
-    (async (): Promise<string | null | undefined> => {
-      if (params.payerId) {
-        // A business-id-shaped payerId ("OTR-...") names a custom insurance organization rather than an
-        // RCM payer (see resolvePayerIssuerFilter). Only remits keyed in by hand can come from one.
-        return resolvePayerIssuerFilter(oystehr, params.payerId);
-      }
-      if (params.payerName) {
-        const result = await oystehr.rcm.listPayers({ name: params.payerName, limit: 50 });
-        const payerIds = result.data.map((p) => getPayerId(p)).filter(Boolean) as string[];
-        if (payerIds.length === 0) return null;
-        return payerIds.map((id) => getPayerUrl(id)).join(',');
-      }
-      return undefined;
-    })(),
-    hasClaimFilters
-      ? findMatchingClaimIds(oystehr, params).then((claimIds) =>
-          claimIds.size === 0 ? new Set<string>() : findEraPaymentReconciliationIds(oystehr, claimIds)
-        )
-      : undefined,
-  ]);
-  const payerIssuerFilter = settledValueOrThrow(payerIssuerFilterResult);
-  if (payerIssuerFilter === null) return { eras: [], total: 0, offset, pageSize };
+  // Resolve the payer filter to Oystehr payer list URLs
+  let payerIssuerFilter: string | undefined;
+  if (params.payerId) {
+    // A business-id-shaped payerId ("OTR-...") names a custom insurance organization rather than an
+    // RCM payer (see resolvePayerIssuerFilter). Only remits keyed in by hand can come from one.
+    payerIssuerFilter = await resolvePayerIssuerFilter(oystehr, params.payerId);
+  } else if (params.payerName) {
+    const result = await oystehr.rcm.listPayers({ name: params.payerName, limit: 50 });
+    const payerIds = result.data.map((p) => getPayerId(p)).filter(Boolean) as string[];
+    if (payerIds.length === 0) return { eras: [], total: 0, offset, pageSize };
+    payerIssuerFilter = payerIds.map((id) => getPayerUrl(id)).join(',');
+  }
 
   // ERA-level FHIR search, without the paging the server can only apply to the filters it runs
   const filterParams: SearchParam[] = [
@@ -80,13 +67,16 @@ export async function performEffect(
   if (payerIssuerFilter) filterParams.push({ name: 'payment-issuer', value: payerIssuerFilter });
   filterParams.push(...eraTagFilterParams(params));
 
-  const claimFilterPrIds = settledValueOrThrow(claimFilterPrIdsResult);
-  if (claimFilterPrIds) {
-    if (claimFilterPrIds.size === 0) return { eras: [], total: 0, offset, pageSize };
+  if (hasClaimFilters) {
+    const claimIds = await findMatchingClaimIds(oystehr, params);
+    if (claimIds.size === 0) return { eras: [], total: 0, offset, pageSize };
+
+    const prIds = await findEraPaymentReconciliationIds(oystehr, claimIds);
+    if (prIds.size === 0) return { eras: [], total: 0, offset, pageSize };
 
     filterParams.push({
       name: '_id',
-      value: [...claimFilterPrIds].join(','),
+      value: [...prIds].join(','),
     });
   }
 

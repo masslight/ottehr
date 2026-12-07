@@ -103,7 +103,6 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const patientIdArray = Array.from(patientIds);
   const PATIENT_BATCH_SIZE = 50;
 
-  // Fetch encounters with their appointments in a single query per batch using _include
   const encounterAppointmentData = new Map<string, { appointmentDate: string; appointmentId: string }>();
   const encounterIdArray = Array.from(encounterIds);
   const ENCOUNTER_BATCH_SIZE = 50;
@@ -115,6 +114,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
         params: [{ name: '_id', value: batch.join(',') }],
       })
     ),
+    // Fetch encounters with their appointments in a single query per batch using _include
     mapWithConcurrency(chunkThings(encounterIdArray, ENCOUNTER_BATCH_SIZE), SEARCH_BATCH_CONCURRENCY, (batch) =>
       oystehr.fhir.search<Encounter | Appointment>({
         resourceType: 'Encounter',

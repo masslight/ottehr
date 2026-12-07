@@ -301,23 +301,18 @@ const handleReviewedEvent = async ({
     throw new Error(`ServiceRequest/${serviceRequestId} not found for diagnostic report, ${diagnosticReportId}`);
   }
 
+  let location: Location | undefined;
   const locationReference = serviceRequest?.locationReference?.[0];
-  const isActuallyLocationRef = locationReference?.reference?.startsWith('Location/');
-  const locationId = locationReference?.reference?.replace('Location/', '');
-  const [location, currentUserPractitioner] = await Promise.all([
-    isActuallyLocationRef && locationId
-      ? oystehr.fhir.get<Location>({
-          resourceType: 'Location',
-          id: locationId,
-        })
-      : undefined,
-    task.owner
-      ? undefined
-      : oystehr.fhir.get<Practitioner>({
-          resourceType: 'Practitioner',
-          id: practitionerIdFromCurrentUser,
-        }),
-  ]);
+  if (locationReference) {
+    const isActuallyLocationRef = locationReference.reference?.startsWith('Location/');
+    const locationId = locationReference.reference?.replace('Location/', '');
+    if (isActuallyLocationRef && locationId) {
+      location = await oystehr.fhir.get<Location>({
+        resourceType: 'Location',
+        id: locationId,
+      });
+    }
+  }
 
   const tempProvenanceUuid = `urn:uuid:${crypto.randomUUID()}`;
 
@@ -387,7 +382,11 @@ const handleReviewedEvent = async ({
       : []),
   ];
 
-  if (!task.owner && currentUserPractitioner) {
+  if (!task.owner) {
+    const currentUserPractitioner = await oystehr.fhir.get<Practitioner>({
+      resourceType: 'Practitioner',
+      id: practitionerIdFromCurrentUser,
+    });
     taskPatchOperations.push({
       path: '/owner',
       op: 'add',

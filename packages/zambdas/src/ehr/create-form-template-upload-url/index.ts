@@ -13,6 +13,7 @@ import { createClinicalOystehrClient } from '../../shared/helpers';
 import { topLevelCatch } from '../../shared/lambda';
 import { makeZ3ObjectUrl } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
+import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { safeJsonParse, safeValidate } from '../../shared/validation';
 import { createPresignedUrl } from '../../shared/z3Utils';
@@ -95,10 +96,12 @@ const performEffect = async (
   // Compared against undefined rather than tested for truth: that is the discriminant between the two
   // input shapes, and truthiness would not narrow it because a string can itself be falsy.
   if (validatedInput.documentReferenceId !== undefined) {
-    const [presignedUploadUrl] = await Promise.all([
+    const [presignedUploadUrlResult, templateResult] = await Promise.allSettled([
       createPresignedUrl(token, z3Url, 'upload'),
       getFormTemplateOrThrow(oystehr, validatedInput.documentReferenceId),
     ]);
+    const presignedUploadUrl = settledValueOrThrow(presignedUploadUrlResult);
+    settledValueOrThrow(templateResult);
     return { documentReferenceId: validatedInput.documentReferenceId, objectName, presignedUploadUrl };
   }
 

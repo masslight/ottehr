@@ -236,7 +236,9 @@ const usePatientData = (
     patientId: patientId ?? null,
   });
 
-  const coveragesQuery = useGetPatientCoverages({ apiClient, patientId: patientId ?? null });
+  const coveragesQuery = useGetPatientCoverages({ apiClient, patientId: patientId ?? null }, undefined, {
+    enabled: accountQuery.status === 'success',
+  });
 
   return {
     account: accountQuery.data,

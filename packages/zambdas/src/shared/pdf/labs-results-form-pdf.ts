@@ -81,6 +81,7 @@ import {
   isLabDrTypeTagCode,
 } from '../../ehr/lab/shared/labs';
 import { makeZ3Url } from '../presigned-file-urls/helpers';
+import { settledValueOrThrow } from '../settled';
 import { createPresignedUrl } from '../z3Utils';
 import {
   drawFieldLine,
@@ -557,23 +558,7 @@ export async function createExternalLabResultPDF(
 
   const timezone = getTimezoneForLabs(schedule);
 
-  if (!encounter.id) throw new Error('encounter id is undefined');
-  if (!patient.id) throw new Error('patient.id is undefined');
-  if (!diagnosticReport.id) throw new Error('diagnosticReport id is undefined');
-
-  const [
-    location,
-    // orderSubmitDate comes back in whatever timezone was initially recorded, so probably utc
-    { reviewDate: orderSubmitDate },
-    {
-      reviewingProvider,
-      reviewDateInTz,
-      externalLabResults,
-      resultsReceivedDateInTz,
-      resultInterpretationDisplays,
-      obsAttachments,
-    },
-  ] = await Promise.all([
+  const [locationResult, pstTaskCompletionResult, resultsDetailsResult] = await Promise.allSettled([
     locationID
       ? oystehr.fhir.get<Location>({
           resourceType: 'Location',
@@ -583,6 +568,23 @@ export async function createExternalLabResultPDF(
     getTaskCompletedByAndWhen(oystehr, pstTask),
     getResultsDetailsForPDF(oystehr, diagnosticReport, observations, timezone),
   ]);
+  const location = settledValueOrThrow(locationResult);
+
+  if (!encounter.id) throw new Error('encounter id is undefined');
+  if (!patient.id) throw new Error('patient.id is undefined');
+  if (!diagnosticReport.id) throw new Error('diagnosticReport id is undefined');
+
+  // orderSubmitDate comes back in whatever timezone was initially recorded, so probably utc
+  const { reviewDate: orderSubmitDate } = settledValueOrThrow(pstTaskCompletionResult);
+
+  const {
+    reviewingProvider,
+    reviewDateInTz,
+    externalLabResults,
+    resultsReceivedDateInTz,
+    resultInterpretationDisplays,
+    obsAttachments,
+  } = settledValueOrThrow(resultsDetailsResult);
 
   const sortedSpecimens = specimens?.sort((a, b) =>
     compareDates(a.collection?.collectedDateTime, b.collection?.collectedDateTime)

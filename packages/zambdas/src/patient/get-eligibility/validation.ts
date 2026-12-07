@@ -354,7 +354,7 @@ export const complexBillingProviderValidation = async (
   plans: GetBillingProviderInput['plans'],
   appointmentId: string,
   secrets: Secrets | null,
-  defaultBillingResource: BillingProviderResource
+  oystehrClient: Oystehr
 ): Promise<BillingProviderDataObject> => {
   //const { type, reference } = prevalidationInput.billingProviderResource;
 
@@ -363,7 +363,10 @@ export const complexBillingProviderValidation = async (
     secrets,
     appointmentId,
   };
-  const providerData = await getBillingProviderData(input, defaultBillingResource);
+  const providerData = await getBillingProviderData(
+    input,
+    await getDefaultBillingProviderResource(secrets, oystehrClient)
+  );
 
   if (providerData === undefined) {
     throw APIErrorCode.MISSING_BILLING_PROVIDER_DETAILS;

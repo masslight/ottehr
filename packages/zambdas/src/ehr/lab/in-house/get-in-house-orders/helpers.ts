@@ -40,6 +40,7 @@ import { compareDates } from 'utils/lib/utils/dateUtils';
 import { isPositiveNumberOrZero } from 'utils/lib/validation/helper';
 import { sendErrors } from '../../../../shared/errors';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
+import { settledValueOrThrow } from '../../../../shared/settled';
 import { getObservationsForDiagnosticReportResults } from '../../shared/helpers';
 import {
   buildOrderHistory,
@@ -293,16 +294,8 @@ export const getInHouseResources = async (
     currentPractitioner: Practitioner | undefined;
     resultsPDFs: LabDocumentRelatedToDiagnosticReport[];
   }> => {
-    const [currentPractitioner, resultsPDFs] = await Promise.all([
-      getMyPractitionerId(detailUserToken, params.secrets).then((myPractitionerId) =>
-        myPractitionerId
-          ? oystehr.fhir.get<Practitioner>({
-              resourceType: 'Practitioner',
-              id: myPractitionerId,
-            })
-          : undefined
-      ),
-      (async (): Promise<LabDocumentRelatedToDiagnosticReport[]> => {
+    const [relatedResourcesResult, currentPractitionerResult] = await Promise.allSettled([
+      (async (): Promise<void> => {
         // if more than one ServiceRequest is returned for when this is called from the detail page
         // we can assume that there are related tests via the repeat test workflow OR reflex test workflow
         // either the service request id passed was the initial test (no basedOn)
@@ -325,25 +318,34 @@ export const getInHouseResources = async (
           specimens.push(...additionalSpecimens);
           activityDefinitions.push(...additionalActivityDefinitions);
         }
-
-        if (diagnosticReports.length > 0) {
-          const resultsDocumentReferences = await fetchDocumentReferencesForDiagnosticReports(
-            oystehr,
-            diagnosticReports
-          ); // todo i think we can get this from the big query
-          const documents = await fetchLabDocumentPresignedUrls(resultsDocumentReferences, m2mToken);
-          if (documents) return documents.resultPDFs;
-        }
-        return [];
       })(),
+      getMyPractitionerId(detailUserToken, params.secrets).then((myPractitionerId) =>
+        myPractitionerId
+          ? oystehr.fhir.get<Practitioner>({
+              resourceType: 'Practitioner',
+              id: myPractitionerId,
+            })
+          : undefined
+      ),
     ]);
+    settledValueOrThrow(relatedResourcesResult);
+    const currentPractitioner = settledValueOrThrow(currentPractitionerResult);
+
+    let resultsPDFs: LabDocumentRelatedToDiagnosticReport[] = [];
+    if (diagnosticReports.length > 0) {
+      const resultsDocumentReferences = await fetchDocumentReferencesForDiagnosticReports(oystehr, diagnosticReports); // todo i think we can get this from the big query
+      const documents = await fetchLabDocumentPresignedUrls(resultsDocumentReferences, m2mToken);
+      if (documents) resultsPDFs = documents.resultPDFs;
+    }
     return { currentPractitioner, resultsPDFs };
   };
 
-  const [detailPageResources, practitioners] = await Promise.all([
+  const [detailPageResourcesResult, practitionersResult] = await Promise.allSettled([
     isDetailPageRequest && userToken ? getDetailPageResources(userToken) : undefined,
     fetchPractitionersForServiceRequests(oystehr, serviceRequests, encounters, params.secrets.ENVIRONMENT),
   ]);
+  const detailPageResources = settledValueOrThrow(detailPageResourcesResult);
+  const practitioners = settledValueOrThrow(practitionersResult);
   const currentPractitioner = detailPageResources?.currentPractitioner;
   const resultsPDFs = detailPageResources?.resultsPDFs ?? [];
 
