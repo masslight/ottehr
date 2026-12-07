@@ -323,10 +323,20 @@ async function attachClaimResources(
         ins.sequence = ind + 1;
         return ins;
       });
-      if (!newInsurance.some((ins) => ins.focal)) {
+      const focalRemoved = !newInsurance.some((ins) => ins.focal);
+      if (focalRemoved) {
         newInsurance[0].focal = true;
       }
       claim.insurance = newInsurance;
+      if (focalRemoved) {
+        const promotedId = getIdFromReference(newInsurance[0].coverage.reference);
+        const promoted = promotedId ? await fetchById<Coverage>(oystehr, 'Coverage', promotedId) : undefined;
+        const payerRef = promoted?.payor?.[0]?.reference;
+        if (payerRef) {
+          const display = payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef));
+          claim.insurer = { reference: payerRef, display };
+        }
+      }
     }
   }
 
