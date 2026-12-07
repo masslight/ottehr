@@ -108,7 +108,7 @@ export const immunizationQuickPickFrom = (
   expDate: administrationDetails.expDate,
 });
 
-const UNFINISHED_DATE_ERRORS: Record<DateBlank, string> = {
+export const UNFINISHED_DATE_ERRORS: Record<DateBlank, string> = {
   givenDate: 'Finish entering the date and time given',
   givenTime: 'Finish entering the date and time given',
   expDate: 'Finish entering the expiration date',
@@ -218,6 +218,14 @@ export const pickDate = (
     unfinishedDates: withoutBlanks(values.unfinishedDates, clearsGiven ? ['givenDate', 'givenTime'] : [blank]),
   };
 };
+
+export const draftAdministrationDetails = (
+  values: ImmunizationFormValues
+): InputImmunizationOrderAdministrationDetails =>
+  (Object.keys(values.unfinishedDates ?? {}) as DateBlank[]).reduce(
+    (form, blank) => pickDate(form, blank, null),
+    values
+  ).administrationDetails;
 
 const MVX_OPTIONS: BlankOption[] = MVX_MANUFACTURERS.map((manufacturer) => ({
   value: manufacturer.mvx,

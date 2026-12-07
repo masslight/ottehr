@@ -46,6 +46,7 @@ export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
 const UNIT_OPTIONS = BASE_UNIT_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
 const ROUTE_OPTIONS = BASE_ROUTE_OPTIONS.map((option) => ({ value: option.code, label: option.name }));
 const LOCATION_BLANK_OPTIONS = VACCINE_SITE_OPTIONS.map((option) => ({ value: option.code, label: option.name }));
+const SAVED_LOCATION = 'saved';
 
 const toDate = (value: string | undefined): DateTime | null => (value ? DateTime.fromISO(value) : null);
 
@@ -164,10 +165,14 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
       onChange(pickDate(values, blank, next));
   // A site saved before it left the list still reads by its name.
   const savedLocation = details.location;
-  const locationOptions =
-    savedLocation && !LOCATION_BLANK_OPTIONS.some((option) => option.value === savedLocation.code)
-      ? [...LOCATION_BLANK_OPTIONS, { value: savedLocation.code, label: savedLocation.name }]
-      : LOCATION_BLANK_OPTIONS;
+  const savedUnlisted =
+    savedLocation &&
+    !VACCINE_SITE_OPTIONS.some(
+      (option) => option.code === savedLocation.code && option.name.toLowerCase() === savedLocation.name.toLowerCase()
+    );
+  const locationOptions = savedUnlisted
+    ? [...LOCATION_BLANK_OPTIONS, { value: SAVED_LOCATION, label: savedLocation.name }]
+    : LOCATION_BLANK_OPTIONS;
   const manufacturer = manufacturerBlank(values);
   const cptCodes = administrationDetails.cptCodes ?? [];
   const [administrationOpen, setAdministrationOpen] = useState(false);
@@ -277,12 +282,13 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
           label="location"
           title="Location"
           options={locationOptions}
-          value={details.location?.code}
-          onChange={(code) =>
+          value={savedUnlisted ? SAVED_LOCATION : details.location?.code}
+          onChange={(value) =>
             update({
               location:
-                VACCINE_SITE_OPTIONS.find((option) => option.code === code) ??
-                (code === details.location?.code ? details.location : undefined),
+                value === SAVED_LOCATION
+                  ? details.location
+                  : VACCINE_SITE_OPTIONS.find((option) => option.code === value),
             })
           }
           readOnly={readOnly}
@@ -495,7 +501,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
       {saveButton}
 
       {errors.length > 0 && (
-        <FormHelperText error sx={{ mt: 0.5 }}>
+        <FormHelperText error role="alert" sx={{ mt: 0.5 }}>
           {errors.join('. ')}.
         </FormHelperText>
       )}

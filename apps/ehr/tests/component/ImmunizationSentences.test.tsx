@@ -188,6 +188,32 @@ describe('ImmunizationSentences - the order', () => {
     expect(screen.getByRole('option', { name: 'Left gluteus' })).toBeInTheDocument();
   });
 
+  it('reads a saved site that shares its code with a vaccine site by its own name, until the vaccine site replaces it', async () => {
+    const divided = { code: '16217701000119102', name: 'Volume divided - Left deltoid' };
+    const { saved } = renderWithState(form({ medication: TDAP, location: divided }));
+    const user = userEvent.setup();
+    const location = screen.getByTestId(dataTestIds.orderVaccinePage.location);
+
+    expect(location).toHaveTextContent(/volume divided - left deltoid/i);
+    await user.click(location);
+    expect(screen.getByRole('option', { name: divided.name })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('option', { name: 'Left deltoid' }));
+
+    expect(saved().details.location).toEqual({ code: divided.code, name: 'Left deltoid' });
+  });
+
+  it('reads a saved site named as a vaccine site but for its case as that site, without offering it twice', async () => {
+    renderSentences(form({ medication: TDAP, location: { code: '16217701000119102', name: 'Left Deltoid' } }));
+    const location = screen.getByTestId(dataTestIds.orderVaccinePage.location);
+
+    expect(location).toHaveTextContent(/^left deltoid$/i);
+    await userEvent.setup().click(location);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      ...vaccineSiteLocations.map((site) => site.name),
+      'Clear',
+    ]);
+  });
+
   it('offers every vaccine of the vaccine list in the immunization menu', async () => {
     renderSentences(form());
 
@@ -299,10 +325,10 @@ describe('ImmunizationSentences - the order', () => {
     expect(screen.getByTestId(dataTestIds.orderVaccinePage.instructions)).toHaveValue('After consent');
   });
 
-  it('lists what is missing once the caller reports it', () => {
+  it('lists what is missing once the caller reports it, as an alert', () => {
     renderSentences(form(), { errors: ['Pick the immunization', 'Enter the dose'] });
 
-    expect(screen.getByText('Pick the immunization. Enter the dose.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Pick the immunization\. Enter the dose\.$/);
   });
 
   it('lets admins save a form that has a vaccine as a quick pick', async () => {

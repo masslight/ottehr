@@ -111,6 +111,17 @@ vi.mock('../../src/features/immunization/components/ImmunizationSentences', () =
       <button onClick={() => onChange({ ...values, details: { ...values.details, dose: '2' } })}>Type dose 2</button>
       <button
         onClick={() =>
+          onChange({
+            ...values,
+            administrationDetails: { ...values.administrationDetails, expDate: '2027-01-31' },
+            unfinishedDates: { expDate: { isValid: false } },
+          })
+        }
+      >
+        Type part of a new expiration date
+      </button>
+      <button
+        onClick={() =>
           onQuickPick({ name: 'Tdap adult', vaccine: { id: '115', name: 'Tdap' }, dose: '0.5', lot: 'QP-LOT' })
         }
       >
@@ -265,6 +276,15 @@ describe('ImmunizationOrderCreateEdit — draft store behaviour', () => {
       expect(draft.dose).toBe('2');
       expect(draft.administrationDetails).toMatchObject({ lot: '', cptCodes: [] });
       expect(screen.getByRole('button', { name: /clear form/i })).toBeInTheDocument();
+    });
+
+    it('keeps no half-typed date in the draft: it comes back empty, not as the date it was replacing', async () => {
+      const user = userEvent.setup();
+
+      render(<ImmunizationOrderCreateEdit />);
+      await user.click(screen.getByRole('button', { name: 'Type part of a new expiration date' }));
+
+      expect(useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID).administrationDetails?.expDate).toBe('');
     });
 
     it('saves an applied quick pick to the draft', async () => {

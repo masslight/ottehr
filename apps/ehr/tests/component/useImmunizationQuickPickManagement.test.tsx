@@ -1,4 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
+import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { createImmunizationQuickPick, updateImmunizationQuickPick, getImmunizationQuickPicks } = vi.hoisted(() => ({
@@ -116,5 +118,16 @@ describe('useImmunizationQuickPickManagement', () => {
       expect.objectContaining({ vaccine: { id: '115', name: 'Tdap' }, cvx: '115', mvx: 'MSD' })
     );
     expect(createImmunizationQuickPick).not.toHaveBeenCalled();
+  });
+
+  it('saves no quick pick while its expiration date is half-typed, and says so', async () => {
+    const typing = { ...FORM, unfinishedDates: { expDate: DateTime.invalid('a part is empty') } };
+    const { result } = renderHook(() => useImmunizationQuickPickManagement({ getValues: () => typing }));
+
+    await act(() => result.current.openQuickPickDialog());
+
+    expect(result.current.quickPickDialogOpen).toBe(false);
+    expect(enqueueSnackbar).toHaveBeenCalledWith('Finish entering the expiration date', { variant: 'error' });
+    expect(getImmunizationQuickPicks).not.toHaveBeenCalled();
   });
 });

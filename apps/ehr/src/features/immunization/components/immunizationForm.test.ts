@@ -7,6 +7,7 @@ import {
   administrationErrors,
   administrationSummary,
   applyImmunizationQuickPick,
+  draftAdministrationDetails,
   emptyImmunizationForm,
   immunizationFormFromOrder,
   ImmunizationFormValues,
@@ -447,6 +448,25 @@ describe('pickDate', () => {
     const cleared = pickDate(recorded, 'visGivenDate', null, now);
     expect(cleared.administrationDetails.visGivenDate).toBeUndefined();
     expect(cleared.administrationDetails.visGiven).toBe(false);
+  });
+
+  it('leaves the dates being typed empty in a draft, which cannot keep what their blanks show', () => {
+    const typed = pickDate(
+      pickDate(pickDate(form(ORDERABLE, ADMINISTRABLE), 'expDate', typing, now), 'givenTime', typing, now),
+      'visGivenDate',
+      typing,
+      now
+    );
+
+    expect(draftAdministrationDetails(typed)).toEqual({
+      ...emptyImmunizationForm().administrationDetails,
+      ...ADMINISTRABLE,
+      administeredDateTime: undefined,
+      expDate: '',
+      visGivenDate: undefined,
+      visGiven: false,
+    });
+    expect(draftAdministrationDetails(form(ORDERABLE, ADMINISTRABLE))).toMatchObject(ADMINISTRABLE);
   });
 
   it('keeps the dates being typed when another blank changes', () => {

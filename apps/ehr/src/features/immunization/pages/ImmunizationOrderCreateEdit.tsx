@@ -31,6 +31,7 @@ import {
 } from '../../visits/in-person/hooks/useImmunization';
 import {
   applyImmunizationQuickPick,
+  draftAdministrationDetails,
   emptyImmunizationForm,
   immunizationFormFromOrder,
   ImmunizationFormValues,
@@ -117,7 +118,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
 
   useEffect(() => {
     if (!isCreating || !encounterId || !dirty || isOrderSaved) return;
-    setDraft(encounterId, { ...values.details, administrationDetails: values.administrationDetails });
+    setDraft(encounterId, { ...values.details, administrationDetails: draftAdministrationDetails(values) });
   }, [isCreating, encounterId, dirty, isOrderSaved, values, setDraft]);
 
   const { data: ordersResponse, isLoading: isOrderLoading } = useGetImmunizationOrders({ orderId });
