@@ -1010,6 +1010,7 @@ export interface VitalsDataInDischargeSummary extends PdfData {
     vision?: string;
     dotVisionScreening?: string[];
     lastMenstrualPeriod?: string;
+    notes?: string[];
   };
 }
 
