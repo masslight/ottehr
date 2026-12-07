@@ -67,6 +67,7 @@ import {
   EXTENSION_CLAIM_PATIENT_DISCHARGE_STATUS,
   EXTENSION_CLAIM_POINT_OF_ORIGIN_CODE,
   fetchById,
+  findById,
   getClaimTypeCoding,
   payerDisplay,
   prepareWorkingCopy,
@@ -111,9 +112,9 @@ type UpdateBillingClaimEffectInput = UpdateBillingClaimParams & {
   promotableInsurers?: InsurerByCoverageRef;
 };
 
-// Removing the focal coverage promotes another one, and Claim.insurer must follow it. The insurers of
-// the coverages that could be promoted are read here, before the effect starts writing, so a failed
-// lookup cannot leave behind the working copies the same request creates.
+// Removing the focal coverage promotes the next one, and Claim.insurer must follow it. The promoted
+// coverage's insurer is read here, before the effect starts writing, so a failed lookup cannot leave
+// behind the working copies the same request creates.
 export async function resolvePromotableInsurers(
   oystehr: Oystehr,
   params: UpdateBillingClaimParams
@@ -121,28 +122,20 @@ export async function resolvePromotableInsurers(
   if (params.resourceType !== 'Claim' || !params.fields.removeCoverage) return new Map();
   const claim = await fetchById<Claim>(oystehr, 'Claim', params.resourceId);
   const removedRef = `Coverage/${params.fields.removeCoverage}`;
-  const coverageIds = (claim.insurance ?? [])
+  const insurance = [...(claim.insurance ?? [])].sort((a, b) => a.sequence - b.sequence);
+  if (!insurance.find((entry) => entry.coverage.reference === removedRef)?.focal) return new Map();
+  const promotedRef = insurance
     .map((entry) => entry.coverage.reference)
-    .filter((ref): ref is string => !!ref?.startsWith('Coverage/') && ref !== removedRef)
-    .map((ref) => ref.slice('Coverage/'.length));
-  if (!coverageIds.length) return new Map();
-  const coverages = (
-    await oystehr.fhir.search<Coverage>({
-      resourceType: 'Coverage',
-      params: [{ name: '_id', value: coverageIds.join(',') }],
-    })
-  ).unbundle();
-  const payersByRef = await resolvePayersByRef(
-    oystehr,
-    coverages.map((coverage) => coverage.payor?.[0]?.reference)
-  );
-  return new Map(
-    coverages.flatMap((coverage): [string, Reference][] => {
-      const payerRef = coverage.payor?.[0]?.reference;
-      if (!coverage.id || !payerRef) return [];
-      return [[`Coverage/${coverage.id}`, { reference: payerRef, display: payerDisplay(payersByRef.get(payerRef)) }]];
-    })
-  );
+    .find((ref): ref is string => !!ref?.startsWith('Coverage/') && ref !== removedRef);
+  if (!promotedRef) return new Map();
+  const promoted = await findById<Coverage>(oystehr, 'Coverage', promotedRef.slice('Coverage/'.length));
+  // The reference comes from the stored claim, not the caller: a missing coverage is broken data, so it
+  // fails as an internal error (reported to Sentry) rather than a not-found answer to the caller.
+  if (!promoted) throw new Error(`Claim/${claim.id} references ${promotedRef}, which does not exist`);
+  const payerRef = promoted.payor?.[0]?.reference;
+  if (!payerRef) return new Map();
+  const display = payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef));
+  return new Map([[promotedRef, { reference: payerRef, display }]]);
 }
 
 // Only fields present in the request are touched. Each branch snapshots the resource before mutating
@@ -289,7 +282,7 @@ async function attachClaimResources(
   // Side-effect writes (e.g. re-pointing the attached coverage's payer) and their Provenances commit
   // in the same transaction as the claim update.
   const extraRequests: BatchInputRequest<FhirResource>[] = [];
-  // Insurers a removal may promote: the prepared ones plus any coverage this request attaches.
+  // Insurers a removal may promote: the prepared one plus any coverage this request attaches.
   const insurerByCoverageRef: InsurerByCoverageRef = new Map(params.promotableInsurers);
 
   if (fields.type) {

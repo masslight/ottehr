@@ -8,6 +8,7 @@ import {
   NIO_KIND_CODE,
   NIO_ORGANIZATION_KIND_SYSTEM,
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
+import { isApiError } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { performEffect, resolvePromotableInsurers } from '../../../src/billing/update-billing-claim/index';
 import { validateWithSchema } from '../../../src/shared/validation';
@@ -482,17 +483,18 @@ describe('update-billing-claim removing the primary coverage', () => {
     secrets: {},
   } as const;
 
-  it('reads the insurers of the coverages that could be promoted before the effect runs', async () => {
+  const prepClient = (coverages: Coverage[]): { oystehr: Oystehr; search: ReturnType<typeof vi.fn> } => {
     const search = vi.fn().mockImplementation(({ resourceType }: { resourceType: string }) => {
       if (resourceType === 'Claim') return Promise.resolve({ unbundle: () => [structuredClone(twoCoverageClaim)] });
-      if (resourceType === 'Coverage')
-        return Promise.resolve({
-          unbundle: () => [{ ...coverage, id: 'cov-2', payor: [{ reference: getPayerUrl('NEW') }] }],
-        });
+      if (resourceType === 'Coverage') return Promise.resolve({ unbundle: () => coverages });
       return Promise.resolve({ unbundle: () => [] });
     });
     const getPayerByUrl = vi.fn().mockResolvedValue({ resourceType: 'Organization', id: 'new', name: 'New Payer' });
-    const oystehr = { fhir: { search }, rcm: { getPayerByUrl } } as unknown as Oystehr;
+    return { oystehr: { fhir: { search }, rcm: { getPayerByUrl } } as unknown as Oystehr, search };
+  };
+
+  it("reads the promoted coverage's insurer before the effect runs", async () => {
+    const { oystehr, search } = prepClient([{ ...coverage, id: 'cov-2', payor: [{ reference: getPayerUrl('NEW') }] }]);
 
     const insurers = await resolvePromotableInsurers(oystehr, removePrimary);
 
@@ -501,6 +503,28 @@ describe('update-billing-claim removing the primary coverage', () => {
     );
     expect(insurers.get('Coverage/cov-2')).toMatchObject({ reference: getPayerUrl('NEW') });
     expect(insurers.get('Coverage/cov-2')?.display).toContain('New Payer');
+  });
+
+  it('fails as an internal error, not a not-found, when the claim references a missing coverage', async () => {
+    const { oystehr } = prepClient([]);
+
+    const failure = await resolvePromotableInsurers(oystehr, removePrimary).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(isApiError(failure)).toBe(false);
+    expect((failure as Error).message).toContain('Coverage/cov-2');
+  });
+
+  it('reads no coverage when the removed coverage is not the primary', async () => {
+    const { oystehr, search } = prepClient([]);
+
+    const insurers = await resolvePromotableInsurers(oystehr, {
+      ...removePrimary,
+      fields: { removeCoverage: 'cov-2' },
+    });
+
+    expect(insurers.size).toBe(0);
+    expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'Coverage' }));
   });
 
   it('skips the lookup when no coverage is removed', async () => {
