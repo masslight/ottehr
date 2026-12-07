@@ -1,6 +1,7 @@
 import { TextField, useTheme } from '@mui/material';
 import { ControllerRenderProps, FieldValues } from 'react-hook-form';
 import { InputMask } from 'ui-components/lib/components/InputMask';
+import { hasQuantityRange } from 'utils/lib/helpers/in-house-labs';
 import { IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG } from 'utils/lib/types/data/in-house/in-house.constants';
 import { DataEntryComponent } from 'utils/lib/types/data/in-house/in-house.types';
 import { configNumericResultEntryTestId } from '../../utils/test-ids';
@@ -24,11 +25,7 @@ export const ResultEntryNumericInput: React.FC<ResultEntryNumericInputProps> = (
   const nullValueCode = IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG.valueCode;
 
   const assessAbnormality = (entry: string): void => {
-    if (
-      testItemComponent.dataType === 'Quantity' &&
-      testItemComponent.normalRange.low !== null &&
-      testItemComponent.normalRange.high !== null
-    ) {
+    if (testItemComponent.dataType === 'Quantity' && hasQuantityRange(testItemComponent.normalRange)) {
       const entryNum = parseFloat(entry);
       const { high, low } = testItemComponent.normalRange;
       // todo double check with product team if this is inclusive on both ends
