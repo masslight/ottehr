@@ -84,6 +84,7 @@ import {
   updateBillingResource,
 } from '../api/api';
 import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BulkTagAction, BulkTagDialog } from '../components/BulkTagDialog';
 import { ClaimStatusFields } from '../components/claim/ClaimStatusFields';
 import {
   ClaimServiceLineFilter,
@@ -98,7 +99,6 @@ import { DateRangeInput } from '../components/DateInput';
 import { NioInvoiceDialog } from '../components/NioInvoiceDialog';
 import { usePayerSearch } from '../components/PayerSelect';
 import { SendInvoiceDialog } from '../components/SendInvoiceDialog';
-import { TagSelect } from '../components/TagSelect';
 import { WarningIconWithTooltip } from '../components/WarningIconWithTooltip';
 import { formatPatientResp, provisionalBalanceHint } from '../constants/claimStatus';
 import { useApiClients } from '../hooks/useAppClients';
@@ -107,7 +107,7 @@ import { useInvoicingInBillingApp } from '../hooks/useInvoicingInBillingApp';
 import { NIO_INVOICE_CHECKING, useNioInvoiceDisabledReason } from '../hooks/useNioInvoiceDisabledReason';
 import { useFacilityOptionsSearch, useProviderOptionsSearch } from '../hooks/useOptionSearch';
 import { downloadTextFile } from '../utils/downloadFile';
-import { formatFacilityAddress, valueToText } from '../utils/format';
+import { formatFacilityAddress } from '../utils/format';
 import { pollExportTask } from '../utils/pollExportTask';
 
 type ClaimTypeCode = keyof typeof CODE_SYSTEM_CLAIM_TYPE_CODES;
@@ -815,6 +815,20 @@ export function ClaimsListView({
     return fetchClaims(currentFilters(), paginationModel);
   }, [currentFilters, fetchClaims, paginationModel]);
 
+  // the tags on the selected claims, for bulk removal; selection covers only the visible page
+  const selectedClaimTags = useMemo(() => {
+    const ids = new Set(selected.map(String));
+    return [...new Set(claims.filter((row) => ids.has(row.id)).flatMap((row) => row.tags))];
+  }, [claims, selected]);
+
+  const tagClaim = useCallback(
+    async (claimId: string, action: BulkTagAction, tagName: string): Promise<unknown> => {
+      if (!oystehrZambda) return;
+      return tagBillingClaim(oystehrZambda, { claimId, action, tagName });
+    },
+    [oystehrZambda]
+  );
+
   const hasFilters =
     searchText ||
     arStageFilter.length ||
@@ -1319,16 +1333,23 @@ export function ClaimsListView({
         invoice; a Hold keeps a claim for review.
       </ConfirmDialog>
 
-      <BulkAddTagModal
+      <BulkTagDialog
         open={bulkAddTagModalOpen}
         setOpen={setBulkAddTagModalOpen}
-        selected={selected}
+        action="add"
+        ids={selected.map(String)}
+        recordLabel="claims"
+        tagRecord={tagClaim}
         refetch={fetchClaimsWithCurrentFilters}
       />
-      <BulkRemoveTagModal
+      <BulkTagDialog
         open={bulkRemoveTagModalOpen}
         setOpen={setBulkRemoveTagModalOpen}
-        selected={selected}
+        action="remove"
+        ids={selected.map(String)}
+        appliedTags={selectedClaimTags}
+        recordLabel="claims"
+        tagRecord={tagClaim}
         refetch={fetchClaimsWithCurrentFilters}
       />
       <BulkUpdateStatusModal
@@ -1376,146 +1397,6 @@ export function ClaimsListView({
         />
       )}
     </Box>
-  );
-}
-
-function BulkAddTagModal({
-  open,
-  setOpen,
-  selected,
-  refetch,
-}: {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  selected: GridRowSelectionModel;
-  refetch: () => Promise<void>;
-}): ReactElement {
-  const { oystehrZambda } = useApiClients();
-  const [value, setValue] = useState('');
-  const [error, setError] = useState<string | undefined>();
-  const [submitting, setSubmitting] = useState(false);
-  useEffect(() => {
-    setValue('');
-  }, [open]);
-  const handleSubmit = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda || selected.length === 0) return;
-    setSubmitting(true);
-    try {
-      await Promise.all(
-        selected.map((selectedClaimId) => {
-          return tagBillingClaim(oystehrZambda, {
-            claimId: String(selectedClaimId),
-            action: 'add',
-            tagName: value as string,
-          });
-        })
-      );
-      void refetch();
-      enqueueSnackbar(`Tag ${value} added to selected claims.`, { variant: 'success' });
-      setOpen(false);
-    } catch (err) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError(JSON.stringify(err));
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }, [oystehrZambda, selected, refetch, value, setOpen]);
-  return (
-    <ConfirmDialog
-      open={open}
-      title="Add tag to claims"
-      confirmLabel="Add tag"
-      loading={submitting}
-      onConfirm={() => void handleSubmit()}
-      onCancel={() => setOpen(false)}
-    >
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.25, maxWidth: 680 }}>
-        Pick a tag to add to {selected.length} selected claims.
-        <TagSelect
-          value={valueToText(value)}
-          onChange={(tag) => {
-            setValue(tag);
-          }}
-          label={'Tag'}
-          required={true}
-          error={!!error}
-          helperText={error}
-        />
-      </Box>
-    </ConfirmDialog>
-  );
-}
-
-function BulkRemoveTagModal({
-  open,
-  setOpen,
-  selected,
-  refetch,
-}: {
-  open: boolean;
-  setOpen: (open: boolean) => void;
-  selected: GridRowSelectionModel;
-  refetch: () => Promise<void>;
-}): ReactElement {
-  const { oystehrZambda } = useApiClients();
-  const [value, setValue] = useState('');
-  const [error, setError] = useState<string | undefined>();
-  const [submitting, setSubmitting] = useState(false);
-  useEffect(() => {
-    setValue('');
-  }, [open]);
-  const handleSubmit = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda || selected.length === 0) return;
-    setSubmitting(true);
-    try {
-      await Promise.all(
-        selected.map((selectedClaimId) => {
-          return tagBillingClaim(oystehrZambda, {
-            claimId: String(selectedClaimId),
-            action: 'remove',
-            tagName: value as string,
-          });
-        })
-      );
-      void refetch();
-      enqueueSnackbar(`Tag ${value} removed from selected claims.`, { variant: 'success' });
-      setOpen(false);
-    } catch (err) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError(JSON.stringify(err));
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }, [oystehrZambda, selected, refetch, value, setOpen]);
-  return (
-    <ConfirmDialog
-      open={open}
-      title="Remove tag from claims"
-      confirmLabel="Remove tag"
-      loading={submitting}
-      onConfirm={() => void handleSubmit()}
-      onCancel={() => setOpen(false)}
-    >
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.25, maxWidth: 680 }}>
-        Pick a tag to remove from {selected.length} selected claims.
-        <TagSelect
-          value={valueToText(value)}
-          onChange={(tag) => {
-            setValue(tag);
-          }}
-          label={'Tag'}
-          required={true}
-          error={!!error}
-          helperText={error}
-        />
-      </Box>
-    </ConfirmDialog>
   );
 }
 

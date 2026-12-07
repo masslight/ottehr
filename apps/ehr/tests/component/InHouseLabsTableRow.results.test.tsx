@@ -111,6 +111,16 @@ describe('InHouseLabsTableRow results column', () => {
     expect(screen.getByText('70 - 100 mg/dL')).toBeInTheDocument();
   });
 
+  it('shows no reference range for a quantity result without one', () => {
+    renderResultsColumn({
+      type: 'grouped',
+      components: [makeQuantityComponent({ normalRange: { unit: 'mg/dL' } })],
+    });
+
+    expect(screen.getByText('85 mg/dL')).toBeInTheDocument();
+    expect(screen.queryByText('mg/dL')).not.toBeInTheDocument();
+  });
+
   it('bolds and highlights an abnormal quantity result', () => {
     renderResultsColumn({
       type: 'grouped',
