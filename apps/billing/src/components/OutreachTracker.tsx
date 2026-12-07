@@ -1,5 +1,5 @@
 import { Clear as ClearIcon, Refresh as RefreshIcon, Search as SearchIcon } from '@mui/icons-material';
-import { Alert, Box, Button, InputAdornment, Link, Stack, TextField, Tooltip } from '@mui/material';
+import { Alert, Box, Button, Chip, InputAdornment, Link, Stack, TextField, Tooltip } from '@mui/material';
 import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
@@ -12,6 +12,7 @@ import {
   OUTREACH_TASK_STATUS_LABELS,
   TRIGGER_EVENT_LABELS,
 } from 'utils/lib/helpers/rcm/scheduled-outreach-config';
+import { otherColors } from 'utils/lib/theme/billing-palette';
 import {
   ActionType,
   INVOICE_OUTREACH_TRIGGER_EVENTS,
@@ -30,6 +31,7 @@ import { InvoiceStatusChip } from './InvoiceStatusChip';
 import { MultiSelectFilter } from './MultiSelectFilter';
 import { OutreachActionChip } from './OutreachActionChip';
 import { OutreachStatusChip } from './OutreachStatusChip';
+import { OutreachStatusTooltip } from './OutreachStatusTooltip';
 
 const ALL_STATUSES = Object.keys(OUTREACH_TASK_STATUS_LABELS).join(',');
 const STATUS_OPTIONS = Object.entries(OUTREACH_TASK_STATUS_LABELS).map(([value, label]) => ({ value, label }));
@@ -62,6 +64,11 @@ const NO_FILTERS: Filters = {
 
 const dayBound = (date: string, edge: 'startOf' | 'endOf'): string | undefined =>
   (date && DateTime.fromISO(date)[edge]('day').toISO()) || undefined;
+
+function isOverdue(task: BillingOutreachTask): boolean {
+  if (task.status === 'completed' || task.status === 'cancelled' || !task.dueDateTime) return false;
+  return DateTime.fromISO(task.dueDateTime) < DateTime.now();
+}
 
 function taskNote(task: BillingOutreachTask): string {
   const unsent = (task.notificationResults ?? [])
@@ -218,13 +225,37 @@ export function OutreachTracker(): ReactElement {
       headerName: 'Status',
       width: 110,
       display: 'flex',
-      renderCell: ({ row }) => <OutreachStatusChip status={row.status} />,
+      renderCell: ({ row }) => (
+        <OutreachStatusTooltip task={row}>
+          <OutreachStatusChip status={row.status} />
+        </OutreachStatusTooltip>
+      ),
     },
     {
       field: 'dueDateTime',
       headerName: 'Scheduled for',
       width: 175,
+      display: 'flex',
       valueFormatter: (value: string) => formatDateTime(value),
+      renderCell: ({ row }) => (
+        <Stack alignItems="flex-start" sx={{ lineHeight: '20px' }}>
+          <span>{formatDateTime(row.dueDateTime)}</span>
+          {isOverdue(row) && (
+            <Chip
+              label="Overdue"
+              size="small"
+              sx={{
+                borderRadius: '4px',
+                fontSize: 11,
+                fontWeight: 600,
+                height: 18,
+                backgroundColor: otherColors.outreachErrorBg,
+                color: otherColors.outreachErrorText,
+              }}
+            />
+          )}
+        </Stack>
+      ),
     },
     {
       field: 'note',

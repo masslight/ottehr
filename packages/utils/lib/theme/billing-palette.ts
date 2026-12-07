@@ -67,4 +67,10 @@ export const otherColors = {
   outreachWarningBg: '#FFE0B2',
   outreachErrorBg: '#FFCDD2',
   outreachErrorText: '#B71C1C',
+  outreachSuccessBgSubtle: '#E8F5E9',
+  outreachErrorBgSubtle: '#FFEBEE',
+  outreachWarningBgSubtle: '#FFF3E0',
+  outreachInfoBgSubtle: '#E3F2FD',
+  outreachPurpleBg: '#F3E5F5',
+  outreachPurpleText: '#4A148C',
 };

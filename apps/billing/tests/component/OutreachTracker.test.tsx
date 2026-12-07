@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
 import { ReactNode } from 'react';
@@ -152,5 +152,73 @@ describe('Outreach Tracker', () => {
 
     expect(mocks.retry).toHaveBeenCalledWith(mocks.client, { taskId: 'task-1' });
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('warns on overdue tasks and shows what happened on status hover', async () => {
+    const past = DateTime.now().minus({ days: 2 }).toISO();
+    const future = DateTime.now().plus({ days: 2 }).toISO();
+    mocks.list.mockResolvedValue({
+      tasks: [
+        task({
+          dueDateTime: past,
+          completedDateTime: '2026-11-05T15:04:00.000Z',
+          errorMessage: 'Card declined',
+          chargeResult: { success: false, amountCents: 12500, transactionId: 'pi_123', error: 'Card declined' },
+          retryInfo: { attemptCount: 2, maxAttempts: 3 },
+          notificationResults: [{ medium: 'sms', success: false, error: 'No phone number' }],
+        }),
+        task({ id: 'task-2', status: 'draft', dueDateTime: past }),
+        task({ id: 'task-3', status: 'draft', dueDateTime: future }),
+        task({ id: 'task-4', status: 'completed', dueDateTime: past }),
+        task({ id: 'task-5', status: 'cancelled', dueDateTime: past }),
+      ],
+      totalCount: 5,
+      pageSize: 25,
+      offset: 0,
+    });
+    const user = userEvent.setup();
+    render(<OutreachTracker />, { wrapper: MemoryRouter });
+
+    const failed = within(await screen.findByTestId('row-task-1'));
+    expect(failed.getByText('Overdue')).toBeVisible();
+    expect(within(screen.getByTestId('row-task-2')).getByText('Overdue')).toBeVisible();
+    for (const id of ['task-3', 'task-4', 'task-5']) {
+      expect(within(screen.getByTestId(`row-${id}`)).queryByText('Overdue')).not.toBeInTheDocument();
+    }
+
+    await user.hover(failed.getByText('Failed'));
+    const details = within(await screen.findByRole('tooltip'));
+    expect(details.getByRole('button', { name: 'Copy Task ID' })).toHaveTextContent('Task ID: task-1');
+    expect(details.getByText('Error')).toBeVisible();
+    expect(details.getByText('Charge Failed')).toBeVisible();
+    expect(details.getByText('Amount: $125.00')).toBeVisible();
+    expect(details.getByRole('button', { name: 'Copy Transaction ID' })).toHaveTextContent('pi_123');
+    expect(details.getByText('Attempts: 2 / 3')).toBeVisible();
+    expect(details.getByText('Remaining: 1')).toBeVisible();
+    expect(details.getByText('No phone number')).toBeVisible();
+    expect(
+      details.getByText(`Failed: ${DateTime.fromISO('2026-11-05T15:04:00.000Z').toLocaleString(DateTime.DATETIME_MED)}`)
+    ).toBeVisible();
+  });
+
+  it('keeps the status details open when focus leaves a copy button in them', async () => {
+    mocks.list.mockResolvedValue({ tasks: [task({})], totalCount: 1, pageSize: 25, offset: 0 });
+    const user = userEvent.setup();
+    render(<OutreachTracker />, { wrapper: MemoryRouter });
+
+    await user.hover(await screen.findByText('Failed'));
+    const copy = within(await screen.findByRole('tooltip')).getByRole('button', { name: 'Copy Task ID' });
+    await user.click(copy);
+    await screen.findByRole('button', { name: 'Copied Task ID' });
+    vi.useFakeTimers();
+    try {
+      act(() => copy.blur());
+      // One step for the close delay, one for the exit transition that removes the details.
+      act(() => void vi.advanceTimersByTime(1000));
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
