@@ -84,6 +84,14 @@ describe('getProcedureDrug', () => {
     expect(getProcedureDrug(procedure('J1100'), [medicationAdministration({ unit })])?.units).toBe(expected);
   });
 
+  it('sends a dose in mcg as mg, since claims have no mcg unit', () => {
+    expect(getProcedureDrug(procedure('J1100'), [medicationAdministration({ dose: 50, unit: 'mcg' })])).toEqual({
+      ndc: '00409488802',
+      quantity: 0.05,
+      units: 'ME',
+    });
+  });
+
   it("leaves the order's other procedures, e.g. its administration code, without a drug", () => {
     expect(getProcedureDrug(procedure('96372'), [medicationAdministration()])).toBeUndefined();
   });

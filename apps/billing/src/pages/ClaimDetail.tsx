@@ -62,7 +62,6 @@ import {
 import {
   BillingCoverageOption,
   BillingProviderOption,
-  BillingTag,
   ClaimCoverageType,
   ClaimDetailResponse,
   ServiceFacilityItem,
@@ -95,7 +94,6 @@ import {
   renameClaimAttachment,
   runBillingRulesEngine,
   saveBillingServiceFacility,
-  searchBillingTags,
   tagBillingClaim,
   updateBillingCoverage,
   updateBillingPatient,
@@ -135,10 +133,12 @@ import {
   InstitutionalClaimAdditionalFieldsData,
 } from '../components/InstitutionalClaimAdditionalFields';
 import { NioOption, NioSelect } from '../components/NioSelect';
+import { PatientIdMeta } from '../components/PatientIdMeta';
 import { ProviderDetailForm } from '../components/ProviderDetailSection';
 import { ReadOnlySection, thSx } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
 import { ServiceFacilityDetailForm } from '../components/ServiceFacilityDetailSection';
+import { TagAdder } from '../components/TagAdder';
 import { WriteOffsSection } from '../components/WriteOffsSection';
 import { AccidentInfoData } from '../constants/accidentInfo';
 import { claimStatusValueColor, provisionalBalanceHint } from '../constants/claimStatus';
@@ -403,6 +403,7 @@ export default function ClaimDetail(): ReactElement {
   const dos = claim.dos;
   // Which engine the run button triggers for this claim (none -> no button).
   const runEngine = applicableRulesEngine(claim);
+  const patientIdMeta = <PatientIdMeta friendlyId={claim.patientFriendlyId} uuid={claim.patientClinicalId} />;
 
   const startHeaderEdit = (): void => {
     setServiceDate(claim.serviceLines[0]?.serviceDate ?? claim.created);
@@ -451,6 +452,7 @@ export default function ClaimDetail(): ReactElement {
           </Box>
           {!editingHeader ? (
             <Box sx={{ display: 'flex', gap: 3, mt: 0.5, flexWrap: 'wrap' }}>
+              {patientIdMeta}
               <Meta label="Date of Service" value={dos} />
               <Meta label="Claim ID" value={claim.id} copyable={true} />
               <Meta label="Claim Type" value={formatAntCaseString(claim.type)} />
@@ -461,6 +463,7 @@ export default function ClaimDetail(): ReactElement {
           ) : (
             <>
               <Box sx={{ display: 'flex', gap: 2.5, mt: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                {patientIdMeta}
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     Date of Service
@@ -610,7 +613,14 @@ export default function ClaimDetail(): ReactElement {
             sx={{ borderRadius: '4px' }}
           />
         ))}
-        <TagAdder claimId={claim.id} oystehrZambda={oystehrZambda} onAdded={fetchDetail} existingTags={claim.tags} />
+        <TagAdder
+          existingTags={claim.tags}
+          onAdd={async (tagName) => {
+            if (!oystehrZambda) return;
+            await tagBillingClaim(oystehrZambda, { claimId: claim.id, action: 'add', tagName });
+            await fetchDetail();
+          }}
+        />
       </Box>
 
       <Card variant="outlined" sx={{ mb: 2, ml: 5 }}>
@@ -2118,87 +2128,6 @@ export function Meta({ label, value, copyable }: { label: string; value: string;
         displayedValue
       )}
     </Box>
-  );
-}
-
-function TagAdder({
-  claimId,
-  oystehrZambda,
-  onAdded,
-  existingTags,
-}: {
-  claimId: string;
-  oystehrZambda: ReturnType<typeof useApiClients>['oystehrZambda'];
-  onAdded: () => Promise<void>;
-  existingTags: string[];
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [allTags, setAllTags] = useState<BillingTag[]>([]);
-  const [addError, setAddError] = useState<string | null>(null);
-
-  const loadTags = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda) return;
-    setAddError(null);
-    try {
-      const res = await searchBillingTags(oystehrZambda);
-      setAllTags(res.tags ?? []);
-    } catch (err) {
-      setAllTags([]);
-      setAddError(getApiError({ error: err, defaultError: 'Failed to load tags' }));
-    }
-  }, [oystehrZambda]);
-
-  const handleAdd = useCallback(
-    async (tagName: string): Promise<void> => {
-      if (!oystehrZambda) return;
-      setAddError(null);
-      try {
-        await tagBillingClaim(oystehrZambda, { claimId, action: 'add', tagName });
-      } catch (err) {
-        setAddError(getApiError({ error: err, defaultError: 'Failed to add tag' }));
-        return;
-      }
-      setOpen(false);
-      await onAdded();
-    },
-    [oystehrZambda, claimId, onAdded]
-  );
-
-  const available = allTags.filter((t) => !existingTags.includes(t.name));
-
-  return (
-    <>
-      <Chip
-        label="+ Tag"
-        size="small"
-        variant="outlined"
-        onClick={() => {
-          setOpen(!open);
-          if (!open) void loadTags();
-        }}
-        sx={{ borderRadius: '4px', cursor: 'pointer', borderStyle: 'dashed' }}
-      />
-      {open && available.length > 0 && (
-        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
-          {available.map((t) => (
-            <Chip
-              key={t.id || t.name}
-              label={t.name}
-              size="small"
-              color="primary"
-              variant="outlined"
-              onClick={() => void handleAdd(t.name)}
-              sx={{ borderRadius: '4px', cursor: 'pointer' }}
-            />
-          ))}
-          {addError && (
-            <Typography variant="caption" color="error">
-              {addError}
-            </Typography>
-          )}
-        </Box>
-      )}
-    </>
   );
 }
 

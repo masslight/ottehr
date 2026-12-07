@@ -190,7 +190,57 @@ const handleServiceRequest = async (advaPacsServiceRequest: ServiceRequest, oyst
   console.log('Patch succeeded: ', JSON.stringify(patchResponse, null, 2));
 };
 
+const DIAGNOSTIC_REPORT_CALLBACK_MAX_ATTEMPTS = 3;
+
+class ReportStatusChangedWhileApplyingError extends Error {
+  constructor(reportRead: DiagnosticReport, currentStatus: DiagnosticReport['status'], cause: unknown) {
+    super(`DiagnosticReport/${reportRead.id} went from ${reportRead.status} to ${currentStatus} after it was read`, {
+      cause,
+    });
+    this.name = 'ReportStatusChangedWhileApplyingError';
+  }
+}
+
 const handleDiagnosticReport = async (
+  advaPacsDiagnosticReport: DiagnosticReport,
+  oystehr: Oystehr,
+  secrets: Secrets
+): Promise<void> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await applyDiagnosticReportCallback(advaPacsDiagnosticReport, oystehr, secrets);
+    } catch (error) {
+      if (!(error instanceof ReportStatusChangedWhileApplyingError)) throw error;
+      console.log(`${error.message} (attempt ${attempt}/${DIAGNOSTIC_REPORT_CALLBACK_MAX_ATTEMPTS})`, error.cause);
+      if (attempt >= DIAGNOSTIC_REPORT_CALLBACK_MAX_ATTEMPTS) throw error.cause;
+    }
+  }
+};
+
+const transactAgainstReportRead = async (
+  requests: BatchInputRequest<FhirResource>[],
+  reportRead: DiagnosticReport,
+  oystehr: Oystehr
+): Promise<void> => {
+  try {
+    await oystehr.fhir.transaction({ requests });
+  } catch (error) {
+    // A stale patch can fail on one of its operations (422) before Oystehr checks If-Match (412).
+    if (!(error instanceof Oystehr.OystehrFHIRError && [412, 422].includes(error.code))) throw error;
+    const current = await oystehr.fhir
+      .get<DiagnosticReport>({ resourceType: 'DiagnosticReport', id: reportRead.id! })
+      .catch((readError) => {
+        console.log(`Could not re-read DiagnosticReport/${reportRead.id} after the failed transaction`, readError);
+        return undefined;
+      });
+    if (current && current.status !== reportRead.status) {
+      throw new ReportStatusChangedWhileApplyingError(reportRead, current.status, error);
+    }
+    throw error;
+  }
+};
+
+const applyDiagnosticReportCallback = async (
   advaPacsDiagnosticReport: DiagnosticReport,
   oystehr: Oystehr,
   secrets: Secrets
@@ -252,7 +302,7 @@ const handleDiagnosticReport = async (
     );
 
     console.log('making transaction request to update DiagnosticReport and retire its duplicate(s)');
-    await oystehr.fhir.transaction({ requests: [...updateRequests, ...retireRequests] });
+    await transactAgainstReportRead([...updateRequests, ...retireRequests], drToUpdate, oystehr);
   } else if (diagnosticReports.length === 1) {
     const drToUpdate = diagnosticReports[0];
 
@@ -260,7 +310,7 @@ const handleDiagnosticReport = async (
     if (requests.length === 0) return;
 
     console.log('making transaction request for handleUpdateDiagnosticReport');
-    await oystehr.fhir.transaction({ requests });
+    await transactAgainstReportRead(requests, drToUpdate, oystehr);
   } else if (drSearchResults.length === 0) {
     await handleCreateDiagnosticReport(advaPacsDiagnosticReport, oystehr, secrets);
   }

@@ -36,10 +36,9 @@ import {
   useRadiologyOrdersOptions,
 } from '../common';
 
-const noPrefillApplied = (): { appointment: boolean; patient: boolean; location: boolean } => ({
+const noPrefillApplied = (): { appointment: boolean; patient: boolean } => ({
   appointment: false,
   patient: false,
-  location: false,
 });
 
 interface Props {
@@ -112,8 +111,8 @@ export const CreateTaskDialog: React.FC<Props> = ({
     };
   });
 
-  const { encounter: selectedVisitEncounter } = useAppointmentData(formValue.appointment || undefined);
-  const encounter = formValue.appointment ? selectedVisitEncounter : undefined;
+  const selectedVisit = useAppointmentData(formValue.appointment || undefined);
+  const encounter = formValue.appointment ? selectedVisit.encounter : undefined;
   const encounterId = encounter?.id ?? '';
   const sectionOptions =
     getEncounterVisitType(encounter) === 'follow-up'
@@ -267,13 +266,39 @@ export const CreateTaskDialog: React.FC<Props> = ({
     methods.setValue('location', null);
   }, [orderFullUrl, serviceRequestId, procedureId, orderId, dmeOrderId, methods, open]);
 
-  // Visit context implies the location; declared after the URL-context effect above so its 'location' clear on open runs first.
+  const selectedVisitId: string | undefined = formValue.appointment || undefined;
+  const [locationVisitId, setLocationVisitId] = useState<string | undefined>(undefined);
+  const [previousSelectedVisitId, setPreviousSelectedVisitId] = useState(selectedVisitId);
+  if (previousSelectedVisitId !== selectedVisitId) {
+    setPreviousSelectedVisitId(selectedVisitId);
+    setLocationVisitId(undefined);
+  }
+  const selectedVisitLocation = selectedVisit.location;
+  const selectedVisitPending = selectedVisit.isPending;
+  const selectedVisitFound = !!selectedVisit.appointment;
   useEffect(() => {
-    if (open && appointment.location?.id && !prefillApplied.current.location && !methods.getValues('location')) {
-      methods.setValue('location', { id: appointment.location.id, name: getLocationLabel(appointment.location) });
-      prefillApplied.current.location = true;
+    if (!open || !selectedVisitId || selectedVisitPending || locationVisitId === selectedVisitId) {
+      return;
     }
-  }, [open, appointment.location, methods]);
+    if (selectedVisitFound) {
+      methods.setValue(
+        'location',
+        selectedVisitLocation?.id
+          ? { id: selectedVisitLocation.id, name: getLocationLabel(selectedVisitLocation) }
+          : null
+      );
+    }
+    setLocationVisitId(selectedVisitId);
+  }, [
+    open,
+    selectedVisitId,
+    selectedVisitPending,
+    selectedVisitFound,
+    selectedVisitLocation,
+    locationVisitId,
+    methods,
+  ]);
+  const selectedVisitLocationLoading = !!selectedVisitId && locationVisitId !== selectedVisitId;
 
   return (
     <InPersonModal
@@ -283,7 +308,7 @@ export const CreateTaskDialog: React.FC<Props> = ({
       open={open}
       handleClose={handleClose}
       handleConfirm={handleConfirm}
-      disabled={!formValue.category || !formValue.taskTitle?.trim()}
+      disabled={!formValue.category || !formValue.taskTitle?.trim() || selectedVisitLocationLoading}
       description={''}
       title={'New Task'}
       confirmText={'Create new task'}
@@ -329,7 +354,12 @@ export const CreateTaskDialog: React.FC<Props> = ({
             <TextInput name="taskDetails" label="Task details" />
             <Stack direction="row" spacing={1}>
               <EmployeeSelectInput name="assignee" label="Assign task to" />
-              <LocationSelectInput name="location" label="Location" type="in-person" />
+              <LocationSelectInput
+                name="location"
+                label="Location"
+                type="in-person"
+                disabled={selectedVisitLocationLoading}
+              />
             </Stack>
           </Stack>
         </FormProvider>

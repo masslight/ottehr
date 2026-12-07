@@ -15,6 +15,7 @@ type Props = {
   size?: 'small' | 'medium';
   type?: 'in-person' | 'virtual';
   dataTestId?: string;
+  disabled?: boolean;
 };
 
 export const LocationSelectInput: React.FC<Props> = ({
@@ -27,6 +28,7 @@ export const LocationSelectInput: React.FC<Props> = ({
   size,
   type,
   dataTestId,
+  disabled,
 }) => {
   const { oystehr } = useApiClients();
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -87,6 +89,7 @@ export const LocationSelectInput: React.FC<Props> = ({
       limitTags={limitTags}
       size={size}
       dataTestId={dataTestId}
+      disabled={disabled}
     />
   );
 };

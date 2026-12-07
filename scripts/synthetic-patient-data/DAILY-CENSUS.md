@@ -16,7 +16,7 @@ from your Mac via `launchd` (below).
 
 | File | Role |
 |---|---|
-| `synth-daily-census.ts` | The job. Two phases: catch-up (sign yesterday) + generate (40 today). `--env`, `--count`, `--phase`, `--dry`. |
+| `synth-daily-census.ts` | The job. Two phases: catch-up (sign yesterday) + generate (40 today). `--env`, `--count`, `--phase`, `--dry`, `--ensure-locations` (create/reactivate Los Angeles + New York and their Schedules if missing). |
 | `run-daily-census.sh` | Wrapper: preflight gates → boots an **ephemeral** zambda server on a dedicated port → runs the job → tears the server down → logs. |
 | `com.ottehr.synth-daily-census.plist` | `launchd` schedule (07:15, demo). |
 

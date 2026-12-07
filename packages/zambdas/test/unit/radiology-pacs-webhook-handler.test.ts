@@ -1,3 +1,4 @@
+import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DiagnosticReport, Encounter, Patient, Practitioner, ServiceRequest } from 'fhir/r4b';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,7 @@ const { mockOystehr, mockAdvaPacsFetch } = vi.hoisted(() => ({
   mockOystehr: {
     fhir: {
       search: vi.fn(),
+      get: vi.fn(),
       transaction: vi.fn(),
     },
   },
@@ -111,7 +113,9 @@ const orderResources = [
 describe('radiology-pacs-webhook - DiagnosticReport callback', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockOystehr.fhir.transaction.mockResolvedValue({});
+    mockOystehr.fhir.search.mockReset();
+    mockOystehr.fhir.get.mockReset();
+    mockOystehr.fhir.transaction.mockReset().mockResolvedValue({});
   });
 
   const storedReportIs = (report: DiagnosticReport): void => {
@@ -145,6 +149,102 @@ describe('radiology-pacs-webhook - DiagnosticReport callback', () => {
       path: '/status',
       value: 'preliminary',
     });
+  });
+
+  const fhirError = (code: number, text: string): Error =>
+    new Oystehr.OystehrFHIRError({
+      code,
+      error: { resourceType: 'OperationOutcome', issue: [{ severity: 'error', code: 'failed', details: { text } }] },
+    });
+  const withVersion = (report: DiagnosticReport, versionId: string): DiagnosticReport => ({
+    ...report,
+    meta: { versionId },
+  });
+
+  it('re-reads the report and drops a preliminary callback that lost the race to "Mark as final"', async () => {
+    const finalizedHere = withVersion(ourReport('final'), 'version-8');
+    mockOystehr.fhir.search
+      .mockResolvedValueOnce({ unbundle: () => [ourReport('preliminary'), ...orderResources] })
+      .mockResolvedValueOnce({ unbundle: () => [finalizedHere, ...orderResources] });
+    mockOystehr.fhir.transaction.mockRejectedValueOnce(fhirError(412, 'Pre condition Failed!'));
+    mockOystehr.fhir.get.mockResolvedValue(finalizedHere);
+
+    const response = await pacsWebhook(callback('preliminary'));
+
+    expect(response.statusCode).toBe(200);
+    expect(mockOystehr.fhir.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-applies a duplicate final callback without a second review task once the first one finalized the report', async () => {
+    const { performer: _removedByFirstCallback, ...finalizedByFirstCallback } = withVersion(
+      ourReport('final'),
+      'version-8'
+    );
+    mockOystehr.fhir.search
+      .mockResolvedValueOnce({ unbundle: () => [ourReport('preliminary'), ...orderResources] })
+      .mockResolvedValueOnce({ unbundle: () => [finalizedByFirstCallback, ...orderResources] });
+    mockOystehr.fhir.transaction.mockRejectedValueOnce(
+      fhirError(422, 'Cannot perform the operation at a path that does not exist')
+    );
+    mockOystehr.fhir.get.mockResolvedValue(finalizedByFirstCallback);
+
+    const response = await pacsWebhook(callback('final'));
+
+    expect(response.statusCode).toBe(200);
+    expect(mockOystehr.fhir.transaction).toHaveBeenCalledTimes(2);
+    const retriedRequests = mockOystehr.fhir.transaction.mock.calls[1][0].requests;
+    expect(retriedRequests).toHaveLength(1);
+    expect(retriedRequests[0]).toMatchObject({ url: '/DiagnosticReport/our-report-1', ifMatch: 'W/"version-8"' });
+    expect(JSON.parse(atob(retriedRequests[0].resource.data))).not.toContainEqual({ op: 'remove', path: '/performer' });
+  });
+
+  it('gives up after three attempts when the report keeps changing status', async () => {
+    storedReportIs(ourReport('preliminary'));
+    mockOystehr.fhir.transaction.mockRejectedValue(fhirError(412, 'Pre condition Failed!'));
+    mockOystehr.fhir.get.mockResolvedValue(withVersion(ourReport('final'), 'version-8'));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await pacsWebhook(callback('final'));
+
+    expect(response.statusCode).not.toBe(200);
+    expect(mockOystehr.fhir.transaction).toHaveBeenCalledTimes(3);
+    expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/Top level catch[\s\S]*"code":412/));
+    consoleError.mockRestore();
+  });
+
+  it('keeps the lock on a report whose text was edited in the EHR after it was read', async () => {
+    storedReportIs(ourReport('preliminary'));
+    mockOystehr.fhir.transaction.mockRejectedValueOnce(fhirError(412, 'Pre condition Failed!'));
+    mockOystehr.fhir.get.mockResolvedValue(withVersion(ourReport('preliminary'), 'version-8'));
+
+    const response = await pacsWebhook(callback('preliminary'));
+
+    expect(response.statusCode).not.toBe(200);
+    expect(mockOystehr.fhir.get).toHaveBeenCalledTimes(1);
+    expect(mockOystehr.fhir.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails without retrying when the report cannot be re-read', async () => {
+    storedReportIs(ourReport('preliminary'));
+    mockOystehr.fhir.transaction.mockRejectedValueOnce(fhirError(412, 'Pre condition Failed!'));
+    mockOystehr.fhir.get.mockRejectedValue(fhirError(429, 'Too Many Requests'));
+
+    const response = await pacsWebhook(callback('preliminary'));
+
+    expect(response.statusCode).not.toBe(200);
+    expect(mockOystehr.fhir.get).toHaveBeenCalledWith({ resourceType: 'DiagnosticReport', id: 'our-report-1' });
+    expect(mockOystehr.fhir.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a failure that is not a version conflict without re-reading the report', async () => {
+    storedReportIs(ourReport('preliminary'));
+    mockOystehr.fhir.transaction.mockRejectedValueOnce(fhirError(400, 'Invalid resource'));
+
+    const response = await pacsWebhook(callback('preliminary'));
+
+    expect(response.statusCode).not.toBe(200);
+    expect(mockOystehr.fhir.get).not.toHaveBeenCalled();
+    expect(mockOystehr.fhir.transaction).toHaveBeenCalledTimes(1);
   });
 });
 

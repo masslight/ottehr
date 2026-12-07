@@ -97,7 +97,8 @@ export const CHART_NOTE_TYPE_VALUES = enumValues(
 );
 
 const NON_NORMAL_RESULT_VALUES = enumValues(Object.values(NonNormalResult));
-const RESULT_INTERPRETATION_VALUES = enumValues(Object.values(OBSERVATION_CODES) as string[]);
+export const NO_RESULT_INTERPRETATION = '';
+const RESULT_INTERPRETATION_VALUES = enumValues([...Object.values(OBSERVATION_CODES), NO_RESULT_INTERPRETATION]);
 
 // Base columns — always present on every row.
 export const EncounterBaseRowSchema = z.object({
@@ -830,7 +831,7 @@ export const ENCOUNTER_LAYERS = {
               .array(z.enum(RESULT_INTERPRETATION_VALUES))
               .describe(
                 'In-house only, parallel to resultComponents: A = abnormal (e.g. a POSITIVE rapid test), N = normal, ' +
-                  'IND = indeterminate. Count A for a positivity rate.'
+                  'IND = indeterminate, "" = no flag (a numeric result with no reference range). Count A for a positivity rate.'
               ),
             collectedAt: z
               .string()

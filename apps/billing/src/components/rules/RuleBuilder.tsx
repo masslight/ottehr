@@ -763,16 +763,63 @@ function FieldConditionEditor({ name, catalog }: { name: string; catalog: FieldC
   return (
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start', mt: 1 }}>
       <FormControl size="small" sx={{ minWidth: 200 }}>
-        <InputLabel>Property</InputLabel>
-        {/* Making this a searchable Autocomplete requires a MUI upgrade. v7+ has `renderValue`, which is needed
-        to have the in-menu options be a flat name (`Payer ID`) while the value rendered in the input box includes
-        the category name for disambiguation (`Latest ERA -- Payer ID`). */}
-        <Select
-          label="Property"
-          value={value.field}
-          renderValue={(id) => fieldDisplayLabel(id, catalog)}
-          onChange={(e) => {
-            const field = e.target.value;
+        <Autocomplete
+          options={catalogFields}
+          groupBy={(option) => ('group' in option ? option.group : '')}
+          getOptionKey={(opt) => opt.id}
+          isOptionEqualToValue={(o, v) => o.id === v.id}
+          size="small"
+          openOnFocus
+          // Custom input rendering to get correct label
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              label="Property"
+              slotProps={{
+                htmlInput: {
+                  ...params.inputProps,
+                  autoComplete: 'new-password', // disable autocomplete/fill
+                },
+              }}
+            />
+          )}
+          // Custom value rendering to disambiguate selected label
+          renderValue={(val, getItemProps) => (
+            <Typography
+              {...getItemProps()}
+              sx={{
+                margin: '0px',
+                padding: '0px 0px 0px 7px',
+              }}
+            >
+              {fieldDisplayLabel(val.id, catalog)}
+            </Typography>
+          )}
+          // Custom group styling
+          renderGroup={(params) => (
+            <Box key={params.key}>
+              <ListSubheader color="primary" sx={{ top: '-8px' }}>
+                {RULE_FIELD_GROUP_LABELS[params.group as RuleFieldGroup]}
+              </ListSubheader>
+              {params.children}
+            </Box>
+          )}
+          // Resize and position popper box
+          slotProps={{
+            popper: {
+              popperOptions: {
+                placement: 'bottom-start',
+              },
+              sx: {
+                width: '300px !important',
+              },
+            },
+          }}
+          value={catalogFields.find((cf) => cf.id === value.field)}
+          onChange={(_, val) => {
+            // Handle clearing the value
+            if (!val) return replace({ type: 'field', field: 'none', operator: 'eq' });
+            const field = val.id;
             const nextDef = getFieldDef(field, catalog);
             const operator =
               nextDef && !nextDef.operators.includes(value.operator) ? nextDef.operators[0] : value.operator;
@@ -784,9 +831,7 @@ function FieldConditionEditor({ name, catalog }: { name: string; catalog: FieldC
             replace({ ...value, field, operator, value: '', itemCondition });
             clearErrors(name);
           }}
-        >
-          {fieldMenuItems<(typeof catalogFields)[number]>(catalogFields)}
-        </Select>
+        />
       </FormControl>
 
       <FieldOperatorValueEditor name={name} catalog={catalog} />

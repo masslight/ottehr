@@ -46,7 +46,7 @@ import { getCoding } from './helpers';
 // Local const so that DEPRECATED system doesn't get imported from utils
 const CODE_SYSTEM_HCPCS = 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'; // formerly used by Ottehr clinical in-house meds
 
-export type MedicationUnitOptions = 'mg' | 'ml' | 'g' | 'cc' | 'unit' | 'application' | 'Puff(s)';
+export type MedicationUnitOptions = 'mg' | 'mcg' | 'ml' | 'g' | 'cc' | 'unit' | 'application' | 'Puff(s)';
 
 export const BASE_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[] = [
   { value: 'mg', label: 'mg' },
@@ -58,7 +58,9 @@ export const BASE_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[
 ];
 
 export const IN_HOUSE_MEDICATION_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[] = [
-  ...BASE_UNIT_OPTIONS,
+  BASE_UNIT_OPTIONS[0],
+  { value: 'mcg', label: 'mcg' },
+  ...BASE_UNIT_OPTIONS.slice(1),
   { value: 'Puff(s)', label: 'Puff(s)' },
 ];
 
