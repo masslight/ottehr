@@ -32,7 +32,7 @@ import {
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getPatchBinary, getPatchOperationForNewMetaTag, normalizePhoneNumber } from 'utils/lib/fhir/resourcePatch';
 import { removePrefix } from 'utils/lib/helpers/helpers';
-import { Secrets } from 'utils/lib/secrets';
+import { getOptionalSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import {
   AppointmentProviderNotificationTags,
@@ -69,6 +69,7 @@ import { USER_TIMEZONE_EXTENSION_URL } from 'utils/lib/types/constants';
 import { ERX_TASK, FAX_TASK, getTaskInputValue } from 'utils/lib/types/data/tasks/types';
 import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { reportSmsError } from '../../shared/communication';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { getNoteTaskId, isTaskNote, isTaskNoteUnreadBy, TASK_NOTE_TAG } from '../../shared/notes';
 import { hasOverdueNotifiedTag, OPEN_TASK_STATUSES } from '../../shared/referrals/referral-task';
@@ -616,10 +617,14 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
         oystehr.transactionalSMS.send({ resource: practitionerRef, message })
       )
     );
+    // Best-effort env for Sentry gating; a missing secret must not crash the notification run.
+    const environment = getOptionalSecret(SecretsKeys.ENVIRONMENT, secrets) ?? '';
     smsResults.forEach((result, index) => {
       if (result.status === 'rejected') {
-        console.error(`Error sending SMS notification to ${smsToSend[index].practitionerRef}`, result.reason);
-        captureException(result.reason);
+        const { practitionerRef } = smsToSend[index];
+        console.error(`Error sending SMS notification to ${practitionerRef}`, result.reason);
+        // Classify so a provider's unreachable number (invalid/not routeable) is a warning, not an error.
+        reportSmsError(result.reason, environment, practitionerRef);
       }
     });
   }
