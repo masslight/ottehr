@@ -19,7 +19,7 @@ terraform {
     }
     oystehr = {
       source  = "registry.terraform.io/masslight/oystehr"
-      version = "0.0.22"
+      version = "0.0.26"
     }
     aws = {
       source = "hashicorp/aws"

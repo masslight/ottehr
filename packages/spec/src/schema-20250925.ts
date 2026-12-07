@@ -352,9 +352,7 @@ export class Schema20250925 implements Schema<Spec20250925> {
     }
 
     const zambdasOutFile = path.join(this.outputPath, 'zambdas.tf.json');
-    const zambdaResources: {
-      resource: { oystehr_zambda: { [key: string]: any }; terraform_data?: { [key: string]: any } };
-    } = {
+    const zambdaResources: { resource: { oystehr_zambda: { [key: string]: any } } } = {
       resource: { oystehr_zambda: {} },
     };
     for (const [zambdaName, zambda] of Object.entries(this.resources.zambdas)) {
@@ -366,11 +364,8 @@ export class Schema20250925 implements Schema<Spec20250925> {
         trigger_method: this.getValue(zambda.type, this.resources),
         schedule: this.getValue(zambda.schedule, this.resources),
         source: path.join(this.zambdasDirPath, this.getValue(zambda.zip, this.resources)),
+        execution_role_id: this.getValue(zambda.executionRoleId, this.resources),
       };
-      if (Object.prototype.hasOwnProperty.call(zambda, 'executionRoleId')) {
-        (zambdaResources.resource.terraform_data ??= {})[`${zambdaName}_execution_role`] =
-          this.zambdaExecutionRoleResource(zambdaName, zambda.executionRoleId);
-      }
     }
     if (Object.keys(zambdaResources.resource.oystehr_zambda).length) {
       await fs.writeFile(zambdasOutFile, JSON.stringify(zambdaResources, null, 2));
@@ -449,46 +444,6 @@ export class Schema20250925 implements Schema<Spec20250925> {
     } else {
       await fs.rm(outputsOutFile, { force: true });
     }
-  }
-
-  /**
-   * Sets a zambda's execution role: the role in `executionRoleId`, or none when it is `null`. The Oystehr provider's
-   * `oystehr_zambda` has no argument for it (as of 0.0.25), so a script sets it through the Zambda API, from a
-   * `terraform_data` that is replaced, and so re-run, when the zambda or the role is. Once the provider takes the
-   * role, this becomes one argument on `oystehr_zambda`.
-   *
-   * Terraform drops a destroy-time provisioner together with its block, so deleting `executionRoleId` from a zambda
-   * leaves the role attached. To detach a role, set `executionRoleId` to `null` and apply; the key can go afterwards.
-   */
-  zambdaExecutionRoleResource(zambdaName: string, executionRoleId: unknown): { [key: string]: any } {
-    const roleId = executionRoleId === null ? 'none' : this.getValue(executionRoleId, this.resources);
-    if (typeof roleId !== 'string' || !roleId || roleId.includes('#{')) {
-      throw new Error(
-        `Zambda "${zambdaName}" has an executionRoleId that does not resolve: ${JSON.stringify(executionRoleId)}. ` +
-          `Reference a role defined in the spec, e.g. "#{ref/roles/MY_ROLE/id}", or use null to detach the role.`
-      );
-    }
-    const setExecutionRole = (role: string, onDestroy?: { [key: string]: string }): { [key: string]: any } => ({
-      'local-exec': {
-        ...onDestroy,
-        working_dir: '${path.root}/../packages/zambdas',
-        command: `npm run set-zambda-execution-role -- \${self.triggers_replace.environment} \${self.triggers_replace.zambda_id} ${role}`,
-      },
-    });
-    return {
-      // A destroy-time provisioner can only read `self`, so everything either provisioner needs is kept here.
-      triggers_replace: {
-        environment: '${var.environment}',
-        zambda_id: `\${oystehr_zambda.${zambdaName}.id}`,
-        execution_role_id: roleId,
-      },
-      provisioner: [
-        setExecutionRole('${self.triggers_replace.execution_role_id}'),
-        // Detaches the old role before a replaced role is destroyed. Whatever follows sets the role again and
-        // fails if it cannot, so a failure here must not block that, or the teardown of an environment.
-        setExecutionRole('none', { when: 'destroy', on_failure: 'continue' }),
-      ],
-    };
   }
 
   getValue(value: any, spec: Spec20250925): any {
