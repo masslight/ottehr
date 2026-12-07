@@ -50,16 +50,17 @@ export async function findInventoryLotsByNumber(
   oystehr: Oystehr,
   { catalogMedicationId, locationId, lotNumber }: InventoryLotKey
 ): Promise<Medication[]> {
-  const lots = (
-    await oystehr.fhir.search<Medication>({
+  const lots = await getAllFhirSearchPages<Medication>(
+    {
       resourceType: 'Medication',
       params: [
         { name: 'identifier', value: `${INVENTORY_LOT_DRUG_IDENTIFIER_SYSTEM}|${catalogMedicationId}` },
         { name: '_tag', value: `${INVENTORY_LOT_LOCATION_TAG_SYSTEM}|${locationId}` },
         { name: 'lot-number', value: `|${escapeTokenSearchValue(lotNumber)}` },
       ],
-    })
-  ).unbundle();
+    },
+    oystehr
+  );
   return lots.filter((lot) => isInventoryLot(lot) && lot.batch?.lotNumber === lotNumber);
 }
 
