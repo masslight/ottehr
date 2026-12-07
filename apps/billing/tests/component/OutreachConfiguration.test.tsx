@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   DEFAULT_EMAIL_TEMPLATE,
@@ -81,6 +81,23 @@ describe('Outreach Configuration', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('SMS Template is required')).toBeVisible();
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('opens a row from its summary and not from its switch or Delete button', async () => {
+    const user = userEvent.setup();
+    render(<OutreachConfiguration />);
+    await user.click(screen.getByRole('tab', { name: 'Configuration' }));
+    const row = within(await screen.findByRole('group', { name: 'Send Notification action' }));
+    const toggle = row.getByRole('button', { name: 'Toggle action details' });
+
+    await user.click(row.getByText('Day 3'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(row.getByRole('switch', { name: 'Enabled' }));
+    expect(row.getByRole('switch', { name: 'Enabled' })).not.toBeChecked();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // MUI gives a disabled button pointer-events: none, so a click on it lands on the element under it.
+    fireEvent.click(row.getByRole('button', { name: 'Delete action' }).parentElement!);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('shows saved actions under their trigger event and keeps Save disabled until an edit', async () => {

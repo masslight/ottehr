@@ -340,57 +340,60 @@ function ActionEditor({
       aria-label={`${ACTION_TYPE_LABELS[action.actionType]} action`}
       sx={{ border: `1px solid ${otherColors.lightDivider}`, borderRadius: 1 }}
     >
-      <Stack
-        direction="row"
-        spacing={1}
-        alignItems="center"
-        flexWrap="wrap"
-        useFlexGap
-        onClick={onToggle}
-        sx={{ px: 1, py: 0.5, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
-      >
-        <IconButton size="small" aria-expanded={expanded} aria-label="Toggle action details">
-          {expanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
-        </IconButton>
-        <Chip
-          label={`Day ${action.trigger.daysAfter}`}
-          size="small"
+      <Stack direction="row" alignItems="center">
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          flexWrap="wrap"
+          useFlexGap
+          onClick={onToggle}
           sx={{
-            borderRadius: '4px',
-            fontSize: 13,
-            fontWeight: 600,
-            minWidth: 65,
-            bgcolor: dayChipBackground(action.trigger),
-            color: dayChipTextColor(action.trigger),
+            flex: 1,
+            minWidth: 0,
+            alignSelf: 'stretch',
+            px: 1,
+            py: 0.5,
+            cursor: 'pointer',
+            '&:hover': { bgcolor: 'action.hover' },
           }}
-        />
-        <OutreachActionChip actionType={action.actionType} label={ACTION_TYPE_LABELS[action.actionType]} />
-        {action.actionType === 'send-notification' && action.sendNotificationConfig && (
-          <ChannelChips label="via" mediums={action.sendNotificationConfig.mediums} />
-        )}
-        {action.actionType === 'charge-card' && action.chargeCardConfig?.onSuccess.enabled && (
-          <ChannelChips label="· on success send" mediums={action.chargeCardConfig.onSuccess.mediums} />
-        )}
-        {action.actionType === 'charge-card' && action.chargeCardConfig?.onFailure.enabled && (
-          <ChannelChips label="· on failure send" mediums={action.chargeCardConfig.onFailure.mediums} />
-        )}
-        <Switch
-          checked={action.enabled !== false}
-          onChange={(event) => onChange({ ...action, enabled: event.target.checked })}
-          onClick={(event) => event.stopPropagation()}
-          slotProps={{ input: { 'aria-label': 'Enabled' } }}
-          sx={{ ml: 'auto' }}
-        />
-        <IconButton
-          aria-label="Delete action"
-          onClick={(event) => {
-            event.stopPropagation();
-            onDelete();
-          }}
-          disabled={disabled}
         >
-          <DeleteIcon />
-        </IconButton>
+          <IconButton size="small" aria-expanded={expanded} aria-label="Toggle action details">
+            {expanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
+          </IconButton>
+          <Chip
+            label={`Day ${action.trigger.daysAfter}`}
+            size="small"
+            sx={{
+              borderRadius: '4px',
+              fontSize: 13,
+              fontWeight: 600,
+              minWidth: 65,
+              bgcolor: dayChipBackground(action.trigger),
+              color: dayChipTextColor(action.trigger),
+            }}
+          />
+          <OutreachActionChip actionType={action.actionType} label={ACTION_TYPE_LABELS[action.actionType]} />
+          {action.actionType === 'send-notification' && action.sendNotificationConfig && (
+            <ChannelChips label="via" mediums={action.sendNotificationConfig.mediums} />
+          )}
+          {action.actionType === 'charge-card' && action.chargeCardConfig?.onSuccess.enabled && (
+            <ChannelChips label="· on success send" mediums={action.chargeCardConfig.onSuccess.mediums} />
+          )}
+          {action.actionType === 'charge-card' && action.chargeCardConfig?.onFailure.enabled && (
+            <ChannelChips label="· on failure send" mediums={action.chargeCardConfig.onFailure.mediums} />
+          )}
+        </Stack>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 0.5, pr: 1 }}>
+          <Switch
+            checked={action.enabled !== false}
+            onChange={(event) => onChange({ ...action, enabled: event.target.checked })}
+            slotProps={{ input: { 'aria-label': 'Enabled' } }}
+          />
+          <IconButton aria-label="Delete action" onClick={onDelete} disabled={disabled}>
+            <DeleteIcon />
+          </IconButton>
+        </Stack>
       </Stack>
       <Collapse in={expanded} unmountOnExit>
         <ActionFields action={action} onChange={onChange} showErrors={showErrors} disabled={disabled} />
