@@ -18,7 +18,9 @@ import {
   AD_HOC_REPORT_EDIT_ROLES,
   AD_HOC_REPORT_MODEL_PICKER_ROLES,
   AD_HOC_REPORT_VIEW_ROLES,
+  SAVED_AD_HOC_REPORT_ROLES,
 } from 'utils/lib/types/api/adhoc-report-access';
+import { getRoleLabels, RoleType } from 'utils/lib/types/api/user.types';
 import { inferAdHocReportLayers, listAdHocReports, saveAdHocReport } from '../../../api/api';
 import { useApiClients } from '../../../hooks/useAppClients';
 import useEvolveUser from '../../../hooks/useEvolveUser';
@@ -141,6 +143,7 @@ type UseReportBuilder = {
   loadedSavedId: string | null;
   savedName: string;
   savedDescription: string;
+  savedRoles: RoleType[];
   saveDialogOpen: boolean;
   saving: boolean;
   setDateRange: (dateRange: AdHocDateRangeFilter) => void;
@@ -153,6 +156,7 @@ type UseReportBuilder = {
   setShowCode: (showCode: boolean) => void;
   setSavedName: (savedName: string) => void;
   setSavedDescription: (savedDescription: string) => void;
+  setSavedRoles: (savedRoles: RoleType[]) => void;
   setSaveDialogOpen: (saveDialogOpen: boolean) => void;
   handleFetch: () => void;
   handleGenerate: () => void;
@@ -168,7 +172,8 @@ export function useReportBuilder(): UseReportBuilder {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const user = useEvolveUser();
-  const canView = user?.hasRole(AD_HOC_REPORT_VIEW_ROLES) ?? false;
+  const canView =
+    user?.hasRole(searchParams.has('saved') ? SAVED_AD_HOC_REPORT_ROLES : AD_HOC_REPORT_VIEW_ROLES) ?? false;
   const canCreate = user?.hasRole(AD_HOC_REPORT_EDIT_ROLES) ?? false;
   const canPickModel = user?.hasRole(AD_HOC_REPORT_MODEL_PICKER_ROLES) ?? false;
 
@@ -205,6 +210,7 @@ export function useReportBuilder(): UseReportBuilder {
   const [loadedSavedId, setLoadedSavedId] = useState<string | null>(null);
   const [savedName, setSavedName] = useState<string>('');
   const [savedDescription, setSavedDescription] = useState<string>('');
+  const [savedRoles, setSavedRoles] = useState<RoleType[]>(AD_HOC_REPORT_VIEW_ROLES);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const loadAttemptedRef = useRef(false);
@@ -255,6 +261,7 @@ export function useReportBuilder(): UseReportBuilder {
             queryClient,
             dateRange: range,
             options: Object.fromEntries(Object.keys(opts).map((id) => [id, ids.includes(id)])),
+            savedReportId: loadedSavedId ?? undefined,
           });
 
         let fetched: AdHocRow[];
@@ -300,7 +307,7 @@ export function useReportBuilder(): UseReportBuilder {
         setLoading(false);
       }
     },
-    [oystehrZambda, queryClient, dateRange, getDateRangeIso]
+    [oystehrZambda, queryClient, dateRange, getDateRangeIso, loadedSavedId]
   );
 
   const handleFetch = useCallback((): void => {
@@ -567,6 +574,10 @@ export function useReportBuilder(): UseReportBuilder {
           setError('That saved report no longer exists.');
           return;
         }
+        if (!user?.hasRole(saved.roles)) {
+          setError(`This report is only available to ${getRoleLabels(saved.roles)}.`);
+          return;
+        }
         const filter = saved.criteria.dateRange as AdHocDateRangeFilter;
         setDatasetId(saved.datasetId);
         setDateRange(filter);
@@ -575,6 +586,7 @@ export function useReportBuilder(): UseReportBuilder {
         if (saved.criteria.customEndDate) setCustomEndDate(saved.criteria.customEndDate);
         setRequest(saved.request);
         setSavedDescription(saved.description ?? '');
+        setSavedRoles(saved.roles);
         setLoadedSavedId(saved.id);
         setSavedName(saved.name);
         const savedOptions = saved.criteria.options ?? defaultOptionsFor(saved.datasetId);
@@ -591,7 +603,13 @@ export function useReportBuilder(): UseReportBuilder {
           saved.criteria.customStartDate ?? customStartDate,
           saved.criteria.customEndDate ?? customEndDate
         );
-        const fetched = await dataset.fetch({ oystehrZambda, dateRange: range, options: savedOptions, queryClient });
+        const fetched = await dataset.fetch({
+          oystehrZambda,
+          dateRange: range,
+          options: savedOptions,
+          queryClient,
+          savedReportId: saved.id,
+        });
         loadedRef.current = {
           datasetId: saved.datasetId,
           range,
@@ -635,9 +653,9 @@ export function useReportBuilder(): UseReportBuilder {
     })();
     // Must run only when the client becomes available. Re-running on searchParams changes
     // would re-load the saved report from scratch (refetch data, rebuild schema, re-set the code →
-    // the frame remounts), discarding the report currently on screen. So oystehrZambda is the sole dep.
+    // the frame remounts), discarding the report currently on screen. So the client and the user are the only deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [oystehrZambda]);
+  }, [oystehrZambda, user]);
 
   const buildDefinition = useCallback(
     (name: string, code: string, reportDatasetId: string): SavedAdHocReportDefinition => ({
@@ -665,8 +683,19 @@ export function useReportBuilder(): UseReportBuilder {
     void saveAdHocReport(oystehrZambda, {
       reportId: loadedSavedId,
       definition: buildDefinition(savedName || generatedTitle || 'Report', generatedCode, datasetId),
+      roles: savedRoles,
     }).catch((e) => console.warn('Could not persist auto-fixed report', e));
-  }, [canCreate, oystehrZambda, loadedSavedId, generatedCode, datasetId, buildDefinition, savedName, generatedTitle]);
+  }, [
+    canCreate,
+    oystehrZambda,
+    loadedSavedId,
+    generatedCode,
+    datasetId,
+    buildDefinition,
+    savedName,
+    generatedTitle,
+    savedRoles,
+  ]);
 
   const handleSave = useCallback(
     async (mode: 'update' | 'new'): Promise<void> => {
@@ -676,6 +705,7 @@ export function useReportBuilder(): UseReportBuilder {
         const { report: saved } = await saveAdHocReport(oystehrZambda, {
           reportId: mode === 'update' ? loadedSavedId ?? undefined : undefined,
           definition: buildDefinition(savedName, generatedCode, datasetId),
+          roles: savedRoles,
         });
         setLoadedSavedId(saved.id);
         setSavedName(saved.name);
@@ -687,7 +717,7 @@ export function useReportBuilder(): UseReportBuilder {
         setSaving(false);
       }
     },
-    [oystehrZambda, generatedCode, datasetId, savedName, loadedSavedId, buildDefinition]
+    [oystehrZambda, generatedCode, datasetId, savedName, loadedSavedId, buildDefinition, savedRoles]
   );
 
   const openSaveDialog = useCallback((): void => {
@@ -725,6 +755,7 @@ export function useReportBuilder(): UseReportBuilder {
     loadedSavedId,
     savedName,
     savedDescription,
+    savedRoles,
     saveDialogOpen,
     saving,
     setDateRange,
@@ -737,6 +768,7 @@ export function useReportBuilder(): UseReportBuilder {
     setShowCode,
     setSavedName,
     setSavedDescription,
+    setSavedRoles,
     setSaveDialogOpen,
     handleFetch,
     handleGenerate,

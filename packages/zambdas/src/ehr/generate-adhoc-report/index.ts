@@ -13,9 +13,8 @@ import {
   ADHOC_REPORT_TASK_SYSTEM,
 } from 'utils/lib/types/adhoc/generation/report-task';
 import { AD_HOC_REPORT_EDIT_ROLES, AD_HOC_REPORT_MODEL_PICKER_ROLES } from 'utils/lib/types/api/adhoc-report-access';
-import { RoleType } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
-import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../shared/auth';
+import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole, userHasRole } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -54,8 +53,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   const { secrets: _secrets, model: requestedModel, ...generateInput } = params;
 
-  const canPickModel =
-    user.roles?.some((role) => AD_HOC_REPORT_MODEL_PICKER_ROLES.includes(role.name as RoleType)) ?? false;
+  const canPickModel = userHasRole(user, AD_HOC_REPORT_MODEL_PICKER_ROLES);
 
   // The role is checked here: the subscription trusts the model stored on the Task.
   const model = (canPickModel && requestedModel) || AD_HOC_REPORT_DEFAULT_MODEL;
