@@ -8,6 +8,7 @@
 //   npx env-cmd -f packages/zambdas/.env/demo.json npx tsx \
 //     scripts/synthetic-patient-data/audit-env-readiness.ts [--env demo]
 
+import { IN_PERSON_LOCATIONS } from './population/archetypes';
 import { arg } from './shared/cli';
 import { findClinicalLocationByName } from './shared/locations';
 import { createOystehrFromEnv, need, searchAllPages } from './shared/oystehr-client';
@@ -23,7 +24,7 @@ const IN_HOUSE_LAB_TAG = 'in-house-lab-test-definition';
 
 // What the archetypes reference (from examples/*.json).
 const REQUIRED = {
-  locations: ['Los Angeles', 'New York'],
+  locations: IN_PERSON_LOCATIONS,
   templates: [
     'AOM Right',
     'Abdominal pain (focus on constipation)',

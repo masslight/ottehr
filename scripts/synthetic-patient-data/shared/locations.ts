@@ -2,7 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import type { Location } from 'fhir/r4b';
 import { BILLING_RESOURCE_TAG } from 'utils/lib/fhir/constants';
 
-export const findClinicalLocationByName = async (oystehr: Oystehr, name: string): Promise<Location | undefined> =>
+export const searchClinicalLocationsByName = async (oystehr: Oystehr, name: string): Promise<Location[]> =>
   (
     await oystehr.fhir.search<Location>({
       resourceType: 'Location',
@@ -14,4 +14,7 @@ export const findClinicalLocationByName = async (oystehr: Oystehr, name: string)
     })
   )
     .unbundle()
-    .find((location) => location.name === name && location.status !== 'inactive');
+    .filter((location) => location.name === name);
+
+export const findClinicalLocationByName = async (oystehr: Oystehr, name: string): Promise<Location | undefined> =>
+  (await searchClinicalLocationsByName(oystehr, name)).find((location) => location.status !== 'inactive');
