@@ -68,6 +68,11 @@ interface OutreachSettings {
 
 const MEDIUMS = Object.keys(MEDIUM_LABELS) as NotificationMedium[];
 const STATEMENT_TYPES = Object.keys(STATEMENT_TYPE_LABELS) as OutreachStatementType[];
+const MEDIUM_CHIP_COLORS: Record<NotificationMedium, string> = {
+  sms: otherColors.outreachMediumSms,
+  email: otherColors.outreachMediumEmail,
+  'paper-mail': otherColors.outreachMediumPaperMail,
+};
 // The clinical outreach delivery resolves this placeholder in addition to the invoice ones.
 const OUTREACH_EXTRA_SAMPLE_VALUES = { 'location-review-link': 'https://g.page/r/example-clinic/review' };
 const noop = (): void => undefined;
@@ -286,6 +291,32 @@ function ChargeCardEditor({
   );
 }
 
+function ChannelChips({ label, mediums }: { label: string; mediums: NotificationMedium[] }): ReactElement | null {
+  if (mediums.length === 0) return null;
+  return (
+    <>
+      <Typography variant="body2" color="text.secondary">
+        {label}
+      </Typography>
+      {mediums.map((medium) => (
+        <Chip
+          key={medium}
+          label={MEDIUM_LABELS[medium]}
+          variant="outlined"
+          size="small"
+          sx={{
+            borderRadius: '4px',
+            fontSize: 12,
+            fontWeight: 500,
+            color: MEDIUM_CHIP_COLORS[medium],
+            borderColor: MEDIUM_CHIP_COLORS[medium],
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 function ActionEditor({
   action,
   onChange,
@@ -313,6 +344,7 @@ function ActionEditor({
         direction="row"
         spacing={1}
         alignItems="center"
+        flexWrap="wrap"
         useFlexGap
         onClick={onToggle}
         sx={{ px: 1, py: 0.5, cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
@@ -325,7 +357,7 @@ function ActionEditor({
           size="small"
           sx={{
             borderRadius: '4px',
-            fontSize: 12,
+            fontSize: 13,
             fontWeight: 600,
             minWidth: 65,
             bgcolor: dayChipBackground(action.trigger),
@@ -333,15 +365,20 @@ function ActionEditor({
           }}
         />
         <OutreachActionChip actionType={action.actionType} label={ACTION_TYPE_LABELS[action.actionType]} />
-        <FormControlLabel
-          label="Enabled"
-          control={
-            <Switch
-              checked={action.enabled !== false}
-              onChange={(event) => onChange({ ...action, enabled: event.target.checked })}
-            />
-          }
+        {action.actionType === 'send-notification' && action.sendNotificationConfig && (
+          <ChannelChips label="via" mediums={action.sendNotificationConfig.mediums} />
+        )}
+        {action.actionType === 'charge-card' && action.chargeCardConfig?.onSuccess.enabled && (
+          <ChannelChips label="· on success send" mediums={action.chargeCardConfig.onSuccess.mediums} />
+        )}
+        {action.actionType === 'charge-card' && action.chargeCardConfig?.onFailure.enabled && (
+          <ChannelChips label="· on failure send" mediums={action.chargeCardConfig.onFailure.mediums} />
+        )}
+        <Switch
+          checked={action.enabled !== false}
+          onChange={(event) => onChange({ ...action, enabled: event.target.checked })}
           onClick={(event) => event.stopPropagation()}
+          slotProps={{ input: { 'aria-label': 'Enabled' } }}
           sx={{ ml: 'auto' }}
         />
         <IconButton

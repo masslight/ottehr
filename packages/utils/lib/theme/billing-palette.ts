@@ -54,4 +54,7 @@ export const otherColors = {
   sidebarItemHover: '#F6F9FF',
   disabled: 'rgba(0,0,0,0.38)',
   solidLine: '#DFE5E9',
+  outreachMediumSms: '#43A047',
+  outreachMediumEmail: '#0277BD',
+  outreachMediumPaperMail: '#4E342E',
 };

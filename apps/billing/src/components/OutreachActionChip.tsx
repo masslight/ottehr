@@ -18,7 +18,8 @@ export function OutreachActionChip({ actionType, label }: { actionType: string; 
       size="small"
       sx={{
         borderRadius: '4px',
-        fontSize: 12,
+        fontSize: 13,
+        fontWeight: 500,
         '&.MuiChip-colorWarning': {
           color: 'warning.dark',
           borderColor: (theme) => alpha(theme.palette.warning.dark, 0.7),

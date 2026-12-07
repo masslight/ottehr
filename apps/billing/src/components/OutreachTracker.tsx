@@ -152,7 +152,7 @@ export function OutreachTracker(): ReactElement {
     {
       field: 'actionType',
       headerName: 'Action',
-      width: 220,
+      width: 240,
       display: 'flex',
       valueGetter: (_value, row) => actionLabel(row),
       renderCell: ({ row, value }) => <OutreachActionChip actionType={row.actionType} label={value} />,

@@ -89,6 +89,12 @@ describe('Outreach Configuration', () => {
     const reminderRow = section('Invoice Issue Date').getByRole('group', { name: 'Send Notification action' });
     expect(within(reminderRow).getByText('Day 3')).toBeVisible();
     expect(reminderRow.querySelector('.MuiChip-colorSuccess')).toHaveTextContent('Send Notification');
+    expect(within(reminderRow).getByRole('switch', { name: 'Enabled' })).toBeChecked();
+    expect(within(reminderRow).queryByText('Enabled')).not.toBeInTheDocument();
+    expect(within(reminderRow).getByText('via')).toBeVisible();
+    expect(within(reminderRow).getByText('SMS', { selector: '.MuiChip-label' }).parentElement).toHaveStyle({
+      color: 'rgb(67, 160, 71)',
+    });
     expect(
       section('Invoice Due Date')
         .getByRole('group', { name: 'Refer to Collections action' })
@@ -103,6 +109,40 @@ describe('Outreach Configuration', () => {
     expect(saveButton()).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'SMS Template' }), '!');
     expect(saveButton()).toBeEnabled();
+  });
+
+  it('lists the success and failure channels of a card charge on its collapsed row', async () => {
+    const user = userEvent.setup();
+    const notification = defaultNotificationConfig();
+    mocks.get.mockResolvedValue(
+      config([
+        {
+          id: 'charge-id',
+          trigger: { event: 'invoice-due', daysAfter: 5 },
+          actionType: 'charge-card',
+          chargeCardConfig: {
+            onSuccess: { ...notification, mediums: ['sms', 'email'] },
+            onFailure: { ...notification, mediums: ['paper-mail'] },
+            retryAttempts: 0,
+            retryIntervalDays: 0,
+          },
+        },
+      ])
+    );
+    render(<OutreachConfiguration />);
+    await user.click(screen.getByRole('tab', { name: 'Configuration' }));
+    const row = await screen.findByRole('group', { name: 'Charge Credit Card on File action' });
+    expect(within(row).getByRole('button', { name: 'Toggle action details' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    expect(row).toHaveTextContent('· on success sendSMSEmail· on failure sendMail Statement');
+    expect(within(row).getByText('Email').parentElement).toHaveStyle({ color: 'rgb(2, 119, 189)' });
+    expect(within(row).getByText('Mail Statement').parentElement).toHaveStyle({ color: 'rgb(78, 52, 46)' });
+    await user.click(within(row).getByRole('button', { name: 'Toggle action details' }));
+    await user.click(within(row).getByRole('checkbox', { name: 'Notify on Failed Charge' }));
+    expect(within(row).getByText('· on success send')).toBeVisible();
+    expect(within(row).queryByText('· on failure send')).not.toBeInTheDocument();
   });
 
   it('sends every action back with ids and unshown fields untouched', async () => {
