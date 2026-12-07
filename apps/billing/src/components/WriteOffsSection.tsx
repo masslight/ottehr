@@ -176,7 +176,11 @@ export function WriteOffsSection({
           variant="contained"
           startIcon={<AddIcon fontSize="small" />}
           onClick={() => {
-            reset({ ...EMPTY_WRITE_OFF_FORM, party: writeOffPartyForArStage(arStage) });
+            reset({
+              ...EMPTY_WRITE_OFF_FORM,
+              amount: balance > 0 ? balance.toFixed(2) : '',
+              party: writeOffPartyForArStage(arStage),
+            });
             setAddModalOpen(true);
           }}
         >
