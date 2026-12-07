@@ -666,7 +666,7 @@ For each prerequisite, fail loudly with a clear error pointing to the EHR admin 
 
 | Resource | Where to add via UI / IaC |
 | --- | --- |
-| Location, Schedule | IaC `config/oystehr/locations-and-schedules.json` + redeploy |
+| Location, Schedule | Los Angeles / New York: census `--ensure-locations` or `population/fix-schedules-permissive.ts --ensure-locations` (definitions in `shared/synth-locations.json`) |
 | Practitioner | EHR `/employees` → Add Employee (assigns NPI, role); or Oystehr Console IAM |
 | Payer Organization | EHR `/admin/insurances` (`EditInsurance.tsx`) or IaC `config/oystehr/payers.json` |
 | Fee schedule | EHR `/admin/fee-schedule` → create + associate to payer + add ChargeItems |
