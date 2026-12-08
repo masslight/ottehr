@@ -16,7 +16,9 @@
  * flow.ts). When that is a parameter of the function making the request, the function gets an `Effect`: "makes this
  * request on the type passed as its nth argument", and the type is read at every call of the function instead, as
  * far up the callers as it takes. A helper that only builds a URL string, which nothing here ties to a request, can
- * state the same with a tag: `@fhirPermission <action> <parameter>`.
+ * state the same with a tag: `@fhirPermission <action> <parameter>`. A search or read on a type that is only known
+ * at runtime by design (one a questionnaire or a report names) is granted on every resource type by a comment on the
+ * line above it: `// zambda-permissions: any-type -- <why>`.
  *
  * What is reachable is more than what runs: a branch never taken still counts, so for the requests it recognizes the
  * result errs towards more permissions than a given invocation uses. Every request whose resource type could not be
@@ -246,6 +248,10 @@ export const PERMISSION_TAG = 'fhirPermission';
 
 /** An unresolved site on the line after this comment is taken as covered; the text after `--` says by what. */
 const ACKNOWLEDGEMENT = /zambda-permissions: covered -- (\S.*?)\s*(?:\*\/)?$/;
+
+/** A search or read on the line after this comment is granted on every resource type; the text after `--` says why. */
+const ANY_TYPE = /zambda-permissions: any-type -- (\S.*?)\s*(?:\*\/)?$/;
+const ANY_TYPE_ACTIONS: FhirAction[] = ['FHIR:Search', 'FHIR:Read'];
 
 // How code here writes the URL of one of Oystehr's APIs: a secret or variable named for it, or the Z3 URL check.
 const OYSTEHR_URL = /fhir[-_ ]?api|project[-_ ]?api|z3|zapehr|oystehr/i;
@@ -702,6 +708,17 @@ export class ZambdaPermissionAnalyzer {
     const origin = { site: this.site(node), how };
     // `{ method, url }` is a common shape: one not known to be a FHIR entry is no request until its URL says so.
     if (request.type !== 'entry' || request.strict) facts.requests.set(origin.site, how);
+    const anyType = this.commentAbove(node, ANY_TYPE);
+    if (anyType) {
+      if (request.type !== 'sdk' || !ANY_TYPE_ACTIONS.includes(request.action)) {
+        throw new Error(
+          `zambda-permissions: any-type at ${origin.site} is on ${how}, and only grants a search or read.`
+        );
+      }
+      const finding = { action: request.action, site: origin.site, how: `${how} on any type: ${anyType}` };
+      facts.findings.push({ ...finding, resourceType: ANY_RESOURCE_TYPE });
+      return;
+    }
     if (!targets || (targets.length === 0 && request.type !== 'include')) {
       this.unresolvedRequest(request, node, `${how} on a resource type that is only known at runtime`, facts);
       return;
@@ -1186,12 +1203,17 @@ export class ZambdaPermissionAnalyzer {
 
   /** The reason given by a `zambda-permissions: covered -- <reason>` comment on the line above the node's. */
   private acknowledgementAbove(node: ts.Node): string | undefined {
+    return this.commentAbove(node, ACKNOWLEDGEMENT);
+  }
+
+  /** What a `zambda-permissions:` comment of the pattern's kind says, on the line above the node's. */
+  private commentAbove(node: ts.Node, pattern: RegExp): string | undefined {
     const sourceFile = node.getSourceFile();
     const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
     if (line === 0) return undefined;
     const lineStarts = sourceFile.getLineStarts();
     const above = sourceFile.text.slice(lineStarts[line - 1], lineStarts[line]);
-    return ACKNOWLEDGEMENT.exec(above.trim())?.[1];
+    return pattern.exec(above.trim())?.[1];
   }
 }
 

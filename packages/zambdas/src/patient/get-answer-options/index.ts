@@ -87,6 +87,7 @@ export const performEffect = async (input: EffectInput, oystehr: Oystehr): Promi
 
     console.group(params);
 
+    // zambda-permissions: any-type -- the questionnaire's answer source names the type to search
     let resources = await oystehr.fhir.search({
       resourceType,
       params,
@@ -94,6 +95,7 @@ export const performEffect = async (input: EffectInput, oystehr: Oystehr): Promi
 
     results = results.concat(resources.unbundle());
     while ((resources.link as BundleLink[] | undefined)?.find((link) => link.relation === 'next')) {
+      // zambda-permissions: any-type -- the next page of the search above
       resources = await oystehr!.fhir.search({
         resourceType,
         params: params.map((param) => {

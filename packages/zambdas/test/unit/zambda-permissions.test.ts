@@ -223,6 +223,20 @@ export const friendlyPatientId = async (id: string): Promise<void> => {
   await oystehr.fhir.generateFriendlyPatientId({ id });
 };
 
+// A type only known at runtime by design, granted on every type by a comment.
+export const onAnyType = async (body: string): Promise<void> => {
+  const { type } = JSON.parse(body);
+  // zambda-permissions: any-type -- the caller names the type to search
+  await oystehr.fhir.search({ resourceType: type });
+  // zambda-permissions: any-type -- the caller names the type to read
+  await oystehr.fhir.get({ resourceType: type, id: '1' });
+};
+
+export const anyTypeOnAWrite = async (resource: FhirResource): Promise<void> => {
+  // zambda-permissions: any-type -- not something this can grant
+  await oystehr.fhir.update(resource);
+};
+
 // The request is made on what the handler itself is passed.
 export async function onItsInput(input: { resourceType: 'Patient' | 'RelatedPerson'; anything: FhirResource }) {
   await oystehr.fhir.get({ resourceType: input.resourceType, id: '1' });
@@ -492,6 +506,20 @@ describe('ZambdaPermissionAnalyzer', () => {
       // passes what it parsed and performUpdate takes every kind of update.
       expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Read': ['Organization', 'Practitioner'] });
       expect(result.unresolved).toEqual([]);
+    });
+
+    it('grants a search or read a comment says may be on any type on every type, and nothing on a write', () => {
+      const result = analyze('onAnyType');
+
+      expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Search': ['*'], 'FHIR:Read': ['*'] });
+      expect(accessPolicyOf(permissionSetOf(result.findings))).toEqual([
+        { resource: ['FHIR:*'], action: ['FHIR:Search', 'FHIR:Read'], effect: 'Allow' },
+      ]);
+      expect(result.findings.map((finding) => finding.how)).toContain(
+        'fhir.search on any type: the caller names the type to search'
+      );
+      expect(result.unresolved).toEqual([]);
+      expect(() => analyze('anyTypeOnAWrite')).toThrow('only grants a search or read');
     });
 
     it('reports a type that only exists at runtime, at the call that passes it', () => {
