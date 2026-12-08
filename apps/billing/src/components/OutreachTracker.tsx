@@ -53,7 +53,6 @@ const ACTION_OPTIONS = (Object.keys(ACTION_TYPE_LABELS) as ActionType[]).map((va
 const TRIGGER_OPTIONS = INVOICE_OUTREACH_TRIGGER_EVENTS.map((value) => ({ value, label: TRIGGER_EVENT_LABELS[value] }));
 const HISTORY_ICONS: Record<BillingPatientMessageMedium, typeof SmsIcon> = { sms: SmsIcon, email: EmailIcon };
 
-// An empty list or date means that filter is off.
 interface Filters {
   statuses: string[];
   actionTypes: ActionType[];

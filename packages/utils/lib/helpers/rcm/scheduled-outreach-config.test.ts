@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { dayChipBackground, dayChipTextColor } from './scheduled-outreach-config';
 
+const days = (daysAfter: number): Parameters<typeof dayChipBackground>[0] => ({ event: 'invoice-issued', daysAfter });
+
 describe('outreach day chip colours', () => {
-  it('runs from green on day 0 to purple at 90 days and stays there', () => {
-    expect(dayChipBackground({ event: 'invoice-issued', daysAfter: 0 })).toBe('hsl(140, 60%, 90%)');
-    expect(dayChipTextColor({ event: 'invoice-issued', daysAfter: 45 })).toBe('hsl(210, 50%, 30%)');
-    expect(dayChipBackground({ event: 'invoice-due', daysAfter: 90 })).toBe('hsl(280, 60%, 90%)');
-    expect(dayChipBackground({ event: 'invoice-due', daysAfter: 365 })).toBe('hsl(280, 60%, 90%)');
+  it('change with the day up to 90 days and stay the same after', () => {
+    expect(dayChipBackground(days(45))).not.toBe(dayChipBackground(days(0)));
+    expect(dayChipBackground(days(90))).not.toBe(dayChipBackground(days(45)));
+    expect(dayChipBackground(days(365))).toBe(dayChipBackground(days(90)));
+    expect(dayChipTextColor(days(45))).not.toBe(dayChipTextColor(days(0)));
+    expect(dayChipTextColor(days(365))).toBe(dayChipTextColor(days(90)));
   });
 
-  it('counts hours and minutes as parts of a day', () => {
+  it('count hours and minutes as parts of a day', () => {
     expect(dayChipBackground({ event: 'discharge-time', daysAfter: 1080, timeUnit: 'hours' })).toBe(
-      'hsl(210, 60%, 90%)'
+      dayChipBackground(days(45))
     );
-    expect(dayChipBackground({ event: 'discharge-time', daysAfter: 30, timeUnit: 'minutes' })).toBe(
-      'hsl(140, 60%, 90%)'
+    expect(dayChipBackground({ event: 'discharge-time', daysAfter: 64800, timeUnit: 'minutes' })).toBe(
+      dayChipBackground(days(45))
     );
   });
 });

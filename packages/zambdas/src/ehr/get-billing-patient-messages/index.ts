@@ -23,8 +23,7 @@ let m2mToken: string;
 
 const ZAMBDA_NAME = GET_BILLING_PATIENT_MESSAGES_ZAMBDA_KEY;
 
-// Read only. The billing app's Outreach Tracker shows a patient's SMS thread and outreach emails.
-// Both are clinical records, so they are read here.
+// Read only. SMS and outreach emails are clinical records, so the billing app reads them through this zambda.
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { patientId, medium, secrets } = validateWithSchema(GetBillingPatientMessagesInputSchema, input);
   if (!isOutreachInBillingApp(secrets)) {
@@ -43,27 +42,26 @@ export async function performEffect(
   patientId: string,
   medium: BillingPatientMessageMedium
 ): Promise<GetBillingPatientMessagesResponse> {
-  return {
-    messages: medium === 'sms' ? await getSmsMessages(oystehr, patientId) : await getEmailMessages(oystehr, patientId),
-  };
+  const messages =
+    medium === 'sms' ? await getSmsMessages(oystehr, patientId) : await getEmailMessages(oystehr, patientId);
+  return { messages: messages.sort((a, b) => compareDates(b.sent, a.sent)) };
 }
 
-const toMessage =
-  (isFromPatient: boolean) =>
-  (communication: Communication): BillingPatientMessage => ({
-    content: getMessageFromComm(communication),
-    sent: communication.sent,
-    isFromPatient,
-  });
+const toMessage = (communication: Communication, isFromPatient: boolean): BillingPatientMessage => ({
+  content: getMessageFromComm(communication),
+  sent: communication.sent,
+  isFromPatient,
+});
 
 async function getSmsMessages(oystehr: Oystehr, patientId: string): Promise<BillingPatientMessage[]> {
   const { sentMessages, receivedMessages } = await getSmsCommunications(patientId, oystehr);
-  return [...sentMessages.map(toMessage(false)), ...receivedMessages.map(toMessage(true))].sort((a, b) =>
-    compareDates(b.sent, a.sent)
-  );
+  return [
+    ...sentMessages.map((message) => toMessage(message, false)),
+    ...receivedMessages.map((message) => toMessage(message, true)),
+  ];
 }
 
 async function getEmailMessages(oystehr: Oystehr, patientId: string): Promise<BillingPatientMessage[]> {
   const emails = await getOutreachEmailCommunications(oystehr, patientId);
-  return emails.map((email) => ({ ...toMessage(false)(email), recipient: email.recipient?.[0]?.display }));
+  return emails.map((email) => ({ ...toMessage(email, false), recipient: email.recipient?.[0]?.display }));
 }

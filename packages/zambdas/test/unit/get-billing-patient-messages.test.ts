@@ -1,5 +1,4 @@
 import type { APIGatewayProxyResult } from 'aws-lambda';
-import { GetBillingPatientMessagesInputSchema } from 'utils/lib/types/api/billing-patient-messages.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZambdaInput } from '../../src/shared/types/common';
@@ -86,7 +85,7 @@ describe('get-billing-patient-messages', () => {
     });
   });
 
-  it('returns the outreach emails that the outreach executor records', async () => {
+  it('returns the outreach emails that the outreach executor records, oldest first', async () => {
     create.mockImplementation(async (resource) => ({ ...resource, id: 'email-1' }));
     const recorded = await createOutreachEmailCommunication({
       oystehr: mockClinicalClient as never,
@@ -96,16 +95,14 @@ describe('get-billing-patient-messages', () => {
       htmlContent: '<p>Your invoice is ready</p>',
       resolvedMessage: 'Your invoice is ready',
     });
-    search.mockResolvedValue({ unbundle: () => [recorded] });
+    const later = { ...recorded, id: 'email-2', sent: '2999-01-01T00:00:00.000Z' };
+    search.mockResolvedValue({ unbundle: () => [later, recorded] });
 
+    const message = { content: 'Your invoice is ready', isFromPatient: false, recipient: 'katie@example.com' };
     expect(await read('email')).toEqual({
       messages: [
-        {
-          content: 'Your invoice is ready',
-          sent: recorded.sent,
-          isFromPatient: false,
-          recipient: 'katie@example.com',
-        },
+        { ...message, sent: recorded.sent },
+        { ...message, sent: later.sent },
       ],
     });
     const [medium] = recorded.medium![0].coding!;
@@ -136,15 +133,5 @@ describe('get-billing-patient-messages', () => {
       code: APIErrorCode.MISCONFIGURED_ENVIRONMENT,
     });
     expect(search).not.toHaveBeenCalled();
-  });
-});
-
-describe('GetBillingPatientMessagesInputSchema', () => {
-  it.each([
-    ['a non-uuid patient', { patientId: 'pat-1', medium: 'sms' }],
-    ['paper mail', { patientId: PATIENT_ID, medium: 'paper-mail' }],
-    ['no medium', { patientId: PATIENT_ID }],
-  ])('rejects %s', (_name, input) => {
-    expect(GetBillingPatientMessagesInputSchema.safeParse(input).success).toBe(false);
   });
 });

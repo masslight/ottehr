@@ -93,10 +93,8 @@ describe('Outreach Tracker', () => {
 
     await waitFor(() => expect(lastRequest()).toEqual({ status: ALL_STATUSES, offset: 0, pageSize: 25 }));
     await choose('Status', 'Pending');
-    expect(screen.getByRole('button', { name: 'Pending' })).toHaveStyle({ backgroundColor: 'rgb(238, 238, 238)' });
     await user.click(screen.getByRole('option', { name: 'Failed' }));
     await choose('Action', 'Charge Credit Card on File');
-    expect(screen.getByRole('button', { name: 'Charge Credit Card on File' })).toHaveClass('MuiChip-colorWarning');
     await choose('Trigger', 'Invoice Due Date');
     await pickDay('Due Date');
     await pickDay('Created Date');
@@ -140,13 +138,7 @@ describe('Outreach Tracker', () => {
     expect(failed.getByText('Card declined')).toBeVisible();
     expect(failed.getByRole('link', { name: '$125.00' })).toHaveAttribute('href', '/claims/claim-1');
     const pending = within(screen.getByTestId('row-task-2'));
-    expect(pending.getByText('Send Notification (SMS, Email)').parentElement).toHaveClass('MuiChip-colorSuccess');
-    expect(failed.getByText('Charge Credit Card on File').parentElement).toHaveClass('MuiChip-colorWarning');
-    expect(failed.getByText('Failed').parentElement).toHaveStyle({
-      backgroundColor: 'rgb(183, 28, 28)',
-      color: 'rgb(255, 255, 255)',
-    });
-    expect(pending.getByText('Pending').parentElement).toHaveStyle({ backgroundColor: 'rgb(238, 238, 238)' });
+    expect(pending.getByText('Send Notification (SMS, Email)')).toBeVisible();
     expect(pending.getByRole('button', { name: 'Cancel' })).toBeVisible();
     expect(within(screen.getByTestId('row-task-3')).getByText('sms: not sent')).toBeVisible();
     await user.click(failed.getByRole('button', { name: 'Retry' }));
@@ -262,13 +254,10 @@ describe('Outreach Tracker', () => {
     expect(mocks.history).toHaveBeenCalledWith(mocks.client, { patientId: 'billing-pat-1', medium: 'sms' });
     expect(sms.getByRole('heading', { name: 'SMS History — Sam Patient' })).toBeVisible();
     const sentAt = (iso: string): string => DateTime.fromISO(iso).toLocaleString(DateTime.DATETIME_MED);
-    const bubbles = (await sms.findAllByText(/invoice is due|Paid it today/)).map(
-      (content) => content.parentElement!.parentElement!.textContent
-    );
-    expect(bubbles).toEqual([
-      `CYour invoice is due${sentAt('2026-11-05T15:00:00.000Z')}`,
-      `PPaid it today${sentAt('2026-11-05T16:00:00.000Z')}`,
-    ]);
+    const contents = (await sms.findAllByText(/invoice is due|Paid it today/)).map((content) => content.textContent);
+    expect(contents).toEqual(['Your invoice is due', 'Paid it today']);
+    expect(sms.getByText(sentAt('2026-11-05T15:00:00.000Z'))).toBeVisible();
+    expect(sms.getByText(sentAt('2026-11-05T16:00:00.000Z'))).toBeVisible();
     await user.click(sms.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 

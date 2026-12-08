@@ -11,7 +11,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { ReactElement, useEffect, useState } from 'react';
+import { ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { MEDIUM_LABELS } from 'utils/lib/helpers/rcm/scheduled-outreach-config';
 import { otherColors } from 'utils/lib/theme/billing-palette';
@@ -48,6 +48,7 @@ export function OutreachHistoryDialog({
   const [messages, setMessages] = useState<BillingPatientMessage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const text = TEXT[medium];
+  const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!oystehrZambda) return;
@@ -64,6 +65,11 @@ export function OutreachHistoryDialog({
     };
   }, [oystehrZambda, patientId, medium]);
 
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (content) content.scrollTop = content.scrollHeight;
+  }, [messages]);
+
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
@@ -79,7 +85,7 @@ export function OutreachHistoryDialog({
           <CloseIcon fontSize="small" />
         </IconButton>
       </DialogTitle>
-      <DialogContent dividers>
+      <DialogContent dividers ref={contentRef}>
         {error ? (
           <Alert severity="error">{error}</Alert>
         ) : !messages ? (

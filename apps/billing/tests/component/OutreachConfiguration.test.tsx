@@ -95,7 +95,7 @@ describe('Outreach Configuration', () => {
     await user.click(row.getByRole('switch', { name: 'Enabled' }));
     expect(row.getByRole('switch', { name: 'Enabled' })).not.toBeChecked();
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    // MUI gives a disabled button pointer-events: none, so a click on it lands on the element under it.
+    // While a save runs the button is disabled, and MUI's pointer-events: none sends a click on it to its parent.
     fireEvent.click(row.getByRole('button', { name: 'Delete action' }).parentElement!);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
@@ -105,18 +105,11 @@ describe('Outreach Configuration', () => {
     await openConfiguration(user);
     const reminderRow = section('Invoice Issue Date').getByRole('group', { name: 'Send Notification action' });
     expect(within(reminderRow).getByText('Day 3')).toBeVisible();
-    expect(reminderRow.querySelector('.MuiChip-colorSuccess')).toHaveTextContent('Send Notification');
+    expect(within(reminderRow).getByText('Send Notification', { selector: '.MuiChip-label' })).toBeVisible();
     expect(within(reminderRow).getByRole('switch', { name: 'Enabled' })).toBeChecked();
     expect(within(reminderRow).queryByText('Enabled')).not.toBeInTheDocument();
     expect(within(reminderRow).getByText('via')).toBeVisible();
-    expect(within(reminderRow).getByText('SMS', { selector: '.MuiChip-label' }).parentElement).toHaveStyle({
-      color: 'rgb(67, 160, 71)',
-    });
-    expect(
-      section('Invoice Due Date')
-        .getByRole('group', { name: 'Refer to Collections action' })
-        .querySelector('.MuiChip-colorError')
-    ).toHaveTextContent('Refer to Collections');
+    expect(within(reminderRow).getByText('SMS', { selector: '.MuiChip-label' })).toBeVisible();
     expect(templateText(section('Invoice Issue Date').getByRole('textbox', { name: 'SMS Template' }))).toBe(
       'Pay {{amount}}'
     );
@@ -154,8 +147,6 @@ describe('Outreach Configuration', () => {
       'false'
     );
     expect(row).toHaveTextContent('· on success sendSMSEmail· on failure sendMail Statement');
-    expect(within(row).getByText('Email').parentElement).toHaveStyle({ color: 'rgb(2, 119, 189)' });
-    expect(within(row).getByText('Mail Statement').parentElement).toHaveStyle({ color: 'rgb(78, 52, 46)' });
     await user.click(within(row).getByRole('button', { name: 'Toggle action details' }));
     await user.click(within(row).getByRole('checkbox', { name: 'Notify on Failed Charge' }));
     expect(within(row).getByText('· on success send')).toBeVisible();

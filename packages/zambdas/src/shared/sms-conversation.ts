@@ -181,7 +181,6 @@ export const getSmsCommunications = async (
   patientId: string,
   oystehr: Oystehr
 ): Promise<{
-  // one outgoing SMS is recorded once per RelatedPerson; the copies are dropped
   sentMessages: Communication[];
   receivedMessages: Communication[];
   senders: (Device | Practitioner | RelatedPerson | Patient)[];
@@ -204,6 +203,7 @@ export const getSmsCommunications = async (
     getReceivedMessages(relatedPersonRefs, oystehr),
   ]);
   return {
+    // one outgoing SMS is recorded once per RelatedPerson
     sentMessages: dedupeCommunications(sent.filter(isCommunication)),
     receivedMessages: received.filter(isCommunication),
     senders: [...sent, ...received].filter(

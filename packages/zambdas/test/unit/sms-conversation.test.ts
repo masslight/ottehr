@@ -22,7 +22,7 @@ beforeEach(() => {
 });
 
 describe('getSmsCommunications', () => {
-  it("reads what was sent to and received from the patient's RelatedPersons, apart from who sent it", async () => {
+  it("returns the messages sent to and received from the patient's RelatedPersons, with the senders in their own list", async () => {
     search.mockImplementation(({ resourceType, params }) => {
       if (resourceType === 'RelatedPerson') {
         return { unbundle: () => [{ resourceType, id: 'rp-1' }, { resourceType }, { resourceType, id: 'rp-2' }] };

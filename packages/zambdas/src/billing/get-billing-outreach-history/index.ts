@@ -16,8 +16,6 @@ import { validateRequestParameters } from './validateRequestParameters';
 let m2mToken: string;
 const ZAMBDA_NAME = 'get-billing-outreach-history';
 
-// Read only. Billing resolves its copy of the patient to the clinical patient, and the clinical
-// get-billing-patient-messages reads that patient's SMS thread or outreach emails.
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { patientId, medium, secrets } = validateRequestParameters(input);
 
