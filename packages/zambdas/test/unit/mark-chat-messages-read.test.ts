@@ -118,6 +118,38 @@ describe('mark-chat-messages-read', () => {
     expect(requests.map((r: { url: string }) => r.url)).toEqual([`/Communication/${MESSAGE_2}`]);
   });
 
+  it('re-reads after a conflict and tags only the messages still unread', async () => {
+    const readByOther: Communication = {
+      ...comm(MESSAGE_1, 'RelatedPerson/rp1'),
+      meta: {
+        versionId: 'v2',
+        tag: [{ system: PATIENT_MESSAGE_SYSTEM, code: PATIENT_MESSAGE_CODE, display: 'user-2-earlier' }],
+      },
+    };
+    let communicationSearches = 0;
+    search.mockImplementation(async ({ resourceType }: { resourceType: string }) => ({
+      unbundle: () =>
+        resourceType === 'RelatedPerson'
+          ? [rp('rp1')]
+          : communicationSearches++ === 0
+          ? [comm(MESSAGE_1, 'RelatedPerson/rp1'), comm(MESSAGE_2, 'RelatedPerson/rp1')]
+          : [readByOther, comm(MESSAGE_2, 'RelatedPerson/rp1')],
+    }));
+    transaction.mockRejectedValueOnce({ code: 412, message: 'Precondition Failed' });
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      messageIds: [MESSAGE_1, MESSAGE_2],
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: 1 });
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(transaction.mock.calls[1][0].requests.map((r: { url: string }) => r.url)).toEqual([
+      `/Communication/${MESSAGE_2}`,
+    ]);
+  });
+
   it('fails as a retryable precondition error when a message changed since it was read', async () => {
     givenSearches([rp('rp1')], [comm(MESSAGE_1, 'RelatedPerson/rp1')]);
     transaction.mockRejectedValue({ code: 412, message: 'Precondition Failed' });

@@ -1,8 +1,12 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Communication, RelatedPerson } from 'fhir/r4b';
+import { Coding, Communication, RelatedPerson } from 'fhir/r4b';
 import { getMessageHasBeenRead, makeMessageReadStatusTag } from 'utils/lib/fhir/chat';
-import { isVersionConflictError, makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
+import {
+  isVersionConflictError,
+  makeOptimisticLockIfMatchHeader,
+  withVersionConflictRetries,
+} from 'utils/lib/fhir/helpers';
 import { getPatchBinary, getPatchOperationForNewMetaTag } from 'utils/lib/fhir/resourcePatch';
 import {
   MarkChatMessagesReadInputSchema,
@@ -58,6 +62,21 @@ export const performEffect = async (
     .map((rp) => `RelatedPerson/${rp.id}`);
   if (relatedPersonRefs.length === 0) return { markedCount: 0 };
 
+  const tag = makeMessageReadStatusTag({ userId, timeRead });
+  // A conflict means another reader tagged one of these messages first. Re-reading on retry skips the
+  // messages that are now read and tags the rest, since ChatModal doesn't retry a failed mark.
+  const markedCount = await withVersionConflictRetries(() =>
+    tagUnreadMessages(oystehr, relatedPersonRefs, messageIds, tag)
+  );
+  return { markedCount };
+};
+
+const tagUnreadMessages = async (
+  oystehr: Oystehr,
+  relatedPersonRefs: string[],
+  messageIds: string[],
+  tag: Coding
+): Promise<number> => {
   const communications = (
     await oystehr.fhir.search<Communication>({
       resourceType: 'Communication',
@@ -75,9 +94,8 @@ export const performEffect = async (
       relatedPersonRefs.includes(comm.sender.reference) &&
       !getMessageHasBeenRead(comm)
   );
-  if (toTag.length === 0) return { markedCount: 0 };
+  if (toTag.length === 0) return 0;
 
-  const tag = makeMessageReadStatusTag({ userId, timeRead });
   let entries: { response?: { status?: string } }[] | undefined;
   try {
     ({ entry: entries } = await oystehr.fhir.transaction({
@@ -106,7 +124,7 @@ export const performEffect = async (
         .join(', ')}`
     );
   }
-  return { markedCount: toTag.length };
+  return toTag.length;
 };
 
 const messagesChangedError = (): APIError & { statusCode: number } => ({
