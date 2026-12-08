@@ -73,6 +73,18 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
   useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCreateUpdateImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGetImmunizationOrders: () => ({ data: immunizationOrdersResponse, isLoading: false }),
+  // the practice's catalog has the vaccines these tests order
+  useGetVaccines: () => ({
+    data: [
+      { id: 'catalog-115', name: 'Tdap', cvx: '115' },
+      { id: 'catalog-03', name: 'MMR', cvx: '03' },
+    ],
+    isLoading: false,
+  }),
+}));
+
+vi.mock('src/features/admin/inventory/inventory.queries', () => ({
+  useInventoryLotsOnHand: () => ({ data: [] }),
 }));
 
 vi.mock('../../src/hooks/useEvolveUser', () => ({

@@ -941,6 +941,12 @@ export const dataTestIds = {
     notAdministeredButton: 'not-administered-button',
   },
 
+  vaccineLotBlank: {
+    option: (lotId: string) => `vaccine-lot-option-${lotId}`,
+    typedLot: 'vaccine-lot-typed',
+    useExpiredLot: 'vaccine-lot-use-expired',
+  },
+
   administrationConfirmationDialog: {
     patient: 'administration-dialog-patient',
     vaccine: 'administration-dialog-vaccine',

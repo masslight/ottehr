@@ -28,6 +28,7 @@ import {
   useCancelImmunizationOrder,
   useCreateUpdateImmunizationOrder,
   useGetImmunizationOrders,
+  useGetVaccines,
 } from '../../visits/in-person/hooks/useImmunization';
 import {
   applyImmunizationQuickPick,
@@ -58,7 +59,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const { id: appointmentId, orderId: orderIdFromUrl } = useParams();
   const orderId = orderIdProp ?? orderIdFromUrl;
   const {
-    resources: { encounter, patient },
+    resources: { encounter, patient, location },
   } = useAppointmentData(appointmentId);
 
   const isCreating = !orderId;
@@ -141,8 +142,10 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     onSaveAsQuickPick,
   } = useImmunizationQuickPickManagement({ getValues: () => values });
 
+  // A quick pick names its immunization by CVX code; the catalog says which of the practice's vaccines that is.
+  const { data: catalogVaccines, isLoading: isCatalogLoading } = useGetVaccines();
   const onQuickPickSelect = (quickPick: ImmunizationQuickPickData): void =>
-    changeValues(applyImmunizationQuickPick(values, quickPick, true));
+    changeValues(applyImmunizationQuickPick(values, quickPick, true, catalogVaccines));
   // the command palette and a pending quick pick call the latest one
   const onQuickPickSelectRef = useRef(onQuickPickSelect);
   onQuickPickSelectRef.current = onQuickPickSelect;
@@ -174,7 +177,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     },
     [isReadOnly]
   );
-  usePendingQuickPick('immunizations', handlePendingQuickPick, !isOrderLoading);
+  usePendingQuickPick('immunizations', handlePendingQuickPick, !isOrderLoading && !isCatalogLoading);
 
   const order = async (): Promise<void> => {
     setOrderAttempted(true);
@@ -257,6 +260,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
               errors={orderAttempted ? immunizationOrderErrors(values) : []}
               readOnly={isReadOnly}
               collapseAdministration
+              locationId={location?.id}
             />
             <WarningBlock
               title="Safety Alert"

@@ -14,6 +14,7 @@ import { FC, ReactNode, useState } from 'react';
 import { CptCodesInput } from 'src/components/input/CptCodesInput';
 import { EmployeeOption, useEmployeeOptions } from 'src/components/input/EmployeeSelectInput';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useInventoryLotsOnHand } from 'src/features/admin/inventory/inventory.queries';
 import {
   BlankButton,
   DateTimeBlank,
@@ -22,6 +23,7 @@ import {
   Sentence,
   TextBlank,
 } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
+import { useGetVaccines } from 'src/features/visits/in-person/hooks/useImmunization';
 import { PROVIDERS_FILTER } from 'src/shared/utils/employeeFilters';
 import { BASE_ROUTE_OPTIONS, VACCINE_SITE_OPTIONS } from 'src/shared/utils/options';
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
@@ -33,13 +35,17 @@ import {
 import { ImmunizationDiagnosisOption, useImmunizationDiagnosisOptions } from '../hooks/useImmunizationDiagnosisOptions';
 import {
   administrationSummary,
+  applyLotToForm,
   DateBlank,
   ImmunizationFormValues,
   manufacturerBlank,
+  orderVaccineFromCatalog,
   pickDate,
   pickManufacturer,
+  typeLotOnForm,
 } from './immunizationForm';
 import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
+import { VaccineLotBlank } from './VaccineLotBlank';
 
 export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
 
@@ -129,8 +135,53 @@ interface ImmunizationSentencesProps {
   readOnly: boolean;
   needAdministration?: boolean;
   collapseAdministration?: boolean;
+  /** The visit's location: with it, the Lot blank lists the vaccine's lots on hand there. */
+  locationId?: string;
   children?: ReactNode;
 }
+
+/**
+ * The Lot blank: the lots on hand, at the visit's location, of the catalog vaccine the order is for. A plain blank
+ * when there are none: a vaccine with nothing on hand, or an order placed before the order form used the catalog.
+ */
+const LotBlank: FC<{
+  values: ImmunizationFormValues;
+  onChange: (next: ImmunizationFormValues) => void;
+  locationId: string | undefined;
+  readOnly: boolean;
+  need: boolean | undefined;
+}> = ({ values, onChange, locationId, readOnly, need }) => {
+  const { data: lots } = useInventoryLotsOnHand({
+    catalogMedicationId: values.details.medication?.catalogId,
+    locationId,
+    enabled: !readOnly,
+  });
+  const typeLot = (typedLot: string | undefined): void => onChange(typeLotOnForm(values, typedLot, lots));
+  if (readOnly || !lots?.length) {
+    return (
+      <TextBlank
+        label="lot number"
+        value={values.administrationDetails.lot}
+        onChange={typeLot}
+        readOnly={readOnly}
+        need={need}
+        dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
+      />
+    );
+  }
+  return (
+    <VaccineLotBlank
+      lots={lots}
+      value={values.administrationDetails.lot}
+      readOnly={readOnly}
+      need={need}
+      dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
+      // A picked lot fills what the box says; one dose comes off that lot when the order is administered.
+      onPick={(picked) => onChange(applyLotToForm(values, picked))}
+      onType={typeLot}
+    />
+  );
+};
 
 export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   values,
@@ -143,9 +194,11 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   readOnly,
   needAdministration,
   collapseAdministration,
+  locationId,
   children,
 }) => {
   const { details, administrationDetails } = values;
+  const { data: catalogVaccines, isLoading: vaccinesLoading } = useGetVaccines();
   const update = (patch: Partial<InputImmunizationOrderDetails>): void =>
     onChange({ ...values, details: { ...details, ...patch } });
   const updateAdministration = (patch: InputImmunizationOrderAdministrationDetails): void =>
@@ -203,6 +256,8 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
               <ImmunizationMenu
                 quickPicks={quickPicks}
                 quickPicksLoading={quickPicksLoading}
+                vaccines={catalogVaccines?.map(orderVaccineFromCatalog)}
+                vaccinesLoading={vaccinesLoading}
                 onQuickPick={(quickPick) => {
                   onQuickPick(quickPick);
                   close();
@@ -413,13 +468,12 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
           </Sentence>
           <Sentence>
             Lot{' '}
-            <TextBlank
-              label="lot number"
-              value={administrationDetails.lot}
-              onChange={(lot) => updateAdministration({ lot })}
+            <LotBlank
+              values={values}
+              onChange={onChange}
+              locationId={locationId}
               readOnly={readOnly}
               need={needAdministration}
-              dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
             />
             , expires{' '}
             <DateTimeBlank

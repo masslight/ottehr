@@ -80,7 +80,9 @@ vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility',
 }));
 
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
-  useAppointmentData: () => ({ resources: { encounter: { id: 'enc-1' }, patient: { id: 'pat-1' } } }),
+  useAppointmentData: () => ({
+    resources: { encounter: { id: 'enc-1' }, patient: { id: 'pat-1' }, location: { id: 'loc-1' } },
+  }),
 }));
 
 vi.mock('../../src/features/visits/in-person/components/RoundedButton', () => ({
@@ -123,6 +125,22 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
     data: orderId ? SAVED_ORDER : undefined,
     isLoading: false,
   }),
+  // the practice's catalog has the vaccines these tests order
+  useGetVaccines: () => ({
+    data: [
+      { id: 'catalog-115', name: 'Tdap', cvx: '115' },
+      { id: 'catalog-03', name: 'MMR', cvx: '03' },
+    ],
+    isLoading: false,
+  }),
+}));
+
+const lotsOnHand = vi.hoisted(() => ({ query: null as unknown as (input: unknown) => void, lots: [] as unknown[] }));
+vi.mock('src/features/admin/inventory/inventory.queries', () => ({
+  useInventoryLotsOnHand: (input: { catalogMedicationId?: string }) => {
+    lotsOnHand.query(input);
+    return { data: input.catalogMedicationId ? lotsOnHand.lots : undefined };
+  },
 }));
 
 // The sentences are the real ones; only what they load is stubbed.
@@ -148,6 +166,8 @@ const pickVaccine = async (user: ReturnType<typeof userEvent.setup>, name: strin
   await user.click(within(screen.getByRole('listbox', { name: 'Vaccines' })).getByRole('option', { name }));
 };
 
+const ALL_QUICK_PICKS = quickPicks.list;
+
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 describe('ImmunizationOrderCreateEdit — ordering', () => {
@@ -156,6 +176,9 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     createUpdateOrder.mockResolvedValue({ orderId: 'order-new' });
     accessibility.isAppointmentReadOnly = false;
     useImmunizationOrderStore.setState({ draftsByEncounterId: {} });
+    lotsOnHand.query = vi.fn();
+    lotsOnHand.lots = [];
+    quickPicks.list = ALL_QUICK_PICKS;
   });
 
   it('opens with the current provider as Ordered by, Administration collapsed and the safety alert', () => {
@@ -183,7 +206,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(screen.getByText('Pick the immunization. Enter the dose. Pick the units.')).toBeInTheDocument();
   });
 
-  it('orders the vaccine with its dose and units alone, and sends no CVX code', async () => {
+  it('orders the catalog vaccine with its dose and units alone, and sends no CVX code', async () => {
     const user = userEvent.setup();
     render(<ImmunizationOrderCreateEdit />);
 
@@ -200,7 +223,8 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
       encounterId: 'enc-1',
       orderId: undefined,
       details: {
-        medication: { id: '115', name: 'Tdap' },
+        // the vaccine by its CVX code, with the catalog vaccine it was picked as
+        medication: { id: '115', name: 'Tdap', catalogId: 'catalog-115' },
         dose: '0.5',
         units: 'ml',
         orderedProvider: { id: 'prov-1', name: 'Dr. Test' },
@@ -238,7 +262,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(createUpdateOrder.mock.calls[0][0].administrationDetails).toEqual({ expDate: '2030-01-01' });
   });
 
-  it('fills the order and its administration details from a quick pick picked in the immunization menu', async () => {
+  it('fills the order and its CPT codes from a quick pick picked in the immunization menu, not the lot it was saved with', async () => {
     const user = userEvent.setup();
     render(<ImmunizationOrderCreateEdit />);
 
@@ -247,9 +271,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
       within(screen.getByRole('listbox', { name: 'Quick picks' })).getByRole('option', { name: 'Adult booster' })
     );
     expect(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine)).toHaveTextContent('Tdap');
-    expect(screen.getByTestId(dataTestIds.orderVaccinePage.administrationSummary)).toHaveTextContent(
-      /Lot QP-LOT .* NDC 49281-0400-10 · Sanofi Pasteur · CPT 90715/
-    );
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.administrationSummary)).toHaveTextContent(/^CPT 90715$/);
     await user.click(orderButton());
 
     await waitFor(() => expect(createUpdateOrder).toHaveBeenCalledTimes(1));
@@ -257,19 +279,73 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
       encounterId: 'enc-1',
       orderId: undefined,
       details: {
-        medication: { id: '115', name: 'Tdap' },
+        medication: { id: '115', name: 'Tdap', catalogId: 'catalog-115' },
         dose: '0.5',
         units: 'ml',
-        manufacturer: 'Sanofi Pasteur',
         orderedProvider: { id: 'prov-1', name: 'Dr. Test' },
       },
       administrationDetails: {
-        lot: 'QP-LOT',
-        expDate: '2027-01-31',
-        mvx: 'PMC',
-        ndc: '49281-0400-10',
         cptCodes: [{ code: '90715', display: 'Tdap' }],
       },
+    });
+  });
+
+  it('leaves the immunization to pick when the catalog has no vaccine with the quick pick CVX code', async () => {
+    quickPicks.list = [{ ...ALL_QUICK_PICKS[0], name: 'Varicella 0.5 mL', vaccine: { id: '21', name: 'Varicella' } }];
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.click(
+      within(screen.getByRole('listbox', { name: 'Quick picks' })).getByRole('option', { name: 'Varicella 0.5 mL' })
+    );
+
+    // the rest of the quick pick is filled
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.dose)).toHaveValue(0.5);
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine)).not.toHaveTextContent('Varicella');
+    await user.click(orderButton());
+    expect(createUpdateOrder).not.toHaveBeenCalled();
+    expect(screen.getByText('Pick the immunization.')).toBeInTheDocument();
+  });
+
+  it("lists the picked vaccine's lots on hand at the visit's location, and orders with the lot that is picked", async () => {
+    lotsOnHand.lots = [
+      {
+        id: 'lot-1',
+        catalogMedicationId: 'catalog-115',
+        locationId: 'loc-1',
+        lotNumber: 'STOCK-7',
+        expirationDate: '2099-03-31',
+        ndc: '58160-0842-11',
+        manufacturer: 'GlaxoSmithKline',
+        mvx: 'SKB',
+        fundingSource: 'private',
+        onHand: 5,
+        unit: 'dose',
+        status: 'active',
+      },
+    ];
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+
+    await pickVaccine(user, 'Tdap');
+    await user.type(screen.getByTestId(dataTestIds.orderVaccinePage.dose), '0.5');
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.units));
+    await user.click(screen.getByRole('option', { name: 'mL' }));
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.administrationToggle));
+    expect(lotsOnHand.query).toHaveBeenLastCalledWith({
+      catalogMedicationId: 'catalog-115',
+      locationId: 'loc-1',
+      enabled: true,
+    });
+    await user.click(screen.getByTestId(dataTestIds.vaccineDetailsPage.lotNumber));
+    await user.click(screen.getByTestId(dataTestIds.vaccineLotBlank.option('lot-1')));
+    await user.click(orderButton());
+
+    await waitFor(() => expect(createUpdateOrder).toHaveBeenCalledTimes(1));
+    expect(createUpdateOrder.mock.calls[0][0]).toMatchObject({
+      details: { medication: { id: '115', name: 'Tdap', catalogId: 'catalog-115' }, manufacturer: 'GlaxoSmithKline' },
+      administrationDetails: { lot: 'STOCK-7', expDate: '2099-03-31', ndc: '58160-0842-11', mvx: 'SKB' },
     });
   });
 

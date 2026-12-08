@@ -1,12 +1,12 @@
 import { Box, TextField, Typography, useTheme } from '@mui/material';
 import { FC, KeyboardEvent, MouseEvent, ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import { ImmunizationOrderDetails } from 'utils/lib/types/data/immunization/types';
 
 type OrderVaccine = ImmunizationOrderDetails['medication'];
 
-const VACCINES: OrderVaccine[] = CVX_VACCINES.map((vaccine) => ({ id: vaccine.cvx, name: vaccine.name }));
+export const EMPTY_VACCINE_CATALOG_MESSAGE =
+  'The vaccine catalog is empty. An Administrator can add vaccines in Admin › Clinical › In-House Medications.';
 
 type ImmunizationMenuPick =
   | { kind: 'quickPick'; quickPick: ImmunizationQuickPickData }
@@ -38,9 +38,12 @@ export const immunizationMenuPaperSx = (twoColumns: boolean): Record<string, str
 export const ImmunizationMenu: FC<{
   quickPicks?: ImmunizationQuickPickData[];
   quickPicksLoading?: boolean;
+  /** The practice's catalog vaccines; undefined until they are read. */
+  vaccines: OrderVaccine[] | undefined;
+  vaccinesLoading?: boolean;
   onQuickPick: (quickPick: ImmunizationQuickPickData) => void;
   onVaccine: (vaccine: OrderVaccine) => void;
-}> = ({ quickPicks, quickPicksLoading, onQuickPick, onVaccine }) => {
+}> = ({ quickPicks, quickPicksLoading, vaccines, vaccinesLoading, onQuickPick, onVaccine }) => {
   const id = useId();
   const theme = useTheme();
   const [query, setQuery] = useState('');
@@ -50,9 +53,9 @@ export const ImmunizationMenu: FC<{
       [quickPick.name, quickPick.vaccine?.name].some((text) => text?.toLowerCase().includes(typed))
     )
     .map((quickPick) => ({ kind: 'quickPick', quickPick }));
-  const vaccinePicks: ImmunizationMenuPick[] = VACCINES.filter((vaccine) =>
-    vaccine.name.toLowerCase().includes(typed)
-  ).map((vaccine) => ({ kind: 'vaccine', vaccine }));
+  const vaccinePicks: ImmunizationMenuPick[] = (vaccines ?? [])
+    .filter((vaccine) => vaccine.name.toLowerCase().includes(typed))
+    .map((vaccine) => ({ kind: 'vaccine', vaccine }));
   const columns = [quickPickPicks, vaccinePicks];
   const [active, setActive] = useState<{ column: number; row: number }>();
   const highlighted = active && columns[active.column][active.row] ? active : undefined;
@@ -190,7 +193,13 @@ export const ImmunizationMenu: FC<{
           >
             {vaccinePicks.map((pick, row) => option(pick, 1, row))}
           </Box>
-          {vaccinePicks.length === 0 && <MenuMessage>No vaccines match</MenuMessage>}
+          {vaccinesLoading ? (
+            <MenuMessage>Loading vaccines…</MenuMessage>
+          ) : (
+            vaccinePicks.length === 0 && (
+              <MenuMessage>{vaccines?.length ? 'No vaccines match' : EMPTY_VACCINE_CATALOG_MESSAGE}</MenuMessage>
+            )
+          )}
         </Box>
       </Box>
     </Box>

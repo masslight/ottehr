@@ -56,6 +56,18 @@ vi.mock('src/hooks/useGetPatient', () => ({
 vi.mock('src/features/visits/in-person/hooks/useImmunization', () => ({
   useAdministerImmunizationOrder: () => ({ mutateAsync: administerOrder }),
   useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  // the practice's catalog has the vaccines these tests order
+  useGetVaccines: () => ({
+    data: [
+      { id: 'catalog-115', name: 'Tdap', cvx: '115' },
+      { id: 'catalog-03', name: 'MMR', cvx: '03' },
+    ],
+    isLoading: false,
+  }),
+}));
+
+vi.mock('src/features/admin/inventory/inventory.queries', () => ({
+  useInventoryLotsOnHand: () => ({ data: [] }),
 }));
 vi.mock('src/hooks/useEvolveUser', () => ({ default: () => ({ hasRole: () => false }) }));
 vi.mock('src/components/dialogs/CustomDialog', () => ({ CustomDialog: () => <div /> }));
@@ -209,14 +221,15 @@ describe('VaccineDetailsCard - the order as sentences', () => {
     expect(Math.abs(given - Date.now())).toBeLessThan(60_000);
   });
 
-  it('a quick pick fills only what is recorded at administration: the order stays as it was placed', async () => {
+  it('a quick pick fills neither the order nor the lot it was saved with: both stay as they were', async () => {
     renderCard('L1');
 
     await userEvent.click(screen.getByRole('button', { name: 'Pick the quick pick' }));
 
-    expect(sentences()).toHaveAttribute('data-lot', 'QP-LOT');
-    expect(sentences()).toHaveAttribute('data-manufacturer', 'Merck and Co., Inc.');
-    expect(sentences()).toHaveAttribute('data-mvx', 'MSD');
+    // the lot and the manufacturer come from the lot that is picked, never from a quick pick
+    expect(sentences()).toHaveAttribute('data-lot', 'L1');
+    expect(sentences()).toHaveAttribute('data-manufacturer', 'GlaxoSmithKline');
+    expect(sentences()).toHaveAttribute('data-mvx', 'SKB');
     expect(sentences()).toHaveAttribute('data-vaccine', 'Tdap');
     expect(sentences()).toHaveAttribute('data-dose', '0.5');
     expect(sentences()).toHaveAttribute('data-instructions', 'After consent');
