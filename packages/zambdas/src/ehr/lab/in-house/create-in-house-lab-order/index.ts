@@ -25,6 +25,7 @@ import { gatherInHouseLabOrderContext } from '../../../../shared/in-house-lab/ga
 import { parseCreatedResourcesBundle } from '../../../../shared/resources.helpers';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../../easy-chart-shared/visit-lock';
 import { validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
@@ -53,6 +54,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
     const { encounterId, testItems, diagnosesAll, diagnosesNew, notes } = validatedParameters;
+    await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
     console.log('This is testItems in create-in-house-lab-order', JSON.stringify(testItems, undefined, 2));
 
     const testItemRequests = (): Promise<TestItemRequestData[]> => {

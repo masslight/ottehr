@@ -1,0 +1,35 @@
+import { Appointment, Encounter } from 'fhir/r4b';
+import { getAppointmentAccessibilityData } from 'src/features/visits/shared/utils/appointment-accessibility.helper';
+import { PRACTITIONER_CODINGS } from 'utils/lib/types/data/appointments/appointments.types';
+import { describe, expect, it } from 'vitest';
+
+const attender = PRACTITIONER_CODINGS.Attender[0];
+const withAttending: Encounter = {
+  resourceType: 'Encounter',
+  status: 'in-progress',
+  class: { code: 'AMB' },
+  participant: [{ type: [{ coding: [attender] }], individual: { reference: 'Practitioner/p1' } }],
+};
+const withoutAttending: Encounter = { ...withAttending, participant: [] };
+const appt = (status: Appointment['status']): Appointment => ({ resourceType: 'Appointment', status, participant: [] });
+
+describe('isAppointmentReadOnly for cancelled visits', () => {
+  it('is read-only when cancelled without an attending provider', () => {
+    expect(
+      getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('cancelled') })
+        .isAppointmentReadOnly
+    ).toBe(true);
+  });
+  it('is editable when cancelled with an attending provider', () => {
+    expect(
+      getAppointmentAccessibilityData({ encounter: withAttending, appointment: appt('cancelled') })
+        .isAppointmentReadOnly
+    ).toBe(false);
+  });
+  it('is unaffected for non-cancelled visits without an attending provider', () => {
+    expect(
+      getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('arrived') })
+        .isAppointmentReadOnly
+    ).toBe(false);
+  });
+});
