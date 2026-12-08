@@ -18,6 +18,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
+import { ensureCatalogVaccine } from '../helpers/integration-vaccine-catalog';
 
 const codeOf = (line: Procedure): string | undefined => line.code?.coding?.[0]?.code;
 
@@ -49,6 +50,8 @@ describe('deleting in-house medication and vaccine orders', () => {
       medispanID: `IT-${randomUUID().slice(0, 8)}`,
     });
     medicationId = (medication.output as { id: string }).id;
+    // an immunization can only be ordered for a vaccine in the practice's catalog
+    await ensureCatalogVaccine(oystehrAdmin, '141');
   }, 60_000);
 
   afterAll(async () => {

@@ -2285,6 +2285,17 @@ async function phase8_immunizations(ctx: SynthesisContext): Promise<void> {
         console.warn(`  ⚠ vaccine "${imm.vaccineName}" is not in the CVX list — skipping immunization order`);
         continue;
       }
+      // An immunization can only be ordered for a vaccine in the practice's catalog. Adding one the catalog
+      // already has changes nothing.
+      const catalogRes = await zambdaPost(ctx, 'create-in-house-medication', { vaccine: { cvx: vaccine.cvx } });
+      if (!catalogRes.ok) {
+        logWarn(
+          `could not add ${vaccine.name} to the vaccine catalog: ${catalogRes.status} ${(await catalogRes.text()).slice(
+            0,
+            200
+          )}`
+        );
+      }
       const res = await zambdaPost(ctx, 'create-update-immunization-order', orderBody);
       if (!res.ok) {
         logWarn(`create-update-immunization-order failed: ${res.status} ${(await res.text()).slice(0, 200)}`);

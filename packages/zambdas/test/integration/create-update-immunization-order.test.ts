@@ -7,9 +7,10 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
+import { ensureCatalogVaccine } from '../helpers/integration-vaccine-catalog';
 
 // Happy path for create-update-immunization-order: create an immunization order
-// (MedicationAdministration) for an encounter, for a vaccine from the CVX list and
+// (MedicationAdministration) for an encounter, for a vaccine of the practice's catalog and
 // the ordering practitioner. The order is removed afterwards.
 describe('create-update-immunization-order integration — happy path', () => {
   let oystehrAdmin: Oystehr;
@@ -26,6 +27,8 @@ describe('create-update-immunization-order integration — happy path', () => {
     cleanup = setup.cleanup;
     practitionerId = setup.testUserM2MProfile.replace('Practitioner/', '');
     base = await insertInPersonAppointmentBase(setup.oystehr, setup.processId);
+    // an immunization can only be ordered for a vaccine in the practice's catalog
+    await ensureCatalogVaccine(oystehrAdmin, '115');
   }, 60_000);
 
   afterAll(async () => {
