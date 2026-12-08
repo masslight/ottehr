@@ -50,6 +50,7 @@ const COLUMN_GAP_PX = 16;
 const TWO_COLUMN_QUERY = `@container (min-width: ${MAIN_MIN_WIDTH + COLUMN_GAP_PX + SIDE_MIN_WIDTH}px)`;
 
 const META_SX = { color: JOURNAL_COLORS.text2, fontSize: '13px' };
+const NOT_ASSIGNED_REASON = 'Not assigned to you. Assign it to yourself on the Tasks page first.';
 /** Recent rows drawn before "+ N more": drawing hundreds at once freezes the page for seconds. */
 const RECENT_FIRST_ROWS = 50;
 const MORE_SX = {
@@ -186,6 +187,7 @@ export const JournalPage = (): ReactElement => {
 
   const handlers: JournalActionHandlers = {
     myPractitionerId,
+    iAmProvider,
     onSelect: (key) => setSelectedKey(key),
     onStart: async (row) => {
       if (!row.visit) return;
@@ -208,9 +210,20 @@ export const JournalPage = (): ReactElement => {
       setNoteTarget({
         mode: 'free-form',
         patient: row.patient,
-        completableTasks: row.items.filter(
-          (i) => (i.isCallTask || i.kind === 'text-message') && !!myPractitionerId && i.assigneeId === myPractitionerId
-        ),
+        // Only the assignee can mark a task done, like the Tasks page's Complete; the others show why not.
+        markDoneTasks: row.items
+          .filter((i) => i.isCallTask || i.kind === 'text-message')
+          .map((task) => ({
+            task,
+            disabledReason:
+              myPractitionerId && task.assigneeId === myPractitionerId
+                ? undefined
+                : task.assigneeId
+                ? `Assigned to ${
+                    task.assignedTo ?? owners.find((o) => o.practitionerId === task.assigneeId)?.name ?? 'someone else'
+                  }`
+                : NOT_ASSIGNED_REASON,
+          })),
       });
     },
     onAddendum: (row, visit) => {
@@ -218,8 +231,9 @@ export const JournalPage = (): ReactElement => {
       setNoteTarget({ mode: 'addendum', patient: row.patient, visit });
     },
     // A covering provider takes the visit over, as "Assign Current Chart to Me" does in the command palette.
+    // Shown on every colleague's journal; disabled (iAmProvider, myPractitionerId) when it can't apply.
     onMakeMeProvider:
-      !isMe && myPractitionerId && oystehrZambda && iAmProvider
+      !isMe && myPractitionerId && oystehrZambda
         ? async (visit) => {
             try {
               await assignPractitioner(oystehrZambda, {

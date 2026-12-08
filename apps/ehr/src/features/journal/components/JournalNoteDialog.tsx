@@ -24,8 +24,8 @@ import { JournalItem, JournalPatient, JournalVisit } from 'utils/lib/types/api/p
 import { formatVisitLabel, JOURNAL_COLORS } from '../helpers/journalHelpers';
 
 export type JournalNoteTarget =
-  /** Call and text tasks assigned to the signed-in user, offered as "Mark … done". */
-  | { mode: 'free-form'; patient: JournalPatient; completableTasks: JournalItem[] }
+  /** The row's call and text tasks, offered as "Mark … done"; ones not assigned to the signed-in user say why not. */
+  | { mode: 'free-form'; patient: JournalPatient; markDoneTasks: { task: JournalItem; disabledReason?: string }[] }
   | { mode: 'addendum'; patient: JournalPatient; visit: JournalVisit };
 
 interface Props {
@@ -72,8 +72,8 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
         await saveFreeFormEncounter(oystehrZambda, { patientId: target.patient.patientId, note: text.trim() });
         enqueueSnackbar(`Free Form saved to ${target.patient.name}'s chart`, { variant: 'success' });
         // The note is saved at this point; a task that could not be marked done gets its own message.
-        for (const task of target.completableTasks) {
-          if (!done[task.id] || !task.taskId) continue;
+        for (const { task, disabledReason } of target.markDoneTasks) {
+          if (disabledReason || !done[task.id] || !task.taskId) continue;
           try {
             await completeJournalTask(oystehrZambda, { taskId: task.taskId });
           } catch (error) {
@@ -113,18 +113,31 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
           inputProps={{ 'aria-label': title }}
         />
         {target.mode === 'free-form' &&
-          target.completableTasks.map((task) => (
-            <FormControlLabel
-              key={task.id}
-              control={
-                <Checkbox
-                  checked={!!done[task.id]}
-                  onChange={(e) => setDone({ ...done, [task.id]: e.target.checked })}
-                />
-              }
-              label={`Mark '${task.title ?? task.label}' done`}
-            />
-          ))}
+          target.markDoneTasks.map(({ task, disabledReason }) => {
+            const checkbox = (
+              <FormControlLabel
+                key={task.id}
+                disabled={!!disabledReason}
+                control={
+                  <Checkbox
+                    checked={!disabledReason && !!done[task.id]}
+                    onChange={(e) => setDone({ ...done, [task.id]: e.target.checked })}
+                  />
+                }
+                label={`Mark '${task.title ?? task.label}' done`}
+              />
+            );
+            // A disabled checkbox gets no pointer events; its wrapper does, so its hover says why.
+            return disabledReason ? (
+              <Tooltip key={task.id} {...DEFAULT_TOOLTIP_PROPS} title={disabledReason}>
+                <Box component="span" sx={{ alignSelf: 'flex-start' }}>
+                  {checkbox}
+                </Box>
+              </Tooltip>
+            ) : (
+              checkbox
+            );
+          })}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
         <Button onClick={onClose} sx={{ borderRadius: '18px', textTransform: 'none' }}>

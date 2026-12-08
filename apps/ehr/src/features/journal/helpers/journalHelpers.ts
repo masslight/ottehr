@@ -158,6 +158,10 @@ export const reviewAndSignUrl = (visit: Pick<JournalVisit, 'appointmentId' | 'en
     visit.isFollowUp ? visit.encounterId : undefined
   );
 
+/** The visit's eRX page; one chart serves in-person and virtual visits, as Progress Note does. */
+export const erxUrl = (visit: Pick<JournalVisit, 'appointmentId' | 'encounterId' | 'isFollowUp'>): string =>
+  withEncounterIdParam(chartUrl(visit.appointmentId, 'erx'), visit.isFollowUp ? visit.encounterId : undefined);
+
 export const visitDetailsUrl = (visit: JournalVisit): string => getInPersonVisitDetailsUrl(visit.appointmentId);
 
 export const patientRecordUrl = (patientId: string): string => `/patient/${patientId}`;

@@ -9,7 +9,7 @@ import { JournalPage } from '../../src/features/journal/pages/JournalPage';
 const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 
-const callTask = (id: string, label: string, assigneeId?: string): JournalItem => ({
+const callTask = (id: string, label: string, assigneeId?: string, assignedTo?: string): JournalItem => ({
   id,
   taskId: id,
   kind: 'task',
@@ -19,6 +19,7 @@ const callTask = (id: string, label: string, assigneeId?: string): JournalItem =
   patientId: 'pat-ida',
   isCallTask: true,
   assigneeId,
+  assignedTo,
 });
 
 const journal: GetProviderJournalResponse = {
@@ -35,7 +36,7 @@ const journal: GetProviderJournalResponse = {
       visits: [],
       items: [
         callTask('t-mine', 'Call about culture results', ME),
-        callTask('t-other', 'Call about x-ray', OTHER),
+        callTask('t-other', 'Call about x-ray', OTHER, 'Joe Lin'),
         callTask('t-none', 'Call about refill'),
         {
           id: 't-text',
@@ -78,16 +79,43 @@ vi.mock('../../src/layout/PageContainer', () => ({
 vi.mock('../../src/features/chat/ChatModal', () => ({ default: () => null }));
 
 describe('Free Form "Mark … done"', () => {
-  it('offers only the tasks assigned to the signed-in user, like the Tasks page’s Complete', async () => {
+  it('lets only the assignee tick a task, like the Tasks page’s Complete; the others are shown disabled', async () => {
     render(
       <MemoryRouter>
         <JournalPage />
       </MemoryRouter>
     );
     await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
-    expect(screen.getByLabelText("Mark 'Call about culture results' done")).toBeTruthy();
-    expect(screen.queryByLabelText("Mark 'Call about x-ray' done")).toBeNull();
-    expect(screen.queryByLabelText("Mark 'Call about refill' done")).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>("Mark 'Call about culture results' done").disabled).toBe(false);
+    const other = screen.getByLabelText<HTMLInputElement>("Mark 'Call about x-ray' done");
+    const none = screen.getByLabelText<HTMLInputElement>("Mark 'Call about refill' done");
+    expect(other.disabled).toBe(true);
+    expect(none.disabled).toBe(true);
+    expect(other.checked).toBe(false);
+  });
+
+  it("says who holds someone else's task on hover", async () => {
+    render(
+      <MemoryRouter>
+        <JournalPage />
+      </MemoryRouter>
+    );
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
+    await userEvent.hover(screen.getByText("Mark 'Call about x-ray' done"));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Assigned to Joe Lin');
+  });
+
+  it('says to assign an unassigned task first on hover', async () => {
+    render(
+      <MemoryRouter>
+        <JournalPage />
+      </MemoryRouter>
+    );
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
+    await userEvent.hover(screen.getByText("Mark 'Call about refill' done"));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Not assigned to you. Assign it to yourself on the Tasks page first.'
+    );
   });
 
   it('offers my text tasks by their title too, and starts every box unticked', async () => {

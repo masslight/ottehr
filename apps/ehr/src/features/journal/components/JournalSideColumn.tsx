@@ -124,17 +124,28 @@ const SideButton = ({ action, primary }: { action: JournalAction; primary?: bool
           </Button>
         </ButtonGroup>
         <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
-          {action.menu.map((item) => (
-            <MenuItem
-              key={item.label}
-              onClick={() => {
-                setMenuAnchor(null);
-                item.onClick();
-              }}
-            >
-              {item.label}
-            </MenuItem>
-          ))}
+          {action.menu.map((item) => {
+            const menuItem = (
+              <MenuItem
+                key={item.label}
+                disabled={!!item.disabledReason}
+                onClick={() => {
+                  setMenuAnchor(null);
+                  item.onClick();
+                }}
+              >
+                {item.label}
+              </MenuItem>
+            );
+            // A disabled item gets no pointer events; its wrapper does, so its hover says why.
+            return item.disabledReason ? (
+              <Tooltip key={item.label} {...DEFAULT_TOOLTIP_PROPS} title={item.disabledReason}>
+                <span>{menuItem}</span>
+              </Tooltip>
+            ) : (
+              menuItem
+            );
+          })}
         </Menu>
       </>
     ) : (

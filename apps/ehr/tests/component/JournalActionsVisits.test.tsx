@@ -31,7 +31,7 @@ const byKey = (list: JournalAction[], key: string): JournalAction | undefined =>
 const patient = { patientId: 'pat-cal', name: 'Cal Room', phones: [] };
 
 describe('Make me provider and open note', () => {
-  const withTakeOver = { ...handlers, onMakeMeProvider: vi.fn() };
+  const withTakeOver = { ...handlers, onMakeMeProvider: vi.fn(), iAmProvider: true };
   const progress = (status: JournalVisit['status'], kind: 'provider' | 'clinician' = 'provider'): JournalAction => {
     const v = visit('v', { status });
     return byKey(
@@ -46,24 +46,55 @@ describe('Make me provider and open note', () => {
       const action = progress(status);
       expect(action.href).toBe('/in-person/appt-v/review-and-sign');
       expect(action.menu?.map((m) => m.label)).toEqual(['Make me provider and open note']);
+      expect(action.menu?.[0].disabledReason).toBeUndefined();
     }
     progress('provider').menu?.[0].onClick();
     expect(withTakeOver.onMakeMeProvider).toHaveBeenCalledWith(expect.objectContaining({ encounterId: 'enc-v' }));
   });
 
-  it('does not offer it on a visit the signed-in provider already holds, as the command palette does', () => {
+  it('disables it on a visit the signed-in provider already holds, saying why', () => {
     const mine = visit('v', { status: 'provider', attenderId: 'prac-me' });
     const ref = rowRef('td', { patient, visit: mine, visits: [mine], items: [] });
     const own = { ...withTakeOver, myPractitionerId: 'prac-me' };
-    expect(byKey(buildJournalActions(ref, 'provider', own), 'progress')?.menu).toBeUndefined();
+    expect(byKey(buildJournalActions(ref, 'provider', own), 'progress')?.menu?.[0].disabledReason).toBe(
+      "You're already the provider"
+    );
     const other = { ...withTakeOver, myPractitionerId: 'prac-other' };
-    expect(byKey(buildJournalActions(ref, 'provider', other), 'progress')?.menu).toHaveLength(1);
+    expect(byKey(buildJournalActions(ref, 'provider', other), 'progress')?.menu?.[0].disabledReason).toBeUndefined();
+  });
+
+  it("disables it for someone who can't be a provider, saying why", () => {
+    const v = visit('v');
+    const ref = rowRef('td', { patient, visit: v, visits: [v], items: [] });
+    const notProvider = { ...withTakeOver, iAmProvider: false };
+    expect(byKey(buildJournalActions(ref, 'provider', notProvider), 'progress')?.menu?.[0].disabledReason).toBe(
+      'Only a provider can take over a visit'
+    );
   });
 
   it('does not offer it on a clinician journal or without the handler', () => {
     expect(progress('provider', 'clinician').menu).toBeUndefined();
     const v = visit('v');
     expect(byKey(actions('td', { patient, visit: v, visits: [v], items: [] }), 'progress')?.menu).toBeUndefined();
+  });
+});
+
+describe('Prescription', () => {
+  it('opens the eRX page of the visit Progress Note opens, in-person and virtual alike (one chart serves both)', () => {
+    const older = visit('old', { start: '2026-11-17T14:00:00Z', status: 'completed' });
+    const today = visit('today');
+    const rx = byKey(actions('td', { patient, visit: today, visits: [today, older], items: [todo('enc-old')] }), 'rx');
+    expect(rx?.href).toBe('/in-person/appt-today/erx');
+    expect(rx?.tooltip).toBe('Prescription');
+    expect(rx?.disabledReason).toBeUndefined();
+    const virtual = visit('tm', { isTelemed: true, status: 'completed' });
+    const list = actions('rc', { patient, visits: [virtual], items: [todo('enc-tm')] });
+    expect(byKey(list, 'rx')?.href).toBe('/in-person/appt-tm/erx');
+    expect(byKey(list, 'progress')?.href).toBe('/in-person/appt-tm/review-and-sign');
+  });
+
+  it('is left off a row with no visit (Not tied to a recent visit)', () => {
+    expect(byKey(actions('np', { patient, visits: [], items: [todo('enc-x')] }), 'rx')).toBeUndefined();
   });
 });
 

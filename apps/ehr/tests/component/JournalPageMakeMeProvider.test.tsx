@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { GetProviderJournalResponse, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JournalPage } from '../../src/features/journal/pages/JournalPage';
 
+const me = vi.hoisted(() => ({ iAmProvider: true }));
 const BEN = '11111111-1111-4111-8111-111111111111';
 const ANA = '22222222-2222-4222-8222-222222222222';
 
@@ -53,12 +54,12 @@ const journal: GetProviderJournalResponse = {
 vi.mock('../../src/features/journal/hooks/useProviderJournal', () => ({
   useProviderJournal: () => ({ data: journal, isLoading: false, isError: false, refetch: vi.fn() }),
 }));
-// Ben, a provider, has Ana's journal open.
+// Ben, a provider unless a test says otherwise, has Ana's journal open.
 vi.mock('../../src/features/journal/hooks/useJournalOwners', () => ({
   useJournalOwners: () => ({
     owners: [{ practitionerId: ANA, name: 'Ana Rivera' }],
     myPractitionerId: BEN,
-    iAmProvider: true,
+    iAmProvider: me.iAmProvider,
     isLoading: false,
   }),
 }));
@@ -71,16 +72,48 @@ vi.mock('../../src/layout/PageContainer', () => ({
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
+const openMenu = async (patientName: string): Promise<HTMLElement> => {
+  await userEvent.click(screen.getAllByText(patientName)[0]);
+  await userEvent.click(screen.getByRole('button', { name: 'Progress Note options' }));
+  return screen.getByRole('menuitem', { name: 'Make me provider and open note' });
+};
+
 describe('JournalPage Make me provider', () => {
-  it("hides the side column's ▾ on a visit the signed-in provider already holds, as the command palette does", async () => {
+  beforeEach(() => {
+    me.iAmProvider = true;
+  });
+
+  it('disables it on a visit the signed-in provider already holds, with a hover saying why', async () => {
     render(
       <MemoryRouter>
         <JournalPage />
       </MemoryRouter>
     );
-    await userEvent.click(screen.getAllByText('Xavier Benvisit')[0]);
-    expect(screen.queryAllByRole('button', { name: 'Progress Note options' })).toHaveLength(0);
-    await userEvent.click(screen.getAllByText('Yara Anavisit')[0]);
-    expect(screen.queryAllByRole('button', { name: 'Progress Note options' })).toHaveLength(1);
+    const item = await openMenu('Xavier Benvisit');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.hover(item.parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent("You're already the provider");
+  });
+
+  it("enables it on a colleague's visit", async () => {
+    render(
+      <MemoryRouter>
+        <JournalPage />
+      </MemoryRouter>
+    );
+    expect(await openMenu('Yara Anavisit')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it("disables it for someone who can't be a provider, with a hover saying why", async () => {
+    me.iAmProvider = false;
+    render(
+      <MemoryRouter>
+        <JournalPage />
+      </MemoryRouter>
+    );
+    const item = await openMenu('Yara Anavisit');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.hover(item.parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Only a provider can take over a visit');
   });
 });

@@ -12,6 +12,7 @@ import { getChiefComplaintUrl } from 'src/features/visits/in-person/routing/help
 import { sidebarMenuIcons } from 'src/features/visits/shared/components/sidebarMenuIcons';
 import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import {
+  erxUrl,
   followUpUrl,
   getChartVisit,
   getRowVisit,
@@ -48,8 +49,8 @@ export interface JournalAction {
   onClick?: () => void;
   /** Set when the control is disabled; shown as its hover text. */
   disabledReason?: string;
-  /** Side column only: the button's ▾ menu. */
-  menu?: { label: string; onClick: () => void }[];
+  /** Side column only: the button's ▾ menu; an item with a disabledReason shows it as its hover text. */
+  menu?: { label: string; onClick: () => void; disabledReason?: string }[];
 }
 
 export interface JournalActionHandlers {
@@ -58,9 +59,11 @@ export interface JournalActionHandlers {
   onNote: (row: JournalRow) => void;
   onAddendum: (row: JournalRow, visit: JournalVisit) => void;
   onSelect: (key: string) => void;
-  /** Set only when the signed-in user is a provider looking at a colleague's journal. */
+  /** Set only when the signed-in user is looking at a colleague's journal. */
   onMakeMeProvider?: (visit: JournalVisit) => void;
-  /** The signed-in provider: Make me provider hides on visits they already hold, as the command palette does. */
+  /** Make me provider is disabled for someone who can't be a provider, as in the command palette. */
+  iAmProvider?: boolean;
+  /** The signed-in user: Make me provider is disabled on visits they already hold. */
   myPractitionerId?: string;
 }
 
@@ -90,8 +93,9 @@ export const SIDE_BUTTON_ORDER: JournalActionKey[] = [
   'rx',
 ];
 
-export const RX_DISABLED_REASON = 'Available once the new eRx is released';
 export const NO_PROGRESS_NOTE_REASON = 'No Progress Note yet';
+export const NOT_A_PROVIDER_REASON = 'Only a provider can take over a visit';
+export const ALREADY_PROVIDER_REASON = "You're already the provider";
 
 export const buildJournalActions = (
   ref: JournalRowRef,
@@ -121,10 +125,18 @@ export const buildJournalActions = (
         icon: <DescriptionIcon />,
         href: reviewAndSignUrl(chartVisit),
         menu:
-          kind === 'provider' &&
-          handlers.onMakeMeProvider &&
-          !(handlers.myPractitionerId && chartVisit.attenderId === handlers.myPractitionerId)
-            ? [{ label: 'Make me provider and open note', onClick: () => handlers.onMakeMeProvider?.(chartVisit) }]
+          kind === 'provider' && handlers.onMakeMeProvider
+            ? [
+                {
+                  label: 'Make me provider and open note',
+                  onClick: () => handlers.onMakeMeProvider?.(chartVisit),
+                  disabledReason: !handlers.iAmProvider
+                    ? NOT_A_PROVIDER_REASON
+                    : handlers.myPractitionerId && chartVisit.attenderId === handlers.myPractitionerId
+                    ? ALREADY_PROVIDER_REASON
+                    : undefined,
+                },
+              ]
             : undefined,
       },
       {
@@ -199,13 +211,13 @@ export const buildJournalActions = (
     icon: <EventRepeatIcon />,
     href: followUpUrl(patient.patientId, chartVisit?.encounterId),
   });
-  if (visit) {
+  if (chartVisit) {
     actions.push({
       key: 'rx',
       label: 'Prescription',
-      tooltip: 'Add a prescription (available once the new eRx is released)',
+      tooltip: 'Prescription',
       icon: sidebarMenuIcons.Prescription,
-      disabledReason: RX_DISABLED_REASON,
+      href: erxUrl(chartVisit),
     });
   }
   return actions;
