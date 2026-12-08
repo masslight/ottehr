@@ -1,0 +1,15 @@
+import { CreateTaskDialog } from 'src/features/tasks/components/CreateTaskDialog';
+import { defineStory } from '../../harness/story';
+import { userMocks } from './shared-mocks';
+
+export default defineStory({
+  title: 'New task',
+  source: 'apps/ehr/src/features/tasks/components/CreateTaskDialog.tsx',
+  base: 'AppDialog',
+  kind: 'form',
+  where: 'Tasks board → "New Task" (also from the chart header and patient page)',
+  notes: 'Shown as opened from the Tasks board: empty form, no visit context.',
+  route: '/tasks',
+  mocks: userMocks,
+  render: () => <CreateTaskDialog open handleClose={() => undefined} />,
+});
