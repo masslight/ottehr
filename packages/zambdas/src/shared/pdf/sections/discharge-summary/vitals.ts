@@ -1,4 +1,5 @@
 import { mapVitalsToDisplay } from 'utils/lib/helpers/visit-note/map-vitals-to-display.helper';
+import { bmiAppliesOnDate, withoutBMIUnder24Months } from 'utils/lib/helpers/vitals/vitals-bmi.helper';
 import { getDotVisionScreeningLines } from 'utils/lib/helpers/vitals/vitals-vision.helper';
 import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import { VitalsVisionObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
@@ -6,16 +7,20 @@ import { compareDates } from 'utils/lib/utils/dateUtils';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
 import { PdfSection, VitalsDataInDischargeSummary } from '../../types';
 import { AllChartData } from '../../visit-details-pdf/types';
+import { VITAL_LABELS, vitalsNoteTexts } from '../visit-note/vitals';
 
 export const composeVitalsForDischargeSummary: DataComposer<
-  { allChartData: AllChartData },
+  { allChartData: AllChartData; timezone: string; birthDate?: string; visitStart?: string },
   VitalsDataInDischargeSummary
-> = ({ allChartData }) => {
+> = ({ allChartData, timezone, birthDate, visitStart }) => {
   const { additionalChartData } = allChartData;
 
-  const newestFirst = [...(additionalChartData?.vitalsObservations ?? [])].sort((a, b) =>
-    compareDates(a.lastUpdated, b.lastUpdated)
-  );
+  const newestFirst = withoutBMIUnder24Months(
+    additionalChartData?.vitalsObservations ?? [],
+    birthDate,
+    timezone,
+    visitStart
+  ).sort((a, b) => compareDates(a.lastUpdated, b.lastUpdated));
   const vitals = mapVitalsToDisplay(newestFirst, false);
 
   // The Vision grid cell should show the latest Snellen acuity reading only; DOT screening is
@@ -48,10 +53,11 @@ export const composeVitalsForDischargeSummary: DataComposer<
       weight: vitals?.['vital-weight']?.[0] ?? '',
       height: vitals?.['vital-height']?.[0] ?? '',
       headCircumference: vitals?.['vital-head-circumference']?.[0] ?? '',
-      bmi: vitals?.['vital-bmi']?.[0] ?? '',
+      bmi: bmiAppliesOnDate(birthDate, visitStart, timezone) ? vitals?.['vital-bmi']?.[0] ?? '' : undefined,
       vision: acuityDisplayLines[0] ?? '',
       dotVisionScreening: getDotVisionScreeningLines(latestDotEntry?.dotVisionScreening, { includeDocument: true }),
       lastMenstrualPeriod: vitals?.['vital-last-menstrual-period']?.[0] ?? '',
+      notes: vitalsNoteTexts(additionalChartData),
     },
   };
 };
@@ -76,13 +82,20 @@ export const createVitalsSectionForDischargeSummary = <
         ['Weight', data.vitals.weight],
         ['Height', data.vitals.height],
         ...(data.vitals.headCircumference ? [['Head circumference', data.vitals.headCircumference]] : []),
-        ['BMI', data.vitals.bmi],
+        ...(data.vitals.bmi !== undefined ? [['BMI', data.vitals.bmi]] : []),
       ];
-      const vitals = [
-        ...rightColumn.map((rightCell, index) => [...(leftColumn[index] ?? ['', '']), ...rightCell]),
-        ['Last Menstrual Period', data.vitals.lastMenstrualPeriod],
-        ['Vision', data.vitals.vision],
-      ].filter(([, value1, label2]) => label2 || value1);
+      const gridRows = Array.from({ length: Math.max(leftColumn.length, rightColumn.length) }, (_, index) => [
+        ...(leftColumn[index] ?? ['', '']),
+        ...(rightColumn[index] ?? []),
+      ]);
+      const rows = [
+        ...gridRows,
+        ...[
+          ['Last Menstrual Period', data.vitals.lastMenstrualPeriod],
+          ['Vision', data.vitals.vision],
+        ].filter(([, value]) => value),
+      ];
+      const vitals = rows.some(([, value1, , value2]) => value1 || value2) ? rows : [];
 
       const leftX = client.getLeftBound();
       const fullWidth = { leftBound: leftX, rightBound: client.getRightBound() };
@@ -183,13 +196,17 @@ export const createVitalsSectionForDischargeSummary = <
       client.setPageByIndex(rowStartPage);
       client.setY(rowStartY);
 
-      const dotLines = data.vitals.dotVisionScreening ?? [];
-      if (dotLines.length > 0) {
-        client.drawTextSequential('DOT Vision Screening', { ...styles.textStyles.bold, newLineAfter: true }, fullWidth);
-        dotLines.forEach((line) => {
-          client.drawTextSequential(line, { ...styles.textStyles.regular, newLineAfter: true }, fullWidth);
-        });
-      }
+      const drawBlock = (heading: string, lines: string[]): void => {
+        if (lines.length === 0) return;
+        client.drawTextSequential(heading, { ...styles.textStyles.bold, newLineAfter: true }, fullWidth);
+        lines
+          .flatMap((text) => text.split(/\r?\n/))
+          .forEach((line) => {
+            client.drawTextSequential(line, { ...styles.textStyles.regular, newLineAfter: true }, fullWidth);
+          });
+      };
+      drawBlock('DOT Vision Screening', data.vitals.dotVisionScreening ?? []);
+      drawBlock(VITAL_LABELS.notes, data.vitals.notes ?? []);
 
       client.drawSeparatedLine(styles.lineStyles.separator);
     },

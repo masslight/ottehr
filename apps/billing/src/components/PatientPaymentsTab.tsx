@@ -1,9 +1,9 @@
 import { Add as AddIcon } from '@mui/icons-material';
 import { Alert, Box, Button, Link, Tooltip, Typography } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { MouseEvent, ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { CreditCardBrandIcon } from 'ui-components/lib/components/CreditCardBrandIcon';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getRefundState, RefundChip } from 'ui-components/lib/components/PaymentRefundChip';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { paymentDayOf } from 'utils/lib/helpers/rcm/payment-day';
@@ -17,7 +17,7 @@ import { listBillingPatientAccountPayments } from '../api/api';
 import { useApiClients } from '../hooks/useAppClients';
 import { cardBrandName, formatDate } from '../utils/format';
 import { AddPatientPaymentDialog } from './AddPatientPaymentDialog';
-import { dataGridSlots, dataGridSx } from './BillingDataGrid';
+import { BillingDataTable } from './BillingDataTable';
 
 export const EHR_URL = import.meta.env.VITE_APP_EHR_URL;
 
@@ -90,12 +90,12 @@ function MethodCell({ payment }: { payment: BillingPatientAccountPayment }): Rea
   );
 }
 
-const columns: GridColDef<PaymentRow>[] = [
+const columns: DataTableColumn<PaymentRow>[] = [
   {
     field: 'dateISO',
     headerName: 'Payment Date',
     width: 150,
-    valueFormatter: (params: { value: string }) => formatDate(paymentDayOf(params.value)),
+    valueFormatter: (value: string) => formatDate(paymentDayOf(value)),
     // Sort by the displayed practice-local day, not the raw ISO string: date-only manual payments and
     // UTC timestamps would otherwise interleave across day boundaries.
     sortComparator: (a: string, b: string) => paymentDayOf(a).localeCompare(paymentDayOf(b)),
@@ -223,30 +223,19 @@ export function PatientPaymentsTab({
           {error}
         </Alert>
       )}
-      <DataGridPro
+      <BillingDataTable
         rows={rows}
         columns={columns}
         loading={loading}
         rowHeight={56}
         onRowClick={({ row }) => openPayment(row)}
-        // keyboard parity with onRowClick: Enter/Space on a focused cell opens the payment
-        onCellKeyDown={({ row }, event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          // keys pressed on the Encounter/Claim links inside a cell are the link's own
-          if ((event.target as HTMLElement).closest('a')) return;
-          event.preventDefault();
-          openPayment(row);
-        }}
         getRowClassName={({ row }) => (row.fhirPaymentNotificationId ? 'payment-row--linked' : '')}
-        disableRowSelectionOnClick
-        disableColumnMenu
         autoHeight
         hideFooter={rows.length <= PAGE_SIZE}
         pagination
         pageSizeOptions={[PAGE_SIZE, 50]}
         initialState={{ pagination: { paginationModel: { pageSize: PAGE_SIZE } } }}
-        slots={dataGridSlots()}
-        sx={{ ...dataGridSx, '& .payment-row--linked': { cursor: 'pointer' } }}
+        sx={{ '& .payment-row--linked': { cursor: 'pointer' } }}
       />
       {clinicalPatientId && (
         <AddPatientPaymentDialog

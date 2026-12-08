@@ -1,9 +1,10 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { randomUUID } from 'crypto';
-import { Communication, Patient, RelatedPerson, Task } from 'fhir/r4b';
+import { Appointment, Communication, Encounter, Location, Patient, RelatedPerson, Schedule, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { TASK_CATEGORY_IDENTIFIER } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import { PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
@@ -19,6 +20,7 @@ import {
   buildTextMessageTask,
   getAttachTextOperations,
   getTextTaskPatientId,
+  getVisitStarts,
   hasVisitToday,
   isInboundPatientSms,
   isTaskForCommunication,
@@ -56,8 +58,10 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     return lambdaResponse(200, { skipped: 'sender has no patient' });
   }
 
-  const [visits, openTextTasks] = await Promise.all([
+  const now = DateTime.now();
+  const [visits, visitsNearToday, openTextTasks] = await Promise.all([
     getVisits(oystehr, [patient]),
+    findVisitsNearToday(oystehr, patient.id, now),
     findOpenTextTasks(oystehr, patient.id),
   ]);
 
@@ -73,7 +77,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     return lambdaResponse(200, { taskId: openTask.id, attached: true });
   }
 
-  if (hasVisitToday(visits, DateTime.now())) {
+  if (hasVisitToday(visitsNearToday, now)) {
     return lambdaResponse(200, { skipped: 'patient has a visit today' });
   }
 
@@ -93,6 +97,35 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const ownsClaim = result.identifier?.some((id) => id.system === TEXT_TASK_CLAIM_SYSTEM && id.value === claimToken);
   return lambdaResponse(200, { taskId: result.id, alreadyProcessed: !ownsClaim || undefined });
 });
+
+/**
+ * The patient's visits from a day before to a day after now (UTC), which covers "today" in every
+ * location's timezone. getVisits returns only the latest few visits, so upcoming bookings could push
+ * today's visit out of it; this search has no such limit.
+ */
+async function findVisitsNearToday(
+  oystehr: ReturnType<typeof createClinicalOystehrClient>,
+  patientId: string,
+  now: DateTime
+): Promise<ReturnType<typeof getVisitStarts>> {
+  const resources = await getAllFhirSearchPages<Appointment | Encounter | Location | Schedule>(
+    {
+      resourceType: 'Appointment',
+      params: [
+        { name: '_tag', value: [OTTEHR_MODULE.TM, OTTEHR_MODULE.IP].join(',') },
+        { name: 'patient', value: `Patient/${patientId}` },
+        { name: 'date', value: `ge${now.toUTC().minus({ days: 1 }).toISO()}` },
+        { name: 'date', value: `le${now.toUTC().plus({ days: 1 }).toISO()}` },
+        { name: 'status:not', value: 'entered-in-error' },
+        { name: '_revinclude', value: 'Encounter:appointment' },
+        { name: '_include', value: 'Appointment:location' },
+        { name: '_revinclude:iterate', value: 'Schedule:actor' },
+      ],
+    },
+    oystehr
+  );
+  return getVisitStarts(resources);
+}
 
 /** The patient's open text tasks, newest first. Task inputs are not searchable, so the patient filter is in code. */
 async function findOpenTextTasks(

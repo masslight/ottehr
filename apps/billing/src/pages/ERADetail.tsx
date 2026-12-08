@@ -24,24 +24,31 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ERA_SOURCE } from 'utils/lib/types/data/billing/billing.constants';
 import { EraClaimListItem, EraDetailResponse, EraPayee } from 'utils/lib/types/data/billing/billing.types';
+import { ERA_SOURCE_LABELS, paymentMethodLabel } from 'utils/lib/types/data/billing/era';
 import { formatCurrency, formatTaxId } from 'utils/lib/utils/convert';
-import { downloadEraAttachment, getBillingEraDetail, unmatchClaimResponse, voidBillingEra } from '../api/api';
+import {
+  downloadEraAttachment,
+  getBillingEraDetail,
+  tagBillingEra,
+  unmatchClaimResponse,
+  voidBillingEra,
+} from '../api/api';
 import { AttachmentsSection } from '../components/attachments/AttachmentsSection';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ExportX12Dialog } from '../components/ExportX12Dialog';
 import { MatchClaimDialog } from '../components/MatchClaimDialog';
 import { ReadOnlySection } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
+import { TagAdder } from '../components/TagAdder';
 import { formatPatientResp } from '../constants/claimStatus';
-import { ERA_SOURCE_LABELS, paymentMethodLabel } from '../constants/era';
 import { useApiClients } from '../hooks/useAppClients';
 import { formatDate } from '../utils/format';
 
@@ -52,13 +59,13 @@ const payeeRows = (payee: EraPayee): { label: string; value: string }[] =>
     { label: 'Tax ID', value: payee.taxId ? formatTaxId(payee.taxId) : '' },
   ].filter((row) => row.value);
 
-const currencyCol = (field: string, headerName: string, width: number): GridColDef => ({
+const currencyCol = (field: string, headerName: string, width: number): DataTableColumn => ({
   field,
   headerName,
   width,
   align: 'right',
   headerAlign: 'right',
-  valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+  valueFormatter: (value: number) => formatCurrency(value),
 });
 
 export default function ERADetail(): ReactElement {
@@ -86,7 +93,7 @@ export default function ERADetail(): ReactElement {
   const [voidError, setVoidError] = useState<string | null>(null);
   const voided = era?.status === 'voided';
 
-  const claimColumns: GridColDef[] = [
+  const claimColumns: DataTableColumn[] = [
     {
       field: 'claimId',
       headerName: 'Claim ID',
@@ -117,7 +124,7 @@ export default function ERADetail(): ReactElement {
     currencyCol('posted', 'Posted', 100),
     {
       ...currencyCol('patientResp', 'Patient Resp', 110),
-      valueFormatter: (params: { value: number | null }) => formatPatientResp(params.value),
+      valueFormatter: (value: number | null) => formatPatientResp(value),
     },
     {
       // whether the remit claim is matched to a claim in the system; the FHIR outcome every ERA
@@ -125,7 +132,7 @@ export default function ERADetail(): ReactElement {
       field: 'matched',
       headerName: 'Status',
       width: 140,
-      valueGetter: (params: { row: EraClaimListItem }) => (params.row.matched ? 'Matched' : 'Unmatched'),
+      valueGetter: (_value: unknown, row: EraClaimListItem) => (row.matched ? 'Matched' : 'Unmatched'),
       renderCell: ({ row }) => (
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Chip
@@ -169,6 +176,30 @@ export default function ERADetail(): ReactElement {
   useEffect(() => {
     void fetchDetail();
   }, [fetchDetail]);
+
+  const [tagError, setTagError] = useState<string | null>(null);
+  const removeTag = useCallback(
+    async (tagName: string): Promise<void> => {
+      if (!oystehrZambda || !id) return;
+      setTagError(null);
+      try {
+        await tagBillingEra(oystehrZambda, { eraId: id, action: 'remove', tagName });
+      } catch (err) {
+        setTagError(getApiError({ error: err, defaultError: 'Failed to remove tag' }));
+        return;
+      }
+      await fetchDetail();
+    },
+    [oystehrZambda, id, fetchDetail]
+  );
+  const addTag = useCallback(
+    async (tagName: string): Promise<void> => {
+      if (!oystehrZambda || !id) return;
+      await tagBillingEra(oystehrZambda, { eraId: id, action: 'add', tagName });
+      await fetchDetail();
+    },
+    [oystehrZambda, id, fetchDetail]
+  );
 
   const filteredClaims = useMemo(() => {
     if (!era) return [];
@@ -261,6 +292,18 @@ export default function ERADetail(): ReactElement {
           >
             Export X12
           </Button>
+        )}
+      </Box>
+
+      <Box sx={{ ml: 5, mb: 2, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        {era.tags.map((tag) => (
+          <Chip key={tag} label={tag} size="small" onDelete={() => void removeTag(tag)} sx={{ borderRadius: '4px' }} />
+        ))}
+        <TagAdder existingTags={era.tags} onAdd={addTag} includeSystemTags={false} />
+        {tagError && (
+          <Typography variant="caption" color="error">
+            {tagError}
+          </Typography>
         )}
       </Box>
 
@@ -364,18 +407,14 @@ export default function ERADetail(): ReactElement {
               )}
             </Box>
 
-            <DataGridPro
+            <BillingDataTable
               rows={filteredClaims}
               columns={claimColumns}
               getRowId={(row) => row.claimId}
               onRowClick={(params) => navigate(`/eras/${id}/claims/${params.id}`)}
-              disableRowSelectionOnClick
-              disableColumnMenu
               autoHeight
               pageSizeOptions={[25, 50]}
               initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-              slots={dataGridSlots()}
-              sx={{ ...dataGridSx }}
             />
           </TabPanel>
         </TabContext>

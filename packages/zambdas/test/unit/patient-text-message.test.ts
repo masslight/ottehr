@@ -1,7 +1,7 @@
 import type { APIGatewayProxyResult } from 'aws-lambda';
-import { Communication, Patient, Task } from 'fhir/r4b';
+import { Appointment, Communication, Encounter, Location, Patient, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { TASK_LOCATION_SYSTEM } from 'utils/lib/fhir/constants';
+import { TASK_LOCATION_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Visit } from '../../src/shared/support-chat/request-task';
@@ -9,6 +9,7 @@ import type { ZambdaInput } from '../../src/shared/types/common';
 import {
   buildTextMessageTask,
   getAttachTextOperations,
+  getVisitStarts,
   hasVisitToday,
   isInboundPatientSms,
 } from '../../src/subscriptions/communication/patient-text-message/helpers';
@@ -49,11 +50,44 @@ const visitAt = (start: string, overrides: Partial<Visit> = {}): Visit => ({
   encounterId: 'enc-1',
   patient: PATIENT,
   location: { id: 'loc-1', name: 'Main Street' },
+  date: DateTime.fromISO(start, { zone: 'America/New_York' }).toFormat('MM/dd/yyyy'),
   label: 'Robert Hill 11/03/2026',
-  start,
-  timezone: 'America/New_York',
   ...overrides,
 });
+
+const startAt = (start: string, timezone = 'America/New_York'): { start: string; timezone: string } => ({
+  start,
+  timezone,
+});
+
+/** An Appointment search result (Appointment + Encounter + Location) like findVisitsNearToday's search returns. */
+const visitResources = (
+  start: string,
+  id = 'appt-today',
+  appointment: Partial<Appointment> = {}
+): (Appointment | Encounter | Location)[] => [
+  {
+    resourceType: 'Appointment',
+    id,
+    status: 'booked',
+    start,
+    participant: [{ actor: { reference: 'Patient/pat-1' }, status: 'accepted' }],
+    ...appointment,
+  },
+  {
+    resourceType: 'Encounter',
+    id: `enc-${id}`,
+    status: 'planned',
+    class: { code: 'AMB' },
+    appointment: [{ reference: `Appointment/${id}` }],
+    location: [{ location: { reference: 'Location/loc-la' } }],
+  },
+  {
+    resourceType: 'Location',
+    id: 'loc-la',
+    extension: [{ url: TIMEZONE_EXTENSION_URL, valueString: 'America/Los_Angeles' }],
+  },
+];
 
 const openTextTask = (): Task => ({
   ...buildTextMessageTask({
@@ -75,10 +109,22 @@ describe('patient-text-message helpers', () => {
 
   it('decides "visit today" in the visit location timezone', () => {
     const now = DateTime.fromISO('2026-11-07T23:30:00', { zone: 'America/New_York' }); // 04:30Z next day
-    expect(hasVisitToday([visitAt('2026-11-07T14:00:00.000Z')], now)).toBe(true);
-    expect(hasVisitToday([visitAt('2026-11-08T05:30:00.000Z', { timezone: 'America/Los_Angeles' })], now)).toBe(true);
-    expect(hasVisitToday([visitAt('2026-11-06T14:00:00.000Z')], now)).toBe(false);
+    expect(hasVisitToday([startAt('2026-11-07T14:00:00.000Z')], now)).toBe(true);
+    expect(hasVisitToday([startAt('2026-11-08T05:30:00.000Z', 'America/Los_Angeles')], now)).toBe(true);
+    expect(hasVisitToday([startAt('2026-11-06T14:00:00.000Z')], now)).toBe(false);
     expect(hasVisitToday([], now)).toBe(false);
+  });
+
+  it("reads each visit's start and its location timezone from the search; no Encounter or entered-in-error means no visit", () => {
+    expect(getVisitStarts(visitResources('2026-11-08T05:30:00.000Z'))).toEqual([
+      { start: '2026-11-08T05:30:00.000Z', timezone: 'America/Los_Angeles' },
+    ]);
+    expect(
+      getVisitStarts(visitResources('2026-11-08T05:30:00.000Z', 'appt-x', { status: 'entered-in-error' }))
+    ).toEqual([]);
+    expect(
+      getVisitStarts(visitResources('2026-11-08T05:30:00.000Z').filter((r) => r.resourceType !== 'Encounter'))
+    ).toEqual([]);
   });
 
   it('builds an unassigned patient-request task on the newest visit with its location, patient and the text as details', () => {
@@ -185,9 +231,18 @@ describe('patient-text-message subscription', () => {
     mockFhir.search.mockResolvedValue({ unbundle: () => [PATIENT] });
     mockFhir.create.mockImplementation(async (task: Task) => ({ ...task, id: 'task-new' }));
     mockFhir.patch.mockResolvedValue({});
-    mockGetAllPages.mockResolvedValue([]);
+    nearTodayResources = [];
+    openTasks = [];
+    mockGetAllPages.mockImplementation(async (params: { resourceType: string }) =>
+      params.resourceType === 'Task' ? openTasks : nearTodayResources
+    );
     mockGetVisits.mockResolvedValue([]);
   });
+
+  let nearTodayResources: (Appointment | Encounter | Location)[] = [];
+  let openTasks: Task[] = [];
+  const taskSearchParams = (): { name: string; value: string }[] =>
+    mockGetAllPages.mock.calls.find(([params]) => params.resourceType === 'Task')![0].params;
 
   it('ignores anything that is not an inbound patient text without touching FHIR', async () => {
     const result = await run(sms({ sender: { reference: 'Practitioner/p-1' } }));
@@ -220,6 +275,7 @@ describe('patient-text-message subscription', () => {
 
   it('creates no task when the patient has a visit today', async () => {
     mockGetVisits.mockResolvedValue([visitAt('2026-11-07T14:00:00.000Z')]);
+    nearTodayResources = visitResources('2026-11-07T17:00:00.000Z');
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-07T19:40:00.000Z'));
     try {
@@ -231,9 +287,49 @@ describe('patient-text-message subscription', () => {
     }
   });
 
+  it("finds today's visit even when getVisits' latest few are all later bookings", async () => {
+    // getVisits returns only the 5 latest visits; five upcoming bookings push today's out of it.
+    mockGetVisits.mockResolvedValue(
+      [1, 2, 3, 4, 5].map((month) =>
+        visitAt(`2027-0${month}-10T15:00:00.000Z`, { appointmentId: `appt-future-${month}` })
+      )
+    );
+    nearTodayResources = visitResources('2026-11-07T17:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-07T19:40:00.000Z'));
+    try {
+      const result = await run(sms());
+      expect(result.skipped).toBe('patient has a visit today');
+      expect(mockFhir.create).not.toHaveBeenCalled();
+      const [visitSearch] = mockGetAllPages.mock.calls.find(([params]) => params.resourceType === 'Appointment')!;
+      expect(visitSearch.params).toEqual(
+        expect.arrayContaining([
+          { name: 'patient', value: 'Patient/pat-1' },
+          { name: 'date', value: 'ge2026-11-06T19:40:00.000Z' },
+          { name: 'date', value: 'le2026-11-08T19:40:00.000Z' },
+        ])
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('creates a task when the only visit near today is tomorrow in its location', async () => {
+    nearTodayResources = visitResources('2026-11-08T17:00:00.000Z');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-07T19:40:00.000Z'));
+    try {
+      const result = await run(sms());
+      expect(result.taskId).toBe('task-new');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('adds the text to the open text task, even when the patient now has a visit today', async () => {
     mockGetVisits.mockResolvedValue([visitAt('2026-11-07T14:00:00.000Z')]);
-    mockGetAllPages.mockResolvedValue([openTextTask()]);
+    nearTodayResources = visitResources(DateTime.now().toUTC().toISO()!);
+    openTasks = [openTextTask()];
     const result = await run(sms({ id: 'comm-2' }));
     expect(result).toEqual({ taskId: 'task-open', attached: true });
     expect(mockFhir.create).not.toHaveBeenCalled();
@@ -252,14 +348,14 @@ describe('patient-text-message subscription', () => {
     otherPatientsTask.input = otherPatientsTask.input?.map((i) =>
       i.valueReference ? { ...i, valueReference: { reference: 'Patient/pat-9' } } : i
     );
-    mockGetAllPages.mockResolvedValue([otherPatientsTask]);
+    openTasks = [otherPatientsTask];
     const result = await run(sms());
     expect(result.taskId).toBe('task-new');
     expect(mockFhir.patch).not.toHaveBeenCalled();
   });
 
   it('is idempotent for a re-delivered Communication already on the open task', async () => {
-    mockGetAllPages.mockResolvedValue([openTextTask()]);
+    openTasks = [openTextTask()];
     const result = await run(sms({ id: 'comm-0' }));
     expect(result).toEqual({ taskId: 'task-open', alreadyProcessed: true });
     expect(mockFhir.patch).not.toHaveBeenCalled();
@@ -268,8 +364,7 @@ describe('patient-text-message subscription', () => {
 
   it('never reopens a completed task: completed tasks are not searched as open', async () => {
     await run(sms());
-    const [params] = mockGetAllPages.mock.calls[0];
-    expect(params.params).toEqual(
+    expect(taskSearchParams()).toEqual(
       expect.arrayContaining([
         { name: 'status', value: 'ready,in-progress' },
         { name: 'code', value: `${PATIENT_REQUEST_TASK.system}|${PATIENT_REQUEST_TASK.code.textMessage}` },

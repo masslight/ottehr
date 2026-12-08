@@ -1,14 +1,17 @@
 import { Operation } from 'fast-json-patch';
-import { Communication, Patient, Task } from 'fhir/r4b';
+import { Appointment, Communication, Location, Patient, Resource, Schedule, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { ZAP_SMS_MEDIUM_CODE } from 'utils/lib/fhir/chat';
 import { getMessageFromComm } from 'utils/lib/fhir/chat';
-import { TASK_INPUT_SYSTEM } from 'utils/lib/fhir/constants';
+import { TASK_INPUT_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { TIMEZONES } from 'utils/lib/types/constants';
 import { MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
+import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { Visit } from '../../../shared/support-chat/request-task';
 import { createTask } from '../../../shared/tasks';
+import { mapEncountersToAppointmentIds } from '../../../shared/visits';
 
 /** A text the patient (or their account holder) sent us: SMS medium, sender is an account RelatedPerson. */
 export const isInboundPatientSms = (communication: Communication): boolean =>
@@ -17,11 +20,46 @@ export const isInboundPatientSms = (communication: Communication): boolean =>
       communication.sender?.reference?.startsWith('RelatedPerson/')
   );
 
+/** A visit's start (ISO) and its location's timezone, for "is this visit today" checks. */
+export interface VisitStart {
+  start: string;
+  timezone: string;
+}
+
 /** Texts from a patient who is on today's tracking board (any location, any status) need no task. */
-export const hasVisitToday = (visits: Visit[], now: DateTime): boolean =>
+export const hasVisitToday = (visits: VisitStart[], now: DateTime): boolean =>
   visits.some((visit) =>
     DateTime.fromISO(visit.start, { zone: visit.timezone }).hasSame(now.setZone(visit.timezone), 'day')
   );
+
+/**
+ * The visits in an Appointment search (with its Encounters, Locations and the Locations' Schedules), each
+ * with its start and its location's timezone. Like the support chat's visit list, an appointment counts
+ * as a visit only once it has an Encounter, and entered-in-error appointments never count.
+ */
+export function getVisitStarts(resources: Resource[]): VisitStart[] {
+  const encounters = mapEncountersToAppointmentIds(resources);
+  return resources
+    .filter((resource): resource is Appointment => resource.resourceType === 'Appointment')
+    .filter(
+      (appointment) => appointment.status !== 'entered-in-error' && appointment.start && encounters[appointment.id!]
+    )
+    .map((appointment) => {
+      const locationId = getIdFromReference(encounters[appointment.id!].location?.[0]?.location?.reference, 'Location');
+      return { start: appointment.start!, timezone: getLocationTimezone(locationId, resources) };
+    });
+}
+
+function getLocationTimezone(locationId: string | undefined, resources: Resource[]): string {
+  const isVisitLocation = (resource: Resource): resource is Location | Schedule =>
+    (resource.resourceType === 'Location' && resource.id === locationId) ||
+    (resource.resourceType === 'Schedule' &&
+      Boolean((resource as Schedule).actor?.some((actor) => actor.reference === `Location/${locationId}`)));
+  const source = resources
+    .filter(isVisitLocation)
+    .find((resource) => resource.extension?.some((extension) => extension.url === TIMEZONE_EXTENSION_URL));
+  return source ? getTimezone(source) : TIMEZONES[0];
+}
 
 export const isTaskForCommunication = (task: Task, communicationId: string): boolean =>
   Boolean(task.basedOn?.some((reference) => reference.reference === `Communication/${communicationId}`));

@@ -359,6 +359,29 @@ describe('inline blanks', () => {
     expect(hand.tagName).toBe('SPAN');
   });
 
+  it('reads a multi-line text, read-only, with its line breaks and wrapping like the sentence', () => {
+    render(
+      <Sentence>
+        Instructions:{' '}
+        <TextBlank
+          label="instructions"
+          multiline
+          value={'After consent\nObserve 15 minutes'}
+          onChange={vi.fn()}
+          readOnly
+          dataTestId="instructions"
+        />
+      </Sentence>
+    );
+    const instructions = screen.getByTestId('instructions');
+
+    expect(instructions.textContent).toBe('After consent\nObserve 15 minutes');
+    expect(instructions).toHaveStyle({ whiteSpace: 'pre-wrap' });
+    // A one-line blank shares a no-break wrapper with its punctuation; in that wrapper long instructions ran past the
+    // edge of the card instead of wrapping.
+    expect(instructions.parentElement).not.toHaveStyle({ whiteSpace: 'nowrap' });
+  });
+
   it('renders numeric children as text', () => {
     render(
       <Sentence>
