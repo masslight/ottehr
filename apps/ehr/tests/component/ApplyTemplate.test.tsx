@@ -560,8 +560,6 @@ describe('ApplyTemplate', () => {
         expect.objectContaining({
           encounterId: 'test-encounter-id',
           templateName: 'Sore Throat',
-          // The exact template id is forwarded so duplicate-named templates resolve unambiguously.
-          templateId: 'template-1',
           sectionActions: {
             hpi: 'append',
             // moi section is hidden because the template carries no MOI content; the

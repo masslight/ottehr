@@ -19,33 +19,6 @@ describe('apply-template - validateRequestParameters', () => {
     expect(result.userToken).toBe('test-token');
   });
 
-  test('should accept and return an optional templateId', () => {
-    const body = {
-      ...validBody,
-      templateId: '7b3f6c1e-2d4a-4b8e-9f0a-1c2d3e4f5a6b',
-    };
-    const input = createMockZambdaInput(body, { secrets: createMockSecrets() });
-    const result = validateRequestParameters(input);
-
-    expect(result.templateId).toBe('7b3f6c1e-2d4a-4b8e-9f0a-1c2d3e4f5a6b');
-  });
-
-  test('should omit templateId when it is not provided', () => {
-    const input = createMockZambdaInput(validBody, { secrets: createMockSecrets() });
-    const result = validateRequestParameters(input);
-
-    expect(result.templateId).toBeUndefined();
-  });
-
-  test('should throw when templateId is not a valid UUID', () => {
-    const body = {
-      ...validBody,
-      templateId: 'not-a-uuid',
-    };
-    const input = createMockZambdaInput(body, { secrets: createMockSecrets() });
-    expect(() => validateRequestParameters(input)).toThrow();
-  });
-
   test('should return validated params with sectionActions', () => {
     const body = {
       ...validBody,

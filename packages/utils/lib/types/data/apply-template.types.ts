@@ -89,12 +89,6 @@ export interface TemplatePreviewApplyOptions {
 export interface ApplyTemplateZambdaInput {
   encounterId: string;
   templateName: string;
-  // The template List id, which uniquely identifies the template to apply. Template titles are not
-  // unique, so resolving a template by name alone can match more than one List and fail. The EHR
-  // always knows the exact template the provider picked (the preview is loaded by id), so it sends
-  // this and the server applies that specific template. Optional for older callers (e.g. scripts)
-  // that only know the name and rely on the title lookup.
-  templateId?: string;
   sectionActions?: TemplateSectionActions;
   // External lab orders require a payment method at create time, and templates
   // don't carry one (it's visit-specific). The preview dialog defaults a

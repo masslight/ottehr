@@ -14,7 +14,11 @@ import {
   ServiceRequest,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { chartDataTagSystem, GLOBAL_TEMPLATE_IN_PERSON_CODE_SYSTEM } from 'utils/lib/fhir/constants';
+import {
+  chartDataTagSystem,
+  GLOBAL_TEMPLATE_IN_PERSON_CODE_SYSTEM,
+  GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM,
+} from 'utils/lib/fhir/constants';
 import {
   makeOptimisticLockIfMatchHeader,
   resourceHasTagSystem,
@@ -42,6 +46,7 @@ import {
   OYSTEHR_LAB_OI_CODE_SYSTEM,
   PSC_HOLD_CONFIG,
 } from 'utils/lib/types/data/labs/labs.constants';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { v4 as uuidV4 } from 'uuid';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -98,12 +103,47 @@ export const index = wrapHandler(
   }
 );
 
+// Throws a 400 (APIErrorCode.ALREADY_EXISTS) when a global template already uses this name.
+//
+// The FHIR `title` string search is case-insensitive and matches from the start of the string, so it
+// can over-match (e.g. "Asthma" would match a search for "Asth"); we re-check the exact title in
+// code, trimmed and case-insensitively, so "ASTHMA" and "asthma " count as the same name. Results
+// are scoped to real global templates via the holder-list reverse chain (`_has:List:item:_tag`), the
+// same relationship apply-template keys on, rather than any List that happens to share the title.
+export const assertTemplateNameAvailable = async (oystehr: Oystehr, templateName: string): Promise<void> => {
+  const candidates = (
+    await oystehr.fhir.search<List>({
+      resourceType: 'List',
+      params: [
+        { name: 'title', value: templateName },
+        { name: '_has:List:item:_tag', value: `${GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM}|` },
+      ],
+    })
+  ).unbundle();
+
+  const normalizedName = templateName.trim().toLowerCase();
+  const nameIsTaken = candidates.some((list) => (list.title ?? '').trim().toLowerCase() === normalizedName);
+
+  if (nameIsTaken) {
+    throw {
+      code: APIErrorCode.ALREADY_EXISTS,
+      message: `A template named "${templateName}" already exists. Choose a different name, or update the existing template.`,
+    };
+  }
+};
+
 const performEffect = async (
   validatedInput: AdminCreateTemplateInput & Pick<ZambdaInput, 'secrets'>,
   oystehr: Oystehr
 ): Promise<AdminCreateTemplateOutput> => {
   const { encounterId, templateName } = validatedInput;
   const warnings: TemplateWarning[] = [];
+
+  // Reject up front if a template with this name already exists. Template titles aren't unique at
+  // the FHIR level, so without this two templates can be saved under the same name — which then
+  // breaks apply-template, whose lookup is by title (HOST-1262). Failing fast here also avoids doing
+  // the expensive encounter-bundle work for a create that can't succeed.
+  await assertTemplateNameAvailable(oystehr, templateName);
 
   // Fetch encounter with all related clinical resources
   const [initialEncounterBundle, dmeBillingProcedureIds] = await Promise.all([

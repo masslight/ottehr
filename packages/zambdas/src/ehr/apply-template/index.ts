@@ -40,7 +40,6 @@ import {
   isDiagnosisCondition,
   isPatientEducationCommunication,
   TemplateEncounterResource,
-  verifyIsTemplate,
 } from '../shared/template-helpers';
 import {
   applyExternalLabPlans,
@@ -94,59 +93,24 @@ const complexValidation = async (
   validatedInput: ApplyTemplateZambdaInput & Pick<ZambdaInput, 'secrets'>,
   oystehr: Oystehr
 ): Promise<ComplexValidationOutput> => {
-  const { templateName, templateId, encounterId } = validatedInput;
+  const { templateName, encounterId } = validatedInput;
 
-  // The template resolution and the encounter bundle fetch are independent, so run them in
+  // The template List search and the encounter bundle fetch are independent, so run them in
   // parallel. The encounter bundle search (by _id) also returns the Encounter itself, so we
   // pull it from there instead of issuing a separate Encounter GET.
-  const [templateList, encounterBundle] = await Promise.all([
-    resolveTemplateList(oystehr, { templateName, templateId }),
+  const [lists, encounterBundle] = await Promise.all([
+    oystehr.fhir
+      .search<List>({
+        resourceType: 'List',
+        params: [
+          { name: 'title', value: templateName },
+          { name: '_has:List:item:_tag', value: `${GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM}|` },
+          { name: '_revinclude', value: 'List:item' },
+        ],
+      })
+      .then((bundle) => bundle.unbundle()),
     getTemplateEncounterBundle(oystehr, encounterId),
   ]);
-
-  const encounter = encounterBundle.find(
-    (resource): resource is Encounter => resource.resourceType === 'Encounter' && resource.id === encounterId
-  );
-
-  if (!encounter) {
-    throw new Error(`No encounter found with id: ${encounterId}`);
-  }
-
-  return { templateList, encounter, encounterBundle };
-};
-
-// Resolves the single global template List to apply.
-//
-// Prefers templateId: template titles are NOT unique (nothing stops two templates being saved under
-// the same name), so resolving by title alone can return more than one List and fail — that's the
-// "Issue grabbing template with name: ... Number of templates returned: 2" error (HOST-1262). The
-// EHR always knows the exact template the provider picked (the preview dialog loads it by id), so
-// it sends templateId and we fetch that one List directly, confirming it really is a global
-// template via its code system (the same check admin-get-template-detail uses).
-//
-// Falls back to a title search for callers that only know the name (e.g. the synthetic-data
-// scripts). That path is unchanged and still throws when a title matches anything other than
-// exactly one global template.
-export const resolveTemplateList = async (
-  oystehr: Oystehr,
-  { templateName, templateId }: { templateName: string; templateId?: string }
-): Promise<List> => {
-  if (templateId) {
-    const templateList = await oystehr.fhir.get<List>({ resourceType: 'List', id: templateId });
-    verifyIsTemplate(templateList, templateId);
-    return templateList;
-  }
-
-  const lists = await oystehr.fhir
-    .search<List>({
-      resourceType: 'List',
-      params: [
-        { name: 'title', value: templateName },
-        { name: '_has:List:item:_tag', value: `${GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM}|` },
-        { name: '_revinclude', value: 'List:item' },
-      ],
-    })
-    .then((bundle) => bundle.unbundle());
 
   const globalTemplatesHolders = lists.filter(
     (list) => list.meta?.tag?.some((tag) => tag.system === GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM)
@@ -176,7 +140,15 @@ export const resolveTemplateList = async (
     );
   }
 
-  return templateLists[0];
+  const encounter = encounterBundle.find(
+    (resource): resource is Encounter => resource.resourceType === 'Encounter' && resource.id === encounterId
+  );
+
+  if (!encounter) {
+    throw new Error(`No encounter found with id: ${encounterId}`);
+  }
+
+  return { templateList: templateLists[0], encounter, encounterBundle };
 };
 
 const resolveSectionActions = (input?: TemplateSectionActions): ResolvedSectionActions => {

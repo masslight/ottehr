@@ -65,9 +65,6 @@ export const useApplyRecommendations = (): {
       const result = await applyTemplate(oystehrZambda, {
         encounterId,
         templateName: template.value,
-        // Apply by id so duplicate-named templates resolve to the exact one picked (titles aren't
-        // unique). templateName is still sent for logging and the legacy fallback.
-        templateId: template.id,
         sectionActions: rec.sectionActions,
         ...(rec.applyOptions?.externalLabs ? { externalLabs: rec.applyOptions.externalLabs } : {}),
       });

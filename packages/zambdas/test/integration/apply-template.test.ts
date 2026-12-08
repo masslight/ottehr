@@ -53,11 +53,10 @@ describe('apply-template integration — happy path', () => {
     await cleanup();
   });
 
-  it('applies a template to an encounter (by id)', async () => {
+  it('applies a template to an encounter', async () => {
     const response = await oystehrZambdas.zambda.execute({
       id: 'apply-template',
       templateName,
-      templateId,
       encounterId: base.encounter.id,
     });
     expect(response.output).toBeDefined();
@@ -95,75 +94,5 @@ describe('apply-template integration — happy path', () => {
     expect(comments[0]).toMatchObject({ field: 'ros-constitutional-comment', note: 'Fever since Tuesday' });
     expect(comments[0].value).toBeUndefined();
     expect(ros.find((obs) => obs.field === 'ros-constitutional-fever-reports')).toMatchObject({ value: true });
-  });
-});
-
-// Regression for HOST-1262: two templates can be saved under the same name (nothing enforces
-// unique titles), and resolving by name alone then fails with "Number of templates returned: 2".
-// Applying by templateId resolves the exact template and succeeds.
-describe('apply-template integration — duplicate template names', () => {
-  let oystehrZambdas: Oystehr;
-  let base: InsertFullAppointmentDataBaseResult;
-  let cleanup: () => Promise<void>;
-  let duplicateName: string;
-  let firstTemplateId: string;
-  let secondTemplateId: string;
-
-  beforeAll(async () => {
-    const setup = await setupIntegrationTest('apply-template.test.ts', M2MClientMockType.provider);
-    oystehrZambdas = setup.oystehrTestUserM2M;
-    cleanup = setup.cleanup;
-    base = await insertInPersonAppointmentBase(setup.oystehr, setup.processId);
-    await oystehrZambdas.zambda.execute({
-      id: 'SAVE-CHART-DATA',
-      encounterId: base.encounter.id,
-      rosObservations: [{ field: 'ros-constitutional-fever-reports', label: 'Fever', value: true }],
-    });
-
-    // Two templates, same title — the shape that makes the name-only lookup ambiguous.
-    duplicateName = `IT Dup ${randomUUID().slice(0, 8)}`;
-    const first = await oystehrZambdas.zambda.execute({
-      id: 'admin-create-template',
-      encounterId: base.encounter.id,
-      templateName: duplicateName,
-    });
-    firstTemplateId = (first.output as { templateId: string }).templateId;
-    const second = await oystehrZambdas.zambda.execute({
-      id: 'admin-create-template',
-      encounterId: base.encounter.id,
-      templateName: duplicateName,
-    });
-    secondTemplateId = (second.output as { templateId: string }).templateId;
-  }, 60_000);
-
-  afterAll(async () => {
-    for (const templateId of [firstTemplateId, secondTemplateId]) {
-      try {
-        if (templateId) await oystehrZambdas.zambda.execute({ id: 'admin-delete-template', templateId });
-      } catch {
-        // best-effort
-      }
-    }
-    await cleanup();
-  });
-
-  it('applies by templateId when two templates share the same name', async () => {
-    const response = await oystehrZambdas.zambda.execute({
-      id: 'apply-template',
-      templateName: duplicateName,
-      templateId: secondTemplateId,
-      encounterId: base.encounter.id,
-    });
-    expect(response.output).toBeDefined();
-  });
-
-  it('fails resolving by name alone when two templates share the same name', async () => {
-    await expect(
-      oystehrZambdas.zambda.execute({
-        id: 'apply-template',
-        templateName: duplicateName,
-        encounterId: base.encounter.id,
-      })
-    ).rejects.toThrow();
   });
 });

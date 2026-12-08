@@ -9,11 +9,7 @@ import {
   Procedure,
   ServiceRequest,
 } from 'fhir/r4b';
-import {
-  chartDataTagSystem,
-  GLOBAL_TEMPLATE_IN_PERSON_CODE_SYSTEM,
-  GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM,
-} from 'utils/lib/fhir/constants';
+import { chartDataTagSystem } from 'utils/lib/fhir/constants';
 import { CODE_SYSTEM_ICD_10 } from 'utils/lib/helpers/rcm/constants';
 import { DefaultExamComponentsConfig } from 'utils/lib/ottehr-config/examination/default-components.config';
 import { DiagnosisDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
@@ -31,7 +27,6 @@ import { collectDxClaimedByLabPlans } from '../../src/ehr/apply-template/helpers
 import {
   collectCptCodesFromApplicableActivityDefinitions,
   makeCreateRequests,
-  resolveTemplateList,
 } from '../../src/ehr/apply-template/index';
 import { validateRequestParameters } from '../../src/ehr/apply-template/validateRequestParameters';
 import { ZambdaInput } from '../../src/shared/types/common';
@@ -1385,82 +1380,5 @@ describe('makeCreateRequests — patient education Communication filtering', () 
     const requests = makeCreateRequests(makeSimpleCptEncounter(), templateList, [], actions, new Set(), new Set(), []);
 
     expect(getCommunicationPostRequests(requests)).toHaveLength(0);
-  });
-});
-
-describe('Apply Template - resolveTemplateList', () => {
-  // A valid global template List: carries the in-person template code system that verifyIsTemplate checks.
-  const makeTemplate = (id: string, title: string): List => ({
-    resourceType: 'List',
-    id,
-    status: 'current',
-    mode: 'working',
-    title,
-    code: { coding: [{ system: GLOBAL_TEMPLATE_IN_PERSON_CODE_SYSTEM, code: 'default' }] },
-  });
-
-  // The holder List that references templates by id; it carries the meta tag the title search keys on.
-  const makeHolder = (templateIds: string[]): List => ({
-    resourceType: 'List',
-    id: 'holder',
-    status: 'current',
-    mode: 'working',
-    meta: { tag: [{ system: GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM }] },
-    entry: templateIds.map((id) => ({ item: { reference: `List/${id}` } })),
-  });
-
-  // Minimal Oystehr stand-in exposing only the two FHIR methods resolveTemplateList uses.
-  const makeOystehr = (handlers: { get?: (id: string) => Promise<List>; search?: () => List[] }): any => ({
-    fhir: {
-      get: async ({ id }: { id: string }) => {
-        if (!handlers.get) throw new Error('unexpected get');
-        return handlers.get(id);
-      },
-      search: async () => ({ unbundle: () => (handlers.search ? handlers.search() : []) }),
-    },
-  });
-
-  test('resolves the exact template by id even when another template shares the title', async () => {
-    // Two "ASTHMA" templates exist — the case that makes the title lookup throw.
-    const wanted = makeTemplate('asthma-1', 'ASTHMA');
-    const oystehr = makeOystehr({
-      get: async (id) => (id === 'asthma-1' ? wanted : makeTemplate(id, 'ASTHMA')),
-      // The title search must NOT be consulted when a templateId is supplied.
-      search: () => {
-        throw new Error('title search should not run when templateId is provided');
-      },
-    });
-
-    const result = await resolveTemplateList(oystehr, { templateName: 'ASTHMA', templateId: 'asthma-1' });
-    expect(result.id).toBe('asthma-1');
-  });
-
-  test('throws when the id resolves to a List that is not a global template', async () => {
-    const notATemplate: List = { resourceType: 'List', id: 'x', status: 'current', mode: 'working', title: 'ASTHMA' };
-    const oystehr = makeOystehr({ get: async () => notATemplate });
-
-    await expect(resolveTemplateList(oystehr, { templateName: 'ASTHMA', templateId: 'x' })).rejects.toThrow(
-      /not a global template/
-    );
-  });
-
-  test('falls back to the title search when no templateId is given (single match)', async () => {
-    const template = makeTemplate('asthma-1', 'ASTHMA');
-    const holder = makeHolder(['asthma-1']);
-    const oystehr = makeOystehr({ search: () => [template, holder] });
-
-    const result = await resolveTemplateList(oystehr, { templateName: 'ASTHMA' });
-    expect(result.id).toBe('asthma-1');
-  });
-
-  test('title search still throws on duplicate names when no templateId is given', async () => {
-    const t1 = makeTemplate('asthma-1', 'ASTHMA');
-    const t2 = makeTemplate('asthma-2', 'ASTHMA');
-    const holder = makeHolder(['asthma-1', 'asthma-2']);
-    const oystehr = makeOystehr({ search: () => [t1, t2, holder] });
-
-    await expect(resolveTemplateList(oystehr, { templateName: 'ASTHMA' })).rejects.toThrow(
-      /Number of templates returned: 2/
-    );
   });
 });

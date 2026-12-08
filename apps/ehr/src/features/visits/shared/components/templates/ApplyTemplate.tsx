@@ -124,9 +124,6 @@ export const ApplyTemplate: React.FC = () => {
         const result = await applyTemplate(oystehrZambda, {
           encounterId: encounter.id,
           templateName: pendingTemplate.value,
-          // Apply by id so duplicate-named templates resolve to the exact one the provider picked
-          // (titles aren't unique). templateName is still sent for logging and the legacy fallback.
-          templateId: pendingTemplate.id,
           sectionActions,
           ...(options?.externalLabs ? { externalLabs: options.externalLabs } : {}),
         });
