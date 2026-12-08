@@ -231,6 +231,7 @@ export function WriteOffsSection({
             const defaultParty = writeOffPartyForArStage(arStage);
             reset({
               ...EMPTY_WRITE_OFF_FORM,
+              amount: balance > 0 ? balance.toFixed(2) : '',
               party: defaultParty,
               // reset keeps an unchanged party, so the payer effect may not run again
               payer: defaultParty === 'nio' ? nioPayerOptions[0]?.id ?? '' : '',

@@ -11,14 +11,11 @@
 import { IN_PERSON_LOCATIONS } from './population/archetypes';
 import { arg } from './shared/cli';
 import { findClinicalLocationByName } from './shared/locations';
-import { createOystehrFromEnv, need, searchAllPages } from './shared/oystehr-client';
+import { createOystehrFromEnv, need } from './shared/oystehr-client';
+import { findGlobalTemplateLists } from './shared/templates';
 
 const ENV = arg('--env', 'demo');
 
-const TEMPLATE_CODE_SYSTEMS = [
-  'https://fhir.ottehr.com/CodeSystem/global-template-in-person',
-  'https://fhir.ottehr.com/CodeSystem/global-template-telemed',
-];
 const MED_NAME_SYSTEM = 'virtual-medication-identifier-name-system';
 const IN_HOUSE_LAB_TAG = 'in-house-lab-test-definition';
 
@@ -99,13 +96,8 @@ function report(label: string, want: string[], have: string[]): { ok: number; mi
   }
   if (schedOk && !locResult.missing.length) console.log('     Schedules: present for both.');
 
-  // Templates — paginate ALL Lists (a common type) and filter by the global-template
-  // code system (not _tag, and not the 300-cap, which both under-count).
-  const allLists = await searchAllPages<any>(o, 'List', []);
-  const tmplTitles = allLists
-    .filter((l: any) => (l.code?.coding ?? []).some((c: any) => TEMPLATE_CODE_SYSTEMS.includes(c.system)))
-    .map((l: any) => l.title);
-  report('Progress-note templates', REQUIRED.templates, tmplTitles.filter(Boolean));
+  const tmplTitles = (await findGlobalTemplateLists(o)).flatMap((l) => (l.title ? [l.title] : []));
+  report('Progress-note templates', REQUIRED.templates, tmplTitles);
 
   // In-house labs
   const labs = await search('ActivityDefinition', [{ name: '_tag', value: IN_HOUSE_LAB_TAG }]);
