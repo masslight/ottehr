@@ -60,6 +60,7 @@ export enum APIErrorCode {
   CLAIM_SEARCH_TOO_BROAD = 4344,
   VERSION_HISTORY_UNAVAILABLE = 4345,
   PATIENT_SEARCH_TOO_BROAD = 4346,
+  CUSTOM_FOLDERS_CATALOG_BUSY = 4347,
   // 44xx
   EXTERNAL_LAB_GENERAL = 4400,
   MISSING_NLM_API_KEY_ERROR = 4401,
@@ -92,6 +93,7 @@ export enum APIErrorCode {
   ERA_VOID_INCOMPLETE = 4507,
   EHR_PAYMENT_RESERVATION_NOT_FOUND = 4508,
   BILLING_INVOICE_CONFLICT = 4509,
+  TERMINAL_READER_BUSY = 4510,
 
   // 50xx
   MISCONFIGURED_ENVIRONMENT = 5000,
@@ -370,6 +372,12 @@ export const VERSION_HISTORY_UNAVAILABLE_ERROR: APIError = {
   code: APIErrorCode.VERSION_HISTORY_UNAVAILABLE,
   statusCode: 503,
   message: 'The version history is temporarily unavailable. Please try again in a few seconds.',
+};
+
+export const CUSTOM_FOLDERS_CATALOG_BUSY_ERROR: APIError = {
+  code: APIErrorCode.CUSTOM_FOLDERS_CATALOG_BUSY,
+  statusCode: 409,
+  message: 'The folder list was being changed by someone else at the same time. Please try again.',
 };
 
 export const APPOINTMENT_CANT_BE_IN_PAST_ERROR = {
@@ -656,6 +664,16 @@ export const SPECIFIC_STRIPE_PAYMENT_ERROR = (message: string): APIError => {
     message,
   };
 };
+
+export const TERMINAL_READER_BUSY_ERROR: APIError = {
+  code: APIErrorCode.TERMINAL_READER_BUSY,
+  statusCode: 409,
+  message:
+    'The card reader is busy with something else right now. Finish or cancel whatever is in progress on the reader, then try again.',
+};
+
+export const isStripeTerminalReaderBusyError = (stripeError: unknown): boolean =>
+  (stripeError as { code?: unknown } | undefined)?.code === 'terminal_reader_busy';
 
 export const parseStripeError = (stripeError: any): APIError => {
   if (stripeError?.type === 'StripeCardError' && stripeError?.decline_code) {

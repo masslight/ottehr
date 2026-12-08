@@ -41,12 +41,13 @@ export const RULE_OPERATORS = [
   'notMatches',
   'exists',
   'notExists',
+  'itemMatches',
 ] as const;
 export type RuleOperator = (typeof RULE_OPERATORS)[number];
 export const RuleOperatorSchema = z.enum(RULE_OPERATORS);
 
 // Operator groupings shared by the evaluator and the rule-builder UI.
-export const NO_VALUE_OPERATORS: readonly RuleOperator[] = ['exists', 'notExists'];
+export const NO_VALUE_OPERATORS: readonly RuleOperator[] = ['exists', 'notExists', 'itemMatches'];
 export const MULTI_VALUE_OPERATORS: readonly RuleOperator[] = ['in', 'notIn'];
 // Operators whose value is a fragment of the property (substring/prefix). Value validation only
 // requires a non-empty value for these — a partial NPI or ZIP is a legitimate fragment — whereas
@@ -122,6 +123,10 @@ export const RULE_OPERATOR_METADATA: Record<RuleOperator, RuleOperatorMetadata> 
   },
   exists: { label: 'is present', description: 'The property has a (non-empty) value on the claim.' },
   notExists: { label: 'is empty', description: 'The property is missing or empty on the claim.' },
+  itemMatches: {
+    label: 'matches conditions',
+    description: 'An item of the given type in the claim matches the conditions.',
+  },
 };
 
 export const RULE_LOGIC = ['and', 'or'] as const;
@@ -136,6 +141,7 @@ export const RULE_ACTION_TYPE = {
   updateServiceLines: 'updateServiceLines',
   removeServiceLines: 'removeServiceLines',
   applyChargeMasterPrices: 'applyChargeMasterPrices',
+  copyMemberIdToGroupNumber: 'copyMemberIdToGroupNumber',
   submitClaim: 'submitClaim',
   noop: 'noop',
 } as const;
@@ -149,7 +155,7 @@ export type RuleConditionValue = z.output<typeof ConditionValueSchema>;
 // --- Condition (recursive: a `group` nests conditions) ---
 export type RuleCondition =
   | { type: 'all' }
-  | { type: 'field'; field: string; operator: RuleOperator; value?: RuleConditionValue }
+  | { type: 'field'; field: string; operator: RuleOperator; value?: RuleConditionValue; itemCondition?: RuleCondition }
   | { type: 'group'; logic: RuleLogic; conditions: RuleCondition[] };
 
 export const RuleConditionSchema: z.ZodType<RuleCondition> = z.lazy(() =>
@@ -160,6 +166,7 @@ export const RuleConditionSchema: z.ZodType<RuleCondition> = z.lazy(() =>
       field: z.string().min(1),
       operator: RuleOperatorSchema,
       value: ConditionValueSchema.optional(),
+      itemCondition: RuleConditionSchema.optional(),
     }),
     z.object({
       type: z.literal(RULE_CONDITION_TYPE.group),
@@ -282,6 +289,10 @@ export type RuleAction =
   // Re-prices the matching lines from the best applicable charge master (resolved by the engine at
   // apply time from the claim's billing type and date of service).
   | { type: 'applyChargeMasterPrices'; match: ServiceLineMatch }
+  // Copies the member ID of the claim's coverage at the given insurance position into that same
+  // coverage's group number. Worker's comp claims carry the WC claim number in the member ID field,
+  // while payers expect it as the group number.
+  | { type: 'copyMemberIdToGroupNumber'; insurance: RulesEngineInsurance }
   | {
       type: 'submitClaim';
       submissionType: RulesEngineSubmissionType;
@@ -317,6 +328,10 @@ export const RuleActionSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal(RULE_ACTION_TYPE.removeServiceLines), match: ServiceLineMatchSchema }),
   z.object({ type: z.literal(RULE_ACTION_TYPE.applyChargeMasterPrices), match: ServiceLineMatchSchema }),
+  z.object({
+    type: z.literal(RULE_ACTION_TYPE.copyMemberIdToGroupNumber),
+    insurance: z.enum(RULES_ENGINE_INSURANCES),
+  }),
   // maybe a wrapper schema that is also a discriminated union
   z.object({
     type: z.literal(RULE_ACTION_TYPE.submitClaim),

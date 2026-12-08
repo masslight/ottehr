@@ -3,6 +3,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Claim, Invoice, Organization, PaymentNotice, PaymentReconciliation, Person, RelatedPerson } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { getClaimNonInsurancePayer, getCoveragePlanType } from 'utils/lib/fhir/billing';
+import { getBillingInvoiceClaims, getBillingInvoiceKind, isInvoicePastDue } from 'utils/lib/fhir/billing-invoice';
 import { SubscriberRelationship } from 'utils/lib/fhir/constants';
 import {
   getCoding,
@@ -21,7 +22,7 @@ import {
   CODE_SYSTEM_CLAIM_ACCIDENT_DATE_CODE,
   CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
 } from 'utils/lib/helpers/rcm/constants';
-import { asEraClaimStatusCode, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
+import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { GetClaimDetailInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import {
   BillingPolicyHolderSummary,
@@ -36,34 +37,32 @@ import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import {
-  extractClaimResponseAmounts,
-  extractRemitAdjustments,
-  fetchClaimEraLinks,
+  claimNioPaymentFromNotice,
   fetchClaimFirstSubmittedDate,
-  fetchClaimResponsesByClaimIds,
+  fetchNioPaymentsByClaimIds,
   fetchPatientPaymentsByEncounterIds,
-  sortClaimResponsesByRecency,
   summarizeClaimPayments,
   sumPatientPayments,
   toClaimPatientPayment,
 } from '../claim-amounts';
 import { getClaimServiceDate } from '../claim-search';
-import { buildEraRemitServiceLines } from '../era-remits';
-import { fetchClaimInvoices, toBillingInvoiceSummary } from '../invoices';
+import { fetchClaimInvoices, getInvoiceStatusDatesAndAmount } from '../invoices';
 import { getCLIA } from '../service-facility.helpers';
 import {
+  buildClaimRemits,
   CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM,
+  ClinicalPatientIds,
   CODE_SYSTEM_NUBC_REVENUE,
   copySourceId,
   createBillingClient,
   createEraReadClient,
   ERA_ICN_EXTENSION,
-  ERA_STATUS_CODE_EXTENSION,
   EXTENSION_CLAIM_ADMISSION_TYPE_CODE,
   EXTENSION_CLAIM_MEDICARE_SECONDARY_CODE,
   EXTENSION_CLAIM_PATIENT_DISCHARGE_STATUS,
   EXTENSION_CLAIM_POINT_OF_ORIGIN_CODE,
   fetchClaimGraph,
+  fetchErasForClaim,
   fhirName,
   formatAddress,
   getClaimBillType,
@@ -78,6 +77,7 @@ import {
   getTaxonomy,
   readClaimItemDrug,
   readClaimItemOrderingProvider,
+  resolveClinicalPatientIds,
   resolvedPayerId,
   resolvePayersByRef,
   toAddressParts,
@@ -135,15 +135,17 @@ export async function performEffect(
   // payments, and its non-insurance payer (when stamped)
   const [
     otherClaims,
-    claimResponsesByClaimId,
+    { claimResponses, paymentReconciliationById, paymentReconciliationIdByClaimResponseId },
     firstSubmittedDate,
     paymentsByEncounter,
     nonInsurancePayer,
     writeOffResources,
     invoices,
+    nioPaymentsByClaimId,
+    clinicalPatientIds,
   ] = await Promise.all([
     fetchOtherClaims(oystehr, patient?.id, claimId),
-    fetchClaimResponsesByClaimIds(oystehr, [claimId]),
+    fetchErasForClaim(oystehr, claimId),
     fetchClaimFirstSubmittedDate(untaggedClient, claimId),
     encounterId
       ? fetchPatientPaymentsByEncounterIds(oystehr, [encounterId])
@@ -153,20 +155,18 @@ export async function performEffect(
     isOttehrBillingInvoicingInBillingApp(params.secrets)
       ? fetchClaimInvoices(oystehr, claimId)
       : Promise.resolve<Invoice[]>([]),
+    fetchNioPaymentsByClaimIds(oystehr, [claimId]),
+    patient ? resolveClinicalPatientIds({ oystehr, patient }) : Promise.resolve<ClinicalPatientIds>({}),
   ]);
-  const claimResponses = sortClaimResponsesByRecency(claimResponsesByClaimId.get(claimId) ?? []);
-  const { paymentReconciliations, paymentReconciliationIdByClaimResponseId } = await fetchClaimEraLinks(
-    oystehr,
-    claimResponses
-  );
-  const paymentReconciliationById = new Map(
-    paymentReconciliations.map((paymentReconciliation) => [paymentReconciliation.id ?? '', paymentReconciliation])
-  );
 
   const patientPaymentNotices = paymentsByEncounter.get(encounterId) ?? [];
   const patientPaid = sumPatientPayments(patientPaymentNotices);
   const patientPayments = patientPaymentNotices
     .map(toClaimPatientPayment)
+    .sort((a, b) => b.paymentDate.localeCompare(a.paymentDate));
+  const nioPaymentNotices = nioPaymentsByClaimId.get(claimId) ?? [];
+  const nioPayments = nioPaymentNotices
+    .map(claimNioPaymentFromNotice)
     .sort((a, b) => b.paymentDate.localeCompare(a.paymentDate));
 
   const writeOffsTotal = sumWriteOffs(writeOffResources);
@@ -179,7 +179,9 @@ export async function performEffect(
     tertiaryCoverage?.payor?.[0]?.reference,
     quaternaryCoverage?.payor?.[0]?.reference,
     ...claimResponses.map((cr) => cr.insurer?.reference),
-    ...paymentReconciliations.map((paymentReconciliation) => paymentReconciliation.paymentIssuer?.reference),
+    ...[...paymentReconciliationById.values()].map(
+      (paymentReconciliation) => paymentReconciliation.paymentIssuer?.reference
+    ),
   ]);
   const insurer = claim.insurer?.reference ? payersByRef.get(claim.insurer.reference) : undefined;
   const payerClaimControlNumber = getPayerClaimControlNumber(claim, 'primary');
@@ -197,35 +199,24 @@ export async function performEffect(
   const quaternaryPayerClaimControlNumber = getPayerClaimControlNumber(claim, 'quaternary');
 
   const billed = claim.total?.value ?? 0;
-  const payments = summarizeClaimPayments(claimResponses, billed, patientPaid, writeOffsTotal);
-  const remits = [...claimResponses].reverse().map((cr) => {
-    const amounts = extractClaimResponseAmounts(cr);
-    const era = paymentReconciliationById.get(paymentReconciliationIdByClaimResponseId.get(cr.id ?? '') ?? '');
-    // the ERA's paymentIssuer outranks ClaimResponse.insurer, which a manual match may have corrupted
-    const issuerRef = era?.paymentIssuer?.reference;
-    const payer =
-      (issuerRef ? payersByRef.get(issuerRef) : undefined) ??
-      (cr.insurer?.reference ? payersByRef.get(cr.insurer.reference) : undefined);
-    return {
-      claimResponseId: cr.id ?? '',
-      date: cr.created ?? '',
-      payerName: payer?.name ?? cr.insurer?.display ?? '',
-      eraStatusCode: asEraClaimStatusCode(
-        cr.extension?.find((ext) => ext.url === ERA_STATUS_CODE_EXTENSION)?.valueString
-      ),
-      allowed: amounts.allowed ?? null,
-      paid: amounts.paid,
-      patientResp: amounts.patientResp ?? null,
-      adjustments: extractRemitAdjustments(cr),
-      paymentReconciliationId: era?.id ?? '',
-      checkNumber: era ? getEraCheckNumber(era) ?? '' : '',
-      checkDate: era?.paymentDate ?? '',
-      serviceLines: buildEraRemitServiceLines(cr, claim),
-    };
-  });
+  const payments = summarizeClaimPayments(
+    claimResponses,
+    billed,
+    patientPaid,
+    writeOffsTotal,
+    sumPatientPayments(nioPaymentNotices)
+  );
+  const remits = await buildClaimRemits(
+    oystehr,
+    claim,
+    claimResponses,
+    paymentReconciliationIdByClaimResponseId,
+    paymentReconciliationById,
+    payersByRef
+  );
   const paymentMillis = (paymentReconciliation: PaymentReconciliation): number =>
     DateTime.fromISO(paymentReconciliation.paymentDate ?? paymentReconciliation.created ?? '').toMillis() || 0;
-  const insurancePayments = [...paymentReconciliations]
+  const insurancePayments = [...paymentReconciliationById.values()]
     .sort((a, b) => paymentMillis(b) - paymentMillis(a))
     .map((paymentReconciliation) => {
       // paymentIssuer may be missing (process-era) or carry an unresolvable id (the 835's GS/ISA
@@ -284,6 +275,8 @@ export async function performEffect(
     patientGender: patient?.gender ?? '',
     patientId: patient?.id ?? '',
     patientOriginalId: copySourceId(patient) ?? '',
+    patientClinicalId: clinicalPatientIds.clinicalId ?? '',
+    patientFriendlyId: clinicalPatientIds.clinicalFriendlyId ?? '',
     patientAddress: formatAddress(patientAddr),
     patientAddressParts: toAddressParts(patientAddr),
     coverageFhirId: coverage?.id ?? '',
@@ -370,6 +363,7 @@ export async function performEffect(
     insurancePaid: payments.insurancePaid,
     patientResp: payments.patientResp,
     patientPaid: payments.patientPaid,
+    nioPaid: payments.nioPaid,
     writeOffsTotal: payments.writeOffsTotal,
     balance: payments.balance,
     adjudicated: payments.adjudicated,
@@ -377,8 +371,18 @@ export async function performEffect(
     remits,
     insurancePayments,
     patientPayments,
+    nioPayments,
     writeOffs,
-    invoices: invoices.map(toBillingInvoiceSummary),
+    // An NIO invoice covers several claims, so each claim shows only its own amount.
+    invoices: invoices.map((invoice) => {
+      const kind = getBillingInvoiceKind(invoice);
+      return {
+        ...getInvoiceStatusDatesAndAmount(invoice),
+        amount: (getBillingInvoiceClaims(invoice).find((line) => line.claimId === claimId)?.amountCents ?? 0) / 100,
+        kind,
+        pastDue: kind === 'nio' && isInvoicePastDue(invoice, DateTime.now().toISODate()!),
+      };
+    }),
     otherClaims,
     tags: (claim.meta?.tag ?? [])
       .filter((t) => t.system === CLAIM_TAG_SYSTEM)

@@ -5,7 +5,7 @@ import { Context } from 'aws-lambda';
  * result. Use instead of `Promise.all` whenever the item count is driven by patient data: a record
  * with hundreds of documents would otherwise open hundreds of simultaneous requests.
  *
- * Rejects as soon as any worker rejects. Work already in flight is not cancelled, so a caller that
+ * Rejects as soon as any worker rejects and starts no further items. Work already in flight is not cancelled, so a caller that
  * needs to stop early should check its own budget inside the worker.
  */
 export async function mapWithConcurrency<T, R>(
@@ -20,7 +20,12 @@ export async function mapWithConcurrency<T, R>(
     for (;;) {
       const index = nextIndex++;
       if (index >= items.length) return;
-      results[index] = await worker(items[index], index);
+      try {
+        results[index] = await worker(items[index], index);
+      } catch (error) {
+        nextIndex = items.length;
+        throw error;
+      }
     }
   };
 

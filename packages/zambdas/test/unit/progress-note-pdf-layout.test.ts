@@ -122,6 +122,42 @@ describe('visit note PDF layout — golden chart data', () => {
     expect([...bodySizes].sort()).toEqual([10, 12]);
   });
 
+  it('titles the referrals like every other section, below the plan', async () => {
+    const withReferrals = await renderAndCapture(
+      composeProgressNoteData({
+        ...input,
+        referrals: [
+          {
+            id: 'referral-1',
+            specialty: 'Cardiologist',
+            reason: 'Palpitations',
+            urgency: 'routine',
+            whatIsAsked: 'evaluate-and-treat',
+            whoSchedules: 'patient',
+            responseRequested: false,
+            status: 'not-sent',
+          },
+        ],
+      })
+    );
+    const drawnAs = (text: string): DrawnText => {
+      const match = withReferrals.find((item) => item.text === text);
+      expect(match, `"${text}" is drawn`).toBeDefined();
+      return match!;
+    };
+    const pages = [...new Set(withReferrals.map((item) => item.page))];
+    const isBelow = (lower: DrawnText, upper: DrawnText): boolean =>
+      pages.indexOf(lower.page) > pages.indexOf(upper.page) || (lower.page === upper.page && lower.y < upper.y);
+
+    expect(drawnAs('Referrals').size).toBe(drawnAs('Plan').size);
+    expect(drawnAs('Referrals').size).toBe(14);
+    expect(drawnAs('Cardiologist').size).toBe(12);
+    expect(drawnAs('Recipient: patient to choose').size).toBe(12);
+    expect(isBelow(drawnAs('Referrals'), drawnAs('Plan'))).toBe(true);
+    expect(isBelow(drawnAs('Upcoming Visits'), drawnAs('Referrals'))).toBe(true);
+    expect(drawn.some((item) => item.text === 'Referrals')).toBe(false);
+  });
+
   it("shows the guardian's paperwork phone, as the old patient section did, before the patient's own", () => {
     const withPhones = (guardianNumber: string | undefined, patientPhone: string | undefined): string | undefined =>
       composeProgressNoteData({

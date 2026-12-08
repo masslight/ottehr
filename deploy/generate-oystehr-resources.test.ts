@@ -239,6 +239,101 @@ describe('generate-oystehr-resources', () => {
       });
     });
 
+    describe('core resource overrides', () => {
+      const coreApps: SpecFile = {
+        'schema-version': '2025-09-25',
+        apps: {
+          PATIENT_PORTAL: { name: 'Core Patient Portal', mfaEnabled: false },
+          OTTEHR_EHR: { name: 'Core EHR', shouldSendInviteEmail: true },
+        },
+      };
+      const ehrWithMfa: SpecFile = {
+        'schema-version': '2025-09-25',
+        apps: { OTTEHR_EHR: { name: 'Customer EHR', mfaEnabled: true } },
+      };
+
+      const setupMocks = (files: Record<string, SpecFile>): void => {
+        mockFsForSuccess();
+        vi.mocked(fs.readdir).mockImplementation(async (dirPath) => {
+          const dir = String(dirPath);
+          return Object.keys(files)
+            .filter((file) => file.startsWith(`${dir}/`) && !file.slice(dir.length + 1).includes('/'))
+            .map((file) => createMockDirent(file.slice(dir.length + 1), true)) as never;
+        });
+        vi.mocked(fs.stat).mockImplementation(async (dirPath) => {
+          if (Object.keys(files).some((file) => file.startsWith(`${String(dirPath)}/`))) {
+            return { isDirectory: () => true } as Awaited<ReturnType<typeof fs.stat>>;
+          }
+          throw createEnoentError();
+        });
+        vi.mocked(fs.readFile).mockImplementation(async (filePath) => {
+          const pathStr = String(filePath);
+          if (pathStr in files) return JSON.stringify(files[pathStr]);
+          if (pathStr.includes('.env/')) return JSON.stringify({});
+          throw new Error(`Unexpected file read: ${pathStr}`);
+        });
+      };
+
+      const generatedApps = (): Record<string, any> => {
+        const call = vi.mocked(fs.writeFile).mock.calls.find((args) => String(args[0]) === '/output/apps.tf.json');
+        expect(call).toBeDefined();
+        return JSON.parse(String(call![1])).resource.oystehr_application;
+      };
+
+      it('replaces a core resource with the one of the same key from the config directory', async () => {
+        setupMocks({ '/config/oystehr-core/apps.json': coreApps, '/config/oystehr/apps.json': ehrWithMfa });
+
+        await generateOystehrResources(createTestArgs());
+
+        expect(generatedApps().OTTEHR_EHR).toEqual({
+          name: 'Customer EHR',
+          mfa_enabled: true,
+          allowed_callback_urls: [],
+          allowed_logout_urls: [],
+          allowed_web_origins_urls: [],
+          allowed_cors_origins_urls: [],
+        });
+      });
+
+      it('keeps the core resources the config directory does not redefine', async () => {
+        setupMocks({ '/config/oystehr-core/apps.json': coreApps, '/config/oystehr/apps.json': ehrWithMfa });
+
+        await generateOystehrResources(createTestArgs());
+
+        expect(Object.keys(generatedApps()).sort()).toEqual(['OTTEHR_EHR', 'PATIENT_PORTAL']);
+        expect(generatedApps().PATIENT_PORTAL.name).toBe('Core Patient Portal');
+      });
+
+      it('replaces a core resource with the one from the environment-specific directory', async () => {
+        setupMocks({
+          '/config/oystehr-core/apps.json': coreApps,
+          '/config/oystehr/env/local/apps.json': ehrWithMfa,
+        });
+
+        await generateOystehrResources(createTestArgs());
+
+        expect(generatedApps().OTTEHR_EHR.mfa_enabled).toBe(true);
+        expect(generatedApps().PATIENT_PORTAL.name).toBe('Core Patient Portal');
+      });
+
+      it('leaves core resources untouched when nothing redefines them', async () => {
+        setupMocks({ '/config/oystehr-core/apps.json': coreApps });
+
+        await generateOystehrResources(createTestArgs());
+
+        expect(generatedApps().OTTEHR_EHR.name).toBe('Core EHR');
+        expect(generatedApps().OTTEHR_EHR.mfa_enabled).toBeUndefined();
+      });
+
+      it('still rejects the same key defined twice outside the core directory', async () => {
+        setupMocks({ '/config/oystehr/apps.json': ehrWithMfa, '/config/oystehr/env/local/apps.json': ehrWithMfa });
+
+        await expect(generateOystehrResources(createTestArgs())).rejects.toThrow(
+          'has duplicate resource name "OTTEHR_EHR" in resource type: apps'
+        );
+      });
+    });
+
     describe('schema version validation', () => {
       it('throws error when specs have different schema versions', async () => {
         const spec1: SpecFile = { 'schema-version': '2025-09-25', zambdas: {} };

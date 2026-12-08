@@ -7,15 +7,16 @@ import ContactPageOutlinedIcon from '@mui/icons-material/ContactPageOutlined';
 import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import EventBusyOutlinedIcon from '@mui/icons-material/EventBusyOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import PersonRemoveOutlinedIcon from '@mui/icons-material/PersonRemoveOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import SubdirectoryArrowRightIcon from '@mui/icons-material/SubdirectoryArrowRight';
+import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
   Button,
   Checkbox,
-  Grid,
+  GridLegacy as Grid,
   ListItemIcon,
   Menu,
   MenuItem,
@@ -57,6 +58,7 @@ import ReportIssueDialog from 'src/components/dialogs/ReportIssueDialog';
 import { SendFormDialog } from 'src/components/dialogs/SendFormDialog';
 import InsuranceCardOrientationHint from 'src/components/InsuranceCardOrientationHint';
 import PatientBalances from 'src/components/PatientBalances';
+import RotateCardButton from 'src/components/RotateCardButton';
 import { RoundedButton } from 'src/components/RoundedButton';
 import { ScannerModal } from 'src/components/ScannerModal';
 import { getInPersonUrlByAppointmentType } from 'src/features/visits/in-person/routing/helpers';
@@ -94,7 +96,7 @@ import { resolveServiceCategoryAbbreviation } from 'utils/lib/helpers/helpers';
 import { FormPlacement } from 'utils/lib/helpers/practice-managed-questionnaires';
 import { hasReturningPatientTag } from 'utils/lib/helpers/screening-questions/new-patient.helper';
 import { BOOKING_CONFIG, ServiceCategoryCode } from 'utils/lib/ottehr-config/booking';
-import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
+import { VisitStatusLabel, VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
 import { PatientAccountResponse } from 'utils/lib/types/api/patient-account';
 import { UpdateVisitDetailsInput } from 'utils/lib/types/api/update-visit-details.types';
 import { GetVisitFaxHistoryOutput } from 'utils/lib/types/api/visit-details/visit-details.types';
@@ -125,11 +127,13 @@ import {
   ActivityLogData,
   ActivityName,
   formatActivityLogs,
+  formatLastModified,
   formatNotesHistory,
   getAppointmentAndPatientHistory,
   NoteHistory,
   resolveStaffNames,
 } from '../helpers/activityLogsUtils';
+import { handleChangeInPersonVisitStatus } from '../helpers/inPersonVisitStatusUtils';
 import { getLegacyDataUrl } from '../helpers/legacyData';
 import { useApiClients } from '../hooks/useAppClients';
 import useEvolveUser from '../hooks/useEvolveUser';
@@ -739,8 +743,8 @@ export default function VisitDetailsPage(): ReactElement {
     if (bookingOpts.length > 0) return bookingOpts;
     return fhirBackedCats.find((sc) => sc.code === serviceCategory)?.config?.reasonsForVisit ?? [];
   }, [encounter, serviceCategory, fhirBackedCats]);
-  const nameLastModifiedOld = formatLastModifiedTag('name', patient, locationTimeZone);
-  const dobLastModifiedOld = formatLastModifiedTag('dob', patient, locationTimeZone);
+  const nameLastModifiedOld = formatLastModifiedTag('name', patient, DateTime.local().zoneName);
+  const dobLastModifiedOld = formatLastModifiedTag('dob', patient, DateTime.local().zoneName);
 
   const getAppointmentType = (appointmentType: FhirAppointmentType | undefined): string => {
     return appointmentType === 'prebook'
@@ -752,17 +756,13 @@ export default function VisitDetailsPage(): ReactElement {
       : '';
   };
 
-  const { nameLastModified, dobLastModified } = useMemo(() => {
-    let nameLastModified: string | undefined;
-    let dobLastModified: string | undefined;
-    if (activityLogs) {
-      const nameChangelog = activityLogs.find((log) => log.activityName === ActivityName.nameChange);
-      if (nameChangelog) nameLastModified = `${nameChangelog.activityDateTime} by ${nameChangelog.activityBy}`;
-      const dobChangeLog = activityLogs.find((log) => log.activityName === ActivityName.dobChange);
-      if (dobChangeLog) dobLastModified = `${dobChangeLog.activityDateTime} by ${dobChangeLog.activityBy}`;
-    }
-    return { nameLastModified, dobLastModified };
-  }, [activityLogs]);
+  const { nameLastModified, dobLastModified } = useMemo(
+    () => ({
+      nameLastModified: formatLastModified(activityLogs?.find((log) => log.activityName === ActivityName.nameChange)),
+      dobLastModified: formatLastModified(activityLogs?.find((log) => log.activityName === ActivityName.dobChange)),
+    }),
+    [activityLogs]
+  );
 
   const getAndSetHistoricResources = useCallback(
     async ({ logs, notes }: { logs?: boolean; notes?: boolean }) => {
@@ -807,6 +807,25 @@ export default function VisitDetailsPage(): ReactElement {
       setStatus(undefined);
     }
   }, [appointment, encounter, isInPerson]);
+
+  const visitStatusMutation = useMutation({
+    mutationFn: async (updatedStatus: VisitStatusWithoutUnknown) => {
+      if (!encounter?.id) {
+        throw new Error('Missing required data');
+      }
+      await handleChangeInPersonVisitStatus({ encounterId: encounter.id, updatedStatus }, oystehrZambda);
+    },
+    onSuccess: async () => {
+      await refetchVisitDetails();
+      getAndSetHistoricResources({ logs: true }).catch((error) =>
+        console.error('error getting activity logs after visit status update', error)
+      );
+    },
+    onError: (error) => {
+      console.error('Error changing visit status:', error);
+      enqueueSnackbar('An error occurred. Please try again.', { variant: 'error' });
+    },
+  });
 
   // page HTML
   const handleCancelDialogOpen = (): void => {
@@ -1058,13 +1077,14 @@ export default function VisitDetailsPage(): ReactElement {
   // Clean photo-ID thumbnail rendered in the "Patient summary" section HEADER (right-aligned, next to
   // the title), threaded down through PatientAccountComponent -> AboutPatientContainer. Same treatment
   // as the insurance cards: front image + enlarge affordance only; clicking opens the non-modal
-  // FloatingCardPreview (front/back toggle lives there — no OCR/rotate for the ID, so no
-  // previewHeaderActions). Remove-and-reload is wired the same as the insurance cards. An ID with no
-  // image gets a compact upload/scan affordance instead.
+  // FloatingCardPreview (front/back toggle and rotate control live there; the ID has no OCR
+  // orientation hint, so just the bare rotate button). Each face rotates its own DocumentReference.
+  // Remove-and-reload is wired the same as the insurance cards. An ID with no image gets a compact
+  // upload/scan affordance instead.
   const photoIdCardSlot = (
     <CardThumbnail
       item={idCards}
-      title="ID Card"
+      title="Photo ID"
       appointmentID={appointmentID}
       filesMutator={filesMutation}
       uploadingFileType={uploadingFileType}
@@ -1074,6 +1094,12 @@ export default function VisitDetailsPage(): ReactElement {
       backFileType="photo-id-back"
       handleDeleteClick={handleDeleteClick}
       deletingFileId={deletingFileId}
+      previewHeaderActions={(face) => (
+        <RotateCardButton
+          documentReferenceId={face === 'front' ? idCards.frontId : idCards.backId}
+          onRotated={refetchFileData}
+        />
+      )}
     />
   );
 
@@ -1111,7 +1137,7 @@ export default function VisitDetailsPage(): ReactElement {
   );
 
   const consentAttestationSaveButton = (
-    <LoadingButton
+    <Button
       data-testid={dataTestIds.visitDetailsPage.consentAttestationSaveButton}
       onClick={async () => {
         await bookingDetailsMutation
@@ -1136,7 +1162,7 @@ export default function VisitDetailsPage(): ReactElement {
       disabled={!hasConsentChanged}
     >
       Save
-    </LoadingButton>
+    </Button>
   );
 
   const consentAttestationFooter = consentAttested !== null && (
@@ -1342,6 +1368,38 @@ export default function VisitDetailsPage(): ReactElement {
                         <EventBusyOutlinedIcon fontSize="small" />
                       </ListItemIcon>
                       Cancel Visit
+                    </MenuItem>
+                  )}
+                  {status === 'pending' && (
+                    <MenuItem
+                      data-testid={dataTestIds.visitDetailsPage.noShowMenuItem}
+                      disabled={visitStatusMutation.isPending}
+                      onClick={() => {
+                        setActionsMenuAnchor(null);
+                        visitStatusMutation.mutate('no show');
+                      }}
+                      sx={DESTRUCTIVE_MENU_ITEM_SX}
+                    >
+                      <ListItemIcon sx={MENU_ITEM_ICON_SX}>
+                        <PersonRemoveOutlinedIcon fontSize="small" />
+                      </ListItemIcon>
+                      No Show
+                    </MenuItem>
+                  )}
+                  {status === 'no show' && (
+                    <MenuItem
+                      data-testid={dataTestIds.visitDetailsPage.returnToArrivedMenuItem}
+                      disabled={visitStatusMutation.isPending}
+                      onClick={() => {
+                        setActionsMenuAnchor(null);
+                        visitStatusMutation.mutate('arrived');
+                      }}
+                      sx={MENU_ITEM_SX}
+                    >
+                      <ListItemIcon sx={MENU_ITEM_ICON_SX}>
+                        <UndoOutlinedIcon fontSize="small" />
+                      </ListItemIcon>
+                      Return to “Arrived”
                     </MenuItem>
                   )}
                 </Menu>
@@ -1928,14 +1986,14 @@ export default function VisitDetailsPage(): ReactElement {
               >
                 Cancel
               </Button>
-              <LoadingButton
+              <Button
                 variant="contained"
                 onClick={handleConfirmPendingSave}
                 loading={pendingSaveIsRunning}
                 data-testid={dataTestIds.dialog.proceedButton}
               >
                 Save
-              </LoadingButton>
+              </Button>
             </Box>
           }
         />

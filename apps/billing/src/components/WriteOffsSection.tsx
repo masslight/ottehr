@@ -39,6 +39,7 @@ import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, FormProvider, useForm } from 'react-hook-form';
 import { AddClaimWriteOffInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { ClaimDetailResponse, ClaimWriteOff } from 'utils/lib/types/data/billing/billing.types';
+import { AR_STAGE } from 'utils/lib/types/data/billing/claim-status';
 import { NonPatientWriteOffReasons, PatientWriteOffReasons } from 'utils/lib/types/data/billing/write-off-reasons';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { AMOUNT_TOO_SMALL_MESSAGE, REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
@@ -60,6 +61,28 @@ interface WriteOffForm {
   note: string;
 }
 
+const EMPTY_WRITE_OFF_FORM: WriteOffForm = {
+  amount: '',
+  party: '',
+  payer: '',
+  date: '',
+  reason: '',
+  note: '',
+};
+
+export function writeOffPartyForArStage(arStage: string | undefined): string {
+  switch (arStage) {
+    case AR_STAGE.insurancePayer:
+      return 'insurance';
+    case AR_STAGE.patient:
+      return 'patient';
+    case AR_STAGE.nonInsurancePayer:
+      return 'nio';
+    default:
+      return '';
+  }
+}
+
 export function WriteOffsSection({
   claimId,
   writeOffs,
@@ -72,8 +95,9 @@ export function WriteOffsSection({
   tertiaryPayerId,
   quaternaryPayerName,
   quaternaryPayerId,
+  arStage,
   refetchClaim,
-}: { claimId: string; refetchClaim: () => Promise<void> } & Pick<
+}: { claimId: string; arStage?: string; refetchClaim: () => Promise<void> } & Pick<
   ClaimDetailResponse,
   | 'writeOffs'
   | 'balance'
@@ -93,14 +117,7 @@ export function WriteOffsSection({
   const [menu, setMenu] = useState<{ anchor: HTMLElement; row: ClaimWriteOff } | null>(null);
   const [voiding, setVoiding] = useState<ClaimWriteOff | null>(null);
   const methods = useForm<WriteOffForm>({
-    defaultValues: {
-      amount: '',
-      party: '',
-      payer: '',
-      date: '',
-      reason: '',
-      note: '',
-    },
+    defaultValues: EMPTY_WRITE_OFF_FORM,
   });
   const { control, handleSubmit, reset, setValue, watch } = methods;
   const amount = watch('amount');
@@ -159,7 +176,11 @@ export function WriteOffsSection({
           variant="contained"
           startIcon={<AddIcon fontSize="small" />}
           onClick={() => {
-            reset();
+            reset({
+              ...EMPTY_WRITE_OFF_FORM,
+              amount: balance > 0 ? balance.toFixed(2) : '',
+              party: writeOffPartyForArStage(arStage),
+            });
             setAddModalOpen(true);
           }}
         >
