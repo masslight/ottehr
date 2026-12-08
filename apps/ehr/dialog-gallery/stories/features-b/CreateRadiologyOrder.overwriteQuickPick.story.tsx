@@ -22,6 +22,6 @@ export default defineStory({
     await user.click(await screen.findByLabelText('Quick Picks'));
     await user.click(await screen.findByRole('menuitem', { name: /Add or Update Quick Pick/ }));
     await user.click(await screen.findByRole('button', { name: 'Save Quick Pick' }));
-    await screen.findByText('Update existing quick pick?');
+    await screen.findByText(/^update existing quick pick\?$/i);
   },
 });

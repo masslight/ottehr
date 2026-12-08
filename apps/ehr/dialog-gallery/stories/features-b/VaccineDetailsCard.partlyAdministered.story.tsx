@@ -17,6 +17,6 @@ export default defineStory({
   play: async ({ user, screen }) => {
     await screen.findByDisplayValue('U7421AA', undefined, { timeout: 10000 });
     await user.click(await screen.findByRole('button', { name: 'Partly Administered' }));
-    await screen.findByText('Order partly administered');
+    await screen.findByText(/^order partly administered$/i);
   },
 });

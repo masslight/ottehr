@@ -19,6 +19,6 @@ export default defineStory({
   ),
   play: async ({ user, screen }) => {
     await screen.findByText('Olivia Bennett', { exact: false }, { timeout: 10000 });
-    await user.click(screen.getByRole('button', { name: 'Mark All as Not Duplicates' }));
+    await user.click(screen.getByRole('button', { name: /^mark all as not duplicates$/i }));
   },
 });

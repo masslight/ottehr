@@ -11,6 +11,6 @@ export default defineStory({
   render: () => <RemoveCardOnFileDialog open onClose={() => undefined} onRemove={() => undefined} />,
   play: async ({ user, screen }) => {
     await user.click(screen.getByRole('button', { name: 'Remove Card on File' }));
-    await screen.findByText('Confirm card removal');
+    await screen.findByText(/^confirm card removal$/i);
   },
 });

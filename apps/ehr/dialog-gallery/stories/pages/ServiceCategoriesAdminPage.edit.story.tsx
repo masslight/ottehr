@@ -12,7 +12,7 @@ export default defineStory({
   render: () => <ServiceCategoriesPageWithHeaderSlot />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByText('Sports Physical', {}, { timeout: 10000 }));
-    await screen.findByText('Edit service');
+    await screen.findByText(/^edit service$/i);
   },
   notes: 'One admin-managed service returned by a mocked list zambda; dialog opened on that row.',
 });

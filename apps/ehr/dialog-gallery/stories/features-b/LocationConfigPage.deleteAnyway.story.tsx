@@ -1,3 +1,4 @@
+import { within } from '@testing-library/dom';
 import LocationConfigPage from 'src/features/locations/LocationConfigPage';
 import { RESOURCE_HAS_DEPENDENTS_ERROR } from 'utils/lib/types/errors';
 import { defineStory } from '../../harness/story';
@@ -25,7 +26,9 @@ export default defineStory({
   render: () => <LocationConfigPage />,
   play: async ({ user, screen }) => {
     await user.click(await screen.findByRole('button', { name: 'Delete location' }, { timeout: 10000 }));
-    await user.click(await screen.findByRole('button', { name: 'Delete Location' }));
-    await screen.findByText('Delete anyway?');
+    // The confirm button reads "Delete Location" on this branch and "Delete" on develop.
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /^delete( location)?$/i }));
+    await screen.findByText(/^delete anyway\?$/i);
   },
 });

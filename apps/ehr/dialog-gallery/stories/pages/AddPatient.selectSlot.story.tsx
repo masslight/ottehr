@@ -80,7 +80,8 @@ export default defineStory({
     // Let the location picker finish loading so the prefilled location is settled before submitting.
     await new Promise((r) => setTimeout(r, 1500));
     await user.click(screen.getByTestId('add-button'));
-    await waitFor(() => screen.getByText('Select date and time'), { timeout: 5000 });
+    // The title differs between versions ("Please select a date and time" on develop); the message does not.
+    await waitFor(() => screen.getByText('To continue, please select an available appointment.'), { timeout: 5000 });
   },
   notes:
     'Reached through the scheduled follow-up entry (patient, location, visit type and service prefilled via router state; one mocked Location); a reason is picked and the form submitted with no slot chosen, which is what opens this dialog.',

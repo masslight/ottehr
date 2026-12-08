@@ -44,7 +44,7 @@ export default defineStory({
     await user.type(await screen.findByLabelText(/Diagnosis/), 'pharyng');
     await user.click(await screen.findByText(/J02\.9/, undefined, { timeout: 8000 }));
     await user.click(screen.getByRole('button', { name: 'Generate' }));
-    await screen.findByText('Review patient education', undefined, { timeout: 8000 });
+    await screen.findByText(/^review patient education$/i, undefined, { timeout: 8000 });
   },
   notes: 'Same dialog as step 1 after "Generate"; ICD search and the AI generation zambda are mocked.',
 });

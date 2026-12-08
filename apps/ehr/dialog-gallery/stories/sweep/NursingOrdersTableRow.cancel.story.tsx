@@ -32,6 +32,6 @@ export default defineStory({
   ),
   play: async ({ user, screen }) => {
     await user.click(await screen.findByAltText('delete icon'));
-    await screen.findByText('Cancel nursing order');
+    await screen.findByText(/^cancel nursing order$/i);
   },
 });
