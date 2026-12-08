@@ -1,3 +1,4 @@
+import { otherColors } from '@ehrTheme/colors';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -14,7 +15,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dataTestIds } from '../../src/constants/data-test-ids';
 import InventoryAdminPage from '../../src/features/admin/inventory/InventoryAdminPage';
 
-const locations = { isSuccess: true, data: [{ id: 'loc-a', name: 'Main Street' }] };
+const locations = {
+  isSuccess: true,
+  data: [
+    { id: 'loc-a', name: 'Main Street' },
+    { id: 'loc-b', name: 'Oak Avenue' },
+  ],
+};
 
 vi.mock('src/api/api', () => ({ listMedicationInventory: vi.fn(), adjustMedicationInventory: vi.fn() }));
 vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {} }) }));
@@ -40,6 +47,7 @@ const lot = (overrides: Partial<InventoryLotRow>): InventoryLotRow => ({
 const drug = (overrides: Partial<InventoryDrugRow>): InventoryDrugRow => ({
   medicationId: 'med-a',
   name: 'Albuterol Sulfate (1mg)',
+  type: 'medication',
   countedAs: 'tablet',
   use: 'single-use',
   onHand: 0,
@@ -186,6 +194,71 @@ describe('Inventory admin page', () => {
     expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a'), inventoryPage.lotRow('lot-empty')]);
   });
 
+  describe('expanding a medication', () => {
+    const buttonIn = (rowTestId: string): HTMLElement | null =>
+      within(screen.getByTestId(rowTestId)).queryByRole('button');
+
+    it('offers to expand a medication of a clinic that has lots there, and not one that has none', async () => {
+      renderPage();
+      await screen.findByTestId(inventoryPage.medicationRow('med-a'));
+
+      expect(buttonIn(inventoryPage.medicationRow('med-a'))).toHaveAccessibleName('Expand');
+      expect(buttonIn(inventoryPage.medicationRow('med-o'))).not.toBeInTheDocument();
+      expect(onHandCell(inventoryPage.medicationRow('med-o'))).toHaveTextContent(/^0 vials$/);
+    });
+
+    it('expands a medication whose lots are all empty, to Count and Adjust on them', async () => {
+      renderPage(() => ({
+        drugs: [drug({ lots: [lot({ id: 'lot-empty', lotNumber: 'OLD1', onHand: 0, status: 'inactive' })] })],
+        entries: [],
+      }));
+      await expandAlbuterol();
+      await userEvent.click(screen.getByRole('button', { name: 'Show 1 empty lot' }));
+
+      expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a'), inventoryPage.lotRow('lot-empty')]);
+      expect(screen.getByTestId(inventoryPage.countButton('lot-empty'))).toBeEnabled();
+      expect(screen.getByTestId(inventoryPage.adjustButton('lot-empty'))).toBeEnabled();
+    });
+
+    it('does not leave a medication expanded after switching to a clinic where it has no lots', async () => {
+      renderPage((view) => ({
+        drugs: [view.view === 'location' && view.locationId === 'loc-a' ? albuterol : drug({})],
+        entries: [],
+      }));
+      await expandAlbuterol();
+      expect(screen.getByTestId(inventoryPage.medicationRow('med-a'))).toHaveStyle({
+        backgroundColor: otherColors.apptHover,
+      });
+
+      await userEvent.click(within(screen.getByTestId(inventoryPage.locationSelect)).getByRole('combobox'));
+      await userEvent.click(await screen.findByRole('option', { name: 'Oak Avenue' }));
+
+      await waitFor(() => expect(buttonIn(inventoryPage.medicationRow('med-a'))).not.toBeInTheDocument());
+      expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a')]);
+      expect(screen.getByTestId(inventoryPage.medicationRow('med-a'))).not.toHaveStyle({
+        backgroundColor: otherColors.apptHover,
+      });
+    });
+
+    it('expands a medication with no stock at any clinic to its clinics in the all clinics view', async () => {
+      localStorage.removeItem('selectedLocation');
+      renderPage(() => ({
+        drugs: [
+          {
+            ...ondansetron,
+            locations: [{ locationId: 'loc-a', locationName: 'Main Street', onHand: 0, reorderLevel: 5, markers: [] }],
+          },
+        ],
+        entries: [],
+      }));
+      await userEvent.click(
+        within(await screen.findByTestId(inventoryPage.medicationRow('med-o'))).getByRole('button', { name: 'Expand' })
+      );
+
+      expect(screen.getByRole('row', { name: /Main Street/ })).toHaveTextContent('reorder at 5');
+    });
+  });
+
   it('totals each medication across all clinics, where lots cannot be searched', async () => {
     localStorage.removeItem('selectedLocation');
     renderPage();
@@ -239,5 +312,134 @@ describe('Inventory admin page', () => {
     });
     expect(readsOf('location')).toBe(reads.list + 1);
     expect(readsOf('lot-history')).toBe(reads.history + 1);
+  });
+
+  describe('vaccines', () => {
+    const vaccineLot = (overrides: Partial<InventoryLotRow>): InventoryLotRow =>
+      lot({ catalogMedicationId: 'vaccine-m', unit: 'dose', ndc: '00006-4681-00', ...overrides });
+    const mmr = drug({
+      medicationId: 'vaccine-m',
+      name: 'MMR',
+      type: 'vaccine',
+      countedAs: 'dose',
+      onHand: 21,
+      lots: [
+        vaccineLot({ id: 'lot-vfc', lotNumber: 'Y0112', onHand: 8, fundingSource: 'vfc' }),
+        vaccineLot({ id: 'lot-private', lotNumber: 'Y0200', onHand: 10, fundingSource: 'private' }),
+        vaccineLot({ id: 'lot-state', lotNumber: 'Y0300', onHand: 3, fundingSource: 'state' }),
+      ],
+    });
+    const FUNDING_SOURCE_TAGS = ['VFC', 'Private', 'State program'];
+
+    const tagsIn = (rowTestId: string): string[] =>
+      Array.from(screen.getByTestId(rowTestId).querySelectorAll('.MuiChip-label')).map(
+        (chip) => chip.textContent ?? ''
+      );
+
+    const expand = async (medicationId: string): Promise<void> =>
+      userEvent.click(
+        within(await screen.findByTestId(inventoryPage.medicationRow(medicationId))).getByRole('button', {
+          name: 'Expand',
+        })
+      );
+
+    it('lists a vaccine beside the medications of a clinic, tagged Vaccine and counted in doses', async () => {
+      renderPage(() => ({ drugs: [albuterol, mmr], entries: [] }));
+
+      await screen.findByTestId(inventoryPage.medicationRow('vaccine-m'));
+      expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a'), inventoryPage.medicationRow('vaccine-m')]);
+      expect(tagsIn(inventoryPage.medicationRow('vaccine-m'))).toEqual(['Vaccine']);
+      expect(tagsIn(inventoryPage.medicationRow('med-a'))).toEqual([]);
+      expect(onHandCell(inventoryPage.medicationRow('vaccine-m'))).toHaveTextContent(/^21 doses$/);
+      expect(screen.getByText('Only medications and vaccines set up for inventory appear here.')).toBeInTheDocument();
+    });
+
+    it('lists both types until one is picked in the Type filter', async () => {
+      const selectType = async (label: 'All types' | 'Medications' | 'Vaccines'): Promise<void> => {
+        await userEvent.click(screen.getByRole('combobox', { name: 'Type' }));
+        await userEvent.click(await screen.findByRole('option', { name: label }));
+      };
+      const allRows = [
+        inventoryPage.medicationRow('med-a'),
+        inventoryPage.medicationRow('med-o'),
+        inventoryPage.medicationRow('vaccine-m'),
+      ];
+      renderPage(() => ({ drugs: [albuterol, ondansetron, mmr], entries: [] }));
+
+      await screen.findByTestId(inventoryPage.medicationRow('vaccine-m'));
+      expect(screen.getByRole('combobox', { name: 'Type' })).toHaveTextContent('All types');
+      expect(shownRows()).toEqual(allRows);
+
+      await selectType('Vaccines');
+      expect(shownRows()).toEqual([inventoryPage.medicationRow('vaccine-m')]);
+
+      await selectType('Medications');
+      expect(shownRows()).toEqual([inventoryPage.medicationRow('med-a'), inventoryPage.medicationRow('med-o')]);
+
+      await selectType('All types');
+      expect(shownRows()).toEqual(allRows);
+    });
+
+    it('shows the funding source of each vaccine lot next to its lot number, and none on a medication lot', async () => {
+      renderPage(() => ({ drugs: [albuterol, mmr], entries: [] }));
+      await expand('vaccine-m');
+      await expand('med-a');
+
+      expect(tagsIn(inventoryPage.lotRow('lot-vfc'))).toEqual(['VFC']);
+      expect(tagsIn(inventoryPage.lotRow('lot-private'))).toEqual(['Private']);
+      expect(tagsIn(inventoryPage.lotRow('lot-state'))).toEqual(['State program']);
+      expect(within(screen.getByTestId(inventoryPage.lotRow('lot-vfc'))).getAllByRole('cell')[1]).toHaveTextContent(
+        /^Lot Y0112VFC$/
+      );
+      expect(onHandCell(inventoryPage.lotRow('lot-vfc'))).toHaveTextContent(/^8 doses$/);
+      for (const lotId of ['lot-1', 'lot-2']) {
+        expect(tagsIn(inventoryPage.lotRow(lotId)).filter((tag) => FUNDING_SOURCE_TAGS.includes(tag))).toEqual([]);
+      }
+    });
+
+    it('shows no funding source tag on a vaccine lot that has none', async () => {
+      renderPage(() => ({
+        drugs: [{ ...mmr, lots: [vaccineLot({ id: 'lot-untagged', lotNumber: 'Y0400', onHand: 2 })] }],
+        entries: [],
+      }));
+      await expand('vaccine-m');
+
+      expect(tagsIn(inventoryPage.lotRow('lot-untagged'))).toEqual([]);
+    });
+
+    it('offers Count and Adjust on a vaccine lot, counting in doses', async () => {
+      renderPage(() => ({ drugs: [mmr], entries: [] }));
+      await expand('vaccine-m');
+      expect(screen.getByTestId(inventoryPage.adjustButton('lot-vfc'))).toBeEnabled();
+
+      await userEvent.click(screen.getByTestId(inventoryPage.countButton('lot-vfc')));
+
+      expect(await screen.findByText('MMR · Lot Y0112 · Main Street')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Doses on the Shelf/)).toBeInTheDocument();
+    });
+
+    it('expands a vaccine to on hand per clinic in the all clinics view, without lots or funding source', async () => {
+      localStorage.removeItem('selectedLocation');
+      renderPage(() => ({
+        drugs: [
+          drug({
+            medicationId: 'vaccine-m',
+            name: 'MMR',
+            type: 'vaccine',
+            countedAs: 'dose',
+            onHand: 21,
+            locations: [{ locationId: 'loc-a', locationName: 'Main Street', onHand: 21, markers: [] }],
+          }),
+        ],
+        entries: [],
+      }));
+      await expand('vaccine-m');
+
+      expect(tagsIn(inventoryPage.medicationRow('vaccine-m'))).toEqual(['Vaccine']);
+      const clinicRow = screen.getByRole('row', { name: /Main Street/ });
+      expect(clinicRow).toHaveTextContent('21 doses');
+      expect(screen.queryByText(/^Lot /)).not.toBeInTheDocument();
+      for (const tag of FUNDING_SOURCE_TAGS) expect(screen.queryByText(tag)).not.toBeInTheDocument();
+    });
   });
 });

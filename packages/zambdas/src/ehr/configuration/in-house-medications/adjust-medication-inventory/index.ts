@@ -2,7 +2,11 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Medication } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { parseInventoryLot, parseInventoryStockEntry } from 'utils/lib/fhir/medication-inventory';
+import {
+  getCatalogMedicationType,
+  parseInventoryLot,
+  parseInventoryStockEntry,
+} from 'utils/lib/fhir/medication-inventory';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   AdjustMedicationInventoryInput,
@@ -11,10 +15,16 @@ import {
   InventoryLot,
 } from 'utils/lib/types/api/config/in-house-medications';
 import { INVENTORY_STAFF_ROLES } from 'utils/lib/types/api/user.types';
-import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { VACCINE_FUNDING_SOURCE_LABELS } from 'utils/lib/types/data/immunization/vaccine-funding-source';
+import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
-import { StockEntryWrite, writeInventoryStockEntry } from '../../../../shared/medication-inventory';
+import {
+  findFundingSourceConflict,
+  findInventoryLotsByNumber,
+  StockEntryWrite,
+  writeInventoryStockEntry,
+} from '../../../../shared/medication-inventory';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { validateWithSchema } from '../../../../shared/validation';
@@ -68,6 +78,48 @@ export const stockEntryForAction = (
   };
 };
 
+const guardVaccineStockIncrease = async (
+  oystehr: Oystehr,
+  lotResource: Medication,
+  { before, after }: { before: number; after: number }
+): Promise<Medication | undefined> => {
+  if (after <= Math.max(before, 0)) return undefined;
+  const lot = parseInventoryLot(lotResource);
+  if (!lot) throw FHIR_RESOURCE_NOT_FOUND('Medication');
+  const catalog = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: lot.catalogMedicationId });
+  if (getCatalogMedicationType(catalog) !== 'vaccine') return undefined;
+
+  const { lotNumber, fundingSource } = lot;
+  if (!fundingSource) {
+    throw INVALID_INPUT_ERROR(
+      `Lot ${lotNumber} at this location has no funding source recorded, so stock cannot be added to it. Adjust it to zero if it holds stock, then receive the doses as a shipment to record their funding source.`
+    );
+  }
+  const sameNumber = await findInventoryLotsByNumber(oystehr, {
+    catalogMedicationId: lot.catalogMedicationId,
+    locationId: lot.locationId,
+    lotNumber,
+  });
+  const held = findFundingSourceConflict(
+    sameNumber.filter((other) => other.id !== lot.id),
+    fundingSource
+  );
+  if (!held) return catalog;
+  if (!held.fundingSource) {
+    throw INVALID_INPUT_ERROR(
+      `Lot ${lotNumber} at this location has ${held.onHand} on hand with no funding source recorded, so ${VACCINE_FUNDING_SOURCE_LABELS[fundingSource]} stock cannot be added to it. Adjust that stock to zero first.`
+    );
+  }
+  const heldLabel = VACCINE_FUNDING_SOURCE_LABELS[held.fundingSource];
+  const way =
+    before === 0 && held.onHand > 0
+      ? `Add the stock to the ${heldLabel} lot, or adjust that lot to zero first.`
+      : 'Adjust that lot to zero first.';
+  throw INVALID_INPUT_ERROR(
+    `Lot ${lotNumber} at this location is ${heldLabel} stock with ${held.onHand} on hand, so ${VACCINE_FUNDING_SOURCE_LABELS[fundingSource]} stock cannot be added to it. ${way}`
+  );
+};
+
 export const performEffect = async (
   oystehr: Oystehr,
   params: AdjustMedicationInventoryInput,
@@ -77,8 +129,11 @@ export const performEffect = async (
   const lot = parseInventoryLot(lotResource);
   if (!lot) throw FHIR_RESOURCE_NOT_FOUND('Medication');
 
-  const written = await writeInventoryStockEntry(oystehr, lotResource, (onHand) =>
-    stockEntryForAction(params, { ...lot, onHand }, performerReference, DateTime.now().toUTC().toISO())
+  const written = await writeInventoryStockEntry(
+    oystehr,
+    lotResource,
+    (onHand) => stockEntryForAction(params, { ...lot, onHand }, performerReference, DateTime.now().toUTC().toISO()),
+    { guardChange: (current, onHand) => guardVaccineStockIncrease(oystehr, current, onHand) }
   );
 
   const parsedLot = parseInventoryLot(written.lot);

@@ -15,10 +15,16 @@ import {
   withLotOnHand,
 } from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
-import { InHouseMedicationInventory, InventoryStockEntry } from 'utils/lib/types/api/config/in-house-medications';
 import {
+  InHouseMedicationInventory,
+  InventoryStockEntry,
+  VACCINE_DEFAULT_INVENTORY,
+} from 'utils/lib/types/api/config/in-house-medications';
+import {
+  CVX_CODE_SYSTEM_URL,
   IN_HOUSE_CONTAINED_MEDICATION_ID,
   INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_ADMINISTRATION_UNITS_SYSTEM,
   MEDICATION_CATALOG_ID_IDENTIFIER_SYSTEM,
   MEDICATION_DISPENSABLE_DRUG_ID,
@@ -548,6 +554,47 @@ describe('reconcileAdministrationStock', () => {
     expect(entry.derivedFrom).toEqual([{ reference: 'Observation/e-1' }]);
     expect(entry.component?.[0]?.valueQuantity).toEqual({ value: -2, unit: 'mg' });
     expect(parseInventoryStockEntry({ ...entry, id: 'x' })).toMatchObject({ administrationDeleted: true });
+  });
+
+  it('takes no stock from a vaccine lot for an order that names a vaccine catalog, so no vaccine dose is ever put back', async () => {
+    const vaccineCatalog: Medication & { id: string } = {
+      resourceType: 'Medication',
+      id: 'vaccine-catalog',
+      meta: { versionId: '1' },
+      status: 'active',
+      identifier: [
+        { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+        { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: DRUG_NAME },
+      ],
+      code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: '03' }] },
+      extension: [makeMedicationInventoryExtension(VACCINE_DEFAULT_INVENTORY)],
+    };
+    const vaccineLot: Medication = {
+      ...withLotOnHand(
+        makeInventoryLot(vaccineCatalog, {
+          locationId: 'loc-a',
+          lotNumber: 'A123',
+          expirationDate: '2027-03-31',
+          ndc: '00006-4681-00',
+          fundingSource: 'vfc',
+          unit: 'dose',
+        }),
+        5
+      ),
+      id: 'lot-1',
+      meta: { versionId: '1' },
+    };
+    const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot] });
+
+    for (const catalogId of ['vaccine-catalog', undefined]) {
+      await reconcileAdministrationStock(
+        oystehr,
+        makeOrder({ catalogId, inventoryLotId: 'lot-1', dose: 0.5, units: 'ml' }),
+        'Practitioner/nurse-1'
+      );
+    }
+
+    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
   });
 
   it('moves the vial between lots when the lot on the order changes', async () => {

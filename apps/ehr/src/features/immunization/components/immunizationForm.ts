@@ -2,7 +2,7 @@ import { DateTime } from 'luxon';
 import type { BlankOption } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { cleanupProperties } from 'src/helpers/misc.helper';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
   CreateUpdateImmunizationOrderRequest,
