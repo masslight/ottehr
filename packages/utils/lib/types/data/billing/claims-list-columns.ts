@@ -74,6 +74,8 @@ export const CLAIMS_LIST_COLUMNS_BY_ID = Object.fromEntries(
   CLAIMS_LIST_COLUMNS.map((column) => [column.id, column])
 ) as Record<ClaimsListColumnId, ClaimsListColumn>;
 
+export const isClaimsListColumnId = (id: string): id is ClaimsListColumnId => id in CLAIMS_LIST_COLUMNS_BY_ID;
+
 // Which columns a layout shows, by column id, for the columns whose choice differs from their
 // default. A column it doesn't name keeps its default.
 export type ClaimsListColumnVisibility = Record<string, boolean>;
@@ -93,11 +95,15 @@ export function normalizeClaimsListColumnVisibility(
 ): ClaimsListColumnVisibility {
   const normalized: ClaimsListColumnVisibility = {};
   for (const column of CLAIMS_LIST_COLUMNS) {
-    const visible = visibility?.[column.id];
-    if (column.alwaysVisible || visible === undefined || visible === column.defaultVisible) continue;
+    const visible: unknown = visibility?.[column.id];
+    if (column.alwaysVisible || typeof visible !== 'boolean' || visible === column.defaultVisible) continue;
     normalized[column.id] = visible;
   }
   return normalized;
+}
+
+export function isSortFieldShown(field: string, visibility: ClaimsListColumnVisibility | undefined): boolean {
+  return isClaimsListColumnId(field) && isClaimsListColumnVisible(CLAIMS_LIST_COLUMNS_BY_ID[field], visibility);
 }
 
 // Every column, in a layout's column order. Columns the order doesn't name (e.g. added since it was

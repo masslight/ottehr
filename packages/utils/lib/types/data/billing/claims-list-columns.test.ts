@@ -5,6 +5,7 @@ import {
   CLAIMS_LIST_COLUMNS,
   CLAIMS_LIST_COLUMNS_BY_ID,
   isClaimsListColumnVisible,
+  isSortFieldShown,
   normalizeClaimsListColumnVisibility,
   orderClaimsListColumns,
 } from './claims-list-columns';
@@ -55,6 +56,12 @@ describe('normalizeClaimsListColumnVisibility', () => {
     expect(normalizeClaimsListColumnVisibility({ retiredColumn: true, patientName: false })).toEqual({});
   });
 
+  it('ignores a choice that is not true or false', () => {
+    expect(
+      normalizeClaimsListColumnVisibility({ claimId: 'false', payerId: 0 } as unknown as Record<string, boolean>)
+    ).toEqual({});
+  });
+
   it('treats no choice as an empty one', () => {
     expect(normalizeClaimsListColumnVisibility(undefined)).toEqual({});
   });
@@ -69,5 +76,16 @@ describe('orderClaimsListColumns', () => {
 
   it('keeps the default order without a column order', () => {
     expect(orderClaimsListColumns(undefined).map((column) => column.id)).toEqual(CLAIMS_LIST_COLUMN_IDS);
+  });
+});
+
+describe('isSortFieldShown', () => {
+  it('keeps a sort on a shown column', () => {
+    expect(isSortFieldShown('billed', {})).toBe(true);
+  });
+
+  it('drops a sort on a hidden column, or on a field that is no column', () => {
+    expect(isSortFieldShown('billed', { billed: false })).toBe(false);
+    expect(isSortFieldShown('retiredColumn', {})).toBe(false);
   });
 });

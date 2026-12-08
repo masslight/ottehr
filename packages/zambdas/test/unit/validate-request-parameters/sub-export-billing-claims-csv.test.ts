@@ -92,7 +92,7 @@ describe('sub-export-billing-claims-csv - validateRequestParameters', () => {
     expect(() => validateRequestParameters(inputFor(carrying(JSON.stringify({ type: 'dental' }))))).toThrow();
   });
 
-  it('rejects a column the claims list does not have', () => {
+  it('rejects a column list naming no column the claims list has', () => {
     expect(() => validateRequestParameters(inputFor(carrying(JSON.stringify({ columns: ['ssn'] }))))).toThrow();
   });
 

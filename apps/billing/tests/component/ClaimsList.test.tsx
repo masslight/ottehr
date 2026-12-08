@@ -1020,6 +1020,40 @@ describe('ClaimsList — columns', () => {
     expect(searchBillingClaimsMock.mock.lastCall?.[1]).toMatchObject({ offset: 0 });
     await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { payerId: false, billed: false } }));
   });
+
+  it('starts unsorted when the kept layout sorts by a column it hides', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ columnVisibility: { billed: false }, sort: { field: 'billed', direction: 'desc' } })
+    );
+    renderList();
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
+    expect(searchBillingClaimsMock.mock.calls.every((call) => !('sort' in call[1]))).toBe(true);
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { billed: false } }));
+  });
+
+  it('falls back to the default layout when the kept one does not read back, keeping the filters', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        ...JSON.parse(storedView({ columnVisibility: { claimId: 'yes' }, sort: { field: 'patientName' } })),
+        searchText: 'Smith',
+      })
+    );
+    renderList();
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ searchText: 'Smith' }))
+    );
+    expect(headers()).not.toContain('Claim ID');
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('sort');
+
+    // Applying the columns with no usable sort doesn't break the list.
+    const dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+  });
 });
 
 describe('ClaimsList — service filter', () => {

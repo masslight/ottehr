@@ -84,6 +84,27 @@ describe('ClaimsListColumnsDialog', () => {
     expect(screen.getByText(/No columns match/)).toBeInTheDocument();
   });
 
+  it("a group's checkbox covers the whole group while a search narrows the list", () => {
+    renderDialog();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find a column' }), { target: { value: 'paid' } });
+    const amounts = within(screen.getByRole('group', { name: 'Amounts' }));
+    expect(amounts.getByText('6 of 7')).toBeInTheDocument();
+
+    fireEvent.click(amounts.getByRole('checkbox', { name: 'All Amounts columns' }));
+    fireEvent.click(amounts.getByRole('checkbox', { name: 'All Amounts columns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(onApply).toHaveBeenCalledWith({
+      billed: false,
+      allowed: false,
+      insurancePaid: false,
+      patientResp: false,
+      patientPaid: false,
+      claimBalance: false,
+    });
+  });
+
   it('resets to the default columns', () => {
     renderDialog({ claimId: true, payerId: false });
 

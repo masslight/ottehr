@@ -65,17 +65,18 @@ import {
 } from 'utils/lib/types/data/billing/claim-status';
 import {
   CLAIMS_LIST_COLUMNS,
-  CLAIMS_LIST_COLUMNS_BY_ID,
   ClaimsListColumn,
   ClaimsListColumnId,
   ClaimsListColumnVisibility,
   isClaimsListColumnVisible,
+  isSortFieldShown,
   normalizeClaimsListColumnVisibility,
   orderClaimsListColumns,
 } from 'utils/lib/types/data/billing/claims-list-columns';
 import {
   ClaimsListFilters,
   ClaimsListLayout,
+  ClaimsListLayoutSchema,
   ClaimsListViewConfig,
   normalizeClaimsListFilters,
   shownClaimsListColumnIds,
@@ -245,7 +246,8 @@ function loadStoredClaimsListFilters(): StoredClaimsListFilters | null {
     const parsed = JSON.parse(raw) as Partial<Record<keyof StoredClaimsListFilters, unknown>> | null;
     // Filters saved before they became lists (single values) have the wrong shape — ignore them.
     if (!parsed || STORED_LIST_FILTER_KEYS.some((key) => !Array.isArray(parsed[key]))) return null;
-    return parsed as StoredClaimsListFilters;
+    const layout = ClaimsListLayoutSchema.safeParse(parsed.layout ?? {});
+    return { ...(parsed as StoredClaimsListFilters), layout: layout.success ? layout.data : undefined };
   } catch {
     return null;
   }
@@ -547,7 +549,9 @@ export function ClaimsListView({
     normalizeClaimsListColumnVisibility(initialLayout?.columnVisibility)
   );
   const [columnsDialogOpen, setColumnsDialogOpen] = useState(false);
-  const [sort, setSort] = useState<ClaimSort | undefined>(initialLayout?.sort);
+  const [sort, setSort] = useState<ClaimSort | undefined>(() =>
+    initialLayout?.sort && isSortFieldShown(initialLayout.sort.field, columnVisibility) ? initialLayout.sort : undefined
+  );
   // fetchClaims reads the sort from here, so a sort change can search before its state settles.
   const sortRef = useRef(sort);
 
@@ -821,8 +825,7 @@ export function ClaimsListView({
     const visibility = normalizeClaimsListColumnVisibility(next);
     setColumnsDialogOpen(false);
     setColumnVisibility(visibility);
-    // A sort on a column the list no longer shows would order the rows by something nobody can see.
-    if (sort && !isClaimsListColumnVisible(CLAIMS_LIST_COLUMNS_BY_ID[sort.field], visibility)) {
+    if (sort && !isSortFieldShown(sort.field, visibility)) {
       handleSortModelChange([]);
     }
   };

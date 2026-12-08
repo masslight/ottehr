@@ -208,9 +208,14 @@ describe('ExportBillingClaimsInputSchema columns', () => {
     expect(ExportBillingClaimsInputSchema.parse({})).toEqual({});
   });
 
-  it('refuses a column the claims list does not have, an empty list, or a column named twice', () => {
-    expect(ExportBillingClaimsInputSchema.safeParse({ columns: ['patientName', 'ssn'] }).success).toBe(false);
+  it('drops columns this deployment does not know and repeats, keeping the order', () => {
+    expect(
+      ExportBillingClaimsInputSchema.parse({ columns: ['billed', 'newerColumn', 'patientName', 'billed'] })
+    ).toEqual({ columns: ['billed', 'patientName'] });
+  });
+
+  it('refuses a list with no column the claims list has', () => {
+    expect(ExportBillingClaimsInputSchema.safeParse({ columns: ['ssn'] }).success).toBe(false);
     expect(ExportBillingClaimsInputSchema.safeParse({ columns: [] }).success).toBe(false);
-    expect(ExportBillingClaimsInputSchema.safeParse({ columns: ['billed', 'billed'] }).success).toBe(false);
   });
 });

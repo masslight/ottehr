@@ -37,7 +37,7 @@ import {
   ClaimStatusFieldKey,
   isValidClaimStatusValue,
 } from './claim-status';
-import { CLAIMS_LIST_COLUMN_IDS } from './claims-list-columns';
+import { CLAIMS_LIST_COLUMN_IDS, isClaimsListColumnId } from './claims-list-columns';
 import { RULES_ENGINE_INSURANCES, RULES_ENGINE_SUBMISSION_TYPES } from './rules-engine.constants';
 
 const nonEmptyString = z.string().trim().min(1);
@@ -253,11 +253,13 @@ export const ExportBillingClaimsInputSchema = SearchBillingClaimsInputSchema.omi
   offset: true,
   pageSize: true,
 }).extend({
-  // The columns to write, in order: the ones the claims list shows. Unset writes every column.
+  // The columns to write, in order: the ones the claims list shows. Unset writes every column. Ids
+  // this deployment doesn't know (e.g. a column the app shipped before these zambdas) and repeats are
+  // dropped rather than refused, so the export still runs; at least one known column must remain.
   columns: z
-    .array(z.enum(CLAIMS_LIST_COLUMN_IDS))
-    .min(1)
-    .refine((columns) => new Set(columns).size === columns.length, 'A column can only be exported once')
+    .array(z.string())
+    .transform((ids) => [...new Set(ids)].filter(isClaimsListColumnId))
+    .pipe(z.array(z.enum(CLAIMS_LIST_COLUMN_IDS)).min(1, 'Choose at least one column the claims list has'))
     .optional(),
 });
 

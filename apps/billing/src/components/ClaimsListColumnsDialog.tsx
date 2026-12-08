@@ -47,12 +47,14 @@ export function ClaimsListColumnsDialog({ visibility, onApply, onClose }: Claims
   const needle = query.trim().toLowerCase();
   const groups = useMemo(
     () =>
-      CLAIMS_LIST_COLUMN_GROUPS.map((group) => ({
-        ...group,
-        columns: CLAIMS_LIST_COLUMNS.filter(
-          (column) => column.group === group.id && (!needle || column.label.toLowerCase().includes(needle))
-        ),
-      })).filter((group) => group.columns.length > 0),
+      CLAIMS_LIST_COLUMN_GROUPS.map((group) => {
+        const all = CLAIMS_LIST_COLUMNS.filter((column) => column.group === group.id);
+        return {
+          ...group,
+          all,
+          columns: all.filter((column) => !needle || column.label.toLowerCase().includes(needle)),
+        };
+      }).filter((group) => group.columns.length > 0),
     [needle]
   );
 
@@ -106,8 +108,8 @@ export function ClaimsListColumnsDialog({ visibility, onApply, onClose }: Claims
           </Typography>
         ) : (
           groups.map((group) => {
-            const hideable = group.columns.filter((column) => !column.alwaysVisible);
-            const shownCount = group.columns.filter((column) => shown.has(column.id)).length;
+            const hideable = group.all.filter((column) => !column.alwaysVisible);
+            const shownCount = group.all.filter((column) => shown.has(column.id)).length;
             const allShown = hideable.every((column) => shown.has(column.id));
             const someShown = hideable.some((column) => shown.has(column.id));
             return (
@@ -125,14 +127,14 @@ export function ClaimsListColumnsDialog({ visibility, onApply, onClose }: Claims
                     checked={hideable.length > 0 && allShown}
                     indeterminate={someShown && !allShown}
                     disabled={hideable.length === 0}
-                    onChange={(event) => setColumnsShown(group.columns, event.target.checked)}
+                    onChange={(event) => setColumnsShown(group.all, event.target.checked)}
                     inputProps={{ 'aria-label': `All ${group.label} columns` }}
                   />
                   <Typography variant="subtitle2" fontWeight={600}>
                     {group.label}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                    {shownCount} of {group.columns.length}
+                    {shownCount} of {group.all.length}
                   </Typography>
                 </Box>
                 <Box
