@@ -325,6 +325,36 @@ describe('billing outreach', () => {
       ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
       expect(mockSearch).not.toHaveBeenCalled();
     });
+
+    it('rejects a date filter that ends before it starts', async () => {
+      const midnightInNewYork = '2026-11-01T00:00:00.000-05:00';
+      const twoHoursEarlier = '2026-11-01T03:00:00.000Z';
+      await expect(
+        listTasks({
+          headers: null,
+          body: JSON.stringify({ dueDateFrom: midnightInNewYork, dueDateTo: twoHoursEarlier }),
+          secrets: gateOn,
+        })
+      ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+      await expect(
+        listTasks({
+          headers: null,
+          body: JSON.stringify({ createdFrom: midnightInNewYork, createdTo: twoHoursEarlier }),
+          secrets: gateOn,
+        })
+      ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+      expect(mockSearch).not.toHaveBeenCalled();
+    });
+
+    it('accepts a date filter whose offsets differ but whose times are in order', async () => {
+      mockSearch.mockImplementation(async () => ({ total: 0, unbundle: () => [] }));
+      await listTasks({
+        headers: null,
+        body: JSON.stringify({ dueDateFrom: '2026-11-01T03:00:00.000Z', dueDateTo: '2026-11-01T00:00:00.000-05:00' }),
+        secrets: gateOn,
+      });
+      expect(mockSearch).toHaveBeenCalled();
+    });
   });
 
   describe('get-billing-outreach-history', () => {
