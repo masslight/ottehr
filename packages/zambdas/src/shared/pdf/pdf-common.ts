@@ -8,7 +8,7 @@ import { Secrets } from 'utils/lib/secrets';
 import { detectMimeTypeFromBytes, MIME_TYPES } from 'utils/lib/utils/file';
 import { uploadPDF } from 'utils/lib/utils/pdf';
 import { makeZ3Url } from '../presigned-file-urls/helpers';
-import { PDF_CLIENT_STYLES } from './pdf-consts';
+import { LOGO_BOTTOM_GAP, PDF_CLIENT_STYLES } from './pdf-consts';
 import { createPdfClient, getPdfLogo, getPdfLogoDimensions, PdfInfo } from './pdf-utils';
 import {
   AssetPaths,
@@ -163,7 +163,7 @@ const renderPdfHeader = <TData extends PdfData>(
     textStyles: Object.keys(styles.textStyles),
     hasHeaderStyle: !!styles.textStyles.header,
   });
-  const headerStartY = pdfClient.getY();
+  let headerStartY = pdfClient.getY();
   const pageWidth = pdfClient.getRightBound() - pdfClient.getLeftBound();
   const columnWidth = pageWidth / 2;
   const leftX = pdfClient.getLeftBound();
@@ -188,6 +188,8 @@ const renderPdfHeader = <TData extends PdfData>(
       width,
       height,
     });
+    headerStartY -= height + LOGO_BOTTOM_GAP;
+    pdfClient.setY(headerStartY);
   }
 
   const title = typeof config.title === 'function' ? config.title(data) : config.title;

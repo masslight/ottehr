@@ -31,3 +31,5 @@ export const PDF_LOGO = {
   maxWidth: 180,
   maxHeight: 40,
 } as const;
+
+export const LOGO_BOTTOM_GAP = 22;
