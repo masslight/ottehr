@@ -1,11 +1,12 @@
 import Oystehr, { BatchInputGetRequest } from '@oystehr/sdk';
 import { Bundle, Communication, Device, Patient, Practitioner, RelatedPerson } from 'fhir/r4b';
-import { chunkThings } from 'utils/lib/fhir/chat';
+import { chunkThings, ZAP_SMS_MEDIUM_CODE, ZAP_SMS_MEDIUM_SYSTEM } from 'utils/lib/fhir/chat';
 
 const CHUNK_SIZE = 100;
 const MAX_MESSAGE_COUNT = '1000';
+const SMS_MEDIUM = `${ZAP_SMS_MEDIUM_SYSTEM}|${ZAP_SMS_MEDIUM_CODE}`;
 
-export function dedupeCommunications(comms: Communication[], gapMs = 500): Communication[] {
+function dedupeCommunications(comms: Communication[], gapMs = 500): Communication[] {
   const sorted = [...comms].sort((a, b) => {
     const t1 = new Date(a.sent ?? 0).getTime();
     const t2 = new Date(b.sent ?? 0).getTime();
@@ -53,7 +54,7 @@ const getReceivedMessages = async (
           { name: 'sent:missing', value: 'false' },
           { name: '_include', value: 'Communication:sender:RelatedPerson' },
           { name: '_include:iterate', value: 'RelatedPerson:patient' },
-          { name: 'medium', value: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT' },
+          { name: 'medium', value: SMS_MEDIUM },
         ],
       })
     ).unbundle();
@@ -63,7 +64,7 @@ const getReceivedMessages = async (
     return {
       url: `Communication?sender=${ids.join(
         ','
-      )}&medium=http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT&_sort=-sent&_count=${MAX_MESSAGE_COUNT}&sent:missing=false&_include=Communication:sender:RelatedPerson&_include:iterate=RelatedPerson:patient`,
+      )}&medium=${SMS_MEDIUM}&_sort=-sent&_count=${MAX_MESSAGE_COUNT}&sent:missing=false&_include=Communication:sender:RelatedPerson&_include:iterate=RelatedPerson:patient`,
       method: 'GET',
     };
   });
@@ -120,7 +121,7 @@ const getSentMessages = async (
           { name: 'sent:missing', value: 'false' },
           { name: '_include', value: 'Communication:sender:Practitioner' },
           { name: '_include', value: 'Communication:sender:Device' },
-          { name: 'medium', value: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT' },
+          { name: 'medium', value: SMS_MEDIUM },
         ],
       })
     ).unbundle();
@@ -132,7 +133,7 @@ const getSentMessages = async (
     return {
       url: `Communication?recipient=${ids.join(
         ','
-      )}&medium=http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT&_sort=-sent&_count=${MAX_MESSAGE_COUNT}&sent:missing=false&_include=Communication:sender:Practitioner&_include=Communication:sender:Device`,
+      )}&medium=${SMS_MEDIUM}&_sort=-sent&_count=${MAX_MESSAGE_COUNT}&sent:missing=false&_include=Communication:sender:Practitioner&_include=Communication:sender:Device`,
       method: 'GET',
     };
   });
@@ -173,12 +174,17 @@ const getSentMessages = async (
   });
 };
 
+const isCommunication = (resource: { resourceType: string }): resource is Communication =>
+  resource.resourceType === 'Communication';
+
 export const getSmsCommunications = async (
   patientId: string,
   oystehr: Oystehr
 ): Promise<{
-  sentMessages: (Communication | Device | Practitioner)[];
-  receivedMessages: (Communication | RelatedPerson | Patient)[];
+  // one outgoing SMS is recorded once per RelatedPerson; the copies are dropped
+  sentMessages: Communication[];
+  receivedMessages: Communication[];
+  senders: (Device | Practitioner | RelatedPerson | Patient)[];
 }> => {
   const relatedPersons = (
     await oystehr.fhir.search<RelatedPerson>({
@@ -190,12 +196,18 @@ export const getSmsCommunications = async (
   const relatedPersonRefs = relatedPersons.filter((r) => r.id).map((r) => `RelatedPerson/${r.id}`);
 
   if (relatedPersonRefs.length === 0) {
-    return { sentMessages: [], receivedMessages: [] };
+    return { sentMessages: [], receivedMessages: [], senders: [] };
   }
 
-  const [sentMessages, receivedMessages] = await Promise.all([
+  const [sent, received] = await Promise.all([
     getSentMessages(relatedPersonRefs, oystehr),
     getReceivedMessages(relatedPersonRefs, oystehr),
   ]);
-  return { sentMessages, receivedMessages };
+  return {
+    sentMessages: dedupeCommunications(sent.filter(isCommunication)),
+    receivedMessages: received.filter(isCommunication),
+    senders: [...sent, ...received].filter(
+      (resource): resource is Device | Practitioner | RelatedPerson | Patient => !isCommunication(resource)
+    ),
+  };
 };

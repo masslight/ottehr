@@ -9,7 +9,7 @@ import { GetConversationInput } from 'utils/lib/types/api/get-conversation.types
 import { getAuth0Token } from '../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { dedupeCommunications, getSmsCommunications } from '../../shared/sms-conversation';
+import { getSmsCommunications } from '../../shared/sms-conversation';
 import { ZambdaInput } from '../../shared/types/common';
 
 export interface GetConversationInputValidated extends GetConversationInput {
@@ -51,41 +51,30 @@ export const index = wrapHandler('get-conversation', async (input: ZambdaInput):
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
-  const { sentMessages, receivedMessages } = await getSmsCommunications(patientId, oystehr);
+  const { sentMessages, receivedMessages, senders } = await getSmsCommunications(patientId, oystehr);
 
   console.time('structure_conversation_data');
   const rpMap: Record<string, RelatedPerson> = {};
   const senderMap: Record<string, Device | Practitioner> = {};
   const patientMap: Record<string, Patient> = {};
-  const sentCommunications: Communication[] = [];
-  const receivedCommunications: Communication[] = [];
 
-  sentMessages.forEach((resource) => {
-    if (resource.resourceType === 'Communication') {
-      sentCommunications.push(resource as Communication);
-    } else if (resource.resourceType === 'Device' && resource.id) {
-      senderMap[`Device/${resource.id}`] = resource as Device;
-    } else if (resource.resourceType === 'Practitioner' && resource.id) {
-      senderMap[`Practitioner/${resource.id}`] = resource as Practitioner;
+  senders.forEach((resource) => {
+    if (!resource.id) {
+      return;
+    }
+    if (resource.resourceType === 'RelatedPerson') {
+      rpMap[`RelatedPerson/${resource.id}`] = resource;
+    } else if (resource.resourceType === 'Patient') {
+      patientMap[`Patient/${resource.id}`] = resource;
+    } else {
+      senderMap[`${resource.resourceType}/${resource.id}`] = resource;
     }
   });
 
-  receivedMessages.forEach((resource) => {
-    if (resource.resourceType === 'Communication') {
-      receivedCommunications.push(resource as Communication);
-    } else if (resource.resourceType === 'RelatedPerson' && resource.id) {
-      rpMap[`RelatedPerson/${resource.id}`] = resource as RelatedPerson;
-    } else if (resource.resourceType === 'Patient' && resource.id) {
-      patientMap[`Patient/${resource.id}`] = resource as Patient;
-    }
-  });
+  console.log('sent messages found: ', sentMessages.length);
+  console.log('received messages found: ', receivedMessages.length);
 
-  const dedupedSentMessages = dedupeCommunications(sentCommunications);
-
-  console.log('sent messages found: ', dedupedSentMessages.length);
-  console.log('received messages found: ', receivedCommunications.length);
-
-  const sentItems: ProtoConversationItem[] = dedupedSentMessages.map((comm) => ({
+  const sentItems: ProtoConversationItem[] = sentMessages.map((comm) => ({
     id: comm.id ?? '',
     content: getMessageFromComm(comm),
     isRead: true,
@@ -94,7 +83,7 @@ export const index = wrapHandler('get-conversation', async (input: ZambdaInput):
     isFromPatient: false,
   }));
 
-  const receivedItems: ProtoConversationItem[] = receivedCommunications.map((comm) => ({
+  const receivedItems: ProtoConversationItem[] = receivedMessages.map((comm) => ({
     id: comm.id ?? '',
     content: getMessageFromComm(comm),
     isRead: getMessageHasBeenRead(comm),
