@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 const attender = PRACTITIONER_CODINGS.Attender[0];
 const withAttending: Encounter = {
   resourceType: 'Encounter',
-  status: 'in-progress',
+  status: 'planned',
   class: { code: 'AMB' },
   participant: [{ type: [{ coding: [attender] }], individual: { reference: 'Practitioner/p1' } }],
 };
@@ -39,6 +39,14 @@ describe('isAppointmentReadOnly for cancelled visits', () => {
     expect(
       getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('noshow') })
         .isAppointmentReadOnly
+    ).toBe(true);
+  });
+  it('is read-only when only the encounter is cancelled and there is no attending provider', () => {
+    expect(
+      getAppointmentAccessibilityData({
+        encounter: { ...withoutAttending, status: 'cancelled' },
+        appointment: appt('fulfilled'),
+      }).isAppointmentReadOnly
     ).toBe(true);
   });
   it('is unaffected for non-cancelled visits without an attending provider', () => {
