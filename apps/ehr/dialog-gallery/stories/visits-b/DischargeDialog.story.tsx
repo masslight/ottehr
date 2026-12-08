@@ -10,14 +10,14 @@ const plan = {
       published: true,
       name: 'School excuse',
       type: 'school',
-      url: 'https://mock.invalid/z3/school-note.pdf',
+      url: 'https://project-api.zapehr.com/v1/z3/visit-notes/school-note.pdf',
     },
     {
       id: 'note-work',
       published: true,
       name: 'Work excuse',
       type: 'work',
-      url: 'https://mock.invalid/z3/work-note.pdf',
+      url: 'https://project-api.zapehr.com/v1/z3/visit-notes/work-note.pdf',
     },
   ],
 };
@@ -31,7 +31,7 @@ export default defineStory({
   ...visitRoute,
   mocks: visitMocks({
     note: { plan },
-    extra: [{ url: '/z3/', response: { signedUrl: 'https://mock.invalid/signed/excuse.pdf' } }],
+    extra: [{ url: '/v1/z3/', response: { signedUrl: 'https://mock.invalid/signed/excuse.pdf' } }],
   }),
   notes:
     'Mock visit with a school note, a work note and patient instructions so every checkbox is enabled; chart is complete, so "Sign the Progress Note" is available.',

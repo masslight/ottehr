@@ -74,6 +74,10 @@ export const visitDetailsMocks: FetchMock[] = [
       fullCardPdfs: [],
     }),
   },
+  {
+    url: 'get-patient-visit-history',
+    response: zambdaOutput({ visits: [], freeFormEncounters: [], metadata: { totalCount: 0, sortDirection: 'desc' } }),
+  },
   { url: 'get-visit-fax-history', response: zambdaOutput({ faxesSent: [] }) },
   { url: 'list-service-categories', response: zambdaOutput({ serviceCategories: [] }) },
   {

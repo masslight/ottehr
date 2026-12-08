@@ -8,14 +8,15 @@ export default defineStory({
   base: 'AppDialog',
   kind: 'form',
   where:
-    'In-person visit → In-house Medications → order form → Quick Picks → "+ Add or Update Quick Pick" (admins only)',
+    'In-person visit → In-house Medications → order form → "Save as quick pick" (under the order sentences) (admins only)',
   ...visitRoute,
   mocks: medicationMocks(pendingOrder, ['Administrator', 'Provider']),
   render: () => renderCard(pendingOrder, 'order-edit'),
   play: async ({ user, screen, waitFor }) => {
-    await user.click(await waitFor(() => screen.getByLabelText('Quick Picks'), { timeout: 15000 }));
-    await user.click(await waitFor(() => screen.getByRole('menuitem', { name: /Add or Update Quick Pick/ })));
-    await waitFor(() => screen.getByText('Add to quick picks'), { timeout: 10000 });
+    await user.click(
+      await waitFor(() => screen.getByRole('button', { name: /^save as quick pick$/i }), { timeout: 15000 })
+    );
+    await waitFor(() => screen.getByText(/^add to quick picks$/i), { timeout: 10000 });
   },
   notes: 'Signed-in user mocked as Administrator; three mocked existing quick picks; name is the auto-suggested one.',
 });

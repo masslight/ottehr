@@ -29,7 +29,7 @@ export default defineStory({
   ],
   render: () => <ProfilePhotoImagePicker open setOpen={() => undefined} patient={patientWithPhoto} />,
   play: async ({ screen, waitFor }) => {
-    await waitFor(() => screen.getByRole('button', { name: 'Remove Photo' }), { timeout: 10000 });
+    await waitFor(() => screen.getByRole('button', { name: /^remove photo$/i }), { timeout: 10000 });
   },
   notes: 'The photo itself is a grey placeholder silhouette (data: URI) returned as the mocked presigned URL.',
 });

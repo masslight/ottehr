@@ -18,7 +18,10 @@ export default defineStory({
     </AdminHeaderHost>
   ),
   play: async ({ user, screen }) => {
+    // Wait for the mocked config to load (its action rows render) before opening the dialog.
+    await screen.findAllByRole('button', { name: 'Delete action' });
     const icon = await screen.findByTestId('SettingsOutlinedIcon');
     await user.click(icon.closest('button') as HTMLElement);
+    await screen.findByRole('dialog');
   },
 });

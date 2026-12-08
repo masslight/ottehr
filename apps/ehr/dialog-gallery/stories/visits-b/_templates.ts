@@ -1,4 +1,4 @@
-import type { FetchMock } from '../../harness/story';
+import type { FetchMock, PlayContext } from '../../harness/story';
 
 export const templateListMock: FetchMock = {
   url: 'list-templates',
@@ -56,4 +56,30 @@ export const templateDetailMock: FetchMock = {
       },
     },
   },
+};
+
+/**
+ * Opens ApplyTemplate's "Select condition" list from the keyboard once the picker has settled. The
+ * picker is disabled while templates load and the visit's read-only state is worked out, and it
+ * blinks disabled once more shortly after first enabling, which drops focus and closes the list;
+ * so it must stay enabled for a moment before the list is opened.
+ */
+export const openTemplatePicker = async ({ user, screen, waitFor }: PlayContext): Promise<void> => {
+  await screen.findByPlaceholderText('Search templates...', undefined, { timeout: 10000 });
+  let enabledSince = 0;
+  await waitFor(
+    () => {
+      const input = document.querySelector<HTMLInputElement>('#template-select');
+      if (!input || input.disabled) {
+        enabledSince = 0;
+        throw new Error('template picker disabled');
+      }
+      enabledSince ||= Date.now();
+      if (Date.now() - enabledSince < 1500) throw new Error('template picker settling');
+    },
+    { timeout: 15000, interval: 100 }
+  );
+  document.querySelector<HTMLInputElement>('#template-select')?.focus();
+  await user.keyboard('{ArrowDown}');
+  await screen.findByRole('listbox');
 };

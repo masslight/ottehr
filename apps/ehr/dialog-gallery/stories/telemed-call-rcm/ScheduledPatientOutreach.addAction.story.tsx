@@ -18,6 +18,9 @@ export default defineStory({
     </AdminHeaderHost>
   ),
   play: async ({ user, screen }) => {
+    // Wait for the mocked config to load (its action rows render) before opening the dialog.
+    await screen.findAllByRole('button', { name: 'Delete action' });
     await user.click(await screen.findByRole('button', { name: 'Add Action' }));
+    await screen.findByRole('dialog');
   },
 });

@@ -3,7 +3,7 @@ import { ReactElement } from 'react';
 import { EditableMedicationCard } from 'src/features/visits/in-person/components/medication-administration/medication-editable-card/EditableMedicationCard';
 import { MedicationOrderType } from 'src/features/visits/in-person/components/medication-administration/medication-editable-card/fieldsConfig';
 import { ExtendedMedicationDataForResponse } from 'utils/lib/types/api/medication-administration.types';
-import type { FetchMock } from '../../harness/story';
+import type { FetchMock, PlayContext } from '../../harness/story';
 import { ENCOUNTER_ID, PATIENT_ID, PRACTITIONER_ID, visitMocks } from './_fixtures';
 
 export const MEDICATION_ID = 'a1b2c3d4-0000-4000-8000-000000000007';
@@ -114,3 +114,25 @@ export const renderCard = (order: ExtendedMedicationDataForResponse, type: Medic
 
 export const SOURCE =
   'apps/ehr/src/features/visits/in-person/components/medication-administration/medication-editable-card/EditableMedicationCard.tsx';
+
+/**
+ * Clicks the card's button `name` once it is enabled. The card re-renders its footer buttons as new
+ * elements while its queries settle, so a button found a moment earlier can already be detached by
+ * the time an async user-event click reaches it; a native click on a freshly queried element can't
+ * miss. Retried until a dialog is open.
+ */
+export const clickCardButtonUntilDialog = async (
+  { screen, waitFor }: Pick<PlayContext, 'screen' | 'waitFor'>,
+  name: string
+): Promise<void> => {
+  await waitFor(
+    () => {
+      if (document.querySelector('[role="dialog"]')) return;
+      const el = screen.getByRole('button', { name }) as HTMLButtonElement;
+      if (el.disabled) throw new Error(`${name} still disabled`);
+      el.click();
+      if (!document.querySelector('[role="dialog"]')) throw new Error('dialog not open yet');
+    },
+    { timeout: 15000, interval: 300 }
+  );
+};

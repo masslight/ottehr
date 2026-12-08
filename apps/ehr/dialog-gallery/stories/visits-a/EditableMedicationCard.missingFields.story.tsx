@@ -1,6 +1,6 @@
 import { defineStory } from '../../harness/story';
 import { visitRoute } from './_fixtures';
-import { medicationMocks, pendingOrder, renderCard, SOURCE } from './_medication';
+import { clickCardButtonUntilDialog, medicationMocks, pendingOrder, renderCard, SOURCE } from './_medication';
 
 const order = { ...pendingOrder, lotNumber: undefined, expDate: undefined };
 
@@ -14,16 +14,8 @@ export default defineStory({
   ...visitRoute,
   mocks: medicationMocks(order),
   render: () => renderCard(order, 'dispense'),
-  play: async ({ user, screen, waitFor }) => {
-    const button = await waitFor(
-      () => {
-        const el = screen.getByRole('button', { name: 'Administered' });
-        if ((el as HTMLButtonElement).disabled) throw new Error('button still disabled');
-        return el;
-      },
-      { timeout: 15000 }
-    );
-    await user.click(button);
+  play: async ({ screen, waitFor }) => {
+    await clickCardButtonUntilDialog({ screen, waitFor }, 'Administered');
   },
   notes:
     'This dialog only exists as a validation result: the order is mocked without lot number / expiration date and Administered is clicked.',

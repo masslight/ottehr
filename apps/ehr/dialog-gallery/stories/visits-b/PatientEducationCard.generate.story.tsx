@@ -22,6 +22,6 @@ export default defineStory({
       { timeout: 10000 }
     );
     await user.click(button);
-    await screen.findByText('Generate patient education materials');
+    await screen.findByText(/^generate patient education materials$/i);
   },
 });

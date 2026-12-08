@@ -26,6 +26,6 @@ export default defineStory({
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const csv = 'Procedure Code,Modifier,Amount\n99203,,150.00\n99213,,98.00\n99215,,210.00\n';
     await user.upload(input, new File([csv], 'procedure-codes.csv', { type: 'text/csv' }));
-    await screen.findByText('Upload preview');
+    await screen.findByText(/^upload preview$/i);
   },
 });

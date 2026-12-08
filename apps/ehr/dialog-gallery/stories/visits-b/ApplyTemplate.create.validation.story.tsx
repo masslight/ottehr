@@ -1,6 +1,6 @@
 import { ApplyTemplate } from 'src/features/visits/shared/components/templates/ApplyTemplate';
 import { defineStory } from '../../harness/story';
-import { templateListMock } from './_templates';
+import { openTemplatePicker, templateListMock } from './_templates';
 import { visitMocks, visitRoute } from './_visit';
 
 export default defineStory({
@@ -13,10 +13,8 @@ export default defineStory({
   mocks: visitMocks({ roles: ['Provider', 'Administrator'], extra: [templateListMock] }),
   notes: 'Validation state: primary clicked with required input missing.',
   render: () => <ApplyTemplate />,
-  play: async ({ user, screen }) => {
-    const input = await screen.findByLabelText('Select condition');
-    await screen.findByPlaceholderText('Search templates...', undefined, { timeout: 10000 });
-    await user.click(input);
+  play: async ({ user, screen, waitFor }) => {
+    await openTemplatePicker({ user, screen, waitFor });
     await user.click(await screen.findByText('+ Add or Update Template From Note', undefined, { timeout: 10000 }));
     await screen.findByText('Save note as template');
     await user.click(await screen.findByRole('button', { name: 'Save' }));

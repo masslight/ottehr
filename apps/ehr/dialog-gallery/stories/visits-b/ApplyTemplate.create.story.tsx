@@ -1,6 +1,6 @@
 import { ApplyTemplate } from 'src/features/visits/shared/components/templates/ApplyTemplate';
 import { defineStory } from '../../harness/story';
-import { templateListMock } from './_templates';
+import { openTemplatePicker, templateListMock } from './_templates';
 import { visitMocks, visitRoute } from './_visit';
 
 export default defineStory({
@@ -14,11 +14,9 @@ export default defineStory({
   notes:
     'Signed-in mock user has the Administrator role (the option is disabled otherwise). Name field starts empty, as in the product.',
   render: () => <ApplyTemplate />,
-  play: async ({ user, screen }) => {
-    const input = await screen.findByLabelText('Select condition');
-    await screen.findByPlaceholderText('Search templates...', undefined, { timeout: 10000 });
-    await user.click(input);
+  play: async ({ user, screen, waitFor }) => {
+    await openTemplatePicker({ user, screen, waitFor });
     await user.click(await screen.findByText('+ Add or Update Template From Note', undefined, { timeout: 10000 }));
-    await screen.findByText('Save note as template');
+    await screen.findByText(/^save note as template$/i);
   },
 });

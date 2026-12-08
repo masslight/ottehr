@@ -44,6 +44,6 @@ export default defineStory({
   play: async ({ user, screen }) => {
     await user.click((await screen.findAllByRole('radio'))[0]);
     await screen.findByRole('button', { name: /Prefill for/ });
-    await user.hover(screen.getByText('Select patient'));
+    await user.hover(screen.getByText(/^select patient$/i));
   },
 });
