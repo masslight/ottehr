@@ -18,18 +18,16 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import {
-  DataGridPro,
-  GridColDef,
-  GridPaginationModel,
-  GridRowSelectionModel,
-  GridSortModel,
-  useGridApiRef,
-} from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  DataTableColumn,
+  DataTablePaginationModel,
+  DataTableRowId,
+  DataTableSortModel,
+} from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { CODE_SYSTEM_CLAIM_TYPE_CODES } from 'utils/lib/helpers/rcm/constants';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
@@ -83,7 +81,7 @@ import {
   tagBillingClaim,
   updateBillingResource,
 } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { BulkTagAction, BulkTagDialog } from '../components/BulkTagDialog';
 import { ClaimStatusFields } from '../components/claim/ClaimStatusFields';
 import {
@@ -213,7 +211,7 @@ interface StoredClaimsListFilters {
   cptCodeFilter?: string[];
   modifierFilter?: string[];
   placeOfServiceFilter?: string[];
-  paginationModel: GridPaginationModel;
+  paginationModel: DataTablePaginationModel;
   layout?: ClaimsListLayout;
 }
 
@@ -319,7 +317,7 @@ const toNioOption = ({ id, name }: { id: string; name: string }): NonInsuranceOr
 const patientIds = (patients: BillingPatientOption[]): string[] =>
   patients.map((p) => p.id).filter((id): id is string => !!id);
 
-const currencyCol = (field: string, headerName: string, width: number): GridColDef => ({
+const currencyCol = (field: string, headerName: string, width: number): DataTableColumn => ({
   field,
   headerName,
   width,
@@ -328,17 +326,16 @@ const currencyCol = (field: string, headerName: string, width: number): GridColD
   valueFormatter: (value: number) => formatCurrency(value),
 });
 
-const statusColumns: GridColDef[] = CLAIM_STATUS_FIELDS.map((field) => ({
+const statusColumns: DataTableColumn[] = CLAIM_STATUS_FIELDS.map((field) => ({
   field: field.key,
   headerName: field.label,
   width: field.key === 'arStage' ? 170 : 160,
   sortable: false,
   valueGetter: (_value, row: BillingClaimItem) => row.statuses?.[field.key] ?? '',
-  display: 'flex',
   renderCell: ({ value }) => <ClaimStatusValueChip field={field} code={value as string} />,
 }));
 
-const allColumns: GridColDef[] = [
+const allColumns: DataTableColumn[] = [
   { field: 'patientName', headerName: 'Patient Name', flex: 1, minWidth: 150 },
   { field: 'serviceDate', headerName: 'Service Date', width: 120 },
   { field: 'payerName', headerName: 'Payer Name', flex: 1, minWidth: 160 },
@@ -367,7 +364,6 @@ const allColumns: GridColDef[] = [
   currencyCol('patientPaid', 'Patient Paid', 110),
   {
     ...currencyCol('claimBalance', 'Claim Balance', 120),
-    display: 'flex',
     renderCell: ({ value, row }) => {
       const hint = provisionalBalanceHint(row as BillingClaimItem);
       return (
@@ -385,29 +381,18 @@ const allColumns: GridColDef[] = [
 
 // Only the columns the claim search can sort by are sortable.
 const columns = allColumns.map(
-  (col): GridColDef =>
-    ({ ...col, sortable: (CLAIM_SORT_FIELDS as readonly string[]).includes(col.field) }) as GridColDef
+  (col): DataTableColumn =>
+    ({ ...col, sortable: (CLAIM_SORT_FIELDS as readonly string[]).includes(col.field) }) as DataTableColumn
 );
 
-// The columns in a saved order. Columns the order doesn't mention (e.g. added since it was saved)
-// keep their default place after the ordered ones.
-function orderColumns(order: string[] | undefined): GridColDef[] {
-  if (!order?.length) return columns;
-  const rank = new Map(order.map((field, index) => [field, index]));
-  return [...columns].sort((a, b) => (rank.get(a.field) ?? Infinity) - (rank.get(b.field) ?? Infinity));
-}
-
-const toSortModel = (sort: ClaimSort | undefined): GridSortModel =>
+const toSortModel = (sort: ClaimSort | undefined): DataTableSortModel =>
   sort ? [{ field: sort.field, sort: sort.direction }] : [];
 
-const fromSortModel = (model: GridSortModel): ClaimSort | undefined => {
+const fromSortModel = (model: DataTableSortModel): ClaimSort | undefined => {
   const [item] = model;
   if (!item?.sort || !(CLAIM_SORT_FIELDS as readonly string[]).includes(item.field)) return undefined;
   return { field: item.field as ClaimSortField, direction: item.sort };
 };
-
-// The checkbox column belongs to the grid, not to the layout.
-const GRID_CHECKBOX_FIELD = '__check__';
 
 export default function ClaimsList(): ReactElement {
   const [storedFilters] = useState(() => loadStoredClaimsListFilters());
@@ -437,7 +422,7 @@ export default function ClaimsList(): ReactElement {
 }
 
 export interface ClaimsListViewState extends ClaimsListViewConfig {
-  paginationModel: GridPaginationModel;
+  paginationModel: DataTablePaginationModel;
 }
 
 interface ClaimsListViewProps {
@@ -448,7 +433,7 @@ interface ClaimsListViewProps {
   // Where the list starts; read once, on mount.
   initialFilters?: ClaimsListFilters;
   initialLayout?: ClaimsListLayout;
-  initialPaginationModel?: GridPaginationModel;
+  initialPaginationModel?: DataTablePaginationModel;
   // Called with the filters, layout, and page whenever any of them changes.
   onStateChange?: (state: ClaimsListViewState) => void;
 }
@@ -466,23 +451,21 @@ export function ClaimsListView({
   const navigate = useNavigate();
   const { oystehrZambda } = useApiClients();
   const invoicingInBillingApp = useInvoicingInBillingApp();
-  const apiRef = useGridApiRef();
 
   const [claims, setClaims] = useState<BillingClaimItem[]>([]);
   const [totalRows, setTotalRows] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [incomplete, setIncomplete] = useState(false);
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>(
+  const [paginationModel, setPaginationModel] = useState<DataTablePaginationModel>(
     initialPaginationModel ?? { page: 0, pageSize: 25 }
   );
-  const [gridColumns] = useState(() => orderColumns(initialLayout?.columnOrder));
   const [columnOrder, setColumnOrder] = useState<string[] | undefined>(initialLayout?.columnOrder);
   const [sort, setSort] = useState<ClaimSort | undefined>(initialLayout?.sort);
   // fetchClaims reads the sort from here, so a sort change can search before its state settles.
   const sortRef = useRef(sort);
 
-  const [selected, setSelected] = useState<GridRowSelectionModel>([]);
+  const [selected, setSelected] = useState<DataTableRowId[]>([]);
   const [runRulesModalOpen, setRunRulesModalOpen] = useState(false);
   const [submittingRunRules, setSubmittingRunRules] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -547,7 +530,7 @@ export function ClaimsListView({
   }, []);
 
   const fetchClaims = useCallback(
-    async (filters: Filters, pagination: GridPaginationModel): Promise<void> => {
+    async (filters: Filters, pagination: DataTablePaginationModel): Promise<void> => {
       if (!oystehrZambda) return;
       setLoading(true);
       setError(null);
@@ -719,16 +702,11 @@ export function ClaimsListView({
     });
   }, [viewFilters, columnOrder, sort, paginationModel]);
 
-  const handleSortModelChange = (model: GridSortModel): void => {
+  const handleSortModelChange = (model: DataTableSortModel): void => {
     const next = fromSortModel(model);
     sortRef.current = next;
     setSort(next);
     applyFilters();
-  };
-
-  const handleColumnOrderChange = (): void => {
-    const fields = apiRef.current?.getAllColumns?.().map((col) => col.field);
-    if (fields) setColumnOrder(fields.filter((field) => field !== GRID_CHECKBOX_FIELD));
   };
 
   const applyFilters = useCallback(
@@ -745,7 +723,7 @@ export function ClaimsListView({
     debounceTimer.current = setTimeout(() => applyFilters({ searchText: value }), 400);
   };
 
-  const handlePaginationChange = (model: GridPaginationModel): void => {
+  const handlePaginationChange = (model: DataTablePaginationModel): void => {
     setPaginationModel(model);
     void fetchClaims(currentFilters(), model);
   };
@@ -1251,14 +1229,18 @@ export function ClaimsListView({
         </Alert>
       )}
 
-      <DataGridPro
-        apiRef={apiRef}
+      <BillingDataTable
         rows={claims}
-        columns={gridColumns}
+        columns={columns}
+        // the claim search sorts by one field
         sortingMode="server"
+        disableMultipleColumnsSorting
         sortModel={toSortModel(sort)}
         onSortModelChange={handleSortModelChange}
-        onColumnOrderChange={handleColumnOrderChange}
+        // a saved order that predates a column leaves that column after the ordered ones
+        columnReordering
+        columnOrder={columnOrder}
+        onColumnOrderChange={setColumnOrder}
         loading={loading}
         rowCount={totalRows}
         paginationMode="server"
@@ -1266,19 +1248,14 @@ export function ClaimsListView({
         onPaginationModelChange={handlePaginationChange}
         pageSizeOptions={[25, 50, 100]}
         onRowClick={(params) => navigate(`/claims/${params.id}`)}
-        disableRowSelectionOnClick
-        disableColumnMenu
         checkboxSelection
         checkboxSelectionVisibleOnly
         isRowSelectable={(params) => !!(params.row as BillingClaimItem).rulesEngine}
         rowSelectionModel={selected}
         onRowSelectionModelChange={setSelected}
-        slots={dataGridSlots({
-          onExportCsv: () => void handleExport(),
-          exporting,
-        })}
-        pagination={true}
-        sx={{ ...dataGridSx, height: 'calc(100vh - 310px)' }}
+        onExportCsv={() => void handleExport()}
+        exporting={exporting}
+        sx={{ height: 'calc(100vh - 310px)' }}
       />
 
       {/* Run Rules Modal */}
@@ -1381,7 +1358,7 @@ function BulkUpdateStatusModal({
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
-  selected: GridRowSelectionModel;
+  selected: DataTableRowId[];
   refetch: () => Promise<void>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
@@ -1452,7 +1429,7 @@ function BulkSetRPModal({
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
-  selected: GridRowSelectionModel;
+  selected: DataTableRowId[];
   refetch: () => Promise<void>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
@@ -1549,7 +1526,7 @@ function BulkSetBPModal({
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
-  selected: GridRowSelectionModel;
+  selected: DataTableRowId[];
   refetch: () => Promise<void>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
@@ -1646,7 +1623,7 @@ function BulkSetSFModal({
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
-  selected: GridRowSelectionModel;
+  selected: DataTableRowId[];
   refetch: () => Promise<void>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();

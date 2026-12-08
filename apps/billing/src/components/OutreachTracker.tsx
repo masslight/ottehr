@@ -6,11 +6,11 @@ import {
   SmsOutlined as SmsIcon,
 } from '@mui/icons-material';
 import { Alert, Box, Button, Chip, IconButton, InputAdornment, Link, Stack, TextField, Tooltip } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import {
   ACTION_TYPE_LABELS,
@@ -35,7 +35,7 @@ import { cancelOutreachTask, listOutreachTasks, retryOutreachTask } from '../api
 import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
 import { formatDate, formatDateTime } from '../utils/format';
-import { dataGridSlots, dataGridSx } from './BillingDataGrid';
+import { BillingDataTable } from './BillingDataTable';
 import { DateRangeInput } from './DateInput';
 import { InvoiceStatusChip } from './InvoiceStatusChip';
 import { MultiSelectFilter } from './MultiSelectFilter';
@@ -198,13 +198,12 @@ export function OutreachTracker(): ReactElement {
     }
   };
 
-  const columns: GridColDef<BillingOutreachTask>[] = [
+  const columns: DataTableColumn<BillingOutreachTask>[] = [
     {
       field: 'patientName',
       headerName: 'Patient',
       flex: 1,
       minWidth: 120,
-      display: 'flex',
       renderCell: ({ row }) => (
         <Link component={RouterLink} to={`/patients/${row.patientId}`} underline="hover">
           {row.patientName}
@@ -215,14 +214,12 @@ export function OutreachTracker(): ReactElement {
       field: 'invoice',
       headerName: 'Invoice',
       width: 145,
-      display: 'flex',
       renderCell: ({ row }) => row.invoice && <InvoiceCell invoice={row.invoice} />,
     },
     {
       field: 'actionType',
       headerName: 'Action',
       width: 240,
-      display: 'flex',
       valueGetter: (_value, row) => actionLabel(row),
       renderCell: ({ row, value }) => <OutreachActionChip actionType={row.actionType} label={value} />,
     },
@@ -236,7 +233,6 @@ export function OutreachTracker(): ReactElement {
       field: 'status',
       headerName: 'Status',
       width: 110,
-      display: 'flex',
       renderCell: ({ row }) => (
         <OutreachStatusTooltip task={row}>
           <OutreachStatusChip status={row.status} />
@@ -247,7 +243,6 @@ export function OutreachTracker(): ReactElement {
       field: 'dueDateTime',
       headerName: 'Scheduled for',
       width: 175,
-      display: 'flex',
       valueFormatter: (value: string) => formatDateTime(value),
       renderCell: ({ row }) => (
         <Stack alignItems="flex-start" sx={{ lineHeight: '20px' }}>
@@ -275,7 +270,6 @@ export function OutreachTracker(): ReactElement {
       flex: 1,
       minWidth: 120,
       valueGetter: (_value, row) => taskNote(row),
-      display: 'flex',
       renderCell: ({ value }) => (
         <Tooltip title={value}>
           <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -288,7 +282,6 @@ export function OutreachTracker(): ReactElement {
       field: 'actions',
       headerName: '',
       width: 155,
-      display: 'flex',
       renderCell: ({ row }) => (
         <Stack direction="row" spacing={0.5} alignItems="center">
           {BILLING_PATIENT_MESSAGE_MEDIUMS.map((medium) => {
@@ -428,7 +421,7 @@ export function OutreachTracker(): ReactElement {
           {error}
         </Alert>
       )}
-      <DataGridPro
+      <BillingDataTable
         rows={tasks}
         columns={columns.map((column) => ({ ...column, sortable: false }))}
         loading={loading}
@@ -436,13 +429,9 @@ export function OutreachTracker(): ReactElement {
         paginationMode="server"
         paginationModel={paginationModel}
         onPaginationModelChange={setPaginationModel}
-        disableRowSelectionOnClick
-        disableColumnMenu
         pinnedColumns={{ right: ['actions'] }}
         pageSizeOptions={[25, 50, 100]}
-        slots={dataGridSlots()}
-        pagination={true}
-        sx={{ ...dataGridSx, '& .MuiDataGrid-row': { cursor: 'default' }, height: 'calc(100vh - 355px)' }}
+        sx={{ '& .DataTable-row': { cursor: 'default' }, height: 'calc(100vh - 355px)' }}
       />
       {history && <OutreachHistoryDialog {...history} onClose={() => setHistory(null)} />}
     </Box>
