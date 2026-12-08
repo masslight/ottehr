@@ -30,6 +30,13 @@ export interface ImmunizationEmergencyContact {
   mobile: string;
 }
 
+/** A CPT code billed with the administration; `billableUnits` is the claim quantity (90461 ×5), 1 when absent. */
+export interface ImmunizationCptCode {
+  code: string;
+  display: string;
+  billableUnits?: number;
+}
+
 export interface ImmunizationOrderAdministrationDetails {
   lot: string;
   expDate: string;
@@ -37,7 +44,7 @@ export interface ImmunizationOrderAdministrationDetails {
   mvx: string;
   /** The vaccine's CVX code. The server records it from the order's vaccine, so no request carries it. */
   cvx: string;
-  cptCodes?: { code: string; display: string }[];
+  cptCodes?: ImmunizationCptCode[];
   ndc: string;
   administeredProvider: {
     id: string;

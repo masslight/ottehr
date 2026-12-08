@@ -7,7 +7,6 @@ import {
   MedicationStatement,
   Organization,
   Practitioner,
-  Procedure,
   Reference,
   RelatedPerson,
 } from 'fhir/r4b';
@@ -48,6 +47,7 @@ import {
   validateAdministrationDetailsValues,
   validateOrderDetails,
 } from '../common';
+import { syncVisitCptCodes } from '../visit-cpt-codes';
 
 let m2mToken: string;
 
@@ -186,50 +186,9 @@ export async function administerImmunizationOrder(
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
 
-  // Add CPT codes to chart data (assessment) on administration
+  // The visit's CPT lines follow the order's codes and counts on administration
   if (['administered', 'administered-partly'].includes(input.type)) {
-    const cptCodesToAdd = administrationDetails.cptCodes ?? [];
-    if (cptCodesToAdd.length > 0) {
-      const encounterId = medicationAdministration.context?.reference?.replace('Encounter/', '');
-      const patientId = medicationAdministration.subject?.reference?.replace('Patient/', '');
-      if (encounterId && patientId) {
-        try {
-          // Search for existing CPT code Procedures on this encounter
-          const existingProcedures = (
-            await oystehr.fhir.search<Procedure>({
-              resourceType: 'Procedure',
-              params: [
-                { name: 'encounter', value: `Encounter/${encounterId}` },
-                { name: '_tag', value: 'cpt-code' },
-              ],
-            })
-          ).unbundle();
-          const existingCodes = existingProcedures.map((p) => p.code?.coding?.[0]?.code).filter(Boolean);
-          const newCodes = cptCodesToAdd.filter((c) => !existingCodes.includes(c.code));
-
-          for (const cptCode of newCodes) {
-            await oystehr.fhir.create<Procedure>({
-              resourceType: 'Procedure',
-              subject: { reference: `Patient/${patientId}` },
-              encounter: { reference: `Encounter/${encounterId}` },
-              partOf: [createReference(medicationAdministration)],
-              status: 'completed',
-              code: {
-                coding: [{ code: cptCode.code, display: cptCode.display, system: 'http://www.ama-assn.org/go/cpt' }],
-              },
-              meta: {
-                tag: [{ code: 'cpt-code', system: 'https://fhir.zapehr.com/r4/StructureDefinitions/cpt-code' }],
-              },
-            });
-          }
-          if (newCodes.length > 0) {
-            console.log('Added CPT codes to chart data:', newCodes.map((c) => c.code).join(', '));
-          }
-        } catch (e) {
-          console.error('Failed to add CPT codes to chart data:', e);
-        }
-      }
-    }
+    await syncVisitCptCodes(oystehr, medicationAdministration, administrationDetails.cptCodes ?? []);
   }
 
   return {
