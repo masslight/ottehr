@@ -100,6 +100,15 @@ describe('getBenefitServiceTypeLabel', () => {
     expect(getBenefitServiceTypeLabel({ code: 'UC', description: 'Copay' })).toBe('Urgent Care');
   });
 
+  it('tells nursing home visits apart from skilled nursing facility visits', () => {
+    expect(getBenefitServiceTypeLabel({ code: 'A1', description: 'Copay' })).toBe(
+      'Professional (Physician) Visit - Nursing Home'
+    );
+    expect(getBenefitServiceTypeLabel({ code: 'A2', description: 'Copay' })).toBe(
+      'Professional (Physician) Visit - Skilled Nursing Facility'
+    );
+  });
+
   it('keeps the payer description for a code missing from the reference list', () => {
     expect(getBenefitServiceTypeLabel({ code: 'ZZ', description: 'Payer specific' })).toBe('Payer specific');
   });
