@@ -25,7 +25,6 @@ import {
 } from 'utils/lib/types/data/billing/claims-list-columns';
 
 interface ClaimsListColumnsDialogProps {
-  // The list's current choice. The dialog edits a copy, and hands it back only on Apply.
   visibility: ClaimsListColumnVisibility;
   onApply: (visibility: ClaimsListColumnVisibility) => void;
   onClose: () => void;
@@ -41,8 +40,6 @@ const toVisibility = (shown: Set<ClaimsListColumnId>): ClaimsListColumnVisibilit
     Object.fromEntries(CLAIMS_LIST_COLUMNS.map((column) => [column.id, shown.has(column.id)]))
   );
 
-// Picks which columns the claims list shows, grouped by what they describe. Mount it only while
-// it's open: each opening starts from the list's current columns.
 export function ClaimsListColumnsDialog({ visibility, onApply, onClose }: ClaimsListColumnsDialogProps): ReactElement {
   const [shown, setShown] = useState(() => shownColumnIds(visibility));
   const [query, setQuery] = useState('');
@@ -78,7 +75,6 @@ export function ClaimsListColumnsDialog({ visibility, onApply, onClose }: Claims
       maxWidth="md"
       fullWidth
       aria-labelledby="claims-list-columns-title"
-      // A fixed height, so the dialog doesn't jump about as a search narrows the list.
       PaperProps={{ sx: { height: { sm: 'min(760px, calc(100% - 64px))' } } }}
     >
       <DialogTitle id="claims-list-columns-title" sx={{ px: 3, pt: 3, pb: 0.5 }}>
