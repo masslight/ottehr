@@ -8,6 +8,8 @@
  *   - a batch or transaction entry written as `{ method, url }`;
  *   - an `_include` or `_revinclude`, as a `{ name, value }` search param, an `_include:` property, or in a URL;
  *   - a reverse-chained (`_has:Type:…`) or chained (`patient:Patient.name`, `patient.name`) search parameter;
+ *     an `_include` or a chain through a reference that names no type is granted on every type FHIR lets the
+ *     reference point at, and on every resource type (`*`, `FHIR:*`) when that is any (see reference-targets.ts);
  *   - a call to any other service of the SDK, whose access policy action is read from the SDK's own documentation.
  *
  * The resource type of a request is followed back from where the request is made to where the type is written (see
@@ -45,7 +47,7 @@ import {
   TextAlternative,
   TextResolver,
 } from './flow';
-import { INCLUDE_TARGETS, REFERENCE_TARGETS } from './include-targets';
+import { REFERENCE_TARGETS } from './reference-targets';
 import { ServicePermission, servicePermissionsOf } from './sdk-permissions';
 
 export type FhirAction = 'FHIR:Search' | 'FHIR:Read' | 'FHIR:Create' | 'FHIR:Update' | 'FHIR:Delete' | 'FHIR:History';
@@ -59,8 +61,12 @@ const FHIR_ACTIONS: FhirAction[] = [
   'FHIR:History',
 ];
 
+/** The resource type of a permission on every resource type: `FHIR:*`. */
+export const ANY_RESOURCE_TYPE = '*';
+
 export interface PermissionFinding {
   action: FhirAction;
+  /** A FHIR resource type, or `ANY_RESOURCE_TYPE`. */
   resourceType: string;
   /** `file:line` of the code that settles the resource type: the request itself, or a call that passes the type. */
   site: string;
@@ -86,10 +92,8 @@ export type UnresolvedKind =
   | 'entry'
   /** An `_include` or `_revinclude` whose value only exists at runtime. */
   | 'include-value'
-  /** An `_include` on a reference that may point at any resource type. */
+  /** An `_include` on a reference that is no reference search parameter of FHIR's, so its targets are not known. */
   | 'include-target'
-  /** A chained search parameter whose target type is not known. */
-  | 'chain'
   /** A function that makes a request on a type it is given, used where its calls cannot be read. */
   | 'indirect'
   /** A call to an SDK method whose access policy action is not documented in the SDK. */
@@ -236,9 +240,6 @@ export const PERMISSION_TAG = 'fhirPermission';
 /** An unresolved site on the line after this comment is taken as covered; the text after `--` says by what. */
 const ACKNOWLEDGEMENT = /zambda-permissions: covered -- (\S.*?)\s*(?:\*\/)?$/;
 
-// A reference that may point at more types than this is an "any resource" reference: no bound worth granting.
-const MAX_INCLUDE_TARGETS = 20;
-
 // How code here writes the URL of one of Oystehr's APIs: a secret or variable named for it, or the Z3 URL check.
 const OYSTEHR_URL = /fhir[-_ ]?api|project[-_ ]?api|z3|zapehr|oystehr/i;
 const AUTHORIZATION_HEADER = /\bauthorization\b/i;
@@ -252,8 +253,6 @@ const written = (argument: ts.Expression | undefined): string =>
 export interface AnalyzerOptions {
   /** Sites are reported relative to this directory. */
   rootDir: string;
-  /** What an `_include` brings back in this project, where that is narrower than what FHIR allows. */
-  includeTargets?: Record<string, string[]>;
   /** What each reference search parameter may point at in FHIR (`'*'`: anything). */
   referenceTargets?: Record<string, string[] | '*'>;
 }
@@ -261,7 +260,6 @@ export interface AnalyzerOptions {
 export class ZambdaPermissionAnalyzer {
   private readonly checker: ts.TypeChecker;
   private readonly resolver: TextResolver;
-  private readonly includeTargets: Record<string, string[]>;
   private readonly referenceTargets: Record<string, string[] | '*'>;
   private readonly facts = new Map<ts.Node, DeclarationFacts>();
   private readonly functions = new Map<FunctionNode, FunctionState>();
@@ -273,7 +271,6 @@ export class ZambdaPermissionAnalyzer {
   ) {
     this.checker = program.getTypeChecker();
     this.resolver = new TextResolver(this.checker);
-    this.includeTargets = options.includeTargets ?? INCLUDE_TARGETS;
     this.referenceTargets = options.referenceTargets ?? REFERENCE_TARGETS;
   }
 
@@ -961,12 +958,13 @@ export class ZambdaPermissionAnalyzer {
 
   /**
    * Chained search reads the resource types it chains through. Whether Oystehr checks the caller's access to them
-   * is not documented, so they are taken to need FHIR:Search, which can only err towards a wider role.
+   * is not documented, so they are taken to need FHIR:Search, which can only err towards a wider role. A chain
+   * through a reference that names no type is granted on every type the reference may point at.
    */
   private visitChains(text: string, node: ts.Node, facts: DeclarationFacts, searchedTypes?: string[]): void {
     const site = this.site(node);
     const chained = (resourceType: string, how: string): void => {
-      if (this.isFhirResourceType(resourceType))
+      if (resourceType === ANY_RESOURCE_TYPE || this.isFhirResourceType(resourceType))
         facts.findings.push({ action: 'FHIR:Search', resourceType, site, how });
     };
     for (const match of text.matchAll(HAS_PARAM)) chained(match[1], `reverse chain ${match[0]}…`);
@@ -978,11 +976,7 @@ export class ZambdaPermissionAnalyzer {
     for (const [key, types] of Object.entries(this.referenceTargets)) {
       const [base, param] = key.split(':');
       if (param !== untyped[1] || (searchedTypes && !searchedTypes.includes(base))) continue;
-      if (types === '*' || types.length > MAX_INCLUDE_TARGETS) {
-        this.unresolved(node, 'chain', `chain through ${untyped[1]}, which may point at any resource type`, facts);
-        return;
-      }
-      types.forEach((type) => targets.add(type));
+      (types === '*' ? [ANY_RESOURCE_TYPE] : types).forEach((type) => targets.add(type));
     }
     // A name with a dot that is no reference parameter is not a chain (`receipt.pdf`).
     for (const target of targets) chained(target, `chain through ${untyped[1]}`);
@@ -1005,20 +999,22 @@ export class ZambdaPermissionAnalyzer {
     if (reverse) {
       // `Task:based-on` brings back Tasks: the type is the one it names.
       targets = known(source) ? [source] : undefined;
+    } else if (value === '*') {
+      // Every reference of every resource the search returns.
+      targets = [ANY_RESOURCE_TYPE];
     } else if (known(target)) {
       targets = [target];
-    } else if (known(source) && known(param)) {
-      const reference = `${source}:${param}`;
-      const allowed: string[] | '*' | undefined =
-        reference in this.includeTargets ? this.includeTargets[reference] : this.referenceTargets[reference];
-      if (allowed === '*' || (allowed && allowed.length > MAX_INCLUDE_TARGETS)) {
-        const reason = `${how} may bring back any resource type: list the ones this project stores in INCLUDE_TARGETS`;
-        this.unresolved(node, 'include-target', reason, facts, from.origin);
-        return;
-      }
-      targets = allowed;
+    } else if (known(source) && (known(param) || param === '*')) {
+      // Every type the reference may point at in FHIR; for `Source:*`, every reference of Source.
+      const allowed = Object.entries(this.referenceTargets)
+        .filter(
+          ([reference]) => reference === `${source}:${param}` || (param === '*' && reference.startsWith(`${source}:`))
+        )
+        .map(([, types]) => types);
+      targets =
+        allowed.length === 0 ? undefined : allowed.includes('*') ? [ANY_RESOURCE_TYPE] : (allowed.flat() as string[]);
     }
-    targets = targets?.filter((type) => this.isFhirResourceType(type));
+    targets = targets?.filter((type) => type === ANY_RESOURCE_TYPE || this.isFhirResourceType(type));
     if (!targets?.length) {
       const kind = known(source) && known(param) ? 'include-target' : 'include-value';
       const reason = `${how} names no reference the analyzer knows the target types of`;
@@ -1249,12 +1245,13 @@ function bundleEntryAction(method: string, rest: string): FhirAction | undefined
 
 export type PermissionSet = Partial<Record<FhirAction, string[]>>;
 
-/** The distinct resource types per action, sorted. */
+/** The distinct resource types per action, sorted; only `*` for an action that is needed on every resource type. */
 export function permissionSetOf(findings: Pick<PermissionFinding, 'action' | 'resourceType'>[]): PermissionSet {
   const set: PermissionSet = {};
   for (const action of FHIR_ACTIONS) {
     const resourceTypes = [...new Set(findings.filter((f) => f.action === action).map((f) => f.resourceType))].sort();
-    if (resourceTypes.length > 0) set[action] = resourceTypes;
+    if (resourceTypes.includes(ANY_RESOURCE_TYPE)) set[action] = [ANY_RESOURCE_TYPE];
+    else if (resourceTypes.length > 0) set[action] = resourceTypes;
   }
   return set;
 }
@@ -1287,6 +1284,14 @@ export function accessPolicyOf(
     }
   }
   for (const service of services) allow(service.resource, service.action);
+
+  // An action allowed on every resource type (`FHIR:*`) needs no rule of its own for any one of them.
+  const anyType = actionsOf.get(`FHIR:${ANY_RESOURCE_TYPE}`);
+  for (const [resource, actions] of anyType ? actionsOf : []) {
+    if (resource === `FHIR:${ANY_RESOURCE_TYPE}` || !resource.startsWith('FHIR:')) continue;
+    anyType!.forEach((action) => actions.delete(action));
+    if (actions.size === 0) actionsOf.delete(resource);
+  }
 
   // FHIR resources first, then the other services, each in name order; a rule's actions in the order above.
   const rank = (name: string): string => `${name.startsWith('FHIR:') ? 0 : 1}${name}`;

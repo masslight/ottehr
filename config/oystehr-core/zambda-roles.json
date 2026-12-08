@@ -27,7 +27,13 @@
             "FHIR:MedicationAdministration",
             "FHIR:MedicationRequest",
             "FHIR:DeviceRequest",
-            "FHIR:Observation"
+            "FHIR:Observation",
+            "FHIR:CareTeam",
+            "FHIR:Device",
+            "FHIR:Group",
+            "FHIR:Organization",
+            "FHIR:PlanDefinition",
+            "FHIR:PractitionerRole"
           ],
           "action": [
             "FHIR:Search",

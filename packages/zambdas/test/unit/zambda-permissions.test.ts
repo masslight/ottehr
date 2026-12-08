@@ -126,6 +126,15 @@ export const includes = async (id: string): Promise<void> => {
   await oystehr.fhir.batch({
     requests: [{ method: 'GET', url: \`Task?_revinclude=Provenance:target&patient=\${id}\` }],
   });
+  await oystehr.fhir.search({ resourceType: 'DocumentReference', params: [{ name: 'related.status', value: 'x' }] });
+};
+
+export const includeEverything = async (): Promise<void> => {
+  await oystehr.fhir.search({ resourceType: 'Encounter', params: [{ name: '_include', value: '*' }] });
+};
+
+export const includeEveryReferenceOf = async (): Promise<void> => {
+  await oystehr.fhir.search({ resourceType: 'Appointment', params: [{ name: '_include', value: 'Appointment:*' }] });
 };
 
 export const bundleEntries = async (encounter: Encounter, id: string): Promise<void> => {
@@ -256,7 +265,6 @@ describe('ZambdaPermissionAnalyzer', () => {
     });
     analyzer = new ZambdaPermissionAnalyzer(program, {
       rootDir: ZAMBDAS_DIR,
-      includeTargets: { 'Appointment:patient': ['Patient'] },
       referenceTargets: {
         'Appointment:patient': ['Patient', 'Group'],
         'Appointment:slot': ['Slot'],
@@ -308,11 +316,13 @@ describe('ZambdaPermissionAnalyzer', () => {
       result = analyze('includes');
     });
 
-    it('adds what it includes, from the project table first and then from what FHIR allows', () => {
+    it('adds every type FHIR lets an included reference point at, and every type when that is any', () => {
       const included = result.findings.filter((finding) => finding.how.includes('include='));
       expect(included.map((finding) => `${finding.how} -> ${finding.resourceType}`).sort()).toEqual([
+        '_include=Appointment:patient -> Group',
         '_include=Appointment:patient -> Patient',
         '_include=Appointment:slot -> Slot',
+        '_include=DocumentReference:related -> *',
         '_include=Encounter:subject:Group -> Group',
         '_revinclude=Encounter:appointment -> Encounter',
         '_revinclude=Provenance:target -> Provenance',
@@ -320,24 +330,40 @@ describe('ZambdaPermissionAnalyzer', () => {
       ]);
     });
 
-    it('adds the types it chains through', () => {
+    it('adds the types it chains through, and every type for a chain through a reference to anything', () => {
       const chained = result.findings.filter((finding) => finding.how.includes('chain'));
-      expect(chained.map((finding) => finding.resourceType).sort()).toEqual(['Communication', 'Patient']);
+      expect(chained.map((finding) => finding.resourceType).sort()).toEqual(['*', 'Communication', 'Patient']);
     });
 
-    it('reports an include on a reference to anything, and one whose value is built at runtime', () => {
+    it('grants a search and read on every resource type, and nothing more on any one of them', () => {
+      expect(permissionSetOf(result.findings)['FHIR:Search']).toEqual(['*']);
+      expect(accessPolicyOf(permissionSetOf(result.findings))).toEqual([
+        { resource: ['FHIR:*'], action: ['FHIR:Search', 'FHIR:Read'], effect: 'Allow' },
+      ]);
+    });
+
+    it('reports only an include whose value is built at runtime', () => {
       expect(result.unresolved.map(({ kind, reason }) => ({ kind, reason }))).toEqual([
-        {
-          kind: 'include-target',
-          reason:
-            '_include=DocumentReference:related may bring back any resource type: list the ones this project stores in INCLUDE_TARGETS',
-        },
         {
           kind: 'include-value',
           reason: '_include=Appointment:${} names no reference the analyzer knows the target types of',
         },
       ]);
     });
+  });
+
+  it('takes `_include=*` to bring back any resource type', () => {
+    const result = analyze('includeEverything');
+
+    expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Search': ['*'] });
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it('takes `_include=Type:*` to bring back what every reference of the type may point at', () => {
+    const result = analyze('includeEveryReferenceOf');
+
+    expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Search': ['Appointment', 'Group', 'Patient', 'Slot'] });
+    expect(result.unresolved).toEqual([]);
   });
 
   it('reads bundle entries from their method and url, and takes a marked entry as covered', () => {
@@ -563,6 +589,21 @@ describe('accessPolicyOf', () => {
     });
   });
 
+  it('drops a search or read on one type when it is allowed on every type, and keeps every other action', () => {
+    const permissions = permissionSetOf([
+      { action: 'FHIR:Search', resourceType: 'Patient' },
+      { action: 'FHIR:Search', resourceType: '*' },
+      { action: 'FHIR:Read', resourceType: 'Location' },
+      { action: 'FHIR:Update', resourceType: 'Appointment' },
+    ]);
+
+    expect(permissions).toEqual({ 'FHIR:Search': ['*'], 'FHIR:Read': ['Location'], 'FHIR:Update': ['Appointment'] });
+    expect(accessPolicyOf(permissions)).toEqual([
+      { resource: ['FHIR:*'], action: ['FHIR:Search', 'FHIR:Read'], effect: 'Allow' },
+      { resource: ['FHIR:Appointment'], action: ['FHIR:Update'], effect: 'Allow' },
+    ]);
+  });
+
   it('adds the permissions on other services after the FHIR ones', () => {
     const policy = accessPolicyOf(permissionSetOf([{ action: 'FHIR:Read', resourceType: 'Location' }]), {
       services: [
@@ -579,8 +620,8 @@ describe('accessPolicyOf', () => {
 });
 
 /**
- * The analyzer against the one role that was worked out by hand: ZAMBDA_GET_APPOINTMENTS, which
- * get-appointments-execution-role.test.ts holds to exactly what the handler was recorded reading.
+ * The analyzer against the one committed role, ZAMBDA_GET_APPOINTMENTS, which get-appointments-execution-role.test.ts
+ * holds to exactly what the handler was recorded reading, includes granted on every type FHIR lets them return.
  */
 describe('the permissions derived for get-appointments', () => {
   let result: ZambdaPermissions;
@@ -614,19 +655,8 @@ describe('the permissions derived for get-appointments', () => {
     expect(roleResourceTypes.filter((resourceType) => !searched().includes(resourceType))).toEqual([]);
   });
 
-  // getActorParamsForAppointmentQueryInput can look up a HealthcareService's members, through PractitionerRole.
-  // The handler only ever asks it for a Location or a Practitioner, which the analyzer cannot know: it counts what
-  // the code could do. When that branch goes, or the role is generated instead of written, this goes with it.
-  it('add only what a branch the handler never takes would read', () => {
-    expect(searched().filter((resourceType) => !roleResourceTypes.includes(resourceType))).toEqual([
-      'PractitionerRole',
-    ]);
-    expect(result.findings.filter((finding) => finding.resourceType === 'PractitionerRole')).toMatchObject([
-      {
-        how: '_revinclude=PractitionerRole:service',
-        reachedThrough: ['index', 'getAppointmentQueryInput', 'getActorParamsForAppointmentQueryInput'],
-      },
-    ]);
+  it('add nothing the role does not hold', () => {
+    expect(searched().filter((resourceType) => !roleResourceTypes.includes(resourceType))).toEqual([]);
   });
 
   // getTimezone can read a HealthcareService too. The handler passes it a list typed to hold Locations and

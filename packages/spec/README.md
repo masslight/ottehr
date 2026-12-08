@@ -251,12 +251,12 @@ npm run zambda-permissions -- --all                       # how far the analysis
 ```
 
 It follows the resource type of a FHIR request from the SDK call back to where the type is written, through the
-helpers in between, and reads what a call to any other Oystehr service needs from the SDK's documentation. A request
-it cannot complete is reported as unresolved, and the permissions of a zambda that has one are incomplete: a resource
-type that only exists at runtime, an `_include` on a reference to any resource type (list what it brings back in
-`include-targets.ts`), a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every request counts
-as the zambda's own, whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it
-cannot see.
+helpers in between, and reads what a call to any other Oystehr service needs from the SDK's documentation. An
+`_include` or a chained search is granted search and read on every type FHIR lets its reference point at, and on
+every resource type (`FHIR:*`) when the reference may point at anything. A request it cannot complete is reported as
+unresolved, and the permissions of a zambda that has one are incomplete: a resource type that only exists at runtime,
+a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every request counts as the zambda's own,
+whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
 
 ## Testing
 

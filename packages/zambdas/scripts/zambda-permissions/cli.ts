@@ -17,6 +17,7 @@ import path from 'node:path';
 import {
   accessPolicyOf,
   AccessPolicyRule,
+  ANY_RESOURCE_TYPE,
   createProgram,
   FetchNote,
   permissionSetOf,
@@ -66,6 +67,21 @@ export function analyzeZambdas(zambdas: ZambdaSpec[]): Map<string, ZambdaPermiss
   return new Map(zambdas.map((zambda) => [zambda.key, analyzer.analyze(zambda.entryFile)]));
 }
 
+/**
+ * Whether a set of `permissionsAllowedBy` allows one permission, directly or through a resource ending in `*`
+ * (`FHIR:*`, `Zambda:Function:*`).
+ */
+export function allows(allowed: Set<string>, permission: string): boolean {
+  if (allowed.has(permission)) return true;
+  const [action, resource] = permission.split(' ');
+  return [...allowed].some((entry) => {
+    const [allowedAction, allowedResource] = entry.split(' ');
+    return (
+      allowedAction === action && allowedResource.endsWith('*') && resource.startsWith(allowedResource.slice(0, -1))
+    );
+  });
+}
+
 /** `FHIR:Search FHIR:Patient`-style permissions a policy allows. */
 export function permissionsAllowedBy(accessPolicy: RoleSpec['accessPolicy'] | AccessPolicyRule[]): Set<string> {
   const allowed = new Set<string>();
@@ -93,7 +109,8 @@ function printZambda(zambda: ZambdaSpec, result: ZambdaPermissions, explain: boo
     } declarations reached)`
   );
   for (const [action, resourceTypes] of Object.entries(permissions)) {
-    console.log(`  ${action.padEnd(12)} ${resourceTypes.join(', ')}`);
+    const named = resourceTypes.map((type) => (type === ANY_RESOURCE_TYPE ? '* (every resource type)' : type));
+    console.log(`  ${action.padEnd(12)} ${named.join(', ')}`);
     if (!explain) continue;
     for (const resourceType of resourceTypes) {
       console.log(`    ${resourceType}`);
@@ -134,8 +151,8 @@ function check(zambdas: ZambdaSpec[]): boolean {
     const role = roles[zambda.executionRole!];
     const allowed = permissionsAllowedBy(role?.accessPolicy ?? []);
     const needed = permissionsAllowedBy(policyOf(result));
-    const missing = [...needed].filter((permission) => !allowed.has(permission)).sort();
-    const unused = [...allowed].filter((permission) => !needed.has(permission)).sort();
+    const missing = [...needed].filter((permission) => !allows(allowed, permission)).sort();
+    const unused = [...allowed].filter((permission) => !allows(needed, permission)).sort();
     console.log(`\n${zambda.key} -> ${zambda.executionRole}`);
     console.log(`  the code needs ${needed.size} permissions, the role allows ${allowed.size}`);
     if (missing.length > 0) console.log(`  MISSING from the role:\n    ${missing.join('\n    ')}`);
@@ -154,8 +171,7 @@ const UNRESOLVED_KINDS: Record<UnresolvedKind, string> = {
   type: 'a request on a resource type only known at runtime',
   entry: 'a bundle entry with a url or method only known at runtime',
   'include-value': 'an _include whose value is only known at runtime',
-  'include-target': 'an _include on a reference that may point at any type',
-  chain: 'a chained search through a reference to any type',
+  'include-target': 'an _include on a reference FHIR does not define',
   indirect: 'a helper making a request on a type it is given, handed on as a value',
   undocumented: 'an SDK call with no documented access policy action',
   'raw-request': 'a raw fetch that sends a token to an Oystehr API or an unknown URL',
@@ -182,11 +198,13 @@ function summarize(zambdas: ZambdaSpec[], results: Map<string, ZambdaPermissions
   const setOf = (result: ZambdaPermissions): string => JSON.stringify(policyOf(result));
   const sizes = all.map((result) => permissionsAllowedBy(policyOf(result)).size).sort((a, b) => a - b);
   const readOnly = all.filter((r) => r.findings.every((f) => f.action === 'FHIR:Search' || f.action === 'FHIR:Read'));
+  const anyType = all.filter((r) => r.findings.some((f) => f.resourceType === ANY_RESOURCE_TYPE));
 
   console.log(`zambdas analyzed                          ${all.length} (of ${zambdas.length} in the specs)`);
   console.log(`  every request resolved                  ${complete.length}`);
   console.log(`  at least one unresolved                 ${all.length - complete.length}`);
   console.log(`  FHIR search and read only               ${readOnly.length}`);
+  console.log(`  FHIR search and read on every type      ${anyType.length}`);
   console.log(`distinct access policies                  ${new Set(all.map(setOf)).size}`);
   console.log(`  among the fully resolved                ${new Set(complete.map(setOf)).size}`);
   console.log(
