@@ -115,3 +115,26 @@ describe('JournalItemLink referral tasks', () => {
     expect(screen.queryByText('OVERDUE')).not.toBeInTheDocument();
   });
 });
+
+describe('JournalItemLink radiology results', () => {
+  it('reads "Review X-ray of chest, 1 view, read 1d 3h ago" and opens the order', () => {
+    // The item get-provider-journal builds from the radiology review task (taskToJournalItem).
+    const radiology: JournalItem = {
+      id: 'rad',
+      taskId: 'rad',
+      kind: 'radiology',
+      label: 'Review X-ray of chest, 1 view',
+      when: 'read',
+      since: '2026-11-06T12:00:00.000Z',
+      appointmentId: 'appt-1',
+      orderId: 'rad-sr-1',
+      diagnosticReportId: 'rad-dr-1',
+    };
+    const { container } = render(<JournalItemLink item={radiology} now={NOW} onOpenChat={() => {}} />);
+    expect(container.textContent).toBe('Review X-ray of chest, 1 view, read 1d 3h ago');
+    expect(screen.getByRole('link', { name: 'Review X-ray of chest, 1 view' })).toHaveAttribute(
+      'href',
+      '/in-person/appt-1/radiology/rad-sr-1/order-details'
+    );
+  });
+});

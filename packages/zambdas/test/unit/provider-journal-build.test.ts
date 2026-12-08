@@ -1,4 +1,12 @@
-import { Appointment, Encounter, Patient, QuestionnaireResponse, RelatedPerson, Task } from 'fhir/r4b';
+import {
+  Appointment,
+  DiagnosticReport,
+  Encounter,
+  Patient,
+  QuestionnaireResponse,
+  RelatedPerson,
+  Task,
+} from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
   FHIR_EXTENSION,
@@ -9,11 +17,13 @@ import {
 } from 'utils/lib/fhir/constants';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
+import { CODE_SYSTEM_CPT } from 'utils/lib/helpers/rcm/constants';
 import { JournalItem, JournalPatient, JournalPhone, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
+import { LabType } from 'utils/lib/types/data/labs/labs.types';
 import { ERX_TASK, FAX_TASK, MANUAL_TASK, PATIENT_REQUEST_TASK, TaskAlertCode } from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
 import { makeDmeDispenseTask } from '../../src/ehr/dme/shared/order-helpers';
@@ -28,6 +38,7 @@ import {
   taskToJournalItem,
   visitLocationIds,
 } from '../../src/ehr/provider-journal/get-provider-journal/helpers';
+import { configReviewResultTask } from '../../src/ehr/radiology/shared';
 import { buildReferralTask } from '../../src/shared/referrals/referral-task';
 import { createTask } from '../../src/shared/tasks';
 
@@ -1390,5 +1401,240 @@ describe('buildJournal: referral tasks (OTR-3551)', () => {
     expect(journal.notTied[0].items[0]).toEqual(
       expect.objectContaining({ id: 'referral', patientId: 'pat-robert', appointmentId: undefined, orderId: 'ref-1' })
     );
+  });
+});
+
+describe('buildJournal: radiology and unsolicited results (OTR-3941 r8 section 3)', () => {
+  const myVisit: VisitSpec = {
+    id: 'mine',
+    patientId: 'pat-robert',
+    start: '2026-11-03T15:20:00.000Z',
+    appointmentStatus: 'fulfilled',
+    encounterStatus: 'finished',
+    attender: { id: ME, start: '2026-11-03T15:25:00.000Z', end: '2026-11-03T15:50:00.000Z' },
+  };
+  const robert = patient('pat-robert', 'Robert', 'Hill');
+  const labInput = (code: string, valueString: string): NonNullable<Task['input']>[number] => ({
+    type: { coding: [{ code }] },
+    valueString,
+  });
+  // The inputs handle-lab-result gives a result's task (subscriptions/diagnostic-report/handle-lab-result).
+  const resultInputs = (patientName = 'ROBERT HILL'): Task['input'] => [
+    labInput(LAB_ORDER_TASK.input.testName, 'CBC'),
+    labInput(LAB_ORDER_TASK.input.labName, 'Quest'),
+    labInput(LAB_ORDER_TASK.input.receivedDate, '2026-11-05T10:00:00.000Z'),
+    labInput(LAB_ORDER_TASK.input.patientName, patientName),
+  ];
+  // handle-lab-result's board rule: "showTaskOnBoard = diagnosticReport.status !== 'preliminary' || isUnsolicited".
+  const resultTask = (args: {
+    id: string;
+    code: string;
+    drStatus: 'preliminary' | 'final';
+    isUnsolicited: boolean;
+    encounterId?: string;
+    serviceRequestId?: string;
+    extraInputs?: Task['input'];
+  }): Task => ({
+    ...createTask(
+      {
+        category: LAB_ORDER_TASK.category,
+        title: 'Lab result',
+        code: { system: LAB_ORDER_TASK.system, code: args.code },
+        encounterId: args.encounterId ?? '',
+        basedOn: [
+          'DiagnosticReport/dr-1',
+          ...(args.serviceRequestId ? [`ServiceRequest/${args.serviceRequestId}`] : []),
+        ],
+        input: [...(resultInputs() ?? []), ...(args.extraInputs ?? [])],
+      },
+      args.drStatus !== 'preliminary' || args.isUnsolicited
+    ),
+    id: args.id,
+  });
+  // An unsolicited result's DiagnosticReport once matched to the patient (the match sets its subject).
+  const matchedReport: DiagnosticReport = {
+    resourceType: 'DiagnosticReport',
+    id: 'dr-1',
+    status: 'final',
+    code: { text: 'CBC' },
+    subject: { reference: 'Patient/pat-robert' },
+  };
+
+  it('reads a radiology result as "Review <study>, read …" with its order, as the radiology subscription creates it', () => {
+    const { encounter, appointment } = visit(myVisit);
+    const task: Task = {
+      ...configReviewResultTask({
+        diagnosticReport: {
+          resourceType: 'DiagnosticReport',
+          id: 'rad-dr-1',
+          status: 'final',
+          code: { text: 'Chest' },
+          basedOn: [{ reference: 'ServiceRequest/rad-sr-1' }],
+        },
+        serviceRequest: {
+          resourceType: 'ServiceRequest',
+          id: 'rad-sr-1',
+          status: 'active',
+          intent: 'order',
+          subject: { reference: 'Patient/pat-robert' },
+          authoredOn: '2026-11-03T15:30:00.000Z',
+          code: { coding: [{ system: CODE_SYSTEM_CPT, code: '71045', display: 'X-ray of chest, 1 view' }] },
+        },
+        patient: robert,
+        encounter,
+        requestingProvider: { resourceType: 'Practitioner', id: ME, name: [{ given: ['Ana'], family: 'Rivera' }] },
+        location: undefined,
+      }),
+      id: 'rad',
+      authoredOn: '2026-11-06T11:00:00.000Z',
+    };
+    const journal = buildJournal(withVisits([myVisit], { patients: [robert], tasks: [task] }));
+    expect(journal.recent[0].items).toEqual([
+      expect.objectContaining({
+        id: 'rad',
+        kind: 'radiology',
+        label: 'Review X-ray of chest, 1 view',
+        when: 'read',
+        since: '2026-11-06T11:00:00.000Z',
+        appointmentId: appointment.id,
+        orderId: 'rad-sr-1',
+        diagnosticReportId: 'rad-dr-1',
+      }),
+    ]);
+  });
+
+  it('shows an unsolicited result that is preliminary, once assigned, while a solicited preliminary one stays off', () => {
+    const unsolicitedPrelim = resultTask({
+      id: 'unsolicited-prelim',
+      code: LAB_ORDER_TASK.code.matchUnsolicitedResult,
+      drStatus: 'preliminary',
+      isUnsolicited: true,
+    });
+    const solicitedPrelim = resultTask({
+      id: 'solicited-prelim',
+      code: LAB_ORDER_TASK.code.reviewPreliminaryResult,
+      drStatus: 'preliminary',
+      isUnsolicited: false,
+      encounterId: 'enc-mine',
+      serviceRequestId: 'sr-1',
+    });
+    const ids = (tasks: Task[]): string[] =>
+      [
+        ...buildJournal(withVisits([myVisit], { patients: [robert], tasks })).recent,
+        ...buildJournal(withVisits([myVisit], { patients: [robert], tasks })).notTied,
+      ].flatMap((row) => row.items.map((item) => item.id));
+    // No visit, so nobody's journal until someone assigns it.
+    expect(ids([unsolicitedPrelim, solicitedPrelim])).toEqual([]);
+    expect(
+      ids([
+        { ...unsolicitedPrelim, owner: owner(ME) },
+        { ...solicitedPrelim, owner: owner(ME) },
+      ])
+    ).toEqual(['unsolicited-prelim']);
+  });
+
+  it('shows a matched unsolicited result that is preliminary on the journal of its visit’s "Pr:"', () => {
+    const matchedPrelim = resultTask({
+      id: 'matched-prelim',
+      code: LAB_ORDER_TASK.code.reviewPreliminaryResult,
+      drStatus: 'preliminary',
+      isUnsolicited: true,
+      encounterId: 'enc-mine',
+      serviceRequestId: 'sr-1',
+      extraInputs: [labInput(LAB_ORDER_TASK.input.drTag, LabType.unsolicited)],
+    });
+    const journal = buildJournal(withVisits([myVisit], { patients: [robert], tasks: [matchedPrelim] }));
+    expect(journal.recent[0].items.map((item) => item.id)).toEqual(['matched-prelim']);
+  });
+
+  it('names the patient, as the lab sent it, in an unmatched unsolicited result’s to-do', () => {
+    const match = {
+      ...resultTask({
+        id: 'match',
+        code: LAB_ORDER_TASK.code.matchUnsolicitedResult,
+        drStatus: 'final',
+        isUnsolicited: true,
+      }),
+      owner: owner(ME),
+    };
+    const journal = buildJournal(sources({ tasks: [match] }));
+    expect(journal.notTied).toHaveLength(1);
+    expect(journal.notTied[0].patient).toBeUndefined();
+    expect(journal.notTied[0].items[0]).toEqual(
+      expect.objectContaining({
+        kind: 'external-lab',
+        label: 'Match unsolicited test results for CBC / Quest for ROBERT HILL',
+        when: 'resulted',
+        since: '2026-11-05T10:00:00.000Z',
+        code: LAB_ORDER_TASK.code.matchUnsolicitedResult,
+        diagnosticReportId: 'dr-1',
+      })
+    );
+  });
+
+  describe('after "Submit" on Match Unsolicited Test Results', () => {
+    // handleMatchUnsolicitedRequest completes the match task (owned by whoever submitted); the DiagnosticReport update
+    // then makes handle-lab-result create a review task, unassigned, on the matched order's visit if one was picked.
+    const completedMatch: Task = {
+      ...resultTask({
+        id: 'match',
+        code: LAB_ORDER_TASK.code.matchUnsolicitedResult,
+        drStatus: 'final',
+        isUnsolicited: true,
+      }),
+      status: 'completed',
+      owner: owner(ME),
+    };
+    const reviewTask = (toVisit: boolean): Task =>
+      resultTask({
+        id: 'review',
+        code: LAB_ORDER_TASK.code.reviewFinalResult,
+        drStatus: 'final',
+        isUnsolicited: true,
+        encounterId: toVisit ? 'enc-mine' : undefined,
+        serviceRequestId: toVisit ? 'sr-1' : undefined,
+        extraInputs: [
+          labInput(LAB_ORDER_TASK.input.drTag, LabType.unsolicited),
+          ...(toVisit ? [labInput(LAB_ORDER_TASK.input.appointmentId, 'appt-mine')] : []),
+        ],
+      });
+    const items = (tasks: Task[], practitionerId = ME): JournalItem[] => {
+      const journal = buildJournal(
+        withVisits([myVisit], { practitionerId, patients: [robert], tasks, diagnosticReports: [matchedReport] })
+      );
+      return [...journal.recent, ...journal.notTied].flatMap((row) => row.items);
+    };
+
+    it('takes the completed match to-do off the journal', () => {
+      expect(items([completedMatch])).toEqual([]);
+    });
+
+    it('puts the new review task on the journal of the picked visit’s "Pr:", unassigned, with what "Go to Lab Test" opens', () => {
+      expect(items([completedMatch, reviewTask(true)])).toEqual([
+        expect.objectContaining({
+          id: 'review',
+          kind: 'external-lab',
+          label: 'Review CBC',
+          appointmentId: 'appt-mine',
+          orderId: 'sr-1',
+          diagnosticReportId: 'dr-1',
+          code: LAB_ORDER_TASK.code.reviewFinalResult,
+        }),
+      ]);
+      expect(items([reviewTask(true)], OTHER)).toEqual([]);
+    });
+
+    it('with "none" picked, shows the new review task only once someone assigns it', () => {
+      expect(items([completedMatch, reviewTask(false)])).toEqual([]);
+      expect(items([{ ...reviewTask(false), owner: owner(ME) }])).toEqual([
+        expect.objectContaining({
+          id: 'review',
+          patientId: 'pat-robert',
+          appointmentId: undefined,
+          orderId: undefined,
+          diagnosticReportId: 'dr-1',
+        }),
+      ]);
+    });
   });
 });

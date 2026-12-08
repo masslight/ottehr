@@ -5,7 +5,8 @@ import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
-import { FAX_TASK, MANUAL_TASK } from 'utils/lib/types/data/tasks/types';
+import { LabType } from 'utils/lib/types/data/labs/labs.types';
+import { FAX_TASK, MANUAL_TASK, RADIOLOGY_TASK } from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
 import { journalItemLink, opensTaskNotes, summarizeItems } from '../../src/features/journal/helpers/journalHelpers';
 import { fhirTaskToTask } from '../../src/features/visits/in-person/hooks/useTasks';
@@ -119,5 +120,81 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
     // With no visit: the patient record's Referrals tab.
     expect(journalItemLink({ ...referral, appointmentId: undefined, encounterId: undefined })).toBe(goToTask(task()));
     expect(opensTaskNotes(referral)).toBe(false);
+  });
+
+  // Lab and radiology result tasks as the subscriptions create them, for the Tasks page's row (useTasks fhirTaskToTask).
+  const resultTask = (args: {
+    category: string;
+    system: string;
+    code: string;
+    basedOn: string[];
+    inputs: Record<string, string>;
+  }): FhirTask => ({
+    resourceType: 'Task',
+    id: 'task-1',
+    status: 'ready',
+    intent: 'order',
+    groupIdentifier: { value: args.category },
+    code: { coding: [{ system: args.system, code: args.code }] },
+    basedOn: args.basedOn.map((reference) => ({ reference })),
+    input: Object.entries(args.inputs).map(([code, valueString]) => ({
+      type: { coding: [{ system: TASK_INPUT_SYSTEM, code }] },
+      valueString,
+    })),
+  });
+
+  it('opens a radiology result on its order, as the Tasks page’s "Go to Order" does', () => {
+    const task = resultTask({
+      category: RADIOLOGY_TASK.category,
+      system: RADIOLOGY_TASK.system,
+      code: RADIOLOGY_TASK.code.reviewFinalResultTask,
+      basedOn: ['DiagnosticReport/rad-dr-1', 'ServiceRequest/rad-sr-1'],
+      inputs: { [RADIOLOGY_TASK.input.appointmentId]: 'appt-1' },
+    });
+    // The item get-provider-journal builds for it (taskToJournalItem).
+    const radiology = item({ kind: 'radiology', orderId: 'rad-sr-1', diagnosticReportId: 'rad-dr-1' });
+    expect(journalItemLink(radiology)).toBe(fhirTaskToTask(task).action.link);
+    expect(journalItemLink(radiology)).toBe('/in-person/appt-1/radiology/rad-sr-1/order-details');
+  });
+
+  describe('after "Submit" on Match Unsolicited Test Results, the new review task', () => {
+    const reviewTask = (code: string, serviceRequestId?: string): FhirTask =>
+      resultTask({
+        category: LAB_ORDER_TASK.category,
+        system: LAB_ORDER_TASK.system,
+        code,
+        basedOn: ['DiagnosticReport/dr-1', ...(serviceRequestId ? [`ServiceRequest/${serviceRequestId}`] : [])],
+        inputs: {
+          [LAB_ORDER_TASK.input.testName]: 'CBC',
+          [LAB_ORDER_TASK.input.drTag]: LabType.unsolicited,
+          ...(serviceRequestId ? { [LAB_ORDER_TASK.input.appointmentId]: 'appt-1' } : {}),
+        },
+      });
+    // The items get-provider-journal builds for them (taskToJournalItem): the order and visit only when one was picked.
+    const lab = (code: string, toVisit: boolean): JournalItem =>
+      item({
+        kind: 'external-lab',
+        code,
+        diagnosticReportId: 'dr-1',
+        orderId: toVisit ? 'sr-1' : undefined,
+        appointmentId: toVisit ? 'appt-1' : undefined,
+        encounterId: toVisit ? 'enc-1' : undefined,
+        patientId: 'pat-1',
+      });
+
+    it('opens what the Tasks page’s "Go to Lab Test" opens, with a visit picked or "none"', () => {
+      const final = LAB_ORDER_TASK.code.reviewFinalResult;
+      expect(journalItemLink(lab(final, true))).toBe(fhirTaskToTask(reviewTask(final, 'sr-1')).action.link);
+      expect(journalItemLink(lab(final, false))).toBe(fhirTaskToTask(reviewTask(final)).action.link);
+      expect(journalItemLink(lab(final, false))).toBe('/unsolicited-results/dr-1/review');
+    });
+
+    // KNOWN GAP (reported 2026-12-08, not fixed): the Tasks page opens a matched preliminary unsolicited result on its own
+    // report (/unsolicited-results/<dr>/review), but journalItemLink opens the order's page. r8 section 3 says the
+    // journal opens what "Go to Lab Test" opens. `it.fails` keeps the suite green and turns red once this is fixed.
+    it.fails('opens what the Tasks page opens for a preliminary result matched to a visit', () => {
+      const prelim = LAB_ORDER_TASK.code.reviewPreliminaryResult;
+      expect(journalItemLink(lab(prelim, true))).toBe(fhirTaskToTask(reviewTask(prelim, 'sr-1')).action.link);
+    });
   });
 });
