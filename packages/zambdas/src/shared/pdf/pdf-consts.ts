@@ -26,3 +26,8 @@ export const ICON_STYLE: ImageStyle = {
   width: 10,
   height: 10,
 };
+
+export const PDF_LOGO = {
+  maxWidth: 180,
+  maxHeight: 40,
+} as const;
