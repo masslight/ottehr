@@ -106,8 +106,8 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
         ? [{ coding: [{ system: FOLLOWUP_SYSTEMS.type.url, code: FOLLOWUP_SYSTEMS.type.code }] }]
         : undefined,
     });
-    const goToTask = (fhirTask: FhirTask, enc?: Encounter): string =>
-      fhirTaskToTask(fhirTask, enc && new Map([[enc.id!, enc]])).action.link;
+    const goToTask = (fhirTask: FhirTask, enc?: Encounter): string | undefined =>
+      fhirTaskToTask(fhirTask, enc && new Map([[enc.id!, enc]])).action?.link;
     // The journal item get-provider-journal builds for it (taskToJournalItem).
     const referral = item({ category: REFERRAL_TASK.category, orderId: 'ref-1' });
 
@@ -153,7 +153,7 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
     });
     // The item get-provider-journal builds for it (taskToJournalItem).
     const radiology = item({ kind: 'radiology', orderId: 'rad-sr-1', diagnosticReportId: 'rad-dr-1' });
-    expect(journalItemLink(radiology)).toBe(fhirTaskToTask(task).action.link);
+    expect(journalItemLink(radiology)).toBe(fhirTaskToTask(task).action?.link);
     expect(journalItemLink(radiology)).toBe('/in-person/appt-1/radiology/rad-sr-1/order-details');
   });
 
@@ -184,8 +184,8 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
 
     it('opens what the Tasks page’s "Go to Lab Test" opens, with a visit picked or "none"', () => {
       const final = LAB_ORDER_TASK.code.reviewFinalResult;
-      expect(journalItemLink(lab(final, true))).toBe(fhirTaskToTask(reviewTask(final, 'sr-1')).action.link);
-      expect(journalItemLink(lab(final, false))).toBe(fhirTaskToTask(reviewTask(final)).action.link);
+      expect(journalItemLink(lab(final, true))).toBe(fhirTaskToTask(reviewTask(final, 'sr-1')).action?.link);
+      expect(journalItemLink(lab(final, false))).toBe(fhirTaskToTask(reviewTask(final)).action?.link);
       expect(journalItemLink(lab(final, false))).toBe('/unsolicited-results/dr-1/review');
     });
 
@@ -194,7 +194,7 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
     // journal opens what "Go to Lab Test" opens. `it.fails` keeps the suite green and turns red once this is fixed.
     it.fails('opens what the Tasks page opens for a preliminary result matched to a visit', () => {
       const prelim = LAB_ORDER_TASK.code.reviewPreliminaryResult;
-      expect(journalItemLink(lab(prelim, true))).toBe(fhirTaskToTask(reviewTask(prelim, 'sr-1')).action.link);
+      expect(journalItemLink(lab(prelim, true))).toBe(fhirTaskToTask(reviewTask(prelim, 'sr-1')).action?.link);
     });
   });
 });
