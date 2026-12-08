@@ -1184,6 +1184,8 @@ export interface DischargeSummaryData extends PdfData {
   diagnoses?: DiagnosesData;
   procedures?: Procedures;
   dmeOrders?: DmeOrdersData;
+  /** The vaccines given at this visit, as the progress note lists them. */
+  immunizationOrders?: ImmunizationOrders;
   patientInstructions?: PatientInstructionsData;
   educationDocuments?: EducationDocumentsData;
   disposition: DispositionData;

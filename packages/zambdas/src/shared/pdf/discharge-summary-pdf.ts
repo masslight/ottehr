@@ -41,6 +41,7 @@ import { composeUpcomingVisits, createUpcomingVisitsSection } from './sections/u
 import { composeAllergies } from './sections/visit-note/allergiesInfo';
 import { composeDmeOrders, createDmeOrdersSection } from './sections/visit-note/dme';
 import { composeExternalLabs, createExternalLabsSection } from './sections/visit-note/externalLabsInfo';
+import { composeImmunizationOrders, createImmunizationOrdersSection } from './sections/visit-note/immunization';
 import { composeInHouseLabs, createInHouseLabsSection } from './sections/visit-note/inHouseLabsInfo';
 import { composeMedications } from './sections/visit-note/medicationsInfo';
 import { composeProcedures, createProceduresSection } from './sections/visit-note/procedures';
@@ -48,7 +49,7 @@ import { composeVisitData, createVisitInfoSection } from './sections/visitInfo';
 import { fetchServiceCategoryCatalog } from './service-category-catalog';
 import { DischargeSummaryData, DischargeSummaryInput, PdfResult } from './types';
 
-const composeDischargeSummaryData: DataComposer<DischargeSummaryInput, DischargeSummaryData> = (input) => {
+export const composeDischargeSummaryData: DataComposer<DischargeSummaryInput, DischargeSummaryData> = (input) => {
   const { allChartData, appointmentPackage, upcomingFollowUps } = input;
   const { appointment, location, timezone } = appointmentPackage;
   const visit = composeVisitData({ appointment, location, timezone, serviceCategories: input.serviceCategories });
@@ -72,6 +73,8 @@ const composeDischargeSummaryData: DataComposer<DischargeSummaryInput, Discharge
     diagnoses: composeDiagnoses({ allChartData }),
     procedures: composeProcedures({ allChartData, appointmentPackage }),
     dmeOrders: composeDmeOrders({ dmeOrders: input.dmeOrders }),
+    // the vaccines given at this visit, worded as the progress note words them
+    immunizationOrders: composeImmunizationOrders({ allChartData, appointmentPackage }),
     patientInstructions: composePatientInstructions({ allChartData }),
     educationDocuments: composeEducationalDocuments({ allChartData }),
     disposition: composeDisposition({ allChartData }),
@@ -83,7 +86,7 @@ const composeDischargeSummaryData: DataComposer<DischargeSummaryInput, Discharge
   };
 };
 
-const dischargeSummaryRenderConfig: PdfRenderConfig<DischargeSummaryData> = {
+export const dischargeSummaryRenderConfig: PdfRenderConfig<DischargeSummaryData> = {
   header: {
     title: 'DISCHARGE SUMMARY',
     leftSection: createCompactPatientHeader(),
@@ -105,6 +108,7 @@ const dischargeSummaryRenderConfig: PdfRenderConfig<DischargeSummaryData> = {
     createDiagnosesSection(),
     createProceduresSection(),
     createDmeOrdersSection(),
+    createImmunizationOrdersSection(),
     createPatientInstructionsSection(),
     createEducationalDocumentsSection(),
     createDispositionSection(),

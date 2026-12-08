@@ -26,6 +26,7 @@ import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { createPresignedUrl } from '../../shared/z3Utils';
 import { getMedicationOrders } from '../get-medication-orders';
+import { getImmunizationOrders } from '../immunization/get-orders';
 import { validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
@@ -96,13 +97,15 @@ export const performEffect = async (
     encounter.id
   );
 
-  const [visitNote, medicationOrdersData, upcomingFollowUps, dmeOrders, referrals] = await Promise.all([
-    visitNotePromise,
-    medicationOrdersPromise,
-    upcomingFollowUpsPromise,
-    getEncounterDmeOrders(oystehr, encounter.id!),
-    loadEncounterReferrals(oystehr, encounter.id!),
-  ]);
+  const [visitNote, medicationOrdersData, upcomingFollowUps, dmeOrders, referrals, immunizationOrdersData] =
+    await Promise.all([
+      visitNotePromise,
+      medicationOrdersPromise,
+      upcomingFollowUpsPromise,
+      getEncounterDmeOrders(oystehr, encounter.id!),
+      loadEncounterReferrals(oystehr, encounter.id!),
+      getImmunizationOrders(oystehr, { encounterIds: [encounter.id!] }),
+    ]);
   // The discharge summary composers read the two whole-chart shapes; the adapter presents the note as both, with
   // this visit's notes only.
   const { chartData, additionalChartData } = visitNoteToLegacyChartData(
@@ -120,6 +123,7 @@ export const performEffect = async (
         chartData,
         additionalChartData,
         medicationOrders,
+        immunizationOrders: immunizationOrdersData.orders,
       },
       appointmentPackage: visitResources,
       upcomingFollowUps,
