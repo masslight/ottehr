@@ -297,7 +297,6 @@ const SUMMARY_CATEGORIES: { matches: (item: JournalItem) => boolean; one: string
   { matches: (i) => i.kind === 'text-message' && !i.unread, one: 'text', many: 'texts' },
   { matches: (i) => i.kind === 'patient-request', one: 'patient request', many: 'patient requests' },
   { matches: (i) => i.kind === 'fax', one: 'fax', many: 'faxes' },
-  { matches: (i) => i.kind === 'erx', one: 'eRx notification', many: 'eRx notifications' },
   { matches: (i) => i.kind === 'task' && !i.isCallTask, one: 'task', many: 'tasks' },
 ];
 
