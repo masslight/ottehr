@@ -4,13 +4,9 @@
 import Oystehr from '@oystehr/sdk';
 import { Appointment, Encounter } from 'fhir/r4b';
 import { EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
-import { isVisitChartLocked, isVisitReadOnly } from 'utils/lib/fhir/visit-lock';
+import { isCancelledVisitWithoutAttending, isVisitChartLocked } from 'utils/lib/fhir/visit-lock';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 
-/**
- * The same rule as the EHR's `isAppointmentReadOnly`: an annotation follow-up has no Appointment of its own, so its
- * lock is on the Encounter; every other visit is locked through its Appointment.
- */
 async function fetchVisit(
   oystehr: Oystehr,
   encounterId: string
@@ -30,24 +26,25 @@ async function fetchVisit(
   return { encounter, appointment };
 }
 
+/**
+ * The same rule as the EHR's `isAppointmentReadOnly`: an annotation follow-up has no Appointment of its own, so its
+ * lock is on the Encounter; every other visit is locked through its Appointment.
+ */
 export async function isVisitLocked(oystehr: Oystehr, encounterId: string): Promise<boolean> {
   const { encounter, appointment } = await fetchVisit(oystehr, encounterId);
   return isVisitChartLocked(encounter, appointment);
 }
 
+/** Refuses an order on a cancelled visit that has no attending provider; a cancelled visit with one stays orderable. */
 export async function assertVisitAllowsOrders(
   oystehr: Oystehr,
   encounterId: string,
   zambdaName: string
 ): Promise<void> {
   const { encounter, appointment } = await fetchVisit(oystehr, encounterId);
-  if (isVisitReadOnly(encounter, appointment)) {
-    console.log(`[${zambdaName}] refused: the visit is read-only`);
-    throw INVALID_INPUT_ERROR(
-      isVisitChartLocked(encounter, appointment)
-        ? EASY_CHART_VISIT_LOCKED_MESSAGE
-        : 'This visit is cancelled and has no attending provider, so orders cannot be created'
-    );
+  if (isCancelledVisitWithoutAttending(encounter, appointment)) {
+    console.log(`[${zambdaName}] refused: the visit is cancelled and has no attending provider`);
+    throw INVALID_INPUT_ERROR('This visit is cancelled and has no attending provider, so orders cannot be created');
   }
 }
 
