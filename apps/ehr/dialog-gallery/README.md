@@ -3,6 +3,14 @@
 Dev-only harness that mounts every EHR modal dialog in isolation (mock auth, mock network) and
 screenshots it, so the dialogs can be compared side by side.
 
+**This folder must never merge into develop.** It lives only on the `feature/app-dialog` branch,
+which is the PR branch `feature/app-dialog-shell` plus one commit that restores this folder. To
+change the app during review, commit on `feature/app-dialog-shell`, then merge it into
+`feature/app-dialog` to capture the result here. Never merge `feature/app-dialog` the other way.
+
+To compare against another branch, run a second server from a checkout of it with
+`GALLERY_PORT=4556`, and capture with `GALLERY_ORIGIN=http://127.0.0.1:4556 SHOTS_DIR=shots-before`.
+
 ```bash
 cd apps/ehr
 npx vite --config dialog-gallery/vite.config.ts          # serves http://127.0.0.1:4555/dialog-gallery/index.html
