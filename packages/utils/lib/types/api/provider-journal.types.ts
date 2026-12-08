@@ -73,7 +73,7 @@ export interface JournalItem {
   encounterId?: string;
   /** The visit is a scheduled follow-up (chart links need `?encounterId=`). */
   isFollowUpVisit?: boolean;
-  /** ServiceRequest id of the lab or radiology order; other tasks: the order the task was created from. */
+  /** ServiceRequest id of the lab or radiology order, or of a referral task's referral; other tasks: the order the task was created from. */
   orderId?: string;
   diagnosticReportId?: string;
   /** Task.code for patient requests, faxes and lab results, for the quick-action mapping. */
@@ -102,6 +102,8 @@ export interface JournalItem {
   title?: string;
   /** The Tasks page's alert, e.g. an abnormal lab result. */
   alert?: TaskAlertCode;
+  /** Referral tasks past their due date: "Overdue", as on the Tasks page. */
+  overdue?: boolean;
 }
 
 export interface JournalVisit {

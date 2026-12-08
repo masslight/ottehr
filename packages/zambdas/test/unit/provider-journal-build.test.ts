@@ -9,7 +9,8 @@ import {
 } from 'utils/lib/fhir/constants';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
-import { JournalPatient, JournalPhone, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { JournalItem, JournalPatient, JournalPhone, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
@@ -27,6 +28,7 @@ import {
   taskToJournalItem,
   visitLocationIds,
 } from '../../src/ehr/provider-journal/get-provider-journal/helpers';
+import { buildReferralTask } from '../../src/shared/referrals/referral-task';
 import { createTask } from '../../src/shared/tasks';
 
 const ME = 'prac-me';
@@ -1304,5 +1306,89 @@ describe('buildJournal: a provider who is also the "In:" (decision 11-22)', () =
     expect(journal.recent).toHaveLength(1);
     expect(journal.recent[0].items.map((item) => item.id)).toEqual(['task-mine']);
     expect(journal.recent[0].lastSeen).toBe('2026-11-05T15:00:00.000Z');
+  });
+});
+
+describe('buildJournal: referral tasks (OTR-3551)', () => {
+  const myVisit: VisitSpec = {
+    id: 'mine',
+    patientId: 'pat-robert',
+    start: '2026-11-03T15:20:00.000Z',
+    appointmentStatus: 'fulfilled',
+    encounterStatus: 'finished',
+    attender: { id: ME, start: '2026-11-03T15:25:00.000Z', end: '2026-11-03T15:50:00.000Z' },
+  };
+  // As save-referral creates it (ehr/referrals/shared.ts): on the referral's visit, unassigned, due by the urgency's days.
+  const referralTask = (dueAt: string, overrides: Partial<Task> = {}): Task => ({
+    ...buildReferralTask({
+      serviceRequest: {
+        resourceType: 'ServiceRequest',
+        id: 'ref-1',
+        status: 'active',
+        intent: 'order',
+        subject: { reference: 'Patient/pat-robert' },
+        encounter: { reference: 'Encounter/enc-mine' },
+        performerType: { text: 'Cardiology' },
+        priority: 'urgent',
+      },
+      patient: patient('pat-robert', 'Robert', 'Hill'),
+      recipientName: 'Heart Center',
+    }),
+    id: 'referral',
+    authoredOn: '2026-11-03T16:00:00.000Z',
+    restriction: { period: { end: dueAt } },
+    ...overrides,
+  });
+
+  it('shows a referral task on the journal of its visit’s "Pr:"', () => {
+    const journal = buildJournal(
+      withVisits([myVisit], {
+        patients: [patient('pat-robert', 'Robert', 'Hill')],
+        tasks: [referralTask('2026-11-10T16:00:00.000Z')],
+      })
+    );
+    expect(journal.recent[0].items).toEqual([
+      expect.objectContaining({
+        id: 'referral',
+        kind: 'task',
+        category: REFERRAL_TASK.category,
+        label: 'Referral: Cardiology, Heart Center',
+        when: 'created',
+        patientId: 'pat-robert',
+        appointmentId: 'appt-mine',
+        // The referral, for the Tasks page's "Go to task" link.
+        orderId: 'ref-1',
+      }),
+    ]);
+  });
+
+  it('marks a referral task "Overdue" once its due date has passed, by the Tasks page rule', () => {
+    const items = (dueAt: string): JournalItem[] =>
+      buildJournal(
+        withVisits([myVisit], {
+          patients: [patient('pat-robert', 'Robert', 'Hill')],
+          tasks: [referralTask(dueAt)],
+        })
+      ).recent[0].items;
+    // NOW is 2026-11-07 15:00 New York (20:00Z).
+    expect(items('2026-11-07T19:59:00.000Z')[0].overdue).toBe(true);
+    expect(items('2026-11-07T20:01:00.000Z')[0].overdue).toBeUndefined();
+    expect(taskToJournalItem(referralTask('2026-11-01T00:00:00.000Z', { restriction: undefined }), {}).overdue).toBe(
+      undefined
+    );
+  });
+
+  it('never marks other tasks "Overdue", as the Tasks page shows it on referral tasks only', () => {
+    const call = boardTask({ id: 'call', restriction: { period: { end: '2026-11-01T00:00:00.000Z' } } });
+    expect(taskToJournalItem(call, { now: NOW }).overdue).toBeUndefined();
+  });
+
+  it('puts a referral task assigned to the provider but on no visit of theirs under the patient', () => {
+    const task = referralTask('2026-11-10T16:00:00.000Z', { encounter: undefined, owner: owner(ME) });
+    const journal = buildJournal(sources({ patients: [patient('pat-robert', 'Robert', 'Hill')], tasks: [task] }));
+    expect(journal.notTied[0].patient?.patientId).toBe('pat-robert');
+    expect(journal.notTied[0].items[0]).toEqual(
+      expect.objectContaining({ id: 'referral', patientId: 'pat-robert', appointmentId: undefined, orderId: 'ref-1' })
+    );
   });
 });

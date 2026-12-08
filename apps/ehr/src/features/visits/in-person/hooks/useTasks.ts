@@ -40,6 +40,7 @@ import {
   FAX_TASK,
   isInboundFaxDeleting,
   isInboundFaxFiled,
+  isTaskOverdue,
   MANUAL_TASK,
   PATIENT_REQUEST_TASK,
   RADIOLOGY_TASK,
@@ -1061,12 +1062,7 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
   };
 }
 
-export function isTaskOverdue(task: FhirTask, now: DateTime = DateTime.now()): boolean {
-  const end = task.restriction?.period?.end;
-  if (!end || task.status === 'completed' || task.status === 'cancelled') return false;
-  const endDate = DateTime.fromISO(end);
-  return endDate.isValid && endDate < now;
-}
+export { isTaskOverdue };
 
 function getInputString(code: string, task: FhirTask): string | undefined {
   return getInput(code, task)?.valueString;

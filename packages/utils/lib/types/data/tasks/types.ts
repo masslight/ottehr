@@ -1,4 +1,5 @@
 import { Task as FhirTask } from 'fhir/r4b';
+import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { optionalTextSchema, requiredTextSchema } from '../../text-schemas';
 import { TASK_PROGRESS_NOTE_SECTION_KEYS } from './progress-note-sections';
@@ -138,6 +139,14 @@ export const isInboundFaxDeleting = (task: FhirTask): boolean =>
  */
 export const getTaskInputValue = (task: FhirTask, inputTypeCode: string): string | undefined =>
   task.input?.find((input) => input.type?.coding?.some((coding) => coding.code === inputTypeCode))?.valueString;
+
+/** An open task past its due date (`restriction.period.end`), shown as "Overdue" on the Tasks page and the Provider Journal. */
+export function isTaskOverdue(task: FhirTask, now: DateTime = DateTime.now()): boolean {
+  const end = task.restriction?.period?.end;
+  if (!end || task.status === 'completed' || task.status === 'cancelled') return false;
+  const endDate = DateTime.fromISO(end);
+  return endDate.isValid && endDate < now;
+}
 
 export const RADIOLOGY_TASK = {
   category: 'radiology',

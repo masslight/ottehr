@@ -87,3 +87,31 @@ describe('JournalItemLink on a row', () => {
     expect(getComputedStyle(screen.getByText(/resulted 2h ago/)).whiteSpace).toBe('nowrap');
   });
 });
+
+describe('JournalItemLink referral tasks', () => {
+  const referral: JournalItem = {
+    id: 'task-3',
+    taskId: 'task-3',
+    kind: 'task',
+    label: 'Referral: Cardiology, Heart Center',
+    when: 'created',
+    since: '2026-11-03T13:00:00.000Z',
+    appointmentId: 'appt-1',
+    category: 'referral',
+    orderId: 'ref-1',
+  };
+
+  it('opens the referral on the visit’s Plan and shows the Tasks page’s "Overdue" chip once past due', () => {
+    render(<JournalItemLink item={{ ...referral, overdue: true }} now={NOW} onOpenChat={() => {}} />);
+    expect(screen.getByRole('link', { name: 'Referral: Cardiology, Heart Center' })).toHaveAttribute(
+      'href',
+      '/in-person/appt-1/plan?referralId=ref-1'
+    );
+    expect(screen.getByText('OVERDUE')).toBeInTheDocument();
+  });
+
+  it('shows no "Overdue" before the due date', () => {
+    render(<JournalItemLink item={referral} now={NOW} onOpenChat={() => {}} />);
+    expect(screen.queryByText('OVERDUE')).not.toBeInTheDocument();
+  });
+});

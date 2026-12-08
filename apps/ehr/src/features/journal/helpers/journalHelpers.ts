@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
+import { patientReferralsPath, visitPlanPath } from 'src/features/referrals/referralPaths';
 import { getManualTaskLink } from 'src/features/visits/in-person/hooks/useTasks';
 import {
   getDmeOrderDetailsUrl,
@@ -14,6 +15,7 @@ import {
 import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 
@@ -180,7 +182,8 @@ export const opensTaskNotes = (item: JournalItem): boolean =>
   !item.orderId &&
   !item.progressNoteSection &&
   !item.documentReferenceId &&
-  item.category !== DME_TASK.category;
+  item.category !== DME_TASK.category &&
+  item.category !== REFERRAL_TASK.category;
 
 export const journalItemLink = (item: JournalItem): string => {
   const { appointmentId, patientId } = item;
@@ -224,6 +227,11 @@ export const journalItemLink = (item: JournalItem): string => {
       // The Tasks page's Go to Order for a DME "Dispense" task (useTasks fhirTaskToTask).
       if (item.category === DME_TASK.category && item.orderId && appointmentId) {
         return chart(getDmeOrderDetailsUrl(appointmentId, item.orderId));
+      }
+      // The Tasks page's Go to task for a referral task: the visit's Plan, else the patient's Referrals tab.
+      if (item.category === REFERRAL_TASK.category) {
+        if (appointmentId) return chart(visitPlanPath(appointmentId, item.orderId));
+        return patientId ? patientReferralsPath(patientId, item.orderId) : TASKS_URL;
       }
       const taskLink = getManualTaskLink({
         category: item.category ?? '',
