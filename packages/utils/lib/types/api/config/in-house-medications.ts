@@ -243,7 +243,10 @@ export interface LookupNdcResponse {
     packageDescription?: string;
     rxcuis: string[];
   };
-  comparedBy?: 'rxcui' | 'name';
+  /** How match/mismatch was decided: RxCUI when both sides have one, otherwise generic name; CVX for a vaccine. */
+  comparedBy?: 'rxcui' | 'name' | 'cvx';
+  /** For a vaccine catalog entry: what the CDC NDC crosswalk says the box is. */
+  vaccine?: { cvx: string; vaccineName: string; mvx: string };
 }
 
 export const GetMedicationInventoryInputSchema = z.object({

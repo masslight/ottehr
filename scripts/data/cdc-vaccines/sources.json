@@ -10,5 +10,11 @@
     "retrievedAt": "2026-11-25",
     "bytes": 7688,
     "sha256": "4c0c145b4609d0c687e51987effbe808af4e55b7dcebdaf947660d3915600ed8"
+  },
+  "cdc-ndc-lookup.txt": {
+    "url": "https://www2a.cdc.gov/vaccines/iis/iisstandards/downloads/NDC/get_all_ndc_display.txt",
+    "retrievedAt": "2026-11-20",
+    "bytes": 128189,
+    "sha256": "293dc5d4ff049123b3c3eafb4cb51f2a26ee561701fc58c17263e8d9da1c3860"
   }
 }
