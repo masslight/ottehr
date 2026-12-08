@@ -3,6 +3,8 @@
   "components/CommandPalette": "Kept as a custom view, exactly as before; it is not a standard dialog.",
   "components/ImageCarousel": "Kept as a custom full-size image viewer, without changes.",
   "components/ReasonForVisit": "The design proposal lists this as not a standard dialog; it is a mobile read-only pop-up on the tracking board.",
+  "develop-new-b/SupportChatModal": "The design proposal treats chat windows as not a standard dialog; it keeps its own layout.",
+  "develop-new-b/SupportChatModal.complete": "The design proposal treats chat windows as not a standard dialog; it keeps its own layout.",
   "dialogs/CardErrorDialog": "This is a patient-intake component from the shared ui-components package, not an EHR dialog.",
   "features-a/ChatModal": "The design proposal lists this as not a standard dialog; it keeps its own layout.",
   "features-a/EmployeeChatDrawer.conversation": "The design proposal lists this as not a standard dialog; it keeps its own layout.",
