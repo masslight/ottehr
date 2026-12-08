@@ -19,10 +19,18 @@ export const PREVIEW_IN_NETWORK_COPAY_USD = 25;
 export const PREVIEW_OUT_OF_NETWORK_COPAY_USD = 50;
 export const PREVIEW_PERIOD_DESCRIPTION = 'Visit';
 
+const SERVICE_TYPE_ORDER = new Map(ELIGIBILITY_SERVICE_TYPES.map(({ code }, index) => [code, index]));
+
+const inServiceTypeOrder = (codes: string[]): string[] =>
+  [...codes].sort((a, b) => (SERVICE_TYPE_ORDER.get(a) ?? Infinity) - (SERVICE_TYPE_ORDER.get(b) ?? Infinity));
+
 export const toggleShortListCode = (draft: EligibilityConfigDraft, code: string): EligibilityConfigDraft => {
   if (draft.shortListCodes.includes(code)) {
     const shortListCodes = draft.shortListCodes.filter((selected) => selected !== code);
-    return { shortListCodes, primaryCode: draft.primaryCode === code ? shortListCodes[0] : draft.primaryCode };
+    return {
+      shortListCodes,
+      primaryCode: draft.primaryCode === code ? inServiceTypeOrder(shortListCodes)[0] : draft.primaryCode,
+    };
   }
   if (draft.shortListCodes.length >= MAX_ELIGIBILITY_SHORT_LIST_CODES) {
     return draft;
@@ -32,11 +40,6 @@ export const toggleShortListCode = (draft: EligibilityConfigDraft, code: string)
 
 export const setPrimaryCode = (draft: EligibilityConfigDraft, code: string): EligibilityConfigDraft =>
   draft.shortListCodes.includes(code) ? { ...draft, primaryCode: code } : draft;
-
-const SERVICE_TYPE_ORDER = new Map(ELIGIBILITY_SERVICE_TYPES.map(({ code }, index) => [code, index]));
-
-const inServiceTypeOrder = (codes: string[]): string[] =>
-  [...codes].sort((a, b) => (SERVICE_TYPE_ORDER.get(a) ?? Infinity) - (SERVICE_TYPE_ORDER.get(b) ?? Infinity));
 
 export const draftToConfig = (draft: EligibilityConfigDraft): EligibilityConfig | undefined =>
   draft.primaryCode && draft.shortListCodes.includes(draft.primaryCode)

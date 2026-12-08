@@ -34,6 +34,13 @@ describe('toggleShortListCode', () => {
     });
   });
 
+  it('hands the primary to the first remaining service type as the table lists them', () => {
+    expect(toggleShortListCode({ shortListCodes: ['UC', '1', '98'], primaryCode: '98' }, '98')).toEqual({
+      shortListCodes: ['UC', '1'],
+      primaryCode: '1',
+    });
+  });
+
   it('leaves no primary when the last service type is removed', () => {
     expect(toggleShortListCode({ shortListCodes: ['UC'], primaryCode: 'UC' }, 'UC')).toEqual({
       shortListCodes: [],
