@@ -26,6 +26,15 @@ describe('isAppointmentReadOnly for cancelled visits', () => {
         .isAppointmentReadOnly
     ).toBe(false);
   });
+  it('is read-only when cancelled and the assigned provider is stale', () => {
+    expect(
+      getAppointmentAccessibilityData({
+        encounter: withAttending,
+        appointment: appt('cancelled'),
+        isAssignedProviderStale: true,
+      }).isAppointmentReadOnly
+    ).toBe(true);
+  });
   it('is unaffected for non-cancelled visits without an attending provider', () => {
     expect(
       getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('arrived') })

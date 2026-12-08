@@ -10,8 +10,15 @@ export const isVisitChartLocked = (encounter: Encounter | undefined, appointment
 
 export const isCancelledVisitWithoutAttending = (
   encounter: Encounter | undefined,
-  appointment: Appointment | undefined
-): boolean => appointment?.status === 'cancelled' && !!encounter && !getAttendingPractitionerId(encounter);
+  appointment: Appointment | undefined,
+  isProviderStale = false
+): boolean =>
+  appointment?.status === 'cancelled' && !!encounter && (!getAttendingPractitionerId(encounter) || isProviderStale);
 
-export const isVisitReadOnly = (encounter: Encounter | undefined, appointment: Appointment | undefined): boolean =>
-  isVisitChartLocked(encounter, appointment) || isCancelledVisitWithoutAttending(encounter, appointment);
+export const isVisitReadOnly = (
+  encounter: Encounter | undefined,
+  appointment: Appointment | undefined,
+  isProviderStale = false
+): boolean =>
+  isVisitChartLocked(encounter, appointment) ||
+  isCancelledVisitWithoutAttending(encounter, appointment, isProviderStale);

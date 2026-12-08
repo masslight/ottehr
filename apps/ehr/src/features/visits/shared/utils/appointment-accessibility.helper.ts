@@ -12,6 +12,8 @@ export type GetAppointmentAccessibilityDataProps = {
   encounter: Encounter;
   appointment?: Appointment;
   user?: EvolveUser;
+  // The assigned provider is no longer selectable; for cancelled visits that counts as unassigned.
+  isAssignedProviderStale?: boolean;
 };
 
 export type GetAppointmentAccessibilityDataResult = {
@@ -29,6 +31,7 @@ export const getAppointmentAccessibilityData = ({
   encounter,
   appointment,
   user,
+  isAssignedProviderStale,
 }: GetAppointmentAccessibilityDataProps): GetAppointmentAccessibilityDataResult => {
   const allLicenses = user?.profileResource && allLicensesForPractitioner(user.profileResource);
   const licensedPractitionerStates = allLicenses?.map((item) => item.state);
@@ -46,7 +49,7 @@ export const getAppointmentAccessibilityData = ({
     state,
     isPractitionerLicensedInState,
     isEncounterAssignedToCurrentPractitioner,
-    isAppointmentReadOnly: isVisitReadOnly(encounter, appointment),
+    isAppointmentReadOnly: isVisitReadOnly(encounter, appointment, isAssignedProviderStale),
     visitType: getEncounterVisitType(encounter),
   };
 };
