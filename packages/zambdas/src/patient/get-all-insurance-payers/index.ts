@@ -13,10 +13,10 @@ import {
   MISSING_REQUEST_SECRETS,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { listCustomInsuranceOrganizations } from '../../shared/custom-insurance-org-directory';
 import { getAuth0Token } from '../../shared/getAuth0Token';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 
 interface Input {

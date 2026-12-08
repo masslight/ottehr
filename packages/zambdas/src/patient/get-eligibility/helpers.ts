@@ -13,8 +13,8 @@ import { findOrgMatchingReference, getPayerUrl, isCustomInsuranceOrgReferenceUrl
 import { ELIGIBILITY_BENEFIT_CODES } from 'utils/lib/telemed/constants';
 import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
 import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { removeTimeFromDate } from 'utils/lib/utils/date';
-import { settledValueOrThrow } from '../../shared/settled';
 
 interface InsuranceIds {
   primary: string;

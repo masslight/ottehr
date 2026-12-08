@@ -34,6 +34,7 @@ import {
 } from 'utils/lib/fhir/medication-inventory';
 import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
 import { MEDICATION_IDENTIFIER_NAME_SYSTEM } from 'utils/lib/types/api/medication-administration.constants';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 
 const INVENTORY_CATEGORY_PARAM = `${INVENTORY_STOCK_ENTRY_CATEGORY_SYSTEM}|${INVENTORY_STOCK_ENTRY_CODE}`;
 
@@ -260,12 +261,10 @@ async function resolveAdministrationStockTarget(
     oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId }),
     findOrderCatalogMedication(oystehr, contained, name),
   ]);
-  if (encounterResult.status === 'rejected') throw encounterResult.reason;
-  const locationId = getEncounterLocationId(encounterResult.value);
+  const locationId = getEncounterLocationId(settledValueOrThrow(encounterResult));
   if (!locationId) return undefined;
 
-  if (catalogResult.status === 'rejected') throw catalogResult.reason;
-  const catalog = catalogResult.value;
+  const catalog = settledValueOrThrow(catalogResult);
   const inventory = catalog ? getMedicationInventoryConfig(catalog) : undefined;
   if (!catalog?.id || !inventory) return undefined;
 

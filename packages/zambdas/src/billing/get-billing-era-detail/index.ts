@@ -18,10 +18,10 @@ import { ERA_SOURCE, ERA_VOID_STATUS } from 'utils/lib/types/data/billing/billin
 import { GetEraDetailInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { EraAttachment, EraDetailResponse, EraPayee } from 'utils/lib/types/data/billing/billing.types';
 import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { assertDefined } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import {

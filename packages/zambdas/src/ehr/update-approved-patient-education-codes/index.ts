@@ -13,12 +13,12 @@ import {
   PATIENT_EDUCATION_APPROVED_ICD_EXTENSION_URL,
 } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { ALREADY_EXISTS_WITH_MESSAGE } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { topLevelCatch } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
 import { findConflictingApprovedEducationIcdCodes } from '../shared/approved-patient-education-helpers';

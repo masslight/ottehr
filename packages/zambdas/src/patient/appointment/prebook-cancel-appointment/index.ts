@@ -32,6 +32,7 @@ import {
   NOT_AUTHORIZED,
   POST_TELEMED_APPOINTMENT_CANT_BE_CANCELED_ERROR,
 } from 'utils/lib/types/errors';
+import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { checkIsEHRUser, getCaller } from '../../../shared/auth';
 import { sendSmsToRelatedPersons } from '../../../shared/communication';
@@ -341,10 +342,7 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
 
   const notifications: Promise<void>[] = silent ? [] : [sendCancellationEmail(), sendCancellationText()];
   const notificationResults = await Promise.allSettled(notifications);
-  const notificationFailure = notificationResults.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected'
-  );
-  if (notificationFailure) throw notificationFailure.reason;
+  throwIfAnyRejected(notificationResults);
 
   await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 

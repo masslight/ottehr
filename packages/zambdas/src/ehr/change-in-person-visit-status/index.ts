@@ -10,13 +10,13 @@ import {
   ChangeInPersonVisitStatusResponse,
 } from 'utils/lib/types/api/change-in-person-visit-status/change-in-person-visit-status.types';
 import { User } from 'utils/lib/types/api/user.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { produceDischargeOutreach } from '../../rcm/scheduled-outreach/producers/shared/produce-discharge-outreach';
 import { completeInProgressAiQuestionnaireResponseIfPossible } from '../../shared/ai-complete-questionnaire-response';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { getVisitResources } from '../../shared/practitioner/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { changeInPersonVisitStatusIfPossible } from './helpers/helpers';
 import { validateRequestParameters } from './validateRequestParameters';

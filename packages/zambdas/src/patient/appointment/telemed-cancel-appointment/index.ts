@@ -19,6 +19,7 @@ import {
   CancelTelemedAppointmentZambdaOutput,
 } from 'utils/lib/types/api/cancel-telemed-appointment.types';
 import { APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow, throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { LOCATION_SUPPORT_PHONE_EXTENSION_URL } from 'utils/lib/utils/support-dialog';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { getEmailClient, sendSmsToRelatedPersons } from '../../../shared/communication';
@@ -169,12 +170,11 @@ async function performEffect(props: PerformEffectInput): Promise<APIGatewayProxy
     locationId ? getLocationResource(locationId, oystehr) : Promise.resolve(undefined),
     getRelatedPersonsForPatient(patient.id || '', oystehr),
   ]);
-  if (cancelResult.status === 'rejected') throw cancelResult.reason;
+  settledValueOrThrow(cancelResult);
 
   const response: CancelTelemedAppointmentZambdaOutput = {};
 
-  if (locationResult.status === 'rejected') throw locationResult.reason;
-  const location: Location | undefined = locationResult.value;
+  const location: Location | undefined = settledValueOrThrow(locationResult);
   const locationName = location?.name;
 
   const notificationResults = await Promise.allSettled([
@@ -203,8 +203,7 @@ async function performEffect(props: PerformEffectInput): Promise<APIGatewayProxy
     (async () => {
       console.log('Send cancel message request');
 
-      if (relatedPersonsResult.status === 'rejected') throw relatedPersonsResult.reason;
-      const relatedPersons = relatedPersonsResult.value;
+      const relatedPersons = settledValueOrThrow(relatedPersonsResult);
       if (!relatedPersons.length) {
         console.log(`No user-relatedperson found for patient ${patient.id}; not sending cancellation text`);
         reportMissingUserRelatedPerson('telemed-cancel-appointment', patient.id);
@@ -227,10 +226,7 @@ async function performEffect(props: PerformEffectInput): Promise<APIGatewayProxy
       }
     })(),
   ]);
-  const notificationFailure = notificationResults.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected'
-  );
-  if (notificationFailure) throw notificationFailure.reason;
+  throwIfAnyRejected(notificationResults);
 
   await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 

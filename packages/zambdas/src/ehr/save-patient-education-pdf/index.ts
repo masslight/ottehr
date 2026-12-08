@@ -11,6 +11,7 @@ import {
   SavePatientEducationPdfInput,
   SavePatientEducationPdfOutput,
 } from 'utils/lib/types/data/patient-education.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -21,7 +22,6 @@ import {
 } from '../../shared/pdf/patient-education-pdf';
 import { makeZ3Url } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
 import { createPresignedUrl } from '../../shared/z3Utils';

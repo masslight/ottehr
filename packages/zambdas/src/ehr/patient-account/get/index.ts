@@ -5,12 +5,12 @@ import { getPreferredPharmacyFromPatient } from 'utils/lib/fhir/patient';
 import { Secrets } from 'utils/lib/secrets';
 import { PatientAccountResponse } from 'utils/lib/types/api/patient-account';
 import { INVALID_RESOURCE_ID_ERROR, MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { getPatientCoverageChecks } from '../../../shared/patient-coverage-checks';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { getAccountAndCoverageResourcesForPatient } from '../../shared/harvest';
 

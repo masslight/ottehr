@@ -4,10 +4,10 @@ import { Claim, Patient } from 'fhir/r4b';
 import { GetPatientDetailInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { PatientDetailResponse } from 'utils/lib/types/data/billing/billing.types';
 import { hasReachedPatientAr } from 'utils/lib/types/data/billing/claim-status';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { fetchAllPages } from '../../shared/fhir';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import {

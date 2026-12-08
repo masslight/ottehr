@@ -18,6 +18,7 @@ import {
   POST_TELEMED_APPOINTMENT_CANT_BE_MODIFIED_ERROR,
   SCHEDULE_NOT_FOUND_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow, throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { getAvailableSlotsForSchedules, normalizeSlotToUTC } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { updateAppointmentTime } from '../../../shared/fhir';
@@ -181,10 +182,8 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
         id: getParticipantFromAppointment(fhirAppointment, 'Patient'),
       }))(),
   ]);
-  if (updatedAppointmentResult.status === 'rejected') throw updatedAppointmentResult.reason;
-  const updatedAppointment: Appointment = updatedAppointmentResult.value;
-  if (fhirPatientResult.status === 'rejected') throw fhirPatientResult.reason;
-  const fhirPatient: Patient = fhirPatientResult.value;
+  const updatedAppointment: Appointment = settledValueOrThrow(updatedAppointmentResult);
+  const fhirPatient: Patient = settledValueOrThrow(fhirPatientResult);
 
   const postUpdateResults = await Promise.allSettled([
     (async () => {
@@ -204,10 +203,7 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
     })(),
     createAuditEvent(AuditableZambdaEndpoints.appointmentUpdate, oystehr, input, fhirPatient.id || '', secrets),
   ]);
-  const postUpdateFailure = postUpdateResults.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected'
-  );
-  if (postUpdateFailure) throw postUpdateFailure.reason;
+  throwIfAnyRejected(postUpdateResults);
 
   const response = {
     message: 'Successfully updated an appointment',

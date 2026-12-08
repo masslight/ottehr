@@ -43,3 +43,12 @@ export async function fetchAllOffsetPages<T>(
   const otherPages = await mapWithConcurrency(offsets, concurrency, fetchPage);
   return [...firstPage.items, ...otherPages.flatMap((page) => page.items)];
 }
+
+export const settledValueOrThrow = <T>(result: PromiseSettledResult<T>): T => {
+  if (result.status === 'rejected') throw result.reason;
+  return result.value;
+};
+
+export const throwIfAnyRejected = (results: readonly PromiseSettledResult<unknown>[]): void => {
+  for (const result of results) settledValueOrThrow(result);
+};

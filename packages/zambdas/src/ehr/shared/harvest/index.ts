@@ -156,6 +156,7 @@ import {
 } from 'utils/lib/types/data/paperwork/prepareQuestionnaireItemsForHarvest';
 import { PHARMACY_COLLECTION_LINK_IDS } from 'utils/lib/types/data/search-places';
 import { PATIENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isoStringFromDateComponents } from 'utils/lib/utils/date';
 import { uploadPDF } from 'utils/lib/utils/pdf';
 import { isValidUUID } from 'utils/lib/validation/helper';
@@ -163,7 +164,6 @@ import { createOrUpdateFlags } from '../../../patient/paperwork/sharedHelpers';
 import { findInsuranceOverrideList, ListName } from '../../../rcm/get-insurance-override-list/handler';
 import { resolveCustomInsuranceOrgReference } from '../../../shared/custom-insurance-org-directory';
 import { createPdfBytes } from '../../../shared/pdf';
-import { settledValueOrThrow } from '../../../shared/settled';
 
 export const PATIENT_CONTAINED_PHARMACY_ID = 'pharmacy';
 

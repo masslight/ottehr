@@ -25,13 +25,13 @@ import {
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { resolveFlowCanonicalForServiceMode } from '../../../ehr/paperwork-flow/shared';
 import { checkIsEHRUser, checkOrCreateM2MClientToken, getUser } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { assertScheduleLocationActorBookable } from './helpers';
 
@@ -486,10 +486,8 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
     validateBookedViaGroup(),
     resolveFlowCanonical(),
   ]);
-  if (atLocationCheck.status === 'rejected') throw atLocationCheck.reason;
-  if (bookedViaGroupCheck.status === 'rejected') throw bookedViaGroupCheck.reason;
-  const shouldStampAtLocation = atLocationCheck.value;
-  const shouldStampBookedViaGroup = bookedViaGroupCheck.value;
+  const shouldStampAtLocation = settledValueOrThrow(atLocationCheck);
+  const shouldStampBookedViaGroup = settledValueOrThrow(bookedViaGroupCheck);
 
   // setZone: true preserves the timezone from the input ISO string instead of converting to system timezone
   // This prevents DST offset issues when the system timezone differs from the intended timezone
@@ -526,8 +524,7 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
     extension.push(makeBookingOriginExtensionEntry(originalBookingUrl));
   }
 
-  if (flowCanonicalCheck.status === 'rejected') throw flowCanonicalCheck.reason;
-  const flowCanonical = flowCanonicalCheck.value;
+  const flowCanonical = settledValueOrThrow(flowCanonicalCheck);
 
   const winningQuestionnaireCanonical = flowCanonical ?? questionnaireCanonical;
 

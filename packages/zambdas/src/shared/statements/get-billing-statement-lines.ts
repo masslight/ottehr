@@ -5,6 +5,7 @@ import { EraRemitServiceLine } from 'utils/lib/types/data/billing/billing.types'
 import { patientRespBuckets } from 'utils/lib/types/data/billing/carc';
 import { hasReachedPatientAr } from 'utils/lib/types/data/billing/claim-status';
 import { STATEMENT_BILLING_CLAIM_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
 import {
   fetchClaimResponsesByClaimIds,
@@ -18,7 +19,6 @@ import {
 import { buildEraRemitServiceLines } from '../../billing/era-remits';
 import { findBillingClaimForEncounter } from '../../billing/payments';
 import { fetchWriteOffsByClaimIds, sumWriteOffs } from '../../billing/write-offs';
-import { settledValueOrThrow } from '../settled';
 import { getProcedureCodeTitle } from './get-procedure-code-title';
 import { applyPaymentToLines, shareByCharge } from './statement-line-amounts';
 

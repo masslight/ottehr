@@ -29,10 +29,10 @@ import {
   SPECIFIC_STRIPE_PAYMENT_ERROR,
   STRIPE_CUSTOMER_ID_NOT_FOUND_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import {
   getStripeClient,
   isIdempotencyConflict,

@@ -4,6 +4,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
@@ -131,10 +132,7 @@ const performEffect = async (
       }
     })(),
   ]);
-  const postSubmitFailure = postSubmitResults.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected'
-  );
-  if (postSubmitFailure) throw postSubmitFailure.reason;
+  throwIfAnyRejected(postSubmitResults);
 
   return patchedPaperwork;
 };

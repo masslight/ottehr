@@ -16,11 +16,11 @@ import {
   UnlockAppointmentZambdaInputValidated,
   UnlockAppointmentZambdaOutput,
 } from 'utils/lib/types/api/unlock-appointment/unlock-appointment.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { getSignatureProvenanceDeleteRequests } from '../../shared/deleteSignatureProvenances';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 

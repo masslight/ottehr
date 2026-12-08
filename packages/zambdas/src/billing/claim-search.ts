@@ -28,9 +28,8 @@ import {
 } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
-import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
+import { mapWithConcurrency, settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
-import { settledValueOrThrow } from '../shared/settled';
 import {
   fetchClaimResponsesByClaimIds,
   fetchNioPaidByClaimId,

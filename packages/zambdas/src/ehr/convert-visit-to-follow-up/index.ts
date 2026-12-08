@@ -10,11 +10,11 @@ import {
 } from 'utils/lib/types/api/convert-visit-to-follow-up/convert-visit-to-follow-up.types';
 import { User } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { getVisitResources } from '../../shared/practitioner/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { convertVisitToScheduledFollowUp } from './helpers';
 import { validateRequestParameters } from './validateRequestParameters';

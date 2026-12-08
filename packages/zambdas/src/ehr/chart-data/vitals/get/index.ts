@@ -38,12 +38,12 @@ import {
   INVALID_INPUT_ERROR,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import * as z from 'zod';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient, resolveTimezone } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
-import { settledValueOrThrow } from '../../../../shared/settled';
 import { ZambdaInput } from '../../../../shared/types/common';
 import {
   getVitalsEngineConfig,

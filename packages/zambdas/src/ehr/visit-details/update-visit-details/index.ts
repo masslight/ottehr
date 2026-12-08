@@ -27,12 +27,12 @@ import { resolveServiceCategory } from 'utils/lib/fhir/serviceCategoryResolution
 import { extractNioIdFromReferenceUrl } from 'utils/lib/helpers/helpers';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isEmployerOrganization } from '../../../rcm/employers/helpers';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { getNonInsuranceOrganizationById } from '../../../shared/nio-directory';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { accountMatchesType } from '../../shared/harvest';
 import { UpdateVisitDetailsValidatedInput, validateRequestParameters } from './validateRequestParameters';

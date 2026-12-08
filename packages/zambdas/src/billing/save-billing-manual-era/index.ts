@@ -18,9 +18,9 @@ import { ERA_SOURCE, MANUAL_ERA_LIMITS } from 'utils/lib/types/data/billing/bill
 import { ManualEraClaim, ManualEraHeader } from 'utils/lib/types/data/billing/billing.schemas';
 import { SaveManualEraResponse } from 'utils/lib/types/data/billing/billing.types';
 import { INVALID_INPUT_ERROR, MANUAL_ERA_VERSION_CONFLICT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import {
   fetchClaimResponsesFromEraProvenances,

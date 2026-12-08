@@ -7,12 +7,12 @@ import { qrSentManually } from 'utils/lib/helpers/practice-managed-questionnaire
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { SendPatientFormOutput } from 'utils/lib/types/data/send-patient-form';
 import { FHIR_RESOURCE_NOT_FOUND_CUSTOM } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { sendSmsForPatient } from '../../shared/communication';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { getMyPractitionerId } from '../../shared/practitioners';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 

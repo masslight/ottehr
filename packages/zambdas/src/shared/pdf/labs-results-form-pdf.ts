@@ -68,6 +68,7 @@ import {
   SupportedObsImgAttachmentTypes,
 } from 'utils/lib/types/data/labs/labs.constants';
 import { LabDrTypeTagCode, LabType } from 'utils/lib/types/data/labs/labs.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { formatDateTimeForLabs, formatStringTimestampForLabs, getTimezoneForLabs } from '../../ehr/lab/shared/helpers';
 import {
@@ -81,7 +82,6 @@ import {
   isLabDrTypeTagCode,
 } from '../../ehr/lab/shared/labs';
 import { makeZ3Url } from '../presigned-file-urls/helpers';
-import { settledValueOrThrow } from '../settled';
 import { createPresignedUrl } from '../z3Utils';
 import {
   drawFieldLine,

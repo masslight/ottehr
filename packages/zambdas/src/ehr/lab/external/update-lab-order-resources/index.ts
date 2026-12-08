@@ -34,6 +34,7 @@ import {
   SaveOrderCollectionData,
   UpdateLabOrderResourcesInput,
 } from 'utils/lib/types/data/labs/labs.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { sendOrderResultEmailToPatient } from '../../../../shared/communication';
 import { sendErrors } from '../../../../shared/errors';
@@ -45,7 +46,6 @@ import {
 } from '../../../../shared/pdf/labs-results-form-pdf';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
 import { wrapHandler } from '../../../../shared/sentry';
-import { settledValueOrThrow } from '../../../../shared/settled';
 import { createOwnerReference } from '../../../../shared/tasks';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { diagnosticReportSpecificResultType, getExternalLabOrderResourcesViaServiceRequest } from '../../shared/labs';

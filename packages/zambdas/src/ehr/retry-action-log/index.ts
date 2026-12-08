@@ -26,6 +26,7 @@ import {
   RetryActionLogOutput,
 } from 'utils/lib/types/api/action-logs.types';
 import { VISIT_NOTE_SUMMARY_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { checkOrCreateM2MClientToken, requireUserWithRole } from '../../shared/auth';
 import { getEmailClient } from '../../shared/communication';
@@ -39,7 +40,6 @@ import { getAppointmentAndRelatedResources } from '../../shared/pdf/visit-detail
 import { markReferralSent } from '../../shared/referrals/mark-referral-sent';
 import { deliverFaxAttempt, SendFaxAttemptInput } from '../../shared/send-fax-attempt';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { buildVisitNoteEmailTemplate, deliverVisitNoteEmailAttempt } from '../../shared/visit-note-email';
 import { getNameForOwner } from '../schedules/shared';

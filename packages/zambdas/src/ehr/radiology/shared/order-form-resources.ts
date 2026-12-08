@@ -4,6 +4,7 @@ import { TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { Secrets } from 'utils/lib/secrets';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import {
   findCurrentOrderFormDocRef,
   getReusableOrderFormUrl,
@@ -16,7 +17,6 @@ import {
   RADIOLOGY_ORDER_FORM_SOURCE_VERSION_SYSTEM,
   RadiologyOrderFormInput,
 } from '../../../shared/pdf/radiology-order-form-pdf';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { getAccountAndCoverageResourcesForPatient } from '../../shared/harvest';
 
 const RADIOLOGY_ORDER_FORM_TEMPLATE_VERSION = 2;

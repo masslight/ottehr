@@ -36,11 +36,11 @@ import {
 import { EMPTY_PAGINATION } from 'utils/lib/types/data/labs/labs.constants';
 import { LabDocumentRelatedToDiagnosticReport } from 'utils/lib/types/data/labs/labs.types';
 import { Pagination } from 'utils/lib/types/data/pagination.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { isPositiveNumberOrZero } from 'utils/lib/validation/helper';
 import { sendErrors } from '../../../../shared/errors';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
-import { settledValueOrThrow } from '../../../../shared/settled';
 import { getObservationsForDiagnosticReportResults } from '../../shared/helpers';
 import {
   buildOrderHistory,

@@ -13,8 +13,8 @@ import {
   EXTERNAL_LAB_LABEL_PDF_DOC_REF_DOCTYPE,
 } from 'utils/lib/types/data/labs/labs.constants';
 import { ExternalLabsLabelConfig } from 'utils/lib/types/data/labs/labs.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { makeZ3Url } from '../presigned-file-urls/helpers';
-import { settledValueOrThrow } from '../settled';
 import { createPresignedUrl } from './../z3Utils';
 import { getLabListResource } from './lab-pdf-utils';
 import { Y_POS_GAP as pdfClientGapSubtraction } from './pdf-consts';

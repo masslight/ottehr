@@ -11,6 +11,7 @@ import { PatientPaymentDTO } from 'utils/lib/types/api/patient-payment-types';
 import { VisitDetailsResponse } from 'utils/lib/types/api/visit-details/visit-details.types';
 import { PatientAccountAndCoverageResources } from 'utils/lib/types/data/account';
 import { checkForStripeCustomerDeletedError } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getPaymentsForEncounter } from '../../../billing/patient-payment-dtos';
 import { fetchEncounterPaymentNotices } from '../../../billing/patient-payments';
 import { createBillingClient } from '../../../billing/shared';
@@ -33,7 +34,6 @@ import { fetchServiceCategoryCatalog } from '../../../shared/pdf/service-categor
 import { createVisitDetailsPdf } from '../../../shared/pdf/visit-details-pdf';
 import { getAppointmentAndRelatedResources } from '../../../shared/pdf/visit-details-pdf/get-video-resources';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { getStripeClient } from '../../../shared/stripeIntegration';
 import { ZambdaInput } from '../../../shared/types/common';
 import { getAccountAndCoverageResourcesForPatient, PATIENT_CONTAINED_PHARMACY_ID } from '../../shared/harvest';

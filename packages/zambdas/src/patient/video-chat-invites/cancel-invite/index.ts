@@ -6,13 +6,13 @@ import { getAppointmentResourceById } from 'utils/lib/fhir/appointments';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { CancelInviteParticipantRequestInput } from 'utils/lib/types/data/telemed/video-chat-invites.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getUser } from '../../../shared/auth';
 import { getVideoEncounterForAppointment } from '../../../shared/encounters';
 import { searchInvitedParticipantResourcesByEncounterId } from '../../../shared/fhir';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 
