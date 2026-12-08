@@ -57,6 +57,7 @@ import { makeNursingOrderTransactionRequests } from '../../shared/nursing-orders
 import { getMyPractitionerId } from '../../shared/practitioners';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
+import { assertVisitAllowsOrders } from '../easy-chart-shared/visit-lock';
 import {
   createMedicationAdministrationResource,
   createMedicationRequest,
@@ -107,6 +108,9 @@ async function performEffect(
   practitionerIdCalledZambda: string
 ): Promise<any> {
   const { orderId, newStatus, orderData } = params;
+  if (!orderId && orderData?.encounterId) {
+    await assertVisitAllowsOrders(oystehr, orderData.encounterId, ZAMBDA_NAME);
+  }
   if (orderId && orderData && newStatus !== 'cancelled') {
     const orderResources = await getOrderResources(oystehr, orderId);
     // Captured before updateOrder writes the new status, so the vitals re-check can tell a real

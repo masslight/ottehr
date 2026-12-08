@@ -34,6 +34,7 @@ import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
+import { assertVisitAllowsOrders } from '../easy-chart-shared/visit-lock';
 import {
   getTemplateEncounterBundle,
   hasTemplateRelevantTag,
@@ -79,6 +80,8 @@ export const index = wrapHandler('apply-template', async (input: ZambdaInput): P
   const { secrets } = validatedInput;
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
+
+  await assertVisitAllowsOrders(oystehr, validatedInput.encounterId, 'apply-template');
 
   const { templateList, encounter, encounterBundle } = await complexValidation(validatedInput, oystehr);
   const result = await performEffect(validatedInput, templateList, encounter, encounterBundle, oystehr);
