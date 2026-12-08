@@ -123,6 +123,7 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
     data: orderId ? SAVED_ORDER : undefined,
     isLoading: false,
   }),
+  useRecordExternalImmunization: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 // The sentences are the real ones; only what they load is stubbed.
