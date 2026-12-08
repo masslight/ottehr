@@ -224,7 +224,9 @@ export function AppDialog(props: AppDialogProps): ReactElement {
             p: 0,
             // Below 600px of screen every size fills the screen minus a 16px margin.
             [theme.breakpoints.down('sm')]:
-              size === 'full' || size === 'l' ? {} : { m: 2, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
+              size === 'full' || size === 'l'
+                ? {}
+                : { m: 2, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
           },
         },
       }}

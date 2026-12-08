@@ -177,7 +177,7 @@ describe('GenerateExcuseDialog', () => {
       }
       await userEvent.click(screen.getByRole('checkbox', { name: 'excused from school on' }));
       await userEvent.click(screen.getByRole('checkbox', { name: 'may return to school on' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Generate note' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Generate Note' }));
     };
 
     const generatedNote = (): SchoolWorkNoteExcuseDocDTO =>
