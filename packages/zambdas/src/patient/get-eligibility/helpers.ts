@@ -90,18 +90,15 @@ export const makeCoverageEligibilityRequest = (
  * Has the payer check a stored CoverageEligibilityRequest, and answers with its CoverageEligibilityResponse. A check
  * the service refuses rejects, as one that was never answered does.
  *
- * The check is called where it always has been, under the project API. Left to itself the SDK sends it to the RCM
- * API's own host. It is tried once: each attempt is a transaction with the payer.
+ * It is tried once: each attempt is a transaction with the payer.
  */
 export const performEligibilityCheck = (
   eligibilityRequestId: string,
-  projectApiUrl: string,
   accessToken: string,
   fetchRequest?: (request: Request) => Promise<Response>
 ): Promise<CoverageEligibilityResponse> => {
   const { rcm } = new Oystehr({
     accessToken,
-    services: { rcmApiUrl: `${projectApiUrl}/rcm` },
     retry: { retries: 0 },
     ...(fetchRequest && { fetch: fetchRequest }),
   });

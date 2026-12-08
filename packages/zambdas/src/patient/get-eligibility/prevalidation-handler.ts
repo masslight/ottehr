@@ -38,7 +38,6 @@ import {
 } from './validation';
 
 interface Input extends EligibilityCheckPrevalidationStructuredInput {
-  apiUrl: string;
   accessToken: string;
   secrets: Secrets | null;
 }
@@ -51,7 +50,6 @@ export const prevalidationHandler = async (input: Input, oystehrClient: Oystehr)
     primaryPolicyHolder,
     secondaryInsuranceData,
     secondaryPolicyHolder,
-    apiUrl,
     accessToken,
   } = input;
 
@@ -213,7 +211,7 @@ export const prevalidationHandler = async (input: Input, oystehrClient: Oystehr)
 
   const results = await Promise.allSettled(
     requestIds.map((reqId) => {
-      return performEligibilityCheck(reqId, apiUrl, accessToken);
+      return performEligibilityCheck(reqId, accessToken);
     })
   );
   console.log('results', JSON.stringify(results, null, 2));

@@ -6,8 +6,6 @@ import {
   performEligibilityCheck,
 } from '../../src/patient/get-eligibility/helpers';
 
-const PROJECT_API = 'https://project-api.zapehr.com/v1';
-
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -26,14 +24,12 @@ describe('performEligibilityCheck', () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks the project API's RCM for a check of the stored request", async () => {
-    await expect(performEligibilityCheck('cer-1', PROJECT_API, 'm2m-token')).resolves.toEqual(
-      coverageEligibilityResponse
-    );
+  it('asks the RCM API for a check of the stored request', async () => {
+    await expect(performEligibilityCheck('cer-1', 'm2m-token')).resolves.toEqual(coverageEligibilityResponse);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [request] = fetchMock.mock.calls[0];
-    expect(request.url).toBe('https://project-api.zapehr.com/v1/rcm/eligibility-check');
+    expect(request.url).toBe('https://rcm-api.zapehr.com/v1/eligibility-check');
     expect(request.method).toBe('POST');
     expect(request.headers.get('authorization')).toBe('Bearer m2m-token');
     expect(request.headers.get('content-type')).toBe('application/json');
@@ -43,7 +39,7 @@ describe('performEligibilityCheck', () => {
   it('rejects when the service refuses', async () => {
     fetchMock.mockResolvedValueOnce(json({ message: 'payer not found', code: 4004 }, 400));
 
-    await expect(performEligibilityCheck('cer-1', PROJECT_API, 'm2m-token')).rejects.toMatchObject({
+    await expect(performEligibilityCheck('cer-1', 'm2m-token')).rejects.toMatchObject({
       message: 'payer not found',
     });
   });
@@ -52,7 +48,7 @@ describe('performEligibilityCheck', () => {
   it('does not repeat a check the service failed', async () => {
     fetchMock.mockResolvedValue(json({ message: 'Service unavailable' }, 503));
 
-    await expect(performEligibilityCheck('cer-1', PROJECT_API, 'm2m-token')).rejects.toBeTruthy();
+    await expect(performEligibilityCheck('cer-1', 'm2m-token')).rejects.toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -64,7 +60,7 @@ describe('performEligibilityCheck', () => {
       return response;
     };
 
-    await performEligibilityCheck('cer-1', PROJECT_API, 'm2m-token', send);
+    await performEligibilityCheck('cer-1', 'm2m-token', send);
 
     expect(seen).toEqual([200]);
   });

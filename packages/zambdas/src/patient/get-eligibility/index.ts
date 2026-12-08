@@ -52,7 +52,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
   }
 
   console.group('createOystehrClient');
-  const apiUrl = getSecret(SecretsKeys.PROJECT_API, secrets);
   const oystehr = createOystehrClient(
     oystehrToken,
     getSecret(SecretsKeys.FHIR_API, secrets),
@@ -75,7 +74,7 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
   if (complexInput.type === 'prevalidation') {
     console.log('prevalidation path...');
     const result = await prevalidationHandler(
-      { ...complexInput, apiUrl, accessToken: oystehrToken, secrets: secrets },
+      { ...complexInput, accessToken: oystehrToken, secrets: secrets },
       oystehr
     );
     console.log('prevalidation primary', JSON.stringify(result.primary));
@@ -120,8 +119,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
     const coverageEligibilityRequest = await oystehr.fhir.create<CoverageEligibilityRequest>(CER);
 
-    const projectApiURL = getSecret(SecretsKeys.PROJECT_API, secrets);
-
     let tagProps: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'> | undefined;
     if (appointment && appointmentId) {
       tagProps = {
@@ -135,7 +132,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
     const eligibilityCheckResult = await performEligibilityCheckAndReturnStatus(
       coverageEligibilityRequest.id,
-      projectApiURL,
       tagProps
     );
 
@@ -152,11 +148,9 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
 const performEligibilityCheckAndReturnStatus = async (
   coverageEligibilityRequestId: string | undefined,
-  projectApiURL: string,
   tagProps?: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'>
 ): Promise<InsuranceCheckStatusWithDate> => {
   console.log('coverageEligibilityRequestId', coverageEligibilityRequestId);
-  console.log('projectApiURL', projectApiURL, coverageEligibilityRequestId);
   const notChecked = (): InsuranceCheckStatusWithDate => ({
     status: InsuranceEligibilityCheckStatus.eligibilityNotChecked,
     dateISO: new Date().toISOString(),
@@ -170,12 +164,7 @@ const performEligibilityCheckAndReturnStatus = async (
   const responses = watchResponseStatus();
   let response: CoverageEligibilityResponse;
   try {
-    response = await performEligibilityCheck(
-      coverageEligibilityRequestId,
-      projectApiURL,
-      oystehrToken,
-      responses.fetch
-    );
+    response = await performEligibilityCheck(coverageEligibilityRequestId, oystehrToken, responses.fetch);
   } catch (error) {
     // A check that was never answered fails the request; one the service refused is a check not made.
     if (!wasRefused(responses.status())) throw error;
