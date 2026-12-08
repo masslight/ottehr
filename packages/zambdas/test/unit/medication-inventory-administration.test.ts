@@ -556,7 +556,7 @@ describe('reconcileAdministrationStock', () => {
     expect(parseInventoryStockEntry({ ...entry, id: 'x' })).toMatchObject({ administrationDeleted: true });
   });
 
-  it('takes no stock from a vaccine lot for an order that names a vaccine catalog, so no vaccine dose is ever put back', async () => {
+  describe('for a vaccine order', () => {
     const vaccineCatalog: Medication & { id: string } = {
       resourceType: 'Medication',
       id: 'vaccine-catalog',
@@ -584,17 +584,182 @@ describe('reconcileAdministrationStock', () => {
       id: 'lot-1',
       meta: { versionId: '1' },
     };
-    const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot] });
+    const vaccineOrder = (order: Parameters<typeof makeOrder>[0] = {}): MedicationAdministration =>
+      makeOrder({ catalogId: 'vaccine-catalog', dose: 0.5, units: 'ml', ...order });
+    const posted = (oystehr: MockOystehr): unknown[][] =>
+      postedEntries(oystehr).map((e) => [e.subject?.reference, e.valueQuantity?.value, e.code?.coding?.[0]?.code]);
 
-    for (const catalogId of ['vaccine-catalog', undefined]) {
+    it('takes one dose from the lot the order names by number, whatever the dose volume, without a picked lot id', async () => {
+      const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot] });
+
+      await reconcileAdministrationStock(oystehr, vaccineOrder(), 'Practitioner/nurse-1', undefined, {
+        lotByNumber: true,
+      });
+
+      const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
+      expect(posted(oystehr)).toEqual([['Medication/lot-1', -1, 'administered']]);
+      expect(postedEntries(oystehr)[0].valueQuantity).toEqual({ value: -1, unit: 'dose' });
+      // the lot stays the stock it was received as
+      expect(parseInventoryLot(requests[1].resource)).toMatchObject({ id: 'lot-1', fundingSource: 'vfc' });
+    });
+
+    it('still counts an order placed for a vaccine that was removed from the catalog since', async () => {
+      const oystehr = makeMockOystehr({ catalog: { ...vaccineCatalog, status: 'inactive' }, lots: [vaccineLot] });
+
+      await reconcileAdministrationStock(oystehr, vaccineOrder(), 'Practitioner/nurse-1', undefined, {
+        lotByNumber: true,
+      });
+
+      expect(posted(oystehr)).toEqual([['Medication/lot-1', -1, 'administered']]);
+    });
+
+    it('takes nothing for a typed lot number that is not one of the vaccine lots at the location', async () => {
+      const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot] });
+
       await reconcileAdministrationStock(
         oystehr,
-        makeOrder({ catalogId, inventoryLotId: 'lot-1', dose: 0.5, units: 'ml' }),
-        'Practitioner/nurse-1'
+        vaccineOrder({ lotNumber: 'TYPED' }),
+        'Practitioner/nurse-1',
+        undefined,
+        {
+          lotByNumber: true,
+        }
       );
-    }
 
-    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    });
+
+    it('takes nothing for an order placed before the order form used the catalog: it names no catalog vaccine', async () => {
+      const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot] });
+
+      await reconcileAdministrationStock(
+        oystehr,
+        vaccineOrder({ catalogId: undefined }),
+        'Practitioner/nurse-1',
+        undefined,
+        { lotByNumber: true }
+      );
+
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    });
+
+    it('never takes a dose twice for one order', async () => {
+      const oystehr = makeMockOystehr({
+        catalog: vaccineCatalog,
+        lots: [vaccineLot],
+        ledger: [ledgerEntry('e-1', { quantity: -1, unit: 'dose' })],
+      });
+
+      await reconcileAdministrationStock(oystehr, vaccineOrder(), 'Practitioner/nurse-1', undefined, {
+        lotByNumber: true,
+      });
+
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['cancelled', 'stopped'],
+      ['changed to Not Administered', 'not-done'],
+    ] as const)('puts the dose back when the administered order is %s', async (_change, status) => {
+      const oystehr = makeMockOystehr({
+        catalog: vaccineCatalog,
+        lots: [vaccineLot],
+        ledger: [ledgerEntry('e-1', { quantity: -1, unit: 'dose' })],
+      });
+
+      await reconcileAdministrationStock(oystehr, vaccineOrder({ status }), 'Practitioner/nurse-1', undefined, {
+        lotByNumber: true,
+      });
+
+      expect(posted(oystehr)).toEqual([['Medication/lot-1', 1, 'administration-reversed']]);
+    });
+
+    it('moves the dose when the order is administered again with a different lot', async () => {
+      const otherLot: Medication = {
+        ...vaccineLot,
+        id: 'lot-2',
+        batch: { lotNumber: 'B456', expirationDate: '2027-06-30' },
+      };
+      const oystehr = makeMockOystehr({
+        catalog: vaccineCatalog,
+        lots: [vaccineLot, otherLot],
+        ledger: [ledgerEntry('e-1', { quantity: -1, unit: 'dose' })],
+      });
+
+      await reconcileAdministrationStock(
+        oystehr,
+        vaccineOrder({ lotNumber: 'B456', expirationDate: '2027-06-30' }),
+        'Practitioner/nurse-1',
+        undefined,
+        { lotByNumber: true }
+      );
+
+      expect(posted(oystehr).sort()).toEqual(
+        [
+          ['Medication/lot-1', 1, 'administration-reversed'],
+          ['Medication/lot-2', -1, 'administered'],
+        ].sort()
+      );
+    });
+
+    it('puts the dose back and takes nothing when the order is administered again with a typed lot', async () => {
+      const oystehr = makeMockOystehr({
+        catalog: vaccineCatalog,
+        lots: [vaccineLot],
+        ledger: [ledgerEntry('e-1', { quantity: -1, unit: 'dose' })],
+      });
+
+      await reconcileAdministrationStock(
+        oystehr,
+        vaccineOrder({ lotNumber: 'TYPED' }),
+        'Practitioner/nurse-1',
+        undefined,
+        {
+          lotByNumber: true,
+        }
+      );
+
+      expect(posted(oystehr)).toEqual([['Medication/lot-1', 1, 'administration-reversed']]);
+    });
+
+    it('never touches stock for an order that was not administered', async () => {
+      const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot] });
+
+      for (const status of ['in-progress', 'not-done', 'stopped'] as const) {
+        await reconcileAdministrationStock(oystehr, vaccineOrder({ status }), 'Practitioner/nurse-1', undefined, {
+          lotByNumber: true,
+        });
+      }
+
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    });
+
+    it('picks the lot with the order expiration date when two lots share the number', async () => {
+      const sameNumber: Medication = {
+        ...vaccineLot,
+        id: 'lot-2',
+        batch: { lotNumber: 'A123', expirationDate: '2028-01-31' },
+      };
+      const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot, sameNumber] });
+
+      await reconcileAdministrationStock(
+        oystehr,
+        vaccineOrder({ expirationDate: '2028-01-31' }),
+        'Practitioner/nurse-1',
+        undefined,
+        { lotByNumber: true }
+      );
+
+      expect(posted(oystehr)).toEqual([['Medication/lot-2', -1, 'administered']]);
+    });
+
+    it('a medication endpoint still takes stock only from a lot picked from the suggestions', async () => {
+      const oystehr = makeMockOystehr({ catalog: vaccineCatalog, lots: [vaccineLot] });
+
+      await reconcileAdministrationStock(oystehr, vaccineOrder(), 'Practitioner/nurse-1');
+
+      expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    });
   });
 
   it('moves the vial between lots when the lot on the order changes', async () => {

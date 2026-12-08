@@ -3,6 +3,7 @@ import { Medication, MedicationAdministration, Organization, Practitioner } from
 import { DateTime } from 'luxon';
 import { codeableConcept, getCoding, sanitizeStringForFhirCode } from 'utils/lib/fhir/helpers';
 import { searchMedicationLocation, searchRouteByCode } from 'utils/lib/fhir/medication-administration';
+import { getOrderCatalogMedicationId } from 'utils/lib/fhir/medication-inventory';
 import { getFullName } from 'utils/lib/fhir/patient';
 import { ottehrExtensionUrl } from 'utils/lib/fhir/systemUrls';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
@@ -26,6 +27,7 @@ import {
 import { CvxVaccine } from 'utils/lib/types/data/immunization/vaccine-codes';
 import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { linkOrderVaccineToCatalog } from './vaccine-catalog';
 
 export const CONTAINED_MEDICATION_ID = 'medication';
 export const CONTAINED_EMERGENCY_CONTACT_ID = 'emergencyContact';
@@ -65,6 +67,16 @@ export async function updateOrderDetails(
   }
 
   const containedMed = getContainedMedication(medicationAdministration);
+  // A vaccine just picked is linked to its catalog vaccine. An order placed before the order form used the catalog
+  // has no link, and gets one when its vaccine is picked again from the catalog (the request then names it).
+  const pickedVaccine = findCvxVaccine(medication.id);
+  if (
+    containedMed &&
+    pickedVaccine &&
+    (medication.id !== currentMedicationId || (medication.catalogId && !getOrderCatalogMedicationId(containedMed)))
+  ) {
+    await linkOrderVaccineToCatalog(oystehr, containedMed, pickedVaccine);
+  }
   const manufacturerName = manufacturer?.trim();
   if (containedMed) {
     if (manufacturerName) {

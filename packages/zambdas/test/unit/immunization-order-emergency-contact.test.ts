@@ -11,6 +11,7 @@ import {
   IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL,
 } from '../../src/ehr/immunization/common';
 import { mapMedicationAdministrationToImmunizationOrder } from '../../src/ehr/immunization/get-orders';
+import { makeCatalogVaccine, searchCatalogVaccines, searchPage } from '../helpers/vaccine-catalog';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
 // A vaccine from the vaccine list: its id is its CVX code.
@@ -64,6 +65,8 @@ const loginRelatedPerson: RelatedPerson = {
   telecom: [{ system: 'phone', value: '+12025550100' }],
 };
 
+const CATALOG = [makeCatalogVaccine('115'), makeCatalogVaccine('03')];
+
 const administer = async ({
   medicationAdministration = order(),
   relatedPersons = [],
@@ -80,9 +83,13 @@ const administer = async ({
   searchError?: Error;
 }): Promise<{ administration: MedicationAdministration; search: ReturnType<typeof vi.fn> }> => {
   const transaction = vi.fn().mockResolvedValue({ entry: [] });
-  const search = searchError
-    ? vi.fn().mockRejectedValue(searchError)
-    : vi.fn().mockResolvedValue({ unbundle: () => relatedPersons });
+  // the order's vaccine is read from the practice's catalog; the patient's contacts are the RelatedPersons
+  const search = vi.fn(async ({ resourceType, params }: { resourceType: string; params: any[] }) => {
+    if (resourceType === 'Medication') return searchPage(searchCatalogVaccines(CATALOG, params));
+    if (resourceType !== 'RelatedPerson') return searchPage([]);
+    if (searchError) throw searchError;
+    return searchPage(relatedPersons);
+  });
   const get = vi.fn(async ({ resourceType }: { resourceType: string }) => {
     if (resourceType === 'MedicationAdministration') return medicationAdministration;
     return practitioner;
@@ -158,7 +165,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
       relatedPersons: [patientContact('Parent')],
     });
 
-    expect(search).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'RelatedPerson' }));
     expect(recordedContacts(administration)).toEqual([]);
   });
 
@@ -190,7 +197,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
       relatedPersons: [patientContact('Spouse')],
     });
 
-    expect(search).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'RelatedPerson' }));
     expect(recordedContacts(administration)).toEqual([recorded]);
   });
 
@@ -243,7 +250,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
       emergencyContact: { relationship: 'legal-guardian', fullName: 'John Doe', mobile: '2027139680' },
     });
 
-    expect(search).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'RelatedPerson' }));
     expect(recordedContacts(administration)).toHaveLength(1);
     expect(
       mapMedicationAdministrationToImmunizationOrder(administration).administrationDetails?.emergencyContact
