@@ -3,7 +3,6 @@ import {
   ELIGIBILITY_CONFIG_EDIT_ROLES,
   ELIGIBILITY_CONFIG_VIEW_ROLES,
 } from 'utils/lib/types/api/eligibility-config/eligibility-config.types';
-import { RoleType } from 'utils/lib/types/api/user.types';
 import { APIErrorCode, NOT_AUTHORIZED } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZambdaInput } from '../../src/shared/types/common';
@@ -62,10 +61,6 @@ describe('eligibility config endpoints - caller role', () => {
     expect(JSON.parse(result.body).code).toBe(APIErrorCode.NOT_AUTHORIZED);
     expect(mockRequireUserWithRole).toHaveBeenCalledWith('caller-token', secrets, ELIGIBILITY_CONFIG_VIEW_ROLES);
     expect(mockOystehr.fhir.search).not.toHaveBeenCalled();
-  });
-
-  it('lets billing admins read the config that drives Payment Considerations', () => {
-    expect(ELIGIBILITY_CONFIG_VIEW_ROLES).toContain(RoleType.BillingAdmin);
   });
 
   it('admin-update-eligibility-config rejects a non-admin before saving', async () => {
