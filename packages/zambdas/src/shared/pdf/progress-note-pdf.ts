@@ -4,7 +4,6 @@ import { Secrets } from 'utils/lib/secrets';
 import { createClinicalOystehrClient } from '../helpers';
 import { clinicalDocumentAssetPaths, createClinicalDocumentStyles } from './clinical-document-theme';
 import { DataComposer, PdfRenderConfig, renderPdf, StyleFactory, uploadPdfToStorage } from './pdf-common';
-import { PDF_LOGO } from './pdf-consts';
 import { rgbNormalized } from './pdf-utils';
 import {
   composePatientInformationForDischargeSummary,
@@ -255,7 +254,6 @@ export const progressNoteRenderConfig: PdfRenderConfig<ProgressNoteData> = {
     title: (data) => (data.encounter.isFollowup ? 'FOLLOW-UP VISIT NOTE' : 'VISIT NOTE'),
     leftSection: createCompactPatientHeader(),
     rightSection: { ...createVisitInfoSection(), dataSelector: (data) => data.visitHeader },
-    logo: PDF_LOGO,
   },
   headerBodySeparator: true,
   numberPages: true,
