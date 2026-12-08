@@ -1,15 +1,17 @@
 import { DateTime } from 'luxon';
 import type { BlankOption } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { cleanupProperties } from 'src/helpers/misc.helper';
+import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
   CreateUpdateImmunizationOrderRequest,
   ImmunizationOrder,
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
+  Vaccine,
 } from 'utils/lib/types/data/immunization/types';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
 
 export type DateBlank = 'givenDate' | 'givenTime' | 'expDate' | 'visGivenDate';
@@ -44,9 +46,21 @@ const withoutBlanks = (
 const manufacturerName = (name: string | undefined, mvx: string | undefined): string | undefined =>
   name?.trim() ? name : getMvxManufacturer(mvx?.trim())?.name ?? name;
 
-const listedVaccine = (id: string | undefined): InputImmunizationOrderDetails['medication'] | undefined => {
-  const vaccine = findCvxVaccine(id);
-  return vaccine && { id: vaccine.cvx, name: vaccine.name };
+/** A catalog vaccine as the form holds an order's vaccine: by its CVX code, with the catalog entry it is. */
+export const orderVaccineFromCatalog = (vaccine: Vaccine): InputImmunizationOrderDetails['medication'] => ({
+  id: vaccine.cvx,
+  name: vaccine.name,
+  catalogId: vaccine.id,
+});
+
+/** A quick pick points at an immunization by its CVX code: the catalog vaccine with that code, if there is one. */
+const quickPickCatalogVaccine = (
+  quickPick: ImmunizationQuickPickData,
+  catalogVaccines: Vaccine[] | undefined
+): InputImmunizationOrderDetails['medication'] | undefined => {
+  const cvx = findCvxVaccine(quickPick.vaccine?.id)?.cvx;
+  const vaccine = cvx ? catalogVaccines?.find((catalogVaccine) => catalogVaccine.cvx === cvx) : undefined;
+  return vaccine && orderVaccineFromCatalog(vaccine);
 };
 
 /** The order's values less what the server works out itself. */
@@ -64,53 +78,86 @@ export const immunizationFormFromOrder = (order: ImmunizationOrder): Immunizatio
   };
 };
 
+/**
+ * A quick pick fills the order part and the CPT codes. The lot, expiration date, NDC and manufacturer come from the
+ * lot that is picked, so a quick pick saved with them does not fill them.
+ */
 export const applyImmunizationQuickPick = (
   values: ImmunizationFormValues,
   quickPick: ImmunizationQuickPickData,
-  applyOrderDetails: boolean
+  applyOrderDetails: boolean,
+  catalogVaccines?: Vaccine[]
 ): ImmunizationFormValues => ({
+  ...values,
   details: {
     ...values.details,
     ...(applyOrderDetails && {
-      // A quick pick saved against a vaccine that is not in the list leaves the vaccine for the user to pick.
-      medication: listedVaccine(quickPick.vaccine?.id),
+      // A quick pick for a vaccine the catalog does not have leaves the vaccine for the user to pick.
+      medication: quickPickCatalogVaccine(quickPick, catalogVaccines),
       dose: quickPick.dose,
       units: quickPick.units,
       route: quickPick.route,
       location: quickPick.location,
       instructions: quickPick.instructions,
     }),
-    manufacturer: manufacturerName(quickPick.manufacturer, quickPick.mvx),
   },
   administrationDetails: {
     ...values.administrationDetails,
-    lot: quickPick.lot,
-    expDate: quickPick.expDate,
-    mvx: quickPick.mvx,
     cptCodes: quickPick.cptCodes ?? [],
-    ndc: quickPick.ndc,
+  },
+});
+
+/** A lot picked from stock fills what the box says: lot, expiration date, NDC and manufacturer. */
+export const applyLotToForm = (values: ImmunizationFormValues, lot: InventoryLot): ImmunizationFormValues => ({
+  ...values,
+  details: { ...values.details, manufacturer: getMvxManufacturer(lot.mvx)?.name ?? lot.manufacturer ?? '' },
+  administrationDetails: {
+    ...values.administrationDetails,
+    lot: lot.lotNumber,
+    expDate: lot.expirationDate,
+    ndc: lot.ndc ?? '',
+    mvx: lot.mvx ?? '',
   },
   unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
 });
+
+/**
+ * A lot typed by hand is saved as typed. Typed over a lot that was picked from stock, it drops that lot's
+ * expiration date, NDC and manufacturer for staff to enter.
+ */
+export const typeLotOnForm = (
+  values: ImmunizationFormValues,
+  typedLot: string | undefined,
+  lots: InventoryLot[] | undefined
+): ImmunizationFormValues => {
+  const { lot } = values.administrationDetails;
+  const replacesStockLot = !!lot && lot !== typedLot && !!lots?.some((stockLot) => stockLot.lotNumber === lot);
+  return {
+    ...values,
+    details: replacesStockLot ? { ...values.details, manufacturer: '' } : values.details,
+    administrationDetails: {
+      ...values.administrationDetails,
+      ...(replacesStockLot ? { expDate: '', ndc: '', mvx: '' } : {}),
+      lot: typedLot,
+    },
+    unfinishedDates: replacesStockLot ? withoutBlanks(values.unfinishedDates, ['expDate']) : values.unfinishedDates,
+  };
+};
 
 export const immunizationQuickPickFrom = (
   { details, administrationDetails }: ImmunizationFormValues,
   name: string
 ): Omit<ImmunizationQuickPickData, 'id'> => ({
   name,
-  vaccine: details.medication,
+  // by its CVX code, so a quick pick does not depend on one catalog entry
+  vaccine: details.medication && { id: details.medication.id, name: details.medication.name },
   dose: details.dose,
   units: details.units,
   route: details.route,
   location: details.location,
-  manufacturer: details.manufacturer,
   instructions: details.instructions,
   cvx: findCvxVaccine(details.medication?.id)?.cvx,
-  mvx: administrationDetails.mvx,
   cptCodes: administrationDetails.cptCodes,
-  ndc: administrationDetails.ndc,
-  lot: administrationDetails.lot,
-  expDate: administrationDetails.expDate,
 });
 
 export const UNFINISHED_DATE_ERRORS: Record<DateBlank, string> = {

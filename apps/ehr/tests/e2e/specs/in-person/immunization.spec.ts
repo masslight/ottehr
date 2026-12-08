@@ -15,8 +15,8 @@ import { SideMenu } from 'tests/e2e/page/SideMenu';
 import { ResourceHandler } from 'tests/e2e-utils/resource-handler';
 import { getFirstName, getLastName } from 'utils/lib/fhir/patient';
 import { medicationApplianceRoutes, vaccineSiteLocations } from 'utils/lib/types/api/medication-administration.types';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 
 interface VaccineInfo {
   vaccine: string;
@@ -45,8 +45,12 @@ const vaccineName = (cvx: string): string => {
   return vaccine.name;
 };
 
+// The vaccines these tests order. The order form's picker lists the practice's vaccine catalog, so each is added to
+// the catalog before the tests run.
+const ORDERED_CVX = ['115', '21', '52'];
+
 // MAR rows are matched by a substring of the vaccine name, so none of these names may contain another
-const [TDAP, VARICELLA, HEP_A_ADULT] = ['115', '21', '52'].map(vaccineName);
+const [TDAP, VARICELLA, HEP_A_ADULT] = ORDERED_CVX.map(vaccineName);
 
 const vaccine = TDAP;
 
@@ -118,6 +122,13 @@ async function setUpAppointment(
   // Immunizations are ordered and administered in the chart; no paperwork answer is read.
   await resourceHandler.setResources({ skipPaperwork: true });
   await resourceHandler.waitTillAppointmentPreprocessed(resourceHandler.appointment.id!);
+
+  // Adding a vaccine the catalog already has changes nothing, so this is safe to repeat. The entries are left in
+  // place: the catalog holds one entry per vaccine and other runs on the project order the same ones.
+  const apiClient = await resourceHandler.apiClient;
+  for (const cvx of ORDERED_CVX) {
+    await apiClient.zambda.execute({ id: 'create-in-house-medication', vaccine: { cvx } });
+  }
 
   const context = await browser.newContext();
   const page = await context.newPage();

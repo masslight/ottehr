@@ -89,7 +89,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
   const { id: appointmentId } = useParams();
   const {
     mappedData,
-    resources: { patient },
+    resources: { patient, location },
   } = useAppointmentData(appointmentId);
   const apiClient = useOystehrAPIClient();
   const showsPatientEmergencyContact = order.status === 'pending' || order.status === 'administered-not';
@@ -122,7 +122,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
     openQuickPickDialog,
     onSaveAsQuickPick,
   } = useImmunizationQuickPickManagement({ getValues: () => values });
-  // On an order already placed a quick pick fills only the administration details.
+  // On an order already placed a quick pick fills only the CPT codes.
   const onQuickPickSelect = (quickPick: ImmunizationQuickPickData): void =>
     setValues(applyImmunizationQuickPick(values, quickPick, false));
 
@@ -194,6 +194,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
             errors={attempted ? errorsFor(administrationType) : []}
             readOnly={isReadOnly}
             needAdministration
+            locationId={location?.id}
           >
             <Sentence>
               Emergency contact:{' '}

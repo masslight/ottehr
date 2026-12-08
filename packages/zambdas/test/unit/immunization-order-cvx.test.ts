@@ -10,11 +10,11 @@ import {
   MEDICATION_TYPE_SYSTEM,
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -31,6 +31,7 @@ import {
   updateOrderDetails,
 } from '../../src/ehr/immunization/common';
 import { mapMedicationAdministrationToImmunizationOrder } from '../../src/ehr/immunization/get-orders';
+import { makeCatalogVaccine, searchCatalogVaccines, searchPage } from '../helpers/vaccine-catalog';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
 const TDAP_CVX = '115';
@@ -95,6 +96,8 @@ const administrationCvxCodes = (medication: Medication | undefined): (string | u
     .filter((coding) => coding.system === CVX_CODE_SYSTEM_URL)
     .map((coding) => coding.code);
 
+const CATALOG = [makeCatalogVaccine('115'), makeCatalogVaccine('03')];
+
 const mockOystehr = (
   medicationAdministration: MedicationAdministration
 ): { oystehr: Oystehr; transaction: ReturnType<typeof vi.fn> } => {
@@ -102,7 +105,10 @@ const mockOystehr = (
   const get = vi.fn(async ({ resourceType }: { resourceType: string }) =>
     resourceType === 'MedicationAdministration' ? medicationAdministration : practitioner
   );
-  const search = vi.fn().mockResolvedValue({ unbundle: () => [] });
+  // the practice's catalog has every vaccine these orders are moved to; nothing else is found
+  const search = vi.fn(async ({ resourceType, params }: { resourceType: string; params: any[] }) =>
+    searchPage(resourceType === 'Medication' ? searchCatalogVaccines(CATALOG, params) : [])
+  );
   return { oystehr: { fhir: { get, search, transaction } } as unknown as Oystehr, transaction };
 };
 

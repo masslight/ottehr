@@ -41,7 +41,7 @@ import { useImmunizationQuickPickManagement } from '../../src/features/immunizat
 
 const FORM: ImmunizationFormValues = {
   details: {
-    medication: { id: '115', name: 'Tdap' },
+    medication: { id: '115', name: 'Tdap', catalogId: 'catalog-115' },
     dose: '0.5',
     units: 'ml',
     route: '78421000',
@@ -74,33 +74,28 @@ describe('useImmunizationQuickPickManagement', () => {
     expect(result.current.mergedQuickPicksLoading).toBe(true);
   });
 
-  it('names a new quick pick after the form, and saves the form with the vaccine CVX and the manufacturer MVX', async () => {
+  it('names a new quick pick after the order, and saves the order part with the vaccine CVX and the CPT codes', async () => {
     const { result } = renderHook(() => useImmunizationQuickPickManagement({ getValues: () => FORM }));
 
     await act(() => result.current.openQuickPickDialog());
     expect(result.current.quickPickDialogOpen).toBe(true);
-    expect(result.current.quickPickName).toBe(
-      'Tdap | 0.5 | ml | Intramuscular route | Left Deltoid | lot: L-42 | exp: 2027-01-31'
-    );
+    // the lot and its expiration date are not part of a quick pick, so they are not part of its name either
+    expect(result.current.quickPickName).toBe('Tdap | 0.5 | ml | Intramuscular route | Left Deltoid');
 
     await act(() => result.current.onSaveAsQuickPick());
 
     expect(createImmunizationQuickPick).toHaveBeenCalledWith(oystehrZambda, {
       quickPick: {
-        name: 'Tdap | 0.5 | ml | Intramuscular route | Left Deltoid | lot: L-42 | exp: 2027-01-31',
+        name: 'Tdap | 0.5 | ml | Intramuscular route | Left Deltoid',
+        // by its CVX code alone, whatever catalog vaccine the form holds
         vaccine: { id: '115', name: 'Tdap' },
         dose: '0.5',
         units: 'ml',
         route: '78421000',
         location: { code: '368208006', name: 'Left Deltoid' },
-        manufacturer: 'Merck and Co., Inc.',
         instructions: 'After consent',
         cvx: '115',
-        mvx: 'MSD',
         cptCodes: [{ code: '90715', display: 'Tdap' }],
-        ndc: '00006-4681-00',
-        lot: 'L-42',
-        expDate: '2027-01-31',
       },
     });
     expect(result.current.quickPickDialogOpen).toBe(false);
@@ -115,19 +110,18 @@ describe('useImmunizationQuickPickManagement', () => {
     expect(updateImmunizationQuickPick).toHaveBeenCalledWith(
       oystehrZambda,
       'qp-1',
-      expect.objectContaining({ vaccine: { id: '115', name: 'Tdap' }, cvx: '115', mvx: 'MSD' })
+      expect.objectContaining({ vaccine: { id: '115', name: 'Tdap' }, cvx: '115' })
     );
     expect(createImmunizationQuickPick).not.toHaveBeenCalled();
   });
 
-  it('saves no quick pick while its expiration date is half-typed, and says so', async () => {
+  it('saves a quick pick while the expiration date is half-typed: the date is no part of a quick pick', async () => {
     const typing = { ...FORM, unfinishedDates: { expDate: DateTime.invalid('a part is empty') } };
     const { result } = renderHook(() => useImmunizationQuickPickManagement({ getValues: () => typing }));
 
     await act(() => result.current.openQuickPickDialog());
 
-    expect(result.current.quickPickDialogOpen).toBe(false);
-    expect(enqueueSnackbar).toHaveBeenCalledWith('Finish entering the expiration date', { variant: 'error' });
-    expect(getImmunizationQuickPicks).not.toHaveBeenCalled();
+    expect(result.current.quickPickDialogOpen).toBe(true);
+    expect(enqueueSnackbar).not.toHaveBeenCalled();
   });
 });

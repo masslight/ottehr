@@ -3,6 +3,11 @@ export interface ImmunizationOrderDetails {
   medication: {
     id: string;
     name: string;
+    /**
+     * The practice's catalog vaccine the order is for (its Medication id): the vaccine whose lots the order lists
+     * and takes its dose from. An order placed before the order form used the catalog has none.
+     */
+    catalogId?: string;
   };
   dose: string;
   units: string;
@@ -92,6 +97,17 @@ export interface AdministerImmunizationOrderRequest {
   reason?: string;
   details: InputImmunizationOrderDetails;
   administrationDetails: Omit<ImmunizationOrderAdministrationDetails, 'administeredProvider' | 'cvx'>;
+}
+
+/** A vaccine in the practice's catalog: `id` is the catalog Medication's id. */
+export interface Vaccine {
+  id: string;
+  name: string;
+  cvx: string;
+}
+
+export interface GetVaccinesResponse {
+  vaccines: Vaccine[];
 }
 
 export interface CancelImmunizationOrderRequest {

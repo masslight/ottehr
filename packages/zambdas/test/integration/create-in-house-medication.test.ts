@@ -22,6 +22,7 @@ import {
   performEffect as createInProcess,
 } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
 import { addProcessIdMetaTagToResource, setupIntegrationTest } from '../helpers/integration-test-seed-data-setup';
+import { ORDER_TEST_VACCINE_CVX } from '../helpers/integration-vaccine-catalog';
 
 // Happy path for create-in-house-medication: create an in-house Medication.
 // The created Medication is removed afterwards.
@@ -72,7 +73,10 @@ describe('create-in-house-medication integration — one catalog entry per CVX u
   let cleanup: () => Promise<void>;
   let processId: string;
   let catalogListId: string;
-  const unclaimedCvx = CVX_VACCINES.map((vaccine) => vaccine.cvx);
+  // the immunization order tests keep their vaccines in the catalog, so these tests leave those codes alone
+  const unclaimedCvx = CVX_VACCINES.map((vaccine) => vaccine.cvx).filter(
+    (cvx) => !(ORDER_TEST_VACCINE_CVX as readonly string[]).includes(cvx)
+  );
   const claims = new Map<string, string>();
   const owned = new Set<string>();
 

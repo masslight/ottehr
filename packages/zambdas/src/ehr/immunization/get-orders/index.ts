@@ -3,6 +3,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Coding, Extension, MedicationAdministration, Organization, RelatedPerson } from 'fhir/r4b';
 import { getCoding } from 'utils/lib/fhir/helpers';
 import { getMedicationName, mapFhirToOrderStatus } from 'utils/lib/fhir/medication-administration';
+import { getOrderCatalogMedicationId } from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
   CVX_CODE_SYSTEM_URL,
@@ -148,6 +149,7 @@ export function mapMedicationAdministrationToImmunizationOrder(
           medication?.extension?.find((e) => e.url === IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL)?.valueString ??
           '',
         name: getMedicationName(medication) ?? '',
+        catalogId: getOrderCatalogMedicationId(medication),
       },
       dose: medicationAdministration.dosage?.dose?.value?.toString() ?? '',
       units: medicationAdministration.dosage?.dose?.unit ?? '',

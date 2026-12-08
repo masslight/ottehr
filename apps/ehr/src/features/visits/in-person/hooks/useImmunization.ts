@@ -9,10 +9,13 @@ import {
   CreateUpdateImmunizationOrderResponse,
   GetImmunizationOrdersRequest,
   GetImmunizationOrdersResponse,
+  GetVaccinesResponse,
+  Vaccine,
 } from 'utils/lib/types/data/immunization/types';
 import { invalidateChartSections } from '../../shared/hooks/chartSectionCache';
 
 const GET_IMMUNIZATION_ORDERS_KEY = 'get-immunization-orders';
+const GET_VACCINES_KEY = 'get-vaccines';
 
 export const useCreateUpdateImmunizationOrder = (): UseMutationResult<
   CreateUpdateImmunizationOrderResponse,
@@ -105,5 +108,23 @@ export const useCancelImmunizationOrder = (
       });
       await invalidateChartSections(queryClient, encounterId, ['assessment']);
     },
+  });
+};
+
+/** The practice's catalog vaccines, the ones the order form's immunization picker offers. */
+export const useGetVaccines = (): UseQueryResult<Vaccine[], Error> => {
+  const { oystehrZambda } = useApiClients();
+  return useQuery({
+    queryKey: [GET_VACCINES_KEY],
+    queryFn: async () => {
+      if (!oystehrZambda) throw new Error('oystehrZambda not defined');
+      const response = await oystehrZambda.zambda.execute({
+        id: 'get-vaccines',
+      });
+      return (chooseJson(response) as GetVaccinesResponse).vaccines;
+    },
+    enabled: oystehrZambda != null,
+    retry: 2,
+    staleTime: 5 * 60 * 1000,
   });
 };

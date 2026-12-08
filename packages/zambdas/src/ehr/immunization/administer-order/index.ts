@@ -48,6 +48,7 @@ import {
   validateAdministrationDetailsValues,
   validateOrderDetails,
 } from '../common';
+import { syncVaccineStock } from '../vaccine-stock';
 
 let m2mToken: string;
 
@@ -185,6 +186,9 @@ export async function administerImmunizationOrder(
   console.log('Transaction requests: ', JSON.stringify(transactionRequests));
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
+
+  // A given dose comes off its inventory lot; a dose no longer given, or given from another lot, goes back.
+  await syncVaccineStock(oystehr, medicationAdministration, `Practitioner/${userPractitioner.id}`);
 
   // Add CPT codes to chart data (assessment) on administration
   if (['administered', 'administered-partly'].includes(input.type)) {
