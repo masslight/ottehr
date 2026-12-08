@@ -30,7 +30,9 @@ import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { ImmunizationDiagnosisOption, useImmunizationDiagnosisOptions } from '../hooks/useImmunizationDiagnosisOptions';
+import { useTypedNdcLookup } from '../hooks/useTypedNdcLookup';
 import {
   administrationSummary,
   DateBlank,
@@ -174,9 +176,17 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
     ? [...LOCATION_BLANK_OPTIONS, { value: SAVED_LOCATION, label: savedLocation.name }]
     : LOCATION_BLANK_OPTIONS;
   const manufacturer = manufacturerBlank(values);
+  // A typed NDC is looked up in the CDC crosswalk: it fills the manufacturer and warns about a box of another vaccine.
+  const { onNdcTyped, ndcMismatch } = useTypedNdcLookup({
+    values,
+    onChange,
+    readOnly,
+    orderedCvx: findCvxVaccine(details.medication?.id)?.cvx,
+  });
   const cptCodes = administrationDetails.cptCodes ?? [];
   const [administrationOpen, setAdministrationOpen] = useState(false);
-  const administrationShown = !collapseAdministration || administrationOpen;
+  // The warning about the box is never out of sight.
+  const administrationShown = !collapseAdministration || administrationOpen || !!ndcMismatch;
   const summary = administrationShown ? [] : administrationSummary(values);
   const saveButton = onSaveQuickPick && !readOnly && details.medication?.id && (
     <Button size="small" startIcon={<SaveOutlined />} onClick={onSaveQuickPick} sx={{ alignSelf: 'flex-start' }}>
@@ -360,7 +370,8 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
         {collapseAdministration ? (
           <ButtonBase
             aria-expanded={administrationShown}
-            onClick={() => setAdministrationOpen(!administrationShown)}
+            // While the warning about the box shows, the part stays open, and stays open once the NDC is corrected.
+            onClick={() => setAdministrationOpen(ndcMismatch ? true : !administrationShown)}
             sx={{ font: 'inherit', color: 'inherit', textTransform: 'inherit', gap: '2px', borderRadius: 0.5 }}
             data-testid={dataTestIds.orderVaccinePage.administrationToggle}
           >
@@ -435,13 +446,27 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             <TextBlank
               label="NDC code"
               value={administrationDetails.ndc}
-              onChange={(ndc) => updateAdministration({ ndc })}
+              onChange={(ndc) => {
+                onNdcTyped(ndc);
+                updateAdministration({ ndc });
+              }}
               readOnly={readOnly}
               need={needAdministration}
               dataTestId={dataTestIds.vaccineDetailsPage.ndcCode}
             />
             .
           </Sentence>
+          {ndcMismatch && (
+            <Typography
+              variant="caption"
+              color="warning.main"
+              role="status"
+              sx={{ mt: -0.5 }}
+              data-testid={dataTestIds.vaccineDetailsPage.ndcMismatch}
+            >
+              {ndcMismatch}
+            </Typography>
+          )}
           <Sentence>
             Manufacturer{' '}
             <SelectBlank

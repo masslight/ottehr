@@ -2,7 +2,9 @@ import Oystehr from '@oystehr/sdk';
 import { Medication } from 'fhir/r4b';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
+  CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_DISPENSABLE_DRUG_ID,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
@@ -15,7 +17,7 @@ import {
   NdcProduct,
   OpenFdaNdcResult,
 } from '../../src/ehr/configuration/in-house-medications/lookup-ndc/helpers';
-import { performEffect } from '../../src/ehr/configuration/in-house-medications/lookup-ndc/index';
+import { lookupVaccineNdc, performEffect } from '../../src/ehr/configuration/in-house-medications/lookup-ndc/index';
 
 vi.mock('@sentry/node-core/light', () => ({ captureException: vi.fn() }));
 
@@ -236,5 +238,109 @@ describe('lookup-ndc - performEffect', () => {
     await expect(performEffect(notCatalog, { ndc: '72572-160-25', medicationId: 'x' })).rejects.toMatchObject({
       code: expect.any(Number),
     });
+  });
+});
+
+/** A catalog vaccine: the vaccine type, its name and its CVX code. */
+const catalogVaccine = (cvx: string, name: string): Medication => ({
+  resourceType: 'Medication',
+  id: 'vaccine-catalog',
+  identifier: [
+    { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+    { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: name },
+  ],
+  status: 'active',
+  code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: cvx }] },
+});
+
+describe('lookupVaccineNdc', () => {
+  it('matches a box of the catalog vaccine and names its product and manufacturer', () => {
+    expect(lookupVaccineNdc('00006-4681-00', '03')).toEqual({
+      status: 'match',
+      comparedBy: 'cvx',
+      product: {
+        packageNdc: '00006-4681-00',
+        name: 'M-M-R II',
+        brandName: 'M-M-R II',
+        manufacturer: 'Merck and Co., Inc.',
+        rxcuis: [],
+      },
+      vaccine: { cvx: '03', vaccineName: 'MMR', mvx: 'MSD' },
+    });
+  });
+
+  it('finds the box by its unit-of-use NDC and by every usual spelling', () => {
+    for (const ndc of ['00006-4681-01', '0006-4681-01', '00006468101', '0006468101', ' 0006-4681-00 ']) {
+      expect(lookupVaccineNdc(ndc, '03'), ndc).toMatchObject({
+        status: 'match',
+        product: { packageNdc: '00006-4681-00' },
+      });
+    }
+  });
+
+  it('says which vaccine a box of another vaccine is', () => {
+    // an M-M-R II box received under Tdap
+    expect(lookupVaccineNdc('00006-4681-00', '115')).toMatchObject({
+      status: 'mismatch',
+      comparedBy: 'cvx',
+      vaccine: { cvx: '03', vaccineName: 'MMR', mvx: 'MSD' },
+    });
+  });
+
+  it('is a mismatch when the catalog entry has no CVX code to compare with', () => {
+    expect(lookupVaccineNdc('00006-4681-00', undefined).status).toBe('mismatch');
+  });
+
+  it('is not-found for an NDC the crosswalk does not have, or for something that is not an NDC', () => {
+    expect(lookupVaccineNdc('99999-9999-99', '03')).toEqual({ status: 'not-found' });
+    expect(lookupVaccineNdc('M-M-R II', '03')).toEqual({ status: 'not-found' });
+  });
+
+  // Known gap: BRR is Inactive in CDC's MVX list, so the box's labeler stands in for the manufacturer's name.
+  it('names the labeler when the manufacturer is not in the manufacturers list', () => {
+    expect(lookupVaccineNdc('51285-0138-50', '143')).toMatchObject({
+      status: 'match',
+      product: { manufacturer: "Teva Women's Health, Inc." },
+      vaccine: { mvx: 'BRR' },
+    });
+  });
+});
+
+describe('lookup-ndc - performEffect for a catalog vaccine', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const oystehrWith = (medication: Medication): Oystehr =>
+    ({ fhir: { get: vi.fn().mockResolvedValue(medication) } }) as unknown as Oystehr;
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('looks the box up in the CDC crosswalk by the vaccine CVX code, never in the FDA directory', async () => {
+    const result = await performEffect(oystehrWith(catalogVaccine('03', 'MMR')), {
+      ndc: '0006-4681-00',
+      medicationId: 'vaccine-catalog',
+    });
+    expect(result).toMatchObject({ status: 'match', comparedBy: 'cvx', vaccine: { cvx: '03', mvx: 'MSD' } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns mismatch for a box of another vaccine and not-found for an unknown NDC', async () => {
+    const oystehr = oystehrWith(catalogVaccine('115', 'Tdap'));
+    expect(await performEffect(oystehr, { ndc: '00006-4681-00', medicationId: 'vaccine-catalog' })).toMatchObject({
+      status: 'mismatch',
+      vaccine: { vaccineName: 'MMR' },
+    });
+    expect(await performEffect(oystehr, { ndc: '99999-9999-99', medicationId: 'vaccine-catalog' })).toEqual({
+      status: 'not-found',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a retired config vaccine, which has the vaccine type but no CVX code', async () => {
+    const retired = { ...catalogVaccine('03', 'MMR - Standard Admin'), code: undefined };
+    await expect(
+      performEffect(oystehrWith(retired), { ndc: '00006-4681-00', medicationId: 'x' })
+    ).rejects.toMatchObject({ code: expect.any(Number) });
   });
 });

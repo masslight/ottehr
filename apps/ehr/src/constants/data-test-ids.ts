@@ -932,6 +932,7 @@ export const dataTestIds = {
     expiredDate: 'expired-date',
     cptCode: 'cpt-code',
     ndcCode: 'ndc-code',
+    ndcMismatch: 'ndc-mismatch',
     administeredDate: 'administered-date',
     administeredTime: 'administered-time',
     visGivenDate: 'vis-given-date',

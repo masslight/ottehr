@@ -74,7 +74,8 @@ const waitMs = (ms: number): Promise<void> => act(() => new Promise((resolve) =>
 
 describe('Receive Shipment dialog for a vaccine, filled from the last lot received', () => {
   beforeEach(() => {
-    vi.mocked(lookupNdc).mockReset();
+    // the NDC filled from the last lot is looked up like a typed one; here the crosswalk does not know it
+    vi.mocked(lookupNdc).mockReset().mockResolvedValue({ status: 'not-found' });
     vi.mocked(receiveMedicationShipment)
       .mockReset()
       .mockResolvedValue({} as never);
@@ -95,6 +96,7 @@ describe('Receive Shipment dialog for a vaccine, filled from the last lot receiv
     await user.type(screen.getByTestId(dataTestIds.receiveShipmentDialog.quantityField), '10');
     await user.click(screen.getByRole('combobox', { name: /Funding source/ }));
     await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Private' }));
+    await screen.findByText(/is not in the CDC NDC crosswalk/);
     await user.click(screen.getByRole('button', { name: 'Receive 10 Doses' }));
 
     await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));

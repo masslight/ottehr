@@ -43,6 +43,7 @@ import {
   VACCINE_FUNDING_SOURCES,
   VaccineFundingSource,
 } from 'utils/lib/types/data/immunization/vaccine-funding-source';
+import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { DISPLAY_DATE_FORMAT } from 'utils/lib/utils/dateUtils';
 import { formatExpiration, formatQuantity, inventoryButtonSx, storedLocationId, unitLabel } from './inventory.helpers';
 import { useLastReceivedLot } from './inventory.queries';
@@ -72,10 +73,14 @@ type LookupState = { status: 'idle' | 'loading' } | LookupNdcResponse;
 
 const NDC_LOOKUP_DEBOUNCE_MS = 600;
 
-const LOOKUP_MESSAGES: Partial<Record<LookupState['status'], (ndc: string) => string>> = {
-  loading: (ndc) => `Looking up NDC ${ndc} in the FDA NDC directory…`,
-  unavailable: () => 'FDA NDC directory lookup unavailable. Check the box before saving.',
-  'not-found': (ndc) => `NDC ${ndc} is not in the FDA NDC directory. Check the box before saving.`,
+// A medication box is looked up in the FDA NDC directory, a vaccine box in the CDC NDC crosswalk.
+const FDA_DIRECTORY = 'FDA NDC directory';
+const CDC_CROSSWALK = 'CDC NDC crosswalk';
+
+const LOOKUP_MESSAGES: Partial<Record<LookupState['status'], (ndc: string, source: string) => string>> = {
+  loading: (ndc, source) => `Looking up NDC ${ndc} in the ${source}…`,
+  unavailable: (_ndc, source) => `${source} lookup unavailable. Check the box before saving.`,
+  'not-found': (ndc, source) => `NDC ${ndc} is not in the ${source}. Check the box before saving.`,
 };
 
 export default function ReceiveShipmentDialog({
@@ -126,7 +131,7 @@ export default function ReceiveShipmentDialog({
 
   useEffect(() => {
     const ndc = form.ndc.trim();
-    if (!oystehrZambda || !ndc || isVaccine) {
+    if (!oystehrZambda || !ndc) {
       setLookup({ status: 'idle' });
       return;
     }
@@ -137,7 +142,11 @@ export default function ReceiveShipmentDialog({
         .then((result) => {
           if (cancelled) return;
           setLookup(result);
-          if (result.product?.manufacturer) setField('manufacturer', result.product.manufacturer);
+          if (result.vaccine) {
+            // A vaccine's manufacturer is picked from the manufacturers list: the box picks it by its MVX code.
+            const boxManufacturer = getMvxManufacturer(result.vaccine.mvx);
+            if (boxManufacturer) setField('mvx', boxManufacturer.mvx);
+          } else if (result.product?.manufacturer) setField('manufacturer', result.product.manufacturer);
         })
         .catch((error) => {
           console.error('Error looking up NDC', error);
@@ -148,7 +157,7 @@ export default function ReceiveShipmentDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [form.ndc, oystehrZambda, medication.id, isVaccine]);
+  }, [form.ndc, oystehrZambda, medication.id]);
 
   const locationName = locations.find((location) => location.id === form.locationId)?.name ?? 'the location';
 
@@ -201,8 +210,15 @@ export default function ReceiveShipmentDialog({
 
   const mismatch = lookup.status === 'mismatch';
   const product = 'product' in lookup ? lookup.product : undefined;
+  const lookupSource = isVaccine ? CDC_CROSSWALK : FDA_DIRECTORY;
+  // What the box is: for a vaccine, the vaccine the crosswalk says it is.
+  const boxName =
+    ('vaccine' in lookup ? lookup.vaccine?.vaccineName : undefined) ??
+    product?.name ??
+    `a different ${isVaccine ? 'vaccine' : 'medication'}`;
   const expirationIso = form.expirationDate?.toISODate() ?? undefined;
   const expired = isVaccine && isExpirationDatePast(expirationIso, DateTime.now().toISODate() ?? '');
+  const expiredText = `This lot expired on ${formatExpiration(expirationIso)}.`;
   const unitsLabel = capitalize(unitLabel(inventory.countedAs, quantity > 0 ? quantity : 2));
   const receiveLabel = quantity > 0 ? `Receive ${quantity} ${unitsLabel}` : `Receive ${unitsLabel}`;
   const lookupPanel = ((): ReactElement | null => {
@@ -211,7 +227,7 @@ export default function ReceiveShipmentDialog({
     if (message) {
       return (
         <Typography variant="body2" color="text.secondary">
-          {message(form.ndc.trim())}
+          {message(form.ndc.trim(), lookupSource)}
         </Typography>
       );
     }
@@ -227,8 +243,7 @@ export default function ReceiveShipmentDialog({
           }}
         >
           <Typography variant="body2">
-            NDC {product?.packageNdc ?? form.ndc.trim()} is {product?.name ?? 'a different medication'}, not {name}.
-            Check the box before saving.
+            NDC {product?.packageNdc ?? form.ndc.trim()} is {boxName}, not {name}. Check the box before saving.
           </Typography>
         </Box>
       );
@@ -236,7 +251,7 @@ export default function ReceiveShipmentDialog({
     return (
       <Box sx={{ backgroundColor: otherColors.infoAlert, borderRadius: 2, px: 1.5, py: 1 }}>
         <Typography variant="body2" fontWeight={700}>
-          FDA NDC directory
+          {lookupSource}
         </Typography>
         <Typography variant="body2">{[product?.name, product?.manufacturer].filter(Boolean).join(' · ')}</Typography>
         {product?.packageDescription ? (
@@ -245,7 +260,7 @@ export default function ReceiveShipmentDialog({
           </Typography>
         ) : null}
         <Typography variant="body2" sx={{ color: otherColors.darkGreenText, mt: 0.25 }}>
-          Matches this medication
+          Matches this {isVaccine ? 'vaccine' : 'medication'}
         </Typography>
       </Box>
     );
@@ -412,13 +427,17 @@ export default function ReceiveShipmentDialog({
           </Button>
           {mismatch || expired ? (
             <ConfirmationDialog
-              title={mismatch ? 'Receive under a different medication?' : 'Receive an expired lot?'}
+              title={
+                mismatch
+                  ? `Receive under a different ${isVaccine ? 'vaccine' : 'medication'}?`
+                  : 'Receive an expired lot?'
+              }
               description={
                 mismatch
-                  ? `The FDA NDC directory says NDC ${product?.packageNdc ?? form.ndc.trim()} is ${
-                      product?.name ?? 'a different medication'
-                    }, not ${name}.`
-                  : `This lot expired on ${formatExpiration(expirationIso)}.`
+                  ? `The ${lookupSource} says NDC ${
+                      product?.packageNdc ?? form.ndc.trim()
+                    } is ${boxName}, not ${name}.${expired ? ` ${expiredText}` : ''}`
+                  : expiredText
               }
               response={() => receive()}
               actionButtons={{
