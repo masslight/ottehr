@@ -179,6 +179,7 @@ export const getVisitDateForLabelDisplay = (
 
 async function createVisitLabelPDFHelper(
   input: VisitLabelConfig,
+  encounterId: string,
   patientUuid: string,
   secrets: Secrets | null,
   token: string
@@ -199,9 +200,10 @@ async function createVisitLabelPDFHelper(
 
   const baseFileUrl = makeZ3Url({
     secrets,
-    fileName,
+    fileName: `${VISIT_LABEL_PDF_BASE_NAME}-${encounterId}.pdf`,
     bucketName: BUCKET_NAMES.VISIT_NOTES,
     patientID: patientUuid,
+    stableKey: true,
   });
 
   console.log('Uploading file to bucket, ', BUCKET_NAMES.VISIT_NOTES);
@@ -227,7 +229,7 @@ export async function createVisitLabelPDF(
   token: string,
   oystehr: Oystehr
 ): Promise<{ documentReference: DocumentReference; presignedURL: string }> {
-  const pdfInfo = await createVisitLabelPDFHelper(labelConfig, patientUuid, secrets, token);
+  const pdfInfo = await createVisitLabelPDFHelper(labelConfig, encounterId, patientUuid, secrets, token);
 
   console.log(`This is the made pdfInfo`, JSON.stringify(pdfInfo));
 
@@ -245,7 +247,10 @@ export async function createVisitLabelPDF(
     docStatus: 'final',
     dateCreated: DateTime.now().setZone('UTC').toISO() ?? '',
     oystehr,
-    searchParams: [{ name: 'encounter', value: `Encounter/${encounterId}` }],
+    searchParams: [
+      { name: 'encounter', value: `Encounter/${encounterId}` },
+      { name: 'type', value: VISIT_LABEL_PDF_DOC_REF_DOCTYPE.code },
+    ],
     generateUUID: randomUUID,
     listResources: [], // this for whatever reason needs to get added otherwise the function never adds the new docRef to the returned array
   });
