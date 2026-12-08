@@ -366,6 +366,20 @@ describe('ImmunizationSentences - the order', () => {
     expect(onSaveQuickPick).toHaveBeenCalledTimes(1);
   });
 
+  it('has no remove button on its own, and one named by its place when it can be removed', async () => {
+    renderSentences(form({ medication: TDAP }));
+    expect(screen.queryByRole('button', { name: /Remove immunization/ })).not.toBeInTheDocument();
+    cleanup();
+
+    const onRemove = vi.fn();
+    const { onChange } = renderSentences(form({ medication: TDAP }), { index: 2, onRemove });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Remove immunization 3' }));
+
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('shows the values as plain text, with nothing to change, when read-only', () => {
     renderSentences(
       form({ medication: TDAP, dose: '0.5', instructions: 'After consent\nObserve 15 minutes' }, { lot: 'L-42' }),

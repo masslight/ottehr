@@ -1,4 +1,5 @@
-import { Button, Divider, Stack } from '@mui/material';
+import { Add } from '@mui/icons-material';
+import { Box, Button, Divider, Stack } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -31,13 +32,20 @@ import {
 } from '../../visits/in-person/hooks/useImmunization';
 import {
   applyImmunizationQuickPick,
-  draftAdministrationDetails,
   emptyImmunizationForm,
   immunizationFormFromOrder,
   ImmunizationFormValues,
   immunizationOrderErrors,
   immunizationOrderRequest,
 } from '../components/immunizationForm';
+import {
+  draftFromLines,
+  emptyImmunizationLine,
+  ImmunizationLine,
+  immunizationLineFrom,
+  linesFromDraft,
+  orderButtonLabel,
+} from '../components/immunizationLines';
 import { ImmunizationSectionLabel, ImmunizationSentences } from '../components/ImmunizationSentences';
 import { OrderHistoryTable } from '../components/OrderHistoryTable';
 import { useImmunizationQuickPickManagement } from '../hooks/useImmunizationQuickPickManagement';
@@ -71,7 +79,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const [isImmunizationHistoryCollapsed, setIsImmunizationHistoryCollapsed] = useState(false);
   const [isOrderSaved, setIsOrderSaved] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const { mutateAsync: createUpdateOrder, isPending: isOrderSaving } = useCreateUpdateImmunizationOrder();
+  const { mutateAsync: createUpdateOrder } = useCreateUpdateImmunizationOrder();
   const { mutateAsync: cancelOrder, isPending: isDeleting } = useCancelImmunizationOrder(encounterId);
 
   const currentUser = useEvolveUser();
@@ -91,43 +99,53 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
 
   const finish = onFinished ?? ((): void => navigate(getImmunizationMARUrl(appointmentId!)));
 
-  const [entered, setEntered] = useState<ImmunizationFormValues>(() => {
-    const empty = emptyImmunizationForm();
-    if (!isCreating) return empty;
-    const { administrationDetails, hasNavigatedAway: _hasNavigatedAway, ...details } = draft;
-    return {
-      details: { ...empty.details, ...details },
-      administrationDetails: { ...empty.administrationDetails, ...administrationDetails },
-    };
+  // A new order starts from the draft's lines; the order being edited is loaded into its one line below.
+  const [entered, setEntered] = useState<ImmunizationLine[]>(() => {
+    const drafted = isCreating ? linesFromDraft(draft) : [];
+    return drafted.length ? drafted : [emptyImmunizationLine()];
   });
   // The default provider is not the user's change, so it starts no draft.
-  const values = useMemo<ImmunizationFormValues>(
+  const lines = useMemo<ImmunizationLine[]>(
     () =>
-      isCreating && defaultProvider && !entered.details.orderedProvider
-        ? { ...entered, details: { ...entered.details, orderedProvider: defaultProvider } }
+      isCreating && defaultProvider
+        ? entered.map((line) =>
+            line.details.orderedProvider
+              ? line
+              : { ...line, details: { ...line.details, orderedProvider: defaultProvider } }
+          )
         : entered,
     [isCreating, defaultProvider, entered]
   );
   const [dirty, setDirty] = useState(false);
   const [orderAttempted, setOrderAttempted] = useState(false);
+  const [ordering, setOrdering] = useState(false);
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
 
-  const changeValues = (next: ImmunizationFormValues): void => {
+  /** A change of the user's: the draft follows it. */
+  const changeLines = useCallback((update: (current: ImmunizationLine[]) => ImmunizationLine[]): void => {
     setDirty(true);
-    setEntered(next);
-  };
+    setEntered(update);
+  }, []);
+  const updateLine = (key: number, next: ImmunizationFormValues): void =>
+    changeLines((current) => current.map((line) => (line.key === key ? { ...next, key } : line)));
+  const removeLine = (key: number): void => changeLines((current) => current.filter((line) => line.key !== key));
 
+  // The draft holds every line of a new order, once the user has changed something; not the lines already saved.
   useEffect(() => {
     if (!isCreating || !encounterId || !dirty || isOrderSaved) return;
-    setDraft(encounterId, { ...values.details, administrationDetails: draftAdministrationDetails(values) });
-  }, [isCreating, encounterId, dirty, isOrderSaved, values, setDraft]);
+    setDraft(encounterId, draftFromLines(lines, getDraft(encounterId)));
+  }, [isCreating, encounterId, dirty, isOrderSaved, lines, setDraft, getDraft]);
 
   const { data: ordersResponse, isLoading: isOrderLoading } = useGetImmunizationOrders({ orderId });
   useEffect(() => {
     if (!orderId) return;
     const order = ordersResponse?.orders?.find((order) => order.id === orderId);
-    if (order) setEntered(immunizationFormFromOrder(order));
+    if (order) setEntered([immunizationLineFrom(immunizationFormFromOrder(order))]);
   }, [ordersResponse, orderId]);
 
+  // The quick pick save dialog reads the line it was opened from, as the line stands when it saves.
+  const quickPickLineKey = useRef<number>();
   const {
     mergedQuickPicks,
     mergedQuickPicksLoading,
@@ -139,10 +157,27 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     quickPickSaving,
     openQuickPickDialog,
     onSaveAsQuickPick,
-  } = useImmunizationQuickPickManagement({ getValues: () => values });
+  } = useImmunizationQuickPickManagement({
+    getValues: () => linesRef.current.find((line) => line.key === quickPickLineKey.current) ?? emptyImmunizationForm(),
+  });
+  const openSaveQuickPickDialog = (line: ImmunizationLine): void => {
+    quickPickLineKey.current = line.key;
+    void openQuickPickDialog();
+  };
 
-  const onQuickPickSelect = (quickPick: ImmunizationQuickPickData): void =>
-    changeValues(applyImmunizationQuickPick(values, quickPick, true));
+  /** A quick pick from the command palette fills the first line without a vaccine, else a new line. */
+  const onQuickPickSelect = (quickPick: ImmunizationQuickPickData): void => {
+    const added = emptyImmunizationLine();
+    changeLines((current) => {
+      const target = current.find((line) => !line.details.medication) ?? added;
+      const filled = { ...applyImmunizationQuickPick(target, quickPick, true), key: target.key };
+      return target === added ? [...current, filled] : current.map((line) => (line === target ? filled : line));
+    });
+  };
+  const addLine = (): void => {
+    const added = emptyImmunizationLine();
+    changeLines((current) => [...current, added]);
+  };
   // the command palette and a pending quick pick call the latest one
   const onQuickPickSelectRef = useRef(onQuickPickSelect);
   onQuickPickSelectRef.current = onQuickPickSelect;
@@ -176,20 +211,31 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   );
   usePendingQuickPick('immunizations', handlePendingQuickPick, !isOrderLoading);
 
+  // The create endpoint takes one order, so each line is sent in turn. A saved line leaves the form, so a failure
+  // part-way leaves exactly the unsaved ones (and their draft) to try again, and a retry orders nothing twice.
   const order = async (): Promise<void> => {
+    if (ordering) return;
     setOrderAttempted(true);
-    if (immunizationOrderErrors(values).length > 0) return;
+    if (lines.some((line) => immunizationOrderErrors(line).length > 0)) return;
+    setOrdering(true);
+    let saved = 0;
     try {
-      await createUpdateOrder(immunizationOrderRequest(values, encounterId, orderId));
+      for (const line of lines) {
+        await createUpdateOrder(immunizationOrderRequest(line, encounterId, orderId));
+        saved += 1;
+        if (isCreating) removeLine(line.key);
+      }
+      setIsOrderSaved(true);
+      if (isCreating && encounterId) clearDraft(encounterId);
+      finish();
     } catch (error) {
-      enqueueSnackbar(getApiError({ error, defaultError: 'An error occurred while saving the immunization order.' }), {
+      const message = getApiError({ error, defaultError: 'An error occurred while saving the immunization order.' });
+      enqueueSnackbar(saved ? `${saved} of ${lines.length} immunizations ordered. ${message}` : message, {
         variant: 'error',
       });
-      return;
+    } finally {
+      setOrdering(false);
     }
-    setIsOrderSaved(true);
-    if (isCreating && encounterId) clearDraft(encounterId);
-    finish();
   };
 
   const handleDeleteOrder = async (): Promise<void> => {
@@ -215,7 +261,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     clearDraft(encounterId);
     setDirty(false);
     setOrderAttempted(false);
-    setEntered(emptyImmunizationForm());
+    setEntered([emptyImmunizationLine()]);
   };
 
   return (
@@ -247,17 +293,39 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
         <AccordionCard>
           <Stack spacing={1.5} style={{ padding: '24px' }}>
             <ImmunizationSectionLabel>Immunizations</ImmunizationSectionLabel>
-            <ImmunizationSentences
-              values={values}
-              onChange={changeValues}
-              quickPicks={isCreating ? mergedQuickPicks : undefined}
-              quickPicksLoading={mergedQuickPicksLoading}
-              onQuickPick={onQuickPickSelect}
-              onSaveQuickPick={isAdmin && isCreating ? () => void openQuickPickDialog() : undefined}
-              errors={orderAttempted ? immunizationOrderErrors(values) : []}
-              readOnly={isReadOnly}
-              collapseAdministration
-            />
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {lines.map((line, index) => (
+                <ImmunizationSentences
+                  key={line.key}
+                  values={line}
+                  index={index}
+                  onChange={(next) => updateLine(line.key, next)}
+                  onRemove={
+                    isCreating && !isReadOnly && !ordering && lines.length > 1 ? () => removeLine(line.key) : undefined
+                  }
+                  quickPicks={isCreating ? mergedQuickPicks : undefined}
+                  quickPicksLoading={mergedQuickPicksLoading}
+                  onQuickPick={(quickPick) => updateLine(line.key, applyImmunizationQuickPick(line, quickPick, true))}
+                  onSaveQuickPick={isAdmin && isCreating ? () => openSaveQuickPickDialog(line) : undefined}
+                  errors={orderAttempted ? immunizationOrderErrors(line) : []}
+                  readOnly={isReadOnly}
+                  collapseAdministration
+                />
+              ))}
+            </Box>
+            {isCreating && !isReadOnly && (
+              <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                <Button
+                  size="small"
+                  startIcon={<Add />}
+                  sx={{ textTransform: 'none' }}
+                  disabled={ordering}
+                  onClick={addLine}
+                >
+                  Add another immunization
+                </Button>
+              </Box>
+            )}
             <WarningBlock
               title="Safety Alert"
               text="Vaccine orders do not automatically check for patient allergies (unlike medication orders). Before proceeding, please manually review the patient's allergies and confirm there is no risk of allergy to the vaccine or its components."
@@ -303,7 +371,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
               </Stack>
               <Button
                 disabled={isOrderLoading || isOrderSaved || isReadOnly}
-                loading={isOrderSaving}
+                loading={ordering}
                 variant="contained"
                 color="primary"
                 size="large"
@@ -311,7 +379,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
                 onClick={() => void order()}
                 data-testid={dataTestIds.orderVaccinePage.orderVaccineButton}
               >
-                {orderId ? 'Save changes' : 'Order Immunization'}
+                {orderId ? 'Save changes' : orderButtonLabel(lines)}
               </Button>
             </Stack>
           </Stack>

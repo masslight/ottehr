@@ -289,6 +289,74 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(orderButton()).toBeEnabled();
   });
 
+  it('adds a second immunization with its own ✕, and a quick pick picked in it fills only that one', async () => {
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+    expect(screen.queryByRole('button', { name: /Remove immunization/ })).not.toBeInTheDocument();
+    await pickVaccine(user, 'MMR');
+    await user.type(screen.getByTestId(dataTestIds.orderVaccinePage.dose), '0.25');
+
+    await user.click(screen.getByRole('button', { name: 'Add another immunization' }));
+
+    expect(orderButton()).toHaveTextContent('Order 2 Immunizations');
+    expect(screen.getByRole('button', { name: 'Remove immunization 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove immunization 2' })).toBeInTheDocument();
+    const vaccines = (): HTMLElement[] => screen.getAllByTestId(dataTestIds.orderVaccinePage.vaccine);
+    expect(vaccines()).toHaveLength(2);
+    // the new one starts with the current provider as Ordered by, like the first
+    expect(
+      screen.getAllByTestId(dataTestIds.orderVaccinePage.orderedBy).map((orderedBy) => orderedBy.textContent)
+    ).toEqual(['Dr. Test', 'Dr. Test']);
+
+    await user.click(vaccines()[1]);
+    await user.click(screen.getByRole('option', { name: 'Adult booster' }));
+
+    expect(vaccines().map((vaccine) => vaccine.textContent)).toEqual(['MMR', 'Tdap']);
+    expect(
+      screen.getAllByTestId(dataTestIds.orderVaccinePage.dose).map((dose) => (dose as HTMLInputElement).value)
+    ).toEqual(['0.25', '0.5']);
+
+    await user.click(screen.getByRole('button', { name: 'Remove immunization 1' }));
+
+    expect(vaccines().map((vaccine) => vaccine.textContent)).toEqual(['Tdap']);
+    expect(orderButton()).toHaveTextContent('Order Immunization');
+    expect(screen.queryByRole('button', { name: /Remove immunization/ })).not.toBeInTheDocument();
+  });
+
+  it('orders two immunizations with one click, each as its own order', async () => {
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.click(screen.getByRole('option', { name: 'Adult booster' }));
+    await user.click(screen.getByRole('button', { name: 'Add another immunization' }));
+    await user.click(screen.getAllByTestId(dataTestIds.orderVaccinePage.vaccine)[1]);
+    await user.click(screen.getByRole('option', { name: 'Adult booster' }));
+    await user.clear(screen.getAllByTestId(dataTestIds.orderVaccinePage.dose)[1]);
+    await user.type(screen.getAllByTestId(dataTestIds.orderVaccinePage.dose)[1], '1');
+
+    await user.click(orderButton());
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    expect(createUpdateOrder).toHaveBeenCalledTimes(2);
+    expect(createUpdateOrder.mock.calls.map(([request]) => request.details.dose)).toEqual(['0.5', '1']);
+    expect(createUpdateOrder.mock.calls.every(([request]) => request.orderId === undefined)).toBe(true);
+    expect(useImmunizationOrderStore.getState().hasDraft('enc-1')).toBe(false);
+  });
+
+  it('says what is missing under the immunization that lacks it, and orders neither', async () => {
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.click(screen.getByRole('option', { name: 'Adult booster' }));
+    await user.click(screen.getByRole('button', { name: 'Add another immunization' }));
+
+    await user.click(orderButton());
+
+    expect(createUpdateOrder).not.toHaveBeenCalled();
+    const alerts = screen.getAllByText('Pick the immunization. Enter the dose. Pick the units.');
+    expect(alerts).toHaveLength(1);
+  });
+
   it('edits an order without quick picks, and saves a manufacturer typed before the MVX list as it was', async () => {
     const user = userEvent.setup();
     render(<ImmunizationOrderCreateEdit orderId="order-1" />);
