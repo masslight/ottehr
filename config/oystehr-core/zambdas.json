@@ -1818,6 +1818,34 @@
       "src": "src/ehr/immunization/cancel-order/index",
       "zip": ".dist/zips/cancel-immunization-order.zip"
     },
+    "SAVE-IMMUNIZATION-MARK": {
+      "name": "save-immunization-mark",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/immunization/save-mark/index",
+      "zip": ".dist/zips/save-immunization-mark.zip"
+    },
+    "CLEAR-IMMUNIZATION-MARK": {
+      "name": "clear-immunization-mark",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/immunization/clear-mark/index",
+      "zip": ".dist/zips/clear-immunization-mark.zip"
+    },
+    "GET-PATIENT-IMMUNIZATIONS": {
+      "name": "get-patient-immunizations",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/immunization/get-patient-immunizations/index",
+      "zip": ".dist/zips/get-patient-immunizations.zip"
+    },
+    "GET-IMMUNIZATION-FORECAST": {
+      "name": "get-immunization-forecast",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/immunization/get-forecast/index",
+      "zip": ".dist/zips/get-immunization-forecast.zip"
+    },
     "APPLY-TEMPLATE": {
       "name": "apply-template",
       "type": "http_auth",
