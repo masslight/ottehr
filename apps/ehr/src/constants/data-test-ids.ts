@@ -904,6 +904,14 @@ export const dataTestIds = {
     manufacturer: 'order-vaccine-manufacturer',
     administrationToggle: 'order-vaccine-administration-toggle',
     administrationSummary: 'order-vaccine-administration-summary',
+    addExternalButton: 'order-vaccine-add-external',
+    externalLine: 'order-vaccine-external-line',
+    externalVaccine: 'order-vaccine-external-vaccine',
+    externalDate: 'order-vaccine-external-date',
+    externalPlace: 'order-vaccine-external-place',
+    externalSource: 'order-vaccine-external-source',
+    externalLot: 'order-vaccine-external-lot',
+    externalManufacturer: 'order-vaccine-external-manufacturer',
   },
 
   immunizationPage: {
@@ -925,6 +933,8 @@ export const dataTestIds = {
     marTab: 'immunization-mar-tab',
     pencilIconButton: 'EditOutlinedIcon',
     deleteButton: 'DeleteOutlinedIcon',
+    externalImmunizationRow: (immunizationId: string) => `external-immunization-${immunizationId}`,
+    externalImmunizationDeleteButton: 'external-immunization-delete',
   },
 
   vaccineDetailsPage: {
