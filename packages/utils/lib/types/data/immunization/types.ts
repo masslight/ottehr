@@ -102,3 +102,83 @@ export interface CancelImmunizationOrderResponse {
   retainedCptCodes: string[];
   billingReviewRequired: boolean;
 }
+
+// ── Immunization records (FHIR Immunization): doses given here, external doses and per-vaccine marks ──
+
+/** Where an external dose's information came from: the CDC NIP001 list registries take for historical doses. */
+export type ImmunizationExternalSource =
+  | 'written-record'
+  | 'other-provider'
+  | 'recall'
+  | 'other-registry'
+  | 'school-record'
+  | 'birth-certificate'
+  | 'public-agency';
+
+/** A dose administered externally, as the order screen's external line holds it. Only the vaccine is required. */
+export interface ExternalImmunizationDetails {
+  vaccine: { id?: string; name: string };
+  cvx?: string;
+  /** ISO date; absent when the exact date is not known. */
+  dateGiven?: string;
+  place?: string;
+  source?: ImmunizationExternalSource;
+  lot?: string;
+  manufacturer?: string;
+  mvx?: string;
+}
+
+export interface RecordExternalImmunizationRequest extends ExternalImmunizationDetails {
+  encounterId: string;
+}
+
+export interface RecordExternalImmunizationResponse {
+  immunizationId: string;
+}
+
+/** Removes a dose administered externally from the patient's history. The patient is named so the server can check
+ * the record is theirs. */
+export interface DeleteExternalImmunizationRequest {
+  immunizationId: string;
+  patientId: string;
+}
+
+export interface DeleteExternalImmunizationResponse {
+  immunizationId: string;
+}
+
+export interface GetPatientImmunizationsRequest {
+  patientId: string;
+}
+
+export interface ImmunizationActor {
+  id?: string;
+  name: string;
+}
+
+/** One dose in the patient's immunization history: given here (from an administered order) or externally. */
+export interface PatientImmunizationRecord {
+  id: string;
+  vaccineName: string;
+  cvx?: string;
+  external: boolean;
+  /** ISO date-time (given here) or date (external); absent when the date is unknown. */
+  dateGiven?: string;
+  dateUnknown: boolean;
+  administeredBy?: ImmunizationActor;
+  place?: string;
+  source?: ImmunizationExternalSource | 'unspecified';
+  /** The CDC NIP001 code behind `source` ('04' = recall), as the forecast engine reads it. */
+  sourceCode?: string;
+  lot?: string;
+  expirationDate?: string;
+  manufacturer?: string;
+  mvx?: string;
+  medicationAdministrationId?: string;
+  encounterId?: string;
+  recorded?: string;
+}
+
+export interface GetPatientImmunizationsResponse {
+  immunizations: PatientImmunizationRecord[];
+}
