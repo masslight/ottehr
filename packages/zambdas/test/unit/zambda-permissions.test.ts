@@ -73,6 +73,7 @@ export const searchWith = (resourceType: 'Appointment' | 'Encounter', include: s
 const HANDLERS = `
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { Appointment, Coverage, Encounter, FhirResource, Location, Patient, Practitioner, Slot, Task } from 'fhir/r4b';
+import { z } from 'zod';
 import {
   buildSearchUrl,
   everyPage,
@@ -198,6 +199,30 @@ export const runtimeTypes = async (body: string): Promise<void> => {
   await Promise.all(stored.map((resource) => oystehr.fhir.update(resource)));
 };
 
+// UPDATE-BILLING-CLAIM's shape: the request body is parsed as every kind of update, and only the Claim kind has a
+// provider. The parameter that has seen the narrowing to Claim is the one that says what the provider's type can be.
+const ProviderUpdateSchema = z.discriminatedUnion('resourceType', [
+  z.object({
+    resourceType: z.literal('Claim'),
+    fields: z.object({ provider: z.object({ type: z.enum(['Practitioner', 'Organization']), id: z.string() }) }),
+  }),
+  z.object({ resourceType: z.literal('Coverage'), fields: z.object({ order: z.number() }) }),
+]);
+type ProviderUpdate = z.infer<typeof ProviderUpdateSchema>;
+
+const copyProvider = (kind: 'Practitioner' | 'Organization' | 'Location', id: string) => findById(kind, id);
+const updateClaim = (update: Extract<ProviderUpdate, { resourceType: 'Claim' }>) =>
+  copyProvider(update.fields.provider.type, update.fields.provider.id);
+const performUpdate = (update: ProviderUpdate) => (update.resourceType === 'Claim' ? updateClaim(update) : undefined);
+
+export const narrowedOnTheWay = async (body: string): Promise<void> => {
+  await performUpdate(ProviderUpdateSchema.parse(JSON.parse(body)));
+};
+
+export const friendlyPatientId = async (id: string): Promise<void> => {
+  await oystehr.fhir.generateFriendlyPatientId({ id });
+};
+
 // The request is made on what the handler itself is passed.
 export async function onItsInput(input: { resourceType: 'Patient' | 'RelatedPerson'; anything: FhirResource }) {
   await oystehr.fhir.get({ resourceType: input.resourceType, id: '1' });
@@ -294,6 +319,13 @@ describe('ZambdaPermissionAnalyzer', () => {
     });
     expect(result.unresolved).toEqual([]);
     expect(result.untraced).toEqual([]);
+  });
+
+  it('takes fhir.generateFriendlyPatientId to read the Patient and update it', () => {
+    const result = analyze('friendlyPatientId');
+
+    expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Read': ['Patient'], 'FHIR:Update': ['Patient'] });
+    expect(result.unresolved).toEqual([]);
   });
 
   it('follows calls, callbacks and object members, and nothing the handler does not reference', () => {
@@ -451,6 +483,15 @@ describe('ZambdaPermissionAnalyzer', () => {
           origin: inHelpers('oystehr.fhir.get<T>({ resourceType, id });'),
         },
       ]);
+    });
+
+    it('keeps what a parameter on the way up allows, where a caller further up is too wide to say', () => {
+      const result = analyze('narrowedOnTheWay');
+
+      // Not Location, which copyProvider allows but updateClaim never passes; and no runtime type, though the handler
+      // passes what it parsed and performUpdate takes every kind of update.
+      expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Read': ['Organization', 'Practitioner'] });
+      expect(result.unresolved).toEqual([]);
     });
 
     it('reports a type that only exists at runtime, at the call that passes it', () => {

@@ -212,6 +212,13 @@ const SDK_FHIR_ACTIONS: Record<string, FhirAction> = {
   history: 'FHIR:History',
 };
 
+// SDK `fhir` members that work on one resource type whatever they are given, and what Oystehr requires of it. The
+// SDK documents no action for these; each is as Oystehr's team gave it.
+const SDK_FHIR_FIXED_PERMISSIONS: Record<string, { resourceType: string; actions: FhirAction[] }> = {
+  // Reads the Patient and writes the friendly id onto it: Read and Update on FHIR:Patient:*.
+  generateFriendlyPatientId: { resourceType: 'Patient', actions: ['FHIR:Read', 'FHIR:Update'] },
+};
+
 // Entries of these are found where they are written (`{ method, url }`), not at the call that sends them.
 const SDK_FHIR_BUNDLE_METHODS = new Set(['batch', 'transaction']);
 
@@ -619,6 +626,13 @@ export class ZambdaPermissionAnalyzer {
 
   private visitSdkFhirCall(method: string, call: ts.CallExpression, facts: DeclarationFacts): void {
     if (SDK_FHIR_BUNDLE_METHODS.has(method) || SDK_FHIR_NO_REQUEST.has(method)) return;
+    const fixed = SDK_FHIR_FIXED_PERMISSIONS[method];
+    if (fixed) {
+      for (const action of fixed.actions) {
+        this.settle({ type: 'sdk', action }, [{ text: fixed.resourceType }], call, `fhir.${method}`, facts);
+      }
+      return;
+    }
     const action = SDK_FHIR_ACTIONS[method];
     if (!action) {
       this.unresolved(
@@ -802,7 +816,11 @@ export class ZambdaPermissionAnalyzer {
         facts.acknowledged.push({ site: this.site(call), note, origin: effect.origin.site });
       } else {
         const suffix = value.suffix + effect.suffix;
-        this.addEffect({ ...effect, param: value.param, suffix, fallback: value.fallback });
+        // The caller's parameter may be too wide to list (a union whose other members lack the property) where this
+        // one is not; the value passed is checked against both, so this one's still bounds it. Its literals are the
+        // whole value only when nothing was added to it on the way in.
+        const fallback = value.fallback ?? (value.suffix === '' ? effect.fallback : undefined);
+        this.addEffect({ ...effect, param: value.param, suffix, fallback });
       }
     }
   }
