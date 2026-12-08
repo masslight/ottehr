@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 
 import { performEffect } from '../../src/ehr/get-chat-data';
-import { buildSmsRecipients } from '../../src/shared/chat-recipients';
+import { buildSmsRecipients, isUserRelatedPerson } from '../../src/shared/chat-recipients';
 
 const PATIENT_ID = '0f6c1d8e-3a2b-4c5d-9e8f-7a6b5c4d3e2f';
 const SIBLING_ID = '7b1c4a2e-0d3f-4c5b-8e6a-1f2d3c4b5a69';
@@ -43,9 +43,25 @@ const mockSearches = (byResourceType: {
   Communication?: unknown[];
 }): void => {
   search.mockImplementation(
-    async ({ resourceType }: { resourceType: 'RelatedPerson' | 'Encounter' | 'Communication' }) => ({
-      unbundle: () => byResourceType[resourceType] ?? [],
-    })
+    async ({
+      resourceType,
+      params,
+    }: {
+      resourceType: 'RelatedPerson' | 'Encounter' | 'Communication';
+      params: { name: string; value: string }[];
+    }) => {
+      const resources = byResourceType[resourceType] ?? [];
+      // Like the server: a relationship filter keeps only user-relatedperson accounts (and their Persons).
+      const userOnly = params.some((p) => p.name === 'relationship' && p.value === 'user-relatedperson');
+      return {
+        unbundle: () =>
+          userOnly
+            ? resources.filter(
+                (r) => (r as RelatedPerson).resourceType !== 'RelatedPerson' || isUserRelatedPerson(r as RelatedPerson)
+              )
+            : resources,
+      };
+    }
   );
 };
 
@@ -133,6 +149,19 @@ describe('get-chat-data unread state', () => {
     expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(true);
   });
 
+  it('checks messages from every RelatedPerson of the patient, not only the ones we send to', async () => {
+    const otherRelatedPerson: RelatedPerson = { ...relatedPerson('rp2', PATIENT_ID), relationship: [] };
+    mockSearches({ RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001'), otherRelatedPerson] });
+
+    const result = await performEffect(oystehr, { patientId: PATIENT_ID, secrets });
+
+    expect(result.recipients).toEqual([{ recipientResourceUri: 'RelatedPerson/rp1', smsNumber: '+15550000001' }]);
+    expect(communicationSearchParams()).toContainEqual({
+      name: 'sender',
+      value: 'RelatedPerson/rp1,RelatedPerson/rp2',
+    });
+  });
+
   it('reports read when the search finds no untagged message', async () => {
     mockSearches({ RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')], Communication: [] });
 
@@ -152,7 +181,7 @@ describe('get-chat-data unread state', () => {
     mockSearches({});
 
     expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(false);
-    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls.map(([{ resourceType }]) => resourceType)).not.toContain('Communication');
   });
 });
 
@@ -219,7 +248,7 @@ describe('get-chat-data visit', () => {
 
     await performEffect(oystehr, { patientId: PATIENT_ID, secrets });
 
-    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls.map(([{ resourceType }]) => resourceType)).not.toContain('Encounter');
   });
 });
 

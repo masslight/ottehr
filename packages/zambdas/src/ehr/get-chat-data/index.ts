@@ -33,17 +33,25 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
 export const performEffect = async (oystehr: Oystehr, params: GetChatDataParams): Promise<GetChatDataResponse> => {
   const { patientId, encounterId } = params;
-  const [{ recipients, hasUnreadMessages }, visit] = await Promise.all([
-    getChatRecipients(oystehr, patientId).then(async ({ recipients, relatedPersons }) => ({
-      recipients,
-      hasUnreadMessages: await getHasUnreadMessages(oystehr, relatedPersons),
-    })),
+  const [{ recipients }, hasUnreadMessages, visit] = await Promise.all([
+    getChatRecipients(oystehr, patientId),
+    getHasUnreadMessages(oystehr, patientId),
     encounterId ? getVisitData(oystehr, patientId, encounterId) : undefined,
   ]);
   return { recipients, hasUnreadMessages, ...(visit ? { visit } : {}) };
 };
 
-const getHasUnreadMessages = async (oystehr: Oystehr, relatedPersons: RelatedPerson[]): Promise<boolean> => {
+// Checks messages from every RelatedPerson of the patient, as get-conversation shows them, not only the
+// user-relatedperson accounts we send to; otherwise a shown unread message would never be marked read.
+const getHasUnreadMessages = async (oystehr: Oystehr, patientId: string): Promise<boolean> => {
+  const relatedPersons = (
+    await oystehr.fhir.search<RelatedPerson>({
+      resourceType: 'RelatedPerson',
+      params: [{ name: 'patient', value: `Patient/${patientId}` }],
+    })
+  )
+    .unbundle()
+    .filter((rp) => rp.id);
   if (relatedPersons.length === 0) return false;
   const unread = (
     await oystehr.fhir.search<Communication>({

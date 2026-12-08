@@ -26,7 +26,6 @@ export const buildSmsRecipients = (
 };
 
 export interface ChatRecipients {
-  relatedPersons: RelatedPerson[];
   recipients: SMSRecipient[];
 }
 
@@ -64,5 +63,5 @@ export const getChatRecipients = async (oystehr: Oystehr, patientId: string): Pr
     });
   });
 
-  return { relatedPersons, recipients: buildSmsRecipients(relatedPersons, phonesByRelatedPersonRef) };
+  return { recipients: buildSmsRecipients(relatedPersons, phonesByRelatedPersonRef) };
 };
