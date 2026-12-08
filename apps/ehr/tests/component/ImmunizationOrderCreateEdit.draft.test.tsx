@@ -93,6 +93,7 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
     isPending: false,
   }),
   useGetImmunizationOrders: () => ({ data: undefined, isLoading: false }),
+  useRecordExternalImmunization: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock('../../src/features/immunization/components/OrderHistoryTable', () => ({
