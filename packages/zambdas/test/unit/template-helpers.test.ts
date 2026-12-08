@@ -1,8 +1,13 @@
-import { Condition, Observation, Procedure } from 'fhir/r4b';
+import { Condition, List, Observation, Procedure } from 'fhir/r4b';
 import { chartDataTagSystem } from 'utils/lib/fhir/constants';
 import { CODE_SYSTEM_ICD_10 } from 'utils/lib/helpers/rcm/constants';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, test } from 'vitest';
-import { hasTemplateRelevantTag, isDiagnosisCondition } from '../../src/ehr/shared/template-helpers';
+import {
+  assertTemplateNameAvailable,
+  hasTemplateRelevantTag,
+  isDiagnosisCondition,
+} from '../../src/ehr/shared/template-helpers';
 
 const taggedCondition = (tagField: string, opts: { withIcd10?: boolean } = {}): Condition => ({
   resourceType: 'Condition',
@@ -112,5 +117,71 @@ describe('hasTemplateRelevantTag', () => {
       },
     };
     expect(hasTemplateRelevantTag(resource)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// assertTemplateNameAvailable — duplicate template name guard (HOST-1262)
+// ---------------------------------------------------------------------------
+
+describe('assertTemplateNameAvailable', () => {
+  // Minimal Oystehr stand-in: the search params are exercised by the FHIR server, so the mock just
+  // returns whatever candidate Lists we want the exact-title re-check to run against.
+  const makeOystehr = (candidates: List[]): any => ({
+    fhir: {
+      search: async () => ({ unbundle: () => candidates }),
+    },
+  });
+
+  const makeTemplateList = (id: string, title: string): List => ({
+    resourceType: 'List',
+    id,
+    status: 'current',
+    mode: 'working',
+    title,
+  });
+
+  test('resolves when no existing template shares the name', async () => {
+    await expect(assertTemplateNameAvailable(makeOystehr([]), 'ASTHMA')).resolves.toBeUndefined();
+  });
+
+  test('throws ALREADY_EXISTS when a template with the exact name exists', async () => {
+    await expect(
+      assertTemplateNameAvailable(makeOystehr([makeTemplateList('t-1', 'ASTHMA')]), 'ASTHMA')
+    ).rejects.toMatchObject({ code: APIErrorCode.ALREADY_EXISTS });
+  });
+
+  test('matches case-insensitively and ignores surrounding whitespace', async () => {
+    await expect(
+      assertTemplateNameAvailable(makeOystehr([makeTemplateList('t-1', 'Asthma')]), '  asthma  ')
+    ).rejects.toMatchObject({ code: APIErrorCode.ALREADY_EXISTS });
+  });
+
+  test('does not throw when the FHIR prefix search over-matches a different name', async () => {
+    // The default FHIR string search matches from the start of the string, so a search for "Asthma"
+    // can return "Asthma Exacerbation"; the exact-title re-check must let that distinct name through.
+    await expect(
+      assertTemplateNameAvailable(makeOystehr([makeTemplateList('t-1', 'Asthma Exacerbation')]), 'Asthma')
+    ).resolves.toBeUndefined();
+  });
+
+  test('ignores the template being renamed (excludeTemplateId) so a case-only rename is allowed', async () => {
+    // Renaming "asthma" -> "ASTHMA" returns the same List from the case-insensitive search; excluding
+    // it by id must let the rename through instead of treating the template as a conflict with itself.
+    await expect(
+      assertTemplateNameAvailable(makeOystehr([makeTemplateList('t-1', 'asthma')]), 'ASTHMA', {
+        excludeTemplateId: 't-1',
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  test('still throws when a DIFFERENT template holds the name during a rename', async () => {
+    await expect(
+      assertTemplateNameAvailable(
+        makeOystehr([makeTemplateList('t-1', 'ASTHMA'), makeTemplateList('t-2', 'ASTHMA')]),
+        'ASTHMA',
+        { excludeTemplateId: 't-1' }
+      )
+    ).rejects.toMatchObject({ code: APIErrorCode.ALREADY_EXISTS });
   });
 });
