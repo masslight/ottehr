@@ -712,13 +712,7 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
         code === LAB_ORDER_TASK.code.reviewCorrectedResult ||
         code === LAB_ORDER_TASK.code.reviewPreliminaryResult)
     ) {
-      // Solicited preliminary results are kept off the board, but unsolicited ones are shown. Even when matched to an order
-      // they go to their own report: the order page drops a preliminary result once that order has a final/corrected
-      // result for the same code (get-lab-orders), which would leave this task with nothing to review.
-      if (
-        labTypeString === LabType.unsolicited &&
-        (!serviceRequestId || code === LAB_ORDER_TASK.code.reviewPreliminaryResult)
-      ) {
+      if (labTypeString === LabType.unsolicited && !serviceRequestId) {
         const receivedDate = getInputString(LAB_ORDER_TASK.input.receivedDate, task);
         title = `Review unsolicited test results for “${fullTestName}” for ${patientName}`;
         subtitle = `Received on ${receivedDate ? formatDate(receivedDate) : ''}`;

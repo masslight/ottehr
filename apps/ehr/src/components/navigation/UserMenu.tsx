@@ -18,6 +18,7 @@ import { FC, MouseEvent, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CommandPaletteSearchButton } from 'src/components/CommandPaletteSearchButton';
 import { EmployeeChatButton } from 'src/features/employee-chat/EmployeeChatButton';
+import { UnsolicitedResultsIcon } from 'src/features/external-labs/components/unsolicited-results/UnsolicitedResultsIcon';
 import { ProviderNotifications } from 'src/features/notifications/ProviderNotifications';
 import {
   useCheckPractitionerEnrollment,
@@ -107,6 +108,7 @@ export const UserMenu: FC = () => {
   return (
     <>
       <CommandPaletteSearchButton sx={{ mr: 2 }} />
+      <UnsolicitedResultsIcon />
       {FEATURE_FLAGS.EMPLOYEE_CHAT_ENABLED && <EmployeeChatButton />}
       {showProviderNotifications && <ProviderNotifications />}
       <ListItem disablePadding sx={{ width: 'fit-content' }}>
