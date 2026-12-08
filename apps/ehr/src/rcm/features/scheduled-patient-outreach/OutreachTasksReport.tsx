@@ -53,7 +53,6 @@ import {
   useListOutreachTasksQuery,
   useRetryOutreachTaskMutation,
 } from 'src/rcm/state/scheduled-outreach-config/scheduled-outreach-config.queries';
-import { getOutreachEmailCommunications } from 'utils/lib/fhir/chat';
 import { OUTREACH_TASK_STATUS_LABELS } from 'utils/lib/helpers/rcm/scheduled-outreach-config';
 import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
 
@@ -1553,7 +1552,17 @@ function EmailHistoryDialog({
     const loadEmails = async (): Promise<void> => {
       setLoading(true);
       try {
-        const results = await getOutreachEmailCommunications(oystehr, patientId);
+        const bundle = await oystehr.fhir.search<Communication>({
+          resourceType: 'Communication',
+          params: [
+            { name: 'subject', value: `Patient/${patientId}` },
+            { name: 'category', value: 'https://ottehr.com/CodeSystem/communication-category|outreach' },
+            { name: 'medium', value: 'https://terminology.hl7.org/6.0.2/ValueSet-v3-ParticipationMode.html|EMAILWRIT' },
+            { name: '_sort', value: '-sent' },
+            { name: '_count', value: '50' },
+          ],
+        });
+        const results = bundle.unbundle();
         const records: EmailRecord[] = results.map((comm) => {
           const textPayload = comm.payload?.find((p) => p.contentString)?.contentString || '';
           const recipientDisplay = comm.recipient?.[0]?.display || '';
