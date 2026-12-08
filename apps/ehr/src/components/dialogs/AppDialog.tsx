@@ -1,8 +1,8 @@
 import { otherColors } from '@ehrTheme/colors';
 import CloseIcon from '@mui/icons-material/Close';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
+  Button,
   Dialog,
   DialogActions,
   DialogContent,
@@ -216,14 +216,16 @@ export function AppDialog(props: AppDialogProps): ReactElement {
       data-dialog-variant={variant}
       data-dialog-size={size}
       sx={props.zIndex === undefined ? undefined : { zIndex: props.zIndex }}
-      PaperProps={{
-        ...(onSubmit ? { component: 'form', onSubmit, noValidate: true } : {}),
-        sx: {
-          borderRadius: size === 'full' ? 0 : '4px',
-          p: 0,
-          // Below 600px of screen every size fills the screen minus a 16px margin.
-          [theme.breakpoints.down('sm')]:
-            size === 'full' || size === 'l' ? {} : { m: 2, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
+      slotProps={{
+        paper: {
+          ...(onSubmit ? { component: 'form', onSubmit, noValidate: true } : {}),
+          sx: {
+            borderRadius: size === 'full' ? 0 : '4px',
+            p: 0,
+            // Below 600px of screen every size fills the screen minus a 16px margin.
+            [theme.breakpoints.down('sm')]:
+              size === 'full' || size === 'l' ? {} : { m: 2, width: 'calc(100% - 32px)', maxHeight: 'calc(100% - 32px)' },
+          },
         },
       }}
     >
@@ -275,7 +277,7 @@ export function AppDialog(props: AppDialogProps): ReactElement {
       {hasFooter && (
         <DialogActions disableSpacing sx={{ p: '8px 24px 20px', gap: 1, flexWrap: 'wrap' }}>
           {!soleDismiss && !noDismiss && (
-            <LoadingButton
+            <Button
               variant="outlined"
               onClick={dismiss?.onClick ?? close('dismissButton')}
               disabled={busy}
@@ -283,7 +285,7 @@ export function AppDialog(props: AppDialogProps): ReactElement {
               data-testid={dismiss?.['data-testid'] ?? dataTestIds.dialog.cancelButton}
             >
               {dismissLabel}
-            </LoadingButton>
+            </Button>
           )}
           <Box sx={{ flex: 1 }} />
           {footerNote && (
@@ -292,7 +294,7 @@ export function AppDialog(props: AppDialogProps): ReactElement {
             </Typography>
           )}
           {actions.map((action) => (
-            <LoadingButton
+            <Button
               key={action.label}
               variant="outlined"
               color={action.tone === 'error' ? 'error' : 'primary'}
@@ -304,10 +306,10 @@ export function AppDialog(props: AppDialogProps): ReactElement {
               data-testid={action['data-testid']}
             >
               {action.label}
-            </LoadingButton>
+            </Button>
           ))}
           {soleDismiss ? (
-            <LoadingButton
+            <Button
               variant="contained"
               onClick={dismiss?.onClick ?? close('dismissButton')}
               disabled={busy}
@@ -315,10 +317,10 @@ export function AppDialog(props: AppDialogProps): ReactElement {
               data-testid={dismiss?.['data-testid'] ?? dataTestIds.dialog.cancelButton}
             >
               {dismissLabel}
-            </LoadingButton>
+            </Button>
           ) : (
             primary && (
-              <LoadingButton
+              <Button
                 variant="contained"
                 color={variant === 'destructive' ? 'error' : 'primary'}
                 type={onSubmit && !primary.onClick ? 'submit' : 'button'}
@@ -330,7 +332,7 @@ export function AppDialog(props: AppDialogProps): ReactElement {
                 data-testid={primary['data-testid'] ?? dataTestIds.dialog.proceedButton}
               >
                 {primary.label}
-              </LoadingButton>
+              </Button>
             )
           )}
         </DialogActions>

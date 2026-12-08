@@ -12,11 +12,11 @@ import { enqueueSnackbar } from 'notistack';
 import { useCallback, useEffect, useRef } from 'react';
 import { getPatientInstructionQuickPicks } from 'src/api/api';
 import { QUERY_STALE_TIME } from 'src/constants';
-import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { isErxPermissionDeniedError } from 'src/features/visits/shared/utils/erxErrors';
 import { useGetErxConfigQuery } from 'src/features/visits/telemed/hooks/useGetErxConfig';
 import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
+import { getMedicationInventoryConfig } from 'utils/lib/fhir/medication-inventory';
 import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
@@ -46,16 +46,12 @@ import {
   GetCreateLabOrderResources,
   GetUnsolicitedResultsDetailInput,
   GetUnsolicitedResultsDetailOutput,
-  GetUnsolicitedResultsIconStatusInput,
-  GetUnsolicitedResultsIconStatusOutput,
   GetUnsolicitedResultsMatchDataInput,
   GetUnsolicitedResultsMatchDataOutput,
   GetUnsolicitedResultsPatientListInput,
   GetUnsolicitedResultsPatientListOutput,
   GetUnsolicitedResultsRelatedRequestsInput,
   GetUnsolicitedResultsRelatedRequestsOutput,
-  GetUnsolicitedResultsTasksInput,
-  GetUnsolicitedResultsTasksOutput,
   LabOrderResourcesRes,
 } from 'utils/lib/types/data/labs/labs.types';
 import { MeetingData } from 'utils/lib/types/data/telemed/join-call.types';
@@ -304,49 +300,6 @@ export const useGetCreateInHouseLabResources = ({
     staleTime: QUERY_STALE_TIME,
   });
 };
-
-export function useDisplayUnsolicitedResultsIcon(
-  input: GetUnsolicitedResultsIconStatusInput
-): UseQueryResult<GetUnsolicitedResultsIconStatusOutput | null, Error> {
-  const apiClient = useOystehrAPIClient();
-  const { requestType } = input;
-
-  return useQuery({
-    queryKey: ['get unsolicited results resources', requestType],
-
-    queryFn: async () => {
-      const data = await apiClient?.getUnsolicitedResultsResources(input);
-      if (data && 'tasksAreReady' in data) {
-        return data;
-      }
-      return null;
-    },
-
-    enabled: Boolean(apiClient && FEATURE_FLAGS.LAB_ORDERS_ENABLED),
-    staleTime: 1000 * 15, // 15 seconds
-  });
-}
-
-export function useGetUnsolicitedResultsTasks(
-  input: GetUnsolicitedResultsTasksInput
-): UseQueryResult<GetUnsolicitedResultsTasksOutput | null, Error> {
-  const apiClient = useOystehrAPIClient();
-  const { requestType } = input;
-
-  return useQuery({
-    queryKey: ['get unsolicited results resources', requestType],
-
-    queryFn: async () => {
-      const data = await apiClient?.getUnsolicitedResultsResources(input);
-      if (data && 'unsolicitedResultsTasks' in data) {
-        return data;
-      }
-      return null;
-    },
-
-    enabled: Boolean(apiClient),
-  });
-}
 
 export function useGetUnsolicitedResultsMatchData(
   input: GetUnsolicitedResultsMatchDataInput
@@ -976,12 +929,14 @@ type MedicationListData = {
   idToName: Record<string, string>;
   idToMedispanCode: Record<string, string>;
   idToNdc: Record<string, string>;
+  inventoryTrackedIds: string[];
 };
 
 const emptyMedicationListData: MedicationListData = {
   idToName: {},
   idToMedispanCode: {},
   idToNdc: {},
+  inventoryTrackedIds: [],
 };
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -992,7 +947,9 @@ export const useGetMedicationList = () => {
     const idToName: Record<string, string> = {};
     const idToMedispanCode: Record<string, string> = {};
     const idToNdc: Record<string, string> = {};
+    const inventoryTrackedIds: string[] = [];
     for (const entry of data || []) {
+      if (entry.id && getMedicationInventoryConfig(entry)) inventoryTrackedIds.push(entry.id);
       const identifier = entry.identifier?.find((id: Coding) => id.system === MEDICATION_IDENTIFIER_NAME_SYSTEM);
       if (identifier?.value && entry.id) {
         idToName[entry.id] = identifier.value;
@@ -1008,7 +965,7 @@ export const useGetMedicationList = () => {
         idToNdc[entry.id] = ndcCoding.code;
       }
     }
-    return { idToName, idToMedispanCode, idToNdc };
+    return { idToName, idToMedispanCode, idToNdc, inventoryTrackedIds };
   };
 
   const queryResult = useQuery({

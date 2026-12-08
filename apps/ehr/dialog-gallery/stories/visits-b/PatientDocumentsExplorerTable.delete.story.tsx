@@ -24,7 +24,7 @@ const documents: PatientDocumentInfo[] = [
 const actions: DocumentTableActions = {
   isActionAllowed: () => true,
   onDocumentDownload: async () => undefined,
-  onDocumentFax: () => undefined,
+  onDocumentSend: () => undefined,
   onDocumentRename: async () => undefined,
   onDocumentDelete: async () => undefined,
 };

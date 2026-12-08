@@ -1,10 +1,10 @@
-import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Claim, PaymentNotice, Provenance } from 'fhir/r4b';
 import { BILLING_RESOURCE_TAG, PAYMENT_METHOD_EXTENSION_URL } from 'utils/lib/fhir/constants';
-import { getPaymentNoticeSubmitterRef, getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
+import { getPaymentNoticeSubmitterRef } from 'utils/lib/fhir/payments';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import { CLAIM_PROVENANCE_ACTIVITY } from 'utils/lib/types/data/billing/claim-history';
+import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (hoisted before imports) ─────────────────────────────────────────────
@@ -17,8 +17,8 @@ vi.mock('../../../src/shared/auth', () => ({
   getUserToken: vi.fn().mockReturnValue('user-token'),
   getUser: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/pr-1', name: 'Front Desk' }),
 }));
-vi.mock('../../../src/shared/practitioners', () => ({
-  practitionerRefForUser: vi.fn().mockResolvedValue({ reference: 'Practitioner/pr-1', display: 'Front Desk' }),
+vi.mock('../../../src/billing/clinical-practitioners', () => ({
+  practitionerRefForBillingUser: vi.fn().mockResolvedValue({ reference: 'Practitioner/pr-1', display: 'Front Desk' }),
 }));
 vi.mock('../../../src/shared/helpers', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -27,7 +27,6 @@ vi.mock('../../../src/shared/helpers', async (importOriginal) => ({
 vi.mock('../../../src/billing/shared', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   createBillingClient: vi.fn(),
-  fetchById: vi.fn().mockResolvedValue({ resourceType: 'Encounter', id: 'enc' }),
 }));
 vi.mock('../../../src/billing/payments', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -38,20 +37,14 @@ vi.mock('../../../src/shared/stripeIntegration', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getStripeClient: vi.fn(() => ({ paymentIntents: { create: paymentIntentsCreate } })),
 }));
-vi.mock('../../../src/ehr/shared/harvest', () => ({
-  getAccountAndCoverageResourcesForPatient: vi.fn().mockResolvedValue({ account: { id: 'account-1' } }),
-}));
-vi.mock('utils/lib/fhir/helpers', async (importOriginal) => ({
+vi.mock('../../../src/billing/ehr-payment-data', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  getStripeCustomerIdFromAccount: vi.fn().mockReturnValue('cus_1'),
-}));
-vi.mock('utils/lib/fhir/payments', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  getStripeAccountForAppointmentOrEncounter: vi.fn().mockResolvedValue(undefined),
+  getPatientPaymentVisits: vi.fn(),
 }));
 
 // ── Imports ────────────────────────────────────────────────────────────────────
 
+import { getPatientPaymentVisits } from '../../../src/billing/ehr-payment-data';
 import {
   EHR_PATIENT_PAYMENT_ID_SYSTEM,
   EHR_PENDING_PATIENT_PAYMENT_ID_SYSTEM,
@@ -60,8 +53,8 @@ import {
   stripeAccountExtension,
 } from '../../../src/billing/payments';
 import { index, RECORDED_PAYMENT_POLL } from '../../../src/billing/post-billing-patient-payment';
-import { createBillingClient, STRIPE_ACCOUNT_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
-import { createClinicalOystehrClient } from '../../../src/shared/helpers';
+import { BillingOystehr, createBillingClient, STRIPE_ACCOUNT_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
+import { ClinicalOystehr, createClinicalOystehrClient } from '../../../src/shared/helpers';
 import { STRIPE_PAYMENT_ID_SYSTEM } from '../../../src/shared/stripeIntegration';
 import { ZambdaInput } from '../../../src/shared/types/common';
 
@@ -129,10 +122,15 @@ beforeEach(() => {
   );
   vi.mocked(createBillingClient).mockReturnValue({
     fhir: { search: billingSearch, get: billingGet, transaction: billingTransaction },
-  } as unknown as Oystehr);
-  vi.mocked(createClinicalOystehrClient).mockReturnValue({ fhir: { create: clinicalCreate } } as unknown as Oystehr);
+  } as unknown as BillingOystehr);
+  vi.mocked(createClinicalOystehrClient).mockReturnValue({
+    fhir: { create: clinicalCreate },
+  } as unknown as ClinicalOystehr);
   paymentIntentsCreate.mockResolvedValue({ id: 'pi_1', status: 'succeeded', latest_charge: 'ch_1' });
-  vi.mocked(getStripeAccountForAppointmentOrEncounter).mockResolvedValue('acct_1');
+  vi.mocked(getPatientPaymentVisits).mockResolvedValue({
+    visits: [{ encounterId: ENCOUNTER_ID, scheduleOwner: { stripeAccount: 'acct_1' }, legacyPaymentNotices: [] }],
+    stripeCustomers: [{ stripeAccount: 'acct_1', customerId: 'cus_1' }],
+  });
 });
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
@@ -739,5 +737,22 @@ describe('post-billing-patient-payment', () => {
       message: expect.stringContaining('paymentMethodId'),
     });
     expect(paymentIntentsCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a card payment for an encounter that is not the patient's before reserving or charging anything", async () => {
+    // the EHR returns no visit when the encounter belongs to another patient
+    vi.mocked(getPatientPaymentVisits).mockResolvedValue({
+      visits: [],
+      stripeCustomers: [{ stripeAccount: 'acct_1', customerId: 'cus_1' }],
+    });
+
+    await expect(
+      invoke({ paymentMethod: 'card', amountInCents: 4000, paymentMethodId: 'pm_1', idempotencyKey: IDEMPOTENCY_KEY })
+    ).rejects.toMatchObject(FHIR_RESOURCE_NOT_FOUND('Encounter'));
+
+    expect(getPatientPaymentVisits).toHaveBeenCalledWith(expect.anything(), PATIENT_ID, ENCOUNTER_ID);
+    expect(billingTransaction).not.toHaveBeenCalled();
+    expect(paymentIntentsCreate).not.toHaveBeenCalled();
+    expect(clinicalCreate).not.toHaveBeenCalled();
   });
 });

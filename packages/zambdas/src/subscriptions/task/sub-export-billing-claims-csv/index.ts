@@ -13,9 +13,11 @@ import { CLAIM_EXPORT_HEADERS, claimExportRow } from '../../../billing/claim-exp
 import {
   buildClaimFilterParams,
   CLAIM_LIST_PARAMS,
-  claimMatchesServiceDateRange,
+  claimMatchesInMemoryFilters,
   enrichAndMapClaims,
   fetchClaimsPageByIds,
+  filterClaimsByPrimaryPlanType,
+  hasInMemoryClaimFilter,
   searchClaimsBySearchText,
 } from '../../../billing/claim-search';
 import { createBillingClient } from '../../../billing/shared';
@@ -29,22 +31,26 @@ export const EXPORT_PAGE_SIZE = 100;
 let m2mToken: string;
 const ZAMBDA_NAME = 'sub-export-billing-claims-csv';
 
-export const index = wrapTaskHandler(ZAMBDA_NAME, async (input, _oystehr) => {
-  console.group('validateRequestParameters');
-  const params = validateRequestParameters(input);
-  const { secrets } = params;
-  console.groupEnd();
+export const index = wrapTaskHandler(
+  ZAMBDA_NAME,
+  async (input, _oystehr) => {
+    console.group('validateRequestParameters');
+    const params = validateRequestParameters(input);
+    const { secrets } = params;
+    console.groupEnd();
 
-  m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const oystehr = createBillingClient(m2mToken, secrets);
+    m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
+    const oystehr = createBillingClient(m2mToken, secrets);
 
-  console.group('performEffect');
-  const response = await performEffect(oystehr, params);
-  console.groupEnd();
-  console.debug('performEffect success', truncateForLog(response));
+    console.group('performEffect');
+    const response = await performEffect(oystehr, params);
+    console.groupEnd();
+    console.debug('performEffect success', truncateForLog(response));
 
-  return response;
-});
+    return response;
+  },
+  { createClient: createBillingClient }
+);
 
 async function performEffect(
   oystehr: Oystehr,
@@ -99,7 +105,11 @@ async function buildRows(oystehr: Oystehr, filters: ExportBillingClaimsInput): P
     sort: filters.searchText ? undefined : '_id',
   });
 
-  const filteringByServiceDate = Boolean(filters.serviceDateFrom || filters.serviceDateTo);
+  // Service date and service line filters have no search parameter; both read the dates' elements.
+  const filteringInMemory = hasInMemoryClaimFilter(filters);
+  // Claim has no search parameter for its coverage's plan type, so each batch is narrowed in memory.
+  const keepPlanTypes = async <T extends Claim>(claims: T[]): Promise<T[]> =>
+    filters.planType?.length ? filterClaimsByPrimaryPlanType({ oystehr, claims, planTypes: filters.planType }) : claims;
   const rows: string[][] = [];
   const exported = new Set<string>();
 
@@ -128,13 +138,13 @@ async function buildRows(oystehr: Oystehr, filters: ExportBillingClaimsInput): P
       oystehr,
       searchText: filters.searchText,
       filterParams,
-      withServiceDateElements: filteringByServiceDate,
+      withServiceDateElements: filteringInMemory,
+      withInsuranceElements: Boolean(filters.planType?.length),
     });
-    const matching = filteringByServiceDate
-      ? matched.claims.filter((claim) =>
-          claimMatchesServiceDateRange(claim, filters.serviceDateFrom, filters.serviceDateTo)
-        )
+    const inMemoryMatches = filteringInMemory
+      ? matched.claims.filter((claim) => claimMatchesInMemoryFilters(claim, filters))
       : matched.claims;
+    const matching = await keepPlanTypes(inMemoryMatches);
     const claimIds = matching.map((claim) => claim.id);
     const withinLimit = claimIds.slice(0, EXPORT_CLAIMS_MATCH_LIMIT);
 
@@ -189,9 +199,9 @@ async function buildRows(oystehr: Oystehr, filters: ExportBillingClaimsInput): P
     if (claims.length === 0) break;
 
     await addPage(
-      filteringByServiceDate
-        ? claims.filter((claim) => claimMatchesServiceDateRange(claim, filters.serviceDateFrom, filters.serviceDateTo))
-        : claims,
+      await keepPlanTypes(
+        filteringInMemory ? claims.filter((claim) => claimMatchesInMemoryFilters(claim, filters)) : claims
+      ),
       includedResources
     );
     offset += claims.length;

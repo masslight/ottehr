@@ -36,6 +36,7 @@ const fullInput: CreateNonInsuranceOrgInput = {
   name: 'FedEx',
   employer: true,
   address: { line1: '1 Main St', line2: 'Suite 2', city: 'Springfield', state: 'CA', zip: '90210' },
+  notes: 'Requires PO number on every invoice',
   contacts: [{ name: 'Jane Smith', title: 'Billing Manager', phone: '555-123-4567', email: 'jane@fedex.com' }],
   covers: [
     { category: 'workers-comp', billingMode: 'insurance', payerId: PAYER_RCM_ID },
@@ -126,6 +127,7 @@ describe('non-insurance-org FHIR mapping', () => {
       employer: true,
       active: true,
       address: fullInput.address,
+      notes: 'Requires PO number on every invoice',
       contacts: fullInput.contacts,
       covers: [
         {

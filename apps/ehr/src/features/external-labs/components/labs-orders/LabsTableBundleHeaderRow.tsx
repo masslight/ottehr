@@ -1,6 +1,5 @@
 import { otherColors } from '@ehrTheme/colors';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { LoadingButton } from '@mui/lab';
 import { Box, Button, TableCell, TableRow, TextField, Typography } from '@mui/material';
 import type Oystehr from '@oystehr/sdk';
 import { ReactElement, useState } from 'react';
@@ -54,7 +53,7 @@ export const LabsTableBundleHeaderRow = ({
   const handleAddOrEditOrderNote = async (): Promise<void> => {
     if (!oystehr) throw Error('no oystehr configured');
     if (!requisitionNumber) throw Error('no requisitionNumber');
-    if (!orderNote && noteState === 'add') {
+    if (!orderNote.trim() && noteState === 'add') {
       setNoteError('Please enter a note.');
       return;
     }
@@ -119,7 +118,7 @@ export const LabsTableBundleHeaderRow = ({
                   {existingNote ? 'View' : 'Add'} order level note
                 </Button>
 
-                <LoadingButton
+                <Button
                   data-testid={dataTestIds.externalLabs.labsTable.bundleRowSubmitBtn}
                   loading={submitLoading}
                   variant="contained"
@@ -130,7 +129,7 @@ export const LabsTableBundleHeaderRow = ({
                   disabled={disableSubmit}
                 >
                   Submit & Print Order(s)
-                </LoadingButton>
+                </Button>
               </Box>
             )}
             {(abnPdfUrl || orderPdfUrl) && (

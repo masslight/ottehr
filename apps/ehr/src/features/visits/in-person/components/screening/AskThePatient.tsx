@@ -4,7 +4,7 @@ import {
   Button,
   FormControl,
   FormControlLabel,
-  Grid,
+  GridLegacy as Grid,
   MenuItem,
   Paper,
   Radio,
@@ -125,7 +125,7 @@ const AskThePatient = (): React.ReactElement => {
 
       if (field.noteField && field.noteField.id in watchedValues) {
         const noteValue = watchedValues[field.noteField.id] as string;
-        (updatedObservation as ObservationDTO & { note?: string }).note = noteValue || undefined;
+        (updatedObservation as ObservationDTO & { note?: string }).note = noteValue?.trim() ? noteValue : undefined;
       }
 
       return updatedObservation;
@@ -614,9 +614,9 @@ const AskThePatient = (): React.ReactElement => {
                         }}
                         slotProps={{
                           field: {
-                            // @ts-expect-error - this interface is correct
                             sx: { width: 300 },
                             readOnly: true,
+                            // @ts-expect-error - the slot is typed for the default multi input field, not the single input one set above
                             InputProps: {
                               endAdornment: (
                                 <CalendarTodayIcon

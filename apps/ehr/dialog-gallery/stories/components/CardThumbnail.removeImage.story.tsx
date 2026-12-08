@@ -32,7 +32,7 @@ export default defineStory({
     />
   ),
   play: async ({ user, screen }) => {
-    await user.click(screen.getByRole('button', { name: 'Enlarge ID Card' }));
+    await user.click(screen.getByRole('button', { name: 'Enlarge ID Card front' }));
     await user.click(await screen.findByRole('button', { name: 'Remove ID Card front' }));
   },
 });

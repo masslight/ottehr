@@ -29,8 +29,26 @@ function polyfillBlobReaders(): void {
   }
 }
 
+// jsdom has no layout, so it leaves out the geometry calls ProseMirror makes on every click and edit. Its
+// focus() also moves the caret to the start of the element, where a browser keeps the caret a click placed.
+function polyfillEditableText(): void {
+  document.elementFromPoint ??= () => null;
+  Range.prototype.getClientRects ??= () => Object.assign([], { item: () => null });
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+  const focus = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions): void {
+    const selection = document.getSelection();
+    const editable = this.getAttribute('contenteditable') === 'true' && this.contains(selection?.anchorNode ?? null);
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection ?? {};
+    focus.call(this, options);
+    if (editable && anchorNode && focusNode)
+      selection?.setBaseAndExtent(anchorNode, anchorOffset ?? 0, focusNode, focusOffset ?? 0);
+  };
+}
+
 expect.extend(matchers);
 polyfillBlobReaders();
+polyfillEditableText();
 
 afterEach(() => {
   cleanup();

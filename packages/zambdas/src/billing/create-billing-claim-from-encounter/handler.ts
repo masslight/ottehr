@@ -55,6 +55,7 @@ import {
 } from 'utils/lib/fhir/medication-administration';
 import { getNPIIdentifier, getPatientFriendlyId } from 'utils/lib/fhir/patient';
 import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import {
   extractCustomInsuranceOrgIdFromReferenceUrl,
@@ -216,6 +217,7 @@ export async function handler(input: ZambdaInput): Promise<APIGatewayProxyResult
 export async function createClaimFromEncounter(params: CreateClaimFromEncounterParams): Promise<{ claimId: string }> {
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const billingOystehr = createBillingClient(m2mToken, params.secrets);
+  // eslint-disable-next-line ottehr/billing-fhir-client-only -- the claim is built from the clinical encounter and its resources
   const clinicalOystehr = createClinicalOystehrClient(m2mToken, params.secrets);
 
   const cvo = await complexValidation(clinicalOystehr, billingOystehr, params);
@@ -1212,7 +1214,7 @@ function buildClaim(resources: ClaimResources): Claim {
 
   // AR Stage tag + the stage's auto-initialized progress status (e.g. Insurance AR Status -> "Created").
   const claimStatusTags = claimStatusValuesToTags(withArStageInitialization({ arStage: determineArStage(resources) }));
-  const nonInsurancePayerId = resources.nonInsurancePayer?.reference?.split('/')[1];
+  const nonInsurancePayerId = getIdFromReference(resources.nonInsurancePayer?.reference);
 
   const claim: Claim = {
     resourceType: 'Claim',
@@ -1376,6 +1378,7 @@ function buildClaim(resources: ClaimResources): Claim {
 // In-house medication dose units mapped to X12 drug quantity unit codes; the rest are counted as units.
 const DRUG_UNIT_CODE_BY_MEDICATION_UNIT: Partial<Record<MedicationUnitOptions, DrugUnitCode>> = {
   mg: 'ME',
+  mcg: 'ME', // X12 has no mcg code; the quantity is converted to mg
   ml: 'ML',
   cc: 'ML',
   g: 'GR',
@@ -1419,7 +1422,7 @@ export function getProcedureDrug(
   const dosage = storedDosage && Number.isFinite(storedDosage.dose) && storedDosage.dose > 0 ? storedDosage : undefined;
   return {
     ndc: ndcToDigits(ndc),
-    quantity: dosage?.dose ?? 1,
+    quantity: dosage ? (dosage.units === 'mcg' ? dosage.dose / 1000 : dosage.dose) : 1,
     units: (dosage && DRUG_UNIT_CODE_BY_MEDICATION_UNIT[dosage.units]) ?? 'UN',
   };
 }

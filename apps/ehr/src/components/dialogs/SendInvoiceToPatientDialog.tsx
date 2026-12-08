@@ -1,8 +1,8 @@
-import { Alert, Box, Grid, Skeleton, TextField, Typography } from '@mui/material';
+import { Alert, Box, GridLegacy as Grid, Skeleton, TextField, Typography } from '@mui/material';
 import { useEditor } from '@tiptap/react';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { ReactElement, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactElement, useEffect, useMemo, useRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { BasicDatePicker } from 'src/components/form/DatePicker';
 import { TemplateEditorField, textToTiptapContent } from 'src/components/template-editor-field/TemplateEditorField';
@@ -46,7 +46,6 @@ export default function SendInvoiceToPatientDialog({
   submitButtonName,
   report,
 }: SendInvoiceToPatientDialogProps): ReactElement {
-  const [disableAllFields, setDisableAllFields] = useState(true);
   const { data: configData } = useGetInvoiceConfigQuery();
 
   const {
@@ -64,7 +63,6 @@ export default function SendInvoiceToPatientDialog({
   const smsEditorRef = useRef<ReturnType<typeof useEditor> | null>(null);
   const memoEditorRef = useRef<ReturnType<typeof useEditor> | null>(null);
 
-  // Build preview values from real report data + current form values
   const previewValues = useMemo<Record<string, string>>(() => {
     const amount = watch('amount');
     const dueDate = watch('dueDate');
@@ -91,9 +89,11 @@ export default function SendInvoiceToPatientDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patient?.fullName, location, visitDate, watch('amount'), watch('dueDate')]);
 
-  // Pre-fill form when task data + config arrive
   useEffect(() => {
-    if (!task) return;
+    if (!task) {
+      reset();
+      return;
+    }
     try {
       const invoiceTaskInput = parseInvoiceTaskInput(task);
       if (!invoiceTaskInput) return;
@@ -116,17 +116,14 @@ export default function SendInvoiceToPatientDialog({
       // Sync Tiptap editors
       smsEditorRef.current?.commands.setContent(textToTiptapContent(smsTemplate));
       memoEditorRef.current?.commands.setContent(textToTiptapContent(memoTemplate));
-
-      setDisableAllFields(false);
     } catch {
       /* empty */
     }
   }, [task, reset, configData]);
 
-  const handleSubmitWrapped = (data: SendInvoiceFormData): void => {
+  const handleSubmitWrapped = async (data: SendInvoiceFormData): Promise<void> => {
     if (task && task?.id) {
-      setDisableAllFields(true);
-      void onSubmit(task.id, {
+      await onSubmit(task.id, {
         dueDate: data.dueDate,
         memo: data.memo,
         smsTextMessage: data.smsTextMessage,
@@ -149,9 +146,8 @@ export default function SendInvoiceToPatientDialog({
       primary={{
         label: submitButtonName,
         loading: isSubmitting,
-        // Neither can be fixed here: the invoice is still loading or already being sent, or the
-        // responsible party has no email on file (the alert below says so).
-        disabled: disableAllFields || !responsibleParty?.email,
+        // Cannot be fixed here: the responsible party has no email on file (the alert below says so).
+        disabled: !responsibleParty?.email,
       }}
     >
       {report !== undefined ? (
@@ -213,7 +209,7 @@ export default function SendInvoiceToPatientDialog({
                 error={!!errors.amount}
                 helperText={errors.amount?.message}
                 required
-                disabled={disableAllFields}
+                disabled={isSubmitting}
               />
             )}
           />
@@ -236,7 +232,7 @@ export default function SendInvoiceToPatientDialog({
               },
             }}
             component="Picker"
-            disabled={disableAllFields}
+            disabled={isSubmitting}
             minDate={DateTime.now().plus({ days: 1 }).toISODate() ?? undefined}
           />
         </Grid>
@@ -245,8 +241,10 @@ export default function SendInvoiceToPatientDialog({
           <Controller
             name="smsTextMessage"
             control={control}
-            rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-            disabled={disableAllFields}
+            rules={{
+              required: REQUIRED_FIELD_ERROR_MESSAGE,
+              validate: (value) => !!value?.trim() || REQUIRED_FIELD_ERROR_MESSAGE,
+            }}
             render={({ field, fieldState }) => (
               <TemplateEditorField
                 label="SMS message"
@@ -254,7 +252,7 @@ export default function SendInvoiceToPatientDialog({
                 onChange={field.onChange}
                 editorRef={smsEditorRef}
                 previewValues={previewValues}
-                disabled={disableAllFields}
+                disabled={isSubmitting}
                 required
                 error={!!fieldState.error}
                 helperText={fieldState.error?.message}
@@ -267,8 +265,10 @@ export default function SendInvoiceToPatientDialog({
           <Controller
             name="memo"
             control={control}
-            rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-            disabled={disableAllFields}
+            rules={{
+              required: REQUIRED_FIELD_ERROR_MESSAGE,
+              validate: (value) => !!value?.trim() || REQUIRED_FIELD_ERROR_MESSAGE,
+            }}
             render={({ field, fieldState }) => (
               <TemplateEditorField
                 label="Invoice memo"
@@ -276,7 +276,7 @@ export default function SendInvoiceToPatientDialog({
                 onChange={field.onChange}
                 editorRef={memoEditorRef}
                 previewValues={previewValues}
-                disabled={disableAllFields}
+                disabled={isSubmitting}
                 required
                 error={!!fieldState.error}
                 helperText={fieldState.error?.message}

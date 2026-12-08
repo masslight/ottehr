@@ -1,6 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
   Button,
@@ -409,14 +408,14 @@ export default function LocationConfigPage(): ReactElement {
             </Box>
 
             <Box sx={{ mt: 2 }}>
-              <LoadingButton
+              <Button
                 variant="contained"
                 onClick={handleSave}
                 loading={updateMutation.isPending}
                 disabled={noModeSelected}
               >
                 Save
-              </LoadingButton>
+              </Button>
             </Box>
 
             {canDeleteLocation && (

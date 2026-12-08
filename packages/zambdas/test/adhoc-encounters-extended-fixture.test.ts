@@ -38,6 +38,7 @@ import {
   PROVIDER_TYPE_EXTENSION_URL,
   ROOM_EXTENSION_URL,
   SERVICE_CATEGORY_SYSTEM,
+  WORKERS_COMP_ACCOUNT_TYPE,
 } from 'utils/lib/fhir/constants';
 import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { getProviderNameWithProfession } from 'utils/lib/fhir/helpers';
@@ -46,7 +47,8 @@ import { ORDER_TYPE_CODE_SYSTEM, SERVICE_REQUEST_REQUESTED_TIME_EXTENSION_URL } 
 import { CODE_SYSTEM_SERVICE_CATEGORY_CODES } from 'utils/lib/helpers/rcm/constants';
 import { CONSENT_FORMS_CONFIG } from 'utils/lib/ottehr-config/consent-forms';
 import { patientScreeningQuestionsConfig } from 'utils/lib/ottehr-config/screening-questions';
-import { AdHocEncountersOutputSchema } from 'utils/lib/types/adhoc/datasets/encounters';
+import { layerIncludeFlags } from 'utils/lib/types/adhoc/datasets/dataset';
+import { AdHocEncountersOutputSchema, ENCOUNTER_ALL_LAYERS } from 'utils/lib/types/adhoc/datasets/encounters';
 import {
   VitalBloodPressureObservationMethod,
   VitalFieldNames,
@@ -83,10 +85,13 @@ import {
   CONTAINED_MEDICATION_ID,
   IMMUNIZATION_ORDER_CREATED_DATETIME_EXTENSION_URL,
 } from '../src/ehr/immunization/common';
-import { inHouseResults } from '../src/shared/adhoc-datasets/encounter-orders';
+import { fetchEncounterOrders, inHouseResults } from '../src/shared/adhoc-datasets/encounter-orders';
 import { fetchAdHocEncounterRows } from '../src/shared/adhoc-datasets/encounters';
+import { applyDatasetLinks, LINK_SOURCES } from '../src/shared/adhoc-datasets/links';
 import { makeNoteResource } from '../src/shared/chart-data';
 import { makeExamObservationResource, makeObservationResource } from '../src/shared/chart-data';
+
+process.env.ADHOC_SYNC_PAGES = '0';
 
 // Fixture tests for the Encounters layers that reuse the app's own mappers (tracking-board orders, chart
 // sections, visit-note signatures, tracking-board paperwork). The stubbed Oystehr serves each async-bulk
@@ -224,6 +229,40 @@ const accountEmployer: FhirResource = {
   type: [
     { coding: [{ system: FHIR_EXTENSION.Organization.organizationType.url, code: 'occupational-medicine-employer' }] },
   ],
+};
+
+const workersCompAccount: FhirResource = {
+  resourceType: 'Account',
+  id: 'acct-wc',
+  status: 'active',
+  type: WORKERS_COMP_ACCOUNT_TYPE,
+  subject: [{ reference: 'Patient/pat-1' }],
+  owner: { reference: 'Organization/emp-wc' },
+  coverage: [{ coverage: { reference: 'Coverage/cov-wc' } }],
+};
+
+const workersCompCoverage: FhirResource = {
+  resourceType: 'Coverage',
+  id: 'cov-wc',
+  status: 'active',
+  beneficiary: { reference: 'Patient/pat-1' },
+  payor: [{ reference: 'Organization/wc-carrier' }],
+  class: [{ type: { coding: [{ code: 'plan' }] }, value: 'WC001' }],
+};
+
+const workersCompCarrier: FhirResource = {
+  resourceType: 'Organization',
+  id: 'wc-carrier',
+  name: 'Liberty Mutual',
+  type: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/organization-type', code: 'pay' }] }],
+  identifier: [{ system: 'https://identifiers.fhir.oystehr.com/rcm-payer-id', value: 'WC001' }],
+};
+
+const workersCompEmployer: FhirResource = {
+  resourceType: 'Organization',
+  id: 'emp-wc',
+  name: 'Globex Industries',
+  type: [{ coding: [{ system: FHIR_EXTENSION.Organization.organizationType.url, code: 'workers-comp-employer' }] }],
 };
 
 const preOpEmployer: FhirResource = { resourceType: 'Organization', id: 'emp-preop', name: 'City Hospital' };
@@ -581,6 +620,8 @@ const vitals: Observation[] = [
   ),
   vital('enc-1', { field: VitalFieldNames.VitalWeight, value: 70 }, '2026-07-01T14:07:00.000Z'),
   vital('enc-1', { field: VitalFieldNames.VitalHeight, value: 170 }, '2026-07-01T14:07:00.000Z'),
+  vital('enc-1', { field: VitalFieldNames.VitalHeadCircumference, value: 41.55 }, '2026-07-01T14:07:00.000Z'),
+  vital('enc-1', { field: VitalFieldNames.VitalHeadCircumference, value: 43.84 }, '2026-07-01T14:09:00.000Z'),
   vital(
     'enc-1',
     {
@@ -856,7 +897,15 @@ const resourcesByJob: Record<string, FhirResource[]> = {
   ServiceRequest: [procedureRequest, externalLabRequest, nursingRequest, completedNursingRequest, dispositionFollowUp],
   HealthcareService: [group],
   Observation: [...vitals, booleanScreeningAnswer, ...examObservations],
-  Patient: [patient, occMedAccount, accountEmployer],
+  Patient: [
+    patient,
+    occMedAccount,
+    accountEmployer,
+    workersCompAccount,
+    workersCompEmployer,
+    workersCompCoverage,
+    workersCompCarrier,
+  ],
   Organization: [preOpEmployer],
   MedicationAdministration: [
     vaccineOrder('ma-tdap', 'Tdap', 'in-progress'),
@@ -883,6 +932,7 @@ const resourcesByJob: Record<string, FhirResource[]> = {
     attending,
   ],
 };
+resourcesByJob.Encounter ??= (resourcesByJob.Appointment ?? []).filter((r) => r.resourceType === 'Encounter');
 
 // Searches sharing a resource type are told apart by what they ask for.
 const jobIdFor = (resourceType: string, params: { name: string; value: string }[]): string => {
@@ -1081,6 +1131,15 @@ describe('ad-hoc Encounters: layers mapped with the app mappers (fixture)', () =
     expect(rows.find((r) => r.appointmentId === 'appt-2')?.occupationalMedicineEmployer).toBe('City Hospital');
   });
 
+  it("employer: the patient's workers' comp employer, as the face sheet prints it", async () => {
+    const rows = await fetchAdHocEncounterRows(fakeOystehr, { dateRange, includeEmployer: true });
+    expect(issuesOf(AdHocEncountersOutputSchema.safeParse({ encounters: rows }))).toEqual([]);
+    expect(rows.find((r) => r.appointmentId === 'appt-1')).toMatchObject({
+      workersCompEmployer: 'Globex Industries',
+      workersCompCarrier: 'Liberty Mutual',
+    });
+  });
+
   it('vitals: every unit the chart shows, how each reading was taken, vision and LMP', async () => {
     const rows = await fetchAdHocEncounterRows(fakeOystehr, { dateRange, includeVitals: true });
     expect(issuesOf(AdHocEncountersOutputSchema.safeParse({ encounters: rows }))).toEqual([]);
@@ -1093,9 +1152,11 @@ describe('ad-hoc Encounters: layers mapped with the app mappers (fixture)', () =
       // the same readings in the chart's other units
       temperatureC: 37,
       temperatureCReadings: [37],
-      weightLbs: 154.3,
+      weightLbs: 154.32,
       heightInches: 66.93,
       heightFeetInches: `5'7"`,
+      headCircumferenceCm: 43.8,
+      headCircumferenceInches: 17.26,
       temperatureMethod: 'Oral',
       heartRateMethod: 'Sitting',
       bloodPressureMethod: 'Standing',
@@ -1135,6 +1196,8 @@ describe('ad-hoc Encounters: layers mapped with the app mappers (fixture)', () =
       temperatureC: null,
       temperatureMethod: null,
       heightFeetInches: '',
+      headCircumferenceCm: null,
+      headCircumferenceInches: null,
       visionOptions: [],
       lastMenstrualPeriod: null,
       lastMenstrualPeriodUnsure: null,
@@ -1143,6 +1206,36 @@ describe('ad-hoc Encounters: layers mapped with the app mappers (fixture)', () =
       vitalsRecordedBy: ['Ivy Lee'],
       vitalsFirstRecordedAt: '2026-07-01T13:01:00.000Z',
     });
+  });
+
+  it('vitals: BMI only from 24 months at the visit', async () => {
+    const teenRows = await fetchAdHocEncounterRows(fakeOystehr, { dateRange, includeVitals: true });
+    expect(teenRows.find((r) => r.appointmentId === 'appt-1')?.bmi).toBe(24.2);
+
+    const adultBirthDate = patient.birthDate;
+    patient.birthDate = '2025-01-01';
+    try {
+      const infantRows = await fetchAdHocEncounterRows(fakeOystehr, { dateRange, includeVitals: true });
+      expect(infantRows.find((r) => r.appointmentId === 'appt-1')).toMatchObject({
+        bmi: null,
+        weightKg: 70,
+        heightCm: 170,
+      });
+    } finally {
+      patient.birthDate = adultBirthDate;
+    }
+  });
+
+  it('vitals: weight with the same 2 decimals the chart shows', async () => {
+    const weight = vitals.find((obs) => obs.id === 'vit-enc-1-vital-weight-2026-07-01T14:07:00.000Z')!;
+    const savedKg = weight.valueQuantity!.value;
+    weight.valueQuantity!.value = 3.248;
+    try {
+      const rows = await fetchAdHocEncounterRows(fakeOystehr, { dateRange, includeVitals: true });
+      expect(rows.find((r) => r.appointmentId === 'appt-1')).toMatchObject({ weightKg: 3.25, weightLbs: 7.16 });
+    } finally {
+      weight.valueQuantity!.value = savedKg;
+    }
   });
 
   it('scheduled follow-up: a visit of its own — status, start, lock and signer like any visit', async () => {
@@ -1396,14 +1489,115 @@ describe('ad-hoc Encounters: layers mapped with the app mappers (fixture)', () =
             unit: 'mg/dL',
             result: { entry: '95', interpretationCode: 'N' },
           },
+          {
+            componentName: 'TcB',
+            dataType: 'Quantity',
+            unit: 'mg/dL',
+            result: { entry: '12.5' },
+          },
           { componentName: 'Comment', dataType: 'string' },
         ],
       },
     } as unknown as DataEntryTestItem;
     expect(inHouseResults(labDetails)).toEqual({
-      resultComponents: ['Strep A', 'Glucose'],
-      resultValues: ['Positive', '95 mg/dL'],
-      resultInterpretations: ['A', 'N'],
+      resultComponents: ['Strep A', 'Glucose', 'TcB'],
+      resultValues: ['Positive', '95 mg/dL', '12.5 mg/dL'],
+      resultInterpretations: ['A', 'N', ''],
     });
+  });
+
+  it('labs and nursing at scale: each order is matched to its own resources only, in linear time', async () => {
+    const COPIES = 1500;
+    const orderResources = resourcesByJob['ServiceRequest:orders'].filter((r) => r.resourceType !== 'Practitioner');
+    const renamed = new Set([...orderResources.map((r) => r.id!), 'enc-1', 'enc-2']);
+    const copy = <T extends FhirResource>(resource: T, i: number): T => {
+      let text = JSON.stringify(resource);
+      for (const id of renamed) text = text.replace(new RegExp(`(["/])${id}"`, 'g'), `$1${id}~${i}"`);
+      return JSON.parse(text);
+    };
+    const encounters = [signedEncounter, cancelledEncounter];
+    const practitioners = [attending, intakeNurse, supervisor];
+    const run = async (orders: FhirResource[], forEncounters: Encounter[]): Promise<Map<string, unknown>> => {
+      resourcesByJob['scaled-orders'] = [...orders, attending];
+      const oystehr = {
+        fhir: {
+          search: async ({
+            resourceType,
+            params,
+          }: {
+            resourceType: string;
+            params: { name: string; value: string }[];
+          }) => ({
+            jobId: jobIdFor(resourceType, params ?? []) === 'ServiceRequest:orders' ? 'scaled-orders' : 'none',
+            contentLocation: '',
+            mode: 'bulk',
+          }),
+          waitForAsyncJob: async (jobId: string) => ({ status: 200, mode: 'bulk', manifest: manifestFor(jobId) }),
+        },
+      } as unknown as Oystehr;
+      return fetchEncounterOrders(oystehr, {
+        encounters: forEncounters,
+        practitioners,
+        environment: 'test',
+        includeLabs: true,
+        includeNursing: true,
+      });
+    };
+
+    const original = await run(orderResources, encounters);
+    expect(original.get('enc-1')).toBeDefined();
+
+    const startedAt = Date.now();
+    const scaled = await run(
+      Array.from({ length: COPIES }, (_, i) => orderResources.map((r) => copy(r, i))).flat(),
+      Array.from({ length: COPIES }, (_, i) => encounters.map((e) => copy(e, i))).flat()
+    );
+    console.log(`[test] ${COPIES} copies of the fixture's orders mapped in ${Date.now() - startedAt} ms`);
+
+    for (let i = 0; i < COPIES; i++) {
+      expect(scaled.get(`enc-1~${i}`)).toEqual(original.get('enc-1'));
+      expect(scaled.get(`enc-2~${i}`)).toEqual(original.get('enc-2'));
+    }
+    delete resourcesByJob['scaled-orders'];
+  }, 120_000);
+
+  it('linked claim columns: the host builder ignores the link flags, and joined rows parse with the real schema', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const options = { 'billing-claims.base': true, 'billing-claims.codes': true };
+    const input = { dateRange, ...layerIncludeFlags(ENCOUNTER_ALL_LAYERS, options) };
+    const hostRows = await fetchAdHocEncounterRows(fakeOystehr, input as never);
+    const claims = {
+      ...LINK_SOURCES['billing-claims'],
+      fetch: vi.fn(async () => [
+        {
+          claimId: 'claim-1',
+          encounterId: 'enc-1',
+          claimType: 'professional',
+          billed: 180,
+          allowed: 0,
+          arStage: 'insurance-payer-ar',
+          cptCodes: ['99214'],
+          icdCodes: ['J02.9'],
+        },
+      ]),
+    };
+    const rows = await applyDatasetLinks({
+      hostId: 'encounters-comprehensive',
+      hostLayers: ENCOUNTER_ALL_LAYERS,
+      rows: hostRows,
+      options,
+      ctx: {
+        oystehr: fakeOystehr,
+        billingOystehr: fakeOystehr,
+        eraReadClient: () => fakeOystehr,
+        dateRange,
+      },
+      sources: { 'billing-claims': claims },
+    });
+
+    expect(issuesOf(AdHocEncountersOutputSchema.safeParse({ encounters: rows }))).toEqual([]);
+    const signed = rows.find((r) => r.encounterId === 'enc-1')!;
+    expect(signed).toMatchObject({ claimMatched: true, claimBilled: 180, claimCptCodes: ['99214'] });
+    expect(rows.filter((r) => r.encounterId !== 'enc-1').every((r) => r.claimMatched === false)).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import { Box, Button, CircularProgress, Grid, Typography, useTheme } from '@mui/material';
+import { Box, Button, CircularProgress, GridLegacy as Grid, Typography, useTheme } from '@mui/material';
 import { Slot } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { dataTestIds } from '../constants/data-test-ids';
@@ -55,11 +55,6 @@ export function Slots({ slots, timezone, selectedSlot, setSelectedSlot, loading 
               color="primary"
               onClick={() => setSelectedSlot(slot)}
               data-testid={dataTestIds.slots.slot}
-              // Exposes the slot's local date so e2e tests can match the tracking-board
-              // date filter to it (the filter defaults to "today in the location TZ",
-              // but the first available slot may land on tomorrow when the day's
-              // schedule is past closing time).
-              data-slot-date={startDateTimezoneAdjusted.toFormat('MM/dd/yyyy')}
             >
               {startDateTimezoneAdjusted.toFormat('h:mm a')}
             </Button>

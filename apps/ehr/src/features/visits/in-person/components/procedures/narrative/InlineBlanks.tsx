@@ -11,6 +11,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  ListSubheader,
   Paper,
   Popper,
   SxProps,
@@ -46,6 +47,7 @@ import { sentenceValue } from './sentenceValue';
 export interface BlankOption {
   value: string;
   label: string;
+  group?: string;
 }
 
 const SEARCH_THRESHOLD = 8;
@@ -79,8 +81,20 @@ const ghostSx = (theme: Theme): Record<string, unknown> => ({
   '&:hover': { backgroundColor: theme.palette.action.hover, color: theme.palette.text.primary },
 });
 
-const ReadOnlyBlank: FC<{ label: string; value?: string }> = ({ label, value }) => (
-  <Box component="span" sx={(theme) => (value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' })}>
+const ReadOnlyBlank: FC<{ label: string; value?: string; dataTestId?: string; multiline?: boolean }> = ({
+  label,
+  value,
+  dataTestId,
+  multiline,
+}) => (
+  <Box
+    component="span"
+    data-testid={dataTestId}
+    sx={(theme) => ({
+      ...(value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' }),
+      ...(multiline && { whiteSpace: 'pre-wrap' }),
+    })}
+  >
     {value || `[${label}]`}
   </Box>
 );
@@ -117,7 +131,7 @@ export const BlankButton: FC<BlankButtonProps> = ({
   invalid,
   describedBy,
 }) => {
-  if (readOnly) return <ReadOnlyBlank label={label} value={value} />;
+  if (readOnly) return <ReadOnlyBlank label={label} value={value} dataTestId={dataTestId} />;
   // An inline span rather than <button>: a long value then wraps across lines like the surrounding text.
   return (
     <Box
@@ -161,6 +175,8 @@ export const BlankButton: FC<BlankButtonProps> = ({
 interface PopoverBlankProps extends Omit<BlankButtonProps, 'onClick'> {
   /** Popover heading; defaults to the blank's label. */
   title?: string;
+  hideTitle?: boolean;
+  paperSx?: SxProps<Theme>;
   children: (close: () => void) => ReactNode;
   onClose?: () => void;
 }
@@ -203,7 +219,7 @@ const POPOVER_MODIFIERS = [{ name: 'preventOverflow', options: { padding: 8 } }]
 
 /** Non-modal on purpose: a modal popover's backdrop swallowed the first click on Save / Clear Form /
  * another blank. Here the click away closes the popover and still reaches its target. */
-export const PopoverBlank: FC<PopoverBlankProps> = ({ title, children, onClose, ...blank }) => {
+export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx, children, onClose, ...blank }) => {
   const popupId = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   // Focus moves into the paper only after Popper has placed it: focusing earlier opens an autocomplete
@@ -270,16 +286,23 @@ export const PopoverBlank: FC<PopoverBlankProps> = ({ title, children, onClose, 
               onKeyDown={navigateChoices}
               elevation={8}
               data-testid={dataTestIds.documentProcedurePage.blankPopover}
-              sx={{
-                width: 'max-content',
-                minWidth: 'min(280px, calc(100vw - 32px))',
-                maxWidth: 'min(400px, calc(100vw - 32px))',
-                maxHeight: 'min(360px, calc(100dvh - 32px))',
-                overflow: 'auto',
-                p: 1,
-              }}
+              sx={[
+                {
+                  width: 'max-content',
+                  minWidth: 'min(280px, calc(100vw - 32px))',
+                  maxWidth: 'min(400px, calc(100vw - 32px))',
+                  maxHeight: 'min(360px, calc(100dvh - 32px))',
+                  overflow: 'auto',
+                  p: 1,
+                },
+                ...(Array.isArray(paperSx) ? paperSx : [paperSx]),
+              ]}
             >
-              <Typography sx={{ fontSize: '12px', fontWeight: 700, px: 1, py: 0.5 }}>{title ?? blank.label}</Typography>
+              {!hideTitle && (
+                <Typography sx={{ fontSize: '12px', fontWeight: 700, px: 1, py: 0.5 }}>
+                  {title ?? blank.label}
+                </Typography>
+              )}
               {children(close)}
             </Paper>
           </ClickAwayListener>
@@ -328,8 +351,10 @@ interface SelectBlankProps {
   need?: boolean;
   /** Offers "Clear" at the end of the list, as the old dropdown's clear button did. */
   clearable?: boolean;
+  emptyText?: string;
   dataTestId?: string;
   helperText?: string;
+  verbatim?: boolean;
 }
 
 export const SelectBlank: FC<SelectBlankProps> = ({
@@ -341,10 +366,12 @@ export const SelectBlank: FC<SelectBlankProps> = ({
   readOnly,
   need,
   clearable,
+  emptyText,
   dataTestId,
   helperText,
   otherValue,
   onOtherChange,
+  verbatim,
 }) => {
   const [filter, setFilter] = useState('');
   const all = withSavedValues(options, value === undefined ? [] : [value]);
@@ -358,8 +385,8 @@ export const SelectBlank: FC<SelectBlankProps> = ({
       value={
         value === OTHER && onOtherChange
           ? otherValue?.trim() || display
-          : display === undefined
-          ? undefined
+          : display === undefined || verbatim
+          ? display
           : sentenceValue(display)
       }
       need={need}
@@ -388,19 +415,30 @@ export const SelectBlank: FC<SelectBlankProps> = ({
             />
           )}
           <List dense disablePadding role="listbox" aria-label={title ?? label}>
-            {shown.map((option) => (
-              <ListItemButton
-                key={option.value}
-                role="option"
-                selected={option.value === value}
-                aria-selected={option.value === value}
-                onClick={() => {
-                  if (option.value !== value) onChange(option.value);
-                  if (option.value !== OTHER || !onOtherChange) close();
-                }}
-              >
-                <ListItemText primary={option.label} />
-              </ListItemButton>
+            {shown.length === 0 && emptyText && (
+              <Typography sx={{ fontSize: '14px', color: 'text.secondary', fontStyle: 'italic', px: 1, py: 0.5 }}>
+                {emptyText}
+              </Typography>
+            )}
+            {shown.map((option, i) => (
+              <Fragment key={option.value}>
+                {option.group && option.group !== shown[i - 1]?.group && (
+                  <ListSubheader disableSticky sx={{ lineHeight: '32px', fontWeight: 700, color: 'text.primary' }}>
+                    {option.group}
+                  </ListSubheader>
+                )}
+                <ListItemButton
+                  role="option"
+                  selected={option.value === value}
+                  aria-selected={option.value === value}
+                  onClick={() => {
+                    if (option.value !== value) onChange(option.value);
+                    if (option.value !== OTHER || !onOtherChange) close();
+                  }}
+                >
+                  <ListItemText primary={option.label} />
+                </ListItemButton>
+              </Fragment>
             ))}
             {clearable && value !== undefined && (
               <ListItemButton
@@ -460,7 +498,7 @@ export const MultiBlank: FC<MultiBlankProps> = ({
         : sentenceValue(all.find((option) => option.value === v)?.label ?? v)
     )
   );
-  if (readOnly) return <ReadOnlyBlank label={label} value={display || undefined} />;
+  if (readOnly) return <ReadOnlyBlank label={label} value={display || undefined} dataTestId={dataTestId} />;
   return (
     <PopoverBlank
       label={ghost ? `+ ${label}` : label}
@@ -555,6 +593,8 @@ interface TextBlankProps {
   max?: number;
   step?: number;
   width?: string;
+  /** Free text that wraps onto more lines and grows as it is typed (text only). */
+  multiline?: boolean;
   dataTestId?: string;
   invalid?: boolean;
   describedBy?: string;
@@ -573,16 +613,19 @@ export const TextBlank: FC<TextBlankProps> = ({
   max,
   step,
   width,
+  multiline,
   dataTestId,
   invalid,
   describedBy,
 }) => {
   const text = value === undefined ? '' : String(value);
-  if (readOnly) return <ReadOnlyBlank label={label} value={text} />;
+  const grows = multiline && kind === 'text';
+  if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} multiline={grows} />;
   const placeholder = placeholderProp ?? label;
   return (
     <InputBase
-      type={kind}
+      type={grows ? undefined : kind}
+      multiline={grows}
       value={text}
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
@@ -609,6 +652,16 @@ export const TextBlank: FC<TextBlankProps> = ({
             ...(text ? { ...filledSx(theme), padding: '1px 2px' } : {}),
             ...(kind === 'number' ? numberInputSx : {}),
           },
+          // The textarea takes the input's look, its first line on the sentence's baseline.
+          ...(grows
+            ? {
+                '& textarea': {
+                  ...(inline['& input'] as Record<string, unknown>),
+                  ...(text ? { ...filledSx(theme), padding: '1px 2px' } : {}),
+                },
+                verticalAlign: 'baseline',
+              }
+            : {}),
           maxWidth: '100%',
           // The box hugs its content: the placeholder at first, then whatever is typed.
           width: width ?? `calc(${(text || placeholder).length + 1}ch + 8px)`,
@@ -636,7 +689,7 @@ export const DateTimeBlank: FC<DateTimeBlankProps> = ({ kind, label, value, onCh
       ? value.toLocaleString(DateTime.DATE_MED)
       : value.toLocaleString(DateTime.TIME_SIMPLE)
     : undefined;
-  if (readOnly) return <ReadOnlyBlank label={label} value={display} />;
+  if (readOnly) return <ReadOnlyBlank label={label} value={display} dataTestId={dataTestId} />;
   const Picker = kind === 'date' ? DatePicker : TimePicker;
   return (
     <LocalizationProvider dateAdapter={AdapterLuxon}>
@@ -668,7 +721,7 @@ export const DateTimeBlank: FC<DateTimeBlankProps> = ({ kind, label, value, onCh
                   ...(inline['& input'] as Record<string, unknown>),
                   flex: 'none',
                   minWidth: 0,
-                  width: display ? (kind === 'date' ? '11ch' : '8ch') : `${label.length}ch`,
+                  width: `${Math.max(display ? 0 : label.length, kind === 'date' ? 11 : 8)}ch`,
                 },
                 '& .MuiInputAdornment-root': { ml: 0, flex: 'none', height: 'auto' },
                 // MuiIconButton-edgeEnd sets margin-right: -12px, which pushed the icon over the next word.
@@ -734,7 +787,8 @@ const JOIN = '\u2060';
 /** Inputs and pickers are atomic inlines: browsers may still break right after them, joiner or not, so
  * those blanks and their punctuation share a no-break wrapper. Text blanks keep wrapping internally. */
 const isAtomicBlank = (node: ReactNode): boolean =>
-  isValidElement(node) && (node.type === TextBlank || node.type === DateTimeBlank || node.type === ClockTimeBlank);
+  isValidElement<{ multiline?: boolean }>(node) &&
+  ((node.type === TextBlank && !node.props.multiline) || node.type === DateTimeBlank || node.type === ClockTimeBlank);
 
 /** Flattens fragments and keeps punctuation with its blank: a trailing ". " or ")" is joined to the
  * blank before it and an opening "(" to the blank after it, so a line never starts with a full stop or

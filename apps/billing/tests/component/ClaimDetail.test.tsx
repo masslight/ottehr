@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
@@ -11,7 +12,7 @@ import {
 } from 'utils/lib/types/data/billing/billing.types';
 import { AR_STAGE, emptyClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROVISIONAL_BALANCE_HINT } from '../../src/constants/claimStatus';
+import { PROVISIONAL_BALANCE_HINT, UNDETERMINED_PATIENT_RESP_HINT } from '../../src/constants/claimStatus';
 import ClaimDetail, { InsuranceSection } from '../../src/pages/ClaimDetail';
 
 const {
@@ -66,6 +67,7 @@ vi.mock('../../src/hooks/useAppClients', () => ({
     oystehrZambda: oystehrZambdaStub,
   }),
 }));
+vi.mock('../../src/hooks/useInvoicingInBillingApp', () => ({ useInvoicingInBillingApp: () => false }));
 
 const { enqueueSnackbarMock } = vi.hoisted(() => ({ enqueueSnackbarMock: vi.fn() }));
 
@@ -99,6 +101,8 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   patientGender: 'female',
   patientId: 'patient-1',
   patientOriginalId: 'patient-orig-1',
+  patientClinicalId: 'patient-clinical-1',
+  patientFriendlyId: 'PID-1',
   patientAddress: '',
   patientAddressParts: emptyAddressParts,
   coverageFhirId: '',
@@ -147,8 +151,9 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   billed: 0,
   allowed: 0,
   insurancePaid: 0,
-  patientResp: 0,
+  patientResp: null,
   patientPaid: 0,
+  nioPaid: 0,
   writeOffsTotal: 0,
   balance: 0,
   adjudicated: false,
@@ -156,7 +161,9 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   remits: [],
   insurancePayments: [],
   patientPayments: [],
+  nioPayments: [],
   writeOffs: [],
+  invoices: [],
   otherClaims: [],
   tags: [],
   pcn: '',
@@ -226,13 +233,22 @@ const cellTexts = (row: HTMLElement | null): (string | null)[] => {
 };
 
 function renderDetail(): void {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
   render(
-    <MemoryRouter initialEntries={['/claims/claim-1']}>
-      <Routes>
-        <Route path="/claims/:id" element={<ClaimDetail />} />
-        <Route path="/eras/:id" element={<div>ERA page</div>} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/claims/claim-1']}>
+        <Routes>
+          <Route path="/claims/:id" element={<ClaimDetail />} />
+          <Route path="/eras/:id" element={<div>ERA page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -245,6 +261,13 @@ describe('ClaimDetail — payer links', () => {
   ] as const)(
     'links %s payer %s only when its identity is available',
     async (coverageType, payorId, payorFhirId, href) => {
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+          },
+        },
+      });
       getBillingCoverageMock.mockResolvedValue({
         id: 'coverage-1',
         status: 'active',
@@ -255,14 +278,16 @@ describe('ClaimDetail — payer links', () => {
       } satisfies BillingCoverageOption);
       render(
         <MemoryRouter>
-          <InsuranceSection
-            coverageType={coverageType}
-            getCoverageIdFromClaim={() => 'coverage-1'}
-            claim={makeClaim(AR_STAGE.insurancePayer)}
-            updateResource={vi.fn()}
-            showAddButton={false}
-            onAdd={vi.fn()}
-          />
+          <QueryClientProvider client={queryClient}>
+            <InsuranceSection
+              coverageType={coverageType}
+              getCoverageIdFromClaim={() => 'coverage-1'}
+              claim={makeClaim(AR_STAGE.insurancePayer)}
+              updateResource={vi.fn()}
+              showAddButton={false}
+              onAdd={vi.fn()}
+            />
+          </QueryClientProvider>
         </MemoryRouter>
       );
 
@@ -912,6 +937,15 @@ describe('ClaimDetail — service line remit details', () => {
     expect(within(totals).getByText('-$20.00')).toBeInTheDocument();
   });
 
+  it('shows patient responsibility as unknown while no remit has reported it', async () => {
+    getBillingClaimDetailMock.mockResolvedValue(claimWithRemits({ patientResp: null }));
+    renderDetail();
+    await openRemitsTab();
+
+    const totals = await screen.findByRole('group', { name: 'Remit totals' });
+    expect(within(totals).getByText('Unknown')).toBeInTheDocument();
+  });
+
   it('shows the service lines as before when no ERA is matched', async () => {
     getBillingClaimDetailMock.mockResolvedValue(claimWithRemits({ remits: [], insurancePayments: [] }));
     renderDetail();
@@ -1002,6 +1036,116 @@ describe('ClaimDetail — run rules engine button', () => {
     );
   });
 
+  describe('correction and void submissions without a stored PCCN', () => {
+    const openSubmitDialog = async (): Promise<HTMLElement> => {
+      getBillingClaimDetailMock.mockResolvedValue(makeClaim(AR_STAGE.insurancePayer));
+      runBillingRulesEngineMock.mockResolvedValue({
+        results: [{ claimId: 'claim-1', taskId: 'task-1', engine: 'claim-submission' }],
+      });
+      renderDetail();
+      fireEvent.click(await screen.findByRole('button', { name: 'Submit Claim' }));
+      return screen.findByRole('dialog');
+    };
+    const pccnField = (dialog: HTMLElement): HTMLElement =>
+      within(dialog).getByRole('textbox', { name: /Payer Claim Control Number/ });
+
+    it.each(['Correction', 'Void Claim'] as const)('allows %s and blocks submitting without a PCCN', async (label) => {
+      const dialog = await openSubmitDialog();
+
+      const radio = within(dialog).getByRole('radio', { name: label });
+      expect(radio).toBeEnabled();
+      fireEvent.click(radio);
+
+      expect(pccnField(dialog)).toHaveValue('');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Run rules' }));
+
+      expect(await within(dialog).findByText('Payer Claim Control Number is required')).toBeInTheDocument();
+      expect(runBillingRulesEngineMock).not.toHaveBeenCalled();
+    });
+
+    it('blocks a whitespace-only PCCN', async () => {
+      const dialog = await openSubmitDialog();
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Correction' }));
+      fireEvent.change(pccnField(dialog), { target: { value: '   ' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Run rules' }));
+
+      expect(await within(dialog).findByText('Payer Claim Control Number is required')).toBeInTheDocument();
+      expect(runBillingRulesEngineMock).not.toHaveBeenCalled();
+    });
+
+    it('submits the PCCN without surrounding whitespace', async () => {
+      const dialog = await openSubmitDialog();
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Correction' }));
+      fireEvent.change(pccnField(dialog), { target: { value: '  PCCN-123  ' } });
+      expect(pccnField(dialog)).toHaveValue('PCCN-123');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Run rules' }));
+
+      await waitFor(() =>
+        expect(runBillingRulesEngineMock).toHaveBeenCalledWith(
+          {},
+          {
+            claimIds: ['claim-1'],
+            skipRules: false,
+            submissionType: 'correction',
+            submissionInsurance: 'primary',
+            payerClaimControlNumber: 'PCCN-123',
+          }
+        )
+      );
+    });
+
+    it.each([
+      ['Correction', 'correction'],
+      ['Void Claim', 'void'],
+    ] as const)('submits %s with the entered PCCN once valid', async (label, submissionType) => {
+      const dialog = await openSubmitDialog();
+      fireEvent.click(within(dialog).getByRole('radio', { name: label }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Run rules' }));
+      expect(await within(dialog).findByText('Payer Claim Control Number is required')).toBeInTheDocument();
+
+      fireEvent.change(pccnField(dialog), { target: { value: 'PCCN-123' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Run rules' }));
+
+      await waitFor(() =>
+        expect(runBillingRulesEngineMock).toHaveBeenCalledWith(
+          {},
+          {
+            claimIds: ['claim-1'],
+            skipRules: false,
+            submissionType,
+            submissionInsurance: 'primary',
+            payerClaimControlNumber: 'PCCN-123',
+          }
+        )
+      );
+      expect(runBillingRulesEngineMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the PCCN requirement when switching back to New Submission', async () => {
+      const dialog = await openSubmitDialog();
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Correction' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Run rules' }));
+      expect(await within(dialog).findByText('Payer Claim Control Number is required')).toBeInTheDocument();
+
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'New Submission' }));
+      expect(within(dialog).queryByRole('textbox', { name: /Payer Claim Control Number/ })).not.toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Run rules' }));
+
+      await waitFor(() =>
+        expect(runBillingRulesEngineMock).toHaveBeenCalledWith(
+          {},
+          {
+            claimIds: ['claim-1'],
+            skipRules: false,
+            submissionType: 'new',
+            submissionInsurance: 'primary',
+            payerClaimControlNumber: undefined,
+          }
+        )
+      );
+    });
+  });
+
   it('runs the pre-invoice rules through the Prepare for invoice dialog', async () => {
     getBillingClaimDetailMock.mockResolvedValue(makeClaim(AR_STAGE.nonInsurancePayer));
     runBillingRulesEngineMock.mockResolvedValue({
@@ -1050,12 +1194,22 @@ describe('ClaimDetail — patient payments', () => {
           method: 'card',
           description: 'partial refund',
           status: 'active',
+          outcome: 'complete',
+        },
+        {
+          paymentNoticeId: 'pn-3',
+          paymentDate: '2026-07-12',
+          amount: -5,
+          method: 'card',
+          description: 'refund awaiting stripe',
+          status: 'active',
+          outcome: 'queued',
         },
       ],
     });
     renderDetail();
 
-    const paymentsTab = await screen.findByRole('tab', { name: 'Patient Payments & Write-offs' });
+    const paymentsTab = await screen.findByRole('tab', { name: 'Payments & Write-offs' });
     fireEvent.click(paymentsTab);
 
     const paymentRow = (await screen.findByText('check collected at front desk')).closest('tr');
@@ -1063,23 +1217,80 @@ describe('ClaimDetail — patient payments', () => {
     const paymentCells = within(paymentRow as HTMLElement)
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
-    expect(paymentCells).toEqual(['07/10/2026', 'check', 'check collected at front desk', '1234', 'active', '$60.00']);
+    expect(paymentCells).toEqual(['07/10/2026', 'check', 'check collected at front desk', '1234', 'Paid', '$60.00']);
 
     const refundRow = (await screen.findByText('partial refund')).closest('tr');
     const refundCells = within(refundRow as HTMLElement)
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
-    expect(refundCells).toEqual(['07/11/2026', 'card', 'partial refund', '-', 'active', '-$20.00']);
+    expect(refundCells).toEqual(['07/11/2026', 'card', 'partial refund', '-', 'Refunded', '-$20.00']);
+
+    const pendingRefundRow = screen.getByText('refund awaiting stripe').closest('tr');
+    const pendingRefundCells = within(pendingRefundRow as HTMLElement)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+    expect(pendingRefundCells).toEqual([
+      '07/12/2026',
+      'card',
+      'refund awaiting stripe',
+      '-',
+      'Refund pending',
+      '-$5.00',
+    ]);
   });
 
   it('shows the empty state when the claim has no patient payments', async () => {
     getBillingClaimDetailMock.mockResolvedValue(makeClaim(AR_STAGE.patient));
     renderDetail();
 
-    const paymentsTab = await screen.findByRole('tab', { name: 'Patient Payments & Write-offs' });
+    const paymentsTab = await screen.findByRole('tab', { name: 'Payments & Write-offs' });
     fireEvent.click(paymentsTab);
 
     expect(await screen.findByText('No patient payments yet')).toBeInTheDocument();
+    expect(screen.queryByText('NIO Payments')).not.toBeInTheDocument();
+  });
+
+  it("lists the claim's share of NIO invoice payments apart from patient payments", async () => {
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.nonInsurancePayer),
+      nonInsurancePayerFhirId: 'nio-1',
+      nioPayments: [
+        {
+          paymentNoticeId: 'pn-nio',
+          invoiceId: 'invoice-1',
+          paymentDate: '2026-07-20',
+          amount: 150,
+          method: 'wire',
+          reference: 'WIRE-88',
+          status: 'active',
+        },
+      ],
+    });
+    renderDetail();
+
+    const paymentsTab = await screen.findByRole('tab', { name: 'Payments & Write-offs' });
+    fireEvent.click(paymentsTab);
+
+    const invoiceLink = await screen.findByRole('link', { name: 'View invoice' });
+    expect(invoiceLink).toHaveAttribute('href', '/invoices/invoice-1');
+    const nioCells = within(invoiceLink.closest('tr') as HTMLElement)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+    expect(nioCells).toEqual(['07/20/2026', 'Wire', 'WIRE-88', 'View invoice', 'Paid', '$150.00']);
+    expect(screen.getByText('No patient payments yet')).toBeInTheDocument();
+  });
+
+  it('shows what the NIO paid beside the balance it settled', async () => {
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.nonInsurancePayer),
+      billed: 150,
+      nioPaid: 150,
+      balance: 0,
+    });
+    renderDetail();
+
+    const nioPaidLabel = await screen.findByText('NIO Paid');
+    expect(nioPaidLabel.parentElement?.parentElement).toHaveTextContent('NIO Paid$150.00');
   });
 });
 
@@ -1098,15 +1309,29 @@ describe('ClaimDetail — provisional balance indicator', () => {
     expect(await screen.findByRole('img', { name: PROVISIONAL_BALANCE_HINT })).toBeInTheDocument();
   });
 
-  it('does not flag the balance once the claim is adjudicated', async () => {
+  it('flags the balance as provisional when remits came back but none reported patient responsibility', async () => {
+    // e.g. a CO-B16 denial: the open balance may still be the payer's
     getBillingClaimDetailMock.mockResolvedValue({
       ...makeClaim(AR_STAGE.patient),
       adjudicated: true,
+      patientResp: null,
+    });
+    renderDetail();
+
+    expect(await screen.findByRole('img', { name: UNDETERMINED_PATIENT_RESP_HINT })).toBeInTheDocument();
+  });
+
+  it('does not flag the balance once a remit reports patient responsibility', async () => {
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.patient),
+      adjudicated: true,
+      patientResp: 0,
     });
     renderDetail();
 
     await screen.findAllByText('Jane Doe');
     expect(screen.queryByRole('img', { name: PROVISIONAL_BALANCE_HINT })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: UNDETERMINED_PATIENT_RESP_HINT })).not.toBeInTheDocument();
   });
 });
 
@@ -1210,7 +1435,8 @@ describe('ClaimDetail: notes drawer', () => {
     fireEvent.change(draft, { target: { value: 'draft for the first claim' } });
     await user.click(screen.getByRole('button', { name: 'Close' }));
 
-    await user.click(screen.getByRole('tab', { name: 'Other Claims' }));
+    // the page behind the drawer stays hidden from the accessibility tree until the drawer has slid out
+    await user.click(await screen.findByRole('tab', { name: 'Other Claims' }));
     await user.click(await screen.findByText('claim-2'));
 
     await user.click(await screen.findByRole('button', { name: 'Notes' }));

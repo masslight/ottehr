@@ -36,11 +36,18 @@ interface ScannerModalProps {
   onClose: () => void;
   outputFormat?: ScannerOutputFormat; // 'pdf' for single PDF, 'png' for multiple PNGs
   onScanComplete?: (fileBlob: Blob | Blob[], fileName: string) => void;
+  validateFileName?: (fileName: string) => string | undefined;
 }
 
 const SCANNER_CONTAINER_ID = 'dynamsoft-scanner-container';
 
-export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputFormat = 'pdf', onScanComplete }) => {
+export const ScannerModal: FC<ScannerModalProps> = ({
+  open,
+  onClose,
+  outputFormat = 'pdf',
+  onScanComplete,
+  validateFileName,
+}) => {
   const {
     isInitialized,
     isScanning,
@@ -79,6 +86,8 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
     const timestamp = new Date().getTime();
     return `scanned-document-${timestamp}`;
   });
+
+  const fileNameError = !fileName.trim() ? 'File name is required' : validateFileName?.(fileName.trim());
 
   // Loading state for save operation
   const [isSaving, setIsSaving] = useState(false);
@@ -123,9 +132,9 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
 
   const handleSaveAndClose = async (): Promise<void> => {
     setSaveAttempted(true);
-    // Nothing scanned, or no file name: both are shown in the body (under the Scan button and on
-    // the File Name field).
-    if (imageCount === 0 || !fileName.trim()) {
+    // Nothing scanned, or an invalid file name: both are shown in the body (under the Scan button and
+    // on the File Name field).
+    if (imageCount === 0 || fileNameError) {
       return;
     }
 
@@ -337,8 +346,8 @@ export const ScannerModal: FC<ScannerModalProps> = ({ open, onClose, outputForma
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFileName(e.target.value)}
                 placeholder="Enter file name"
                 required
-                error={!fileName.trim()}
-                helperText={!fileName.trim() ? 'File name is required' : 'Do not include .pdf extension'}
+                error={Boolean(fileNameError)}
+                helperText={fileNameError ?? 'Do not include .pdf extension'}
                 disabled={isScanning}
               />
             </Box>

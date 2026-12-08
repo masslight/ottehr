@@ -2,11 +2,13 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { Button, IconButton, Typography } from '@mui/material';
 import { Box, Stack } from '@mui/system';
+import { useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { useEffect, useState } from 'react';
 import { FormProvider, useFieldArray, useForm } from 'react-hook-form';
 import { getPatientLoginPhoneNumbers, updatePatientLoginPhoneNumbers } from 'src/api/api';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { PATIENT_CHAT_DATA_QUERY_KEY } from 'src/features/chat/chat.queries';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { normalizePhoneNumber } from 'utils/lib/fhir/resourcePatch';
 import { PhoneInput } from '../input/PhoneInput';
@@ -29,6 +31,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ patientId, handleClose 
   const noPhones = !formValue.phones || formValue.phones.length === 0;
 
   const { oystehrZambda } = useApiClients();
+  const queryClient = useQueryClient();
 
   const handleConfirm = async (): Promise<void> => {
     setSubmitted(true);
@@ -40,6 +43,7 @@ export const AccountSettingsDialog: React.FC<Props> = ({ patientId, handleClose 
             patientId,
             phoneNumbers: formValue.phones.map((phone: { value: string }) => normalizePhoneNumber(phone.value)),
           });
+          void queryClient.invalidateQueries({ queryKey: [PATIENT_CHAT_DATA_QUERY_KEY, patientId] });
           enqueueSnackbar('Login phone numbers successfully updated', { variant: 'success' });
         }
       } catch {

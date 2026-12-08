@@ -1,7 +1,7 @@
 import {
   Autocomplete,
   FormControl,
-  Grid,
+  GridLegacy as Grid,
   // MenuItem,
   // Select,
   TextField,
@@ -44,7 +44,17 @@ interface FormInputs {
   zipCode?: string;
 }
 
-const createPatientResourcePatchData = (patient: Patient, data: FormInputs): Patient => {
+const createPatientResourcePatchData = (patient: Patient, formData: FormInputs): Patient => {
+  const data: FormInputs = {
+    ...formData,
+    firstName: formData.firstName?.trim(),
+    middleName: formData.middleName?.trim(),
+    lastName: formData.lastName?.trim(),
+    preferredName: formData.preferredName?.trim(),
+    addressLineOne: formData.addressLineOne?.trim(),
+    addressLineTwo: formData.addressLineTwo?.trim(),
+    city: formData.city?.trim(),
+  };
   const patientData: Patient = {
     ...patient,
     resourceType: 'Patient',
@@ -272,12 +282,9 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
 
         const patchedPatientData = createPatientResourcePatchData(patient, data);
 
-        // Updates Patient's master record
-        await editPatient.mutateAsync({ originalPatientData: patient, updatedPatientData: patchedPatientData });
+        const updatedPatient = await editPatient.mutateAsync({ updatedPatientData: patchedPatientData });
 
-        setState({
-          patient: { ...patchedPatientData },
-        });
+        setState({ patient: updatedPatient });
 
         onClose();
       } catch (error) {
@@ -303,7 +310,9 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
     >
       <FormControl fullWidth required sx={{ mt: 1 }}>
         <TextField
-          {...register('firstName', { required: 'First name is required' })}
+          {...register('firstName', {
+            validate: (value) => !!value?.trim() || 'First name is required',
+          })}
           id="first-name"
           label="First Name"
           variant="outlined"
@@ -325,7 +334,9 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
       </FormControl>
       <FormControl fullWidth required sx={{ mt: 2 }}>
         <TextField
-          {...register('lastName', { required: 'Last name is required' })}
+          {...register('lastName', {
+            validate: (value) => !!value?.trim() || 'Last name is required',
+          })}
           id="last-name"
           label="Last Name"
           variant="outlined"

@@ -9,6 +9,7 @@ import {
   ReasonListCodes,
   reasonListValues,
 } from 'src/features/visits/in-person/components/medication-administration/medicationTypes';
+import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
 import { ADMINISTERED, AdministrationType } from '../common';
 
 interface Props {
@@ -84,7 +85,15 @@ export const AdministrationConfirmationDialog: React.FC<Props> = ({
             getOptionLabel={(option) => reasonListValues[option as ReasonListCodes]}
             required
           />
-          {reason === ReasonListCodes.OTHER && <TextInput name="otherReason" label="Specify reason" required />}
+          {reason === ReasonListCodes.OTHER && (
+            <TextInput
+              name="otherReason"
+              label="Specify reason"
+              required
+              // A reason of only spaces is as good as none.
+              validate={(value) => Boolean(value?.trim()) || REQUIRED_FIELD_ERROR_MESSAGE}
+            />
+          )}
         </Stack>
       ) : null}
     </Box>

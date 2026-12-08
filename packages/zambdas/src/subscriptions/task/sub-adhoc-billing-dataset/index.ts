@@ -17,7 +17,8 @@ import {
 } from 'utils/lib/types/adhoc/generation/report-task';
 import { fetchAdHocClaimRows } from '../../../billing/adhoc/claims';
 import { fetchAdHocRuleRows } from '../../../billing/adhoc/rules';
-import { createBillingClient, createEraReadClient } from '../../../billing/shared';
+import { createBillingClient, createEraReadClient, UnscopedOystehr } from '../../../billing/shared';
+import { gzipReportJson } from '../../../shared/adhoc-report';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { validateOutputWithSchema } from '../../../shared/validate-zod';
 import { wrapTaskHandler } from '../helpers';
@@ -26,7 +27,7 @@ const ZAMBDA_NAME = 'sub-adhoc-billing-dataset';
 
 let m2mToken: string;
 
-async function eraReadClientFor(secrets: Secrets): Promise<Oystehr> {
+async function eraReadClientFor(secrets: Secrets): Promise<UnscopedOystehr> {
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   return createEraReadClient(m2mToken, secrets);
 }
@@ -86,12 +87,12 @@ async function uploadJson(oystehr: Oystehr, secrets: Secrets, taskId: string, js
   const projectId = getSecret(SecretsKeys.PROJECT_ID, secrets);
   const projectApi = getSecret(SecretsKeys.PROJECT_API, secrets);
   const bucketName = `${projectId}-${BUCKET_NAMES.BILLING_CLAIM_EXPORTS}`;
-  const objectPath = `adhoc-billing-dataset-${taskId}.json`;
+  const objectPath = `adhoc-billing-dataset-${taskId}.json.gz`;
 
   await oystehr.z3.uploadFile({
     bucketName,
     'objectPath+': objectPath,
-    file: new Blob([json], { type: 'application/json' }),
+    file: gzipReportJson(json),
   });
 
   return { url: `${projectApi}/z3/${bucketName}/${objectPath}`, bucketName, objectPath };
@@ -134,6 +135,7 @@ export const index = wrapTaskHandler(
     );
 
     const { json, rowCount } = await stage('build data', taskId, startedAt, async () =>
+      // eslint-disable-next-line ottehr/billing-fhir-client-only -- reads the untagged E/M code ValueSet, and actor names span users' Practitioners and billing Devices
       buildOutputJson(oystehr, await eraReadClientFor(secrets), params)
     );
 

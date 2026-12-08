@@ -31,6 +31,16 @@ If it is an insurance card, extract exactly these fields, using ONLY values that
 - insuranceType: the plan type if printed (e.g. PPO, HMO, EPO, POS, Medicaid, Medicare)
 - effectiveDate: the coverage effective date, formatted YYYY-MM-DD
 
+TRICARE cards:
+TRICARE is the U.S. military health program. A TRICARE beneficiary shows either (a) a U.S. Department of Defense / Uniformed Services Identification and Privilege Card (a military ID with a photo and a barcode), or (b) a card branded "TRICARE" (for example "TRICARE Health Care Program" / "Military Health Insurance"). Treat both as health insurance cards (isInsuranceCard = true) and set payer to "TRICARE". The layout varies, so rely on the printed LABELS, not on which side they are on:
+- memberId is the number labeled "DoD Benefits Number", "Benefits Number" or "DBN" — on whichever side it is printed. It is 11 digits, printed either plain (98765432101) or with a hyphen before the last two digits (123456789-02). Return its digits only, with no hyphen or spaces. If no benefits number is clearly printed on this image, set memberId to null. On a branded card the same number is often repeated in text under the barcode; that is also the benefits number.
+- NEVER use the number labeled "DoD Identification Number", "DoD ID", "Beneficiary DoD ID", "Sponsor DoD ID", an EDIPI, a Social Security number or any sponsor number as memberId. They are 10-digit identity numbers, not benefits numbers; a claim filed with them is denied. One side of a card commonly shows ONLY a DoD Identification Number — then memberId must be null for that image.
+- Member name (memberFirstName / memberMiddleName / memberLastName) is the beneficiary's own name, labeled "Member Name" or printed as the cardholder name next to the photo. A "Sponsor Name" is a DIFFERENT person (the service member) — never use it as the member name. If the image shows only a sponsor name, set the member name fields to null.
+- insuranceType: the plan printed on the card, e.g. "TRICARE Select", "TRICARE Prime", "TRICARE For Life"; otherwise "TRICARE".
+- groupNumber: extract it when a "Group Number" is printed (e.g. T0001); otherwise null.
+- effectiveDate: the date labeled "Effective Date", converted to YYYY-MM-DD. It may be printed like 01 JAN 2025 (-> 2025-01-01) or 2019JUL01 (-> 2019-07-01). An "Expires" / expiration date is NOT an effective date; do not use it.
+- payerId, rxBin, rxPcn and rxGroup are normally not printed on these cards: set them to null unless clearly printed.
+
 Also judge the card's orientation:
 - readable: is the card RIGHT-SIDE-UP — is its printed text in a normal, upright, human-readable orientation (not rotated sideways or upside-down)? Return true if it is right-side-up, false if it is not.
 
@@ -93,6 +103,21 @@ const EXTRACTION_FIELD_KEYS: (keyof InsuranceCardExtractionFields)[] = [
   'effectiveDate',
 ];
 
+const TRICARE_BENEFITS_NUMBER_LENGTH = 11;
+
+function normalizeTricareMemberId(fields: InsuranceCardExtractionFields | null): InsuranceCardExtractionFields | null {
+  if (!fields?.memberId) {
+    return fields;
+  }
+  const isTricare = /tricare/i.test(fields.payer ?? '') || /tricare/i.test(fields.insuranceType ?? '');
+  if (!isTricare) {
+    return fields;
+  }
+  const digits = fields.memberId.replace(/[\s-]/g, '');
+  const memberId = /^\d+$/.test(digits) && digits.length === TRICARE_BENEFITS_NUMBER_LENGTH ? digits : null;
+  return { ...fields, memberId };
+}
+
 export interface ParsedModelResponse {
   isInsuranceCard: boolean;
   /** Normalized fields; null when isInsuranceCard is false or nothing at all was extracted. */
@@ -116,7 +141,9 @@ export function parseModelResponse(raw: string): ParsedModelResponse {
     return { isInsuranceCard: false, fields: null, readable: null };
   }
 
-  const fields = extractFieldsWithAllNullFold<InsuranceCardExtractionFields>(parsed, EXTRACTION_FIELD_KEYS);
+  const fields = normalizeTricareMemberId(
+    extractFieldsWithAllNullFold<InsuranceCardExtractionFields>(parsed, EXTRACTION_FIELD_KEYS)
+  );
   const readable = typeof parsed.readable === 'boolean' ? parsed.readable : null;
 
   // all-null extraction is a permanent no-op condition, same as notACard — readable is nulled
@@ -152,7 +179,9 @@ export async function extractInsuranceCardFieldsFromImage(
     [{ text: EXTRACTION_PROMPT }, { inlineData: { mimeType, data: bytes.toString('base64') } }],
     secrets,
     'extract-insurance-card',
-    insuranceCardResponseSchema
+    insuranceCardResponseSchema,
+    undefined,
+    { retryMode: 'sequential' }
   );
   const parsed = parseModelResponse(rawModelResponse);
   return { ...parsed, unsupportedContentType: false };

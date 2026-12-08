@@ -15,14 +15,14 @@ export const EditNoteModal: React.FC<{
   const [isSaving, setIsSaving] = useState(false);
   // Set by a Save click with the note emptied; the modal is mounted per edit, so it starts clear.
   const [showRequiredError, setShowRequiredError] = useState(false);
-  const requiredError = showRequiredError && !editedText;
+  const requiredError = showRequiredError && !editedText.trim();
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
     setEditedText(e.target.value);
   };
 
   const handleSave = async (): Promise<void> => {
-    if (!editedText) {
+    if (!editedText.trim()) {
       setShowRequiredError(true);
       return;
     }

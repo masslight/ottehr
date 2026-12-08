@@ -6,7 +6,7 @@ import {
   Button,
   Chip,
   FormControlLabel,
-  Grid,
+  GridLegacy as Grid,
   Skeleton,
   Switch,
   Table,

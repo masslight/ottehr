@@ -30,6 +30,7 @@ const VAR_DEFAULTS: { [key: string]: string } = {
   BILLING_LOGIN_REDIRECT_URL: 'https://billing-local.ottehr.com',
   BILLING_ALLOWED_URL_1: 'https://billing-local.ottehr.com',
   BILLING_INTEGRATION: '',
+  INVOICING_IN_BILLING_APP: 'false',
   PATIENT_BALANCE_SOURCE: 'candid',
   STRIPE_WEBHOOK_SECRET: '',
   STRIPE_PLATFORM_WEBHOOK_SECRET: '',
@@ -192,6 +193,7 @@ async function generateOystehrResources(input: GenerateFhirResourcesArgs): Promi
   const billingVars = { ...VAR_DEFAULTS, ...vars };
 
   assertBillingIntegrationSupportsNios(coreVars, env);
+  assertBillingAppInvoicingConfig(coreVars, env);
 
   await validateAndGenerateSpecFiles(coreSpecs, coreVars, outputPath);
   if (billingSpecs.length > 0) {
@@ -224,6 +226,30 @@ function assertBillingIntegrationSupportsNios(vars: { [key: string]: unknown }, 
   }
 }
 
+/**
+ * INVOICING_IN_BILLING_APP moves Ottehr billing invoicing from the EHR to the billing app, so it only
+ * makes sense with that invoicing turned on and Ottehr billing claims in the claims path.
+ */
+function assertBillingAppInvoicingConfig(vars: { [key: string]: unknown }, env: string): void {
+  if (String(vars.INVOICING_IN_BILLING_APP) !== 'true') {
+    return;
+  }
+  if (!FEATURE_FLAGS_CONFIG.ottehrBillingInvoicingEnabled) {
+    throw new Error(
+      `INVOICING_IN_BILLING_APP is on for env '${env}' but ottehrBillingInvoicingEnabled is off. ` +
+        `Turn on ottehrBillingInvoicingEnabled to invoice from the billing app, or turn off INVOICING_IN_BILLING_APP.`
+    );
+  }
+  const billingIntegration = vars.BILLING_INTEGRATION;
+  if (billingIntegration !== 'ottehr' && billingIntegration !== 'all') {
+    throw new Error(
+      `BILLING_INTEGRATION is '${billingIntegration || '(unset)'}' for env '${env}', but INVOICING_IN_BILLING_APP ` +
+        `is on. Billing app invoicing needs Ottehr billing claims: set BILLING_INTEGRATION to 'ottehr' or 'all' ` +
+        `in config/.env/${env}.json, or turn off INVOICING_IN_BILLING_APP.`
+    );
+  }
+}
+
 async function getCoreSpecs(configDir: string, coreConfigDir: string, env: string): Promise<SpecFile[]> {
   // Read all spec files from the config directory
   const specFiles = await fs.readdir(configDir, { withFileTypes: true });
@@ -232,12 +258,14 @@ async function getCoreSpecs(configDir: string, coreConfigDir: string, env: strin
     .map((file) => path.join(configDir, file.name));
 
   // Read core config spec files if the directory exists
+  const coreSpecPaths = new Set<string>();
   try {
     const coreSpecFiles = await fs.readdir(coreConfigDir, { withFileTypes: true });
     const coreJsonSpecFiles = coreSpecFiles
       .filter((file) => file.name.endsWith('.json'))
       .map((file) => path.join(coreConfigDir, file.name));
     jsonSpecFiles.push(...coreJsonSpecFiles);
+    coreJsonSpecFiles.forEach((file) => coreSpecPaths.add(file));
   } catch (err: any) {
     if (err.code !== 'ENOENT') {
       throw err;
@@ -277,7 +305,46 @@ async function getCoreSpecs(configDir: string, coreConfigDir: string, env: strin
     })
   );
 
-  return specs;
+  return dropOverriddenCoreResources(specs, coreSpecPaths);
+}
+
+function dropOverriddenCoreResources(specs: SpecFile[], coreSpecPaths: Set<string>): SpecFile[] {
+  const overriddenKeys = new Map<string, Set<string>>();
+  for (const { path: specPath, spec } of specs) {
+    if (coreSpecPaths.has(specPath) || !isObject(spec)) {
+      continue;
+    }
+    for (const [resourceType, resources] of Object.entries(spec)) {
+      if (!isObject(resources)) {
+        continue;
+      }
+      const keys = overriddenKeys.get(resourceType) ?? new Set<string>();
+      Object.keys(resources).forEach((key) => keys.add(key));
+      overriddenKeys.set(resourceType, keys);
+    }
+  }
+
+  return specs.map((specFile) => {
+    if (!coreSpecPaths.has(specFile.path) || !isObject(specFile.spec)) {
+      return specFile;
+    }
+    const spec = Object.fromEntries(
+      Object.entries(specFile.spec).map(([resourceType, resources]) => {
+        const keys = overriddenKeys.get(resourceType);
+        if (!keys || !isObject(resources)) {
+          return [resourceType, resources];
+        }
+        const kept = Object.entries(resources).filter(([key]) => {
+          if (keys.has(key)) {
+            console.log(`Core ${resourceType} resource "${key}" from ${specFile.path} is overridden.`);
+          }
+          return !keys.has(key);
+        });
+        return [resourceType, Object.fromEntries(kept)];
+      })
+    );
+    return { ...specFile, spec };
+  });
 }
 
 async function getBillingSpecs(billingCoreConfigDir: string): Promise<SpecFile[]> {

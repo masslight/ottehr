@@ -302,19 +302,22 @@ export default function ProcedureCodes({
 
   const handleSave = async (): Promise<void> => {
     setSaveSubmitted(true);
-    if (!formData.code || !formData.amount) return;
+    if (!formData.code.trim() || !formData.amount) return;
     if (!feeSchedule?.id) return;
     const amountNum = parseFloat(formData.amount);
     if (isNaN(amountNum)) return;
 
-    const newKey = codeKey(formData.code, formData.modifier);
+    const code = formData.code.trim();
+    const modifier = formData.modifier.trim();
+    const description = formData.description.trim() || undefined;
+    const newKey = codeKey(code, modifier);
     const duplicate = procedureCodes.some((pc, idx) => idx !== editIndex && codeKey(pc.code, pc.modifier) === newKey);
     if (duplicate) {
       enqueueSnackbar(
-        `A procedure code with code ${formData.code}${
-          formData.modifier ? ` / modifier ${formData.modifier}` : ''
-        } already exists.`,
-        { variant: 'error' }
+        `A procedure code with code ${code}${modifier ? ` / modifier ${modifier}` : ''} already exists.`,
+        {
+          variant: 'error',
+        }
       );
       return;
     }
@@ -324,18 +327,18 @@ export default function ProcedureCodes({
         await updateCode({
           [idField]: feeSchedule.id,
           index: editIndex,
-          code: formData.code,
-          description: formData.description || undefined,
-          modifier: formData.modifier || undefined,
+          code,
+          description,
+          modifier: modifier || undefined,
           amount: amountNum,
         } as any);
         enqueueSnackbar('Procedure code updated', { variant: 'success' });
       } else {
         await addCode({
           [idField]: feeSchedule.id,
-          code: formData.code,
-          description: formData.description || undefined,
-          modifier: formData.modifier || undefined,
+          code,
+          description,
+          modifier: modifier || undefined,
           amount: amountNum,
         } as any);
         enqueueSnackbar('Procedure code added', { variant: 'success' });
@@ -830,9 +833,9 @@ export default function ProcedureCodes({
               required={!formData.code}
               margin="dense"
               placeholder="Search or enter a custom code..."
-              error={saveSubmitted && !formData.code}
+              error={saveSubmitted && !formData.code.trim()}
               helperText={
-                !formData.code
+                !formData.code.trim()
                   ? saveSubmitted
                     ? 'Code is required: search for a standard code or type any code and press Enter'
                     : 'Search for a standard code or type any code and press Enter'

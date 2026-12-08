@@ -18,6 +18,8 @@ interface FormInputs {
   email: string;
 }
 
+const isNotBlank = (value: string): boolean => value.trim().length > 0;
+
 const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): ReactElement => {
   // Errors show after the first submit attempt, then update as the fields change.
   const { register, handleSubmit, formState, reset } = useForm<FormInputs>();
@@ -67,7 +69,10 @@ const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): Reac
     >
       <FormControl fullWidth required sx={{ mt: 2 }}>
         <TextField
-          {...register('firstName', { required: 'First name is required' })}
+          {...register('firstName', {
+            required: 'First name is required',
+            validate: (value) => isNotBlank(value) || 'First name is required',
+          })}
           id="first-name"
           label="First Name"
           variant="outlined"
@@ -79,7 +84,10 @@ const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): Reac
       </FormControl>
       <FormControl fullWidth required sx={{ mt: 2 }}>
         <TextField
-          {...register('lastName', { required: 'Last name is required' })}
+          {...register('lastName', {
+            required: 'Last name is required',
+            validate: (value) => isNotBlank(value) || 'Last name is required',
+          })}
           id="last-name"
           label="Last Name"
           variant="outlined"
@@ -91,7 +99,10 @@ const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): Reac
       </FormControl>
       <FormControl fullWidth required sx={{ mt: 2 }}>
         <TextField
-          {...register('phone', { required: 'Phone is required' })}
+          {...register('phone', {
+            required: 'Phone is required',
+            validate: (value) => isNotBlank(value) || 'Phone is required',
+          })}
           id="phone"
           label="Phone"
           variant="outlined"
@@ -103,7 +114,10 @@ const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): Reac
       </FormControl>
       <FormControl fullWidth required sx={{ mt: 2 }}>
         <TextField
-          {...register('email', { required: 'Email is required' })}
+          {...register('email', {
+            required: 'Email is required',
+            validate: (value) => isNotBlank(value) || 'Email is required',
+          })}
           id="email"
           label="Email"
           variant="outlined"

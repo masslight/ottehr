@@ -1,14 +1,14 @@
-import { ProcedureQuickPickDialogs } from 'src/features/visits/in-person/components/procedures/ProcedureQuickPickDialogs';
+import { QuickPickSaveDialogs } from 'src/features/visits/shared/components/QuickPickSaveDialogs';
 import { defineStory } from '../../harness/story';
 
 export default defineStory({
   title: 'Add procedure to quick picks',
-  source: 'apps/ehr/src/features/visits/in-person/components/procedures/ProcedureQuickPickDialogs.tsx',
+  source: 'apps/ehr/src/features/visits/shared/components/QuickPickSaveDialogs.tsx',
   base: 'AppDialog',
   kind: 'form',
   where: 'In-person visit → Procedure form → Quick picks → add current procedure (admin)',
   render: () => (
-    <ProcedureQuickPickDialogs
+    <QuickPickSaveDialogs
       open
       name="Laceration repair - simple"
       onNameChange={() => undefined}
@@ -19,6 +19,7 @@ export default defineStory({
       saving={false}
       onClose={() => undefined}
       onSave={() => undefined}
+      entityLabel="procedure"
     />
   ),
 });

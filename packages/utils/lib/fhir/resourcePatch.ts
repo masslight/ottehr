@@ -1,8 +1,34 @@
-import { BatchInputPatchRequest } from '@oystehr/sdk';
+import Oystehr, { BatchInputPatchRequest, FhirResourceReturnValue } from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
 import { Coding, Extension, FhirResource, Period, Resource } from 'fhir/r4b';
 import { get as lodashGet } from 'lodash-es';
 import { slashPathToLodashPath } from './helpers';
+
+const isVersionTestFailure = (error: unknown): boolean => {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return code === 422 && typeof message === 'string' && message.includes('/meta/versionId');
+};
+
+export const patchFromFreshRead = async <T extends FhirResource>(
+  oystehr: Oystehr,
+  resourceType: T['resourceType'],
+  id: string,
+  buildOperations: (current: FhirResourceReturnValue<T>) => Operation[],
+  attempts = 2
+): Promise<FhirResourceReturnValue<T>> => {
+  for (let attempt = 1; ; attempt++) {
+    const current = await oystehr.fhir.get<T>({ resourceType, id });
+    const operations = buildOperations(current);
+    if (operations.length === 0) return current;
+    const versionId = current.meta?.versionId;
+    const versionTest: Operation[] = versionId ? [{ op: 'test', path: '/meta/versionId', value: versionId }] : [];
+    try {
+      return await oystehr.fhir.patch<T>({ resourceType, id, operations: [...versionTest, ...operations] });
+    } catch (error) {
+      if (!isVersionTestFailure(error) || attempt >= attempts) throw error;
+    }
+  }
+};
 
 export interface GetPatchBinaryInput {
   resourceId: string;

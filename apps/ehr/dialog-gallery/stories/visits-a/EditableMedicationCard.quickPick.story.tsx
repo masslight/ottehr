@@ -15,7 +15,7 @@ export default defineStory({
   play: async ({ user, screen, waitFor }) => {
     await user.click(await waitFor(() => screen.getByLabelText('Quick Picks'), { timeout: 15000 }));
     await user.click(await waitFor(() => screen.getByRole('menuitem', { name: /Add or Update Quick Pick/ })));
-    await waitFor(() => screen.getByText('Or overwrite an existing quick pick:'), { timeout: 10000 });
+    await waitFor(() => screen.getByText('Add to quick picks'), { timeout: 10000 });
   },
   notes: 'Signed-in user mocked as Administrator; three mocked existing quick picks; name is the auto-suggested one.',
 });

@@ -5,7 +5,7 @@ import {
   FormControl,
   FormControlLabel,
   FormHelperText,
-  Grid,
+  GridLegacy as Grid,
   InputLabel,
   OutlinedInput,
   Radio,

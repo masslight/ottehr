@@ -14,6 +14,7 @@ import {
   Reference,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { invoicePaymentExtension, invoicePaymentTag, STRIPE_INVOICE_ID_SYSTEM } from 'utils/lib/fhir/billing-invoice';
 import {
   BILLING_RESOURCE_TAG,
   PAYMENT_METHOD_EXTENSION_URL,
@@ -464,6 +465,35 @@ export interface RecordBillingPatientPaymentInput {
   submitterRef?: Reference;
 }
 
+// Dispositions written when a manual payment is recorded without a description: from the billing app,
+// and from the EHR (whose disposition the bridge forwards as the billing copy's description).
+const recordedManuallyDisposition = (paymentMethod: string): string => `${paymentMethod} payment collected manually`;
+export const collectedFromPatientDisposition = (paymentMethod: string): string =>
+  `${paymentMethod} collected from patient`;
+
+// card methods, as both the apps and the Stripe webhook name them
+const CARD_METHODS = ['card', 'card-reader', 'card_present'];
+
+// Stripe-backed notices keep processor logs ("Stripe charge ch_… succeeded") as their disposition. They are
+// told apart by their Stripe ids, since the webhook also writes methods a manual payment can have ('other' for
+// a chargeless invoice); a card method without an id still counts, as no card payment is recorded by hand.
+const isStripeBacked = (notice: PaymentNotice, method: string): boolean =>
+  CARD_METHODS.includes(method) ||
+  (notice.identifier ?? []).some(
+    (identifier) => identifier.system === STRIPE_PAYMENT_ID_SYSTEM || identifier.system === STRIPE_INVOICE_ID_SYSTEM
+  );
+
+// The description entered for a manually recorded payment, which is kept as its reconciliation's
+// disposition; undefined for a Stripe payment or when only a generated disposition is there.
+export const manualPaymentDescription = (notice: PaymentNotice): string | undefined => {
+  const method = notice.extension?.find((ext) => ext.url === PAYMENT_METHOD_EXTENSION_URL)?.valueString ?? '';
+  if (isStripeBacked(notice, method)) return undefined;
+  const disposition = getContainedReconciliation(notice)?.disposition?.trim();
+  if (!disposition) return undefined;
+  const generated = [recordedManuallyDisposition(method), collectedFromPatientDisposition(method)];
+  return generated.includes(disposition) ? undefined : disposition;
+};
+
 const paymentFingerprint = (notice: PaymentNotice): string => {
   const reconciliation = getContainedReconciliation(notice);
   return JSON.stringify({
@@ -476,6 +506,80 @@ const paymentFingerprint = (notice: PaymentNotice): string => {
     description: reconciliation?.disposition,
   });
 };
+
+export function buildPaymentNotice({
+  request,
+  payee,
+  amountInCents,
+  paymentMethod,
+  identifier,
+  paymentDate,
+  createdISO,
+  disposition,
+  reconciliation,
+  invoiceId,
+}: {
+  request: Reference;
+  payee: Reference;
+  amountInCents: number;
+  paymentMethod: string;
+  identifier: PaymentNoticeIdentifier;
+  paymentDate: string;
+  createdISO: string;
+  disposition: string;
+  reconciliation?: Pick<PaymentReconciliation, 'identifier' | 'paymentIdentifier' | 'detail'>;
+  invoiceId?: string;
+}): PaymentNotice {
+  const amount: Money = {
+    value: amountInCents / 100,
+    currency: 'USD',
+  };
+  const contained: PaymentReconciliation = {
+    resourceType: 'PaymentReconciliation',
+    id: 'contained-reconciliation',
+    status: 'active',
+    created: createdISO,
+    disposition,
+    outcome: 'complete',
+    paymentDate,
+    paymentAmount: amount,
+    ...reconciliation,
+  };
+  return {
+    resourceType: 'PaymentNotice',
+    status: 'active',
+    ...(invoiceId
+      ? {
+          meta: {
+            tag: [invoicePaymentTag(invoiceId)],
+          },
+        }
+      : {}),
+    request,
+    created: createdISO,
+    paymentDate,
+    amount,
+    identifier: [
+      {
+        system: identifier.system,
+        value: identifier.value,
+      },
+    ],
+    extension: [
+      {
+        url: PAYMENT_METHOD_EXTENSION_URL,
+        valueString: paymentMethod,
+      },
+      ...(invoiceId ? [invoicePaymentExtension(invoiceId)] : []),
+    ],
+    contained: [contained],
+    payment: {
+      reference: `#${contained.id}`,
+    },
+    payee,
+    recipient: payee,
+  };
+}
 
 // Documents a payment collected outside any integrated processor (cash, check, ...) as a
 // billing-tagged PaymentNotice, mirroring the stripe webhook's shape. Recorded payments are
@@ -502,53 +606,33 @@ export const recordBillingPatientPayment = async (
 
   const claim = await findBillingClaimForEncounter(oystehr, encounterId);
 
-  // the provider owed the money: the claim's provider when a claim exists, else the default
-  // billing organization (the same default claim creation uses)
-  const payeeRef: Reference = claim?.provider ?? {
-    reference: getSecret(SecretsKeys.DEFAULT_BILLING_RESOURCE, secrets),
-  };
-
-  const paymentAmount: Money = {
-    value: amountInCents / 100,
-    currency: 'USD',
-  };
-
-  const reconciliation: PaymentReconciliation = {
-    resourceType: 'PaymentReconciliation',
-    id: 'contained-reconciliation',
-    status: 'active',
-    created: createdISO,
-    disposition: description ?? `${paymentMethod} payment collected manually`,
-    outcome: 'complete',
-    paymentDate,
-    paymentAmount,
-    ...(checkNumber ? { paymentIdentifier: { system: CHECK_NUMBER_IDENTIFIER_SYSTEM, value: checkNumber } } : {}),
-    ...(submitterRef
-      ? {
-          detail: [
-            {
-              type: { coding: [{ system: PAYMENT_TYPE_SYSTEM, code: 'payment' }] },
-              submitter: submitterRef,
-            },
-          ],
-        }
-      : {}),
-  };
-
-  const desiredNotice: PaymentNotice = {
-    resourceType: 'PaymentNotice',
-    status: 'active',
+  const desiredNotice = buildPaymentNotice({
     request: claimRequestFor(claim, encounterId),
-    created: createdISO,
+    // the provider owed the money: the claim's provider when a claim exists, else the default
+    // billing organization (the same default claim creation uses)
+    payee: claim?.provider ?? {
+      reference: getSecret(SecretsKeys.DEFAULT_BILLING_RESOURCE, secrets),
+    },
+    amountInCents,
+    paymentMethod,
+    identifier: dedupIdentifier,
     paymentDate,
-    amount: paymentAmount,
-    identifier: [{ system: dedupIdentifier.system, value: dedupIdentifier.value }],
-    extension: [{ url: PAYMENT_METHOD_EXTENSION_URL, valueString: paymentMethod }],
-    contained: [reconciliation],
-    payment: { reference: `#${reconciliation.id}` },
-    payee: payeeRef,
-    recipient: payeeRef,
-  };
+    createdISO,
+    disposition: description ?? recordedManuallyDisposition(paymentMethod),
+    reconciliation: {
+      ...(checkNumber ? { paymentIdentifier: { system: CHECK_NUMBER_IDENTIFIER_SYSTEM, value: checkNumber } } : {}),
+      ...(submitterRef
+        ? {
+            detail: [
+              {
+                type: { coding: [{ system: PAYMENT_TYPE_SYSTEM, code: 'payment' }] },
+                submitter: submitterRef,
+              },
+            ],
+          }
+        : {}),
+    },
+  });
 
   const returned =
     (await findPaymentNotice(oystehr, dedupIdentifier)) ??

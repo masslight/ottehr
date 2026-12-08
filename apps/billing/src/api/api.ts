@@ -1,15 +1,30 @@
 import Oystehr from '@oystehr/sdk';
 import { apiErrorToThrow, chooseJson } from 'utils/lib/helpers/oystehrApi';
+import {
+  GetBillingPatientMessagesInputSchema,
+  GetBillingPatientMessagesResponse,
+} from 'utils/lib/types/api/billing-patient-messages.types';
 import { InvoiceConfigResponse, SaveInvoiceConfigInput } from 'utils/lib/types/api/invoice-config.types';
+import { RefundPatientPaymentResponse, VoidPatientPaymentResponse } from 'utils/lib/types/api/patient-payment-types';
+import {
+  NotificationsTimeRestriction,
+  OutreachAction,
+  OutreachConfigResponse,
+} from 'utils/lib/types/api/scheduled-outreach.types';
 import { CREATE_TIMELY_FILING_REPORT_ZAMBDA, RefreshReportKind } from 'utils/lib/types/data/billing/billing.constants';
 import {
   AddClaimAttachmentInputSchema,
   AddClaimNoteInputSchema,
   AddClaimWriteOffInputSchema,
   AddEraAttachmentInputSchema,
+  BillingInvoiceStatementInputSchema,
+  BillingOutreachTaskInputSchema,
   BulkAddChargeItemDefinitionProcedureCodesInputSchema,
+  ChargeBillingNioInvoiceCardInputSchema,
   CreateBillingClaimInputSchema,
   CreateBillingCoverageInputSchema,
+  CreateBillingInvoiceInputSchema,
+  CreateBillingNioInvoiceInputSchema,
   CreateBillingPatientInputSchema,
   CreateBillingProviderInputSchema,
   CreateChargeItemDefinitionInputSchema,
@@ -27,6 +42,9 @@ import {
   ExportClaimX12InputSchema,
   GetBillingClaimsExportStatusInputSchema,
   GetBillingCoverageInputSchema,
+  GetBillingInvoiceInputSchema,
+  GetBillingInvoiceRecipientInputSchema,
+  GetBillingPatientAccountPaymentInputSchema,
   GetBillingPatientBalanceInputSchema,
   GetBillingPaymentsReportDrilldownInputSchema,
   GetBillingProviderInputSchema,
@@ -39,10 +57,18 @@ import {
   GetPatientDetailInputSchema,
   GetServiceFacilityInputSchema,
   ImportEraInputSchema,
+  ListBillingOutreachTasksInputSchema,
+  ListBillingPatientAccountPaymentsInputSchema,
+  ListBillingPatientPaymentMethodsInputSchema,
   MatchClaimResponseToClaimInputSchema,
   NetCollectionsDrilldownParamsSchema,
   PatientPaymentsDrilldownParamsSchema,
+  PostBillingPatientPaymentInputSchema,
+  PresignBillingInvoicePaymentAttachmentInputSchema,
+  PreviewBillingNioInvoiceInputSchema,
   RecordBillingManualPaymentInputSchema,
+  RecordBillingNioInvoicePaymentInputSchema,
+  RefundBillingPatientPaymentInputSchema,
   RenameClaimAttachmentInputSchema,
   RenameEraAttachmentInputSchema,
   ReportDateWindowParams,
@@ -51,6 +77,7 @@ import {
   SaveServiceFacilityInputSchema,
   SearchBillingClaimsInputSchema,
   SearchBillingClaimTasksInputSchema,
+  SearchBillingInvoicesInputSchema,
   SearchBillingLocationsInputSchema,
   SearchBillingPatientARClaimsInputSchema,
   SearchBillingPatientsInputSchema,
@@ -61,6 +88,7 @@ import {
   SearchErasInputSchema,
   SearchServiceFacilitiesInputSchema,
   TagBillingClaimInputSchema,
+  TagBillingEraInputSchema,
   UnmatchClaimResponseInputSchema,
   UpdateBillingClaimTaskInputSchema,
   UpdateBillingCoverageInputSchema,
@@ -68,6 +96,8 @@ import {
   UpdateBillingProviderInputSchema,
   UpdateBillingResourceInputSchema,
   UpdateChargeItemDefinitionInputSchema,
+  VoidBillingInvoiceInputSchema,
+  VoidBillingPatientPaymentInputSchema,
   VoidClaimWriteOffInputSchema,
   VoidEraInputSchema,
 } from 'utils/lib/types/data/billing/billing.schemas';
@@ -78,8 +108,12 @@ import {
   BillingClaimsExportKickOffResponse,
   BillingClaimsExportStatusResponse,
   BillingCodeOption,
+  BillingInvoiceDetail,
   BillingProviderOption,
+  CheckBillingNioInvoiceResponse,
   ClaimDetailResponse,
+  CreateBillingInvoiceResponse,
+  CreateBillingNioInvoiceResponse,
   CreatedClaimResponse,
   CreatedResourceResponse,
   CreateTimelyFilingReportResponse,
@@ -90,9 +124,12 @@ import {
   ExportClaimX12Response,
   GetBillingCardsOnFileReportResponse,
   GetBillingCoverageResponse,
+  GetBillingInvoiceRecipientResponse,
   GetBillingInvoiceReportResponse,
+  GetBillingInvoiceStatementResponse,
   GetBillingNetCollectionsDrilldownResponse,
   GetBillingNetCollectionsReportResponse,
+  GetBillingPatientAccountPaymentResponse,
   GetBillingPatientBalanceResponse,
   GetBillingPatientPaymentsDrilldownResponse,
   GetBillingPatientPaymentsReportResponse,
@@ -102,14 +139,22 @@ import {
   GetBillingProductivityReportResponse,
   GetBillingReportHistoryResponse,
   GetPatientCoveragesResponse,
+  ListBillingNioInvoicePaymentMethodsResponse,
+  ListBillingOutreachTasksResponse,
+  ListBillingPatientAccountPaymentsResponse,
+  ListBillingPatientPaymentMethodsResponse,
   OkResponse,
   PatientDetailResponse,
+  PresignBillingInvoicePaymentAttachmentResponse,
+  PreviewBillingNioInvoiceResponse,
   RecordBillingManualPaymentResponse,
+  RecordBillingNioInvoicePaymentResponse,
   SavedResourceResponse,
   SaveManualEraResponse,
   SearchBillingClaimsResponse,
   SearchBillingClaimTasksResponse,
   SearchBillingErasResponse,
+  SearchBillingInvoicesResponse,
   SearchBillingLocationsResponse,
   SearchBillingPatientARClaimsResponse,
   SearchBillingPatientsResponse,
@@ -121,6 +166,7 @@ import {
   SearchCodeResponse,
   SearchServiceFacilitiesResponse,
   ServiceFacilityItem,
+  SetupBillingNioInvoiceCardResponse,
 } from 'utils/lib/types/data/billing/billing.types';
 import { GetClaimHistoryResponse } from 'utils/lib/types/data/billing/claim-history';
 import { Cms1500FormData } from 'utils/lib/types/data/billing/cms1500.types';
@@ -147,6 +193,7 @@ import {
 } from 'utils/lib/types/data/billing/rules-engine.schemas';
 import {
   BillingWorkQueueResponse,
+  DeleteBillingWorkQueueInputSchema,
   GetBillingWorkQueueInputSchema,
   GetBillingWorkQueuesResponse,
   SaveBillingWorkQueueInputSchema,
@@ -175,6 +222,123 @@ export const saveInvoiceConfig = (
   oystehr: Oystehr,
   parameters: SaveInvoiceConfigInput
 ): Promise<InvoiceConfigResponse> => executeBillingZambda(oystehr, 'save-billing-invoice-config', parameters);
+
+// --- Outreach configuration ---
+
+export const getOutreachConfig = (oystehr: Oystehr): Promise<OutreachConfigResponse> =>
+  executeBillingZambda(oystehr, 'get-billing-outreach-config', {});
+
+export const saveOutreachConfig = (
+  oystehr: Oystehr,
+  parameters: { actions: OutreachAction[]; notificationsTimeRestriction: NotificationsTimeRestriction }
+): Promise<OutreachConfigResponse> => executeBillingZambda(oystehr, 'save-billing-outreach-config', parameters);
+
+export const listOutreachTasks = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof ListBillingOutreachTasksInputSchema>
+): Promise<ListBillingOutreachTasksResponse> =>
+  executeBillingZambda(oystehr, 'list-billing-outreach-tasks', parameters);
+
+export const retryOutreachTask = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof BillingOutreachTaskInputSchema>
+): Promise<unknown> => executeBillingZambda(oystehr, 'retry-billing-outreach-task', parameters);
+
+export const cancelOutreachTask = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof BillingOutreachTaskInputSchema>
+): Promise<unknown> => executeBillingZambda(oystehr, 'cancel-billing-outreach-task', parameters);
+
+export const getOutreachHistory = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingPatientMessagesInputSchema>
+): Promise<GetBillingPatientMessagesResponse> =>
+  executeBillingZambda(oystehr, 'get-billing-outreach-history', parameters);
+
+// --- Invoices ---
+
+export const getBillingInvoiceRecipient = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingInvoiceRecipientInputSchema>
+): Promise<GetBillingInvoiceRecipientResponse> =>
+  executeBillingZambda(oystehr, 'get-billing-invoice-recipient', parameters);
+
+export const createBillingInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof CreateBillingInvoiceInputSchema>
+): Promise<CreateBillingInvoiceResponse> => executeBillingZambda(oystehr, 'create-billing-invoice', parameters);
+
+export const checkBillingNioInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof PreviewBillingNioInvoiceInputSchema>
+): Promise<CheckBillingNioInvoiceResponse> => executeBillingZambda(oystehr, 'check-billing-nio-invoice', parameters);
+
+export const previewBillingNioInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof PreviewBillingNioInvoiceInputSchema>
+): Promise<PreviewBillingNioInvoiceResponse> =>
+  executeBillingZambda(oystehr, 'preview-billing-nio-invoice', parameters);
+
+export const createBillingNioInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof CreateBillingNioInvoiceInputSchema>
+): Promise<CreateBillingNioInvoiceResponse> => executeBillingZambda(oystehr, 'create-billing-nio-invoice', parameters);
+
+export const searchBillingInvoices = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof SearchBillingInvoicesInputSchema>
+): Promise<SearchBillingInvoicesResponse> => executeBillingZambda(oystehr, 'search-billing-invoices', parameters);
+
+export const getBillingInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingInvoiceInputSchema>
+): Promise<BillingInvoiceDetail> => executeBillingZambda(oystehr, 'get-billing-invoice', parameters);
+
+export const recordBillingNioInvoicePayment = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof RecordBillingNioInvoicePaymentInputSchema>
+): Promise<RecordBillingNioInvoicePaymentResponse> =>
+  executeBillingZambda(oystehr, 'record-billing-nio-invoice-payment', parameters);
+
+export const voidBillingNioInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof VoidBillingInvoiceInputSchema>
+): Promise<OkResponse> => executeBillingZambda(oystehr, 'void-billing-nio-invoice', parameters);
+
+export const presignBillingInvoicePaymentAttachment = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof PresignBillingInvoicePaymentAttachmentInputSchema>
+): Promise<PresignBillingInvoicePaymentAttachmentResponse> =>
+  executeBillingZambda(oystehr, 'presign-billing-invoice-payment-attachment', parameters);
+
+export const setupBillingNioInvoiceCard = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingInvoiceInputSchema>
+): Promise<SetupBillingNioInvoiceCardResponse> =>
+  executeBillingZambda(oystehr, 'setup-billing-nio-invoice-card', parameters);
+
+export const listBillingNioInvoicePaymentMethods = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingInvoiceInputSchema>
+): Promise<ListBillingNioInvoicePaymentMethodsResponse> =>
+  executeBillingZambda(oystehr, 'list-billing-nio-invoice-payment-methods', parameters);
+
+export const chargeBillingNioInvoiceCard = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof ChargeBillingNioInvoiceCardInputSchema>
+): Promise<RecordBillingNioInvoicePaymentResponse> =>
+  executeBillingZambda(oystehr, 'charge-billing-nio-invoice-card', parameters);
+
+export const getBillingInvoiceStatement = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof BillingInvoiceStatementInputSchema>
+): Promise<GetBillingInvoiceStatementResponse> =>
+  executeBillingZambda(oystehr, 'get-billing-invoice-statement', parameters);
+
+export const createBillingInvoiceStatement = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof BillingInvoiceStatementInputSchema>
+): Promise<void> => executeBillingZambda(oystehr, 'create-billing-invoice-statement', parameters);
 
 // --- Rules engines ---
 
@@ -209,6 +373,28 @@ export const getBillingPatientDetail = (
   oystehr: Oystehr,
   parameters: z.input<typeof GetPatientDetailInputSchema>
 ): Promise<PatientDetailResponse> => executeBillingZambda(oystehr, 'get-billing-patient-detail', parameters);
+
+export const listBillingPatientAccountPayments = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof ListBillingPatientAccountPaymentsInputSchema>
+): Promise<ListBillingPatientAccountPaymentsResponse> =>
+  executeBillingZambda(oystehr, 'list-billing-patient-account-payments', parameters);
+
+export const getBillingPatientAccountPayment = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingPatientAccountPaymentInputSchema>
+): Promise<GetBillingPatientAccountPaymentResponse> =>
+  executeBillingZambda(oystehr, 'get-billing-patient-account-payment', parameters);
+
+export const refundBillingPatientPayment = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof RefundBillingPatientPaymentInputSchema>
+): Promise<RefundPatientPaymentResponse> => executeBillingZambda(oystehr, 'refund-billing-patient-payment', parameters);
+
+export const voidBillingPatientPayment = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof VoidBillingPatientPaymentInputSchema>
+): Promise<VoidPatientPaymentResponse> => executeBillingZambda(oystehr, 'void-billing-patient-payment', parameters);
 
 export const updateBillingPatient = (
   oystehr: Oystehr,
@@ -295,6 +481,11 @@ export const tagBillingClaim = (
   oystehr: Oystehr,
   parameters: z.input<typeof TagBillingClaimInputSchema>
 ): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-claim', parameters);
+
+export const tagBillingEra = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof TagBillingEraInputSchema>
+): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-era', parameters);
 
 export const addBillingClaimNote = (
   oystehr: Oystehr,
@@ -519,6 +710,11 @@ export const saveBillingWorkQueue = (
   parameters: z.input<typeof SaveBillingWorkQueueInputSchema>
 ): Promise<BillingWorkQueueResponse> => executeBillingZambda(oystehr, 'save-billing-work-queue', parameters);
 
+export const deleteBillingWorkQueue = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof DeleteBillingWorkQueueInputSchema>
+): Promise<DeletedResponse> => executeBillingZambda(oystehr, 'delete-billing-work-queue', parameters);
+
 export const searchBillingWorkQueueOwners = (oystehr: Oystehr): Promise<SearchBillingWorkQueueOwnersResponse> =>
   executeBillingZambda(oystehr, 'search-billing-work-queue-owners');
 
@@ -712,6 +908,18 @@ export const recordBillingManualPayment = (
   parameters: z.input<typeof RecordBillingManualPaymentInputSchema>
 ): Promise<RecordBillingManualPaymentResponse> =>
   executeBillingZambda(oystehr, 'record-billing-manual-payment', parameters);
+
+export const listBillingPatientPaymentMethods = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof ListBillingPatientPaymentMethodsInputSchema>
+): Promise<ListBillingPatientPaymentMethodsResponse> =>
+  executeBillingZambda(oystehr, 'list-billing-patient-payment-methods', parameters);
+
+// charges a saved card (or records an in-person payment) for a visit; patientId is the clinical patient
+export const postBillingPatientPayment = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof PostBillingPatientPaymentInputSchema>
+): Promise<unknown> => executeBillingZambda(oystehr, 'post-billing-patient-payment', parameters);
 
 // --- Claim Write-offs ---
 

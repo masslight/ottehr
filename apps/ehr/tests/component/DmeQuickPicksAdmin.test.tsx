@@ -146,6 +146,9 @@ describe('DME quick picks list', () => {
     confirmDestructive.mockResolvedValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Remove Walking boot (vendor)' }));
     await waitFor(() => expect(removeMutate).toHaveBeenCalledWith('qp-boot', expect.any(Object)));
+    expect(removeMutate).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('DME Quick Picks')).toBeInTheDocument();
+    expect(screen.queryByText('Order Details')).not.toBeInTheDocument();
   });
 
   it('opens the detail page when a row is clicked', () => {

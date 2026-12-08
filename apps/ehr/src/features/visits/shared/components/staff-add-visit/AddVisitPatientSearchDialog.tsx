@@ -1,9 +1,8 @@
-import { FormControlLabel, Radio, RadioGroup } from '@mui/material';
-import { DateTime } from 'luxon';
 import { FC } from 'react';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { AddVisitPatientInfo } from 'src/pages/AddPatient';
+import { getFullNameFromPatientInfo, PatientCandidateRadioGroup } from './PatientCandidateRadioGroup';
 
 interface AddVisitPatientSearchDialogProps {
   openSearchResults: boolean;
@@ -23,10 +22,6 @@ export const AddVisitPatientSearchDialog: FC<AddVisitPatientSearchDialogProps> =
   handleSelectExistingPatient,
   handleManuallyEnterPatientDetails,
 }) => {
-  const getFullNameFromPatientInfo = (patient: AddVisitPatientInfo): string => {
-    return `${patient.firstName}${patient.middleName ? ` ${patient.middleName}` : ''} ${patient.lastName}`;
-  };
-
   return (
     <AppDialog
       variant="form"
@@ -54,20 +49,11 @@ export const AddVisitPatientSearchDialog: FC<AddVisitPatientSearchDialogProps> =
         'data-testid': dataTestIds.addPatientPage.patientNotFoundButton,
       }}
     >
-      <RadioGroup
-        onChange={(e) => {
-          const id = e.target.value;
-          const patient = patients.find((p) => p.id === id);
-          setSelectedPatient(patient);
-        }}
-      >
-        {patients.map((patient) => {
-          const label = `${getFullNameFromPatientInfo(patient)} (DOB: ${DateTime.fromISO(
-            patient?.dateOfBirth || ''
-          ).toFormat('MMMM dd, yyyy')})`;
-          return <FormControlLabel key={patient.id} value={patient.id} control={<Radio />} label={label} />;
-        })}
-      </RadioGroup>
+      <PatientCandidateRadioGroup
+        patients={patients}
+        value={selectedPatient?.id ?? ''}
+        onChange={(id) => setSelectedPatient(patients.find((p) => p.id === id))}
+      />
     </AppDialog>
   );
 };

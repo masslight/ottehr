@@ -1,5 +1,4 @@
-import { LoadingButton } from '@mui/lab';
-import { Box, Button, Grid, Paper, Skeleton, Typography } from '@mui/material';
+import { Box, Button, GridLegacy as Grid, Paper, Skeleton, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { useEffect, useState } from 'react';
@@ -256,6 +255,7 @@ export default function EmployeeInformationForm({
     }));
 
     const formValues = getValues();
+    const newLicenseNumber = formValues.newLicenseNumber?.trim();
 
     if (
       newLicenses.find(
@@ -268,14 +268,14 @@ export default function EmployeeInformationForm({
     if (
       !formValues.newLicenseCode ||
       !formValues.newLicenseState ||
-      !formValues.newLicenseNumber ||
+      !newLicenseNumber ||
       !formValues.newLicenseExpirationDate
     ) {
       setErrors((prev) => ({
         ...prev,
         qualification: !formValues.newLicenseCode,
         state: !formValues.newLicenseState,
-        number: !formValues.newLicenseNumber,
+        number: !newLicenseNumber,
         date: !formValues.newLicenseExpirationDate,
       }));
       return;
@@ -285,7 +285,7 @@ export default function EmployeeInformationForm({
     updatedLicenses.push({
       state: formValues.newLicenseState,
       code: formValues.newLicenseCode as PractitionerQualificationCode,
-      number: formValues.newLicenseNumber,
+      number: newLicenseNumber,
       date: formValues.newLicenseExpirationDate.toISODate() || undefined,
       active: true,
     });
@@ -341,7 +341,7 @@ export default function EmployeeInformationForm({
         )}
 
         <Grid sx={{ marginTop: 4, marginBottom: 2 }}>
-          <LoadingButton
+          <Button
             variant="contained"
             color="primary"
             data-testid={dataTestIds.employeesPage.submitButton}
@@ -356,7 +356,7 @@ export default function EmployeeInformationForm({
             disabled={!isActive}
           >
             {submitLabel}
-          </LoadingButton>
+          </Button>
 
           {/* Back to wherever the user came from. The previous target, `/employees`, has never been a
               route — it silently bounced to `/` — and there's no single correct destination now that

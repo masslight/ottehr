@@ -14,7 +14,7 @@ import {
 } from '@mui/material';
 import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { commaFormattedName } from 'utils/lib/fhir/billing';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
@@ -35,8 +35,9 @@ import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
 import { EditableSection, TitleWithSourceLink } from '../components/claim/EditableSection';
 import { CoverageFields } from '../components/CoverageFields';
 import { DemographicFields } from '../components/DemographicFields';
+import { PatientPaymentsTab } from '../components/PatientPaymentsTab';
 import { Row } from '../components/Row';
-import { CLAIM_STATUS_COLORS } from '../constants/claimStatus';
+import { CLAIM_STATUS_COLORS, formatPatientResp } from '../constants/claimStatus';
 import { CoverageForm, coverageToUpdateInput, defaultCoverageFormValues } from '../constants/coverage';
 import { defaultPatientFormValues, PatientForm, patientToUpdateInput } from '../constants/patient';
 import { useApiClients } from '../hooks/useAppClients';
@@ -48,6 +49,10 @@ const insuranceTypeRank = (type: BillingInsuranceType | undefined): number => {
   return idx === -1 ? INSURANCE_TYPE_ORDER.length : idx;
 };
 
+const PATIENT_TABS = ['demographics', 'insurance', 'claims', 'payments'] as const;
+type PatientTab = (typeof PATIENT_TABS)[number];
+const isPatientTab = (value: string | null): value is PatientTab => PATIENT_TABS.includes(value as PatientTab);
+
 const PLAN_TYPE_OPTIONS = VALUE_SETS.insuranceTypeOptions;
 const planTypeLabel = (candidCode: string): string =>
   PLAN_TYPE_OPTIONS.find((option) => option.candidCode === candidCode)?.label ?? '';
@@ -58,6 +63,7 @@ const claimColumns: GridColDef[] = [
     field: 'status',
     headerName: 'Status',
     width: 130,
+    display: 'flex',
     renderCell: ({ value }) => {
       const color = CLAIM_STATUS_COLORS[value as string] ?? 'default';
       return (
@@ -78,7 +84,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'insurancePaid',
@@ -86,7 +92,7 @@ const claimColumns: GridColDef[] = [
     width: 120,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'patientResp',
@@ -94,7 +100,7 @@ const claimColumns: GridColDef[] = [
     width: 120,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number | null) => formatPatientResp(value),
   },
   {
     field: 'patientPaid',
@@ -102,7 +108,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'writeOffsTotal',
@@ -110,7 +116,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
   {
     field: 'claimBalance',
@@ -118,7 +124,7 @@ const claimColumns: GridColDef[] = [
     width: 110,
     align: 'right',
     headerAlign: 'right',
-    valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+    valueFormatter: (value: number) => formatCurrency(value),
   },
 ];
 
@@ -129,7 +135,11 @@ export default function PatientDetail(): ReactElement {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState('1');
+  // kept in the URL so returning from a payment's details page lands back on the Payments tab
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab: PatientTab = isPatientTab(tabParam) ? tabParam : 'demographics';
+  const setTab = (next: PatientTab): void => setSearchParams({ tab: next }, { replace: true });
   const [patient, refetch] = usePatient({ id: id!, onLoading: setLoading, onError: setError });
 
   const savePatient = useCallback(
@@ -201,20 +211,21 @@ export default function PatientDetail(): ReactElement {
               '& .MuiTab-root': { textTransform: 'none', fontWeight: 500, fontSize: 14 },
             }}
           >
-            <Tab label="Demographics" value="1" />
-            <Tab label="Insurance" value="2" />
-            <Tab label="Claims" value="3" />
+            <Tab label="Demographics" value="demographics" />
+            <Tab label="Insurance" value="insurance" />
+            <Tab label="Claims" value="claims" />
+            <Tab label="Payments" value="payments" />
           </TabList>
 
-          <TabPanel value="1" sx={{ px: 0, pt: 2 }}>
+          <TabPanel value="demographics" sx={{ px: 0, pt: 2 }}>
             <PatientDemographicsSection patient={patient} onSave={savePatient} />
           </TabPanel>
 
-          <TabPanel value="2" sx={{ px: 0, pt: 2 }}>
+          <TabPanel value="insurance" sx={{ px: 0, pt: 2 }}>
             <InsuranceTab patientId={patient.id} />
           </TabPanel>
 
-          <TabPanel value="3" sx={{ px: 0, pt: 2 }}>
+          <TabPanel value="claims" sx={{ px: 0, pt: 2 }}>
             <DataGridPro
               rows={patient.claims}
               columns={claimColumns}
@@ -226,6 +237,15 @@ export default function PatientDetail(): ReactElement {
               initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
               slots={dataGridSlots()}
               sx={{ ...dataGridSx }}
+            />
+          </TabPanel>
+
+          <TabPanel value="payments" sx={{ px: 0, pt: 2 }}>
+            <PatientPaymentsTab
+              key={patient.id}
+              patientId={patient.id}
+              clinicalPatientId={patient.clinicalId || undefined}
+              onPaymentAdded={refetch}
             />
           </TabPanel>
         </TabContext>

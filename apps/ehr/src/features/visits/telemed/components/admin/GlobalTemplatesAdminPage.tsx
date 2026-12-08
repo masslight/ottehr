@@ -1,9 +1,9 @@
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import SearchIcon from '@mui/icons-material/Search';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
+  Button,
   Chip,
   CircularProgress,
   IconButton,
@@ -221,7 +221,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
           onChange={(e) => setSearchFilter(e.target.value)}
           sx={{ width: 300 }}
         />
-        <LoadingButton
+        <Button
           data-testid={dataTestIds.globalTemplates.admin.scanForStaleBtn}
           variant="outlined"
           size="small"
@@ -231,7 +231,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
           disabled={!data?.templates?.length}
         >
           Scan for Stale Templates
-        </LoadingButton>
+        </Button>
       </Box>
 
       {isLoading ? (

@@ -12,6 +12,7 @@ automatic trigger, and its own on-success effect:
 | --- | --- | --- |
 | Claim Submission Rules (`claim-submission`) | when an Insurance Payer AR claim is submitted | the claim is submitted to the payer |
 | Non-Insurance Payer Pre-Invoice Rules (`non-insurance-payer-pre-invoice`) | when a claim is created in Non-insurance Payer AR | the Non-insurance AR Status moves to Ready to invoice |
+| Post-Adjudication Rules (`post-adjudication`) | when an ERA matches to an Insurance Payer AR claim | the claim is not modified further |
 | Patient AR Pre-Invoice Rules (`patient-ar-pre-invoice`) | when a claim is created in Patient AR | the Patient AR Status moves to Ready to invoice |
 
 Each set of rules runs automatically only when a claim is created in its AR stage, and on demand
@@ -31,7 +32,7 @@ is performed.
 
 This reference lists every supported condition property, operator, and action. It is generated from
 the same catalog that drives the rule builder and the rule runs, so it always matches what the rules
-actually support (124 properties, 115 of them settable).
+actually support (139 properties, 115 of them settable).
 
 ## Conditions
 
@@ -64,6 +65,7 @@ Which operators a property supports depends on its type (see the property tables
 | `notMatches` | does not match pattern | single value | The negation of "matches pattern": a text property does not match the regular expression; a list property matches when no entry does. |
 | `exists` | is present | none | The property has a (non-empty) value on the claim. |
 | `notExists` | is empty | none | The property is missing or empty on the claim. |
+| `itemMatches` | matches conditions | none | An item of the given type in the claim matches the conditions. |
 
 ## Claim properties
 
@@ -88,6 +90,7 @@ Which operators a property supports depends on its type (see the property tables
 | Patient Discharge Status Code | `patientDischargeStatusCode` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | Patient Discharge Status Code on the claim |
 | Admission Type | `admissionType` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | Admission Type code on the claim |
 | Point of Origin / Admission Source | `admissionSource` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | Point of Origin / Admission Source code on the claim |
+| Service Line ... | `serviceLine` | array of subitems | matches conditions | no | Service Line Properties |
 
 ### Accident
 
@@ -136,6 +139,7 @@ Which operators a property supports depends on its type (see the property tables
 | Member ID | `insurance.memberId` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | The primary coverage's member/subscriber ID. |
 | Plan type | `insurance.planType` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The primary coverage's plan type (X12 insurance type code). Allowed values: `09` (09 - Self Pay), `11` (11 - Other Non-Federal Programs), `12` (12 - PPO), `13` (13 - POS), `14` (14 - EPO), `15` (15 - Indemnity Insurance), `16` (16 - HMO Medicare Risk), `17` (17 - DMO), `AM` (AM - Auto), `BL` (BL - BlueCross BlueShield), `CH` (CH - Champus), `CI` (CI - Commercial Insurance Co), `DS` (DS - Disability), `FI` (FI - Federal Employees), `HM` (HM - HMO), `LM` (LM - Liability), `MA` (MA - Medicare Part A), `MB` (MB - Medicare Part B), `MC` (MC - Medicaid), `OF` (OF - Other Federal Program), `TV` (TV - Title V), `VA` (VA - Veterans Affairs Plan), `WC` (WC - Workers Comp Health Claim), `ZZ` (ZZ - Mutually Defined). Cannot be cleared — setting it requires a value. |
 | Relationship to subscriber | `insurance.relationship` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The patient's relationship to the primary policy holder. Rules can only set it to Self, which makes the patient the primary coverage's subscriber and drops its separate policy holder (the primary policy holder properties then read empty); any other relationship needs a policy-holder record, which rules cannot create — edit the claim's insurance instead. Allowed values: `Self`, `Child`, `Parent`, `Spouse`, `Common Law Spouse`, `Injured Party`, `Employee`, `Other`. Settable values: `Self`. Cannot be cleared — setting it requires a value. |
+| Payer Claim Control Number | `insurance.pccn` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The primary payer's claim control number for this claim. Cannot be cleared — setting it requires a value. |
 
 ### Primary insurance policy holder
 
@@ -161,6 +165,7 @@ Which operators a property supports depends on its type (see the property tables
 | Member ID | `secondaryInsurance.memberId` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | The secondary coverage's member/subscriber ID. |
 | Plan type | `secondaryInsurance.planType` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The secondary coverage's plan type (X12 insurance type code). Allowed values: `09` (09 - Self Pay), `11` (11 - Other Non-Federal Programs), `12` (12 - PPO), `13` (13 - POS), `14` (14 - EPO), `15` (15 - Indemnity Insurance), `16` (16 - HMO Medicare Risk), `17` (17 - DMO), `AM` (AM - Auto), `BL` (BL - BlueCross BlueShield), `CH` (CH - Champus), `CI` (CI - Commercial Insurance Co), `DS` (DS - Disability), `FI` (FI - Federal Employees), `HM` (HM - HMO), `LM` (LM - Liability), `MA` (MA - Medicare Part A), `MB` (MB - Medicare Part B), `MC` (MC - Medicaid), `OF` (OF - Other Federal Program), `TV` (TV - Title V), `VA` (VA - Veterans Affairs Plan), `WC` (WC - Workers Comp Health Claim), `ZZ` (ZZ - Mutually Defined). Cannot be cleared — setting it requires a value. |
 | Relationship to subscriber | `secondaryInsurance.relationship` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The patient's relationship to the secondary policy holder. Rules can only set it to Self, which makes the patient the secondary coverage's subscriber and drops its separate policy holder (the secondary policy holder properties then read empty); any other relationship needs a policy-holder record, which rules cannot create — edit the claim's insurance instead. Allowed values: `Self`, `Child`, `Parent`, `Spouse`, `Common Law Spouse`, `Injured Party`, `Employee`, `Other`. Settable values: `Self`. Cannot be cleared — setting it requires a value. |
+| Payer Claim Control Number | `secondaryInsurance.pccn` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The secondary payer's claim control number for this claim. Cannot be cleared — setting it requires a value. |
 
 ### Secondary insurance policy holder
 
@@ -186,6 +191,7 @@ Which operators a property supports depends on its type (see the property tables
 | Member ID | `tertiaryInsurance.memberId` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | The tertiary coverage's member/subscriber ID. |
 | Plan type | `tertiaryInsurance.planType` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The tertiary coverage's plan type (X12 insurance type code). Allowed values: `09` (09 - Self Pay), `11` (11 - Other Non-Federal Programs), `12` (12 - PPO), `13` (13 - POS), `14` (14 - EPO), `15` (15 - Indemnity Insurance), `16` (16 - HMO Medicare Risk), `17` (17 - DMO), `AM` (AM - Auto), `BL` (BL - BlueCross BlueShield), `CH` (CH - Champus), `CI` (CI - Commercial Insurance Co), `DS` (DS - Disability), `FI` (FI - Federal Employees), `HM` (HM - HMO), `LM` (LM - Liability), `MA` (MA - Medicare Part A), `MB` (MB - Medicare Part B), `MC` (MC - Medicaid), `OF` (OF - Other Federal Program), `TV` (TV - Title V), `VA` (VA - Veterans Affairs Plan), `WC` (WC - Workers Comp Health Claim), `ZZ` (ZZ - Mutually Defined). Cannot be cleared — setting it requires a value. |
 | Relationship to subscriber | `tertiaryInsurance.relationship` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The patient's relationship to the tertiary policy holder. Rules can only set it to Self, which makes the patient the tertiary coverage's subscriber and drops its separate policy holder (the tertiary policy holder properties then read empty); any other relationship needs a policy-holder record, which rules cannot create — edit the claim's insurance instead. Allowed values: `Self`, `Child`, `Parent`, `Spouse`, `Common Law Spouse`, `Injured Party`, `Employee`, `Other`. Settable values: `Self`. Cannot be cleared — setting it requires a value. |
+| Payer Claim Control Number | `tertiaryInsurance.pccn` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The tertiary payer's claim control number for this claim. Cannot be cleared — setting it requires a value. |
 
 ### Tertiary insurance policy holder
 
@@ -211,6 +217,7 @@ Which operators a property supports depends on its type (see the property tables
 | Member ID | `quaternaryInsurance.memberId` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | The quaternary coverage's member/subscriber ID. |
 | Plan type | `quaternaryInsurance.planType` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The quaternary coverage's plan type (X12 insurance type code). Allowed values: `09` (09 - Self Pay), `11` (11 - Other Non-Federal Programs), `12` (12 - PPO), `13` (13 - POS), `14` (14 - EPO), `15` (15 - Indemnity Insurance), `16` (16 - HMO Medicare Risk), `17` (17 - DMO), `AM` (AM - Auto), `BL` (BL - BlueCross BlueShield), `CH` (CH - Champus), `CI` (CI - Commercial Insurance Co), `DS` (DS - Disability), `FI` (FI - Federal Employees), `HM` (HM - HMO), `LM` (LM - Liability), `MA` (MA - Medicare Part A), `MB` (MB - Medicare Part B), `MC` (MC - Medicaid), `OF` (OF - Other Federal Program), `TV` (TV - Title V), `VA` (VA - Veterans Affairs Plan), `WC` (WC - Workers Comp Health Claim), `ZZ` (ZZ - Mutually Defined). Cannot be cleared — setting it requires a value. |
 | Relationship to subscriber | `quaternaryInsurance.relationship` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The patient's relationship to the quaternary policy holder. Rules can only set it to Self, which makes the patient the quaternary coverage's subscriber and drops its separate policy holder (the quaternary policy holder properties then read empty); any other relationship needs a policy-holder record, which rules cannot create — edit the claim's insurance instead. Allowed values: `Self`, `Child`, `Parent`, `Spouse`, `Common Law Spouse`, `Injured Party`, `Employee`, `Other`. Settable values: `Self`. Cannot be cleared — setting it requires a value. |
+| Payer Claim Control Number | `quaternaryInsurance.pccn` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The quaternary payer's claim control number for this claim. Cannot be cleared — setting it requires a value. |
 
 ### Quaternary insurance policy holder
 
@@ -271,15 +278,30 @@ Which operators a property supports depends on its type (see the property tables
 | --- | --- | --- | --- | --- | --- |
 | Claim tags | `tags` | list of codes | contains, does not contain, matches pattern, does not match pattern, is present, is empty | no | The list of tags on the claim. Use contains / does-not-contain to test for a tag; add tags with the "Apply a tag" action. |
 
-## Service line properties
+### ERAs
 
-Service lines are an array, so their per-line properties are not claim properties: they are matched
-and changed by the **Update service lines** / **Remove service lines** actions below, each of which
-carries its own line predicate — either *all service lines* or *lines matching a property*
-comparison (one property, operator, and value per predicate). A rule's condition can detect that a
-matching line exists (e.g. `cptCodes` *contains* X, `duplicateCptCodes` *is present*,
-`serviceLineCount` *is greater than* N); the action's own match is what binds *which* lines it
-touches.
+| Property | ID | Type | Operators | Settable | Description |
+| --- | --- | --- | --- | --- | --- |
+| Total ERA Count | `eraCount` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The total number of ERAs returned for this claim. |
+| Payer ERA Count | `eraCountForLatestPayer` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The number of ERAs returned by the payer of the latest ERA. |
+
+### Latest ERA
+
+| Property | ID | Type | Operators | Settable | Description |
+| --- | --- | --- | --- | --- | --- |
+| Claim Status Code | `era.claimStatusCode` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | no | The claim status code of the latest ERA. Allowed values: any valid ERA claim status code. |
+| Paid | `era.paid` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The amount paid by the payer on the latest ERA. |
+| Allowed | `era.allowed` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The amount allowed by the payer on the latest ERA. |
+| Payer ID | `era.payerId` | payer ID | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The payer of the latest ERA. |
+| Insurance Position | `era.insurance` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The insurance position of the latest ERA's payer on the claim (e.g. 'secondary'). |
+| Remark Codes | `era.rarcs` | list of codes | contains, does not contain, matches pattern, does not match pattern, is present, is empty | no | The payer's remark codes on the latest ERA. |
+| CARC ... | `eraCarc` | array of subitems | matches conditions | no | ERA CARC Properties |
+| Service Line ... | `eraServiceLine` | array of subitems | matches conditions | no | ERA Service Line Properties |
+
+## Service Line properties
+
+Service lines are an array, so their per-line properties are not claim properties. Claims can be matched
+by validating that a service line matching a given condition or set of conditions is found on the claim.
 
 | Property | ID | Type | Match operators | Updatable | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -290,6 +312,40 @@ touches.
 | Place of service code | `placeOfService` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The line's CMS place-of-service code. Setting an empty value clears it. Allowed values: any CMS place-of-service code. |
 | Service date | `serviceDate` | date | equals, does not equal, is one of, is not one of, is after, is on or after, is before, is on or before, is present, is empty | yes | The line's date of service (YYYY-MM-DD). When updating, the new value can be a literal date or derived from the claim (see Service date sources) — matching still compares against a literal date only. |
 | Rev Code | `revenueCode` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | Revenue code of the procedure. |
+
+## Latest ERA CARC properties
+
+ERA CARCs are an array, so their per-line properties are not claim properties. Claims can be matched
+by validating that a CARC matching a given condition or set of conditions is found on the latest ERA.
+
+| Property | ID | Type | Match operators | Updatable | Description |
+| --- | --- | --- | --- | --- | --- |
+| Group Code | `groupCode` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The adjustment's group code. |
+| Reason Code | `reasonCode` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The adjustment's reason code. |
+| Amount | `amount` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The amount of the adjustment. |
+
+## Latest ERA Service Line properties
+
+ERA service lines are an array, so their per-line properties are not claim properties. Claims can be matched
+by validating that a service line matching a given condition or set of conditions is found on the latest ERA.
+
+| Property | ID | Type | Match operators | Updatable | Description |
+| --- | --- | --- | --- | --- | --- |
+| CPT code | `cptCode` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The line's CPT/HCPCS procedure code. Setting it replaces the line's procedure coding. |
+| Modifiers | `modifiers` | list of codes | contains, does not contain, matches pattern, does not match pattern, is present, is empty | no | The line's procedure modifiers. When updating, the operation chooses how the value applies: "set" replaces the whole list (comma-separated; empty clears it), "add" appends one modifier, "remove" drops one. |
+| Units | `units` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's unit count. Setting it requires a positive number. |
+| Charges | `charges` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's charge amount in dollars. Setting it requires a non-negative number; the claim's billed total is recomputed. |
+| Place of service code | `placeOfService` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | no | The line's CMS place-of-service code. Setting an empty value clears it. Allowed values: any CMS place-of-service code. |
+| Service date | `serviceDate` | date | equals, does not equal, is one of, is not one of, is after, is on or after, is before, is on or before, is present, is empty | no | The line's date of service (YYYY-MM-DD). When updating, the new value can be a literal date or derived from the claim (see Service date sources) — matching still compares against a literal date only. |
+| Rev Code | `revenueCode` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | Revenue code of the procedure. |
+| Paid | `paid` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's paid amount in dollars. |
+| Allowed | `allowed` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's allowed amount in dollars. |
+| Patient Responsibility | `patientResponsibility` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's patient responsibility amount in dollars. |
+| Co-Insurance | `coinsurance` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's co-insurance amount in dollars. |
+| Co-Pay | `copay` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's co-pay amount in dollars. |
+| Deductible | `deductible` | number | equals, does not equal, is greater than, is at least, is less than, is at most, is present, is empty | no | The line's deductible amount in dollars. |
+| Remark Code | `rarc` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | no | The line's payer remark code. |
+| Service Line CARC ... | `eraServiceLineCarc` | array of subitems | matches conditions | no | Service Line CARC Properties |
 
 ## Actions
 
@@ -303,6 +359,7 @@ A matched branch's outcome is a list of actions, applied in order:
 | Update service lines (`updateServiceLines`) | Applies one change (an updatable service line property + value; for modifiers, a set/add/remove operation) to every line matching the action's line predicate. When updating the service date, the value can be a literal date or one of the derived sources below; when updating the place of service, the value can be a literal CMS code or copied from the claim's facility (see Place of service sources). Zero matching lines is a no-op, not a failure — pair the action with a condition when a match must exist. An invalid value or an operation that doesn't apply to the property fails the rule and holds the claim. Changing charges recomputes the claim's billed total. |
 | Remove service lines (`removeServiceLines`) | Removes every line matching the action's line predicate (all lines when the predicate is "all service lines"). Surviving lines are re-sequenced and the claim's billed total is recomputed. Zero matching lines is a no-op. |
 | Apply charge master prices (`applyChargeMasterPrices`) | Re-prices every line matching the action's line predicate from the best applicable charge master: the active charge master designated as the default for the claim's billing type (insurance when the claim carries a real coverage, self-pay otherwise) whose effective date is the most recent on or before the claim's date of service. Each matched line's charges are set from the entry for its CPT code. For service lines without modifiers, this will match against the modifier-less entry. For service lines with modifiers, they will first try to match on an entry with a matching modifier, then the modifier-less entry if present. A matched line the charge master has no entry for (or that has no CPT code) keeps its existing charges. The claim's billed total is recomputed when any line was re-priced. Zero matching lines is a no-op. This action never fails the rule or holds the claim — when no charge master applies (or the claim has no date of service to select one by), no lines are changed. Add a separate rule to hold claims whose lines are missing a price. |
+| Copy member ID to group number (`copyMemberIdToGroupNumber`) | Copies the member ID of the claim's coverage at the chosen insurance position (primary, secondary, tertiary, or quaternary) into that same coverage's group number, replacing any existing group number. Intended for worker's comp claims, where the WC claim number is recorded as the member ID but the payer expects it as the group number. The change is written to the claim's working-copy coverage and recorded in the claim history. If the claim has no coverage at that position, or the coverage has no member ID, the rule fails and the claim is held. |
 | Do nothing (`noop`) | Explicitly does nothing. Useful as an else branch that intentionally takes no action. |
 
 ### "Add a service line" fields

@@ -3,7 +3,6 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { randomUUID } from 'crypto';
 import {
   Claim,
-  Encounter,
   FhirResource,
   Identifier,
   Money,
@@ -16,12 +15,10 @@ import { DateTime } from 'luxon';
 import Stripe from 'stripe';
 import { PAYMENT_METHOD_EXTENSION_URL, PAYMENT_STRIPE_ACCOUNT_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import {
-  getStripeCustomerIdFromAccount,
   isVersionConflictError,
   makeOptimisticLockIfMatchHeader,
   withVersionConflictRetries,
 } from 'utils/lib/fhir/helpers';
-import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { PostBillingPatientPaymentInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import {
@@ -32,23 +29,25 @@ import {
   SPECIFIC_STRIPE_PAYMENT_ERROR,
   STRIPE_CUSTOMER_ID_NOT_FOUND_ERROR,
 } from 'utils/lib/types/errors';
-import { getAccountAndCoverageResourcesForPatient } from '../../ehr/shared/harvest';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
-import { practitionerRefForUser } from '../../shared/practitioners';
 import { wrapHandler } from '../../shared/sentry';
 import {
   getStripeClient,
+  isIdempotencyConflict,
   STRIPE_METADATA_KEYS,
   STRIPE_PAYMENT_ID_SYSTEM,
   stripeEncounterMetadata,
 } from '../../shared/stripeIntegration';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
+import { practitionerRefForBillingUser } from '../clinical-practitioners';
+import { ehrClinicalPaymentLookups, getPatientPaymentVisits } from '../ehr-payment-data';
 import { ensurePaymentTaskForNotice, unionIdentifiers } from '../patient-payments';
 import {
   billingProviderRefForStripeAccount,
   claimRequestFor,
+  collectedFromPatientDisposition,
   createPaymentNotice,
   EHR_PATIENT_PAYMENT_ID_SYSTEM,
   EHR_PENDING_PATIENT_PAYMENT_ID_SYSTEM,
@@ -62,7 +61,7 @@ import {
   stripeAccountExtension,
 } from '../payments';
 import { humanClaimActor } from '../provenance';
-import { createBillingClient, fetchById } from '../shared';
+import { createBillingClient } from '../shared';
 
 type PostBillingPatientPaymentParams = ValidatedZambdaInput<typeof PostBillingPatientPaymentInputSchema>;
 
@@ -82,12 +81,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
+  // eslint-disable-next-line ottehr/billing-fhir-client-only -- schedules the payment Task, a clinical work item
   const clinicalOystehr = createClinicalOystehrClient(m2mToken, secrets);
   const billingOystehr = createBillingClient(m2mToken, secrets);
 
-  // the billing client cannot see Encounters, so check the id before recording money against it
-  await fetchById<Encounter>(clinicalOystehr, 'Encounter', encounterId);
-  const submitterRef = await practitionerRefForUser(user, clinicalOystehr);
+  const submitterRef = await practitionerRefForBillingUser(user, billingOystehr);
 
   const notice = await performEffect({ ...params, submitterRef }, clinicalOystehr, billingOystehr);
 
@@ -140,7 +138,7 @@ const performEffect = async (
 
   let storedNotice =
     paymentDetails.paymentMethod === 'card'
-      ? await recordCardPayment(input, paymentDetails.paymentMethodId, dedupValue, clinicalOystehr, billingOystehr)
+      ? await recordCardPayment(input, paymentDetails.paymentMethodId, dedupValue, billingOystehr)
       : await recordCollectedPayment(input, dedupValue, billingOystehr);
 
   if (!storedNotice.request?.reference && storedNotice.id) {
@@ -202,12 +200,11 @@ const recordCardPayment = async (
   input: EffectInput,
   paymentMethodId: string,
   ehrPaymentId: string,
-  clinicalOystehr: Oystehr,
   billingOystehr: Oystehr
 ): Promise<PaymentNotice> => {
   const { encounterId, secrets } = input;
   const agent = humanClaimActor(input.submitterRef);
-  const { customerId, stripeAccount } = await savedCardCustomer(input, clinicalOystehr);
+  const { customerId, stripeAccount } = await savedCardCustomer(input, billingOystehr);
   // the org behind the Stripe account the money lands in, as the billing webhook records it
   const payeeRef = await billingProviderRefForStripeAccount(billingOystehr, stripeAccount, secrets);
   const noticeFor = (claim: Claim | undefined, identifiers: Identifier[]): PaymentNotice =>
@@ -366,17 +363,20 @@ const cancelPendingPaymentNotice = async (billingOystehr: Oystehr, pending: Paym
   }
 };
 
+// The patient's Stripe customer on the account the visit's schedule takes payments on, both from the
+// EHR's zambda. It only returns the visit when it is the patient's, so another patient's is never charged.
 const savedCardCustomer = async (
   input: EffectInput,
-  clinicalOystehr: Oystehr
+  billingOystehr: Oystehr
 ): Promise<{ customerId: string; stripeAccount: string | undefined }> => {
   const { patientId, encounterId } = input;
-  const { account } = await getAccountAndCoverageResourcesForPatient(patientId, clinicalOystehr);
-  if (!account) {
-    throw FHIR_RESOURCE_NOT_FOUND('Account');
+  const ehrData = await getPatientPaymentVisits(billingOystehr, patientId, encounterId);
+  if (!ehrData.visits.some((visit) => visit.encounterId === encounterId)) {
+    throw FHIR_RESOURCE_NOT_FOUND('Encounter');
   }
-  const stripeAccount = await getStripeAccountForAppointmentOrEncounter({ encounterId }, clinicalOystehr);
-  const customerId = getStripeCustomerIdFromAccount(account, stripeAccount);
+  const clinical = ehrClinicalPaymentLookups(ehrData);
+  const stripeAccount = await clinical.scheduleStripeAccount(encounterId);
+  const customerId = clinical.stripeCustomerId(stripeAccount);
   if (!customerId) {
     throw STRIPE_CUSTOMER_ID_NOT_FOUND_ERROR;
   }
@@ -390,17 +390,6 @@ const findReservations = async (billingOystehr: Oystehr, reservationIdentifier: 
       params: [{ name: 'identifier', value: `${reservationIdentifier.system}|${reservationIdentifier.value}` }],
     })
   ).unbundle();
-
-// Stripe refuses a key that another request is using, or used with other parameters: that request is
-// charging the payment, or charged the card with other parameters (its own reservation, or a changed amount).
-const isIdempotencyConflict = (error: unknown): boolean => {
-  const stripeError = error as { type?: string; rawType?: string; code?: string } | undefined;
-  return (
-    stripeError?.type === 'StripeIdempotencyError' ||
-    stripeError?.rawType === 'idempotency_error' ||
-    stripeError?.code === 'idempotency_key_in_use'
-  );
-};
 
 // How long a request that met another one charging the payment waits for it to record the payment,
 // which it does right after its charge returns.
@@ -570,7 +559,7 @@ const makePaymentNotice = (input: {
     disposition:
       paymentMethod === 'card'
         ? 'card payment intent created and confirmed with Stripe'
-        : `${paymentMethod} collected from patient`,
+        : collectedFromPatientDisposition(paymentMethod),
     outcome: 'complete',
     paymentDate,
     paymentAmount,

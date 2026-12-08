@@ -6,14 +6,14 @@ import { EraClaimRemit, EraDetailResponse } from 'utils/lib/types/data/billing/b
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ERADetail from '../../src/pages/ERADetail';
 
-const { getBillingEraDetailMock, voidBillingEraMock, downloadEraAttachmentMock, oystehrZambdaStub } = vi.hoisted(
-  () => ({
+const { getBillingEraDetailMock, voidBillingEraMock, downloadEraAttachmentMock, tagBillingEraMock, oystehrZambdaStub } =
+  vi.hoisted(() => ({
     getBillingEraDetailMock: vi.fn(),
     voidBillingEraMock: vi.fn(),
     downloadEraAttachmentMock: vi.fn(),
+    tagBillingEraMock: vi.fn(),
     oystehrZambdaStub: {},
-  })
-);
+  }));
 
 vi.mock('../../src/api/api', () => ({
   getBillingEraDetail: getBillingEraDetailMock,
@@ -22,6 +22,14 @@ vi.mock('../../src/api/api', () => ({
   unmatchClaimResponse: vi.fn(),
   matchClaimResponseToClaim: vi.fn(),
   getBillingClaimDetail: vi.fn(),
+  tagBillingEra: tagBillingEraMock,
+  searchBillingTags: vi.fn().mockResolvedValue({
+    tags: [
+      { id: '', name: 'Hold', description: '', usage: 0, updatedAt: '', isSystemTag: true },
+      { id: 't1', name: 'needs-review', description: '', usage: 1, updatedAt: '', isSystemTag: false },
+      { id: 't2', name: 'deposited', description: '', usage: 0, updatedAt: '', isSystemTag: false },
+    ],
+  }),
 }));
 
 vi.mock('../../src/hooks/useAppClients', () => ({
@@ -55,7 +63,7 @@ vi.mock('@mui/x-data-grid-pro', async (importOriginal) => {
         field: string;
         headerName?: string;
         renderCell?: (params: unknown) => ReactNode;
-        valueFormatter?: (params: { value: unknown }) => ReactNode;
+        valueFormatter?: (value: unknown) => ReactNode;
       }[];
       getRowId?: (row: Record<string, unknown>) => string;
       onRowClick?: (params: { row: Record<string, unknown>; id: string }) => void;
@@ -74,7 +82,7 @@ vi.mock('@mui/x-data-grid-pro', async (importOriginal) => {
                     {col.renderCell
                       ? col.renderCell({ value, row, id })
                       : col.valueFormatter
-                      ? col.valueFormatter({ value })
+                      ? col.valueFormatter(value)
                       : (value as ReactNode)}
                   </span>
                 );
@@ -121,6 +129,7 @@ const makeEra = (): EraDetailResponse => ({
   source: 'clearing-house',
   versionId: '1',
   attachments: [],
+  tags: [],
   checkNumber: 'CHK-100',
   checkDate: '2026-07-18',
   createdDate: '2026-07-20T10:00:00Z',
@@ -195,6 +204,44 @@ describe('ERADetail', () => {
     downloadEraAttachmentMock.mockReset().mockResolvedValue({ downloadUrl: 'https://download.example/remit.pdf' });
     getBillingEraDetailMock.mockReset();
     getBillingEraDetailMock.mockResolvedValue(makeEra());
+    tagBillingEraMock.mockReset().mockResolvedValue({ ok: true });
+  });
+
+  it("removes one of the ERA's tags", async () => {
+    getBillingEraDetailMock.mockResolvedValue({ ...makeEra(), tags: ['needs-review'] });
+    renderDetail();
+
+    const chip = (await screen.findByText('needs-review')).closest('.MuiChip-root') as HTMLElement;
+    fireEvent.click(within(chip).getByTestId('CancelIcon'));
+
+    await waitFor(() =>
+      expect(tagBillingEraMock).toHaveBeenCalledWith(oystehrZambdaStub, {
+        eraId: 'era-1',
+        action: 'remove',
+        tagName: 'needs-review',
+      })
+    );
+    expect(getBillingEraDetailMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('adds a user-defined tag the ERA lacks, never a system-managed claim tag', async () => {
+    getBillingEraDetailMock.mockResolvedValue({ ...makeEra(), tags: ['needs-review'] });
+    renderDetail();
+
+    fireEvent.click(await screen.findByText('+ Tag'));
+    const option = await screen.findByText('deposited');
+    // already applied, and claim-only
+    expect(screen.getAllByText('needs-review')).toHaveLength(1);
+    expect(screen.queryByText('Hold')).not.toBeInTheDocument();
+    fireEvent.click(option);
+
+    await waitFor(() =>
+      expect(tagBillingEraMock).toHaveBeenCalledWith(oystehrZambdaStub, {
+        eraId: 'era-1',
+        action: 'add',
+        tagName: 'deposited',
+      })
+    );
   });
 
   it('requires confirmation and leaves the ERA alone when cancelled', async () => {

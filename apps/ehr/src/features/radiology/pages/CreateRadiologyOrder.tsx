@@ -1,25 +1,23 @@
 import {
-  Autocomplete,
   Box,
   Button,
   Checkbox,
   FormControlLabel,
-  Grid,
+  GridLegacy as Grid,
   Paper,
   Stack,
   Switch,
-  TextField,
   Typography,
   useTheme,
 } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useIsInlineFlow } from 'src/components/InlineFlow';
 import { UnsavedDraftWarning } from 'src/components/UnsavedDraftWarning';
 import DetailPageContainer from 'src/features/common/DetailPageContainer';
 import { getRadiologyUrl } from 'src/features/visits/in-person/routing/helpers';
+import { QuickPickSaveDialogs } from 'src/features/visits/shared/components/QuickPickSaveDialogs';
 import { QuickPicksButton } from 'src/features/visits/shared/components/QuickPicksButton';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
@@ -143,14 +141,8 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
   } = useMergedRadiologyQuickPicks();
   const [quickPickDialogOpen, setQuickPickDialogOpen] = useState(false);
   const [quickPickName, setQuickPickName] = useState('');
-  // The name error shows only once Save has been tried in the dialog; opening the dialog forgets it.
-  const [quickPickSaveAttempted, setQuickPickSaveAttempted] = useState(false);
-  const quickPickNameError =
-    quickPickSaveAttempted && !quickPickName.trim() ? 'Quick pick name is required' : undefined;
   const [existingQuickPicks, setExistingQuickPicks] = useState<RadiologyQuickPickData[]>([]);
   const [quickPickSaving, setQuickPickSaving] = useState(false);
-  const [overwriteTarget, setOverwriteTarget] = useState<RadiologyQuickPickData | null>(null);
-  const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
   const currentUser = useEvolveUser();
   const isAdmin = currentUser?.hasRole([RoleType.Administrator, RoleType.CustomerSupport]) ?? false;
 
@@ -208,8 +200,6 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
     if (orderCpt) parts.push(orderCpt.display);
     if (laterality) parts.push(LATERALITY_SELECTORS[laterality].uiDisplay);
     setQuickPickName(parts.join(' | '));
-    setOverwriteTarget(null);
-    setQuickPickSaveAttempted(false);
     setQuickPickDialogOpen(true);
   };
 
@@ -254,7 +244,6 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
     e.preventDefault();
     setSubmitting(true);
 
-    // Diagnosis is optional at order time — it is captured when the preliminary read is saved.
     const paramsSatisfied = orderCpt && encounter.id && clinicalHistory && clinicalHistory.length <= 255;
 
     if (oystehrZambda && paramsSatisfied && encounter.id) {
@@ -409,73 +398,16 @@ export const CreateRadiologyOrder: React.FC<CreateRadiologyOrdersProps> = ({ onF
 
   const dialogs = (
     <>
-      {/* Save as Quick Pick dialog */}
-      <AppDialog
-        variant="form"
-        size="s"
+      <QuickPickSaveDialogs
         open={quickPickDialogOpen}
+        name={quickPickName}
+        onNameChange={setQuickPickName}
+        existingQuickPicks={existingQuickPicks}
+        saving={quickPickSaving}
         onClose={() => setQuickPickDialogOpen(false)}
-        title="Add to quick picks"
-        primary={{
-          label: 'Save Quick Pick',
-          loading: quickPickSaving,
-          onClick: () => {
-            setQuickPickSaveAttempted(true);
-            if (!quickPickName.trim()) return;
-            const existing = existingQuickPicks.find(
-              (qp) => qp.name.toLowerCase() === quickPickName.trim().toLowerCase()
-            );
-            if (existing?.id) {
-              setOverwriteTarget(existing);
-              setConfirmOverwriteOpen(true);
-            } else {
-              void onSaveAsQuickPick();
-            }
-          },
-        }}
-      >
-        <Autocomplete
-          freeSolo
-          options={existingQuickPicks.map((qp) => qp.name)}
-          value={quickPickName}
-          onChange={(_e, newValue) => setQuickPickName(newValue ?? '')}
-          onInputChange={(_e, newInputValue) => setQuickPickName(newInputValue)}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              label="Quick Pick Name"
-              fullWidth
-              sx={{ mt: 1 }}
-              autoFocus
-              error={Boolean(quickPickNameError)}
-              helperText={quickPickNameError}
-              placeholder="Enter a name or select an existing quick pick"
-            />
-          )}
-        />
-      </AppDialog>
-
-      {/* Overwrite confirmation dialog */}
-      <AppDialog
-        variant="confirm"
-        open={confirmOverwriteOpen}
-        onClose={() => setConfirmOverwriteOpen(false)}
-        title="Update existing quick pick?"
-        primary={{
-          label: 'Replace',
-          onClick: () => {
-            setConfirmOverwriteOpen(false);
-            if (overwriteTarget?.id) {
-              void onSaveAsQuickPick(overwriteTarget.id);
-            }
-          },
-        }}
-      >
-        <Typography>
-          A quick pick named "{overwriteTarget?.name}" already exists. Do you want to replace it with the current
-          radiology order data?
-        </Typography>
-      </AppDialog>
+        onSave={(overwriteId) => void onSaveAsQuickPick(overwriteId)}
+        entityLabel="radiology order"
+      />
     </>
   );
 

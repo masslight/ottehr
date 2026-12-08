@@ -21,7 +21,8 @@ import {
   extractClaimResponseAmounts,
   fetchClaimResponsesByPaymentReconciliations,
   isMatchedToClaim,
-  sortClaimResponsesByRecency,
+  remitWriteOffsBeyondAllowed,
+  sortClaimResponsesByOldestFirst,
 } from '../../claim-amounts';
 import { eraPatientAccountNumber } from '../../era-remits';
 import { fhirName, getEraCheckNumber, resolvedPayerId, resolvePayersByRef } from '../../shared';
@@ -257,8 +258,8 @@ async function computeInsuranceSide(
     }
     if (month) monthByEraId.set(era.id ?? '', month);
 
-    // collected is cash-basis: each adjudication's paid stays on its own ERA/payer/month
-    for (const claimResponse of sortClaimResponsesByRecency(claimResponses)) {
+    // collected is cash-basis: sortClaimResponsesByOldestFirstays on its own ERA/payer/month
+    for (const claimResponse of sortClaimResponsesByOldestFirst(claimResponses)) {
       const amounts = extractClaimResponseAmounts(claimResponse);
       row.paid += amounts.paid;
       if (month) month.insurance.collected += amounts.paid;
@@ -293,10 +294,10 @@ async function computeInsuranceSide(
   let insuranceExpectedTotal = 0;
   let patientRespTotal = 0;
   for (const [claimId, claimResponses] of crsByClaimId) {
-    const ordered = sortClaimResponsesByRecency(claimResponses);
+    const ordered = sortClaimResponsesByOldestFirst(claimResponses);
     const finalCr = ordered[ordered.length - 1];
     const seen = new Set<unknown>(ordered.map((cr) => cr.id ?? cr));
-    const merged = sortClaimResponsesByRecency([
+    const merged = sortClaimResponsesByOldestFirst([
       ...ordered,
       ...(historyByClaimId.get(claimId) ?? []).filter((cr) => !seen.has(cr.id ?? cr)),
     ]);
@@ -312,9 +313,13 @@ async function computeInsuranceSide(
         knownAllowed = amounts.allowed;
       }
       const basis = outstanding;
-      // no CAS data falls back to basis-but-unpaid, floored — coalescing to 0 would count the
-      // whole basis as insurance-collectible
-      const stepPatientResp = Math.max(amounts.patientResp ?? basis - amounts.paid, 0);
+      // no PR falls back to basis-but-unpaid less what the payer wrote off beyond its allowed
+      // (e.g. sequestration), floored — coalescing to 0 would count the whole basis as
+      // insurance-collectible
+      const stepPatientResp = Math.max(
+        amounts.patientResp ?? basis - amounts.paid - remitWriteOffsBeyondAllowed(claimResponse),
+        0
+      );
       outstanding = stepPatientResp;
 
       const eraId = eraIdByCr.get(claimResponse);

@@ -1,4 +1,3 @@
-import { LoadingButton } from '@mui/lab';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
@@ -7,6 +6,7 @@ import { FormProvider, SubmitHandler, useForm } from 'react-hook-form';
 import { usePrintExternalLabLabel } from 'src/features/visits/shared/hooks/usePrintExternalLabLabel';
 import { LabQuestionnaireResponse } from 'utils/lib/types/api/lab';
 import { DynamicAOEInput, ExternalLabsStatus, LabOrderDetailedPageDTO } from 'utils/lib/types/data/labs/labs.types';
+import { isBlankText } from 'utils/lib/types/text-schemas';
 import { updateLabOrderResources } from '../../../api/api';
 import { dataTestIds } from '../../../constants/data-test-ids';
 import { useApiClients } from '../../../hooks/useAppClients';
@@ -55,7 +55,8 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
     const sanitizedData = { ...data };
 
     Object.keys(sanitizedData).forEach((item) => {
-      if (!sanitizedData[item]) {
+      const value = sanitizedData[item];
+      if (!value || isBlankText(value)) {
         delete sanitizedData[item];
         return;
       }
@@ -194,7 +195,7 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
             </Button>
             {orderStatus === 'pending' && (
               <Stack>
-                <LoadingButton
+                <Button
                   data-testid={dataTestIds.externalLabs.detailsPg.markReadyBtn}
                   loading={submitLoading}
                   variant="contained"
@@ -202,7 +203,7 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
                   type="submit"
                 >
                   Mark as Ready{!labOrder.isPSC ? ' & Print Label' : ''}
-                </LoadingButton>
+                </Button>
               </Stack>
             )}
           </Stack>

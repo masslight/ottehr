@@ -330,6 +330,13 @@ describe('QuickPickEditor', () => {
         removeButtons[0].click();
       });
 
+      expect(confirmDestructive).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Remove quick pick?',
+          body: '“Aspirin” will be removed.',
+          confirmLabel: 'Remove Quick Pick',
+        })
+      );
       await waitFor(() => {
         expect(mockRemoveItem).toHaveBeenCalledWith('2');
       });

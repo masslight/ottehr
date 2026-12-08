@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { InvoiceConfigResponse, SaveInvoiceConfigInput } from 'utils/lib/types/api/invoice-config.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InvoicingConfiguration from '../../src/pages/InvoicingConfiguration';
+import { clearTemplate, templateText } from './templateEditor';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), snackbar: vi.fn(), client: {} }));
 vi.mock('../../src/api/api', () => ({ getInvoiceConfig: mocks.get, saveInvoiceConfig: mocks.save }));
@@ -13,6 +14,7 @@ const saved: SaveInvoiceConfigInput = {
   dueDaysFromGeneration: 14,
   defaultSmsTemplate: 'Hello {{patient-full-name}}.\nPlease pay {{amount}}.',
   defaultInvoiceMemo: 'Visit on {{visit-date}} at {{clinic}}.',
+  invoiceIssuerSource: 'service-facility',
 };
 
 function config(values = saved): InvoiceConfigResponse {
@@ -28,6 +30,7 @@ function config(values = saved): InvoiceConfigResponse {
             { linkId: 'invoicing.dueDaysFromGeneration', answer: [{ valueInteger: values.dueDaysFromGeneration }] },
             { linkId: 'invoicing.defaultSmsTemplate', answer: [{ valueString: values.defaultSmsTemplate }] },
             { linkId: 'invoicing.defaultInvoiceMemo', answer: [{ valueString: values.defaultInvoiceMemo }] },
+            { linkId: 'invoicing.invoiceIssuerSource', answer: [{ valueString: values.invoiceIssuerSource }] },
           ],
         },
       ],
@@ -67,9 +70,28 @@ describe('Invoicing Configuration', () => {
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
     await act(async () => load.resolve(config()));
     expect(dueDays()).toHaveValue(14);
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate);
-    expect(memo()).toHaveValue(saved.defaultInvoiceMemo);
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate);
+    expect(templateText(memo())).toBe(saved.defaultInvoiceMemo);
     expect(saveButton()).toBeDisabled();
+  });
+
+  it('shows the saved invoice issuer and saves a new one', async () => {
+    const user = userEvent.setup();
+    mocks.get.mockResolvedValueOnce(
+      config({
+        ...saved,
+        invoiceIssuerSource: 'billing-provider',
+      })
+    );
+    render(<InvoicingConfiguration />);
+    await screen.findByRole('button', { name: 'Save changes' });
+    const issuer = screen.getByRole('combobox', { name: 'Invoice Issuer' });
+    expect(issuer).toHaveTextContent('Billing provider');
+    await user.click(issuer);
+    const serviceFacility = screen.getByRole('option', { name: 'Service facility' });
+    await user.click(serviceFacility);
+    await user.click(saveButton());
+    expect(mocks.save).toHaveBeenCalledWith(mocks.client, saved);
   });
 
   it('resets all unsaved fields to the loaded settings', async () => {
@@ -82,8 +104,8 @@ describe('Invoicing Configuration', () => {
     await user.type(memo(), ' Updated memo');
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(dueDays()).toHaveValue(14);
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate);
-    expect(memo()).toHaveValue(saved.defaultInvoiceMemo);
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate);
+    expect(templateText(memo())).toBe(saved.defaultInvoiceMemo);
     expect(saveButton()).toBeDisabled();
     expect(mocks.save).not.toHaveBeenCalled();
   });
@@ -103,8 +125,8 @@ describe('Invoicing Configuration', () => {
     const user = userEvent.setup();
     render(<InvoicingConfiguration />);
     await screen.findByRole('button', { name: 'Save changes' });
-    await user.clear(sms());
-    await user.clear(memo());
+    await clearTemplate(user, sms());
+    await clearTemplate(user, memo());
     await user.type(memo(), '   ');
     await user.click(saveButton());
     expect(await screen.findByText('Default SMS Message Template is required')).toBeInTheDocument();
@@ -124,6 +146,7 @@ describe('Invoicing Configuration', () => {
     await user.type(memo(), ' Thank you.');
     await user.click(saveButton());
     const updated = {
+      ...saved,
       dueDaysFromGeneration: 21,
       defaultSmsTemplate: saved.defaultSmsTemplate + ' Thank you.',
       defaultInvoiceMemo: saved.defaultInvoiceMemo + ' Thank you.',
@@ -131,7 +154,7 @@ describe('Invoicing Configuration', () => {
     expect(mocks.save).toHaveBeenCalledWith(mocks.client, updated);
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
-    expect(sms()).toBeDisabled();
+    expect(sms()).toHaveAttribute('aria-disabled', 'true');
     await act(async () => save.resolve(config(updated)));
     expect(saveButton()).toBeDisabled();
     expect(mocks.save).toHaveBeenCalledTimes(1);
@@ -139,8 +162,8 @@ describe('Invoicing Configuration', () => {
     await user.type(memo(), ' Unsaved');
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(dueDays()).toHaveValue(21);
-    expect(sms()).toHaveValue(updated.defaultSmsTemplate);
-    expect(memo()).toHaveValue(updated.defaultInvoiceMemo);
+    expect(templateText(sms())).toBe(updated.defaultSmsTemplate);
+    expect(templateText(memo())).toBe(updated.defaultInvoiceMemo);
   });
 
   it('keeps changes after a failed save and allows retry', async () => {
@@ -151,7 +174,7 @@ describe('Invoicing Configuration', () => {
     await user.type(sms(), ' Edited');
     await user.click(saveButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate + ' Edited');
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate + ' Edited');
     expect(mocks.snackbar).not.toHaveBeenCalled();
     await user.click(saveButton());
     await waitFor(() => expect(saveButton()).toBeDisabled());
@@ -178,7 +201,7 @@ describe('Invoicing Configuration', () => {
     await user.type(sms(), ' Edited');
     mocks.client = {};
     rerender(<InvoicingConfiguration />);
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate + ' Edited');
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate + ' Edited');
     expect(mocks.get).toHaveBeenCalledTimes(1);
   });
 
@@ -191,12 +214,12 @@ describe('Invoicing Configuration', () => {
     await user.click(smsGroup.getByRole('tab', { name: 'Preview' }));
     expect(smsGroup.getByText('Hello Jane Smith. Please pay $125.00.')).toHaveTextContent('Hello Jane Smith.');
     expect(smsGroup.getByText('Preview uses sample values.')).toBeVisible();
-    expect(memo()).toHaveValue(saved.defaultInvoiceMemo);
+    expect(templateText(memo())).toBe(saved.defaultInvoiceMemo);
     expect(saveButton()).toBeDisabled();
     await user.click(memoGroup.getByRole('tab', { name: 'Preview' }));
     expect(memoGroup.getByText('Visit on Sunday, March 15, 2026 at Ottehr Clinic.')).toBeVisible();
     await user.click(smsGroup.getByRole('tab', { name: 'Write' }));
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate);
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate);
     expect(saveButton()).toBeDisabled();
   });
 
@@ -215,17 +238,14 @@ describe('Invoicing Configuration', () => {
       '{{invoice-link}}',
       '{{patient-portal-link}}',
     ]);
-    const input = sms() as HTMLTextAreaElement;
-    await user.click(input);
-    input.setSelectionRange(0, 5);
+    const input = sms();
+    await user.pointer([{ keys: '[MouseLeft>]', target: input, offset: 0 }, { offset: 5 }, { keys: '[/MouseLeft]' }]);
     await user.click(group.getByRole('button', { name: '{{clinic}}' }));
-    expect(input).toHaveValue('{{clinic}}' + saved.defaultSmsTemplate.slice(5));
+    expect(templateText(input)).toBe('{{clinic}}' + saved.defaultSmsTemplate.slice(5));
     expect(input).toHaveFocus();
-    expect(input.selectionStart).toBe('{{clinic}}'.length);
-    expect(input.selectionEnd).toBe('{{clinic}}'.length);
     await user.keyboard('!');
-    expect(input).toHaveValue('{{clinic}}!' + saved.defaultSmsTemplate.slice(5));
-    expect(memo()).toHaveValue(saved.defaultInvoiceMemo);
+    expect(templateText(input)).toBe('{{clinic}}!' + saved.defaultSmsTemplate.slice(5));
+    expect(templateText(memo())).toBe(saved.defaultInvoiceMemo);
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
@@ -239,7 +259,7 @@ describe('Invoicing Configuration', () => {
     await user.tab();
     expect(smsGroup.getByRole('button', { name: '{{patient-full-name}}' })).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate + '{{patient-full-name}}');
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate + '{{patient-full-name}}');
     expect(mocks.save).not.toHaveBeenCalled();
     await user.click(smsGroup.getByRole('tab', { name: 'Preview' }));
     await user.click(memoGroup.getByRole('tab', { name: 'Preview' }));
@@ -262,7 +282,7 @@ describe('Invoicing Configuration', () => {
     expect(group.queryByText(/Unsaved change/)).not.toBeInTheDocument();
     expect(group.getByText('Hello Jane Smith. Please pay $125.00.')).toBeVisible();
     await user.click(group.getByRole('tab', { name: 'Write' }));
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate);
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate);
     expect(saveButton()).toBeDisabled();
   });
 
@@ -270,14 +290,14 @@ describe('Invoicing Configuration', () => {
     const user = userEvent.setup();
     render(<InvoicingConfiguration />);
     await screen.findByRole('button', { name: 'Save changes' });
-    await user.clear(sms());
-    await user.clear(memo());
+    await clearTemplate(user, sms());
+    await clearTemplate(user, memo());
     for (const tab of screen.getAllByRole('tab', { name: 'Preview' })) await user.click(tab);
     await user.click(saveButton());
     expect(await screen.findByText('Default SMS Message Template is required')).toBeVisible();
     expect(screen.getByText('Default Invoice Memo Template is required')).toBeVisible();
-    expect(sms()).toHaveValue('');
-    expect(memo()).toHaveValue('');
+    expect(templateText(sms())).toBe('');
+    expect(templateText(memo())).toBe('');
     await user.click(screen.getAllByRole('tab', { name: 'Preview' })[0]);
     expect(screen.getByText('Default SMS Message Template is required')).toBeVisible();
     expect(mocks.save).not.toHaveBeenCalled();
@@ -295,7 +315,7 @@ describe('Invoicing Configuration', () => {
     const token = group.getByRole('button', { name: '{{clinic}}' });
     expect(token).toBeDisabled();
     expect(group.getByRole('tab', { name: 'Preview' })).toBeDisabled();
-    expect(sms()).toHaveValue(saved.defaultSmsTemplate + ' Edited');
+    expect(templateText(sms())).toBe(saved.defaultSmsTemplate + ' Edited');
     await act(async () => save.resolve(config()));
     expect(token).not.toBeDisabled();
   });
@@ -309,7 +329,7 @@ describe('Invoicing Configuration', () => {
     expect(counter).toHaveTextContent(`${expected} chars · 1 segment`);
     const memoGroup = within(screen.getByRole('group', { name: 'Default Invoice Memo Template' }));
     expect(memoGroup.queryByRole('group', { name: 'SMS length estimate' })).not.toBeInTheDocument();
-    await user.clear(sms());
+    await clearTemplate(user, sms());
     await user.paste('a'.repeat(161));
     expect(counter).toHaveTextContent('161 chars · 2 segments');
     expect(counter).toHaveTextContent('Longer SMS messages may cost more.');
@@ -327,7 +347,7 @@ describe('Invoicing Configuration', () => {
     const count = Number(counter.textContent?.match(/^(\d+) chars/)?.[1]);
     expect(count).toBeGreaterThan(140);
     expect(counter).toHaveTextContent('Estimate based on example values.');
-    expect(sms()).toHaveValue('{{invoice-link}}');
+    expect(templateText(sms())).toBe('{{invoice-link}}');
     expect(saveButton()).toBeDisabled();
   });
 
@@ -337,7 +357,7 @@ describe('Invoicing Configuration', () => {
     mocks.get.mockResolvedValueOnce(config({ ...saved, defaultSmsTemplate: unicodeTemplate }));
     render(<InvoicingConfiguration />);
     await screen.findByRole('button', { name: 'Save changes' });
-    expect(sms()).toHaveValue(unicodeTemplate);
+    expect(templateText(sms())).toBe(unicodeTemplate);
     expect(saveButton()).toBeDisabled();
     expect(screen.getByRole('group', { name: 'SMS length estimate' })).toHaveTextContent(
       'Unicode characters may require more SMS segments.'

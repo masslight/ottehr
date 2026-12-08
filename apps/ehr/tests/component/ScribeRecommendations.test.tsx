@@ -3,6 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event';
 import { DocumentReference } from 'fhir/r4b';
 import { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { ExamLeaf } from 'utils/lib/config-helpers/exam-leaves';
 import { EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
@@ -110,6 +111,7 @@ const PLAN: ChartPlanResponse = {
   rejected: [
     {
       kind: 'set-vital',
+      field: 'vital-height',
       display: '5.8',
       reason: '"5.8" has no unit — a bare height could be centimetres or inches, so it needs confirming',
     },
@@ -241,21 +243,24 @@ vi.mock('../../src/features/visits/shared/components/templates/TemplatePreviewDi
     onCancel: () => void;
     onApply: (actions: Record<string, string>) => void;
   }) =>
-    open ? (
-      <div data-testid="template-preview-dialog">
-        <span>{`Preview ${templateName} (${templateId ?? 'none'})`}</span>
-        <button data-testid="preview-cancel" onClick={onCancel}>
-          Cancel
-        </button>
-        <button
-          data-testid="preview-apply"
-          disabled={isApplying}
-          onClick={() => onApply({ hpi: 'append', ros: 'skip', mdm: 'overwrite' })}
-        >
-          Apply chosen sections
-        </button>
-      </div>
-    ) : null,
+    open
+      ? createPortal(
+          <div data-testid="template-preview-dialog">
+            <span>{`Preview ${templateName} (${templateId ?? 'none'})`}</span>
+            <button data-testid="preview-cancel" onClick={onCancel}>
+              Cancel
+            </button>
+            <button
+              data-testid="preview-apply"
+              disabled={isApplying}
+              onClick={() => onApply({ hpi: 'append', ros: 'skip', mdm: 'overwrite' })}
+            >
+              Apply chosen sections
+            </button>
+          </div>,
+          document.body
+        )
+      : null,
 }));
 
 vi.mock('../../src/features/visits/shared/components/templates/useListTemplates', () => ({
@@ -751,6 +756,7 @@ describe('ScribeRecommendationsDrawer', () => {
     const user = userEvent.setup();
     await openPanelWithRecommendations(user);
 
+    expect(screen.getByTestId(testIds.rejected)).toHaveTextContent('Recording height: 5.8');
     expect(screen.getByTestId(testIds.rejected)).toHaveTextContent(
       '"5.8" has no unit — a bare height could be centimetres or inches, so it needs confirming'
     );
@@ -841,6 +847,29 @@ describe('ScribeRecommendationsDrawer', () => {
       `${observations().length} of ${observations().length} selected`
     );
     expect(screen.getByTestId(testIds.applyObservationsButton)).toBeEnabled();
+  });
+
+  const pastTooltipEnterDelay = (): Promise<void> => act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+
+  it('hides the template tooltip while the template preview is open', async () => {
+    const user = userEvent.setup();
+    await openPanelWithRecommendations(user);
+
+    await user.hover(screen.getByTestId(testIds.row(ID.template)));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Opens the template preview');
+
+    await user.click(screen.getByTestId(testIds.templateApplyButton));
+    await user.hover(screen.getByTestId('template-preview-dialog'));
+    await pastTooltipEnterDelay();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.click(screen.getByTestId('preview-cancel'));
+    await pastTooltipEnterDelay();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.unhover(screen.getByTestId(testIds.row(ID.template)));
+    await user.hover(screen.getByTestId(testIds.row(ID.template)));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Opens the template preview');
   });
 
   it('adds only the checked observations, and never the template', async () => {

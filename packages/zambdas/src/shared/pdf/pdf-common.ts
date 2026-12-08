@@ -45,6 +45,7 @@ export interface PdfHeaderConfig<TData extends PdfData> {
 export interface PdfRenderConfig<TData extends PdfData> {
   header: PdfHeaderConfig<TData>;
   headerBodySeparator?: boolean;
+  numberPages?: boolean;
   assetPaths: AssetPaths;
   styleFactory: StyleFactory;
   sections: PdfSection<TData, any>[];
@@ -328,6 +329,10 @@ export const renderPdf = async <TData extends PdfData>(
     console.error('ERROR rendering body sections:', error);
     throw error;
   }
+
+  if (config.numberPages) {
+    pdfClient.numberPages(styles.textStyles.pageNumber);
+  }
   console.log('\n=== Saving PDF ===');
   return await pdfClient.save();
 };
@@ -493,7 +498,7 @@ export const uploadPdfToStorage = async (
   secrets: Secrets | null,
   token: string
 ): Promise<PdfInfo> => {
-  const { patientId, fileName, bucketName, stableKey } = metadata;
+  const { patientId, fileName, title, bucketName, stableKey } = metadata;
 
   const baseFileUrl = makeZ3Url({
     secrets,
@@ -505,7 +510,7 @@ export const uploadPdfToStorage = async (
 
   await uploadPDF(pdfBytes, baseFileUrl, token, patientId);
 
-  return { title: fileName, uploadURL: baseFileUrl };
+  return { title: title ?? fileName, uploadURL: baseFileUrl };
 };
 
 export const generatePdf = async <TInput, TData extends PdfData>(

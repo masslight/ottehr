@@ -3,6 +3,7 @@ import { useLocation, useMatch, useNavigate, useParams } from 'react-router-dom'
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { filterActiveMedications } from 'utils/lib/helpers/medications/current-medications.helper';
+import { TaskProgressNoteSection } from 'utils/lib/types/data/tasks/progress-note-sections';
 import { sidebarMenuIcons } from '../../shared/components/sidebarMenuIcons';
 import { useChartData } from '../../shared/hooks/useChartData';
 import { useChartSection } from '../../shared/hooks/useChartSection';
@@ -25,6 +26,7 @@ export interface RouteInPerson {
   iconKey: keyof typeof sidebarMenuIcons;
   isSkippedInNavigation?: boolean;
   groupLabel?: string;
+  taskSection: TaskProgressNoteSection | null;
 }
 
 interface InPersonNavigationContextType {

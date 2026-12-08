@@ -17,12 +17,14 @@ import { enqueueSnackbar } from 'notistack';
 import React, { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useProgressNoteConfig } from 'src/hooks/useProgressNoteConfig';
 import { useDebounce } from 'src/shared/hooks/useDebounce';
 import {
+  DEFAULT_SPECIALTY_TRANSFER_OPTIONS,
   dispositionCheckboxOptions,
+  getSpecialtyTransferSelectOptions,
   mapDispositionTypeToLabel,
   OTHER_SPECIALTY_TRANSFER_OPTION,
-  specialtyTransferOptions,
 } from 'utils/lib/fhir/disposition';
 import {
   DispositionType,
@@ -98,10 +100,20 @@ export const DispositionCard: FC = () => {
   const showVirusTest = labServiceValue?.includes?.(SEND_OUT_VIRUS_TEST_LABEL);
   const specialtyValue = useWatch({ control: methods.control, name: 'specialty' });
   const showSpecialtyOther = specialtyValue === OTHER_SPECIALTY_TRANSFER_OPTION;
+  const { data: progressNoteConfig } = useProgressNoteConfig();
+  const specialtyOptions = getSpecialtyTransferSelectOptions(
+    progressNoteConfig?.specialtyTransferOptions ?? DEFAULT_SPECIALTY_TRANSFER_OPTIONS,
+    specialtyValue
+  );
   const { debounce } = useDebounce(1500);
   const { mutate, isPending: isLoading } = useSaveChartData();
   const [currentType, setCurrentType] = useState(getValues('type'));
   const [isError, setIsError] = useState(false);
+  const savedAsSpecialty = chartFields?.disposition?.type === 'specialty';
+  const [keepSpecialtyTab, setKeepSpecialtyTab] = useState(false);
+  useEffect(() => {
+    if (savedAsSpecialty) setKeepSpecialtyTab(true);
+  }, [savedAsSpecialty]);
 
   const onSubmit = useCallback(
     (values: DispositionFormValues): void => {
@@ -150,7 +162,12 @@ export const DispositionCard: FC = () => {
   // Guard against a saved disposition type outside the known union (bad/legacy data) —
   // an undefined lookup here would crash the whole card on `fields.includes(...)`.
   const fields = dispositionFieldsPerType[currentType] ?? [];
-  const tabs: DispositionType[] = ['pcp-no-type', 'another', 'ed', 'specialty'];
+  // Specialty Transfer is retired in favour of referrals; visits saved with it before then keep showing it, and
+  // keep it while the card stays open after switching away, so a mistaken switch can be undone.
+  const tabs: DispositionType[] = ['pcp-no-type', 'another', 'ed'];
+  if (savedAsSpecialty || keepSpecialtyTab) {
+    tabs.push('specialty');
+  }
 
   if (isChartFieldsLoading || !chartFields?.disposition) {
     return (
@@ -338,7 +355,7 @@ export const DispositionCard: FC = () => {
                       <MenuItem value={''}>
                         <em>None</em>
                       </MenuItem>
-                      {specialtyTransferOptions.map((option) => (
+                      {specialtyOptions.map((option) => (
                         <MenuItem key={option} value={option}>
                           {option}
                         </MenuItem>
