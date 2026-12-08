@@ -31,6 +31,7 @@ import {
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
 import { ImmunizationDiagnosisOption, useImmunizationDiagnosisOptions } from '../hooks/useImmunizationDiagnosisOptions';
+import { formatImmunizationCptCode } from './immunizationCodes';
 import {
   administrationSummary,
   DateBlank,
@@ -42,6 +43,8 @@ import {
 import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
 
 export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
+
+const SUGGESTED_SOURCE_SX = { fontSize: 12, color: 'rgba(0,0,0,.6)', ml: '6px' } as const;
 
 const UNIT_OPTIONS = BASE_UNIT_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
 const ROUTE_OPTIONS = BASE_ROUTE_OPTIONS.map((option) => ({ value: option.code, label: option.name }));
@@ -477,7 +480,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             <PopoverBlank
               label="CPT codes"
               title="CPT codes"
-              value={cptCodes.map((cptCode) => cptCode.code).join(', ') || undefined}
+              value={cptCodes.map(formatImmunizationCptCode).join(', ') || undefined}
               readOnly={readOnly}
               dataTestId={dataTestIds.vaccineDetailsPage.cptCode}
             >
@@ -485,12 +488,24 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
                 <Box sx={{ width: 360, pt: 0.5 }}>
                   <CptCodesInput
                     cptCodes={cptCodes}
-                    onChange={(codes) => updateAdministration({ cptCodes: codes })}
+                    onChange={(codes) =>
+                      onChange({
+                        ...values,
+                        cptOrigin: 'manual',
+                        administrationDetails: { ...administrationDetails, cptCodes: codes },
+                      })
+                    }
                     isEditable={!readOnly}
+                    withBillableUnits
                   />
                 </Box>
               )}
             </PopoverBlank>
+            {values.cptOrigin === 'suggested' && !readOnly && (
+              <Box component="span" sx={SUGGESTED_SOURCE_SX} data-testid={dataTestIds.orderVaccinePage.cptSuggested}>
+                suggested
+              </Box>
+            )}
             .
           </Sentence>
         </>

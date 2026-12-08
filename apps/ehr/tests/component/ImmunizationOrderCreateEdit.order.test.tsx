@@ -205,7 +205,8 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
         units: 'ml',
         orderedProvider: { id: 'prov-1', name: 'Dr. Test' },
       },
-      administrationDetails: {},
+      // the suggested administration code (a patient with no birth date is not taken as 18 or under)
+      administrationDetails: { cptCodes: [{ code: '90471', display: 'Immunization admin, injection, first vaccine' }] },
     });
     expect(useImmunizationOrderStore.getState().hasDraft('enc-1')).toBe(false);
   });
@@ -235,7 +236,10 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     await user.click(orderButton());
 
     await waitFor(() => expect(createUpdateOrder).toHaveBeenCalledTimes(1));
-    expect(createUpdateOrder.mock.calls[0][0].administrationDetails).toEqual({ expDate: '2030-01-01' });
+    expect(createUpdateOrder.mock.calls[0][0].administrationDetails).toEqual({
+      expDate: '2030-01-01',
+      cptCodes: [{ code: '90471', display: 'Immunization admin, injection, first vaccine' }],
+    });
   });
 
   it('fills the order and its administration details from a quick pick picked in the immunization menu', async () => {

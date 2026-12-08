@@ -2,7 +2,6 @@ import { DateTime } from 'luxon';
 import type { BlankOption } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { cleanupProperties } from 'src/helpers/misc.helper';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
   CreateUpdateImmunizationOrderRequest,
@@ -10,7 +9,9 @@ import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
+import { CptOrigin, formatImmunizationCptCode } from './immunizationCodes';
 
 export type DateBlank = 'givenDate' | 'givenTime' | 'expDate' | 'visGivenDate';
 
@@ -19,6 +20,8 @@ export interface ImmunizationFormValues {
   administrationDetails: InputImmunizationOrderAdministrationDetails;
   /** What a date or time blank shows while it is still being typed; the saved value stays as it was. */
   unfinishedDates?: Partial<Record<DateBlank, DateTime>>;
+  /** Where the CPT codes came from: the page only fills codes while they are empty or its own. */
+  cptOrigin?: CptOrigin;
 }
 
 export const EMPTY_ADMINISTRATION_DETAILS: InputImmunizationOrderAdministrationDetails = {
@@ -91,6 +94,8 @@ export const applyImmunizationQuickPick = (
     ndc: quickPick.ndc,
   },
   unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
+  // a quick pick without codes leaves the form to the suggested ones
+  cptOrigin: quickPick.cptCodes?.length ? 'quickpick' : undefined,
 });
 
 export const immunizationQuickPickFrom = (
@@ -282,6 +287,10 @@ export const administrationSummary = (values: ImmunizationFormValues): string[] 
     ndc ? `NDC ${ndc}` : '',
     manufacturerBlank(values).label ?? '',
     visGivenDate ? `VIS given ${formatDate(visGivenDate)}` : '',
-    cptCodes?.length ? `CPT ${cptCodes.map((cptCode) => cptCode.code).join(', ')}` : '',
+    cptCodes?.length
+      ? `CPT ${cptCodes.map(formatImmunizationCptCode).join(', ')}${
+          values.cptOrigin === 'suggested' ? ' (suggested)' : ''
+        }`
+      : '',
   ].filter(Boolean);
 };

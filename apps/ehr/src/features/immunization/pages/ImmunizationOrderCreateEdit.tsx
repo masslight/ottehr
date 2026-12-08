@@ -23,12 +23,14 @@ import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
+import { isThrough18 } from 'utils/lib/types/data/immunization/vfc';
 import { PageHeader } from '../../visits/in-person/components/medication-administration/PageHeader';
 import {
   useCancelImmunizationOrder,
   useCreateUpdateImmunizationOrder,
   useGetImmunizationOrders,
 } from '../../visits/in-person/hooks/useImmunization';
+import { applyCptSuggestions } from '../components/immunizationCodes';
 import {
   applyImmunizationQuickPick,
   draftAdministrationDetails,
@@ -175,6 +177,30 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     [isReadOnly]
   );
   usePendingQuickPick('immunizations', handlePendingQuickPick, !isOrderLoading);
+
+  // Suggested admin CPT codes on a new order whose codes are empty or the page's own, recomputed as the vaccine and
+  // route change. The visit's other orders count: a 90471 given at 10 am makes a vaccine ordered later the same visit
+  // an additional one (90472). Every vaccine is taken as counseled until the counseling question exists.
+  const suggestsCodes = isCreating && !isReadOnly;
+  const pediatric = isThrough18(patient?.birthDate);
+  const { data: visitOrders } = useGetImmunizationOrders({
+    encounterIds: suggestsCodes && encounterId ? [encounterId] : undefined,
+  });
+  const visitCptCodes = useMemo(
+    () =>
+      (visitOrders?.orders ?? [])
+        .filter((order) => !['cancelled', 'administered-not'].includes(order.status))
+        .flatMap((order) => order.administrationDetails?.cptCodes?.map((cpt) => cpt.code) ?? []),
+    [visitOrders]
+  );
+  useEffect(() => {
+    if (!suggestsCodes) return;
+    const {
+      lines: [next],
+    } = applyCptSuggestions([entered], { pediatric, counseledFor: () => true, visitCptCodes });
+    // not the user's change, so it starts no draft
+    if (next !== entered) setEntered(next);
+  }, [suggestsCodes, pediatric, entered, visitCptCodes]);
 
   const order = async (): Promise<void> => {
     setOrderAttempted(true);

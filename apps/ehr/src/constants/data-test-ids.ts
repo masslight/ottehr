@@ -904,6 +904,7 @@ export const dataTestIds = {
     manufacturer: 'order-vaccine-manufacturer',
     administrationToggle: 'order-vaccine-administration-toggle',
     administrationSummary: 'order-vaccine-administration-summary',
+    cptSuggested: 'order-vaccine-cpt-suggested',
   },
 
   immunizationPage: {
