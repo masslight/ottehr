@@ -4,7 +4,7 @@
 import Oystehr from '@oystehr/sdk';
 import { Appointment, Encounter } from 'fhir/r4b';
 import { EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
-import { isCancelledVisitWithoutAttending, isVisitChartLocked } from 'utils/lib/fhir/visit-lock';
+import { isCancelledOrNoShowVisitWithoutAttending, isVisitChartLocked } from 'utils/lib/fhir/visit-lock';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 
 async function fetchVisit(
@@ -35,16 +35,18 @@ export async function isVisitLocked(oystehr: Oystehr, encounterId: string): Prom
   return isVisitChartLocked(encounter, appointment);
 }
 
-/** Refuses an order on a cancelled visit that has no attending provider; a cancelled visit with one stays orderable. */
+/** Refuses an order on a cancelled or no-show visit that has no attending provider; one with a provider stays orderable. */
 export async function assertVisitAllowsOrders(
   oystehr: Oystehr,
   encounterId: string,
   zambdaName: string
 ): Promise<void> {
   const { encounter, appointment } = await fetchVisit(oystehr, encounterId);
-  if (isCancelledVisitWithoutAttending(encounter, appointment)) {
-    console.log(`[${zambdaName}] refused: the visit is cancelled and has no attending provider`);
-    throw INVALID_INPUT_ERROR('This visit is cancelled and has no attending provider, so orders cannot be created');
+  if (isCancelledOrNoShowVisitWithoutAttending(encounter, appointment)) {
+    console.log(`[${zambdaName}] refused: the visit is cancelled or no-show and has no attending provider`);
+    throw INVALID_INPUT_ERROR(
+      'This visit is cancelled or a no-show and has no attending provider, so orders cannot be created'
+    );
   }
 }
 

@@ -35,6 +35,12 @@ describe('isAppointmentReadOnly for cancelled visits', () => {
       }).isAppointmentReadOnly
     ).toBe(true);
   });
+  it('is read-only when a no-show has no attending provider', () => {
+    expect(
+      getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('noshow') })
+        .isAppointmentReadOnly
+    ).toBe(true);
+  });
   it('is unaffected for non-cancelled visits without an attending provider', () => {
     expect(
       getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('arrived') })
