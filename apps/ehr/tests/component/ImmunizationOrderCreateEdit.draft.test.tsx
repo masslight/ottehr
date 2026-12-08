@@ -273,8 +273,9 @@ describe('ImmunizationOrderCreateEdit — draft store behaviour', () => {
       await user.click(screen.getByRole('button', { name: 'Type dose 2' }));
 
       const draft = useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID);
-      expect(draft.dose).toBe('2');
-      expect(draft.administrationDetails).toMatchObject({ lot: '', cptCodes: [] });
+      expect(draft.lines).toHaveLength(1);
+      expect(draft.lines?.[0].details.dose).toBe('2');
+      expect(draft.lines?.[0].administrationDetails).toMatchObject({ lot: '', cptCodes: [] });
       expect(screen.getByRole('button', { name: /clear form/i })).toBeInTheDocument();
     });
 
@@ -284,7 +285,9 @@ describe('ImmunizationOrderCreateEdit — draft store behaviour', () => {
       render(<ImmunizationOrderCreateEdit />);
       await user.click(screen.getByRole('button', { name: 'Type part of a new expiration date' }));
 
-      expect(useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID).administrationDetails?.expDate).toBe('');
+      const [line] = useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID).lines ?? [];
+      expect(line.administrationDetails.expDate).toBe('');
+      expect(line).not.toHaveProperty('unfinishedDates');
     });
 
     it('saves an applied quick pick to the draft', async () => {
@@ -294,9 +297,9 @@ describe('ImmunizationOrderCreateEdit — draft store behaviour', () => {
       await user.click(screen.getByRole('button', { name: 'Pick the quick pick' }));
 
       expect(screen.getByTestId('immunization-sentences')).toHaveAttribute('data-dose', '0.5');
-      const draft = useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID);
-      expect(draft.medication).toEqual({ id: '115', name: 'Tdap' });
-      expect(draft.administrationDetails?.lot).toBe('QP-LOT');
+      const [line] = useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID).lines ?? [];
+      expect(line.details.medication).toEqual({ id: '115', name: 'Tdap' });
+      expect(line.administrationDetails.lot).toBe('QP-LOT');
     });
 
     it('starts no draft after Clear Form until the form changes again', async () => {
@@ -309,7 +312,7 @@ describe('ImmunizationOrderCreateEdit — draft store behaviour', () => {
       expect(useImmunizationOrderStore.getState().hasDraft(ENCOUNTER_ID)).toBe(false);
 
       await user.click(screen.getByRole('button', { name: 'Type dose 2' }));
-      expect(useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID).dose).toBe('2');
+      expect(useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID).lines?.[0].details.dose).toBe('2');
     });
 
     it('keeps no draft of an order being edited', async () => {

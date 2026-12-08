@@ -120,7 +120,11 @@ const OptionSearch = <T,>({
 
 interface ImmunizationSentencesProps {
   values: ImmunizationFormValues;
+  /** Where this immunization stands among those on the order page; it names the remove button. */
+  index?: number;
   onChange: (next: ImmunizationFormValues) => void;
+  /** Absent for the only line: there is always one immunization to fill. */
+  onRemove?: () => void;
   quickPicks?: ImmunizationQuickPickData[];
   quickPicksLoading?: boolean;
   onQuickPick: (quickPick: ImmunizationQuickPickData) => void;
@@ -134,7 +138,9 @@ interface ImmunizationSentencesProps {
 
 export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   values,
+  index = 0,
   onChange,
+  onRemove,
   quickPicks,
   quickPicksLoading,
   onQuickPick,
@@ -186,7 +192,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
 
   return (
     <Box sx={SENTENCES_SX}>
-      <Sentence>
+      <Sentence onRemove={onRemove} removeLabel={`Remove immunization ${index + 1}`}>
         <Box component="span" sx={{ fontSize: '1.125em' }}>
           <PopoverBlank
             label="immunization"
