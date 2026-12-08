@@ -6,7 +6,7 @@ import { NotificationMedium } from 'utils/lib/types/api/scheduled-outreach.types
 import { BillingOutreachTask } from 'utils/lib/types/data/billing/billing.types';
 import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
 import { formatDateTime } from '../utils/format';
-import { CopyButton } from './CopyButton';
+import { CopyLine } from './CopyButton';
 
 const TONES = {
   success: { backgroundColor: otherColors.outreachSuccessBgSubtle, color: palette.success.dark },
@@ -32,19 +32,6 @@ function Section({
       </Typography>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, mt: 0.25 }}>{children}</Box>
     </Box>
-  );
-}
-
-function CopyLine({ label, value }: { label: string; value: string }): ReactElement {
-  return (
-    <CopyButton value={value} label={label}>
-      <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}>
-        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500 }}>
-          {label}:
-        </Box>{' '}
-        {value}
-      </Typography>
-    </CopyButton>
   );
 }
 

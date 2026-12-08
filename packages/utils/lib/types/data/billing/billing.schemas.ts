@@ -884,7 +884,7 @@ const isoMonth = z
   .string()
   .regex(/^\d{4}-\d{2}$/, 'Expected an ISO month (YYYY-MM)')
   .refine(isCalendarDate, 'Not a valid calendar month');
-const dateWindowIsOrdered = (from?: string, to?: string): boolean => !from || !to || from <= to;
+const dateWindowIsOrdered = (from?: string, to?: string): boolean => !from || !to || Date.parse(from) <= Date.parse(to);
 const DATE_WINDOW_MESSAGE = { message: 'dateFrom must not be after dateTo', path: ['dateFrom'] };
 
 export const GetBillingReportInputSchema = z.object({
@@ -1004,20 +1004,29 @@ export const GetBillingInvoiceInputSchema = z.object({
 
 const offsetDateTime = z.string().datetime({ offset: true });
 
-export const ListBillingOutreachTasksInputSchema = z.object({
-  // status, actionType and triggerEvent each take one value or several separated by commas.
-  status: nonEmptyString.optional(),
-  actionType: nonEmptyString.optional(),
-  triggerEvent: nonEmptyString.optional(),
-  dueDateFrom: offsetDateTime.optional(),
-  dueDateTo: offsetDateTime.optional(),
-  createdFrom: offsetDateTime.optional(),
-  createdTo: offsetDateTime.optional(),
-  // A full billing patient, claim or invoice ID, or the start of a patient's name.
-  searchText: nonEmptyString.optional(),
-  offset: nonNegativeInt.optional(),
-  pageSize: nonNegativeInt.optional(),
-});
+export const ListBillingOutreachTasksInputSchema = z
+  .object({
+    // status, actionType and triggerEvent each take one value or several separated by commas.
+    status: nonEmptyString.optional(),
+    actionType: nonEmptyString.optional(),
+    triggerEvent: nonEmptyString.optional(),
+    dueDateFrom: offsetDateTime.optional(),
+    dueDateTo: offsetDateTime.optional(),
+    createdFrom: offsetDateTime.optional(),
+    createdTo: offsetDateTime.optional(),
+    // A full billing patient, claim or invoice ID, or the start of a patient's name.
+    searchText: nonEmptyString.optional(),
+    offset: nonNegativeInt.optional(),
+    pageSize: nonNegativeInt.optional(),
+  })
+  .refine((data) => dateWindowIsOrdered(data.dueDateFrom, data.dueDateTo), {
+    message: 'dueDateFrom must not be after dueDateTo',
+    path: ['dueDateFrom'],
+  })
+  .refine((data) => dateWindowIsOrdered(data.createdFrom, data.createdTo), {
+    message: 'createdFrom must not be after createdTo',
+    path: ['createdFrom'],
+  });
 
 export const BillingOutreachTaskInputSchema = z.object({
   taskId: nonEmptyString.uuid(),
