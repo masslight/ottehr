@@ -86,20 +86,38 @@ export const makeCoverageEligibilityRequest = (
   return coverageEligibilityRequest;
 };
 
-export const parseEligibilityCheckResponsePromiseResult = async (
-  eligibilityCheckResponse: PromiseFulfilledResult<Response> | PromiseRejectedResult
-): Promise<InsuranceCheckStatusWithDate> => {
+/**
+ * Has the payer check a stored CoverageEligibilityRequest, and answers with its CoverageEligibilityResponse. A check
+ * the service refuses rejects, as one that was never answered does.
+ *
+ * The check is called where it always has been, under the project API. Left to itself the SDK sends it to the RCM
+ * API's own host. It is tried once: each attempt is a transaction with the payer.
+ */
+export const performEligibilityCheck = (
+  eligibilityRequestId: string,
+  projectApiUrl: string,
+  accessToken: string,
+  fetchRequest?: (request: Request) => Promise<Response>
+): Promise<CoverageEligibilityResponse> => {
+  const { rcm } = new Oystehr({
+    accessToken,
+    services: { rcmApiUrl: `${projectApiUrl}/rcm` },
+    retry: { retries: 0 },
+    ...(fetchRequest && { fetch: fetchRequest }),
+  });
+  return rcm.eligibilityCheck({ eligibilityRequestId });
+};
+
+export const parseEligibilityCheckResponsePromiseResult = (
+  eligibilityCheckResponse: PromiseSettledResult<CoverageEligibilityResponse>
+): InsuranceCheckStatusWithDate => {
   const now = DateTime.now().toISO();
   if (eligibilityCheckResponse.status === 'rejected') {
     console.log('eligibility check service failure reason: ', JSON.stringify(eligibilityCheckResponse.reason, null, 2));
     return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
-  } else if (!eligibilityCheckResponse.value.ok) {
-    const message = await eligibilityCheckResponse.value.json();
-    console.log('eligibility check service failure reason: ', JSON.stringify(message, null, 2));
-    return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
   }
   try {
-    const coverageResponse = (await eligibilityCheckResponse.value.json()) as CoverageEligibilityResponse;
+    const coverageResponse = eligibilityCheckResponse.value;
     console.log('coverageResponse: ', JSON.stringify(coverageResponse, null, 2));
     return parseCoverageEligibilityResponse(coverageResponse);
   } catch (error: any) {

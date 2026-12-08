@@ -7,7 +7,6 @@ import {
   makeQualificationForPractitioner,
 } from 'utils/lib/fhir/practitioners';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
-import { getSecret } from 'utils/lib/secrets';
 import { UpdateUserZambdaOutput } from 'utils/lib/types/api/update-user/update-user.types';
 import { hasPractitionerProfile, RoleType } from 'utils/lib/types/api/user.types';
 import { NOT_AUTHORIZED } from 'utils/lib/types/errors';
@@ -66,13 +65,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
   const callerIsAdmin = authorizeUserEdit(await getUser(userToken, secrets), userId);
 
-  const PROJECT_API = getSecret('PROJECT_API', secrets);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const headers = {
-    accept: 'application/json',
-    'content-type': 'application/json',
-    Authorization: `Bearer ${m2mToken}`,
-  };
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
   const user = await oystehr.user.get({ id: userId });
   const userProfile = user.profile;
@@ -127,11 +120,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
   const userPatchBody: { roles: string[]; profile?: string } = { roles };
   if (newProfile) userPatchBody.profile = newProfile;
-  const updatedUserResponse = await fetch(`${PROJECT_API}/user/${userId}`, {
-    method: 'PATCH',
-    headers: headers,
-    body: JSON.stringify(userPatchBody),
-  });
+  // A user update that fails is reported only once the Practitioner below has been saved, as it always has been.
+  const userUpdate = await oystehr.user.update({ id: userId, ...userPatchBody }).then(
+    (updatedUser) => ({ ok: true as const, updatedUser }),
+    (error: unknown) => ({ ok: false as const, error })
+  );
   try {
     const practitionerQualificationExtension: any = [];
     licenses?.forEach((license) => {
@@ -289,10 +282,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     console.error(`Failed to update Practitioner ${practitionerId}:`, error);
     throw error;
   }
-  console.log(await updatedUserResponse.json());
-  if (!updatedUserResponse.ok) {
+  if (!userUpdate.ok) {
+    console.error(userUpdate.error);
     throw new Error('Failed to update user');
   }
+  console.log(userUpdate.updatedUser);
 
   // if the user was a self-registered Patient-role user, delete the stray
   // patient FHIR resource now that we have a new practitioner
