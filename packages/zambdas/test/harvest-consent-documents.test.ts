@@ -52,6 +52,22 @@ vi.mock('../src/shared/pdf', async (importOriginal) => {
   return { ...original, createPdfBytes: vi.fn() };
 });
 
+// Inject a stable IL-specific CTT path so the IL-variant test verifies routing logic
+// without depending on the environment's consent-forms config having an IL override.
+vi.mock('utils/lib/ottehr-config/consent-forms', async (importOriginal) => {
+  const original = await importOriginal<typeof import('utils/lib/ottehr-config/consent-forms')>();
+  return {
+    ...original,
+    getConsentFormsForLocation: (state?: string) => {
+      const forms = original.getConsentFormsForLocation(state);
+      if (state === 'IL') {
+        return forms.map((form, i) => (i === 1 ? { ...form, assetPath: './assets/CTT-IL-test.pdf' } : form));
+      }
+      return forms;
+    },
+  };
+});
+
 const mockCreateFilesDocumentReferences = vi.mocked(createFilesDocumentReferences);
 const mockCreateConsentResource = vi.mocked(createConsentResource);
 const mockGetConsentAndDocRefs = vi.mocked(getConsentAndRelatedDocRefsForAppointment);
