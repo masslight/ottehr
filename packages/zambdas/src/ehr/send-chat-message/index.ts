@@ -1,4 +1,5 @@
 import Oystehr from '@oystehr/sdk';
+import { captureMessage, withScope } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import {
   SendChatMessageInputSchema,
@@ -20,16 +21,21 @@ let m2mToken: string;
 
 type SendChatMessageParams = ValidatedZambdaInput<typeof SendChatMessageInputSchema>;
 
-export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  const params = validateWithSchema(SendChatMessageInputSchema, input);
-  const userToken = getUserToken(input);
+export const index = wrapHandler(
+  ZAMBDA_NAME,
+  async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
+    const params = validateWithSchema(SendChatMessageInputSchema, input);
+    const userToken = getUserToken(input);
 
-  m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
-  const fhirOystehr = createClinicalOystehrClient(m2mToken, params.secrets);
-  const senderOystehr = createClinicalOystehrClient(userToken, params.secrets);
+    m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
+    const fhirOystehr = createClinicalOystehrClient(m2mToken, params.secrets);
+    const senderOystehr = createClinicalOystehrClient(userToken, params.secrets);
 
-  return lambdaResponse(200, await performEffect(fhirOystehr, senderOystehr, params));
-});
+    return lambdaResponse(200, await performEffect(fhirOystehr, senderOystehr, params));
+  },
+  // The body is the SMS text sent to the patient.
+  { redactInputBody: true }
+);
 
 export const performEffect = async (
   fhirOystehr: Oystehr,
@@ -64,7 +70,34 @@ export const performEffect = async (
   if (results.every((r) => r.error)) {
     throw new Error(`Message send failed: ${results[0].error}`);
   }
+  reportPartialSendFailures(patientId, recipients, outputs);
   return { results };
+};
+
+// The partial-success response doesn't throw, so wrapHandler never sees these failures. Only ids and
+// error codes go to Sentry: error messages from the SMS provider can quote the phone number.
+const reportPartialSendFailures = (
+  patientId: string,
+  recipients: { recipientResourceUri: string }[],
+  outputs: PromiseSettledResult<unknown>[]
+): void => {
+  const failures = outputs.flatMap((output, index) =>
+    output.status === 'rejected'
+      ? [{ recipient: recipients[index].recipientResourceUri, error: describeSendErrorType(output.reason) }]
+      : []
+  );
+  if (failures.length === 0) return;
+  withScope((scope) => {
+    scope.setTag('patientId', patientId);
+    scope.setExtras({ failedCount: failures.length, recipientCount: recipients.length, failures });
+    captureMessage('SMS chat message failed for some recipients', 'error');
+  });
+};
+
+const describeSendErrorType = (reason: unknown): string => {
+  if (reason instanceof Oystehr.OystehrSdkError) return `OystehrSdkError ${reason.code}`;
+  if (reason instanceof Error) return reason.name;
+  return typeof reason;
 };
 
 const describeResult = (result: SendChatMessageRecipientResult): string => {

@@ -5,6 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 
+const sentryScope = { setTag: vi.fn(), setExtras: vi.fn() };
+const captureMessage = vi.fn();
+vi.mock('@sentry/node-core/light', () => ({
+  captureMessage: (...args: unknown[]) => captureMessage(...args),
+  withScope: (callback: (scope: typeof sentryScope) => void) => callback(sentryScope),
+}));
+
 import { performEffect } from '../../src/ehr/send-chat-message';
 
 const PATIENT_ID = '0f6c1d8e-3a2b-4c5d-9e8f-7a6b5c4d3e2f';
@@ -90,6 +97,40 @@ describe('send-chat-message', () => {
     });
 
     expect(result).toEqual({ results: [{ recipientResourceUri: 'RelatedPerson/rp1', communicationId: undefined }] });
+  });
+
+  it('reports a partial failure to Sentry without the message text, phone numbers or error message', async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'), relatedPerson('rp2', '+15550000002'));
+    send
+      .mockRejectedValueOnce(new Error('cannot deliver to +15550000001'))
+      .mockResolvedValueOnce({ resourceId: 'comm2' });
+
+    const result = await performEffect(fhirOystehr, senderOystehr, {
+      patientId: PATIENT_ID,
+      message: 'Secret text',
+      secrets,
+    });
+
+    expect(result.results).toHaveLength(2);
+    expect(captureMessage).toHaveBeenCalledWith('SMS chat message failed for some recipients', 'error');
+    expect(sentryScope.setTag).toHaveBeenCalledWith('patientId', PATIENT_ID);
+    expect(sentryScope.setExtras).toHaveBeenCalledWith({
+      failedCount: 1,
+      recipientCount: 2,
+      failures: [{ recipient: 'RelatedPerson/rp1', error: 'Error' }],
+    });
+    const reported = JSON.stringify([sentryScope.setTag.mock.calls, sentryScope.setExtras.mock.calls]);
+    expect(reported).not.toContain('+1555');
+    expect(reported).not.toContain('Secret text');
+  });
+
+  it('does not report to Sentry when every send succeeds', async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'));
+    send.mockResolvedValue({ resourceId: 'comm1' });
+
+    await performEffect(fhirOystehr, senderOystehr, { patientId: PATIENT_ID, message: 'Hello', secrets });
+
+    expect(captureMessage).not.toHaveBeenCalled();
   });
 
   it('does not log phone numbers or the message text', async () => {
