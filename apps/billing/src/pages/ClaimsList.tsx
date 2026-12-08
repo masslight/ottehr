@@ -94,6 +94,7 @@ import { ClaimStatusValueChip } from '../components/ClaimStatusValueChip';
 import { ClaimTagFilter } from '../components/ClaimTagFilter';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DateRangeInput } from '../components/DateInput';
+import { MultiSelectFilter } from '../components/MultiSelectFilter';
 import { NioInvoiceDialog } from '../components/NioInvoiceDialog';
 import { usePayerSearch } from '../components/PayerSelect';
 import { SendInvoiceDialog } from '../components/SendInvoiceDialog';
@@ -301,45 +302,6 @@ function toBillingPatientOption(stored: StoredPatientOption): BillingPatientOpti
     clinicalId: '',
     clinicalFriendlyId: '',
   };
-}
-
-interface MultiSelectFilterProps<T extends string> {
-  label: string;
-  options: { value: T; label: string }[];
-  value: T[];
-  onChange: (value: T[]) => void;
-  minWidth: number;
-  disabled?: boolean;
-}
-
-// An empty selection means "All". Styled like the searchable filters (Service, Payer, ...).
-function MultiSelectFilter<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  minWidth,
-  disabled,
-}: MultiSelectFilterProps<T>): ReactElement {
-  // A chosen value can be missing from the options (e.g. a restored tag before the tags load), so
-  // fall back to showing the raw value rather than dropping it.
-  const selected = value.map((v) => options.find((o) => o.value === v) ?? { value: v, label: v });
-  return (
-    <Autocomplete
-      multiple
-      disableCloseOnSelect
-      limitTags={1}
-      size="small"
-      options={options}
-      getOptionLabel={(o) => o.label}
-      value={selected}
-      onChange={(_, v) => onChange(v.map((o) => o.value))}
-      renderInput={(params) => <TextField {...params} label={label} />}
-      isOptionEqualToValue={(o, v) => o.value === v.value}
-      disabled={disabled}
-      sx={{ minWidth, maxWidth: 300 }}
-    />
-  );
 }
 
 // Just enough of an organization to show and match it in the filter before the options load.
