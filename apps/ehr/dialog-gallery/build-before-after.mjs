@@ -116,7 +116,13 @@ for (const id of ids) {
 }
 
 const template = fs.readFileSync(path.join(here, 'before-after-template.html'), 'utf8');
-const data = JSON.stringify({ items, builtAt: new Date().toISOString().slice(0, 10) }).replace(/</g, '\\u003c');
+// BEFORE_LABEL / AFTER_LABEL name what each side was captured from, e.g. a branch and commit.
+const data = JSON.stringify({
+  items,
+  builtAt: new Date().toISOString().slice(0, 10),
+  beforeLabel: process.env.BEFORE_LABEL ?? '',
+  afterLabel: process.env.AFTER_LABEL ?? '',
+}).replace(/</g, '\\u003c');
 fs.writeFileSync(path.join(outDir, 'index.html'), template.replace(/\/\*__DATA__\*\/\s*null/, () => data));
 const files = [];
 for (const i of items) for (const s of [i.before, i.after]) if (s) files.push({ path: s.shot });

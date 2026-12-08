@@ -39,7 +39,13 @@ export default defineConfig({
   publicDir: 'public',
   legacy: { inconsistentCjsInterop: true },
   plugins: [react(), svgr(), adHocReportRuntimeStub()],
-  server: { port: 4555, strictPort: true, host: '127.0.0.1', open: false, hmr: false },
+  server: {
+    port: Number(process.env.GALLERY_PORT ?? 4555),
+    strictPort: true,
+    host: '127.0.0.1',
+    open: false,
+    hmr: false,
+  },
   define: { global: 'globalThis' },
   resolve: {
     preserveSymlinks: true,

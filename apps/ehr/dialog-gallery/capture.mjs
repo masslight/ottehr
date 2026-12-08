@@ -7,7 +7,9 @@ import { fileURLToPath } from 'url';
 import { chromium } from 'playwright';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const base = 'http://127.0.0.1:4555/dialog-gallery/index.html';
+// GALLERY_ORIGIN points capture at a second gallery server, e.g. one running another branch's code.
+const origin = process.env.GALLERY_ORIGIN ?? 'http://127.0.0.1:4555';
+const base = `${origin}/dialog-gallery/index.html`;
 // SHOTS_DIR=shots-before keeps a second set, e.g. to compare a refactor before and after.
 const outDir = path.join(here, process.env.SHOTS_DIR ?? 'shots');
 const filters = process.argv.slice(2);
@@ -136,7 +138,7 @@ for (const id of ids) {
   page.on('pageerror', (e) => logs.push(`pageerror: ${e.message.slice(0, 400)}`));
   // Nothing may leave the sandbox: third-party scripts, fonts, images, etc. are aborted.
   await page.route('**/*', (route) =>
-    route.request().url().startsWith('http://127.0.0.1:4555') ? route.continue() : route.abort()
+    route.request().url().startsWith(origin) ? route.continue() : route.abort()
   );
   const file = id.replace(/\//g, '__');
   const entry = { id, status: 'error' };
