@@ -127,3 +127,13 @@ export interface ImmunizationForecast {
   groups: ImmunizationGroupForecast[];
   unmappedDoses: ForecastDoseInput[];
 }
+
+/** A later dose on the timeline, if each dose before it is given on its recommended date (display only). */
+export interface ProjectedDose {
+  n: number;
+  earliest: string;
+  recommended: string;
+  pastDue: string | null;
+}
+
+export type ProjectedDoses = Partial<Record<ImmunizationGroupId, ProjectedDose[]>>;
