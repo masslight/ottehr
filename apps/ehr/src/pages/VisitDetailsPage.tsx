@@ -127,6 +127,7 @@ import {
   ActivityLogData,
   ActivityName,
   formatActivityLogs,
+  formatLastModified,
   formatNotesHistory,
   getAppointmentAndPatientHistory,
   NoteHistory,
@@ -742,8 +743,8 @@ export default function VisitDetailsPage(): ReactElement {
     if (bookingOpts.length > 0) return bookingOpts;
     return fhirBackedCats.find((sc) => sc.code === serviceCategory)?.config?.reasonsForVisit ?? [];
   }, [encounter, serviceCategory, fhirBackedCats]);
-  const nameLastModifiedOld = formatLastModifiedTag('name', patient, locationTimeZone);
-  const dobLastModifiedOld = formatLastModifiedTag('dob', patient, locationTimeZone);
+  const nameLastModifiedOld = formatLastModifiedTag('name', patient, DateTime.local().zoneName);
+  const dobLastModifiedOld = formatLastModifiedTag('dob', patient, DateTime.local().zoneName);
 
   const getAppointmentType = (appointmentType: FhirAppointmentType | undefined): string => {
     return appointmentType === 'prebook'
@@ -755,17 +756,13 @@ export default function VisitDetailsPage(): ReactElement {
       : '';
   };
 
-  const { nameLastModified, dobLastModified } = useMemo(() => {
-    let nameLastModified: string | undefined;
-    let dobLastModified: string | undefined;
-    if (activityLogs) {
-      const nameChangelog = activityLogs.find((log) => log.activityName === ActivityName.nameChange);
-      if (nameChangelog) nameLastModified = `${nameChangelog.activityDateTime} by ${nameChangelog.activityBy}`;
-      const dobChangeLog = activityLogs.find((log) => log.activityName === ActivityName.dobChange);
-      if (dobChangeLog) dobLastModified = `${dobChangeLog.activityDateTime} by ${dobChangeLog.activityBy}`;
-    }
-    return { nameLastModified, dobLastModified };
-  }, [activityLogs]);
+  const { nameLastModified, dobLastModified } = useMemo(
+    () => ({
+      nameLastModified: formatLastModified(activityLogs?.find((log) => log.activityName === ActivityName.nameChange)),
+      dobLastModified: formatLastModified(activityLogs?.find((log) => log.activityName === ActivityName.dobChange)),
+    }),
+    [activityLogs]
+  );
 
   const getAndSetHistoricResources = useCallback(
     async ({ logs, notes }: { logs?: boolean; notes?: boolean }) => {

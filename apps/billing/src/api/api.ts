@@ -84,6 +84,7 @@ import {
   SearchErasInputSchema,
   SearchServiceFacilitiesInputSchema,
   TagBillingClaimInputSchema,
+  TagBillingEraInputSchema,
   UnmatchClaimResponseInputSchema,
   UpdateBillingClaimTaskInputSchema,
   UpdateBillingCoverageInputSchema,
@@ -91,6 +92,7 @@ import {
   UpdateBillingProviderInputSchema,
   UpdateBillingResourceInputSchema,
   UpdateChargeItemDefinitionInputSchema,
+  VoidBillingInvoiceInputSchema,
   VoidBillingPatientPaymentInputSchema,
   VoidClaimWriteOffInputSchema,
   VoidEraInputSchema,
@@ -288,6 +290,11 @@ export const recordBillingNioInvoicePayment = (
 ): Promise<RecordBillingNioInvoicePaymentResponse> =>
   executeBillingZambda(oystehr, 'record-billing-nio-invoice-payment', parameters);
 
+export const voidBillingNioInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof VoidBillingInvoiceInputSchema>
+): Promise<OkResponse> => executeBillingZambda(oystehr, 'void-billing-nio-invoice', parameters);
+
 export const presignBillingInvoicePaymentAttachment = (
   oystehr: Oystehr,
   parameters: z.input<typeof PresignBillingInvoicePaymentAttachmentInputSchema>
@@ -464,6 +471,11 @@ export const tagBillingClaim = (
   oystehr: Oystehr,
   parameters: z.input<typeof TagBillingClaimInputSchema>
 ): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-claim', parameters);
+
+export const tagBillingEra = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof TagBillingEraInputSchema>
+): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-era', parameters);
 
 export const addBillingClaimNote = (
   oystehr: Oystehr,

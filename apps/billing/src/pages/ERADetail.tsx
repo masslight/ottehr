@@ -31,8 +31,15 @@ import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ERA_SOURCE } from 'utils/lib/types/data/billing/billing.constants';
 import { EraClaimListItem, EraDetailResponse, EraPayee } from 'utils/lib/types/data/billing/billing.types';
+import { ERA_SOURCE_LABELS, paymentMethodLabel } from 'utils/lib/types/data/billing/era';
 import { formatCurrency, formatTaxId } from 'utils/lib/utils/convert';
-import { downloadEraAttachment, getBillingEraDetail, unmatchClaimResponse, voidBillingEra } from '../api/api';
+import {
+  downloadEraAttachment,
+  getBillingEraDetail,
+  tagBillingEra,
+  unmatchClaimResponse,
+  voidBillingEra,
+} from '../api/api';
 import { AttachmentsSection } from '../components/attachments/AttachmentsSection';
 import { BillingDataTable } from '../components/BillingDataTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -40,8 +47,8 @@ import { ExportX12Dialog } from '../components/ExportX12Dialog';
 import { MatchClaimDialog } from '../components/MatchClaimDialog';
 import { ReadOnlySection } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
+import { TagAdder } from '../components/TagAdder';
 import { formatPatientResp } from '../constants/claimStatus';
-import { ERA_SOURCE_LABELS, paymentMethodLabel } from '../constants/era';
 import { useApiClients } from '../hooks/useAppClients';
 import { formatDate } from '../utils/format';
 
@@ -170,6 +177,30 @@ export default function ERADetail(): ReactElement {
     void fetchDetail();
   }, [fetchDetail]);
 
+  const [tagError, setTagError] = useState<string | null>(null);
+  const removeTag = useCallback(
+    async (tagName: string): Promise<void> => {
+      if (!oystehrZambda || !id) return;
+      setTagError(null);
+      try {
+        await tagBillingEra(oystehrZambda, { eraId: id, action: 'remove', tagName });
+      } catch (err) {
+        setTagError(getApiError({ error: err, defaultError: 'Failed to remove tag' }));
+        return;
+      }
+      await fetchDetail();
+    },
+    [oystehrZambda, id, fetchDetail]
+  );
+  const addTag = useCallback(
+    async (tagName: string): Promise<void> => {
+      if (!oystehrZambda || !id) return;
+      await tagBillingEra(oystehrZambda, { eraId: id, action: 'add', tagName });
+      await fetchDetail();
+    },
+    [oystehrZambda, id, fetchDetail]
+  );
+
   const filteredClaims = useMemo(() => {
     if (!era) return [];
     let claims = era.claims;
@@ -261,6 +292,18 @@ export default function ERADetail(): ReactElement {
           >
             Export X12
           </Button>
+        )}
+      </Box>
+
+      <Box sx={{ ml: 5, mb: 2, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        {era.tags.map((tag) => (
+          <Chip key={tag} label={tag} size="small" onDelete={() => void removeTag(tag)} sx={{ borderRadius: '4px' }} />
+        ))}
+        <TagAdder existingTags={era.tags} onAdd={addTag} includeSystemTags={false} />
+        {tagError && (
+          <Typography variant="caption" color="error">
+            {tagError}
+          </Typography>
         )}
       </Box>
 

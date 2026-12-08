@@ -279,12 +279,9 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
 
         const patchedPatientData = createPatientResourcePatchData(patient, data);
 
-        // Updates Patient's master record
-        await editPatient.mutateAsync({ originalPatientData: patient, updatedPatientData: patchedPatientData });
+        const updatedPatient = await editPatient.mutateAsync({ updatedPatientData: patchedPatientData });
 
-        setState({
-          patient: { ...patchedPatientData },
-        });
+        setState({ patient: updatedPatient });
 
         onClose();
       } catch (error) {

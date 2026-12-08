@@ -12,20 +12,18 @@
 //
 // Each schedule's original config is backed up to schedule-backup-<locId>.json.
 //
-//   npx env-cmd -f packages/zambdas/.env/synth.json npx tsx fix-schedules-permissive.ts
+//   npx env-cmd -f packages/zambdas/.env/synth.json npx tsx fix-schedules-permissive.ts [--ensure-locations]
 //   npx env-cmd -f packages/zambdas/.env/synth.json npx tsx fix-schedules-permissive.ts --restore
 
 import Oystehr from '@oystehr/sdk';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
 import { createOystehrFromEnv } from '../shared/oystehr-client';
+import { ensureSynthLocations } from '../shared/synth-locations';
 
 const SCHEDULE_EXT_URL = 'https://fhir.zapehr.com/r4/StructureDefinitions/schedule';
-const LOCS: Array<{ name: string; id: string }> = [
-  { name: 'Los Angeles', id: '14d2b216-8117-4879-883e-167dc3a3f484' },
-  { name: 'New York', id: '1d34acf7-88d2-4e48-9739-6883eced1b20' },
-];
 const RESTORE = process.argv.includes('--restore');
+const ENSURE_LOCATIONS = process.argv.includes('--ensure-locations');
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
 function open247(): string {
@@ -43,8 +41,14 @@ async function getSchedule(o: Oystehr, locId: string): Promise<any> {
 
 (async () => {
   const o = await createOystehrFromEnv();
+  const locs = await ensureSynthLocations(o, {
+    create: ENSURE_LOCATIONS && !RESTORE,
+    dry: false,
+    missingHint: 'Re-run with --ensure-locations to create/repair it.',
+  });
 
-  for (const loc of LOCS) {
+  for (const { name, locationId } of locs) {
+    const loc = { name, id: locationId };
     const sched = await getSchedule(o, loc.id);
     if (!sched) {
       console.log(`  ${loc.name}: no schedule found, skipping`);

@@ -9,7 +9,6 @@ import {
   FormLabel,
   IconButton,
   InputLabel,
-  ListSubheader,
   MenuItem,
   Radio,
   RadioGroup,
@@ -33,12 +32,13 @@ import {
   DateSourceSelectValue,
   EXACT_DATE_SOURCE,
   EXACT_POS_SOURCE,
-  getRuleFieldDef,
+  FIELD_CATALOGS,
+  FieldCatalog,
+  FieldCatalogType,
+  getFieldDef,
   getServiceLinePropertyDef,
   POS_SOURCE_CATALOG,
   PosSourceSelectValue,
-  RULE_FIELD_CATALOG,
-  RULE_FIELD_GROUP_LABELS,
   RULE_VALUE_FORMATS,
   ruleConditionValueProblem,
   RuleFieldDef,
@@ -82,6 +82,7 @@ import { FacilitySelect } from '../FacilitySelect';
 import { NioSelect } from '../NioSelect';
 import { PayerSelect } from '../PayerSelect';
 import { ProcedureCodeAutocomplete } from '../ProcedureCodeAutocomplete';
+import { PropertySelectorAutocomplete } from '../PropertySelectorAutocomplete';
 import { ProviderSelect } from '../ProviderSelect';
 import { ServiceSelect } from '../ServiceSelect';
 import { TagSelect } from '../TagSelect';
@@ -96,9 +97,10 @@ import { TagSelect } from '../TagSelect';
 // round-tripping to the server.
 // ---------------------------------------------------------------------------
 
-const SETTABLE_FIELDS = RULE_FIELD_CATALOG.filter((f) => f.settable);
-const FIRST_FIELD_ID = RULE_FIELD_CATALOG[0].id;
-const FIRST_SETTABLE_ID = SETTABLE_FIELDS[0].id;
+const SETTABLE_FIELDS = (catalog: FieldCatalogType): FieldCatalog =>
+  FIELD_CATALOGS[catalog].catalog.filter((f) => f.settable);
+const FIRST_FIELD_ID = (catalog: FieldCatalogType): string => FIELD_CATALOGS[catalog].catalog[0].id;
+const FIRST_SETTABLE_ID = (catalog: FieldCatalogType): string => SETTABLE_FIELDS(catalog)[0].id;
 const SETTABLE_LINE_PROPERTIES = SERVICE_LINE_PROPERTY_CATALOG.filter((p) => p.settable);
 
 // Operator labels come from the shared metadata (also used by the generated docs); dates read as
@@ -113,69 +115,38 @@ const LOGIC_LABELS: Record<RuleLogic, string> = {
   or: 'Any (OR)',
 };
 
-// Labels shared by fields in more than one group (e.g. "Member ID" on every coverage, "First name"
-// on the patient and each policy holder). The menu's group subheaders tell them apart, but the
-// closed select shows only the label, so these get their group prepended there.
-const AMBIGUOUS_FIELD_LABELS = (() => {
-  const groupsByLabel = new Map<string, Set<RuleFieldDef['group']>>();
-  for (const field of RULE_FIELD_CATALOG) {
-    groupsByLabel.set(field.label, (groupsByLabel.get(field.label) ?? new Set()).add(field.group));
-  }
-  return new Set([...groupsByLabel].filter(([, groups]) => groups.size > 1).map(([label]) => label));
-})();
-
-// The selected property as shown in the closed select: "Primary insurance - Member ID" rather than
-// "Member ID" when the bare label could mean more than one field.
-const fieldDisplayLabel = (fieldId: string): string => {
-  const def = getRuleFieldDef(fieldId);
-  if (!def) return fieldId;
-  return AMBIGUOUS_FIELD_LABELS.has(def.label) ? `${RULE_FIELD_GROUP_LABELS[def.group]} - ${def.label}` : def.label;
-};
-
-// Property menu items with a subheader per field group. The catalog is authored grouped, so a
-// group's fields are contiguous; a subheader is emitted whenever the group changes.
-function fieldMenuItems(fields: RuleFieldDef[]): ReactElement[] {
-  const items: ReactElement[] = [];
-  let lastGroup: RuleFieldDef['group'] | undefined;
-  for (const field of fields) {
-    if (field.group !== lastGroup) {
-      items.push(<ListSubheader key={`group-${field.group}`}>{RULE_FIELD_GROUP_LABELS[field.group]}</ListSubheader>);
-      lastGroup = field.group;
-    }
-    items.push(
-      <MenuItem key={field.id} value={field.id}>
-        {field.label}
-      </MenuItem>
-    );
-  }
-  return items;
-}
-
 const textToList = (text: string): string[] =>
   text
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
 
-const newFieldCondition = (): RuleCondition => ({
+const newFieldCondition = (catalog: FieldCatalogType): RuleCondition => ({
   type: RULE_CONDITION_TYPE.field,
-  field: FIRST_FIELD_ID,
+  field: FIRST_FIELD_ID(catalog),
   operator: 'eq',
   value: '',
 });
-const newAction = (): RuleAction => ({ type: RULE_ACTION_TYPE.setField, field: FIRST_SETTABLE_ID, value: '' });
+const newAction = (catalog: FieldCatalogType): RuleAction => ({
+  type: RULE_ACTION_TYPE.setField,
+  field: FIRST_SETTABLE_ID(catalog),
+  value: '',
+});
 const newServiceLineMatch = (): ServiceLineMatch => ({
   type: SERVICE_LINE_MATCH_TYPE.field,
   property: SERVICE_LINE_PROPERTY_CATALOG[0].id,
   operator: 'eq',
   value: '',
 });
-const newOutcome = (): RuleOutcome => ({ type: RULE_OUTCOME_TYPE.actions, actions: [newAction()] });
-const newBranch = (): RuleConditional['branches'][number] => ({
-  condition: newFieldCondition(),
-  outcome: newOutcome(),
+const newOutcome = (catalog: FieldCatalogType): RuleOutcome => ({
+  type: RULE_OUTCOME_TYPE.actions,
+  actions: [newAction(catalog)],
 });
-export const newRuleConditional = (): RuleConditional => ({ branches: [newBranch()] });
+const newBranch = (catalog: FieldCatalogType): RuleConditional['branches'][number] => ({
+  condition: newFieldCondition(catalog),
+  outcome: newOutcome(catalog),
+});
+export const newRuleConditional = (catalog: FieldCatalogType): RuleConditional => ({ branches: [newBranch(catalog)] });
 
 const indentSx = { borderLeft: `2px solid ${otherColors.lightDivider}`, pl: 2, ml: 0.5 };
 
@@ -349,6 +320,7 @@ function FieldValueInput({
   inputRef,
   allowEmptyOption,
   forSetField,
+  catalog,
 }: {
   fieldId: string;
   multiple: boolean;
@@ -360,8 +332,9 @@ function FieldValueInput({
   onChange: (value: string | string[]) => void;
   label?: string;
   allowEmptyOption?: boolean;
+  catalog: FieldCatalogType;
 } & ValueInputValidationProps): ReactElement {
-  const def = getRuleFieldDef(fieldId);
+  const def = getFieldDef(fieldId, catalog);
   if (isRegex) {
     return (
       <RegexPatternInput
@@ -403,10 +376,15 @@ function FieldValueInput({
       />
     );
   }
-  if (def?.valueType === 'provider') {
+  if (
+    def?.valueType === 'provider' &&
+    'providerRole' in def &&
+    (def.providerRole === undefined || typeof def.providerRole === 'string')
+  ) {
+    const providerRole = def.providerRole as 'billing' | 'rendering' | undefined;
     return (
       <ProviderSelect
-        providerRole={def.providerRole ?? 'billing'}
+        providerRole={providerRole ?? 'billing'}
         multiple={multiple}
         value={value}
         onChange={onChange}
@@ -679,12 +657,20 @@ function PosOrSourceInput({
 
 // --- Condition ---
 
-function ConditionEditor({ name }: { name: string }): ReactElement | null {
+function ConditionEditor({
+  name,
+  catalog,
+  resourceName,
+}: {
+  name: string;
+  catalog: FieldCatalogType;
+  resourceName: string;
+}): ReactElement | null {
   const { clearErrors } = useFormContext();
   const { value, replace } = useNode<RuleCondition>(name);
   if (!value) return null;
   return (
-    <Box>
+    <Box sx={{ mt: 1 }}>
       <FormControl size="small" sx={{ minWidth: 160 }}>
         <InputLabel>Condition</InputLabel>
         <Select
@@ -693,50 +679,92 @@ function ConditionEditor({ name }: { name: string }): ReactElement | null {
           onChange={(e) => {
             const next = e.target.value as RuleCondition['type'];
             if (next === RULE_CONDITION_TYPE.all) replace({ type: RULE_CONDITION_TYPE.all });
-            else if (next === RULE_CONDITION_TYPE.field) replace(newFieldCondition());
-            else replace({ type: RULE_CONDITION_TYPE.group, logic: 'and', conditions: [newFieldCondition()] });
+            else if (next === RULE_CONDITION_TYPE.field) replace(newFieldCondition(catalog));
+            else replace({ type: RULE_CONDITION_TYPE.group, logic: 'and', conditions: [newFieldCondition(catalog)] });
             // The subtree was rebuilt; any value errors from a previous submit no longer apply.
             clearErrors(name);
           }}
         >
-          <MenuItem value={RULE_CONDITION_TYPE.all}>All claims</MenuItem>
-          <MenuItem value={RULE_CONDITION_TYPE.field}>Claim property</MenuItem>
+          <MenuItem value={RULE_CONDITION_TYPE.all}>All {resourceName}s</MenuItem>
+          <MenuItem value={RULE_CONDITION_TYPE.field}>
+            {resourceName[0].toUpperCase() + resourceName.slice(1)} property
+          </MenuItem>
           <MenuItem value={RULE_CONDITION_TYPE.group}>Group (AND / OR)</MenuItem>
         </Select>
       </FormControl>
-      {value.type === RULE_CONDITION_TYPE.field && <FieldConditionEditor name={name} />}
-      {value.type === RULE_CONDITION_TYPE.group && <GroupConditionEditor name={name} />}
+      {value.type === RULE_CONDITION_TYPE.field && <FieldConditionEditor name={name} catalog={catalog} />}
+      {value.type === RULE_CONDITION_TYPE.group && (
+        <>
+          {/* This is separated out to make sure it is on the same line as the Condition selector instead of in the nested condition group */}
+          <GroupConditionMatchField name={name} />
+          <GroupConditionEditor name={name} catalog={catalog} resourceName={resourceName} />
+        </>
+      )}
     </Box>
   );
 }
 
-function FieldConditionEditor({ name }: { name: string }): ReactElement | null {
-  const { control, clearErrors } = useFormContext();
+function FieldConditionEditor({ name, catalog }: { name: string; catalog: FieldCatalogType }): ReactElement | null {
+  const { clearErrors } = useFormContext();
   const { value, replace } = useNode<Extract<RuleCondition, { type: typeof RULE_CONDITION_TYPE.field }>>(name);
   if (!value) return null;
-  const def = getRuleFieldDef(value.field);
-  const operators = def?.operators ?? [...RULE_OPERATORS];
+  const def = getFieldDef(value.field, catalog);
+  const itemCatalog = def && 'itemCatalog' in def ? def?.itemCatalog : undefined;
+  const catalogFields = FIELD_CATALOGS[catalog].catalog;
   return (
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start', mt: 1 }}>
       <FormControl size="small" sx={{ minWidth: 200 }}>
-        <InputLabel>Property</InputLabel>
-        <Select
-          label="Property"
+        <PropertySelectorAutocomplete
+          catalog={catalog}
+          fields={catalogFields}
           value={value.field}
-          renderValue={fieldDisplayLabel}
-          onChange={(e) => {
-            const field = e.target.value;
-            const nextDef = getRuleFieldDef(field);
+          onChange={(val) => {
+            // Handle clearing the value
+            if (!val) return replace({ type: 'field', field: 'none', operator: 'eq' });
+            const field = val.id;
+            const nextDef = getFieldDef(field, catalog);
             const operator =
               nextDef && !nextDef.operators.includes(value.operator) ? nextDef.operators[0] : value.operator;
+            let itemCondition: RuleCondition | undefined;
+            if (nextDef && 'itemCatalog' in nextDef && nextDef?.itemCatalog) {
+              itemCondition = newFieldCondition(nextDef.itemCatalog);
+            }
             // Reset the value: it's meaningless across a property change (e.g. payer id -> gender).
-            replace({ ...value, field, operator, value: '' });
+            replace({ ...value, field, operator, value: '', itemCondition });
             clearErrors(name);
           }}
-        >
-          {fieldMenuItems(RULE_FIELD_CATALOG)}
-        </Select>
+        />
       </FormControl>
+
+      <FieldOperatorValueEditor name={name} catalog={catalog} />
+      {itemCatalog ? (
+        <Box sx={{ ...indentSx }}>
+          <ConditionEditor
+            key={`${name}`}
+            name={`${name}.itemCondition`}
+            catalog={itemCatalog}
+            resourceName={
+              itemCatalog && FIELD_CATALOGS[itemCatalog].resourceName
+                ? FIELD_CATALOGS[itemCatalog].resourceName
+                : 'claim'
+            }
+          />
+        </Box>
+      ) : (
+        <></>
+      )}
+    </Box>
+  );
+}
+
+function FieldOperatorValueEditor({ name, catalog }: { name: string; catalog: FieldCatalogType }): ReactElement | null {
+  const { control, clearErrors } = useFormContext();
+  const { value, replace } = useNode<Extract<RuleCondition, { type: typeof RULE_CONDITION_TYPE.field }>>(name);
+  if (!value) return null;
+  const def = getFieldDef(value.field, catalog);
+  const operators = def?.operators ?? [...RULE_OPERATORS];
+  return (
+    <>
       <FormControl size="small" sx={{ minWidth: 150 }}>
         <InputLabel>Operator</InputLabel>
         <Select
@@ -783,15 +811,45 @@ function FieldConditionEditor({ name }: { name: string }): ReactElement | null {
               error={!!error}
               helperText={error?.message ?? (operatorIsRegex(value.operator) ? REGEX_HINT : formatHint(def))}
               inputRef={ref}
+              catalog={catalog}
             />
           )}
         />
       )}
-    </Box>
+    </>
   );
 }
 
-function GroupConditionEditor({ name }: { name: string }): ReactElement | null {
+function GroupConditionMatchField({ name }: { name: string }): ReactElement | null {
+  const { value, replace } = useNode<Extract<RuleCondition, { type: typeof RULE_CONDITION_TYPE.group }>>(name);
+  if (!value) return null;
+  return (
+    <FormControl size="small" sx={{ minWidth: 120, ml: 1 }}>
+      <InputLabel>Match</InputLabel>
+      <Select
+        label="Match"
+        value={value.logic}
+        onChange={(e) => replace({ ...value, logic: e.target.value as RuleLogic })}
+      >
+        {RULE_LOGIC.map((logic) => (
+          <MenuItem key={logic} value={logic}>
+            {LOGIC_LABELS[logic]}
+          </MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  );
+}
+
+function GroupConditionEditor({
+  name,
+  catalog,
+  resourceName,
+}: {
+  name: string;
+  catalog: FieldCatalogType;
+  resourceName: string;
+}): ReactElement | null {
   const { clearErrors } = useFormContext();
   const { value, replace } = useNode<Extract<RuleCondition, { type: typeof RULE_CONDITION_TYPE.group }>>(name);
   if (!value) return null;
@@ -801,25 +859,11 @@ function GroupConditionEditor({ name }: { name: string }): ReactElement | null {
     clearErrors(`${name}.conditions`);
   };
   return (
-    <Box sx={{ mt: 1, ...indentSx }}>
-      <FormControl size="small" sx={{ minWidth: 120, mb: 1 }}>
-        <InputLabel>Match</InputLabel>
-        <Select
-          label="Match"
-          value={value.logic}
-          onChange={(e) => replace({ ...value, logic: e.target.value as RuleLogic })}
-        >
-          {RULE_LOGIC.map((logic) => (
-            <MenuItem key={logic} value={logic}>
-              {LOGIC_LABELS[logic]}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+    <Box sx={{ mt: 2, ...indentSx }}>
       {value.conditions.map((_, index) => (
         <Box key={index} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', mb: 1 }}>
           <Box sx={{ flex: 1 }}>
-            <ConditionEditor name={`${name}.conditions.${index}`} />
+            <ConditionEditor name={`${name}.conditions.${index}`} catalog={catalog} resourceName={resourceName} />
           </Box>
           <IconButton size="small" onClick={() => removeAt(index)} disabled={value.conditions.length <= 1}>
             <DeleteIcon fontSize="small" />
@@ -829,7 +873,7 @@ function GroupConditionEditor({ name }: { name: string }): ReactElement | null {
       <Button
         size="small"
         startIcon={<AddIcon />}
-        onClick={() => replace({ ...value, conditions: [...value.conditions, newFieldCondition()] })}
+        onClick={() => replace({ ...value, conditions: [...value.conditions, newFieldCondition(catalog)] })}
       >
         Add condition
       </Button>
@@ -1234,11 +1278,19 @@ function SubmitClaimEditor({ name }: { name: string }): ReactElement | null {
 
 // --- Action ---
 
-function ActionEditor({ name, engine }: { name: string; engine: RulesEngineType }): ReactElement | null {
+function ActionEditor({
+  name,
+  engine,
+  catalog,
+}: {
+  name: string;
+  engine: RulesEngineType;
+  catalog: 'claim';
+}): ReactElement | null {
   const { control, clearErrors } = useFormContext();
   const { value, replace } = useNode<RuleAction>(name);
   if (!value) return null;
-  const setFieldDef = value.type === RULE_ACTION_TYPE.setField ? getRuleFieldDef(value.field) : undefined;
+  const setFieldDef = value.type === RULE_ACTION_TYPE.setField ? getFieldDef(value.field, catalog) : undefined;
   return (
     <Box
       sx={{
@@ -1258,7 +1310,7 @@ function ActionEditor({ name, engine }: { name: string; engine: RulesEngineType 
             const next = e.target.value as RuleAction['type'];
             switch (next) {
               case RULE_ACTION_TYPE.setField:
-                replace(newAction());
+                replace(newAction(catalog));
                 break;
               case RULE_ACTION_TYPE.applyTag:
                 replace({ type: RULE_ACTION_TYPE.applyTag, tag: '' });
@@ -1316,19 +1368,19 @@ function ActionEditor({ name, engine }: { name: string; engine: RulesEngineType 
       {value.type === RULE_ACTION_TYPE.setField && (
         <>
           <FormControl size="small" sx={{ minWidth: 200 }}>
-            <InputLabel>Property</InputLabel>
-            <Select
-              label="Property"
+            <PropertySelectorAutocomplete
+              catalog={catalog}
+              fields={SETTABLE_FIELDS(catalog)}
               value={value.field}
-              renderValue={fieldDisplayLabel}
-              onChange={(e) => {
-                // Reset the value: it's meaningless across a property change.
-                replace({ ...value, field: e.target.value, value: '' });
+              onChange={(val) => {
+                // Handle clearing the value
+                if (!val) return replace({ ...value, field: 'none', value: '' });
+                const field = val.id;
+                // Reset the value: it's meaningless across a property change (e.g. payer id -> gender).
+                replace({ ...value, field, value: '' });
                 clearErrors(name);
               }}
-            >
-              {fieldMenuItems(SETTABLE_FIELDS)}
-            </Select>
+            />
           </FormControl>
           <Controller
             key={value.field}
@@ -1357,6 +1409,7 @@ function ActionEditor({ name, engine }: { name: string; engine: RulesEngineType 
                 }
                 inputRef={ref}
                 allowEmptyOption={!!setFieldDef && !setFieldDef.requiredOnSet}
+                catalog={catalog}
                 forSetField
               />
             )}
@@ -1435,7 +1488,15 @@ function ActionEditor({ name, engine }: { name: string; engine: RulesEngineType 
 
 // --- Outcome ---
 
-function OutcomeEditor({ name, engine }: { name: string; engine: RulesEngineType }): ReactElement | null {
+function OutcomeEditor({
+  name,
+  engine,
+  catalog,
+}: {
+  name: string;
+  engine: RulesEngineType;
+  catalog: 'claim';
+}): ReactElement | null {
   const { clearErrors } = useFormContext();
   const { value, replace } = useNode<RuleOutcome>(name);
   if (!value) return null;
@@ -1449,9 +1510,9 @@ function OutcomeEditor({ name, engine }: { name: string; engine: RulesEngineType
           value={value.type}
           onChange={(e) => {
             const next = e.target.value as RuleOutcome['type'];
-            if (next === RULE_OUTCOME_TYPE.actions) replace(newOutcome());
+            if (next === RULE_OUTCOME_TYPE.actions) replace(newOutcome(catalog));
             else if (next === RULE_OUTCOME_TYPE.conditional)
-              replace({ type: RULE_OUTCOME_TYPE.conditional, conditional: newRuleConditional() });
+              replace({ type: RULE_OUTCOME_TYPE.conditional, conditional: newRuleConditional(catalog) });
             else replace({ type: RULE_OUTCOME_TYPE.noop });
             clearErrors(name);
           }}
@@ -1464,9 +1525,9 @@ function OutcomeEditor({ name, engine }: { name: string; engine: RulesEngineType
       {value.type === RULE_OUTCOME_TYPE.actions && (
         <Box sx={{ mt: 1, ...indentSx }}>
           {actions.map((_, index) => (
-            <Box key={index} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', mb: 1 }}>
+            <Box key={index} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', mb: 1, mt: 2 }}>
               <Box sx={{ flex: 1 }}>
-                <ActionEditor name={`${name}.actions.${index}`} engine={engine} />
+                <ActionEditor name={`${name}.actions.${index}`} engine={engine} catalog={catalog} />
               </Box>
               <IconButton
                 size="small"
@@ -1484,7 +1545,7 @@ function OutcomeEditor({ name, engine }: { name: string; engine: RulesEngineType
           <Button
             size="small"
             startIcon={<AddIcon />}
-            onClick={() => replace({ type: RULE_OUTCOME_TYPE.actions, actions: [...actions, newAction()] })}
+            onClick={() => replace({ type: RULE_OUTCOME_TYPE.actions, actions: [...actions, newAction(catalog)] })}
           >
             Add action
           </Button>
@@ -1492,7 +1553,7 @@ function OutcomeEditor({ name, engine }: { name: string; engine: RulesEngineType
       )}
       {value.type === RULE_OUTCOME_TYPE.conditional && (
         <Box sx={{ mt: 1, ...indentSx }}>
-          <ConditionalEditor name={`${name}.conditional`} engine={engine} />
+          <ConditionalEditor name={`${name}.conditional`} engine={engine} catalog={catalog} />
         </Box>
       )}
     </Box>
@@ -1501,7 +1562,15 @@ function OutcomeEditor({ name, engine }: { name: string; engine: RulesEngineType
 
 // --- Conditional (top-level entry point) ---
 
-export function ConditionalEditor({ name, engine }: { name: string; engine: RulesEngineType }): ReactElement | null {
+export function ConditionalEditor({
+  name,
+  engine,
+  catalog,
+}: {
+  name: string;
+  engine: RulesEngineType;
+  catalog: 'claim';
+}): ReactElement | null {
   const { clearErrors } = useFormContext();
   const { value, replace } = useNode<RuleConditional>(name);
   if (!value) return null;
@@ -1520,7 +1589,7 @@ export function ConditionalEditor({ name, engine }: { name: string; engine: Rule
           }}
         >
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-            <Typography variant="subtitle2" color="primary.dark" fontWeight={600}>
+            <Typography variant="h6" color="primary.dark">
               {index === 0 ? 'IF' : 'ELSE IF'}
             </Typography>
             <IconButton
@@ -1535,18 +1604,18 @@ export function ConditionalEditor({ name, engine }: { name: string; engine: Rule
               <DeleteIcon fontSize="small" />
             </IconButton>
           </Box>
-          <ConditionEditor name={`${name}.branches.${index}.condition`} />
-          <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1.5, mb: 0.5 }}>
+          <ConditionEditor name={`${name}.branches.${index}.condition`} catalog={catalog} resourceName="claim" />
+          <Typography variant="h6" color="primary.dark" sx={{ mt: 1.5, mb: 1.5 }}>
             THEN
           </Typography>
-          <OutcomeEditor name={`${name}.branches.${index}.outcome`} engine={engine} />
+          <OutcomeEditor name={`${name}.branches.${index}.outcome`} engine={engine} catalog={catalog} />
         </Box>
       ))}
 
       <Button
         size="small"
         startIcon={<AddIcon />}
-        onClick={() => replace({ ...value, branches: [...value.branches, newBranch()] })}
+        onClick={() => replace({ ...value, branches: [...value.branches, newBranch(catalog)] })}
         sx={{ mb: 1 }}
       >
         Add else-if branch
@@ -1554,7 +1623,11 @@ export function ConditionalEditor({ name, engine }: { name: string; engine: Rule
 
       <Box sx={{ mt: 1 }}>
         {value.otherwise === undefined ? (
-          <Button size="small" startIcon={<AddIcon />} onClick={() => replace({ ...value, otherwise: newOutcome() })}>
+          <Button
+            size="small"
+            startIcon={<AddIcon />}
+            onClick={() => replace({ ...value, otherwise: newOutcome(catalog) })}
+          >
             Add ELSE
           </Button>
         ) : (
@@ -1567,7 +1640,7 @@ export function ConditionalEditor({ name, engine }: { name: string; engine: Rule
             }}
           >
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-              <Typography variant="subtitle2" color="primary.dark" fontWeight={600}>
+              <Typography variant="h6" color="primary.dark">
                 ELSE
               </Typography>
               <IconButton
@@ -1580,7 +1653,7 @@ export function ConditionalEditor({ name, engine }: { name: string; engine: Rule
                 <DeleteIcon fontSize="small" />
               </IconButton>
             </Box>
-            <OutcomeEditor name={`${name}.otherwise`} engine={engine} />
+            <OutcomeEditor name={`${name}.otherwise`} engine={engine} catalog={catalog} />
           </Box>
         )}
       </Box>

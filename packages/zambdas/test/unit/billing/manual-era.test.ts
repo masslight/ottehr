@@ -1,5 +1,6 @@
 import { Claim, ClaimResponse, Patient } from 'fhir/r4b';
 import { FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
+import { ERA_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { ManualEraClaim, ManualEraHeader } from 'utils/lib/types/data/billing/billing.schemas';
 import { describe, expect, it } from 'vitest';
 import { countEraClaims, extractClaimResponseAmounts } from '../../../src/billing/claim-amounts';
@@ -124,6 +125,28 @@ describe('buildManualPaymentReconciliation', () => {
     expect(later.identifier).toEqual(first.identifier);
     expect(later.paymentIdentifier?.type).toBeUndefined();
     expect(later.processNote).toBeUndefined();
+  });
+
+  it("carries the remit's tags over an edit, so the rewrite drops none", () => {
+    const first = buildManualPaymentReconciliation({
+      header,
+      billingProviderAndPayer,
+      created: '2026-09-23T15:00:00.000Z',
+      editedAt: '2026-09-23T15:00:00.000Z',
+    });
+    expect(first.meta).toBeUndefined();
+    const tags = [
+      { system: 'https://fhir.ottehr.com/workspace', code: 'billing' },
+      { system: ERA_TAG_SYSTEM, code: 'needs-review' },
+    ];
+    const later = buildManualPaymentReconciliation({
+      header,
+      billingProviderAndPayer,
+      created: first.created,
+      editedAt: '2026-09-24T09:00:00.000Z',
+      existing: { ...first, id: 'era-1', meta: { versionId: '2', tag: tags } },
+    });
+    expect(later.meta).toEqual({ tag: tags });
   });
 });
 
