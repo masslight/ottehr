@@ -221,6 +221,34 @@ async function createVisitLabelPDFHelper(
   return { title: fileName, uploadURL: baseFileUrl };
 }
 
+async function supersedeDuplicateVisitLabels(encounterId: string, oystehr: Oystehr): Promise<void> {
+  const currentLabels = (
+    await oystehr.fhir.search<DocumentReference>({
+      resourceType: 'DocumentReference',
+      params: [
+        { name: 'encounter', value: `Encounter/${encounterId}` },
+        { name: 'type', value: VISIT_LABEL_PDF_DOC_REF_DOCTYPE.code },
+        { name: 'status', value: 'current' },
+      ],
+    })
+  ).unbundle();
+
+  const [, ...duplicates] = currentLabels.sort(
+    (a, b) =>
+      (b.meta?.lastUpdated ?? '').localeCompare(a.meta?.lastUpdated ?? '') || (b.id ?? '').localeCompare(a.id ?? '')
+  );
+
+  await Promise.all(
+    duplicates.map((docRef) =>
+      oystehr.fhir.patch({
+        resourceType: 'DocumentReference',
+        id: docRef.id!,
+        operations: [{ op: 'replace', path: '/status', value: 'superseded' }],
+      })
+    )
+  );
+}
+
 export async function createVisitLabelPDF(
   labelConfig: VisitLabelConfig,
   encounterId: string,
@@ -260,6 +288,8 @@ export async function createVisitLabelPDF(
   if (!docRefs.length) {
     throw new Error('Unable to make docRefs for label');
   }
+
+  await supersedeDuplicateVisitLabels(encounterId, oystehr);
 
   const presignedURL = await getPresignedURL(pdfInfo.uploadURL, token);
 
