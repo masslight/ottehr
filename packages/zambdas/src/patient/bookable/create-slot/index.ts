@@ -385,7 +385,10 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
       }
       // Pull the group HS and its Locations (for membership + inactive
       // filtering) in one search.
-      const [groupBundle, actorRole] = await Promise.all([
+      const throwActorRoleNotFound: () => never = () => {
+        throw INVALID_INPUT_ERROR(`Schedule actor PractitionerRole not found: ${actorId}`);
+      };
+      const [groupBundleResult, actorRoleResult] = await Promise.allSettled([
         oystehr.fhir
           .search<HealthcareService | Location>({
             resourceType: 'HealthcareService',
@@ -398,10 +401,10 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
         actorType === 'PractitionerRole'
           ? oystehr.fhir
               .get<PractitionerRole>({ resourceType: 'PractitionerRole', id: actorId })
-              .then((role): PractitionerRole | undefined => role)
-              .catch(() => undefined)
-          : Promise.resolve(undefined),
+              .catch(throwActorRoleNotFound)
+          : undefined,
       ]);
+      const groupBundle = settledValueOrThrow(groupBundleResult);
       const group = groupBundle.find(
         (r): r is HealthcareService => r.resourceType === 'HealthcareService' && r.id === bookedViaGroupId
       );
@@ -432,9 +435,8 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
         // PR-actored: defer to the membership walker so back-ref, location-
         // overlap, and all-locations widening all resolve consistently with
         // how slot-vending decides membership.
-        if (!actorRole) {
-          throw INVALID_INPUT_ERROR(`Schedule actor PractitionerRole not found: ${actorId}`);
-        }
+        const actorRole = settledValueOrThrow(actorRoleResult);
+        if (!actorRole) throwActorRoleNotFound();
         const allLocationsFlag = getGroupAllLocations(group) === true;
         if (!isPractitionerRoleMemberOfGroup({ role: actorRole, group, allLocationsFlag, inactiveLocationIds })) {
           throw INVALID_INPUT_ERROR(
