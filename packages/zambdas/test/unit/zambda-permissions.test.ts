@@ -10,6 +10,7 @@ import {
   ZambdaPermissionAnalyzer,
   ZambdaPermissions,
 } from '../../scripts/zambda-permissions/analyzer';
+import { servicePermissionsOf } from '../../scripts/zambda-permissions/sdk-permissions';
 
 const ZAMBDAS_DIR = path.resolve(__dirname, '../..');
 const TSCONFIG = path.join(ZAMBDAS_DIR, 'tsconfig.json');
@@ -17,9 +18,10 @@ const TSCONFIG = path.join(ZAMBDAS_DIR, 'tsconfig.json');
 // Handlers that exist only here, compiled as if they lived in src/ so that their imports of the SDK and the FHIR
 // types resolve the way a zambda's do.
 const FIXTURE_DIR = path.join(ZAMBDAS_DIR, 'src/__zambda_permissions_fixture__');
+const FIXTURE = 'src/__zambda_permissions_fixture__';
 
 const HELPERS = `
-import Oystehr, { FhirSearchParams } from '@oystehr/sdk';
+import Oystehr, { BatchInputPatchRequest, BatchInputPostRequest, FhirSearchParams } from '@oystehr/sdk';
 import { Appointment, Coverage, FhirResource, Slot } from 'fhir/r4b';
 
 declare const oystehr: Oystehr;
@@ -38,22 +40,55 @@ export const lookups = {
 /** @fhirPermission FHIR:Search resourceType */
 export const buildSearchUrl = (resourceType: string, query: string): string => \`\${resourceType}?\${query}\`;
 
-/** @fhirPermission FHIR:Search searchParams */
 export function searchAll<T extends FhirResource>(searchParams: FhirSearchParams<T>) {
   return oystehr.fhir.search<T>(searchParams);
 }
 
-export function untaggedSearchAll<T extends FhirResource>(searchParams: FhirSearchParams<T>) {
-  return oystehr.fhir.search<T>(searchParams);
+// The request is two calls below the code that names the resource type, and inside a callback.
+export async function everyPage<T extends FhirResource>(searchParams: FhirSearchParams<T>, pages = 1) {
+  const results = await Promise.all([...Array(pages)].map(() => searchAll<T>({ ...searchParams })));
+  return results.flatMap((bundle) => bundle.unbundle());
 }
+
+export const findById = <T extends FhirResource>(resourceType: T['resourceType'], id: string) =>
+  oystehr.fhir.get<T>({ resourceType, id });
+
+export const readKind = (kind: 'Location' | 'Practitioner') => findById(kind, '1');
+
+export const patchEntry = (resourceType: string, id: string): BatchInputPatchRequest<FhirResource> => ({
+  method: 'PATCH',
+  url: \`/\${resourceType}/\${id}\`,
+  operations: [],
+});
+
+export const saveEntry = <F extends FhirResource>(resource: F, withHistory?: F): BatchInputPostRequest<F>[] => [
+  { method: 'POST', url: \`/\${resource.resourceType}\`, resource },
+  ...(withHistory ? [{ method: 'POST' as const, url: \`/\${withHistory.resourceType}\`, resource: withHistory }] : []),
+];
+
+export const searchWith = (resourceType: 'Appointment' | 'Encounter', include: string) =>
+  oystehr.fhir.search({ resourceType, params: [{ name: '_include', value: include }] });
 `;
 
 const HANDLERS = `
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
-import { Appointment, Coverage, Encounter, FhirResource, Location, Patient, Practitioner, Task } from 'fhir/r4b';
-import { buildSearchUrl, findCoverage, lookups, readAppointment, searchAll, untaggedSearchAll } from './helpers';
+import { Appointment, Coverage, Encounter, FhirResource, Location, Patient, Practitioner, Slot, Task } from 'fhir/r4b';
+import {
+  buildSearchUrl,
+  everyPage,
+  findById,
+  findCoverage,
+  lookups,
+  patchEntry,
+  readAppointment,
+  readKind,
+  saveEntry,
+  searchAll,
+  searchWith,
+} from './helpers';
 
 declare const oystehr: Oystehr;
+declare const secrets: Record<string, string>;
 
 export const sdkCalls = async (kind: 'Location' | 'Practitioner', patient: Patient): Promise<void> => {
   await oystehr.fhir.search<Patient>({ resourceType: 'Patient', params: [{ name: 'name', value: 'x' }] });
@@ -82,7 +117,10 @@ export const includes = async (id: string): Promise<void> => {
       { name: '_revinclude', value: 'Encounter:appointment' },
       { name: '_revinclude:iterate', value: 'QuestionnaireResponse:encounter' },
       { name: '_include', value: 'Appointment:slot' },
+      { name: '_include', value: 'DocumentReference:related' },
       { name: '_include', value: \`Appointment:\${id}\` },
+      { name: '_has:Communication:subject:status', value: 'completed' },
+      { name: 'patient:Patient.name', value: 'x' },
     ],
   });
   await oystehr.fhir.batch({
@@ -90,7 +128,8 @@ export const includes = async (id: string): Promise<void> => {
   });
 };
 
-export const bundleEntries = async (encounter: Encounter, id: string, url: string): Promise<void> => {
+export const bundleEntries = async (encounter: Encounter, id: string): Promise<void> => {
+  const url: string = JSON.parse(id);
   const task: Task = { resourceType: 'Task', status: 'requested', intent: 'order' };
   const requests: BatchInputRequest<FhirResource>[] = [
     { method: 'GET', url: '/Patient?name=x' },
@@ -106,22 +145,71 @@ export const bundleEntries = async (encounter: Encounter, id: string, url: strin
   await oystehr.fhir.transaction({ requests });
 };
 
-export const taggedHelpers = async (): Promise<void> => {
-  buildSearchUrl('Observation', 'code=x');
+// The resource type is written here, and the request is made in a helper that is given it.
+export const throughHelpers = async (byPatient: boolean, id: string): Promise<void> => {
   await searchAll<Coverage>({ resourceType: 'Coverage' });
+  await everyPage<Slot>({ resourceType: 'Slot', params: [] });
+  await findById<Location>('Location', id);
+
+  const kind = 'Task' as const;
+  await findById(kind, id);
+  await findById(byPatient ? 'Patient' : 'Practitioner', id);
+  await Promise.all((['Encounter', 'Appointment'] as const).map((each) => findById(each, id)));
+
+  const query = { resourceType: 'Observation' as const, params: [] };
+  await searchAll(query);
+  buildSearchUrl('Communication', 'status=completed');
 };
 
-export const genericWithoutTag = async (): Promise<void> => {
-  await untaggedSearchAll<Coverage>({ resourceType: 'Coverage' });
+export const entriesFromHelpers = async (id: string, task: Task, appointment: Appointment): Promise<void> => {
+  const requests: BatchInputRequest<FhirResource>[] = [patchEntry('Claim', id), ...saveEntry(task)];
+  if (id) requests.push(patchEntry('Invoice', id));
+  await oystehr.fhir.transaction({ requests });
+
+  const created: FhirResource[] = [];
+  created.push(appointment);
+  await Promise.all(created.map((resource) => oystehr.fhir.create(resource)));
 };
 
-export const taggedHelperMisuse = (resourceTypes: string[]): string[] => {
-  const build = buildSearchUrl;
-  return resourceTypes.map((resourceType) => build(resourceType, ''));
+export const includeFromCaller = async (): Promise<void> => {
+  await searchWith('Encounter', 'Encounter:appointment');
 };
 
-export const otherCalls = async (): Promise<void> => {
+// A helper handed on as a value is called where its arguments cannot be read.
+export const handedOn = async (kinds: ('Location' | 'Practitioner')[]): Promise<FhirResource[]> => {
+  const finders = [findById];
+  await Promise.all(kinds.map(readKind));
+  return Promise.all(finders.map((find) => find(JSON.parse(kinds[0]), '1')));
+};
+
+export const runtimeTypes = async (body: string): Promise<void> => {
+  const stored: FhirResource[] = JSON.parse(body);
+  await findById(stored[0].resourceType, '1');
+  await oystehr.fhir.search({ resourceType: JSON.parse(body).type });
+  await Promise.all(stored.map((resource) => oystehr.fhir.update(resource)));
+};
+
+// The request is made on what the handler itself is passed.
+export async function onItsInput(input: { resourceType: 'Patient' | 'RelatedPerson'; anything: FhirResource }) {
+  await oystehr.fhir.get({ resourceType: input.resourceType, id: '1' });
+  await oystehr.fhir.delete({ resourceType: input.anything.resourceType, id: '1' });
+}
+
+export const otherServices = async (id: string): Promise<void> => {
   await oystehr.z3.listBuckets();
+  await oystehr.zambda.execute({ id: 'send-fax' });
+  await oystehr.zambda.execute({ id });
+  await oystehr.z3.uploadFile({ bucketName: 'b', 'objectPath+': 'p', file: new Blob([]) });
+  oystehr.rcm.constructPayerUrl({ id: '1' });
+};
+
+export const fetches = async (token: string, upload: string): Promise<void> => {
+  const projectApi = secrets.PROJECT_API;
+  const headers = { Authorization: \`Bearer \${token}\` };
+  await fetch(\`\${projectApi}/user/\${token}\`, { method: 'GET', headers });
+  await fetch('https://third.party/api', { headers: { authorization: token } });
+  await fetch(upload, { headers });
+  await fetch(upload, { method: 'PUT', body: 'x' });
   await fetch('https://example.com');
 };
 `;
@@ -133,6 +221,8 @@ const FIXTURE_FILES = new Map([
 const HANDLERS_FILE = path.join(FIXTURE_DIR, 'handlers.ts');
 
 const lineOf = (source: string, text: string): number => source.slice(0, source.indexOf(text)).split('\n').length;
+const inHandlers = (text: string): string => `${FIXTURE}/handlers.ts:${lineOf(HANDLERS, text)}`;
+const inHelpers = (text: string): string => `${FIXTURE}/helpers.ts:${lineOf(HELPERS, text)}`;
 
 describe('ZambdaPermissionAnalyzer', () => {
   let program: ts.Program;
@@ -156,6 +246,12 @@ describe('ZambdaPermissionAnalyzer', () => {
     analyzer = new ZambdaPermissionAnalyzer(program, {
       rootDir: ZAMBDAS_DIR,
       includeTargets: { 'Appointment:patient': ['Patient'] },
+      referenceTargets: {
+        'Appointment:patient': ['Patient', 'Group'],
+        'Appointment:slot': ['Slot'],
+        'DocumentReference:related': '*',
+        'Encounter:appointment': ['Appointment'],
+      },
     });
   }, 120_000);
 
@@ -178,6 +274,7 @@ describe('ZambdaPermissionAnalyzer', () => {
       'FHIR:History': ['Patient'],
     });
     expect(result.unresolved).toEqual([]);
+    expect(result.untraced).toEqual([]);
   });
 
   it('follows calls, callbacks and object members, and nothing the handler does not reference', () => {
@@ -188,22 +285,48 @@ describe('ZambdaPermissionAnalyzer', () => {
       'FHIR:Read': ['Appointment'],
     });
     expect(result.findings.find((finding) => finding.resourceType === 'Coverage')).toMatchObject({
-      site: `src/__zambda_permissions_fixture__/helpers.ts:${lineOf(HELPERS, 'export const searchCoverage')}`,
+      site: inHelpers('export const searchCoverage'),
       how: 'fhir.search',
       reachedThrough: ['reachesHelpers', 'findCoverage', 'searchCoverage'],
     });
   });
 
-  it('adds what a search includes, and reports an include it cannot resolve', () => {
-    const result = analyze('includes');
-
-    expect(permissionSetOf(result.findings)).toEqual({
-      'FHIR:Search': ['Appointment', 'Encounter', 'Group', 'Patient', 'Provenance', 'QuestionnaireResponse', 'Task'],
+  describe('for a search', () => {
+    let result: ZambdaPermissions;
+    beforeAll(() => {
+      result = analyze('includes');
     });
-    expect(result.unresolved.map((site) => site.reason)).toEqual([
-      '_include=Appointment:slot has no known target types (add it to INCLUDE_TARGETS)',
-      "'_include' with a value that is not a literal",
-    ]);
+
+    it('adds what it includes, from the project table first and then from what FHIR allows', () => {
+      const included = result.findings.filter((finding) => finding.how.includes('include='));
+      expect(included.map((finding) => `${finding.how} -> ${finding.resourceType}`).sort()).toEqual([
+        '_include=Appointment:patient -> Patient',
+        '_include=Appointment:slot -> Slot',
+        '_include=Encounter:subject:Group -> Group',
+        '_revinclude=Encounter:appointment -> Encounter',
+        '_revinclude=Provenance:target -> Provenance',
+        '_revinclude=QuestionnaireResponse:encounter -> QuestionnaireResponse',
+      ]);
+    });
+
+    it('adds the types it chains through', () => {
+      const chained = result.findings.filter((finding) => finding.how.includes('chain'));
+      expect(chained.map((finding) => finding.resourceType).sort()).toEqual(['Communication', 'Patient']);
+    });
+
+    it('reports an include on a reference to anything, and one whose value is built at runtime', () => {
+      expect(result.unresolved.map(({ kind, reason }) => ({ kind, reason }))).toEqual([
+        {
+          kind: 'include-target',
+          reason:
+            '_include=DocumentReference:related may bring back any resource type: list the ones this project stores in INCLUDE_TARGETS',
+        },
+        {
+          kind: 'include-value',
+          reason: '_include=Appointment:${} names no reference the analyzer knows the target types of',
+        },
+      ]);
+    });
   });
 
   it('reads bundle entries from their method and url, and takes a marked entry as covered', () => {
@@ -218,58 +341,173 @@ describe('ZambdaPermissionAnalyzer', () => {
     });
     expect(result.unresolved).toEqual([
       {
-        site: `src/__zambda_permissions_fixture__/handlers.ts:${lineOf(HANDLERS, "{ method: 'GET', url },")}`,
-        reason: 'bundle entry with a url that is not a literal',
+        site: inHandlers("{ method: 'GET', url },"),
+        kind: 'entry',
+        reason: 'bundle entry with a url that is only known at runtime',
         reachedThrough: ['bundleEntries'],
       },
     ]);
     expect(result.acknowledged.map((site) => site.note)).toEqual([
-      'bundle entry with a url that is not a literal: the caller only passes Coverage searches',
+      'bundle entry with a url that is only known at runtime: the caller only passes Coverage searches',
     ]);
   });
 
-  it('reads the resource type of a tagged helper at each call, not inside it', () => {
-    const result = analyze('taggedHelpers');
+  describe('for a request made by a helper on a type it is given', () => {
+    it('reads the type where it is written, however far up the callers that is', () => {
+      const result = analyze('throughHelpers');
 
-    expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Search': ['Coverage', 'Observation'] });
-    expect(result.findings.map((finding) => finding.how).sort()).toEqual(['buildSearchUrl()', 'searchAll()']);
+      expect(permissionSetOf(result.findings)).toEqual({
+        'FHIR:Search': ['Communication', 'Coverage', 'Observation', 'Slot'],
+        'FHIR:Read': ['Appointment', 'Encounter', 'Location', 'Patient', 'Practitioner', 'Task'],
+      });
+      expect(result.unresolved).toEqual([]);
+      expect(result.untraced).toEqual([]);
+    });
+
+    it('reports the call that names the type, and the request it is for', () => {
+      const result = analyze('throughHelpers');
+
+      expect(result.findings.find((finding) => finding.resourceType === 'Slot')).toEqual({
+        action: 'FHIR:Search',
+        resourceType: 'Slot',
+        site: inHandlers("await everyPage<Slot>({ resourceType: 'Slot'"),
+        how: 'fhir.search',
+        origin: inHelpers('return oystehr.fhir.search<T>(searchParams);'),
+        reachedThrough: ['throughHelpers'],
+      });
+    });
+
+    it('reads entries a helper builds, entries pushed into a list, and resources pushed into one', () => {
+      const result = analyze('entriesFromHelpers');
+
+      expect(permissionSetOf(result.findings)).toEqual({
+        'FHIR:Create': ['Appointment', 'Task'],
+        'FHIR:Update': ['Claim', 'Invoice'],
+      });
+      expect(result.unresolved).toEqual([]);
+    });
+
+    it('lists a request on an argument no caller passes, without counting it', () => {
+      const result = analyze('entriesFromHelpers');
+
+      // saveEntry's second entry is for withHistory, which this handler never passes.
+      expect(result.untraced).toEqual([
+        { site: inHelpers("...(withHistory ? [{ method: 'POST' as const"), note: 'POST entry' },
+      ]);
+    });
+
+    it('reads an include a caller passes', () => {
+      const result = analyze('includeFromCaller');
+
+      expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Search': ['Appointment', 'Encounter'] });
+      expect(result.unresolved).toEqual([]);
+    });
+
+    it('falls back on what the parameter may be when the helper is handed on, and reports it when that is anything', () => {
+      const result = analyze('handedOn');
+
+      expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Read': ['Location', 'Practitioner'] });
+      expect(result.unresolved.map(({ kind, site, origin }) => ({ kind, site, origin }))).toEqual([
+        {
+          kind: 'indirect',
+          site: inHandlers('const finders = [findById];'),
+          origin: inHelpers('oystehr.fhir.get<T>({ resourceType, id });'),
+        },
+      ]);
+    });
+
+    it('reports a type that only exists at runtime, at the call that passes it', () => {
+      const result = analyze('runtimeTypes');
+
+      expect(result.findings).toEqual([]);
+      expect(result.unresolved.map(({ kind, site, origin }) => ({ kind, site, origin }))).toEqual([
+        {
+          kind: 'type',
+          site: inHandlers("await findById(stored[0].resourceType, '1');"),
+          origin: inHelpers('oystehr.fhir.get<T>({ resourceType, id });'),
+        },
+        { kind: 'type', site: inHandlers('await oystehr.fhir.search({ resourceType: JSON.parse'), origin: undefined },
+        { kind: 'type', site: inHandlers('oystehr.fhir.update(resource)'), origin: undefined },
+      ]);
+    });
+
+    it('takes what the handler itself is passed as its type allows, or as a runtime value', () => {
+      const result = analyze('onItsInput');
+
+      expect(permissionSetOf(result.findings)).toEqual({ 'FHIR:Read': ['Patient', 'RelatedPerson'] });
+      expect(result.findings.map(({ site, origin }) => ({ site, origin }))).toContainEqual({
+        site: inHandlers('export async function onItsInput'),
+        origin: inHandlers('await oystehr.fhir.get({ resourceType: input.resourceType'),
+      });
+      expect(result.unresolved).toEqual([
+        {
+          kind: 'type',
+          site: inHandlers('await oystehr.fhir.delete({ resourceType: input.anything'),
+          reason: 'fhir.delete on a value the handler is passed, which is only known at runtime',
+          reachedThrough: ['onItsInput'],
+        },
+      ]);
+    });
+  });
+
+  it('reads what a call to another service needs from the SDK, and which function it invokes', () => {
+    const result = analyze('otherServices');
+
+    expect(result.findings).toEqual([]);
+    expect(result.services.map((service) => `${service.how}: ${service.action} on ${service.resource}`)).toEqual([
+      'z3.listBuckets: Z3:ListBuckets on Z3:BucketName',
+      'zambda.execute: Zambda:InvokeFunction on Zambda:Function:send-fax',
+      'zambda.execute: Zambda:InvokeFunction on Zambda:Function:*',
+      'z3.uploadFile: Z3:PutObject on Z3:BucketName:ObjectPath',
+    ]);
     expect(result.unresolved).toEqual([]);
   });
 
-  it('reports a generic helper that is not tagged', () => {
-    const result = analyze('genericWithoutTag');
+  it('reports a raw fetch that sends a token to an Oystehr API or to a URL it cannot read, and lists the others', () => {
+    const result = analyze('fetches');
 
-    expect(result.findings).toEqual([]);
-    expect(result.unresolved).toEqual([
-      {
-        site: `src/__zambda_permissions_fixture__/helpers.ts:${
-          lineOf(HELPERS, 'export function untaggedSearchAll') + 1
-        }`,
-        reason: 'fhir.search on a resource type the type checker cannot narrow',
-        reachedThrough: ['genericWithoutTag', 'untaggedSearchAll'],
-      },
+    expect(result.fetches.map(({ authorized, destination }) => ({ authorized, destination }))).toEqual([
+      { authorized: true, destination: 'oystehr' },
+      { authorized: true, destination: 'other' },
+      { authorized: true, destination: 'unknown' },
+      { authorized: false, destination: 'unknown' },
+      { authorized: false, destination: 'other' },
     ]);
-  });
-
-  it('reports a tagged helper whose resource type it cannot read', () => {
-    const result = analyze('taggedHelperMisuse');
-
-    expect(result.findings).toEqual([]);
-    expect(result.unresolved.map((site) => site.reason)).toEqual([
-      'buildSearchUrl is tagged @fhirPermission but used here as a value, not called',
+    expect(result.unresolved.map(({ kind, site }) => ({ kind, site }))).toEqual([
+      { kind: 'raw-request', site: inHandlers('await fetch(`${projectApi}/user/') },
+      { kind: 'raw-request', site: inHandlers('await fetch(upload, { headers })') },
     ]);
-  });
-
-  it('lists calls to other services and raw fetches without mapping them', () => {
-    const result = analyze('otherCalls');
-
-    expect(result.findings).toEqual([]);
-    expect(result.otherSdkCalls.map((call) => call.note)).toEqual(['z3.listBuckets']);
-    expect(result.rawFetches).toHaveLength(1);
   });
 
   it('fails on an export the file does not have', () => {
     expect(() => analyze('missing')).toThrow('has no export named "missing"');
+  });
+});
+
+describe('servicePermissionsOf', () => {
+  it('reads both ways the SDK documents a requirement', () => {
+    expect(
+      servicePermissionsOf(
+        'fax',
+        'send',
+        'Send a fax.\n\nAccess Policy Action: `Fax:Send`\nAccess Policy Resource: `Fax:Fax`'
+      )
+    ).toEqual([{ action: 'Fax:Send', resource: 'Fax:Fax' }]);
+    expect(
+      servicePermissionsOf(
+        'z3',
+        'getPresignedUrl',
+        'Access Policy Action: `Z3:PutObject` or `Z3:GetObject`\nAccess Policy Resource: `Z3:BucketName:ObjectPath`'
+      )
+    ).toEqual([
+      { action: 'Z3:PutObject', resource: 'Z3:BucketName:ObjectPath' },
+      { action: 'Z3:GetObject', resource: 'Z3:BucketName:ObjectPath' },
+    ]);
+  });
+
+  it('tells a call that needs nothing from one that is not documented', () => {
+    expect(servicePermissionsOf('project', 'get', 'This endpoint has no access policy requirements.')).toEqual([]);
+    expect(servicePermissionsOf('project', 'get', 'Gets the project.')).toBeUndefined();
   });
 });
 
@@ -292,6 +530,20 @@ describe('accessPolicyOf', () => {
       action: ['FHIR:Search'],
       effect: 'Allow',
     });
+  });
+
+  it('adds the permissions on other services after the FHIR ones', () => {
+    const policy = accessPolicyOf(permissionSetOf([{ action: 'FHIR:Read', resourceType: 'Location' }]), {
+      services: [
+        { action: 'Z3:GetObject', resource: 'Z3:BucketName:ObjectPath' },
+        { action: 'Z3:PutObject', resource: 'Z3:BucketName:ObjectPath' },
+      ],
+    });
+
+    expect(policy).toEqual([
+      { resource: ['FHIR:Location'], action: ['FHIR:Read'], effect: 'Allow' },
+      { resource: ['Z3:BucketName:ObjectPath'], action: ['Z3:GetObject', 'Z3:PutObject'], effect: 'Allow' },
+    ]);
   });
 });
 
@@ -317,12 +569,14 @@ describe('the permissions derived for get-appointments', () => {
     result = JSON.parse(output)['GET-APPOINTMENTS'];
   }, 180_000);
 
-  it('resolve every request the handler can make', () => {
+  it('resolve every request the handler can make, and lose none', () => {
     expect(result.unresolved).toEqual([]);
+    expect(result.untraced).toEqual([]);
   });
 
-  it('are reads only', () => {
+  it('are reads only, on FHIR only', () => {
     expect(Object.keys(permissionSetOf(result.findings))).toEqual(['FHIR:Search', 'FHIR:Read']);
+    expect(result.services).toEqual([]);
   });
 
   it('cover every resource type of the hand-written role', () => {
@@ -344,15 +598,13 @@ describe('the permissions derived for get-appointments', () => {
     ]);
   });
 
-  it('read single resources only to find a timezone', () => {
+  // getTimezone can read a HealthcareService too. The handler passes it a list typed to hold Locations and
+  // Practitioners only, and the type is followed from the request in the helper back to that list.
+  it('read single resources only to find the timezone of a Location or a Practitioner', () => {
     const reads = result.findings.filter((finding) => finding.action === 'FHIR:Read');
-    expect([...new Set(reads.map((finding) => finding.resourceType))].sort()).toEqual([
-      'HealthcareService',
-      'Location',
-      'Practitioner',
-    ]);
-    expect(new Set(reads.map((finding) => finding.reachedThrough.join(' > ')))).toEqual(
-      new Set(['index > getTimezone'])
+    expect([...new Set(reads.map((finding) => finding.resourceType))].sort()).toEqual(['Location', 'Practitioner']);
+    expect(new Set(reads.map((finding) => finding.origin))).toEqual(
+      new Set([expect.stringMatching(/^src\/ehr\/get-appointments\/helpers\.ts:\d+$/)])
     );
   });
 
@@ -360,7 +612,7 @@ describe('the permissions derived for get-appointments', () => {
     expect(result.acknowledged).toHaveLength(1);
     expect(result.acknowledged[0].site).toMatch(/^src\/ehr\/get-appointments\/batch-search\.ts:\d+$/);
     const built = result.findings.filter((finding) => finding.how === 'buildSearchUrl()');
-    expect(built.map((finding) => finding.resourceType).sort()).toEqual([
+    expect([...new Set(built.map((finding) => finding.resourceType))].sort()).toEqual([
       'DeviceRequest',
       'MedicationAdministration',
       'MedicationRequest',

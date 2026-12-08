@@ -239,17 +239,23 @@ Generation passes the role to `oystehr_zambda` as `execution_role_id`, which req
 `0.0.26` or later. To detach a role, remove `executionRoleId` from the zambda and apply: the provider clears the role of
 a zambda that has none set.
 
-A prototype in `packages/zambdas/scripts/zambda-permissions` derives the FHIR permissions a zambda's code needs by
-reading everything its handler can reach, which is what its role has to allow:
+A prototype in `packages/zambdas/scripts/zambda-permissions` derives the permissions a zambda's code needs by reading
+everything its handler can reach, which is what its role has to allow:
 
 ```bash
 cd packages/zambdas
 npm run zambda-permissions -- GET-APPOINTMENTS --explain  # each permission, and the code it comes from
+npm run zambda-permissions -- GET-APPOINTMENTS --role     # the access policy of a role that grants them
 npm run zambda-permissions -- --check                     # every zambda that has a role, against that role
+npm run zambda-permissions -- --all                       # how far the analysis gets across every zambda
 ```
 
-It covers FHIR only, and reports any request whose resource type it cannot read from the code as unresolved. See the
-header of `analyzer.ts` for what it recognizes and how a helper tells it more (`@fhirPermission`).
+It follows the resource type of a FHIR request from the SDK call back to where the type is written, through the
+helpers in between, and reads what a call to any other Oystehr service needs from the SDK's documentation. A request
+it cannot complete is reported as unresolved, and the permissions of a zambda that has one are incomplete: a resource
+type that only exists at runtime, an `_include` on a reference to any resource type (list what it brings back in
+`include-targets.ts`), a raw `fetch` to an Oystehr API. Every request counts as the zambda's own, whichever token
+makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
 
 ## Testing
 
