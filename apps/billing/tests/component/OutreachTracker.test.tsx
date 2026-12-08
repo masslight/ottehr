@@ -8,11 +8,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dateDayTestId } from '../../src/components/DateInput';
 import { OutreachTracker } from '../../src/components/OutreachTracker';
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), retry: vi.fn(), client: {} }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), retry: vi.fn(), history: vi.fn(), client: {} }));
 vi.mock('../../src/api/api', () => ({
   listOutreachTasks: mocks.list,
   retryOutreachTask: mocks.retry,
   cancelOutreachTask: vi.fn(),
+  getOutreachHistory: mocks.history,
 }));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: mocks.client }) }));
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
@@ -220,5 +221,84 @@ describe('Outreach Tracker', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('opens the read-only SMS and email history of a task row', async () => {
+    mocks.list.mockResolvedValue({
+      tasks: [
+        task({}),
+        task({ id: 'task-2', status: 'completed', actionType: 'send-notification', mediums: 'sms,email' }),
+      ],
+      totalCount: 2,
+      pageSize: 25,
+      offset: 0,
+    });
+    mocks.history.mockImplementation(async (_client: unknown, { medium }: { medium: string }) => ({
+      messages:
+        medium === 'sms'
+          ? [
+              { content: 'Your invoice is due', sent: '2026-11-05T15:00:00.000Z', isFromPatient: false },
+              { content: 'Paid it today', sent: '2026-11-05T16:00:00.000Z', isFromPatient: true },
+            ]
+          : [
+              {
+                content: 'Invoice reminder',
+                sent: '2026-11-04T15:00:00.000Z',
+                isFromPatient: false,
+                recipient: 'sam@example.com',
+              },
+            ],
+    }));
+    const user = userEvent.setup();
+    render(<OutreachTracker />, { wrapper: MemoryRouter });
+
+    const chargeRow = within(await screen.findByTestId('row-task-1'));
+    expect(chargeRow.getByRole('button', { name: 'SMS history' })).toBeDisabled();
+    expect(chargeRow.getByRole('button', { name: 'Email history' })).toBeDisabled();
+    const row = within(screen.getByTestId('row-task-2'));
+
+    await user.click(row.getByRole('button', { name: 'SMS history' }));
+    const sms = within(await screen.findByRole('dialog'));
+    expect(mocks.history).toHaveBeenCalledWith(mocks.client, { patientId: 'billing-pat-1', medium: 'sms' });
+    expect(sms.getByRole('heading', { name: 'SMS History — Sam Patient' })).toBeVisible();
+    const sentAt = (iso: string): string => DateTime.fromISO(iso).toLocaleString(DateTime.DATETIME_MED);
+    const bubbles = (await sms.findAllByText(/invoice is due|Paid it today/)).map(
+      (content) => content.parentElement!.parentElement!.textContent
+    );
+    expect(bubbles).toEqual([
+      `CYour invoice is due${sentAt('2026-11-05T15:00:00.000Z')}`,
+      `PPaid it today${sentAt('2026-11-05T16:00:00.000Z')}`,
+    ]);
+    await user.click(sms.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(row.getByRole('button', { name: 'Email history' }));
+    const email = within(await screen.findByRole('dialog'));
+    expect(mocks.history).toHaveBeenLastCalledWith(mocks.client, { patientId: 'billing-pat-1', medium: 'email' });
+    expect(email.getByRole('heading', { name: 'Email History — Sam Patient' })).toBeVisible();
+    expect(await email.findByText('Invoice reminder')).toBeVisible();
+    expect(email.getByText(`To: sam@example.com · ${sentAt('2026-11-04T15:00:00.000Z')}`)).toBeVisible();
+  });
+
+  it('says when a patient has no messages and when the history fails to load', async () => {
+    mocks.list.mockResolvedValue({
+      tasks: [task({ actionType: 'send-notification', mediums: 'sms,email' })],
+      totalCount: 1,
+      pageSize: 25,
+      offset: 0,
+    });
+    mocks.history.mockResolvedValueOnce({ messages: [] }).mockRejectedValueOnce(new Error('Outreach is not enabled'));
+    const user = userEvent.setup();
+    render(<OutreachTracker />, { wrapper: MemoryRouter });
+
+    await user.click(await screen.findByRole('button', { name: 'SMS history' }));
+    expect(await screen.findByText('No SMS messages found for this patient.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Email history' }));
+    expect(await within(await screen.findByRole('dialog')).findByRole('alert')).toHaveTextContent(
+      'Outreach is not enabled'
+    );
   });
 });

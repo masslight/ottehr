@@ -1,5 +1,11 @@
-import { Clear as ClearIcon, Refresh as RefreshIcon, Search as SearchIcon } from '@mui/icons-material';
-import { Alert, Box, Button, Chip, InputAdornment, Link, Stack, TextField, Tooltip } from '@mui/material';
+import {
+  Clear as ClearIcon,
+  EmailOutlined as EmailIcon,
+  Refresh as RefreshIcon,
+  Search as SearchIcon,
+  SmsOutlined as SmsIcon,
+} from '@mui/icons-material';
+import { Alert, Box, Button, Chip, IconButton, InputAdornment, Link, Stack, TextField, Tooltip } from '@mui/material';
 import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
@@ -13,6 +19,10 @@ import {
   TRIGGER_EVENT_LABELS,
 } from 'utils/lib/helpers/rcm/scheduled-outreach-config';
 import { otherColors } from 'utils/lib/theme/billing-palette';
+import {
+  BILLING_PATIENT_MESSAGE_MEDIUMS,
+  BillingPatientMessageMedium,
+} from 'utils/lib/types/api/billing-patient-messages.types';
 import {
   ActionType,
   INVOICE_OUTREACH_TRIGGER_EVENTS,
@@ -30,6 +40,7 @@ import { DateRangeInput } from './DateInput';
 import { InvoiceStatusChip } from './InvoiceStatusChip';
 import { MultiSelectFilter } from './MultiSelectFilter';
 import { OutreachActionChip } from './OutreachActionChip';
+import { OutreachHistoryDialog, OutreachHistoryDialogProps } from './OutreachHistoryDialog';
 import { OutreachStatusChip } from './OutreachStatusChip';
 import { OutreachStatusTooltip } from './OutreachStatusTooltip';
 
@@ -40,6 +51,7 @@ const ACTION_OPTIONS = (Object.keys(ACTION_TYPE_LABELS) as ActionType[]).map((va
   label: ACTION_TYPE_LABELS[value],
 }));
 const TRIGGER_OPTIONS = INVOICE_OUTREACH_TRIGGER_EVENTS.map((value) => ({ value, label: TRIGGER_EVENT_LABELS[value] }));
+const HISTORY_ICONS: Record<BillingPatientMessageMedium, typeof SmsIcon> = { sms: SmsIcon, email: EmailIcon };
 
 // An empty list or date means that filter is off.
 interface Filters {
@@ -125,6 +137,7 @@ export function OutreachTracker(): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
+  const [history, setHistory] = useState<Omit<OutreachHistoryDialogProps, 'onClose'> | null>(null);
 
   useEffect(() => {
     if (!oystehrZambda) return;
@@ -275,28 +288,50 @@ export function OutreachTracker(): ReactElement {
     {
       field: 'actions',
       headerName: '',
-      width: 90,
+      width: 155,
       display: 'flex',
-      renderCell: ({ row }) =>
-        row.status === 'failed' ? (
-          <Button
-            size="small"
-            variant="contained"
-            disabled={busyTaskId === row.id}
-            onClick={() => void run(retryOutreachTask, row.id, 'Outreach task will run again')}
-          >
-            Retry
-          </Button>
-        ) : row.status === 'draft' || row.status === 'requested' ? (
-          <Button
-            size="small"
-            variant="outlined"
-            disabled={busyTaskId === row.id}
-            onClick={() => void run(cancelOutreachTask, row.id, 'Outreach task cancelled')}
-          >
-            Cancel
-          </Button>
-        ) : null,
+      renderCell: ({ row }) => (
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          {BILLING_PATIENT_MESSAGE_MEDIUMS.map((medium) => {
+            const used = row.mediums?.split(',').includes(medium) ?? false;
+            const label = `${MEDIUM_LABELS[medium]} history`;
+            const Icon = HISTORY_ICONS[medium];
+            return (
+              <Tooltip key={medium} title={used ? label : `${MEDIUM_LABELS[medium]} is not used by this task`}>
+                <span>
+                  <IconButton
+                    size="small"
+                    aria-label={label}
+                    disabled={!used}
+                    onClick={() => setHistory({ patientId: row.patientId, patientName: row.patientName, medium })}
+                  >
+                    <Icon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            );
+          })}
+          {row.status === 'failed' ? (
+            <Button
+              size="small"
+              variant="contained"
+              disabled={busyTaskId === row.id}
+              onClick={() => void run(retryOutreachTask, row.id, 'Outreach task will run again')}
+            >
+              Retry
+            </Button>
+          ) : row.status === 'draft' || row.status === 'requested' ? (
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={busyTaskId === row.id}
+              onClick={() => void run(cancelOutreachTask, row.id, 'Outreach task cancelled')}
+            >
+              Cancel
+            </Button>
+          ) : null}
+        </Stack>
+      ),
     },
   ];
 
@@ -410,6 +445,7 @@ export function OutreachTracker(): ReactElement {
         pagination={true}
         sx={{ ...dataGridSx, '& .MuiDataGrid-row': { cursor: 'default' }, height: 'calc(100vh - 355px)' }}
       />
+      {history && <OutreachHistoryDialog {...history} onClose={() => setHistory(null)} />}
     </Box>
   );
 }
