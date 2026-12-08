@@ -26,9 +26,12 @@
  *     made with the caller's token, so a zambda that acts as its caller is given more than it uses;
  *   - what a request made without the SDK needs. A raw `fetch` that sends an `Authorization` header is reported as
  *     unresolved (`raw-request`) when its URL is written as one of Oystehr's APIs, or is not written at all (a
- *     parameter, a property of data): the role may have to cover it and nothing here can say with what. Telling an
- *     Oystehr URL from another by its name is a guess, so every `fetch` is also listed in `fetches` for a person to
- *     read, and a call that looks like the SDK's but is not typed as it in `suspicious`.
+ *     parameter, a property of data): the role may have to cover it and nothing here can say with what. A `Request`
+ *     object is read the same way where it is built, at its `new Request`, because that is where its URL and headers
+ *     are; a `fetch` that sends on a `Request` it is handed, as the function an SDK client sends its requests with
+ *     does, is not a request of its own. Telling an Oystehr URL from another by its name is a guess, so every
+ *     `fetch` is also listed in `fetches` for a person to read, and a call that looks like the SDK's but is not
+ *     typed as it in `suspicious`.
  */
 import path from 'node:path';
 import ts from 'typescript';
@@ -118,6 +121,11 @@ export interface FetchNote extends SiteNote {
   authorized: boolean;
   /** One of Oystehr's APIs, a URL written as something else, or a URL that is not written anywhere. */
   destination: 'oystehr' | 'other' | 'unknown';
+  /**
+   * The call sends on a `Request` it was handed, as the function an SDK client is given to send its requests with
+   * does. What such a request needs is read where it is built: at the SDK call, or at a `new Request`.
+   */
+  forwards?: true;
 }
 
 export interface ZambdaPermissions {
@@ -236,6 +244,10 @@ const OYSTEHR_URL = /fhir[-_ ]?api|project[-_ ]?api|z3|zapehr|oystehr/i;
 const AUTHORIZATION_HEADER = /\bauthorization\b/i;
 // How far a URL or a `headers` object is followed back through the variables that hold it.
 const MAX_FETCH_STEPS = 4;
+
+/** An argument as it is written, short enough for a line of a report. */
+const written = (argument: ts.Expression | undefined): string =>
+  argument ? argument.getText().replace(/\s+/g, ' ').slice(0, 60) : '';
 
 export interface AnalyzerOptions {
   /** Sites are reported relative to this directory. */
@@ -358,6 +370,7 @@ export class ZambdaPermissionAnalyzer {
       if (ts.isTypeNode(node)) return;
       if (ts.isIdentifier(node)) this.visitIdentifier(node, declaration, facts);
       else if (ts.isCallExpression(node)) this.visitCall(node, facts);
+      else if (ts.isNewExpression(node)) this.visitNew(node, facts);
       else if (ts.isObjectLiteralExpression(node)) this.visitObjectLiteral(node, facts);
       if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) this.visitText(node, facts);
       ts.forEachChild(node, visit);
@@ -474,20 +487,73 @@ export class ZambdaPermissionAnalyzer {
    * it sends an `Authorization` header, and whether its URL starts with one of Oystehr's APIs.
    */
   private visitFetch(call: ts.CallExpression, facts: DeclarationFacts): void {
-    const [url, init] = call.arguments;
-    const written = url ? url.getText().replace(/\s+/g, ' ').slice(0, 60) : '';
+    const [target, init] = call.arguments;
+    const overridden = init !== undefined && this.sendsAuthorization(init, MAX_FETCH_STEPS);
+    // A Request carries its own URL and headers, so the options here say nothing of whether it sends a token.
+    const built = target && !overridden && this.isRequestObject(target) ? this.whereBuilt(target, MAX_FETCH_STEPS) : '';
+    if (built === 'here') return; // read at its `new Request`
+    if (built === 'by the caller') {
+      const note = `fetch(${written(target)})`;
+      facts.fetches.push({ site: this.site(call), note, authorized: false, destination: 'unknown', forwards: true });
+      return;
+    }
+    if (built === 'out of sight') {
+      const note = `fetch(${written(target)})`;
+      facts.fetches.push({ site: this.site(call), note, authorized: true, destination: 'unknown' });
+      this.unresolved(call, 'raw-request', `${note} sends a request built where it cannot be read`, facts);
+      return;
+    }
+    this.visitRequest(call, 'fetch', target, init, facts);
+  }
+
+  /** `new Request(url, options)` is read as the `fetch` that will send it. */
+  private visitNew(expression: ts.NewExpression, facts: DeclarationFacts): void {
+    const callee = skipOuterExpressions(expression.expression);
+    const symbol = ts.isIdentifier(callee) ? this.resolver.symbolOf(callee) : undefined;
+    if (!symbol || symbol.name !== 'Request' || !this.isAmbient(symbol)) return;
+    const [url, init] = expression.arguments ?? [];
+    this.visitRequest(expression, 'new Request', url, init, facts);
+  }
+
+  private visitRequest(
+    node: ts.Node,
+    how: 'fetch' | 'new Request',
+    url: ts.Expression | undefined,
+    init: ts.Expression | undefined,
+    facts: DeclarationFacts
+  ): void {
+    const note = `${how}(${written(url)})`;
     const authorized = init !== undefined && this.sendsAuthorization(init, MAX_FETCH_STEPS);
     const start = url ? this.startOfUrl(url, MAX_FETCH_STEPS) : [];
     const oystehr = start.some((text) => text !== undefined && OYSTEHR_URL.test(text));
     // A URL that starts with a parameter or with data says nothing of where it goes.
     const destination = oystehr ? 'oystehr' : start.includes(undefined) || !url ? 'unknown' : 'other';
-    facts.fetches.push({ site: this.site(call), note: `fetch(${written})`, authorized, destination });
+    facts.fetches.push({ site: this.site(node), note, authorized, destination });
     if (!authorized || destination === 'other') return;
     const reason =
       destination === 'oystehr'
-        ? `fetch(${written}) calls an Oystehr API without the SDK, so what it needs is not derived`
-        : `fetch(${written}) sends an Authorization header to a URL that is only known at runtime`;
-    this.unresolved(call, 'raw-request', reason, facts);
+        ? `${note} calls an Oystehr API without the SDK, so what it needs is not derived`
+        : `${note} sends an Authorization header to a URL that is only known at runtime`;
+    this.unresolved(node, 'raw-request', reason, facts);
+  }
+
+  /** Whether a value may be a `Request` object, as opposed to a URL. */
+  private isRequestObject(value: ts.Expression): boolean {
+    const type = this.checker.getTypeAtLocation(value);
+    return (type.isUnion() ? type.types : [type]).some((part) => {
+      const symbol = part.getSymbol();
+      return symbol?.name === 'Request' && this.isAmbient(symbol);
+    });
+  }
+
+  /** Where the `Request` a `fetch` sends was built: in this code, by whoever calls the function sending it, or neither. */
+  private whereBuilt(request: ts.Expression, steps: number): 'here' | 'by the caller' | 'out of sight' {
+    const value = skipOuterExpressions(request);
+    if (ts.isNewExpression(value)) return 'here';
+    if (!ts.isIdentifier(value)) return 'out of sight';
+    const initializer = steps > 0 ? this.initializerOf(value) : undefined;
+    if (initializer) return this.whereBuilt(initializer, steps - 1);
+    return this.resolver.symbolOf(value)?.declarations?.some(ts.isParameter) ? 'by the caller' : 'out of sight';
   }
 
   /** What a variable was initialized with, where it has one declaration in code. */

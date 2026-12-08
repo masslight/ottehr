@@ -212,6 +212,17 @@ export const fetches = async (token: string, upload: string): Promise<void> => {
   await fetch(upload, { method: 'PUT', body: 'x' });
   await fetch('https://example.com');
 };
+
+declare const queued: { request: Request };
+
+export const requests = async (token: string): Promise<void> => {
+  const send = (request: Request): Promise<Response> => fetch(request);
+  await send(new Request(\`\${secrets.PROJECT_API}/user\`, { headers: { Authorization: token } }));
+  const thirdParty = new Request('https://third.party/api', { headers: { Authorization: token } });
+  await fetch(thirdParty);
+  await fetch(new Request('https://example.com/public'));
+  await fetch(queued.request);
+};
 `;
 
 const FIXTURE_FILES = new Map([
@@ -476,6 +487,26 @@ describe('ZambdaPermissionAnalyzer', () => {
     expect(result.unresolved.map(({ kind, site }) => ({ kind, site }))).toEqual([
       { kind: 'raw-request', site: inHandlers('await fetch(`${projectApi}/user/') },
       { kind: 'raw-request', site: inHandlers('await fetch(upload, { headers })') },
+    ]);
+  });
+
+  it('reads a Request where it is built, not at the fetch that sends it on', () => {
+    const result = analyze('requests');
+
+    expect(
+      result.fetches.map(({ note, authorized, destination, forwards }) => ({ note, authorized, destination, forwards }))
+    ).toEqual([
+      { note: 'fetch(request)', authorized: false, destination: 'unknown', forwards: true },
+      { note: 'new Request(`${secrets.PROJECT_API}/user`)', authorized: true, destination: 'oystehr' },
+      { note: "new Request('https://third.party/api')", authorized: true, destination: 'other' },
+      { note: "new Request('https://example.com/public')", authorized: false, destination: 'other' },
+      { note: 'fetch(queued.request)', authorized: true, destination: 'unknown' },
+    ]);
+    // The request sent on is not a gap; the one built with a token for an Oystehr API is, and so is one that
+    // was built out of sight.
+    expect(result.unresolved.map(({ kind, site }) => ({ kind, site }))).toEqual([
+      { kind: 'raw-request', site: inHandlers('await send(new Request(') },
+      { kind: 'raw-request', site: inHandlers('await fetch(queued.request)') },
     ]);
   });
 

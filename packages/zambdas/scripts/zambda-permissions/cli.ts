@@ -162,6 +162,8 @@ const UNRESOLVED_KINDS: Record<UnresolvedKind, string> = {
 };
 
 function describeFetch(fetch: FetchNote): string {
+  if (fetch.forwards)
+    return `${fetch.site}  ${fetch.note}  [sends on a request it is handed, read where that is built]`;
   const header = fetch.authorized ? 'Authorization header' : 'no Authorization header';
   const destination = { oystehr: 'Oystehr API', other: 'another API', unknown: 'URL only known at runtime' };
   return `${fetch.site}  ${fetch.note}  [${header}, ${destination[fetch.destination]}]`;
@@ -230,7 +232,12 @@ function summarize(zambdas: ZambdaSpec[], results: Map<string, ZambdaPermissions
   );
   section(
     'raw fetch without an Authorization header (uses no permission)',
-    fetches((f) => !f.authorized),
+    fetches((f) => !f.authorized && !f.forwards),
+    60
+  );
+  section(
+    'fetch sending on a request it is handed (read where the request is built)',
+    fetches((f) => f.forwards === true),
     60
   );
   section('requests that came to nothing', (r) => r.untraced.map((u) => `${u.site}  ${u.note}`), 60);

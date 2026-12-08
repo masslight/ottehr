@@ -122,7 +122,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   if (effectiveRoles && effectiveRoles.length > 0) {
     const promises = effectiveRoles
       .filter((roleName) => roleName !== 'Inactive')
-      .map((roleName) => getRoleId(roleName, m2mToken, PROJECT_API));
+      .map((roleName) => getRoleId(roleName, oystehr));
     roles = await Promise.all(promises);
   }
   const userPatchBody: { roles: string[]; profile?: string } = { roles };

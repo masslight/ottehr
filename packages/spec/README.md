@@ -254,8 +254,9 @@ It follows the resource type of a FHIR request from the SDK call back to where t
 helpers in between, and reads what a call to any other Oystehr service needs from the SDK's documentation. A request
 it cannot complete is reported as unresolved, and the permissions of a zambda that has one are incomplete: a resource
 type that only exists at runtime, an `_include` on a reference to any resource type (list what it brings back in
-`include-targets.ts`), a raw `fetch` to an Oystehr API. Every request counts as the zambda's own, whichever token
-makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
+`include-targets.ts`), a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every request counts
+as the zambda's own, whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it
+cannot see.
 
 ## Testing
 
