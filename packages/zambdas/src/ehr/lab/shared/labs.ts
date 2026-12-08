@@ -1256,6 +1256,13 @@ export const populateQuestionnaireResponseItems = async (
     },
   });
 
+  if (!questionnaireRequest.ok) {
+    const body = await questionnaireRequest.text();
+    throw new Error(
+      `Failed to fetch AOE questionnaire ${questionnaireUrl}: ${questionnaireRequest.status} ${questionnaireRequest.statusText} ${body}`
+    );
+  }
+
   const questionnaire: Questionnaire = await questionnaireRequest.json();
 
   if (!questionnaire.item) {
