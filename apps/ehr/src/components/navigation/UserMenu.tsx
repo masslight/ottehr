@@ -108,7 +108,7 @@ export const UserMenu: FC = () => {
   return (
     <>
       <CommandPaletteSearchButton sx={{ mr: 2 }} />
-      <UnsolicitedResultsIcon />
+      {FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED && <UnsolicitedResultsIcon />}
       {FEATURE_FLAGS.EMPLOYEE_CHAT_ENABLED && <EmployeeChatButton />}
       {showProviderNotifications && <ProviderNotifications />}
       <ListItem disablePadding sx={{ width: 'fit-content' }}>

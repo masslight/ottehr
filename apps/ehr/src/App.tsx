@@ -342,7 +342,9 @@ function App(): ReactElement {
 
                 <Route path="/inbound-fax/:communicationId/match" element={<InboundFaxMatch />} />
 
-                <Route path="/unsolicited-results" element={<UnsolicitedResultsInbox />} />
+                {FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED && (
+                  <Route path="/unsolicited-results" element={<UnsolicitedResultsInbox />} />
+                )}
                 <Route path="/unsolicited-results/:diagnosticReportId/match" element={<UnsolicitedResultsMatch />} />
                 <Route path="/unsolicited-results/:diagnosticReportId/review" element={<UnsolicitedResultsReview />} />
 

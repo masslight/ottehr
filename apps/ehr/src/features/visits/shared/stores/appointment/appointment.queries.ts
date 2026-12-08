@@ -323,7 +323,7 @@ export function useDisplayUnsolicitedResultsIcon(
       return null;
     },
 
-    enabled: Boolean(apiClient && FEATURE_FLAGS.LAB_ORDERS_ENABLED),
+    enabled: Boolean(apiClient && FEATURE_FLAGS.LAB_ORDERS_ENABLED && FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED),
     staleTime: 1000 * 15, // 15 seconds
   });
 }
@@ -345,7 +345,7 @@ export function useGetUnsolicitedResultsTasks(
       return null;
     },
 
-    enabled: Boolean(apiClient),
+    enabled: Boolean(apiClient && FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED),
   });
 }
 
