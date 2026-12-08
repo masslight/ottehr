@@ -189,10 +189,7 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
       expect(journalItemLink(lab(final, false))).toBe('/unsolicited-results/dr-1/review');
     });
 
-    // KNOWN GAP (reported 2026-12-08, not fixed): the Tasks page opens a matched preliminary unsolicited result on its own
-    // report (/unsolicited-results/<dr>/review), but journalItemLink opens the order's page. r8 section 3 says the
-    // journal opens what "Go to Lab Test" opens. `it.fails` keeps the suite green and turns red once this is fixed.
-    it.fails('opens what the Tasks page opens for a preliminary result matched to a visit', () => {
+    it('opens what the Tasks page opens for a preliminary result matched to a visit', () => {
       const prelim = LAB_ORDER_TASK.code.reviewPreliminaryResult;
       expect(journalItemLink(lab(prelim, true))).toBe(fhirTaskToTask(reviewTask(prelim, 'sr-1')).action?.link);
     });

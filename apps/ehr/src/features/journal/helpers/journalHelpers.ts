@@ -201,6 +201,10 @@ export const journalItemLink = (item: JournalItem): string => {
       if (item.isReflex && appointmentId && item.diagnosticReportId) {
         return chart(getDrExternalLabEditUrl(appointmentId, item.diagnosticReportId));
       }
+      // A preliminary result opens its own report, as on the Tasks page: the order page drops it once a final arrives.
+      if (item.code === LAB_ORDER_TASK.code.reviewPreliminaryResult && item.diagnosticReportId) {
+        return `/unsolicited-results/${item.diagnosticReportId}/review`;
+      }
       if (item.orderId && appointmentId) return chart(getExternalLabOrderEditUrl(appointmentId, item.orderId));
       if (item.diagnosticReportId) return `/unsolicited-results/${item.diagnosticReportId}/review`;
       return TASKS_URL;
