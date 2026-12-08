@@ -291,6 +291,11 @@ const getAppointmentGraphByTag = async (
       value: 'Procedure:patient',
     },
     {
+      // An administered immunization order also writes an Immunization for the patient (their history record).
+      name: '_revinclude:iterate',
+      value: 'Immunization:patient',
+    },
+    {
       name: '_revinclude:iterate',
       value: 'Task:based-on',
     },
