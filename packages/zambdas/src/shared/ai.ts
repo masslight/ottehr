@@ -46,6 +46,9 @@ export const TRANSCRIPT_PROMPT =
   // A time on every line keeps the model anchored to the audio; without it, it can get stuck repeating a phrase.
   'Start each line with the time it is spoken (m:ss), then the speaker label.';
 
+const TRANSCRIPTION_ATTEMPT_TIMEOUT_MS = 240_000;
+const EXTRACTION_ATTEMPT_TIMEOUT_MS = 60_000;
+
 let chatbot: ChatAnthropic;
 
 export function getPrompt(patientInfoDetails: string, fields: string): string {
@@ -124,6 +127,7 @@ const TERMINAL_FINISH_REASONS = new Set(['SAFETY', 'RECITATION', 'PROHIBITED_CON
 interface VertexAIRequestOptions {
   /** Sequential retries wait for an error; hedged requests overlap to reduce latency. */
   retryMode?: 'sequential' | 'hedged';
+  attemptTimeoutMs?: number;
 }
 
 export async function invokeChatbotVertexAI(
@@ -166,6 +170,15 @@ export async function invokeChatbotVertexAI(
     // Reject rather than resolve, so a skipped attempt can never become Promise.any's winning value.
     if (resolved || terminal) throw new Error('Vertex AI attempt superseded');
 
+    const startedAt = Date.now();
+    const { attemptTimeoutMs } = options;
+    const abort = new AbortController();
+    const attemptTimer = attemptTimeoutMs
+      ? setTimeout(
+          () => abort.abort(new Error(`Vertex AI attempt timed out after ${attemptTimeoutMs} ms`)),
+          attemptTimeoutMs
+        )
+      : undefined;
     try {
       const response = await fetch(
         `https://aiplatform.googleapis.com/v1/projects/${GOOGLE_CLOUD_PROJECT_ID}/locations/global/publishers/google/models/${model}:generateContent?key=${GOOGLE_CLOUD_API_KEY}`,
@@ -191,6 +204,7 @@ export async function invokeChatbotVertexAI(
               }),
             },
           }),
+          signal: abort.signal,
         }
       );
 
@@ -210,7 +224,7 @@ export async function invokeChatbotVertexAI(
 
       const body = await response.text();
       // Size only: on a transcription call the body is the transcript, which is PHI.
-      console.log(`Vertex AI responded with ${body.length} bytes`);
+      console.log(`Vertex AI responded with ${body.length} bytes in ${Date.now() - startedAt} ms`);
 
       let parsed: any;
       try {
@@ -247,6 +261,8 @@ export async function invokeChatbotVertexAI(
       // whatever this function finally throws reaches Sentry once via the handler's topLevelCatch.
       console.warn('Vertex AI attempt failed:', error);
       throw error;
+    } finally {
+      clearTimeout(attemptTimer);
     }
   };
 
@@ -322,7 +338,7 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
     'ambient-scribe-transcription',
     undefined,
     undefined,
-    { retryMode: 'sequential' }
+    { retryMode: 'sequential', attemptTimeoutMs: TRANSCRIPTION_ATTEMPT_TIMEOUT_MS }
   );
   const { transcript, looped } = removeTranscriptLoop(rawTranscript);
   if (looped) {
@@ -551,7 +567,7 @@ export async function createResourcesFromAiInterview(
       undefined,
       undefined,
       // The extraction also outlasts the hedged ladder's 3 s step; sequential sends it once.
-      { retryMode: 'sequential' }
+      { retryMode: 'sequential', attemptTimeoutMs: EXTRACTION_ATTEMPT_TIMEOUT_MS }
     );
     narrativeLines = await settledWithin(narrative, NARRATIVE_GRACE_MS);
   } finally {
