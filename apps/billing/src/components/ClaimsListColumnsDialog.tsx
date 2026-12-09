@@ -20,9 +20,9 @@ import {
   ClaimsListColumn,
   ClaimsListColumnId,
   ClaimsListColumnVisibility,
-  isClaimsListColumnVisible,
   normalizeClaimsListColumnVisibility,
 } from 'utils/lib/types/data/billing/claims-list-columns';
+import { shownClaimsListColumnIds } from 'utils/lib/types/data/billing/claims-list-view.schemas';
 
 interface ClaimsListColumnsDialogProps {
   visibility: ClaimsListColumnVisibility;
@@ -30,10 +30,8 @@ interface ClaimsListColumnsDialogProps {
   onClose: () => void;
 }
 
-const shownColumnIds = (visibility: ClaimsListColumnVisibility): Set<ClaimsListColumnId> =>
-  new Set(
-    CLAIMS_LIST_COLUMNS.filter((column) => isClaimsListColumnVisible(column, visibility)).map((column) => column.id)
-  );
+const shownColumnIds = (columnVisibility: ClaimsListColumnVisibility): Set<ClaimsListColumnId> =>
+  new Set(shownClaimsListColumnIds({ columnVisibility }));
 
 const toVisibility = (shown: Set<ClaimsListColumnId>): ClaimsListColumnVisibility =>
   normalizeClaimsListColumnVisibility(
