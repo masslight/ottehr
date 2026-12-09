@@ -6,7 +6,6 @@ export type MediaInputFailureReason = 'blocked' | 'blocked-by-system' | 'unavail
 
 export interface MediaInputFailure {
   reason: MediaInputFailureReason;
-  // The reason plus the original error names and messages, so a repeat of the same failure is recognized.
   signature: string;
 }
 
@@ -19,11 +18,8 @@ export interface MediaInputFailureMessage {
 
 const PERMISSION_ERROR_NAMES = ['NotAllowedError', 'PermissionDeniedError', 'SecurityError'];
 
-// WebKit on iOS rejects with NotAllowedError and this message when the requested microphone is missing from the
-// audio session's input list: a device problem, not a permission decision.
 const IOS_MISSING_AUDIO_DEVICE_MESSAGE = 'AVAudioSessionCaptureDevice';
 
-// Chrome's message when the operating system, not the browser, denies access.
 const SYSTEM_DENIAL_MESSAGE = 'Permission denied by system';
 
 const MAX_ERROR_CHAIN_LENGTH = 5;
@@ -33,7 +29,6 @@ interface ErrorDetails {
   message: string;
 }
 
-// The Chime SDK wraps browser errors (e.g. as PermissionDeniedError) and keeps the browser's error in `cause`.
 const getErrorChain = (error: unknown): ErrorDetails[] => {
   const chain: ErrorDetails[] = [];
   let current = error;
@@ -62,8 +57,6 @@ const getFailureReason = (chain: ErrorDetails[]): MediaInputFailureReason => {
 export const getMediaInputFailure = (error: unknown): MediaInputFailure => {
   const chain = getErrorChain(error);
   const reason = getFailureReason(chain);
-  // Only the browser's own error: the Chime SDK's wrapper message depends on how fast the browser answered
-  // ("Permission denied by browser" vs "by user"), so one denial would otherwise look like two failures.
   const browserError = chain[chain.length - 1];
   const details = browserError ? [browserError.name, browserError.message].filter(Boolean).join(': ') : String(error);
   return { reason, signature: `${reason}|${details}` };
@@ -80,7 +73,6 @@ export const getMediaInputFailureMessage = ({
   kind: MediaInputKind;
   reason: MediaInputFailureReason;
   context: MediaInputContext;
-  // Safari and every iOS browser: after a denial, WebKit refuses further requests from the page until it reloads.
   isWebKit: boolean;
 }): MediaInputFailureMessage => {
   const impact = context === 'call' ? `, so the provider can't ${kind === 'microphone' ? 'hear' : 'see'} you` : '';
@@ -110,15 +102,12 @@ export const getMediaInputFailureMessage = ({
   }
 };
 
-// Failures already sent to Sentry for the current call, by device and signature. The call controls and the settings
-// dialog (which remounts on every open) report through here, so retries and reopening don't send the failure again.
 const reportedFailures = new Set<string>();
 
 export const resetMediaInputFailureReports = (): void => {
   reportedFailures.clear();
 };
 
-// Sends the original error, so Sentry keeps the browser error the Chime SDK wrapped as a linked cause.
 export const reportMediaInputFailure = (
   kind: MediaInputKind,
   failure: MediaInputFailure,
@@ -136,9 +125,6 @@ export const reportMediaInputFailure = (
   });
 };
 
-// The saved choice if still listed, otherwise the SDK's selection, otherwise the first listed device. Browsers hide
-// device IDs until access is granted; `{}` then asks the browser for its default device, so the request can prompt
-// again or fail with the real reason.
 export const resolveMediaInputDevice = <T>(
   preferredDeviceId: string,
   devices: { deviceId: string }[],

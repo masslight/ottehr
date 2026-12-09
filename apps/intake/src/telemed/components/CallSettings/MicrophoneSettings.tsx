@@ -66,7 +66,6 @@ export const MicrophoneSettings: FC<MicrophoneSettingsProps> = (props) => {
     }
   }, []);
 
-  // The test recording holds its own microphone stream; release it when the settings close.
   useEffect(() => {
     isMountedRef.current = true;
     void requestStream();

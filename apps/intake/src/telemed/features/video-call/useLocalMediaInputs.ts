@@ -20,7 +20,6 @@ import { getSelectors } from 'utils/lib/store';
 
 const recordFailure = (kind: MediaInputKind, error: unknown): void => {
   const failure = getMediaInputFailure(error);
-  // Retries and effect re-runs often hit the same failure again; it is already shown and reported.
   if (useVideoCallStore.getState().mediaInputFailures[kind]?.signature === failure.signature) {
     return;
   }
@@ -38,8 +37,6 @@ const clearFailure = (kind: MediaInputKind): void => {
   });
 };
 
-// Starts the patient's microphone and camera independently. Neither function rejects: a failure is recorded in the
-// video call store for the controls to show, and the call carries on with the other device.
 export const useLocalMediaInputs = (): {
   startMicrophone: () => Promise<void>;
   startCamera: () => Promise<void>;
@@ -51,7 +48,6 @@ export const useLocalMediaInputs = (): {
   const { devices: videoInputs, selectedDevice: selectedVideoDevice } = useVideoInputs();
   const { isVideoEnabled, setIsVideoEnabled, hasReachedVideoLimit, toggleVideo } = useLocalVideo();
   const { audioInput, videoInput } = getSelectors(useCallSettingsStore, ['audioInput', 'videoInput']);
-  // Asking for the browser's default microphone can show a permission prompt, so wait until the call is connected.
   const isConnected = meetingStatus === MeetingStatus.Succeeded;
 
   const startMicrophone = useCallback(async (): Promise<void> => {
@@ -76,7 +72,6 @@ export const useLocalMediaInputs = (): {
       await audioVideo.startVideoInput(device);
     } catch (error) {
       recordFailure('camera', error);
-      // The SDK releases the previous camera before trying a new one, so there is nothing left to show.
       if (isVideoEnabled) {
         await toggleVideo();
       }

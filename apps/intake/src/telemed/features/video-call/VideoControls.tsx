@@ -44,8 +44,6 @@ export const VideoControls: FC = () => {
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
-  // The failure the patient closed, per device. The store keeps the same object while that failure repeats and
-  // replaces it once the device recovers, so a later failure shows again.
   const [dismissedFailures, setDismissedFailures] = useState<Partial<Record<MediaInputKind, MediaInputFailure>>>({});
 
   const microphoneFailure = mediaInputFailures.microphone;
@@ -65,7 +63,6 @@ export const VideoControls: FC = () => {
     return failure && dismissedFailures[kind] !== failure ? [{ kind, failure }] : [];
   });
 
-  // Retrying also brings back a closed alert, so a failure that repeats still says how to fix it.
   const retry = (kind: MediaInputKind): void => {
     setDismissedFailures(({ [kind]: _shownAgain, ...dismissed }) => dismissed);
     void (kind === 'microphone' ? startMicrophone() : startCamera());
@@ -79,7 +76,6 @@ export const VideoControls: FC = () => {
     }
   };
 
-  // A failed microphone is sending silence, so muting means nothing; the button retries instead.
   const handleMicrophoneClick = (): void => {
     if (microphoneFailure) {
       retry('microphone');
@@ -100,7 +96,6 @@ export const VideoControls: FC = () => {
     setIsSettingsOpen(true);
   };
 
-  // The settings test the microphone with their own stream, so access allowed there only reaches the call on a retry.
   const closeSettings = (): void => {
     setIsSettingsOpen(false);
     if (microphoneFailure) {

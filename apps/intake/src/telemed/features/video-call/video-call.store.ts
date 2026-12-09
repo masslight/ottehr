@@ -5,7 +5,6 @@ import { create } from 'zustand';
 
 export interface VideoCallState {
   meetingData: MeetingData | null;
-  // Microphone or camera failures in the current call, shown to the patient until a retry succeeds.
   mediaInputFailures: Partial<Record<MediaInputKind, MediaInputFailure>>;
 }
 

@@ -58,7 +58,6 @@ const VideoChatPage: FC = () => {
     }
   }, [appointmentID, urlAppointmentID]);
 
-  // Camera and microphone start in separate effects so a failure or change on one never holds up the other.
   useEffect(() => {
     if (!audioVideo || !meetingData || !isVideoEnabled) {
       return;
@@ -168,7 +167,6 @@ const VideoChatPage: FC = () => {
   } else {
     return (
       <CustomContainer useEmptyBody title="">
-        {/* The side card wraps below the video when the window can't fit both, instead of squeezing the video. */}
         <Container maxWidth="xl" sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'flex-start' }}>
           <Box sx={{ flex: `1 1 ${MIN_VIDEO_WIDTH}px`, minWidth: 0 }}>
             <VideoRoom />

@@ -80,7 +80,6 @@ describe('getMediaInputFailure', () => {
   });
 
   test("treats one denial the same whether the Chime SDK called it 'by user' or 'by browser'", () => {
-    // The SDK words the same browser error differently depending on how fast the browser answered.
     const slowAnswer = new PermissionDeniedError(
       new DOMException('Permission denied', 'NotAllowedError'),
       'Permission denied by user'

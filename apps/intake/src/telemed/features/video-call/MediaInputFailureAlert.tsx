@@ -26,12 +26,10 @@ export const MediaInputFailureAlert: FC<MediaInputFailureAlertProps> = ({
 }) => {
   const isWebKit = useMemo(() => {
     const browser = new DefaultBrowserBehavior();
-    // Every iOS browser runs on WebKit, including in-app browsers the SDK doesn't list by name.
     return browser.hasWebKitWebRTC() || browser.osName() === 'iOS';
   }, []);
   const { text, action } = getMediaInputFailureMessage({ kind, reason: failure.reason, context, isWebKit });
 
-  // The recovery button sits under the text so narrow containers (the in-call video column) keep the text readable.
   return (
     <Alert
       severity="error"

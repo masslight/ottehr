@@ -134,7 +134,6 @@ describe('VideoControls', () => {
     expect(safelyCaptureException).toHaveBeenCalledTimes(1);
     expect(safelyCaptureException).toHaveBeenCalledWith(error, expect.objectContaining({ level: 'warning' }));
 
-    // Retrying into the same failure keeps the alert without a duplicate report.
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(chime.audioVideo.startVideoInput).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('alert')).toBeTruthy();

@@ -87,8 +87,6 @@ export const CallSettings: FC<CallSettingsProps> = ({ onClose }) => {
   }, []);
 
   const startVideoPreview = useCallback(async (): Promise<void> => {
-    // The saved camera while it's still listed (it may have been unplugged); otherwise the first listed camera or the
-    // browser's default.
     const device = resolveMediaInputDevice(selectedVideoDevice, videoDevices, undefined, true);
     if (!deviceController || !device || !videoPreviewRef.current) {
       return;
