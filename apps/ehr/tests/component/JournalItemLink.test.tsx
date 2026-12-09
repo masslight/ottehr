@@ -29,6 +29,17 @@ describe('JournalItemLink', () => {
     render(<JournalItemLink item={lab()} now={NOW} onOpenChat={() => {}} />);
     expect(screen.queryByTestId('WarningAmberOutlinedIcon')).not.toBeInTheDocument();
   });
+
+  it("keeps a result's own age and names who holds it after it", () => {
+    render(<JournalItemLink item={{ ...lab(), assignedTo: 'Joe Lin' }} now={NOW} onOpenChat={() => {}} />);
+    expect(screen.getByText('resulted 2h ago, assigned to Joe Lin')).toBeInTheDocument();
+  });
+
+  it('reads "assigned to … ago" for a task whose age is its assignment', () => {
+    const task: JournalItem = { ...lab(), kind: 'task', when: 'assigned', assignedTo: 'Joe Lin' };
+    render(<JournalItemLink item={task} now={NOW} onOpenChat={() => {}} />);
+    expect(screen.getByText('assigned to Joe Lin 2h ago')).toBeInTheDocument();
+  });
 });
 
 describe('JournalItemLink general tasks', () => {

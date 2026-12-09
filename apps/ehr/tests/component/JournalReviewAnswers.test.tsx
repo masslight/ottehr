@@ -28,7 +28,7 @@ const item = (id: string, label: string, assignedTo?: string): JournalItem => ({
   taskId: id,
   kind: 'task',
   label,
-  when: 'created',
+  when: assignedTo ? 'assigned' : 'created',
   since: '2026-11-21T13:00:00.000Z',
   encounterId: 'enc-1',
   assignedTo,

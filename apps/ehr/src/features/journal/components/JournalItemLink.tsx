@@ -71,7 +71,12 @@ export const JournalItemLink = ({ item, now, onOpenChat, inPanel }: Props): Reac
         component="span"
         sx={{ color: JOURNAL_COLORS.text2, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
       >
-        {item.assignedTo ? `assigned to ${item.assignedTo}` : item.when} {formatAge(item.since, now)} ago
+        {/* The age is the item's own (a result counts from when it came back), so the holder's name follows it. */}
+        {item.assignedTo && item.when === 'assigned'
+          ? `assigned to ${item.assignedTo} ${formatAge(item.since, now)} ago`
+          : `${item.when} ${formatAge(item.since, now)} ago${
+              item.assignedTo ? `, assigned to ${item.assignedTo}` : ''
+            }`}
       </Box>
       {item.overdue && (
         // The Tasks page's chip for a referral task past its due date.
