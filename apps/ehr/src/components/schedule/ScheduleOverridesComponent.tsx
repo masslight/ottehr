@@ -243,7 +243,7 @@ export function ScheduleOverridesComponent({
       return 'Please select a date for each schedule override';
     }
     if (lines.some((l) => hasBadRanges(rowsOf(l.day)))) {
-      return "Check the times. Each end must be after its start, and hours can't overlap.";
+      return "Check the times. Times go in 10-minute steps, each end must be after its start, and hours can't overlap.";
     }
     if (lines.some((l) => lineLength(l) < 1)) return 'Override end date must not be before start date';
     if (lines.some((l) => lineLength(l) > MAX_OVERRIDE_RANGE_DAYS)) {

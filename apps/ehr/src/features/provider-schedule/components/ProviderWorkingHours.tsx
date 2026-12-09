@@ -23,7 +23,8 @@ export function ProviderWorkingHours({ ranges, onChange }: ProviderWorkingHoursP
       <HoursRangesEditor ranges={ranges} onChange={onChange} onNotWorking={() => onChange([])} />
       {hasBadRanges(ranges) && (
         <Alert severity="warning" sx={{ mt: 2 }}>
-          <b>Check the times.</b> Each end must be after its start, and hours can't overlap.
+          <b>Check the times.</b> Times go in 10-minute steps, each end must be after its start, and hours can't
+          overlap.
         </Alert>
       )}
     </Box>

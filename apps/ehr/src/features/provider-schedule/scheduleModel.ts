@@ -49,9 +49,9 @@ export const totalMinutes = (ranges: MinuteRange[]): number => ranges.reduce((su
 export const sameMinuteRanges = (a: MinuteRange[], b: MinuteRange[]): boolean =>
   a.length === b.length && a.every((r, i) => r.start === b[i].start && r.end === b[i].end);
 
-/** End before start or two stretches overlapping (req 30). */
+/** A time off the 10-minute steps, end before start, or two stretches overlapping (req 30). */
 export const hasBadRanges = (ranges: MinuteRange[]): boolean => {
-  if (ranges.some((r) => r.end <= r.start)) return true;
+  if (ranges.some((r) => r.start % STEP !== 0 || r.end % STEP !== 0 || r.end <= r.start)) return true;
   const sorted = [...ranges].sort((a, b) => a.start - b.start);
   return sorted.some((r, i) => i > 0 && r.start < sorted[i - 1].end);
 };

@@ -291,6 +291,7 @@ describe('provider schedule model', () => {
 
   it('checks the hours editor times (req 30)', () => {
     expect(hasBadRanges([{ start: H(9), end: H(8) }])).toBe(true);
+    expect(hasBadRanges([{ start: H(8, 22), end: H(12) }])).toBe(true);
     expect(
       hasBadRanges([
         { start: H(8), end: H(12) },

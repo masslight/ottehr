@@ -1073,6 +1073,14 @@ describe('Hours editor', () => {
     expect(api.saveProviderHours).not.toHaveBeenCalled();
   });
 
+  it('treats a typed time off the 10-minute steps (8:22) as a bad time', async () => {
+    const provider = fixtureResponse().providers[0];
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    await typeTime(screen.getAllByLabelText('Start')[0], '08:22 AM');
+    expect(await screen.findByText(/Check the times/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('Not working saves the date as a change with no hours (an override, not a closure), like any other hours', async () => {
     const provider = fixtureResponse().providers[0];
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
@@ -1144,11 +1152,11 @@ describe('Hours sentences', () => {
     expect(onChange).toHaveBeenLastCalledWith([{ start: 490, end: 630 }]);
   });
 
-  it('does not save a typed time off the 10-minute steps, and marks it invalid', async () => {
+  it('passes a typed time off the 10-minute steps up (so Save is blocked), and marks it invalid', async () => {
     const onChange = renderEditor();
     const start = screen.getByLabelText('Start');
     await typeTime(start, '8:15 AM');
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ start: 8 * 60 + 15 })]);
     expect(start.getAttribute('aria-invalid')).toBe('true');
   });
 

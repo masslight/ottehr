@@ -45,7 +45,7 @@ import { HoursRangesEditor } from './HoursRangesEditor';
 
 const BAD_TIMES = (
   <Alert severity="warning">
-    <b>Check the times.</b> Each end must be after its start, and hours can't overlap.
+    <b>Check the times.</b> Times go in 10-minute steps, each end must be after its start, and hours can't overlap.
   </Alert>
 );
 

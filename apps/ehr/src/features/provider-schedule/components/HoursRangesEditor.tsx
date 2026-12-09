@@ -65,8 +65,9 @@ export function HoursRangesEditor({
   const set = (index: number, field: keyof MinuteRange, minutes: number): void =>
     onChange(ranges.map((r, i) => (i === index ? { ...r, [field]: minutes } : r)));
   const update = (index: number, field: keyof MinuteRange, clock: string | undefined): void => {
-    // A cleared, half-typed or off-step time isn't saved; the field shows it as invalid until it's fixed.
-    if (clock && toMinutes(clock) % STEP === 0) set(index, field, toMinutes(clock));
+    // A cleared or half-typed time isn't kept. An off-step time (8:22) is, so "Check the times" shows and Save
+    // stays off until it's fixed.
+    if (clock) set(index, field, toMinutes(clock));
   };
 
   const readOnly = Boolean(disabled);
