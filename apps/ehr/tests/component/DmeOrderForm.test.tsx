@@ -16,6 +16,9 @@ const { getDmeQuickPicks, createDmeQuickPick, updateDmeQuickPick } = vi.hoisted(
 const refetchQuickPicks = vi.fn();
 const zambdaClient = {};
 
+const { assigned } = vi.hoisted(() => ({
+  assigned: { id: undefined as string | undefined, name: '', eligible: false },
+}));
 const { visitAccess } = vi.hoisted(() => ({ visitAccess: { readOnly: false, visitType: 'main' } }));
 
 const KNEE_DIAGNOSES = [
@@ -98,6 +101,14 @@ vi.mock('../../src/features/visits/shared/hooks/useGetEmployees', () => ({
   toProviderDetails: (e: { id: string; name: string }) => ({ practitionerId: e.id, name: e.name }),
 }));
 
+vi.mock('../../src/features/visits/shared/hooks/useAssignedProvider', () => ({
+  useAssignedProvider: () => ({
+    assignedProviderId: assigned.id,
+    assignedProviderName: assigned.name,
+    isAssignedProviderEligible: assigned.eligible,
+  }),
+}));
+
 vi.mock('../../src/shared/utils/employeeFilters', () => ({
   PROVIDERS_FILTER: () => true,
 }));
@@ -175,6 +186,9 @@ describe('DmeOrderForm', () => {
     useDmeOrderStore.setState({ draftsByEncounterId: {} });
     visitAccess.readOnly = false;
     visitAccess.visitType = 'main';
+    assigned.id = undefined;
+    assigned.name = '';
+    assigned.eligible = false;
     chart.diagnosis = KNEE_DIAGNOSES;
     chart.mainDiagnosis = [];
     icdSearch.codes = [];
@@ -182,6 +196,32 @@ describe('DmeOrderForm', () => {
     getDmeQuickPicks.mockResolvedValue({ quickPicks: [] });
     createDmeQuickPick.mockResolvedValue({ message: 'ok', quickPick: {} });
     updateDmeQuickPick.mockResolvedValue({ message: 'ok', quickPick: {} });
+  });
+
+  it('defaults "Ordered by" to the provider assigned to the visit rather than the logged-in user', async () => {
+    assigned.id = 'assigned-practitioner';
+    assigned.name = 'Dr. Assigned';
+    assigned.eligible = true;
+    renderForm();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe('assigned-practitioner');
+  });
+
+  it('falls back to the logged-in provider when the assigned provider is no longer eligible', async () => {
+    assigned.id = 'assigned-practitioner';
+    assigned.name = 'Dr. Assigned';
+    assigned.eligible = false;
+    renderForm();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe(PRACTITIONER_ID);
   });
 
   it('submits a create request with the item, chart diagnoses (primary first) and defaults', async () => {

@@ -17,6 +17,7 @@ import {
 import { ProcedureDiagnosesSentence } from 'src/features/visits/in-person/components/procedures/narrative/ProcedureDiagnosesSentence';
 import { QuickPickSaveDialogs } from 'src/features/visits/shared/components/QuickPickSaveDialogs';
 import { QuickPicksButton } from 'src/features/visits/shared/components/QuickPicksButton';
+import { useAssignedProvider } from 'src/features/visits/shared/hooks/useAssignedProvider';
 import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { toProviderDetails, useGetEmployeesWithDetails } from 'src/features/visits/shared/hooks/useGetEmployees';
@@ -221,10 +222,18 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
   const isProvider = !!currentUser?.hasRole([RoleType.Provider]);
   const isAdmin = currentUser?.hasRole([RoleType.Administrator, RoleType.CustomerSupport]) ?? false;
   const currentUserName = currentUser?.userName;
-  const defaultOrderedBy = useMemo(
-    () => (currentPractitionerId && isProvider ? { id: currentPractitionerId, name: currentUserName } : null),
-    [currentPractitionerId, isProvider, currentUserName]
-  );
+  const { assignedProviderId, assignedProviderName, isAssignedProviderEligible } = useAssignedProvider();
+  const defaultOrderedBy = useMemo(() => {
+    if (assignedProviderId && isAssignedProviderEligible) return { id: assignedProviderId, name: assignedProviderName };
+    return currentPractitionerId && isProvider ? { id: currentPractitionerId, name: currentUserName } : null;
+  }, [
+    assignedProviderId,
+    assignedProviderName,
+    isAssignedProviderEligible,
+    currentPractitionerId,
+    isProvider,
+    currentUserName,
+  ]);
 
   const encounterDiagnoses = useMemo(() => chartData?.diagnosis ?? [], [chartData?.diagnosis]);
   // An annotation follow-up has no assessment of its own; its orders use the main visit's diagnoses.
