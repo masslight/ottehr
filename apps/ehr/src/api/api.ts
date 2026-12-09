@@ -108,6 +108,10 @@ import {
   UpdateDmeOrderResponse,
 } from 'utils/lib/types/api/dme.types';
 import {
+  GetEligibilityConfigOutput,
+  UpdateEligibilityConfigInput,
+} from 'utils/lib/types/api/eligibility-config/eligibility-config.types';
+import {
   GetEmployeeChatsResponse,
   OpenEmployeeChatInput,
   OpenEmployeeChatResponse,
@@ -3121,6 +3125,28 @@ export const adminUpdateProgressNoteConfig = async (
       id: 'admin-update-progress-note-config',
       ...parameters,
     });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getEligibilityConfig = async (oystehr: Oystehr): Promise<GetEligibilityConfigOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-eligibility-config' });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const adminUpdateEligibilityConfig = async (
+  oystehr: Oystehr,
+  parameters: UpdateEligibilityConfigInput
+): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({ id: 'admin-update-eligibility-config', ...parameters });
   } catch (error: unknown) {
     console.log(error);
     throw apiErrorToThrow(error);

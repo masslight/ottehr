@@ -19,8 +19,8 @@ import {
   Theme,
   Typography,
 } from '@mui/material';
+import { DatePicker, LocalizationProvider, TimePicker } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { DatePicker, LocalizationProvider, TimePicker } from '@mui/x-date-pickers-pro';
 import { DateTime } from 'luxon';
 import {
   FC,

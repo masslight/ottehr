@@ -24,12 +24,12 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { Fragment, ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Chart } from 'react-google-charts';
 import { useNavigate } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import {
@@ -53,7 +53,7 @@ import {
   getBillingPaymentsReport,
   getBillingPaymentsReportDrilldown,
 } from '../api/api';
-import { dataGridSlots, dataGridSx, drilldownIndicatorColumn } from '../components/BillingDataGrid';
+import { BillingDataTable, drilldownIndicatorColumn } from '../components/BillingDataTable';
 import { CardActionHint } from '../components/CardActionHint';
 import { mergeReportStatuses, ReportStatusBar, sameWindow, windowParamsOf } from '../components/ReportStatusBar';
 import { useApiClients } from '../hooks/useAppClients';
@@ -61,7 +61,7 @@ import { useBillingReport } from '../hooks/useBillingReport';
 import { useBillingReportHistory } from '../hooks/useBillingReportHistory';
 import { reportPalette } from '../themes/ottehr/reportPalette';
 
-const currencyCol = (field: string, headerName: string, width = 130): GridColDef => ({
+const currencyCol = (field: string, headerName: string, width = 130): DataTableColumn => ({
   field,
   headerName,
   width,
@@ -70,7 +70,7 @@ const currencyCol = (field: string, headerName: string, width = 130): GridColDef
   valueFormatter: (value: number) => formatCurrency(value),
 });
 
-const payerColumns: GridColDef[] = [
+const payerColumns: DataTableColumn[] = [
   { field: 'payerName', headerName: 'Payer', flex: 1, minWidth: 220 },
   { field: 'payerId', headerName: 'Payer ID', width: 110 },
   { field: 'eraCount', headerName: 'ERAs', width: 80, align: 'right', headerAlign: 'right' },
@@ -449,7 +449,7 @@ const stripeStatusColor = (status: string): 'success' | 'warning' | 'error' | 'd
   return 'default';
 };
 
-const patientPaymentColumns: GridColDef[] = [
+const patientPaymentColumns: DataTableColumn[] = [
   { field: 'locationName', headerName: 'Location', flex: 1, minWidth: 200 },
   {
     field: 'paymentMethod',
@@ -912,7 +912,7 @@ export default function PaymentsReport(): ReactElement {
         />
       </Stack>
 
-      <DataGridPro
+      <BillingDataTable
         autoHeight
         rows={report?.rows ?? []}
         getRowId={(row) => `${row.payerId}|${row.payerName}`}
@@ -920,8 +920,6 @@ export default function PaymentsReport(): ReactElement {
         // pinned right so the clickability arrow stays visible when the grid scrolls horizontally
         pinnedColumns={{ right: [drilldownIndicatorColumn.field] }}
         loading={loading}
-        disableRowSelectionOnClick
-        disableColumnMenu
         hideFooter
         onRowClick={(gridRow) => {
           const row = gridRow.row as PaymentsReportPayerRow;
@@ -934,8 +932,7 @@ export default function PaymentsReport(): ReactElement {
             },
           });
         }}
-        sx={{ ...dataGridSx, mb: 2.5 }}
-        slots={dataGridSlots()}
+        sx={{ mb: 2.5 }}
       />
 
       <WaterfallMatrix
@@ -1038,14 +1035,12 @@ export default function PaymentsReport(): ReactElement {
 
       {/* fixed height so switching method filters never shrinks the page and jumps the scroll */}
       <Box sx={{ height: 480 }}>
-        <DataGridPro
+        <BillingDataTable
           rows={filteredPatientRows}
           getRowId={(row) => `${row.locationId || row.locationName}|${row.paymentMethod}`}
           columns={[...patientPaymentColumns, drilldownIndicatorColumn]}
           pinnedColumns={{ right: [drilldownIndicatorColumn.field] }}
           loading={patientLoading}
-          disableRowSelectionOnClick
-          disableColumnMenu
           hideFooter
           onRowClick={(gridRow) => {
             const row = gridRow.row as PatientPaymentsReportRow;
@@ -1060,8 +1055,6 @@ export default function PaymentsReport(): ReactElement {
               },
             });
           }}
-          sx={dataGridSx}
-          slots={dataGridSlots()}
         />
       </Box>
 

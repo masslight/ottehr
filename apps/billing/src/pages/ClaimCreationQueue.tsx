@@ -12,17 +12,17 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DataTableColumn, DataTablePaginationModel } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { BILLING_CLAIM_TASK_FILTER_STATUSES } from 'utils/lib/types/data/billing/billing.constants';
 import { BillingClaimTaskItem, SearchBillingClaimTasksResponse } from 'utils/lib/types/data/billing/billing.types';
 import { formatAntCaseString } from 'utils/lib/types/data/billing/claim-status';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { cancelBillingClaimTask, retryBillingClaimTask, searchBillingClaimTasks } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { CopyButton } from '../components/CopyButton';
 import { DateRangeInput } from '../components/DateInput';
 import { useApiClients } from '../hooks/useAppClients';
@@ -89,14 +89,13 @@ export function CancelTaskButton({ taskId, onCanceled }: { taskId: string; onCan
   );
 }
 
-const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<BillingClaimTaskItem>[] =>
+const getColumns = (onRetried: () => void, onCanceled: () => void): DataTableColumn<BillingClaimTaskItem>[] =>
   (
     [
       {
         field: 'status',
         headerName: 'Status',
         width: 150,
-        display: 'flex',
         renderCell: ({ row }) => (
           <Chip
             size="small"
@@ -109,7 +108,6 @@ const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<B
         field: 'encounterDate',
         headerName: 'Encounter',
         width: 220,
-        display: 'flex',
         renderCell: ({ row }) => (
           <Tooltip title={row.encounterId ? `Encounter ID: ${row.encounterId}` : ''}>
             <Stack direction="row" spacing={1} alignItems="center">
@@ -130,7 +128,6 @@ const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<B
         headerName: 'Patient',
         minWidth: 180,
         flex: 1,
-        display: 'flex',
         renderCell: ({ row }) =>
           EHR_URL && row.patientId ? (
             <Link href={`${EHR_URL}/patient/${row.patientId}`} target="_blank" rel="noopener noreferrer">
@@ -154,7 +151,6 @@ const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<B
         headerName: 'Error',
         minWidth: 260,
         flex: 1,
-        display: 'flex',
         renderCell: ({ row }) => (
           <Typography variant="body2" sx={{ whiteSpace: 'normal', py: 1 }}>
             {row.error || '—'}
@@ -165,7 +161,6 @@ const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<B
         field: 'actions',
         headerName: '',
         width: 95,
-        display: 'flex',
         renderCell: ({ row }) =>
           row.status === 'failed' ? (
             <Stack spacing={1} alignItems="center" useFlexGap>
@@ -174,12 +169,12 @@ const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<B
             </Stack>
           ) : null,
       },
-    ] satisfies GridColDef<BillingClaimTaskItem>[]
+    ] satisfies DataTableColumn<BillingClaimTaskItem>[]
   ).map((column) => ({ ...column, sortable: false, filterable: false }));
 
 export default function ClaimCreationQueue(): ReactElement {
   const { oystehrZambda } = useApiClients();
-  const [pagination, setPagination] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
+  const [pagination, setPagination] = useState<DataTablePaginationModel>({ page: 0, pageSize: 25 });
   const [status, setStatus] = useState<BillingClaimTaskItem['status'] | ''>('');
   const [dates, setDates] = useState({ from: '', to: '' });
   const [patientText, setPatientText] = useState('');
@@ -192,13 +187,7 @@ export default function ClaimCreationQueue(): ReactElement {
   const [refreshCount, setRefreshCount] = useState(0);
   const generation = useRef(0);
   const refresh = useCallback(() => setRefreshCount((count) => count + 1), []);
-  // Rows size to their content (`getRowHeight` below), and the grid only centres cells of such
-  // rows vertically when the column is flex.
-  const columns = useMemo(
-    () =>
-      getColumns(refresh, refresh).map((column): GridColDef<BillingClaimTaskItem> => ({ display: 'flex', ...column })),
-    [refresh]
-  );
+  const columns = useMemo(() => getColumns(refresh, refresh), [refresh]);
 
   const fetchTasks = useCallback(async (): Promise<void> => {
     if (!oystehrZambda) return;
@@ -331,7 +320,10 @@ export default function ClaimCreationQueue(): ReactElement {
         </Alert>
       )}
       <Box sx={{ height: 650, width: '100%' }}>
-        <DataGridPro
+        <BillingDataTable
+          // sort and hide columns from each header; this page has its own filters
+          columnMenu
+          disableColumnFilter
           rows={data?.tasks ?? []}
           columns={columns}
           rowCount={data?.total ?? 0}
@@ -341,11 +333,8 @@ export default function ClaimCreationQueue(): ReactElement {
           paginationModel={pagination}
           onPaginationModelChange={setPagination}
           pageSizeOptions={[25, 50, 100]}
-          disableRowSelectionOnClick
-          disableColumnFilter
-          getRowHeight={() => 'auto'}
-          slots={dataGridSlots()}
-          sx={{ ...dataGridSx, '& .MuiDataGrid-row': { cursor: 'default' } }}
+          rowHeight="auto"
+          sx={{ '& .DataTable-row': { cursor: 'default' } }}
         />
       </Box>
     </Stack>

@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import React, { useEffect, useState } from 'react';
 import { useController, useFormContext } from 'react-hook-form';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { RangeCalendar } from './RangeCalendar';
+import { RangeCalendar } from 'ui-components/lib/components/RangeCalendar';
 
 const DISPLAY_FORMAT = 'MM/dd/yyyy';
 
@@ -151,6 +151,7 @@ export const DateRangeInput: React.FC<Props> = ({
           rangeMode={rangeMode}
           maxRangeDays={maxRangeDays}
           onComplete={commitAndClose}
+          dayTestId={dataTestIds.dashboard.datePickerDay}
         />
         <Divider />
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 1, py: 0.5 }}>

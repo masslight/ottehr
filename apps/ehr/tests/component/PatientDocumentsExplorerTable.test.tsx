@@ -1,27 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-// The real grid virtualizes on measured width, which jsdom reports as zero; render the row cells
-// directly so the actions column is exercised.
-const mockDataGridProps = vi.fn();
-vi.mock('@mui/x-data-grid-pro', () => ({
-  DataGridPro: (props: { rows: any[]; columns: any[] }) => {
-    mockDataGridProps(props);
-    return (
-      <div>
-        {props.rows.map((row) => (
-          <div key={row.id}>
-            {props.columns.map((column) => (
-              <span key={column.field}>{column.renderCell?.({ row }) as ReactNode}</span>
-            ))}
-          </div>
-        ))}
-      </div>
-    );
-  },
-}));
 vi.mock('../../src/hooks/usePatientVisitOptions', () => ({
   usePatientVisitOptions: () => ({ visitsByEncounterId: new Map() }),
 }));
@@ -81,14 +61,16 @@ describe('PatientDocumentsExplorerTable', () => {
       />
     );
 
-    expect(mockDataGridProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        checkboxSelection: true,
-        rowSelectionModel: ['doc-2'],
-        onRowSelectionModelChange: onSelectedDocumentIdsChange,
-        disableRowSelectionOnClick: true,
-      })
-    );
+    const rowOf = (fileName: string): HTMLElement => screen.getByText(fileName).closest('tr') as HTMLElement;
+    expect(within(rowOf('lab-result.pdf')).getByRole('checkbox')).toBeChecked();
+    expect(within(rowOf('visit-note.pdf')).getByRole('checkbox')).not.toBeChecked();
+
+    // clicking a row is not ticking it
+    fireEvent.click(rowOf('visit-note.pdf'));
+    expect(onSelectedDocumentIdsChange).not.toHaveBeenCalled();
+
+    fireEvent.click(within(rowOf('visit-note.pdf')).getByRole('checkbox'));
+    expect(onSelectedDocumentIdsChange).toHaveBeenLastCalledWith(['doc-2', 'doc-1']);
   });
 
   it('faxes the row the user picked', async () => {
@@ -171,14 +153,15 @@ describe('PatientDocumentsExplorerTable', () => {
   it('in picker mode drops the Action column, opens a document from its name and keeps hidden rows selected', async () => {
     const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
     const actions = makeActions();
+    const onSelectedDocumentIdsChange = vi.fn();
     render(
       <PatientDocumentsExplorerTable
         isLoadingDocs={false}
         documents={[makeDocument('doc-1', 'visit-note.pdf')]}
         documentTableActions={actions}
         patientId="patient-1"
-        selectedDocumentIds={[]}
-        onSelectedDocumentIdsChange={vi.fn()}
+        selectedDocumentIds={['doc-hidden']}
+        onSelectedDocumentIdsChange={onSelectedDocumentIdsChange}
         pickerMode
       />
     );
@@ -187,14 +170,25 @@ describe('PatientDocumentsExplorerTable', () => {
     expect(screen.queryByRole('button', { name: 'Send Document' })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'visit-note.pdf' }));
     expect(actions.onDocumentDownload).toHaveBeenCalledWith('doc-1', expect.objectContaining({ skipRelated: true }));
-    expect(mockDataGridProps).toHaveBeenLastCalledWith(expect.objectContaining({ keepNonExistentRowsSelected: true }));
+    // the selected document is filtered out of view, and stays selected
+    expect(onSelectedDocumentIdsChange).not.toHaveBeenCalled();
     openSpy.mockRestore();
   });
 
-  it('outside picker mode keeps the Action column', () => {
-    renderTable([makeDocument('doc-1', 'visit-note.pdf')], makeActions());
+  it('outside picker mode keeps the Action column and deselects documents that are no longer listed', () => {
+    const onSelectedDocumentIdsChange = vi.fn();
+    render(
+      <PatientDocumentsExplorerTable
+        isLoadingDocs={false}
+        documents={[makeDocument('doc-1', 'visit-note.pdf')]}
+        documentTableActions={makeActions()}
+        patientId="patient-1"
+        selectedDocumentIds={['doc-1', 'doc-gone']}
+        onSelectedDocumentIdsChange={onSelectedDocumentIdsChange}
+      />
+    );
 
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
-    expect(mockDataGridProps).toHaveBeenLastCalledWith(expect.objectContaining({ keepNonExistentRowsSelected: false }));
+    expect(onSelectedDocumentIdsChange).toHaveBeenLastCalledWith(['doc-1']);
   });
 });
