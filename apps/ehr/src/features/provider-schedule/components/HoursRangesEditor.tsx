@@ -1,4 +1,4 @@
-import { Stack, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import { DateTime, Duration } from 'luxon';
 import { ReactElement, useEffect, useState } from 'react';
 import {
@@ -74,48 +74,50 @@ export function HoursRangesEditor({
         </Typography>
       )}
       {ranges.map((range, i) => (
-        <Sentence
-          key={i}
-          onRemove={readOnly ? undefined : () => onChange(ranges.filter((__, j) => j !== i))}
-          removeLabel="Remove these hours"
-        >
-          From{' '}
-          <ClockTimeBlank
-            label="Start"
-            value={toClockTime(range.start)}
-            onChange={(clock) => update(i, 'start', clock)}
-            readOnly={readOnly}
-            need
-            pickerProps={STEP_PROPS}
-          />{' '}
-          to{' '}
-          {range.end === DAY && endPicker?.index !== i ? (
-            <BlankButton
-              label="End"
-              value="midnight"
-              readOnly={readOnly}
-              onClick={() => setEndPicker({ index: i, open: false })}
-            />
-          ) : (
+        // As wide as its words, so the ✕ sits right after the sentence instead of at the card's far edge.
+        <Box key={i} sx={{ width: 'fit-content', maxWidth: '100%' }}>
+          <Sentence
+            onRemove={readOnly ? undefined : () => onChange(ranges.filter((__, j) => j !== i))}
+            removeLabel="Remove these hours"
+          >
+            From{' '}
             <ClockTimeBlank
-              label="End"
-              value={toClockTime(range.end)}
-              onChange={(clock) => update(i, 'end', clock)}
+              label="Start"
+              value={toClockTime(range.start)}
+              onChange={(clock) => update(i, 'start', clock)}
               readOnly={readOnly}
               need
-              pickerProps={{
-                ...STEP_PROPS,
-                shortcuts: UNTIL_MIDNIGHT,
-                open: endPicker?.index === i && endPicker.open,
-                onOpen: () => setEndPicker({ index: i, open: true }),
-                onClose: () => setEndPicker(null),
-                // Only the shortcut means midnight: a typed 12:00 AM (even on the way to 12:30) stays 12:00 AM.
-                onAccept: (_, context) => context.shortcut && set(i, 'end', DAY),
-              }}
-            />
-          )}
-          .
-        </Sentence>
+              pickerProps={STEP_PROPS}
+            />{' '}
+            to{' '}
+            {range.end === DAY && endPicker?.index !== i ? (
+              <BlankButton
+                label="End"
+                value="midnight"
+                readOnly={readOnly}
+                onClick={() => setEndPicker({ index: i, open: false })}
+              />
+            ) : (
+              <ClockTimeBlank
+                label="End"
+                value={toClockTime(range.end)}
+                onChange={(clock) => update(i, 'end', clock)}
+                readOnly={readOnly}
+                need
+                pickerProps={{
+                  ...STEP_PROPS,
+                  shortcuts: UNTIL_MIDNIGHT,
+                  open: endPicker?.index === i && endPicker.open,
+                  onOpen: () => setEndPicker({ index: i, open: true }),
+                  onClose: () => setEndPicker(null),
+                  // Only the shortcut means midnight: a typed 12:00 AM (even on the way to 12:30) stays 12:00 AM.
+                  onAccept: (_, context) => context.shortcut && set(i, 'end', DAY),
+                }}
+              />
+            )}
+            .
+          </Sentence>
+        </Box>
       ))}
       <Typography
         component="div"
