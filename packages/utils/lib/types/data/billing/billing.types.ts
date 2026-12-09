@@ -160,6 +160,7 @@ export interface BillingProviderOption {
   };
   renders: boolean;
   bills: boolean;
+  isDefaultBillingProvider: boolean;
   isWorkingCopy: boolean;
   workingCopyReferenceResourceId?: string;
 }

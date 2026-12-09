@@ -11,7 +11,7 @@ import {
   RelatedPerson,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { BillingProviderDataObject } from 'utils/lib/fhir/billing';
+import { BillingProviderDataObject, makeCoverageEligibilityRequest } from 'utils/lib/fhir/billing';
 import { createFhirHumanName, getSubscriberRelationshipCodeableConcept } from 'utils/lib/fhir/helpers';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
 import { Secrets } from 'utils/lib/secrets';
@@ -25,11 +25,7 @@ import {
 import { InsurancePlanDTO } from 'utils/lib/types/data/telemed/insurances.types';
 import { CreateRelatedPersonObject } from '../../shared/coverage';
 import { createInsurancePlanDto } from '../../shared/insurances';
-import {
-  getInsurancePlansAndOrgs,
-  makeCoverageEligibilityRequest,
-  parseEligibilityCheckResponsePromiseResult,
-} from './helpers';
+import { getInsurancePlansAndOrgs, parseEligibilityCheckResponsePromiseResult } from './helpers';
 import {
   complexBillingProviderValidation,
   EligibilityCheckPrevalidationStructuredInput,
