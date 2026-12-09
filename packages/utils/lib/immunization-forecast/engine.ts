@@ -366,7 +366,7 @@ function buildGroupForecast(
     const administerFull = rules.vaccineGroupAdministerFull.get(definition.vaccineGroup) ?? false;
     const cvx = [...new Set(notComplete.flatMap((s) => s.forecast.cvx))];
     const child = ctx.asOf < ctx.adultFrom;
-    const guidance = notComplete.map((s) => guidanceFor(startsAs(s).rule, child)).find((lines) => lines.length)?.[0];
+    const guidance = [...new Set(notComplete.flatMap((s) => guidanceFor(startsAs(s).rule, child)))];
     next = {
       n: administerFull ? Math.min(...doseNumbers) : Math.max(...doseNumbers),
       earliest,
@@ -374,7 +374,7 @@ function buildGroupForecast(
       pastDue,
       latest,
       cvx,
-      note: guidance,
+      guidance,
       ...(seasonEnd && { seasonEnd }),
     };
   }
@@ -421,7 +421,11 @@ function buildGroupForecast(
       counted: false,
     });
   }
-  doses.sort((a, b) => ((a.date ?? '9999') < (b.date ?? '9999') ? -1 : 1));
+  doses.sort((a, b) => {
+    const x = a.date ?? '9999';
+    const y = b.date ?? '9999';
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
 
   const notNeeded: number[] = [];
   let targetDoses: number | null = null;

@@ -34,6 +34,17 @@ describe('forecast labels, season ends and dose numbers', () => {
     expect(groupFor('covid', '1961-01-01', '2026-12-05').seriesNames).toEqual(['COVID-19 start at 2 years+ series']);
   });
 
+  it("lists every guidance line of the next dose's series once, not only the first", () => {
+    const flu = groupFor('flu', '2024-11-01', '2026-12-05').next?.guidance ?? [];
+    expect(flu).toHaveLength(6);
+    expect(flu).toContainEqual(expect.stringMatching(/under the age of 18/));
+
+    const mmr = groupFor('mmr', '2025-11-11', '2026-12-05').next?.guidance ?? [];
+    expect(mmr).toHaveLength(3);
+    expect(mmr).toContainEqual(expect.stringMatching(/mumps virus-containing vaccine/));
+    expect(mmr).toContainEqual(expect.stringMatching(/rubella immunity should be determined/));
+  });
+
   it('does not forecast a seasonal dose after its season ends', () => {
     const flu = groupFor('flu', '2019-03-01', '2027-06-25', [given('f1', '2027-06-24', '150')]);
     expect(flu).toMatchObject({ status: 'uptodate', seriesStatus: 'Not Recommended', next: null });
