@@ -289,6 +289,49 @@ describe('DmeOrderForm', () => {
     expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe(PRACTITIONER_ID);
   });
 
+  it('keeps "Ordered by" when the user re-selects the initial provider after a reassignment', async () => {
+    assigned.id = PRACTITIONER_ID;
+    assigned.name = 'Dr. Ordering';
+    assigned.eligible = true;
+    const { rerender } = renderForm();
+
+    assigned.id = 'second-practitioner';
+    assigned.name = 'Dr. Second';
+    rerender();
+
+    await userEvent.click(screen.getByTestId(ids.orderedBy));
+    await userEvent.click(await screen.findByRole('option', { name: 'Dr. Ordering' }));
+
+    assigned.id = 'third-practitioner';
+    assigned.name = 'Dr. Third';
+    rerender();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe(PRACTITIONER_ID);
+  });
+
+  it('follows the visit\'s provider again after Clear Form resets a manual "Ordered by" choice', async () => {
+    assigned.id = 'first-practitioner';
+    assigned.name = 'Dr. First';
+    assigned.eligible = true;
+    const { rerender } = renderForm();
+
+    await userEvent.click(screen.getByTestId(ids.orderedBy));
+    await userEvent.click(await screen.findByRole('option', { name: 'Dr. Ordering' }));
+    await userEvent.click(await screen.findByTestId(ids.clearFormButton));
+
+    assigned.id = 'second-practitioner';
+    assigned.name = 'Dr. Second';
+    rerender();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe('second-practitioner');
+  });
+
   it('falls back to the logged-in provider when the assigned provider is no longer eligible', async () => {
     assigned.id = 'assigned-practitioner';
     assigned.name = 'Dr. Assigned';

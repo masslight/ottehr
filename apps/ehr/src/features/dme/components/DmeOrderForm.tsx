@@ -275,6 +275,7 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
   });
   const { control, watch, setValue, getValues, getFieldState, handleSubmit, formState, reset } = methods;
   const external = watch('external');
+  const orderedByChosenManually = useRef(false);
 
   useEffect(() => {
     if (!draftEncounterId) return;
@@ -297,15 +298,16 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
   useEffect(() => {
     if (order || restoredDraft) return;
     // The default follows the assigned provider and their eligibility, so keep untouched values in step with it.
-    if (getFieldState('orderedBy').isDirty) return;
+    if (orderedByChosenManually.current) return;
     const current = getValues('orderedBy');
     if (current?.id === defaultOrderedBy?.id && current?.name === defaultOrderedBy?.name) return;
     setValue('orderedBy', defaultOrderedBy);
-  }, [order, restoredDraft, defaultOrderedBy, getFieldState, getValues, setValue]);
+  }, [order, restoredDraft, defaultOrderedBy, getValues, setValue]);
 
   const handleClearForm = (): void => {
     clearDraft(draftEncounterId);
     setRestoredDraft(false);
+    orderedByChosenManually.current = false;
     reset(emptyFormValues());
   };
 
@@ -630,7 +632,10 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
                 render={({ field }) => (
                   <OrderedByBlank
                     value={field.value}
-                    onChange={field.onChange}
+                    onChange={(value) => {
+                      orderedByChosenManually.current = true;
+                      field.onChange(value);
+                    }}
                     readOnly={isReadOnly}
                     dataTestId={ids.orderedBy}
                     {...invalidProps(!!errors.orderedBy, orderedByErrorId)}
