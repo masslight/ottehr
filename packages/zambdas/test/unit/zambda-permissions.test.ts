@@ -10,7 +10,11 @@ import {
   ZambdaPermissionAnalyzer,
   ZambdaPermissions,
 } from '../../scripts/zambda-permissions/analyzer';
-import { servicePermissionsOf } from '../../scripts/zambda-permissions/sdk-permissions';
+import {
+  decidingPropertyOf,
+  permissionsGiven,
+  servicePermissionsOf,
+} from '../../scripts/zambda-permissions/sdk-permissions';
 
 const ZAMBDAS_DIR = path.resolve(__dirname, '../..');
 const TSCONFIG = path.join(ZAMBDAS_DIR, 'tsconfig.json');
@@ -249,6 +253,25 @@ export const otherServices = async (id: string): Promise<void> => {
   await oystehr.zambda.execute({ id });
   await oystehr.z3.uploadFile({ bucketName: 'b', 'objectPath+': 'p', file: new Blob([]) });
   oystehr.rcm.constructPayerUrl({ id: '1' });
+};
+
+// What these calls need is in their argument, which a helper is passed by its callers.
+const invoke = (id: string, input: { patientId?: string }) => oystehr.zambda.execute({ id, ...input });
+const listPayers = (input: { search?: string }) => oystehr.zambda.execute({ id: 'list-payers', ...input });
+const presigned = (objectPath: string, action: 'upload' | 'download' = 'download') =>
+  oystehr.z3.getPresignedUrl({ bucketName: 'b', 'objectPath+': objectPath, action });
+
+export const servicesByArgument = async (body: string): Promise<void> => {
+  await invoke('get-names', {});
+  await listPayers({ search: body });
+  await presigned('a.pdf');
+};
+
+export const servicesByRuntimeArgument = async (body: string): Promise<void> => {
+  const { id, action } = JSON.parse(body);
+  await invoke(id, {});
+  await presigned('a.pdf', action);
+  await oystehr.z3.getPresignedUrl({ bucketName: 'b', 'objectPath+': 'c.pdf', action: 'upload' });
 };
 
 export const fetches = async (token: string, upload: string): Promise<void> => {
@@ -561,12 +584,41 @@ describe('ZambdaPermissionAnalyzer', () => {
 
     expect(result.findings).toEqual([]);
     expect(result.services.map((service) => `${service.how}: ${service.action} on ${service.resource}`)).toEqual([
-      'z3.listBuckets: Z3:ListBuckets on Z3:BucketName',
+      'z3.listBuckets: Z3:ListBuckets on Z3:*',
       'zambda.execute: Zambda:InvokeFunction on Zambda:Function:send-fax',
+      'z3.uploadFile: Z3:PutObject on Z3:*',
+      // The id the handler itself is passed, which is read last: any function.
       'zambda.execute: Zambda:InvokeFunction on Zambda:Function:*',
-      'z3.uploadFile: Z3:PutObject on Z3:BucketName:ObjectPath',
     ]);
     expect(result.unresolved).toEqual([]);
+  });
+
+  it('reads which function a call invokes, and whether a presigned URL uploads, where a helper is passed it', () => {
+    const result = analyze('servicesByArgument');
+    const needed = (services: ZambdaPermissions['services']): string[] =>
+      services.map((service) => `${service.action} on ${service.resource}`).sort();
+
+    // The spread of an input that has no id leaves the id as written; the presigned URL defaults to a download.
+    expect(needed(result.services)).toEqual([
+      'Z3:GetObject on Z3:*',
+      'Zambda:InvokeFunction on Zambda:Function:get-names',
+      'Zambda:InvokeFunction on Zambda:Function:list-payers',
+    ]);
+    expect(result.services.find((service) => service.resource.endsWith('get-names'))).toMatchObject({
+      site: inHandlers("await invoke('get-names', {});"),
+      origin: inHandlers('oystehr.zambda.execute({ id, ...input })'),
+    });
+    expect(result.untraced).toEqual([]);
+
+    // A value that only exists at runtime is no gap: the call gets the most it may need.
+    const atRuntime = analyze('servicesByRuntimeArgument');
+    expect(needed(atRuntime.services)).toEqual([
+      'Z3:GetObject on Z3:*',
+      'Z3:PutObject on Z3:*',
+      'Z3:PutObject on Z3:*',
+      'Zambda:InvokeFunction on Zambda:Function:*',
+    ]);
+    expect(atRuntime.unresolved).toEqual([]);
   });
 
   it('reports a raw fetch that sends a token to an Oystehr API or to a URL it cannot read, and lists the others', () => {
@@ -626,14 +678,50 @@ describe('servicePermissionsOf', () => {
         'Access Policy Action: `Z3:PutObject` or `Z3:GetObject`\nAccess Policy Resource: `Z3:BucketName:ObjectPath`'
       )
     ).toEqual([
-      { action: 'Z3:PutObject', resource: 'Z3:BucketName:ObjectPath' },
-      { action: 'Z3:GetObject', resource: 'Z3:BucketName:ObjectPath' },
+      { action: 'Z3:PutObject', resource: 'Z3:*' },
+      { action: 'Z3:GetObject', resource: 'Z3:*' },
+    ]);
+  });
+
+  it('writes a Z3 resource the SDK documents by its shape as every bucket and object', () => {
+    const documented = 'Access Policy Action: `Z3:ListBuckets`\nAccess Policy Resource: `Z3:BucketName`';
+    expect(servicePermissionsOf('z3', 'listBuckets', documented)).toEqual([
+      { action: 'Z3:ListBuckets', resource: 'Z3:*' },
     ]);
   });
 
   it('tells a call that needs nothing from one that is not documented', () => {
     expect(servicePermissionsOf('project', 'get', 'This endpoint has no access policy requirements.')).toEqual([]);
     expect(servicePermissionsOf('project', 'get', 'Gets the project.')).toBeUndefined();
+  });
+});
+
+describe('permissionsGiven', () => {
+  const invoke = [{ action: 'Zambda:InvokeFunction', resource: 'Zambda:Function' }];
+  const presigned = [
+    { action: 'Z3:PutObject', resource: 'Z3:*' },
+    { action: 'Z3:GetObject', resource: 'Z3:*' },
+  ];
+
+  it('names the function a Zambda call is on, or every function when it is not known', () => {
+    expect(decidingPropertyOf('zambda', 'execute', invoke)).toBe('id');
+    expect(permissionsGiven(invoke, 'id', 'send-fax')).toEqual([
+      { action: 'Zambda:InvokeFunction', resource: 'Zambda:Function:send-fax' },
+    ]);
+    expect(permissionsGiven(invoke, 'id', undefined)).toEqual([
+      { action: 'Zambda:InvokeFunction', resource: 'Zambda:Function:*' },
+    ]);
+  });
+
+  it('keeps the one action a presigned URL is for, or both when that is not known', () => {
+    expect(decidingPropertyOf('z3', 'getPresignedUrl', presigned)).toBe('action');
+    expect(permissionsGiven(presigned, 'action', 'upload')).toEqual([{ action: 'Z3:PutObject', resource: 'Z3:*' }]);
+    expect(permissionsGiven(presigned, 'action', 'download')).toEqual([{ action: 'Z3:GetObject', resource: 'Z3:*' }]);
+    expect(permissionsGiven(presigned, 'action', undefined)).toEqual(presigned);
+  });
+
+  it('leaves a call that has no such argument as documented', () => {
+    expect(decidingPropertyOf('fax', 'send', [{ action: 'Fax:Send', resource: 'Fax:Fax' }])).toBeUndefined();
   });
 });
 
@@ -673,17 +761,23 @@ describe('accessPolicyOf', () => {
     ]);
   });
 
+  it('lets a role that reads the history of a type read the type, without which the history is refused', () => {
+    expect(accessPolicyOf({ 'FHIR:History': ['ChargeItemDefinition'] }, { searchImpliesRead: false })).toEqual([
+      { resource: ['FHIR:ChargeItemDefinition'], action: ['FHIR:Read', 'FHIR:History'], effect: 'Allow' },
+    ]);
+  });
+
   it('adds the permissions on other services after the FHIR ones', () => {
     const policy = accessPolicyOf(permissionSetOf([{ action: 'FHIR:Read', resourceType: 'Location' }]), {
       services: [
-        { action: 'Z3:GetObject', resource: 'Z3:BucketName:ObjectPath' },
-        { action: 'Z3:PutObject', resource: 'Z3:BucketName:ObjectPath' },
+        { action: 'Z3:GetObject', resource: 'Z3:*' },
+        { action: 'Z3:PutObject', resource: 'Z3:*' },
       ],
     });
 
     expect(policy).toEqual([
       { resource: ['FHIR:Location'], action: ['FHIR:Read'], effect: 'Allow' },
-      { resource: ['Z3:BucketName:ObjectPath'], action: ['Z3:GetObject', 'Z3:PutObject'], effect: 'Allow' },
+      { resource: ['Z3:*'], action: ['Z3:GetObject', 'Z3:PutObject'], effect: 'Allow' },
     ]);
   });
 });

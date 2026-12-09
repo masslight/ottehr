@@ -8,6 +8,9 @@
  *
  * so the requirement is read from there and nothing is kept by hand, except for the few members the SDK adds on
  * top of the API (`z3.uploadFile` is `z3.getPresignedUrl` and an upload), which carry no documentation of their own.
+ *
+ * Two things the documentation leaves to the call are read from its argument (see `decidingPropertyOf`): which
+ * function a Zambda call is on, and whether a presigned Z3 URL is for an upload or a download.
  */
 
 export interface ServicePermission {
@@ -20,7 +23,14 @@ const RESOURCE_LINE = /^Access Policy Resources?:\s*(.+)$/;
 const NO_REQUIREMENTS = /no access policy requirements/i;
 const NAME = /[A-Za-z0-9]+:[A-Za-z0-9*:+-]+/g;
 
-const Z3_OBJECT = 'Z3:BucketName:ObjectPath';
+// The SDK documents a Z3 resource by its shape, `Z3:BucketName` or `Z3:BucketName:ObjectPath`; in a policy it is a
+// path, `Z3:<bucket>/<folder>/<object>` (docs.oystehr.com, Access Policies, Resources). A bucket's name starts with
+// the project's ID, which no code here writes, so a role cannot name one: every Z3 permission is on `Z3:*`, as the
+// hand-written roles have it. Every other resource is documented by its type (`RCM:Payer`, `Zambda:Secret`), which
+// in a policy stands for every resource of the type.
+const Z3_SHAPE = /^Z3:BucketName(:ObjectPath)?$/;
+const Z3_OBJECT = 'Z3:*';
+const ZAMBDA_FUNCTION = 'Zambda:Function';
 
 // Members the SDK adds to a service that send nothing themselves.
 const SENDS_NOTHING = new Set(['rcm.constructPayerUrl', 'conversation.getConversationIdFromEncounter']);
@@ -60,10 +70,44 @@ export function servicePermissionsOf(
       actions = action[1].match(NAME) ?? [];
     } else if (resource) {
       for (const name of resource[1].match(NAME) ?? []) {
-        for (const each of actions) permissions.push({ action: each, resource: name });
+        for (const each of actions)
+          permissions.push({ action: each, resource: Z3_SHAPE.test(name) ? Z3_OBJECT : name });
       }
     }
   }
   if (permissions.length > 0) return permissions;
   return NO_REQUIREMENTS.test(documentation) ? [] : undefined;
+}
+
+/**
+ * The property of a call's argument that decides what the call needs, for the calls that have one: the `id` of the
+ * function a Zambda call is on, and the `action` of a presigned Z3 URL.
+ */
+export function decidingPropertyOf(
+  service: string,
+  method: string,
+  permissions: ServicePermission[]
+): string | undefined {
+  if (`${service}.${method}` === 'z3.getPresignedUrl') return 'action';
+  return permissions.some((permission) => permission.resource === ZAMBDA_FUNCTION) ? 'id' : undefined;
+}
+
+/**
+ * What a call needs of `permissions` when its deciding property is `value`; with no value, which is one that is only
+ * known at runtime, the most the call could need: every function, an upload and a download.
+ */
+export function permissionsGiven(
+  permissions: ServicePermission[],
+  property: string,
+  value: string | undefined
+): ServicePermission[] {
+  if (property === 'id') {
+    return permissions.map((permission) =>
+      permission.resource === ZAMBDA_FUNCTION
+        ? { ...permission, resource: `${ZAMBDA_FUNCTION}:${value ?? '*'}` }
+        : permission
+    );
+  }
+  const action = value === 'upload' ? 'Z3:PutObject' : value === 'download' ? 'Z3:GetObject' : undefined;
+  return action ? permissions.filter((permission) => permission.action === action) : permissions;
 }

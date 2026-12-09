@@ -50,7 +50,7 @@ import {
   TextResolver,
 } from './flow';
 import { REFERENCE_TARGETS } from './reference-targets';
-import { ServicePermission, servicePermissionsOf } from './sdk-permissions';
+import { decidingPropertyOf, permissionsGiven, ServicePermission, servicePermissionsOf } from './sdk-permissions';
 
 export type FhirAction = 'FHIR:Search' | 'FHIR:Read' | 'FHIR:Create' | 'FHIR:Update' | 'FHIR:Delete' | 'FHIR:History';
 
@@ -82,8 +82,11 @@ export interface PermissionFinding {
 
 /** A permission on a service other than FHIR, as the SDK documents it. */
 export interface ServiceFinding extends ServicePermission {
+  /** `file:line` of the call, or of the code that settles which function or action it is for. */
   site: string;
   how: string;
+  /** Where the call is made, when that is not `site`. */
+  origin?: string;
   reachedThrough: string[];
 }
 
@@ -176,13 +179,20 @@ type Request =
   | { type: 'sdk'; action: FhirAction }
   /** `strict`: known to be a FHIR entry, so a URL that cannot be read is a gap, not some other `{ method, url }`. */
   | { type: 'entry'; methods: string[]; strict: boolean }
-  | { type: 'include'; reverse: boolean };
+  | { type: 'include'; reverse: boolean }
+  /**
+   * A call to another service that needs some of `permissions`, by what `property` of its argument is: the function
+   * it is on, an upload or a download. A value that cannot be read is no gap, the call is given the most it may need.
+   */
+  | { type: 'service'; property: string; permissions: ServicePermission[] };
 
 /**
  * "This function makes `request` on the resource type its caller passes as `param`", with `suffix` the URL text the
  * function puts after it. Read at each call of the function; when the caller passes one of its own parameters, the
  * caller gets the effect in turn.
  */
+type FhirRequest = Exclude<Request, { type: 'service' }>;
+
 interface Effect {
   request: Request;
   param: ParamRef;
@@ -340,9 +350,12 @@ export class ZambdaPermissionAnalyzer {
       for (const effect of this.functions.get(fn)?.effects.values() ?? []) this.readEffectAtHandler(effect, fn, called);
     }
     result.findings.push(...called.findings.map((finding) => ({ ...finding, reachedThrough: [exportName] })));
+    result.services.push(...called.services.map((service) => ({ ...service, reachedThrough: [exportName] })));
     result.unresolved.push(...called.unresolved.map((site) => ({ ...site, reachedThrough: [exportName] })));
     const traced = new Set(
-      [...result.findings, ...result.unresolved, ...result.acknowledged].map((found) => found.origin ?? found.site)
+      [...result.findings, ...result.services, ...result.unresolved, ...result.acknowledged].map(
+        (found) => found.origin ?? found.site
+      )
     );
     for (const [site, note] of requests) if (!traced.has(site)) result.untraced.push({ site, note });
     return result;
@@ -667,6 +680,7 @@ export class ZambdaPermissionAnalyzer {
       this.unresolved(call, 'undocumented', `${how}() has no access policy action documented in the SDK`, facts);
       return;
     }
+    const ofService: ServicePermission[] = [];
     for (const permission of permissions) {
       // A FHIR permission the service needs on the caller's behalf is a FHIR finding like any other.
       const fhir = /^FHIR:([A-Z][A-Za-z]+)/.exec(permission.resource);
@@ -677,22 +691,36 @@ export class ZambdaPermissionAnalyzer {
           site: this.site(call),
           how,
         });
-      } else {
-        facts.services.push({
-          ...permission,
-          resource: this.serviceResource(permission, call),
-          site: this.site(call),
-          how,
-        });
-      }
+      } else ofService.push(permission);
+    }
+    // Which function a Zambda call is on, or whether a presigned URL uploads or downloads, is in the call's argument
+    // and followed back like a resource type is: to where it is written, at the callers of a helper that is passed it.
+    const property = decidingPropertyOf(sdk.service, sdk.method, ofService);
+    if (property && ofService.length > 0) {
+      const argument = call.arguments[0];
+      const values = argument && this.resolver.resolve(argument, [{ property }]);
+      this.settle({ type: 'service', property, permissions: ofService }, values, call, how, facts);
+    } else {
+      for (const permission of ofService) facts.services.push({ ...permission, site: this.site(call), how });
     }
   }
 
-  /** `Zambda:Function:<id>` when the call names the function it invokes; the documented resource otherwise. */
-  private serviceResource(permission: ServicePermission, call: ts.CallExpression): string {
-    if (permission.resource !== 'Zambda:Function' || !call.arguments[0]) return permission.resource;
-    const ids = this.resolver.resolveKnown(call.arguments[0], [{ property: 'id' }]);
-    return ids?.length === 1 ? `Zambda:Function:${ids[0]}` : 'Zambda:Function:*';
+  /** What a service call needs given the value of its deciding property, or given that the value cannot be known. */
+  private recordService(
+    request: Extract<Request, { type: 'service' }>,
+    value: string | undefined,
+    node: ts.Node,
+    origin: Effect['origin'],
+    facts: DeclarationFacts
+  ): void {
+    const site = this.site(node);
+    const from = origin.site === site ? {} : { origin: origin.site };
+    const known = value === undefined || value.includes(HOLE) ? undefined : value;
+    for (const permission of permissionsGiven(request.permissions, request.property, known)) {
+      const repeated = (found: Located<ServiceFinding>): boolean =>
+        found.site === site && found.action === permission.action && found.resource === permission.resource;
+      if (!facts.services.some(repeated)) facts.services.push({ ...permission, site, how: origin.how, ...from });
+    }
   }
 
   // ---- requests and the functions that make them on a type they are given ----------------------------------------
@@ -720,7 +748,8 @@ export class ZambdaPermissionAnalyzer {
       return;
     }
     if (!targets || (targets.length === 0 && request.type !== 'include')) {
-      this.unresolvedRequest(request, node, `${how} on a resource type that is only known at runtime`, facts);
+      if (request.type === 'service') this.recordService(request, undefined, node, origin, facts);
+      else this.unresolvedRequest(request, node, `${how} on a resource type that is only known at runtime`, facts);
       return;
     }
     // A site the code vouches for is settled as it stands: nothing is asked of its callers.
@@ -746,6 +775,10 @@ export class ZambdaPermissionAnalyzer {
   ): void {
     const site = this.site(node);
     const from = origin.site === site ? {} : { origin: origin.site };
+    if (request.type === 'service') {
+      this.recordService(request, text, node, origin, facts);
+      return;
+    }
     if (request.type === 'include') {
       this.include(request.reverse, text, node, origin, facts);
       return;
@@ -818,6 +851,10 @@ export class ZambdaPermissionAnalyzer {
       this.resolver.argument(effect.param, call) ?? effect.fallback?.map((text): TextAlternative => ({ text }));
     if (!passed) {
       if (effect.request.type === 'entry' && !effect.request.strict) return;
+      if (effect.request.type === 'service') {
+        this.recordService(effect.request, undefined, call, effect.origin, facts);
+        return;
+      }
       const reason = `${nameOfFunction(fn)}() is passed a value that is only known at runtime, for ${
         effect.origin.how
       } at ${effect.origin.site}`;
@@ -852,6 +889,10 @@ export class ZambdaPermissionAnalyzer {
       return;
     }
     if (effect.request.type === 'entry' && !effect.request.strict) return;
+    if (effect.request.type === 'service') {
+      this.recordService(effect.request, undefined, node, effect.origin, facts);
+      return;
+    }
     const reason = `${nameOfFunction(
       fn
     )} makes a request on a type it is given, and is handed on here as a value: its calls cannot be read (${
@@ -869,6 +910,10 @@ export class ZambdaPermissionAnalyzer {
       return;
     }
     if (effect.request.type === 'entry' && !effect.request.strict) return;
+    if (effect.request.type === 'service') {
+      this.recordService(effect.request, undefined, handler, effect.origin, facts);
+      return;
+    }
     facts.unresolved.push({
       site: effect.origin.site,
       kind: kindOfUnresolved(effect.request),
@@ -1163,7 +1208,7 @@ export class ZambdaPermissionAnalyzer {
   // ---- unresolved sites -------------------------------------------------------------------------------------------
 
   private unresolvedRequest(
-    request: Request,
+    request: FhirRequest,
     node: ts.Node,
     reason: string,
     facts: DeclarationFacts,
@@ -1231,7 +1276,7 @@ function emptyFacts(): DeclarationFacts {
   };
 }
 
-function kindOfUnresolved(request: Request): UnresolvedKind {
+function kindOfUnresolved(request: FhirRequest): UnresolvedKind {
   return request.type === 'sdk' ? 'type' : request.type === 'entry' ? 'entry' : 'include-value';
 }
 
@@ -1307,7 +1352,8 @@ export interface AccessPolicyRule {
  *
  * Every committed role that allows a search on a type allows reading it too, and whether Oystehr returns a search's
  * resources to a role that may not read them is not something this was checked against, so `searchImpliesRead`
- * (the default) keeps that pairing.
+ * (the default) keeps that pairing. `FHIR:History` is documented as granting nothing without `FHIR:Read` on the same
+ * resource (docs.oystehr.com, Access Policies, Actions: "Dependencies"), so a role that needs one is given the other.
  */
 export function accessPolicyOf(
   permissions: PermissionSet,
@@ -1321,6 +1367,7 @@ export function accessPolicyOf(
     for (const resourceType of permissions[action] ?? []) {
       allow(`FHIR:${resourceType}`, action);
       if (action === 'FHIR:Search' && searchImpliesRead) allow(`FHIR:${resourceType}`, 'FHIR:Read');
+      if (action === 'FHIR:History') allow(`FHIR:${resourceType}`, 'FHIR:Read');
     }
   }
   for (const service of services) allow(service.resource, service.action);

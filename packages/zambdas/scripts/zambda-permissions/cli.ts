@@ -199,12 +199,16 @@ function summarize(zambdas: ZambdaSpec[], results: Map<string, ZambdaPermissions
   const sizes = all.map((result) => permissionsAllowedBy(policyOf(result)).size).sort((a, b) => a - b);
   const readOnly = all.filter((r) => r.findings.every((f) => f.action === 'FHIR:Search' || f.action === 'FHIR:Read'));
   const anyType = all.filter((r) => r.findings.some((f) => f.resourceType === ANY_RESOURCE_TYPE));
+  const otherServices = all.filter((r) => r.services.length > 0);
+  const anyFunction = all.filter((r) => r.services.some((s) => s.resource === 'Zambda:Function:*'));
 
   console.log(`zambdas analyzed                          ${all.length} (of ${zambdas.length} in the specs)`);
   console.log(`  every request resolved                  ${complete.length}`);
   console.log(`  at least one unresolved                 ${all.length - complete.length}`);
   console.log(`  FHIR search and read only               ${readOnly.length}`);
   console.log(`  FHIR search and read on every type      ${anyType.length}`);
+  console.log(`  permissions on other services           ${otherServices.length}`);
+  console.log(`  may invoke any function                 ${anyFunction.length}`);
   console.log(`distinct access policies                  ${new Set(all.map(setOf)).size}`);
   console.log(`  among the fully resolved                ${new Set(complete.map(setOf)).size}`);
   console.log(
