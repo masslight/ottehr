@@ -119,29 +119,14 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     let submitterName = submitter && getFullestAvailableName(submitter);
     let submitterEmail = '';
     try {
-      const PROJECT_API = getSecret('PROJECT_API', secrets);
-      const headers = {
-        accept: 'application/json',
-        'content-type': 'application/json',
-        Authorization: `Bearer ${oystehrToken}`,
-      };
-      const getUserByProfileResponse = await fetch(
-        `${PROJECT_API}/user/v2/list?profile=Practitioner/${practitionerID}`,
-        {
-          method: 'GET',
-          headers: headers,
-        }
-      );
-      if (!getUserByProfileResponse.ok) {
-        console.error('Failed to get user from a given Practitioner ID profile');
-      }
-      const retrievedUser = await getUserByProfileResponse.json();
+      const { data: users } = await oystehr.user.listV2({ profile: `Practitioner/${practitionerID}` });
+      const retrievedUser = users?.[0];
       if (submitterName == undefined) {
-        submitterName = `${retrievedUser?.data?.[0]?.name}`;
+        submitterName = `${retrievedUser?.name}`;
       }
-      submitterEmail = `${retrievedUser?.data?.[0]?.email}`;
+      submitterEmail = `${retrievedUser?.email}`;
     } catch (error) {
-      console.error('Fetch call failed with error: ', error);
+      console.error('Failed to get user from a given Practitioner ID profile: ', error);
       captureException(error);
     }
     const submitterDetails = `Submitter name: ${submitterName}, Submitter email: ${submitterEmail}, Submitter id: ${submitter?.id}`;

@@ -3,17 +3,11 @@ import { Appointment, Encounter } from 'fhir/r4b';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // vi.mock factories are hoisted above the imports, so the shared mock fns are created via vi.hoisted.
-const { getAuth0Token, getRelatedPersonsForPatient } = vi.hoisted(() => ({
-  getAuth0Token: vi.fn(async () => 'mock-token'),
+const { getRelatedPersonsForPatient } = vi.hoisted(() => ({
   getRelatedPersonsForPatient: vi.fn(async () => []),
 }));
 
-// Mock the declaring modules (never a re-export) so the helper runs offline.
-vi.mock('../../src/shared/getAuth0Token', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../src/shared/getAuth0Token')>();
-  return { ...actual, getAuth0Token };
-});
-
+// Mock the declaring module (never a re-export) so the helper runs offline.
 vi.mock('utils/lib/auth/user-auth.helper', async (importOriginal) => {
   const actual = await importOriginal<typeof import('utils/lib/auth/user-auth.helper')>();
   return { ...actual, getRelatedPersonsForPatient };
@@ -21,7 +15,8 @@ vi.mock('utils/lib/auth/user-auth.helper', async (importOriginal) => {
 
 import { createVideoRoom } from '../../src/ehr/init-telemed-session/video-room-creation';
 
-const secrets = { PROJECT_API: 'https://project-api.test' } as any;
+const secrets = { AUTH0_AUDIENCE: 'https://testing.api.zapehr.com' } as any;
+const TOKEN = 'zambda-token';
 
 const appointment: Appointment = {
   resourceType: 'Appointment',
@@ -63,21 +58,17 @@ const existingEncounter: Encounter = {
   ],
 };
 
-const response = (status: number, body?: unknown): Response =>
-  ({
-    ok: status >= 200 && status < 300,
-    status,
-    statusText: status === 409 ? 'Conflict' : status === 500 ? 'Internal Server Error' : 'OK',
-    json: async () => body,
-  }) as Response;
+// The meeting is created through the SDK, which is handed real responses: how it was answered is read from them.
+const response = (status: number, body: unknown = {}): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('createVideoRoom', () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
+  const fetchMock = vi.fn(async (_request: Request) => response(200));
   let fhirGet: ReturnType<typeof vi.fn>;
   let oystehr: Oystehr;
 
   beforeEach(() => {
-    fetchMock = vi.fn();
+    fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
     fhirGet = vi.fn();
     oystehr = { fhir: { get: fhirGet } } as unknown as Oystehr;
@@ -93,42 +84,57 @@ describe('createVideoRoom', () => {
   it('returns the newly created encounter when the meeting is provisioned (201)', async () => {
     fetchMock.mockResolvedValue(response(201, { encounter: createdEncounter }));
 
-    const result = await createVideoRoom(appointment, videoEncounter, oystehr, secrets);
+    const result = await createVideoRoom(appointment, videoEncounter, oystehr, TOKEN, secrets);
 
     expect(result).toEqual(createdEncounter);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith('https://project-api.test/telemed/v2/meeting', expect.anything());
+    const [request] = fetchMock.mock.calls[0];
+    expect(request.url).toBe('https://testing.project-api.zapehr.com/v1/telemed/v2/meeting');
+    expect(request.method).toBe('POST');
+    expect(request.headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(await request.json()).toEqual({ encounter: videoEncounter, recordAudio: true });
     // No conflict, so we never re-read the encounter from FHIR.
     expect(fhirGet).not.toHaveBeenCalled();
   });
 
   it('reuses the existing room on 409 Conflict by re-reading the encounter instead of throwing', async () => {
     // Oystehr refuses to recreate a live room — this is the HOST-1263 crash path.
-    fetchMock.mockResolvedValue(response(409));
+    fetchMock.mockResolvedValue(response(409, { message: 'Conflict' }));
     fhirGet.mockResolvedValue(existingEncounter);
 
-    const result = await createVideoRoom(appointment, videoEncounter, oystehr, secrets);
+    const result = await createVideoRoom(appointment, videoEncounter, oystehr, TOKEN, secrets);
 
     expect(result).toEqual(existingEncounter);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fhirGet).toHaveBeenCalledTimes(1);
     expect(fhirGet).toHaveBeenCalledWith({ resourceType: 'Encounter', id: 'enc-1' });
   });
 
-  it('still throws on other non-OK responses (e.g. 500)', async () => {
-    fetchMock.mockResolvedValue(response(500));
+  it('reuses the existing room when the 409 body carries a code of its own', async () => {
+    // The SDK's error takes its code from the response body when there is one, so the status is what is read.
+    fetchMock.mockResolvedValue(response(409, { message: 'Meeting already exists', code: 4090 }));
+    fhirGet.mockResolvedValue(existingEncounter);
 
-    await expect(createVideoRoom(appointment, videoEncounter, oystehr, secrets)).rejects.toThrow(
-      'Request failed to create a telemed video room: Internal Server Error'
+    await expect(createVideoRoom(appointment, videoEncounter, oystehr, TOKEN, secrets)).resolves.toEqual(
+      existingEncounter
+    );
+  });
+
+  it('still throws on other refusals (e.g. 403), with what the telemed service said', async () => {
+    fetchMock.mockResolvedValue(response(403, { message: 'Forbidden' }));
+
+    await expect(createVideoRoom(appointment, videoEncounter, oystehr, TOKEN, secrets)).rejects.toThrow(
+      'Request failed to create a telemed video room: Forbidden'
     );
     expect(fhirGet).not.toHaveBeenCalled();
   });
 
   it('throws a clear error on 409 when the video encounter has no id to re-read', async () => {
-    fetchMock.mockResolvedValue(response(409));
+    fetchMock.mockResolvedValue(response(409, { message: 'Conflict' }));
 
-    await expect(createVideoRoom(appointment, { ...videoEncounter, id: undefined }, oystehr, secrets)).rejects.toThrow(
-      'Cannot reuse an existing telemed video room without the video encounter id'
-    );
+    await expect(
+      createVideoRoom(appointment, { ...videoEncounter, id: undefined }, oystehr, TOKEN, secrets)
+    ).rejects.toThrow('Cannot reuse an existing telemed video room without the video encounter id');
     expect(fhirGet).not.toHaveBeenCalled();
   });
 });

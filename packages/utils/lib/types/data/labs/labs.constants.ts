@@ -193,7 +193,6 @@ export const OYSTEHR_ABN_DOC_REF_CODING_LOINC: Coding = {
 // Oystehr Labs APIs
 export const OYSTEHR_LAB_API_BASE = 'https://labs-api.zapehr.com/v1';
 
-export const OYSTEHR_LAB_ORDERABLE_ITEM_SEARCH_API = `${OYSTEHR_LAB_API_BASE}/orderableItem`;
 export const OYSTEHR_SUBMIT_LAB_API = `${OYSTEHR_LAB_API_BASE}/submit`;
 
 export const DEFAULT_LABS_ITEMS_PER_PAGE = 20;
