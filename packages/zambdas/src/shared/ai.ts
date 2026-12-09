@@ -358,7 +358,8 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
     args.providerUserProfile,
     args.existingDocumentReference,
     secrets,
-    'ambient-scribe-summary'
+    'ambient-scribe-summary',
+    { lockExistingDocumentReference: true }
   );
 }
 
@@ -474,7 +475,8 @@ export async function createResourcesFromAiInterview(
   providerUserProfile: string | null,
   existingDocumentReference: DocumentReference | undefined,
   secrets: Secrets | null,
-  feature: string
+  feature: string,
+  { lockExistingDocumentReference = false }: { lockExistingDocumentReference?: boolean } = {}
 ): Promise<string> {
   let fields =
     'history of present illness, past medical history, past surgical history, medications history, allergies, social history, family history, hospitalizations history';
@@ -577,7 +579,12 @@ export async function createResourcesFromAiInterview(
     : `urn:uuid:${uuid()}`;
   requests.push(
     existingDocumentReference
-      ? updateDocumentReference(existingDocumentReference, chatTranscript, narrativeLines)
+      ? updateDocumentReference(
+          existingDocumentReference,
+          chatTranscript,
+          narrativeLines,
+          lockExistingDocumentReference
+        )
       : createDocumentReference(
           encounterID,
           patientId,
@@ -730,7 +737,8 @@ function createDocumentReference(
 function updateDocumentReference(
   existingDocumentReference: DocumentReference,
   transcript: string,
-  narrativeLines: NarrativeLine[]
+  narrativeLines: NarrativeLine[],
+  lockToExistingVersion: boolean
 ): BatchInputPutRequest<DocumentReference> {
   const documentReference: DocumentReference = {
     ...existingDocumentReference,
@@ -760,12 +768,12 @@ function updateDocumentReference(
       },
     ],
   };
+  const request = updateResourceRequest(documentReference);
   // Only one run may write a recording's results: if Oystehr delivers the recording again while a run is still
   // working, every later run sees a newer version here and its whole transaction is rejected.
-  return {
-    ...updateResourceRequest(documentReference),
-    ifMatch: makeOptimisticLockIfMatchHeader(existingDocumentReference),
-  };
+  return lockToExistingVersion
+    ? { ...request, ifMatch: makeOptimisticLockIfMatchHeader(existingDocumentReference) }
+    : request;
 }
 
 const FIELDS_WITH_ITEMS = new Set([

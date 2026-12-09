@@ -1,11 +1,12 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DocumentReference } from 'fhir/r4b';
-import { PUBLIC_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
+import { AMBIENT_SCRIBE_RECORDING_PENDING_CODING, PUBLIC_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { transcribeAndCreateResourcesFromZ3Audio } from '../../../shared/ai';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { assertDefined } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
@@ -53,12 +54,26 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     getSecret(SecretsKeys.PROJECT_API, secrets)
   );
 
+  const currentDocumentReference = await oystehr.fhir.get<DocumentReference>({
+    resourceType: 'DocumentReference',
+    id: assertDefined(documentReference.id, 'documentReference.id'),
+  });
+  const stillPending = currentDocumentReference.type?.coding?.some(
+    (coding) =>
+      coding.system === AMBIENT_SCRIBE_RECORDING_PENDING_CODING.system &&
+      coding.code === AMBIENT_SCRIBE_RECORDING_PENDING_CODING.code
+  );
+  if (!stillPending) {
+    console.log(`DocumentReference/${documentReference.id} is no longer pending; skipping.`);
+    return { statusCode: 200, body: JSON.stringify('Already processed; skipped') };
+  }
+
   let createdResources: string;
   try {
     createdResources = await transcribeAndCreateResourcesFromZ3Audio(
       oystehr,
       oystehrToken,
-      { encounterID, z3URL, providerUserProfile, existingDocumentReference: documentReference },
+      { encounterID, z3URL, providerUserProfile, existingDocumentReference: currentDocumentReference },
       secrets
     );
   } catch (error) {
