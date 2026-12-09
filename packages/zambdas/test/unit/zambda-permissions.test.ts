@@ -690,6 +690,14 @@ describe('servicePermissionsOf', () => {
     ]);
   });
 
+  it('takes m2m.me to need nothing, whatever action its documentation names', () => {
+    const documented = 'Access Policy Action: `App:GetM2MClient`\nAccess Policy Resource: `IAM:M2MClient`';
+    expect(servicePermissionsOf('m2m', 'me', documented)).toEqual([]);
+    expect(servicePermissionsOf('m2m', 'get', documented)).toEqual([
+      { action: 'App:GetM2MClient', resource: 'IAM:M2MClient' },
+    ]);
+  });
+
   it('tells a call that needs nothing from one that is not documented', () => {
     expect(servicePermissionsOf('project', 'get', 'This endpoint has no access policy requirements.')).toEqual([]);
     expect(servicePermissionsOf('project', 'get', 'Gets the project.')).toBeUndefined();

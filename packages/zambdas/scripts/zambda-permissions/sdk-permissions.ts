@@ -35,6 +35,10 @@ const ZAMBDA_FUNCTION = 'Zambda:Function';
 // Members the SDK adds to a service that send nothing themselves.
 const SENDS_NOTHING = new Set(['rcm.constructPayerUrl', 'conversation.getConversationIdFromEncounter']);
 
+// Calls Oystehr allows whatever the caller's policy, though the SDK documents an action for them. Every M2M client
+// may read itself: the action on `m2m.me` is the one `m2m.get` needs to read another. As Oystehr's team gave it.
+const NEEDS_NOTHING = new Set(['m2m.me']);
+
 // Members the SDK adds that wrap documented calls.
 const WRAPPERS: Record<string, ServicePermission[]> = {
   'z3.uploadFile': [{ action: 'Z3:PutObject', resource: Z3_OBJECT }],
@@ -58,7 +62,7 @@ export function servicePermissionsOf(
   documentation: string
 ): ServicePermission[] | undefined {
   const member = `${service}.${method}`;
-  if (SENDS_NOTHING.has(member)) return [];
+  if (SENDS_NOTHING.has(member) || NEEDS_NOTHING.has(member)) return [];
   if (WRAPPERS[member]) return WRAPPERS[member];
 
   const permissions: ServicePermission[] = [];
