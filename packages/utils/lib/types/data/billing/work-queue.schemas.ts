@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ClaimsListFiltersSchema, ClaimsListLayoutSchema } from './claims-list-view.schemas';
+import { ClaimsListLayoutSchema, SavedClaimsListFiltersSchema } from './claims-list-view.schemas';
 
 // A work queue is a saved, shareable view of the claims list (see ./claims-list-view.schemas.ts):
 // the filters that pick its claims, the grid layout to show them in, and the biller who owns it.
@@ -23,7 +23,8 @@ export const WorkQueueSchema = z.object({
   name: nonEmptyString.max(WORK_QUEUE_NAME_MAX_LENGTH),
   description: z.string().trim().max(WORK_QUEUE_DESCRIPTION_MAX_LENGTH).optional(),
   owner: WorkQueueOwnerSchema.optional(),
-  filters: ClaimsListFiltersSchema,
+  // V1 or V2 (see ./claims-list-view.schemas.ts); kept and returned in the shape it was saved in.
+  filters: SavedClaimsListFiltersSchema,
   layout: ClaimsListLayoutSchema,
 });
 
@@ -37,7 +38,7 @@ export const SaveBillingWorkQueueInputSchema = WorkQueueSchema.omit({ id: true }
   queueId: nonEmptyString.optional(),
   // null clears the owner.
   owner: WorkQueueOwnerSchema.nullable().optional(),
-  filters: ClaimsListFiltersSchema.default({}),
+  filters: SavedClaimsListFiltersSchema.default({}),
   layout: ClaimsListLayoutSchema.default({}),
 });
 

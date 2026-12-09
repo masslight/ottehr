@@ -10,7 +10,7 @@ import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { mapWithConcurrency } from '../../shared/concurrency';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
-import { buildClaimFilterParams, scanMatchingClaims } from '../claim-search';
+import { compileClaimFilters, scanMatchingClaims } from '../claim-filters';
 import { createBillingClient } from '../shared';
 import { findWorkQueuesList, listToWorkQueues } from '../work-queues/serialization';
 
@@ -38,14 +38,14 @@ export async function performEffect(oystehr: Oystehr): Promise<GetBillingWorkQue
 export async function summarizeWorkQueue(oystehr: Oystehr, queue: WorkQueue): Promise<WorkQueueSummary> {
   try {
     const params = claimsListFiltersToSearchInput(queue.filters);
-    const filterParams = await buildClaimFilterParams({
+    const compiled = await compileClaimFilters({
       oystehr,
       params,
       // A stable order, so a claim edited mid-scan can't shift the offset pages. The search text
       // clauses keep the list's order, as they truncate at a match limit and should keep the newest.
       sort: params.searchText ? undefined : '_id',
     });
-    const { claims, incomplete } = await scanMatchingClaims({ oystehr, params, filterParams, withTotal: true });
+    const { claims, incomplete } = await scanMatchingClaims({ oystehr, params, compiled, withTotal: true });
     const charged = claims.reduce((sum, claim) => sum + (claim.total?.value ?? 0), 0);
     return { ...queue, claimCount: claims.length, charged: Math.round(charged * 100) / 100, incomplete };
   } catch (error) {

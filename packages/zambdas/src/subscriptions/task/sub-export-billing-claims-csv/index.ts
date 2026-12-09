@@ -11,16 +11,8 @@ import {
 import { ExportBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { CLAIMS_LIST_COLUMN_IDS, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
 import { claimExportHeaders, claimExportRow } from '../../../billing/claim-export-csv';
-import {
-  buildClaimFilterParams,
-  CLAIM_LIST_PARAMS,
-  claimMatchesInMemoryFilters,
-  enrichAndMapClaims,
-  fetchClaimsPageByIds,
-  filterClaimsByPrimaryPlanType,
-  hasInMemoryClaimFilter,
-  searchClaimsBySearchText,
-} from '../../../billing/claim-search';
+import { compileClaimFilters, hasInMemoryClaimFilters, scanMatchingClaims } from '../../../billing/claim-filters';
+import { CLAIM_LIST_PARAMS, enrichAndMapClaims, fetchClaimsPageByIds } from '../../../billing/claim-search';
 import { createBillingClient } from '../../../billing/shared';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { truncateForLog } from '../../../shared/logging';
@@ -102,7 +94,7 @@ async function buildRows(
   filters: Omit<ExportBillingClaimsInput, 'columns'>,
   columns: readonly ClaimsListColumnId[]
 ): Promise<ClaimExportRows> {
-  const filterParams = await buildClaimFilterParams({
+  const compiled = await compileClaimFilters({
     oystehr,
     params: filters,
     // Only the offset-paged branch below needs a sort an edit can't shift mid-export. The search
@@ -110,11 +102,6 @@ async function buildRows(
     sort: filters.searchText ? undefined : '_id',
   });
 
-  // Service date and service line filters have no search parameter; both read the dates' elements.
-  const filteringInMemory = hasInMemoryClaimFilter(filters);
-  // Claim has no search parameter for its coverage's plan type, so each batch is narrowed in memory.
-  const keepPlanTypes = async <T extends Claim>(claims: T[]): Promise<T[]> =>
-    filters.planType?.length ? filterClaimsByPrimaryPlanType({ oystehr, claims, planTypes: filters.planType }) : claims;
   const rows: string[][] = [];
   const exported = new Set<string>();
 
@@ -138,18 +125,11 @@ async function buildRows(
     };
   };
 
-  if (filters.searchText) {
-    const matched = await searchClaimsBySearchText({
-      oystehr,
-      searchText: filters.searchText,
-      filterParams,
-      withServiceDateElements: filteringInMemory,
-      withInsuranceElements: Boolean(filters.planType?.length),
-    });
-    const inMemoryMatches = filteringInMemory
-      ? matched.claims.filter((claim) => claimMatchesInMemoryFilters(claim, filters))
-      : matched.claims;
-    const matching = await keepPlanTypes(inMemoryMatches);
+  // A search text or an in-memory filter can't be paged by the server, so scan for the matching ids
+  // (as the claims list does) and hydrate them a page at a time.
+  if (filters.searchText || hasInMemoryClaimFilters(compiled)) {
+    const matched = await scanMatchingClaims({ oystehr, params: filters, compiled });
+    const matching = matched.claims;
     const claimIds = matching.map((claim) => claim.id);
     const withinLimit = claimIds.slice(0, EXPORT_CLAIMS_MATCH_LIMIT);
 
@@ -176,7 +156,7 @@ async function buildRows(
       resourceType: 'Claim',
       params: [
         ...CLAIM_LIST_PARAMS,
-        ...filterParams,
+        ...compiled.searchParams,
         {
           name: '_count',
           value: String(EXPORT_PAGE_SIZE),
@@ -203,12 +183,7 @@ async function buildRows(
       );
     if (claims.length === 0) break;
 
-    await addPage(
-      await keepPlanTypes(
-        filteringInMemory ? claims.filter((claim) => claimMatchesInMemoryFilters(claim, filters)) : claims
-      ),
-      includedResources
-    );
+    await addPage(claims, includedResources);
     offset += claims.length;
 
     if (rows.length >= EXPORT_CLAIMS_MATCH_LIMIT) return truncated();

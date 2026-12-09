@@ -8,15 +8,13 @@ import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import {
-  buildClaimFilterParams,
-  CLAIM_LIST_PARAMS,
-  enrichAndMapClaims,
-  fetchClaimsPageByIds,
-  hasInMemoryClaimFilter,
+  compileClaimFilters,
+  CompiledClaimFilters,
+  hasInMemoryClaimFilters,
   scanMatchingClaims,
-  sortScannedClaims,
-} from '../claim-search';
-import { ClaimSearchParam, createBillingClient } from '../shared';
+} from '../claim-filters';
+import { CLAIM_LIST_PARAMS, enrichAndMapClaims, fetchClaimsPageByIds, sortScannedClaims } from '../claim-search';
+import { createBillingClient } from '../shared';
 import { SearchBillingClaimsParams, validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
@@ -35,7 +33,7 @@ async function performEffect(
   oystehr: Oystehr,
   params: SearchBillingClaimsParams
 ): Promise<SearchBillingClaimsResponse> {
-  const filterParams = await buildClaimFilterParams({
+  const compiled = await compileClaimFilters({
     oystehr,
     params,
   });
@@ -44,7 +42,7 @@ async function performEffect(
     return await searchClaims({
       oystehr,
       params,
-      filterParams,
+      compiled,
     });
   } catch (error) {
     if (isResponseSizeExceededError(error)) {
@@ -58,35 +56,32 @@ async function performEffect(
 async function searchClaims({
   oystehr,
   params,
-  filterParams,
+  compiled,
 }: {
   oystehr: Oystehr;
   params: SearchBillingClaimsParams;
-  filterParams: ClaimSearchParam[];
+  compiled: CompiledClaimFilters;
 }): Promise<SearchBillingClaimsResponse> {
   const pageSize = params.pageSize ?? 25;
   const offset = params.offset ?? 0;
-
-  const filteringByPlanType = Boolean(params.planType?.length);
 
   let pageClaims: Claim[];
   let includedResources: Resource[];
   let total: number;
   let incomplete = false;
 
-  // Neither a search text nor a service date, service line or plan type filter can be paginated by
-  // the server: FHIR ANDs separate search parameters and only ORs within one, so searching several
-  // fields at once means several searches whose union only exists here (_filter would express it as
-  // one paginated search, but Oystehr discards _filter), and Claim has no search parameter for its
-  // service date, its lines' CPT codes, modifiers or places of service, or its coverage's plan type.
-  // Neither sort field (service date, billed) has one either. All of these
-  // scan for matching ids, sort and page in memory, and hydrate only the page they settle on.
-  if (params.searchText || hasInMemoryClaimFilter(params) || filteringByPlanType || params.sort) {
+  // A search text can't be paginated by the server: FHIR ANDs separate search parameters and only
+  // ORs within one, so searching several fields at once means several searches whose union only
+  // exists here (_filter would express it as one paginated search, but Oystehr discards _filter).
+  // Neither can the in-memory filters (see compileClaimFilters) nor either sort field (service date,
+  // billed), which have no search parameter. All of these scan for matching ids, sort and page in
+  // memory, and hydrate only the page they settle on.
+  if (params.searchText || hasInMemoryClaimFilters(compiled) || params.sort) {
     const matched = await scanMatchingClaims({
       oystehr,
       params,
-      filterParams,
-      // A sort reads the dates or the total; the in-memory filters ask for the dates themselves.
+      compiled,
+      // A sort reads the dates or the total; the in-memory filters ask for their own elements.
       withServiceDate: params.sort?.field === 'serviceDate',
       withTotal: params.sort?.field === 'billed',
     });
@@ -105,7 +100,7 @@ async function searchClaims({
       resourceType: 'Claim',
       params: [
         ...CLAIM_LIST_PARAMS,
-        ...filterParams,
+        ...compiled.searchParams,
         { name: '_count', value: String(pageSize) },
         { name: '_offset', value: String(offset) },
         { name: '_total', value: 'accurate' },

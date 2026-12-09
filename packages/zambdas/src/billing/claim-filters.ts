@@ -1,0 +1,771 @@
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
+import { Claim, ClaimItem, CodeableConcept, FhirResource } from 'fhir/r4b';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
+import {
+  CODE_SYSTEM_CLAIM_TYPE,
+  CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE,
+  CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM,
+} from 'utils/lib/helpers/rcm/constants';
+import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
+import { SearchBillingClaimsInput, SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
+import {
+  ClaimAmountFilterField,
+  ClaimComparisonCondition,
+  ClaimComparisonFilterOp,
+  ClaimDateCondition,
+  ClaimFilterCondition,
+  ClaimSelectionCondition,
+  ClaimSelectionFilterField,
+  ClaimSelectionFilterOp,
+  isClaimComparisonCondition,
+  isClaimSelectionCondition,
+  legacyClaimSearchParamsToConditions,
+} from 'utils/lib/types/data/billing/claim-filters.schemas';
+import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
+import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
+import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { mapWithConcurrency } from '../shared/concurrency';
+import {
+  fetchClaimResponsesByClaimIds,
+  fetchNioPaidByClaimId,
+  fetchPatientPaidByClaimId,
+  summarizeClaimPayments,
+} from './claim-amounts';
+import {
+  CLAIM_SERVICE_DATE_ELEMENTS,
+  claimMatchesServiceDateRange,
+  fetchPrimaryPlanTypes,
+  getClaimServiceDay,
+  scanClaimIds,
+  searchClaimsBySearchText,
+  toServiceDay,
+} from './claim-search';
+import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
+import {
+  ClaimSearchParam,
+  copySourceId,
+  EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER,
+  patientSearchParam,
+  readClaimItemDrug,
+  resolveLinkedPatientIds,
+} from './shared';
+import { fetchWriteOffsByClaimIds, sumWriteOffs } from './write-offs';
+
+// Compiles claim filter conditions (and the flat filter params they replace) into the cheapest plan
+// that applies them, in stages:
+//   1. FHIR search params, which the server applies and can page;
+//   2. matchers over the scanned claims' own elements (service lines, diagnoses, dates, billed, ...);
+//   3. async stages that read other resources for the claims left: the working copies a claim's
+//      providers and facility point at, the primary coverage's plan type, then the payment amounts.
+// Only when every condition lands in stage 1 can a search be paged by the server; otherwise the
+// matches are scanned (see scanMatchingClaims), filtered here, then sorted and paged in memory.
+
+// V1's flat filters, or V2's filters list (see SearchBillingClaimsInputV2Schema).
+export type ClaimFilterInput =
+  | Pick<
+      SearchBillingClaimsInput,
+      | 'type'
+      | 'status'
+      | 'arStage'
+      | 'createdFrom'
+      | 'createdTo'
+      | 'updatedBefore'
+      | 'serviceDateFrom'
+      | 'serviceDateTo'
+      | 'patientId'
+      | 'service'
+      | 'payerId'
+      | 'payerName'
+      | 'nonInsurancePayerId'
+      | 'tag'
+      | 'tagMatch'
+      | 'excludeTag'
+      | 'planType'
+      | 'cptCode'
+      | 'modifier'
+      | 'placeOfService'
+    >
+  | Pick<SearchBillingClaimsInputV2, 'filters'>;
+
+type ClaimMatcher = (claim: Claim) => boolean;
+type LineMatcher = (line: ClaimItem) => boolean;
+
+// Conditions on a claim field that points at a billing working copy, matched by the copy's source.
+export type ClaimSourceReferenceField = Extract<
+  ClaimSelectionFilterField,
+  'billingProvider' | 'renderingProvider' | 'facility'
+>;
+export interface ClaimSourceReferenceCondition extends ClaimSelectionCondition {
+  field: ClaimSourceReferenceField;
+}
+
+export type ClaimPaymentAmountField = Exclude<ClaimAmountFilterField, 'billed'>;
+export interface ClaimPaymentAmountCondition extends ClaimComparisonCondition {
+  field: ClaimPaymentAmountField;
+}
+
+export interface CompiledClaimFilters {
+  // Stage 1: the search params (the sort first) every claim search with these filters starts from.
+  searchParams: ClaimSearchParam[];
+  // The Claim elements stages 2 and 3 read, beyond id and meta.
+  elements: string[];
+  // Stage 2.
+  claimMatchers: ClaimMatcher[];
+  // Stage 3, cheapest first.
+  sourceReferenceConditions: ClaimSourceReferenceCondition[];
+  planTypeConditions: ClaimSelectionCondition[];
+  paymentAmountConditions: ClaimPaymentAmountCondition[];
+}
+
+// The status systems a status filter value can match in.
+const STATUS_FILTER_TAG_SYSTEMS = [
+  CLAIM_STATUS_TAG_SYSTEMS.insuranceArStatus,
+  CLAIM_STATUS_TAG_SYSTEMS.insurancePaidStatus,
+  CLAIM_STATUS_TAG_SYSTEMS.adjudicationStatus,
+  CLAIM_STATUS_TAG_SYSTEMS.patientArStatus,
+  CLAIM_STATUS_TAG_SYSTEMS.patientPaidStatus,
+  CLAIM_STATUS_TAG_SYSTEMS.nonInsuranceArStatus,
+  CLAIM_STATUS_TAG_SYSTEMS.nonInsurancePaidStatus,
+];
+
+// A tag code no claim carries: ANDed into a search, it matches nothing (e.g. "AR stage is none of
+// every stage, nor none").
+const IMPOSSIBLE_TAG_CODE = 'ottehr-no-claim-matches';
+
+const FIELD_LABELS: Record<ClaimSelectionFilterField, string> = {
+  payer: 'Payer',
+  tag: 'Tags',
+  arStage: 'AR Stage',
+  status: 'Status',
+  claimType: 'Claim Type',
+  insuranceType: 'Insurance Type',
+  service: 'Service',
+  patient: 'Patient',
+  nonInsuranceOrg: 'Non-insurance Organization',
+  renderingProvider: 'Rendering Provider',
+  billingProvider: 'Billing Provider',
+  facility: 'Facility',
+  responsibleParty: 'Responsible Party',
+  cptCode: 'CPT/HCPCS Code',
+  diagnosisCode: 'Diagnosis Code',
+  modifier: 'Modifier',
+  orderingProvider: 'Ordering Provider',
+  ndcCode: 'NDC Code',
+  placeOfService: 'Place of Service',
+};
+
+export function matchesSelection(have: Iterable<string>, op: ClaimSelectionFilterOp, wanted: string[]): boolean {
+  const values = new Set(have);
+  switch (op) {
+    case 'anyOf':
+      return wanted.some((value) => values.has(value));
+    case 'allOf':
+      return wanted.every((value) => values.has(value));
+    case 'noneOf':
+      return !wanted.some((value) => values.has(value));
+  }
+}
+
+export function compareNumber(actual: number, op: ClaimComparisonFilterOp, expected: number): boolean {
+  switch (op) {
+    case 'eq':
+      return actual === expected;
+    case 'ne':
+      return actual !== expected;
+    case 'lt':
+      return actual < expected;
+    case 'lte':
+      return actual <= expected;
+    case 'gt':
+      return actual > expected;
+    case 'gte':
+      return actual >= expected;
+  }
+}
+
+// Dollars compare in whole cents, so 0.1 + 0.2 equals 0.30.
+const toCents = (amount: number): number => Math.round(amount * 100);
+const compareAmount = (actual: number, op: ClaimComparisonFilterOp, expected: number): boolean =>
+  compareNumber(toCents(actual), op, toCents(expected));
+// Quantities may be fractional (e.g. 0.5 ML); compare them to a thousandth.
+const compareQuantity = (actual: number, op: ClaimComparisonFilterOp, expected: number): boolean =>
+  compareNumber(Math.round(actual * 1000), op, Math.round(expected * 1000));
+
+const normalizeCode = (code: string | undefined): string => (code ?? '').trim().toUpperCase();
+// ICD-10 codes are stored without the dot; accept them typed either way.
+const normalizeDiagnosisCode = (code: string | undefined): string => normalizeCode(code).replace(/[.\s]/g, '');
+// NDCs are stored as 11 plain digits; accept them typed with dashes.
+const normalizeNdc = (code: string | undefined): string => (code ?? '').replace(/\D/g, '');
+const referenceId = (reference: string | undefined): string | undefined =>
+  reference ? reference.slice(reference.lastIndexOf('/') + 1) : undefined;
+
+const codesOf = (concept: CodeableConcept | undefined, normalize = normalizeCode): string[] =>
+  (concept?.coding ?? []).map((coding) => normalize(coding.code)).filter(Boolean);
+
+// The value(s) a code-like condition matches: the picked option's code, or the typed text itself.
+const conditionCodes = (condition: ClaimSelectionCondition, normalize: (code: string) => string): string[] => [
+  ...new Set(condition.values.map((value) => normalize(value.id ?? value.label)).filter(Boolean)),
+];
+
+// The ids an entity condition matches. Matching typed names isn't supported yet: the value must be
+// one picked from the list.
+const conditionIds = (condition: ClaimSelectionCondition): string[] => {
+  const typed = condition.values.find((value) => !value.id);
+  if (typed) {
+    throw INVALID_INPUT_ERROR(
+      `Filtering ${FIELD_LABELS[condition.field]} by a typed name ("${typed.label}") is not supported yet; ` +
+        'choose one from the list'
+    );
+  }
+  return [...new Set(condition.values.map((value) => referenceId(value.id) as string))];
+};
+
+const lineCodes: Partial<Record<ClaimSelectionFilterField, (line: ClaimItem) => string[]>> = {
+  cptCode: (line) => codesOf(line.productOrService),
+  modifier: (line) => (line.modifier ?? []).flatMap((modifier) => codesOf(modifier)),
+  placeOfService: (line) => codesOf(line.locationCodeableConcept),
+  ndcCode: (line) => {
+    const ndc = readClaimItemDrug(line)?.ndc;
+    return ndc ? [normalizeNdc(ndc)] : [];
+  },
+  orderingProvider: (line) => {
+    const reference = line.extension?.find((ext) => ext.url === EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER)?.valueReference
+      ?.reference;
+    // A manually entered ordering provider is contained in the claim ("#..."), with no id to pick.
+    return reference && !reference.startsWith('#') ? [referenceId(reference) as string] : [];
+  },
+};
+
+const lineValueNormalizers: Partial<Record<ClaimSelectionFilterField, (code: string) => string>> = {
+  ndcCode: normalizeNdc,
+};
+
+// The rendering provider is the care team member in the rendering role (82); claims written before
+// roles were set have it first.
+export const claimRenderingProviderReference = (claim: Pick<Claim, 'careTeam'>): string | undefined =>
+  (
+    claim.careTeam?.find(
+      (member) =>
+        member.role?.coding?.some(
+          (coding) => coding.system === CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE && coding.code === '82'
+        )
+    ) ?? claim.careTeam?.[0]
+  )?.provider?.reference;
+
+const sourceReferenceOf: Record<ClaimSourceReferenceField, (claim: Claim) => string | undefined> = {
+  billingProvider: (claim) => claim.provider?.reference,
+  renderingProvider: claimRenderingProviderReference,
+  facility: (claim) => claim.facility?.reference,
+};
+const SOURCE_REFERENCE_ELEMENTS: Record<ClaimSourceReferenceField, string> = {
+  billingProvider: 'provider',
+  renderingProvider: 'careTeam',
+  facility: 'facility',
+};
+
+export async function compileClaimFilters({
+  oystehr,
+  params,
+  sort = '-_lastUpdated',
+}: {
+  oystehr: Oystehr;
+  params: ClaimFilterInput;
+  // Unset leaves the server's order (the search text clauses keep their own).
+  sort?: string;
+}): Promise<CompiledClaimFilters> {
+  const compiled: CompiledClaimFilters = {
+    searchParams: sort ? [{ name: '_sort', value: sort }] : [],
+    elements: [],
+    claimMatchers: [],
+    sourceReferenceConditions: [],
+    planTypeConditions: [],
+    paymentAmountConditions: [],
+  };
+  const elements = new Set<string>();
+  // The service line conditions that pick lines ("any of", and the drug quantity), which must all
+  // hold on one line: "99213 with modifier 25" doesn't match a claim whose 25 is on another line.
+  const lineMatchers: LineMatcher[] = [];
+  const pushParam = (name: string, value: string): void => {
+    compiled.searchParams.push({ name, value });
+  };
+
+  // Values within one _tag param are ORed; separate _tag params AND together, and so do :not params.
+  const pushTagCondition = (systems: string[], op: ClaimSelectionFilterOp, codes: string[]): void => {
+    const tagValues = (values: string[]): string =>
+      systems.flatMap((system) => values.map((code) => `${system}|${code}`)).join(',');
+    if (op === 'anyOf') pushParam('_tag', tagValues(codes));
+    else if (op === 'allOf') codes.forEach((code) => pushParam('_tag', tagValues([code])));
+    else codes.forEach((code) => systems.forEach((system) => pushParam('_tag:not', `${system}|${code}`)));
+  };
+
+  const pushArStageCondition = (op: ClaimSelectionFilterOp, codes: string[]): void => {
+    const system = CLAIM_STATUS_TAG_SYSTEMS.arStage;
+    const allStages: string[] = Object.values(AR_STAGE);
+    const stages = codes.filter((code) => code !== AR_STAGE_NONE);
+    const wantsNone = codes.includes(AR_STAGE_NONE);
+    if (op === 'allOf') {
+      // A claim has at most one stage, so each value is its own "any of" and they AND together.
+      codes.forEach((code) => pushArStageCondition('anyOf', [code]));
+    } else if (op === 'anyOf') {
+      if (wantsNone) {
+        // "no AR stage" = no stage tag at all, which can't be ORed with a stage tag. A claim carries
+        // at most one stage, so "none or any of the chosen stages" is "none of the other stages".
+        allStages
+          .filter((code) => !stages.includes(code))
+          .forEach((code) => pushParam('_tag:not', `${system}|${code}`));
+      } else {
+        pushTagCondition([system], 'anyOf', stages);
+      }
+    } else {
+      stages.forEach((code) => pushParam('_tag:not', `${system}|${code}`));
+      if (wantsNone) {
+        // Excluding "no AR stage" keeps only the claims in one of the stages not excluded.
+        const remaining = allStages.filter((code) => !stages.includes(code));
+        pushParam(
+          '_tag',
+          remaining.length ? remaining.map((code) => `${system}|${code}`).join(',') : `${system}|${IMPOSSIBLE_TAG_CODE}`
+        );
+      }
+    }
+  };
+
+  let conditions: ClaimFilterCondition[];
+  if ('filters' in params) {
+    conditions = params.filters;
+  } else {
+    // V1: every flat filter has a condition it stands for, except these two.
+    conditions = legacyClaimSearchParamsToConditions(params);
+    if (params.payerName && !params.payerId?.length) {
+      const result = await oystehr.rcm.listPayers({ name: params.payerName, limit: 50 });
+      const payerIds = result.data.map((p) => getPayerId(p)).filter(Boolean) as string[];
+      if (payerIds.length === 0) throw INVALID_INPUT_ERROR(`No payer matches the payer name "${params.payerName}"`);
+      pushParam('insurer', payerIds.map((id) => getPayerUrl(id)).join(','));
+    }
+    if (params.updatedBefore) pushParam('_lastUpdated', `le${params.updatedBefore}`);
+  }
+
+  for (const condition of conditions) {
+    if (isClaimSelectionCondition(condition)) {
+      await compileSelection(condition);
+    } else if (isClaimComparisonCondition(condition)) {
+      compileComparison(condition);
+    } else {
+      compileDate(condition);
+    }
+  }
+
+  if (lineMatchers.length) {
+    elements.add('item');
+    compiled.claimMatchers.push((claim) =>
+      (claim.item ?? []).some((line) => lineMatchers.every((matches) => matches(line)))
+    );
+  }
+  compiled.elements = [...elements];
+  return compiled;
+
+  async function compileSelection(condition: ClaimSelectionCondition): Promise<void> {
+    const { field, op } = condition;
+    switch (field) {
+      case 'tag':
+        return pushTagCondition(
+          [CLAIM_TAG_SYSTEM],
+          op,
+          conditionCodes(condition, (code) => code.trim())
+        );
+      case 'status':
+        return pushTagCondition(
+          STATUS_FILTER_TAG_SYSTEMS,
+          op,
+          conditionCodes(condition, (code) => code.trim())
+        );
+      case 'claimType':
+        return pushTagCondition(
+          [CODE_SYSTEM_CLAIM_TYPE],
+          op,
+          conditionCodes(condition, (code) => code.trim())
+        );
+      case 'service':
+        return pushTagCondition(
+          [CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM],
+          op,
+          conditionCodes(condition, (code) => code.trim())
+        );
+      case 'nonInsuranceOrg':
+        return pushTagCondition([CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM], op, conditionIds(condition));
+      case 'arStage':
+        return pushArStageCondition(
+          op,
+          conditionCodes(condition, (code) => code.trim())
+        );
+      case 'payer': {
+        // A business-id-shaped payer id ("OTR-...") names a custom insurance organization rather than
+        // an RCM payer — see resolvePayerIssuerFilter.
+        const issuers = [
+          ...new Set(await Promise.all(conditionIds(condition).map((id) => resolvePayerIssuerFilter(oystehr, id)))),
+        ];
+        if (op === 'anyOf') pushParam('insurer', issuers.join(','));
+        else if (op === 'allOf') issuers.forEach((issuer) => pushParam('insurer', issuer));
+        else {
+          // Not relying on insurer:not; the claim's insurer reference is the issuer filter value.
+          elements.add('insurer');
+          compiled.claimMatchers.push((claim) => !issuers.includes(claim.insurer?.reference ?? ''));
+        }
+        return;
+      }
+      case 'patient': {
+        // A picked patient matches by id, and stands for every record linked to it; a typed name
+        // matches the claim patient's name as the patient.name search does (a name part starting with
+        // it, case ignored), as the claim match search in the ERA dialogs always has.
+        const ids = [...new Set(condition.values.flatMap((v) => (v.id ? [referenceId(v.id) as string] : [])))];
+        const names = [...new Set(condition.values.flatMap((v) => (v.id ? [] : [v.label])))];
+        if (names.length && op === 'noneOf') {
+          throw INVALID_INPUT_ERROR(
+            `Excluding patients by a typed name ("${names[0]}") is not supported yet; choose one from the list`
+          );
+        }
+        if (names.length && ids.length && op === 'anyOf') {
+          // A claim's patient can't be ORed across patient and patient.name in one search.
+          throw INVALID_INPUT_ERROR(
+            'Patient "includes any of" cannot mix patients chosen from the list with typed names yet'
+          );
+        }
+        const linked = await Promise.all(ids.map((patientId) => resolveLinkedPatientIds({ oystehr, patientId })));
+        if (op === 'anyOf') {
+          if (ids.length) compiled.searchParams.push(patientSearchParam([...new Set(linked.flat())]));
+          if (names.length) pushParam('patient.name', names.join(','));
+        } else if (op === 'allOf') {
+          linked.forEach((linkedIds) => compiled.searchParams.push(patientSearchParam(linkedIds)));
+          names.forEach((name) => pushParam('patient.name', name));
+        } else {
+          const excluded = new Set(linked.flat());
+          elements.add('patient');
+          compiled.claimMatchers.push((claim) => !excluded.has(referenceId(claim.patient?.reference) ?? ''));
+        }
+        return;
+      }
+      case 'billingProvider':
+      case 'renderingProvider':
+      case 'facility':
+        conditionIds(condition);
+        elements.add(SOURCE_REFERENCE_ELEMENTS[field]);
+        compiled.sourceReferenceConditions.push(condition as ClaimSourceReferenceCondition);
+        return;
+      case 'insuranceType':
+        elements.add('insurance');
+        compiled.planTypeConditions.push(condition);
+        return;
+      case 'responsibleParty':
+        throw INVALID_INPUT_ERROR('Filtering by Responsible Party is not supported yet');
+      case 'diagnosisCode': {
+        const wanted = conditionCodes(condition, normalizeDiagnosisCode);
+        elements.add('diagnosis');
+        compiled.claimMatchers.push((claim) =>
+          matchesSelection(
+            (claim.diagnosis ?? []).flatMap((dx) => codesOf(dx.diagnosisCodeableConcept, normalizeDiagnosisCode)),
+            op,
+            wanted
+          )
+        );
+        return;
+      }
+      case 'cptCode':
+      case 'modifier':
+      case 'placeOfService':
+      case 'ndcCode':
+      case 'orderingProvider': {
+        const valuesOf = lineCodes[field] as (line: ClaimItem) => string[];
+        const wanted =
+          field === 'orderingProvider'
+            ? conditionIds(condition)
+            : conditionCodes(condition, lineValueNormalizers[field] ?? normalizeCode);
+        if (op === 'anyOf') {
+          lineMatchers.push((line) => matchesSelection(valuesOf(line), 'anyOf', wanted));
+        } else {
+          // "All of" may be spread over the lines; "none of" holds when no line has any.
+          elements.add('item');
+          compiled.claimMatchers.push((claim) => matchesSelection((claim.item ?? []).flatMap(valuesOf), op, wanted));
+        }
+        return;
+      }
+    }
+  }
+
+  function compileComparison(condition: ClaimComparisonCondition): void {
+    const { field, op, value } = condition;
+    if (field === 'billed') {
+      elements.add('total');
+      compiled.claimMatchers.push((claim) => compareAmount(claim.total?.value ?? 0, op, value));
+    } else if (field === 'drugQuantity') {
+      lineMatchers.push((line) => {
+        const drug = readClaimItemDrug(line);
+        return !!drug && compareQuantity(drug.quantity, op, value);
+      });
+    } else {
+      // The payment amounts need the claim's billed total and its encounter identifier (patient
+      // payments are keyed by it).
+      elements.add('total');
+      elements.add('identifier');
+      compiled.paymentAmountConditions.push(condition as ClaimPaymentAmountCondition);
+    }
+  }
+
+  function compileDate(condition: ClaimDateCondition): void {
+    const { field, op, date, from, to } = condition;
+    if (field === 'createdDate') {
+      if (op === 'on') pushParam('created', `eq${date}`);
+      else if (op === 'before') pushParam('created', `lt${date}`);
+      else if (op === 'after') pushParam('created', `gt${date}`);
+      else {
+        if (from) pushParam('created', `ge${from}`);
+        if (to) pushParam('created', `le${to}`);
+      }
+      return;
+    }
+    // Claim has no search parameter for its service date.
+    CLAIM_SERVICE_DATE_ELEMENTS.forEach((element) => elements.add(element));
+    if (op === 'between') {
+      compiled.claimMatchers.push((claim) => claimMatchesServiceDateRange(claim, from, to));
+      return;
+    }
+    const day = toServiceDay(date);
+    if (!day) throw INVALID_INPUT_ERROR(`"${date}" is not a valid service date`);
+    compiled.claimMatchers.push((claim) => {
+      const serviceDay = toServiceDay(getClaimServiceDay(claim));
+      if (!serviceDay) return false;
+      if (op === 'on') return serviceDay === day;
+      return op === 'before' ? serviceDay < day : serviceDay > day;
+    });
+  }
+}
+
+// Whether the filters need the matches scanned rather than paged by the server.
+export const hasInMemoryClaimFilters = (compiled: CompiledClaimFilters): boolean =>
+  compiled.claimMatchers.length > 0 ||
+  compiled.sourceReferenceConditions.length > 0 ||
+  compiled.planTypeConditions.length > 0 ||
+  compiled.paymentAmountConditions.length > 0;
+
+export const claimMatchesCompiledFilters = (claim: Claim, compiled: CompiledClaimFilters): boolean =>
+  compiled.claimMatchers.every((matches) => matches(claim));
+
+const SOURCE_REFERENCE_CHUNK_SIZE = 100;
+const SOURCE_REFERENCE_CONCURRENCY = 4;
+
+/**
+ * For each reference ("Practitioner/abc"), the ids it stands for: its own, and when it points at a
+ * billing working copy, the id of the resource it was copied from. Claims snapshot their providers
+ * and facility into working copies, so a provider picked from the list matches through its copies.
+ */
+export async function resolveReferenceSourceIds(
+  oystehr: Oystehr,
+  references: string[]
+): Promise<Map<string, string[]>> {
+  const idsByType = new Map<string, Set<string>>();
+  references.forEach((reference) => {
+    const [type, id] = reference.split('/');
+    if (!type || !id || reference.split('/').length !== 2) return;
+    idsByType.set(type, (idsByType.get(type) ?? new Set()).add(id));
+  });
+
+  const chunks: { type: string; ids: string[] }[] = [];
+  idsByType.forEach((ids, type) => {
+    const list = [...ids];
+    for (let start = 0; start < list.length; start += SOURCE_REFERENCE_CHUNK_SIZE) {
+      chunks.push({ type, ids: list.slice(start, start + SOURCE_REFERENCE_CHUNK_SIZE) });
+    }
+  });
+  const resources = (
+    await mapWithConcurrency(chunks, SOURCE_REFERENCE_CONCURRENCY, ({ type, ids }) =>
+      getAllFhirSearchPages<FhirResource>(
+        {
+          resourceType: type as FhirResource['resourceType'],
+          params: [
+            { name: '_id', value: ids.join(',') },
+            { name: '_elements', value: 'id,extension' },
+          ],
+        },
+        oystehr,
+        ids.length
+      )
+    )
+  ).flat();
+
+  const sourceIdByReference = new Map<string, string | undefined>(
+    resources.map((resource) => [
+      `${resource.resourceType}/${resource.id}`,
+      'extension' in resource ? copySourceId(resource) : undefined,
+    ])
+  );
+  return new Map(
+    references.map((reference) => {
+      const ownId = referenceId(reference) as string;
+      const sourceId = sourceIdByReference.get(reference);
+      return [reference, sourceId ? [ownId, sourceId] : [ownId]];
+    })
+  );
+}
+
+// The most claims the payment amount conditions read payments for. Each claim takes a share of four
+// batched searches; matches beyond this are dropped and the result is flagged incomplete.
+export const CLAIM_PAYMENT_FILTER_LIMIT = 2000;
+const PAYMENT_FILTER_CHUNK_SIZE = 200;
+const PAYMENT_FILTER_CONCURRENCY = 2;
+
+type PaymentAmounts = Record<ClaimPaymentAmountField, number | null>;
+
+async function fetchClaimPaymentAmounts(oystehr: Oystehr, claims: Claim[]): Promise<Map<string, PaymentAmounts>> {
+  const claimIds = claims.map((claim) => claim.id).filter((id): id is string => !!id);
+  const [claimResponsesByClaimId, patientPaidByClaimId, writeOffs, nioPaidByClaimId] = await Promise.all([
+    fetchClaimResponsesByClaimIds(oystehr, claimIds),
+    fetchPatientPaidByClaimId({ oystehr, claims }),
+    fetchWriteOffsByClaimIds(oystehr, claimIds),
+    fetchNioPaidByClaimId(oystehr, claimIds),
+  ]);
+  return new Map(
+    claims.map((claim) => {
+      const id = claim.id ?? '';
+      const payments = summarizeClaimPayments(
+        claimResponsesByClaimId.get(id) ?? [],
+        claim.total?.value ?? 0,
+        patientPaidByClaimId.get(id) ?? 0,
+        sumWriteOffs(writeOffs.get(id) ?? []),
+        nioPaidByClaimId.get(id) ?? 0
+      );
+      return [
+        id,
+        {
+          allowed: payments.allowed,
+          insurancePaid: payments.insurancePaid,
+          patientPaid: payments.patientPaid,
+          // Unknown until a remit reports it; an unknown amount matches no comparison.
+          patientResponsibility: payments.patientResp,
+          claimBalance: payments.balance,
+        },
+      ];
+    })
+  );
+}
+
+/**
+ * Applies the stage 2 matchers and the stage 3 lookups to scanned claims (which must carry
+ * `compiled.elements`), keeping their order. `incomplete` reports claims left unchecked because the
+ * payment amount conditions hit CLAIM_PAYMENT_FILTER_LIMIT.
+ */
+export async function applyInMemoryClaimFilters<T extends Claim>({
+  oystehr,
+  claims,
+  compiled,
+}: {
+  oystehr: Oystehr;
+  claims: T[];
+  compiled: CompiledClaimFilters;
+}): Promise<{ claims: T[]; incomplete: boolean }> {
+  let kept = claims.filter((claim) => claimMatchesCompiledFilters(claim, compiled));
+  let incomplete = false;
+
+  if (kept.length && compiled.sourceReferenceConditions.length) {
+    const references = new Set<string>();
+    kept.forEach((claim) =>
+      compiled.sourceReferenceConditions.forEach((condition) => {
+        const reference = sourceReferenceOf[condition.field](claim);
+        if (reference) references.add(reference);
+      })
+    );
+    const idsByReference = await resolveReferenceSourceIds(oystehr, [...references]);
+    kept = kept.filter((claim) =>
+      compiled.sourceReferenceConditions.every((condition) => {
+        const reference = sourceReferenceOf[condition.field](claim);
+        const have = reference ? idsByReference.get(reference) ?? [] : [];
+        return matchesSelection(have, condition.op, conditionIds(condition));
+      })
+    );
+  }
+
+  if (kept.length && compiled.planTypeConditions.length) {
+    const planTypeByClaim = await fetchPrimaryPlanTypes({ oystehr, claims: kept });
+    kept = kept.filter((claim) => {
+      const planType = planTypeByClaim.get(claim);
+      return compiled.planTypeConditions.every((condition) =>
+        matchesSelection(
+          planType ? [planType] : [],
+          condition.op,
+          conditionCodes(condition, (code) => code.trim())
+        )
+      );
+    });
+  }
+
+  if (kept.length && compiled.paymentAmountConditions.length) {
+    if (kept.length > CLAIM_PAYMENT_FILTER_LIMIT) {
+      console.warn(
+        `Claim payment amount filters hit the ${CLAIM_PAYMENT_FILTER_LIMIT} claim limit; ` +
+          `${kept.length - CLAIM_PAYMENT_FILTER_LIMIT} claim(s) left unchecked`
+      );
+      kept = kept.slice(0, CLAIM_PAYMENT_FILTER_LIMIT);
+      incomplete = true;
+    }
+    const chunks: T[][] = [];
+    for (let start = 0; start < kept.length; start += PAYMENT_FILTER_CHUNK_SIZE) {
+      chunks.push(kept.slice(start, start + PAYMENT_FILTER_CHUNK_SIZE));
+    }
+    const amountMaps = await mapWithConcurrency(chunks, PAYMENT_FILTER_CONCURRENCY, (chunk) =>
+      fetchClaimPaymentAmounts(oystehr, chunk)
+    );
+    const amountsByClaimId = new Map(amountMaps.flatMap((map) => [...map]));
+    kept = kept.filter((claim) => {
+      const amounts = amountsByClaimId.get(claim.id ?? '');
+      return compiled.paymentAmountConditions.every((condition) => {
+        const actual = amounts?.[condition.field];
+        return actual !== null && actual !== undefined && compareAmount(actual, condition.op, condition.value);
+      });
+    });
+  }
+
+  return { claims: kept, incomplete };
+}
+
+/**
+ * Every claim a claims list search matches, as the scan fields only (id, meta, plus what the
+ * in-memory filters read, and dates and total when asked for) — for when the matches can't be paged
+ * by the server: a search text, an in-memory filter, a sort with no search parameter, or a sum across
+ * all matches. Bounded by the scan limits, so `incomplete` reports whether claims were left out.
+ */
+export async function scanMatchingClaims({
+  oystehr,
+  params,
+  compiled,
+  withServiceDate,
+  withTotal,
+}: {
+  oystehr: Oystehr;
+  // patientNameOnly is V1's: V2 searches a patient name with a patient filter instead.
+  params: { searchText?: string; patientNameOnly?: boolean };
+  compiled: CompiledClaimFilters;
+  withServiceDate?: boolean;
+  withTotal?: boolean;
+}): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
+  const matched = params.searchText
+    ? await searchClaimsBySearchText({
+        oystehr,
+        searchText: params.searchText,
+        filterParams: compiled.searchParams,
+        withServiceDateElements: Boolean(withServiceDate),
+        withTotalElements: withTotal,
+        extraElements: compiled.elements,
+        patientNameOnly: params.patientNameOnly,
+      })
+    : await scanClaimIds({
+        oystehr,
+        params: compiled.searchParams,
+        maxMatches: CLAIM_SCAN_MATCH_LIMIT,
+        withServiceDate: Boolean(withServiceDate),
+        withTotal,
+        extraElements: compiled.elements,
+      });
+  const filtered = await applyInMemoryClaimFilters({ oystehr, claims: matched.claims, compiled });
+  return {
+    claims: filtered.claims,
+    incomplete: matched.incomplete || filtered.incomplete,
+  };
+}

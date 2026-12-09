@@ -6,7 +6,7 @@ import {
   EXPORT_CLAIMS_INCOMPLETE_CODE,
   EXPORT_CLAIMS_MATCH_LIMIT,
 } from 'utils/lib/types/data/billing/billing.constants';
-import { ExportBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
+import { ExportBillingClaimsInput, ExportBillingClaimsRequest } from 'utils/lib/types/data/billing/billing.schemas';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLAIM_SEARCH_TEXT_MATCH_LIMIT } from '../../../src/billing/claim-search';
@@ -120,7 +120,7 @@ const patient = {
   ],
 } as Resource;
 
-const makeTask = (filters: ExportBillingClaimsInput): Task =>
+const makeTask = (filters: ExportBillingClaimsRequest): Task =>
   ({
     resourceType: 'Task',
     id: 'task-1',
@@ -375,8 +375,10 @@ describe('sub-export-billing-claims-csv', () => {
   });
 
   it('drops claims outside the service date range', async () => {
+    // A service date has no search parameter, so the export scans for the matches (as the list does)
+    // and hydrates only those.
     stubSearches({
-      claimPages: [[servicedOn('in-range', '2026-01-15'), servicedOn('out-of-range', '2026-03-01'), patient]],
+      searchTextMatches: [servicedOn('in-range', '2026-01-15'), servicedOn('out-of-range', '2026-03-01')] as Claim[],
     });
 
     await runExport(
@@ -389,6 +391,30 @@ describe('sub-export-billing-claims-csv', () => {
     const csv = await uploadedCsv();
     expect(csv).toContain('in-range');
     expect(csv).not.toContain('out-of-range');
+    const hydration = claimSearches().find((search) => search.params.some((param: any) => param.name === '_id'));
+    expect(hydration.params).toContainEqual({ name: '_id', value: 'in-range' });
+  });
+
+  it('exports a V2 request, applying its filters', async () => {
+    stubSearches({
+      searchTextMatches: [
+        makeClaim('big', { total: { value: 500, currency: 'USD' } }),
+        makeClaim('small', { total: { value: 5, currency: 'USD' } }),
+      ],
+    });
+
+    await runExport(makeTask({ filters: [{ field: 'billed', op: 'gte', value: 100 }], columns: ['claimId'] }));
+
+    expect(await csvRows()).toEqual(['Claim ID', 'big']);
+  });
+
+  it('refuses a V2 Task that also carries V1 filters', async () => {
+    stubSearches({ claimPages: [[makeClaim('claim-1'), patient]] });
+
+    await expect(
+      runExport(makeTask({ filters: [], tag: ['urgent'] } as unknown as ExportBillingClaimsRequest))
+    ).rejects.toBeDefined();
+    expect(mockOystehrClient.z3.uploadFile).not.toHaveBeenCalled();
   });
 
   it('refuses a Task carrying filters the claims list would not accept', async () => {
