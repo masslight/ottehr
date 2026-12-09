@@ -15,18 +15,13 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import {
-  DataGridPro,
-  GridColDef,
-  GridRenderCellParams,
-  GridToolbarContainer,
-  GridToolbarExport,
-} from '@mui/x-data-grid-pro';
 import { useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ROUTER_PATH } from 'src/features/visits/in-person/routing/routesInPerson';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableCellParams, DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import { getEncountersReport } from '../../api/api';
@@ -297,24 +292,14 @@ export default function IncompleteEncounters(): React.ReactElement {
     void refetch();
   };
 
-  // Custom toolbar component with export functionality
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'incomplete-encounters-report' }} />
-      </GridToolbarContainer>
-    );
-  };
-
-  const columns: GridColDef[] = useMemo(
+  const columns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'appointmentId',
         headerName: 'Appointment ID',
         width: 320,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const appointmentId = params.value;
 
           const linkPath = `/in-person/${appointmentId}/${ROUTER_PATH.REVIEW_AND_SIGN}`;
@@ -340,8 +325,7 @@ export default function IncompleteEncounters(): React.ReactElement {
         headerName: 'Status',
         width: 160,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => (
+        renderCell: (params: DataTableCellParams) => (
           <Chip
             label={params.value}
             color={getStatusColor(params.value as VisitStatusLabel)}
@@ -355,8 +339,7 @@ export default function IncompleteEncounters(): React.ReactElement {
         headerName: 'Appointment Time',
         width: 180,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const visitType = params.row.visitType;
           const locationId = params.row.locationId;
           const appointmentTime = params.value;
@@ -518,7 +501,8 @@ export default function IncompleteEncounters(): React.ReactElement {
         </Box>
 
         <Paper sx={{ height: 600, width: '100%' }}>
-          <DataGridPro
+          <DataTable
+            columnMenu
             rows={encounters}
             columns={columns}
             getRowId={(row) => row.appointmentId}
@@ -532,16 +516,13 @@ export default function IncompleteEncounters(): React.ReactElement {
               },
             }}
             pageSizeOptions={[10, 25, 50, 100]}
-            slots={{
-              toolbar: CustomToolbar,
-            }}
-            disableRowSelectionOnClick
+            toolbar={{ columns: true, filters: true, csvExport: { fileName: 'incomplete-encounters-report' } }}
             sx={{
-              '& .MuiDataGrid-cell': {
+              '& .DataTable-cell': {
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               },
-              '& .MuiDataGrid-columnHeaderTitle': {
+              '& .DataTable-columnHeaderTitle': {
                 fontWeight: 600,
               },
             }}

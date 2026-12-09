@@ -16,7 +16,8 @@ const CANCELLABLE_STATUSES = ['draft', 'requested'];
 
 export async function listOutreachTasks(
   oystehr: Oystehr,
-  params: ListOutreachTasksInput
+  params: ListOutreachTasksInput,
+  taskCodeSystem: string = OUTREACH_ACTION_TYPE_SYSTEM
 ): Promise<ListOutreachTasksResponse> {
   const statusFilter = params.status || 'draft,requested,in-progress,completed,on-hold,cancelled';
   const pageSize = Math.min(Math.max(Number(params.pageSize) || 25, 1), 100);
@@ -74,7 +75,7 @@ export async function listOutreachTasks(
   }
 
   if (actionTypeFilter) {
-    const codeTokens = actionTypeFilter.split(',').map((at) => `${OUTREACH_ACTION_TYPE_SYSTEM}|${at}`);
+    const codeTokens = actionTypeFilter.split(',').map((at) => `${taskCodeSystem}|${at}`);
     baseSearchParams.push({ name: 'code', value: codeTokens.join(',') });
   }
 

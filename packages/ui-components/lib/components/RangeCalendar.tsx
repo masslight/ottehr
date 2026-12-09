@@ -1,12 +1,13 @@
 import { alpha, Box } from '@mui/material';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { DateCalendar, LocalizationProvider, PickersDay, PickersDayProps } from '@mui/x-date-pickers-pro';
+import { DateCalendar } from '@mui/x-date-pickers/DateCalendar';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { PickersDay, PickersDayProps } from '@mui/x-date-pickers/PickersDay';
 import { DateTime } from 'luxon';
-import React, { useEffect, useState } from 'react';
-import { dataTestIds } from 'src/constants/data-test-ids';
+import React, { useEffect, useMemo, useState } from 'react';
 
-// MUI 6's `DateRangeCalendar` has no month view and sizes its days differently from `DateCalendar`,
-// so range selection is built on `DateCalendar` here instead. The switcher opens the first view.
+// MUI X's own range calendar needs the paid Pro licence, so range selection is built on the free
+// `DateCalendar` here. The switcher opens the first view.
 const CALENDAR_VIEWS = ['month', 'day'] as const;
 
 const BAND_START = { borderTopLeftRadius: '50%', borderBottomLeftRadius: '50%' } as const;
@@ -79,11 +80,6 @@ const RangeDay: React.FC<PickersDayProps<DateTime>> = (dayProps) => {
 
 const DAY_SLOTS = { day: RangeDay } as const;
 
-// Puts a stable test id on every day cell so tests can click a specific date directly.
-const withDayTestId = (ownerState: { day: DateTime }): Record<string, string> => ({
-  'data-testid': dataTestIds.dashboard.datePickerDay(ownerState.day.toISODate() ?? ''),
-});
-
 type Props = {
   /** The committed selection, shown as the highlighted day or range. */
   value: [DateTime | null, DateTime | null];
@@ -93,13 +89,24 @@ type Props = {
   maxRangeDays?: number;
   /** Called once a complete selection has been picked; a single date reports the same day twice. */
   onComplete: (from: DateTime, to: DateTime) => void;
+  /** Called in range mode when a start date is staged and the end date is still to be picked. */
+  onStart?: (from: DateTime) => void;
+  /** Test id for a day cell, given its ISO date, so tests can click a specific date directly. */
+  dayTestId?: (isoDate: string) => string;
 };
 
 /**
- * Calendar behind the tracking board date filter. One click picks a day; in range mode the first
+ * A calendar for picking a day or a range of days. One click picks a day; in range mode the first
  * click stages a start and the second completes the range, so only complete ranges are reported.
  */
-export const RangeCalendar: React.FC<Props> = ({ value: [dateFrom, dateTo], rangeMode, maxRangeDays, onComplete }) => {
+export const RangeCalendar: React.FC<Props> = ({
+  value: [dateFrom, dateTo],
+  rangeMode,
+  maxRangeDays,
+  onComplete,
+  onStart,
+  dayTestId,
+}) => {
   // Set while the end date is being picked; until then the committed range stays highlighted.
   const [pendingStart, setPendingStart] = useState<DateTime | null>(null);
   // The date the calendar is built around: what its month view and navigation work from.
@@ -125,8 +132,13 @@ export const RangeCalendar: React.FC<Props> = ({ value: [dateFrom, dateTo], rang
     if (pendingStart == null || day < pendingStart) {
       setPendingStart(day);
       setHovered(null);
+      onStart?.(day);
       return;
     }
+    // The range is complete: it shows as the committed value from here on, and the next click
+    // starts a new one.
+    setPendingStart(null);
+    setHovered(null);
     onComplete(pendingStart, day);
   };
 
@@ -137,6 +149,18 @@ export const RangeCalendar: React.FC<Props> = ({ value: [dateFrom, dateTo], rang
       ? { start: pendingStart, end: null, hovered, onHover: setHovered }
       : // Nothing to preview without a staged start, so hovering is not tracked at all.
         { start: dateFrom, end: dateTo, hovered: null };
+
+  const daySlotProps = useMemo(
+    () =>
+      dayTestId
+        ? {
+            day: (ownerState: { day: DateTime }): Record<string, string> => ({
+              'data-testid': dayTestId(ownerState.day.toISODate() ?? ''),
+            }),
+          }
+        : undefined,
+    [dayTestId]
+  );
 
   return (
     <LocalizationProvider dateAdapter={AdapterLuxon}>
@@ -157,7 +181,7 @@ export const RangeCalendar: React.FC<Props> = ({ value: [dateFrom, dateTo], rang
           // While the end date is being picked, cap it so the range cannot exceed the server-side limit.
           maxDate={maxRangeDays != null && pendingStart != null ? pendingStart.plus({ days: maxRangeDays }) : undefined}
           slots={DAY_SLOTS}
-          slotProps={{ day: withDayTestId }}
+          slotProps={daySlotProps}
         />
       </DayContext.Provider>
     </LocalizationProvider>

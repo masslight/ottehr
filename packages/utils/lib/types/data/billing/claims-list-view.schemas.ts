@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import { CODE_SYSTEM_CLAIM_TYPE_CODE_NAMES } from '../../../helpers/rcm/constants';
 import { ClaimSortSchema, ClaimTagMatchSchema, ExportBillingClaimsInput } from './billing.schemas';
+import {
+  ClaimsListColumnId,
+  isClaimsListColumnVisible,
+  normalizeClaimsListColumnVisibility,
+  orderClaimsListColumns,
+} from './claims-list-columns';
 
-// A view of the claims list: the filters that pick its claims and the grid layout (column order,
-// sort) they're shown in — what the claims list screen edits, and what can be kept to open it again.
+// A view of the claims list: the filters that pick its claims and the grid layout (which columns,
+// in what order, sorted how) they're shown in — what the claims list screen edits, and what can be
+// kept to open it again.
 
 const nonEmptyString = z.string().trim().min(1);
 const stringList = z.array(nonEmptyString);
@@ -39,9 +46,12 @@ export const ClaimsListFiltersSchema = z.object({
 });
 
 // How the claims grid is laid out. Columns missing from columnOrder (e.g. added after the layout was
-// kept) keep their default place after the ordered ones.
+// kept) keep their default place after the ordered ones. columnVisibility holds only the columns
+// shown or hidden against their default (see ./claims-list-columns.ts); it takes any column id, so a
+// kept layout naming a column since removed still loads, and that id is ignored.
 export const ClaimsListLayoutSchema = z.object({
   columnOrder: stringList.optional(),
+  columnVisibility: z.record(z.string(), z.boolean()).optional(),
   sort: ClaimSortSchema.optional(),
 });
 
@@ -99,10 +109,19 @@ export function normalizeClaimsListFilters(filters: ClaimsListFilters): ClaimsLi
 }
 
 export function normalizeClaimsListLayout(layout: ClaimsListLayout): ClaimsListLayout {
+  const columnVisibility = normalizeClaimsListColumnVisibility(layout.columnVisibility);
   return {
     ...(layout.columnOrder?.length ? { columnOrder: layout.columnOrder } : {}),
+    ...(Object.keys(columnVisibility).length ? { columnVisibility } : {}),
     ...(layout.sort ? { sort: { field: layout.sort.field, direction: layout.sort.direction } } : {}),
   };
+}
+
+// The columns the layout shows, in the order it shows them: what the claims export writes.
+export function shownClaimsListColumnIds(layout: ClaimsListLayout): ClaimsListColumnId[] {
+  return orderClaimsListColumns(layout.columnOrder)
+    .filter((column) => isClaimsListColumnVisible(column, layout.columnVisibility))
+    .map((column) => column.id);
 }
 
 // Whether two views show the same claims the same way (e.g. to tell a kept view has unsaved changes).
