@@ -26,20 +26,6 @@ vi.mock('../../src/layout/PageContainer', () => ({
   default: ({ children }: { children: ReactNode }) => <div data-testid="page-container">{children}</div>,
 }));
 
-vi.mock('@mui/x-data-grid-pro', () => ({
-  DataGridPro: ({ rows, loading }: { rows: unknown[]; loading: boolean }) => (
-    <div data-testid="data-grid" data-loading={loading} data-row-count={rows.length}>
-      {rows.map((row: any) => (
-        <div key={row.appointmentId} data-testid={`row-${row.appointmentId}`}>
-          {row.patientName}
-        </div>
-      ))}
-    </div>
-  ),
-  GridToolbarContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  GridToolbarExport: () => <button>Export</button>,
-}));
-
 // ============================================================================
 // HELPERS
 // ============================================================================
@@ -124,8 +110,7 @@ describe('CompleteEncounters page', () => {
       </Wrapper>
     );
 
-    const grid = screen.getByTestId('data-grid');
-    expect(grid.getAttribute('data-loading')).toBe('true');
+    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('renders encounter rows when data is loaded', async () => {
@@ -138,8 +123,8 @@ describe('CompleteEncounters page', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('row-appt-001')).toBeDefined();
-      expect(screen.getByTestId('row-appt-002')).toBeDefined();
+      expect(document.querySelector('tr[data-id="appt-001"]')).not.toBeNull();
+      expect(document.querySelector('tr[data-id="appt-002"]')).not.toBeNull();
     });
 
     expect(screen.getByText('Alice Smith')).toBeDefined();
@@ -183,8 +168,7 @@ describe('CompleteEncounters page', () => {
       </Wrapper>
     );
 
-    // The date range select combobox should be present
-    expect(screen.getByRole('combobox')).toBeDefined();
+    expect(screen.getByRole('combobox', { name: /Date Range/ })).toHaveTextContent('Today');
   });
 
   it('shows custom date picker when custom date range is selected', async () => {
@@ -198,7 +182,7 @@ describe('CompleteEncounters page', () => {
     );
 
     // Open the date range select
-    const select = screen.getByRole('combobox');
+    const select = screen.getByRole('combobox', { name: /Date Range/ });
     await user.click(select);
 
     // Click "Custom Date Range"
@@ -218,7 +202,7 @@ describe('CompleteEncounters page', () => {
 // ============================================================================
 
 // Import the filter operator logic by re-implementing its behavior for testing.
-// These tests verify the core date filtering logic used in the DataGrid column.
+// These tests verify the core date filtering logic used in the table column.
 import { DateTime } from 'luxon';
 
 const parseIso = (iso: string): DateTime => DateTime.fromISO(iso);

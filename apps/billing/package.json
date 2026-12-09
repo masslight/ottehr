@@ -1,6 +1,6 @@
 {
   "name": "billing-ui",
-  "version": "1.49.3",
+  "version": "1.49.5",
   "private": true,
   "type": "module",
   "engines": {
@@ -45,9 +45,6 @@
   "dependencies": {
     "@mui/icons-material": "^7.3.11",
     "@mui/lab": "^7.0.1-beta.25",
-    "@mui/x-data-grid-pro": "^7.29.13",
-    "@mui/x-date-pickers-pro": "^7.29.4",
-    "@mui/x-license": "^7.29.1",
     "@stripe/react-stripe-js": "^3.0.0",
     "@stripe/stripe-js": "^3.5.0",
     "csv-parse": "^6.2.1",

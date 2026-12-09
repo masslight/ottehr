@@ -65,6 +65,8 @@ import {
   ALLOWED_ACTIONS,
   ALLOWED_TIME_UNITS,
   buildDefaultConfig,
+  dayChipBackground,
+  dayChipTextColor,
   DEFAULT_EMAIL_TEMPLATE,
   DEFAULT_SMS_TEMPLATE,
   DIRECTION_LABELS,
@@ -74,6 +76,7 @@ import {
   SUPPORTS_DIRECTION,
   TIME_UNIT_LABELS,
   TRIGGER_EVENT_LABELS,
+  triggerToDayEquivalent,
 } from 'utils/lib/helpers/rcm/scheduled-outreach-config';
 import {
   ActionType,
@@ -225,28 +228,6 @@ const OUTREACH_CRON_ZAMBDAS: CronZambdaInfo[] = [
     hours: null,
   },
 ];
-
-/** Normalise a trigger offset to a day-equivalent value for colour selection. */
-function triggerToDayEquivalent(trigger: OutreachAction['trigger']): number {
-  const unit = trigger.timeUnit || 'days';
-  if (unit === 'hours') return trigger.daysAfter / 24;
-  if (unit === 'minutes') return trigger.daysAfter / 1440;
-  return trigger.daysAfter;
-}
-
-/** Returns a gradient background from light green (day 0) to light purple (day 90+). */
-function dayChipBackground(trigger: OutreachAction['trigger']): string {
-  const t = Math.min(triggerToDayEquivalent(trigger) / 90, 1);
-  // Interpolate HSL: green (140°) → purple (280°)
-  const h = Math.round(140 + t * 140);
-  return `hsl(${h}, 60%, 90%)`;
-}
-
-function dayChipTextColor(trigger: OutreachAction['trigger']): string {
-  const t = Math.min(triggerToDayEquivalent(trigger) / 90, 1);
-  const h = Math.round(140 + t * 140);
-  return `hsl(${h}, 50%, 30%)`;
-}
 
 /** Formats the trigger timing for display in chips and summaries. */
 function formatTriggerTiming(trigger: OutreachAction['trigger']): { chipLabel: string; afterLabel: string } {
