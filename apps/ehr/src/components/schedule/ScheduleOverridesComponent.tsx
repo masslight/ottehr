@@ -10,6 +10,7 @@ import {
   MenuItem,
   Paper,
   Select,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -28,6 +29,7 @@ import {
 import { HourOfDay, ScheduleExtension, ScheduleOverrideDay, ScheduleOverrides } from 'utils/lib/utils/scheduleUtils';
 import { HoursRangesEditor } from '../../features/provider-schedule/components/HoursRangesEditor';
 import { hasBadRanges, mergeRanges } from '../../features/provider-schedule/scheduleModel';
+import { DateTimeBlank, Sentence } from '../../features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { datesCompareFn, OVERRIDE_DATE_FORMAT } from '../../helpers/formatDateTime';
 import { Closure, ClosureType, Day, DOW } from '../../types/types';
 import DateSearch from '../DateSearch';
@@ -91,6 +93,40 @@ export function ScheduleOverridesComponent({
       )),
     []
   );
+
+  // Moving an override to another date starts it from that weekday's normal hours.
+  const changeDate = (dateString: string, date: DateTime | null): void => {
+    const overridesTemp = { ...overrides };
+    const dateFormatted = date?.isValid ? date.toLocaleString(DateTime.DATE_SHORT) : undefined;
+    if (dateFormatted) {
+      const schedule = model.schedule;
+      const currentDayOfWeek = date?.toFormat('cccc').toLowerCase() as DOW;
+      const currentDayInfo = currentDayOfWeek && schedule?.[currentDayOfWeek as DOW];
+      if (currentDayInfo && isProvider) {
+        overridesTemp[dateFormatted] = providerDay(currentDayInfo.workingDay ? effectiveDayRanges(currentDayInfo) : []);
+      } else if (currentDayInfo) {
+        overridesTemp[dateFormatted] = {
+          open: currentDayInfo.open,
+          close: currentDayInfo.close,
+          openingBuffer: currentDayInfo.openingBuffer,
+          closingBuffer: currentDayInfo.closingBuffer,
+          hours: currentDayInfo.hours || [],
+        };
+      } else {
+        overridesTemp[dateFormatted] = overridesTemp[dateString];
+      }
+      delete overridesTemp[dateString];
+    }
+    setOverrides(overridesTemp);
+  };
+
+  const removeOverride = (dateString: string): void => {
+    const overridesTemp = { ...overrides };
+    delete overridesTemp[dateString];
+    setOverrides(overridesTemp);
+  };
+
+  const sortedDates = Object.keys(overrides ?? {}).sort(datesCompareFn(OVERRIDE_DATE_FORMAT));
 
   const handleOverridesSave = (event: any): void => {
     event.preventDefault();
@@ -188,90 +224,79 @@ export function ScheduleOverridesComponent({
             {/* Schedule overrides table */}
             {/* Headers: Date, From, Opening buffer, To, Closing Buffer, Capacity, Trash */}
 
-            <Table sx={{ marginTop: 3, tableLayout: 'fixed' }}>
-              <TableHead>
-                {isProvider ? (
-                  <TableRow key="headRow" sx={{ height: '40px' }}>
-                    <TableCell sx={{ fontWeight: 'bold', width: '25%' }}>Date</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold' }}>Hours</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '8%' }}>Delete</TableCell>
-                  </TableRow>
-                ) : (
-                  <TableRow key="headRow" sx={{ height: '40px' }}>
-                    <TableCell sx={{ fontWeight: 'bold', width: '19%' }}>Date</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Open</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Opening buffer</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Close</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Closing buffer</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '17%' }}>Capacity</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '6%' }}>Delete</TableCell>
-                  </TableRow>
-                )}
-              </TableHead>
-              <TableBody>
-                {overrides &&
-                  Object.keys(overrides)
-                    .sort(datesCompareFn(OVERRIDE_DATE_FORMAT))
-                    .map((dateString) => (
+            {isProvider ? (
+              // Provider overrides read as sentences, like their hours: "On [date]" and its hours under it.
+              <Stack spacing={2} sx={{ marginTop: 3 }} data-testid="provider-overrides">
+                {sortedDates.map((dateString) => {
+                  const date = DateTime.fromFormat(dateString, 'D');
+                  return (
+                    <Box key={`override-${dateString}`}>
+                      <Box sx={{ width: 'fit-content', maxWidth: '100%' }}>
+                        <Sentence onRemove={() => removeOverride(dateString)} removeLabel="Remove this override">
+                          On{' '}
+                          <DateTimeBlank
+                            kind="date"
+                            label="Date"
+                            value={date.isValid ? date : null}
+                            onChange={(next) => changeDate(dateString, next)}
+                            readOnly={false}
+                            need
+                          />
+                        </Sentence>
+                      </Box>
+                      <Box sx={{ pl: 3, mt: 0.5 }}>
+                        <HoursRangesEditor
+                          ranges={rowsOf(overrides![dateString])}
+                          onChange={(next) =>
+                            setOverrides((prev) => ({
+                              ...(prev ?? {}),
+                              [dateString]: makeProviderOverrideDay(next),
+                            }))
+                          }
+                          onNotWorking={() =>
+                            setOverrides((prev) => ({ ...(prev ?? {}), [dateString]: makeProviderOverrideDay([]) }))
+                          }
+                        />
+                      </Box>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            ) : (
+              <Table sx={{ marginTop: 3, tableLayout: 'fixed' }}>
+                <TableHead>
+                  {
+                    <TableRow key="headRow" sx={{ height: '40px' }}>
+                      <TableCell sx={{ fontWeight: 'bold', width: '19%' }}>Date</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Open</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Opening buffer</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Close</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold', width: '14%' }}>Closing buffer</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold', width: '17%' }}>Capacity</TableCell>
+                      <TableCell sx={{ fontWeight: 'bold', width: '6%' }}>Delete</TableCell>
+                    </TableRow>
+                  }
+                </TableHead>
+                <TableBody>
+                  {overrides &&
+                    sortedDates.map((dateString) => (
                       <Fragment key={`override-${dateString}`}>
                         <TableRow>
                           <TableCell>
                             {/* Date Select */}
                             <DateSearch
                               date={DateTime.fromFormat(dateString, 'D')}
-                              setDate={(date) => {
-                                // get default override values from schedule for selected day
-                                const overridesTemp = { ...overrides };
-                                const dateFormatted = date?.toLocaleString(DateTime.DATE_SHORT);
-                                if (dateFormatted) {
-                                  const schedule = model.schedule;
-                                  const currentDayOfWeek = date?.toFormat('cccc').toLowerCase() as DOW;
-                                  const currentDayInfo = currentDayOfWeek && schedule?.[currentDayOfWeek as DOW];
-                                  if (currentDayInfo && isProvider) {
-                                    overridesTemp[dateFormatted] = providerDay(
-                                      currentDayInfo.workingDay ? effectiveDayRanges(currentDayInfo) : []
-                                    );
-                                  } else if (currentDayInfo) {
-                                    overridesTemp[dateFormatted] = {
-                                      open: currentDayInfo.open,
-                                      close: currentDayInfo.close,
-                                      openingBuffer: currentDayInfo.openingBuffer,
-                                      closingBuffer: currentDayInfo.closingBuffer,
-                                      hours: currentDayInfo.hours || [],
-                                    };
-                                  } else {
-                                    overridesTemp[dateFormatted] = overridesTemp[dateString];
-                                  }
-                                  delete overridesTemp[dateString];
-                                }
-                                setOverrides(overridesTemp);
-                              }}
+                              setDate={(date) => changeDate(dateString, date)}
                               required
                               closeOnSelect
                               small
                             ></DateSearch>
                           </TableCell>
-                          {isProvider && (
-                            <TableCell>
-                              <HoursRangesEditor
-                                dense
-                                ranges={rowsOf(overrides[dateString])}
-                                onChange={(next) =>
-                                  setOverrides((prev) => ({
-                                    ...(prev ?? {}),
-                                    [dateString]: makeProviderOverrideDay(next),
-                                  }))
-                                }
-                              />
-                            </TableCell>
-                          )}
-                          {!isProvider && (
-                            <TableCell>
-                              {/* Open Select */}
-                              {createOpenCloseSelectField('Open', dateString)}
-                            </TableCell>
-                          )}
-                          {!isProvider && (
+                          <TableCell>
+                            {/* Open Select */}
+                            {createOpenCloseSelectField('Open', dateString)}
+                          </TableCell>
+                          {
                             <>
                               <TableCell>
                                 {/* Opening Buffer Select */}
@@ -353,22 +378,15 @@ export function ScheduleOverridesComponent({
                                 </Button>
                               </TableCell>
                             </>
-                          )}
+                          }
                           <TableCell>
-                            <IconButton
-                              color="error"
-                              onClick={() => {
-                                const overridesTemp = { ...overrides };
-                                delete overridesTemp[dateString];
-                                setOverrides(overridesTemp);
-                              }}
-                            >
+                            <IconButton color="error" onClick={() => removeOverride(dateString)}>
                               <DeleteIcon />
                             </IconButton>
                           </TableCell>
                         </TableRow>
 
-                        {!isProvider && overridesOpen[dateString] && (
+                        {overridesOpen[dateString] && (
                           <TableRow>
                             <TableCell colSpan={7}>
                               <ScheduleCapacity
@@ -405,8 +423,9 @@ export function ScheduleOverridesComponent({
                         )}
                       </Fragment>
                     ))}
-              </TableBody>
-            </Table>
+                </TableBody>
+              </Table>
+            )}
 
             {/* Add new override button */}
             <Button

@@ -1372,6 +1372,38 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
     });
     expect(slots.length).toBeGreaterThan(0);
   });
+
+  it('shows each override as "On [date]" with its hours under it, and ✕ removes the override', async () => {
+    const date = DateTime.now().plus({ days: 2 });
+    const off = makeProviderScheduleDay([]);
+    const model: ScheduleExtension = {
+      schedule: { monday: off, tuesday: off, wednesday: off, thursday: off, friday: off, saturday: off, sunday: off },
+      scheduleOverrides: { [date.toFormat('M/d/yyyy')]: makeProviderOverrideDay([{ start: H(8, 30), end: H(12) }]) },
+      closures: [],
+    };
+    const update = vi.fn().mockResolvedValue(undefined);
+    wrap(
+      <ScheduleOverridesComponent
+        model={model}
+        dayOfWeek="monday"
+        loading={false}
+        update={update}
+        setToastMessage={vi.fn()}
+        setToastType={vi.fn()}
+        setSnackbarOpen={vi.fn()}
+        ownerType="PractitionerRole"
+      />
+    );
+    const overrides = screen.getByTestId('provider-overrides');
+    expect(within(overrides).queryByRole('table')).toBeNull();
+    expect(within(overrides).getByLabelText('Date')).toHaveValue(date.toFormat('MM/dd/yyyy'));
+    expect(within(overrides).getByText(/^From/)).toBeInTheDocument();
+    await userEvent.click(within(overrides).getByRole('button', { name: 'Remove this override' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0].scheduleOverrides).toEqual({});
+  });
 });
 
 describe('Role gating', () => {
