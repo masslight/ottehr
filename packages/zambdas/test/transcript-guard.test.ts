@@ -25,6 +25,33 @@ describe('removeTranscriptLoop', () => {
     );
   });
 
+  const speaker = (i: number): string => (i % 2 ? 'Patient' : 'Provider');
+  it.each([
+    {
+      layout: 'a blank line between turns',
+      opening: '4:15 Patient: It started yesterday.\n',
+      line: (i: number) => `\n4:${20 + i} ${speaker(i)}: Uh-huh.`,
+    },
+    {
+      layout: 'bold speaker labels',
+      opening: '4:15 **Patient:** It started yesterday.',
+      line: (i: number) => `\n4:${20 + i} **${speaker(i)}:** Uh-huh.`,
+    },
+    {
+      layout: 'bracketed times and bold speaker labels',
+      opening: '[04:15] **Patient:** It started yesterday.',
+      line: (i: number) => `\n[04:${20 + i}] **${speaker(i)}:** Uh-huh.`,
+    },
+    {
+      layout: 'no times',
+      opening: 'Patient: It started yesterday.',
+      line: (i: number) => `\n${speaker(i)}: Uh-huh.`,
+    },
+  ])('cuts repeated lines with $layout', ({ opening, line }) => {
+    const result = removeTranscriptLoop(opening + Array.from({ length: 30 }, (_, i) => line(i)).join(''));
+    expect(result).toEqual({ transcript: `${opening}${line(0)}\n${TRANSCRIPT_LOOP_NOTE}`, looped: true });
+  });
+
   it('keeps a few repeats that are real speech', () => {
     const transcript = Array.from({ length: 4 }, (_, i) => `0:0${i} Patient: No.`).join('\n');
     expect(removeTranscriptLoop(transcript).looped).toBe(false);

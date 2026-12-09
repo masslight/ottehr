@@ -11,20 +11,30 @@ const MIN_LOOP_REPEATS = 10;
 
 export const TRANSCRIPT_LOOP_NOTE = '[Transcript stopped here: the transcription repeated itself and was cut off.]';
 
-const LINE_PREFIX = /^\s*[[(]?\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?[\])]?\s*[-–]?\s*(?:[A-Za-z][\w ]{0,20}:\s*)?/;
+const TIME = String.raw`[[(]?\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?[\])]?\s*[-–]?\s*`;
+const SPEAKER = String.raw`[A-Za-z][\w ]{0,20}:\s*`;
+const LINE_PREFIX = new RegExp(String.raw`^\s*${TIME}(?:${SPEAKER})?`);
+const SPEECH_PREFIX = new RegExp(String.raw`^\s*(?:${TIME})?(?:${SPEAKER})?`);
 const REPEATED_PHRASE = new RegExp(
   `((?:\\b[\\w'-]+[.,!?]?\\s+){1,${MAX_LOOP_PHRASE_WORDS}}?)\\1{${MIN_LOOP_REPEATS - 1},}`
 );
 
-/** A line's words without its leading time and speaker label, for comparing lines. */
-const lineSpeech = (line: string): string => line.replace(LINE_PREFIX, '').trim().toLowerCase();
+/** A line's words without its time, speaker label and markdown emphasis, for comparing lines. */
+const lineSpeech = (line: string): string => line.replace(/\*+/g, '').replace(SPEECH_PREFIX, '').trim().toLowerCase();
 
-/** Index of the first line of a run of identical lines (ignoring times and speakers), or -1. */
+/** Index of the first line of a run of identical lines (ignoring times, speakers and blank lines), or -1. */
 function findRepeatedLines(lines: string[]): number {
-  let runStart = 0;
-  for (let i = 1; i < lines.length; i++) {
-    if (lineSpeech(lines[i]) !== lineSpeech(lines[runStart]) || !lineSpeech(lines[i])) runStart = i;
-    else if (i - runStart + 1 >= MIN_LOOP_REPEATS) return runStart;
+  let runStart = -1;
+  let runLength = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const speech = lineSpeech(lines[i]);
+    if (!speech) continue;
+    if (runStart >= 0 && speech === lineSpeech(lines[runStart])) {
+      if (++runLength >= MIN_LOOP_REPEATS) return runStart;
+    } else {
+      runStart = i;
+      runLength = 1;
+    }
   }
   return -1;
 }
