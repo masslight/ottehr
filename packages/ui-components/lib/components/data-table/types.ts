@@ -214,6 +214,13 @@ export interface DataTableProps<R = any> {
   onRowClick?: (params: DataTableRowParams<R>, event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
   getRowClassName?: (params: DataTableRowParams<R>) => string;
 
+  // --- detail panels
+  // content shown under a row while it is expanded; a row it returns nothing for has no caret. Giving it adds a
+  // caret column at the start of the row, before the checkboxes, that opens and closes the row's panel
+  getDetailPanelContent?: (params: DataTableRowParams<R>) => ReactNode;
+  detailPanelExpandedRowIds?: readonly DataTableRowId[];
+  onDetailPanelExpandedRowIdsChange?: (ids: DataTableRowId[]) => void;
+
   initialState?: DataTableInitialState;
 
   // --- chrome

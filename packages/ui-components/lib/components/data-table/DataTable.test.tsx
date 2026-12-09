@@ -678,6 +678,92 @@ describe('DataTable', () => {
     });
   });
 
+  describe('detail panels', () => {
+    const detail = ({ row }: { row: Claim }): ReactElement | null =>
+      row.payer ? <span>Billed to {row.payer}</span> : null;
+
+    it('adds a caret column before the checkboxes, with a caret only on rows that have a panel', () => {
+      renderTable({ getDetailPanelContent: detail, checkboxSelection: true });
+
+      const headers = screen.getAllByRole('columnheader');
+      expect(headers[0]).toHaveAttribute('aria-label', 'Details');
+      expect(within(headers[1]).getByRole('checkbox')).toBeInTheDocument();
+      // Baker has no payer, so no panel
+      expect(within(bodyRows()[2]).queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Details' })).toHaveLength(3);
+      expect(screen.getByRole('table')).toHaveAttribute('aria-colcount', '5');
+    });
+
+    it("opens a row's panel under it and closes it again, without clicking the row", () => {
+      const onRowClick = vi.fn();
+      renderTable({ getDetailPanelContent: detail, onRowClick });
+
+      const caret = within(bodyRows()[0]).getByRole('button', { name: 'Details' });
+      expect(caret).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(caret);
+
+      expect(caret).toHaveAttribute('aria-expanded', 'true');
+      const panel = screen.getByText('Billed to Aetna').closest('tr')!;
+      expect(panel).toHaveAttribute('id', caret.getAttribute('aria-controls'));
+      expect(panel.previousElementSibling).toHaveAttribute('data-id', 'c1');
+      expect(onRowClick).not.toHaveBeenCalled();
+
+      fireEvent.click(caret);
+      expect(screen.queryByText('Billed to Aetna')).not.toBeInTheDocument();
+    });
+
+    it("takes the open rows from the caller and reports the caret's change", () => {
+      const onChange = vi.fn();
+      renderTable({
+        getDetailPanelContent: detail,
+        detailPanelExpandedRowIds: ['c2'],
+        onDetailPanelExpandedRowIdsChange: onChange,
+      });
+
+      expect(screen.getByText('Billed to Cigna')).toBeInTheDocument();
+      expect(screen.queryByText('Billed to Aetna')).not.toBeInTheDocument();
+
+      fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'Details' }));
+      expect(onChange).toHaveBeenCalledWith(['c2', 'c1']);
+    });
+
+    it('lets a row click open the panel when the caller wires it', () => {
+      const Expandable = (): ReactElement => {
+        const [open, setOpen] = useState<(string | number)[]>([]);
+        return (
+          <DataTable
+            rows={CLAIMS}
+            columns={COLUMNS}
+            getDetailPanelContent={detail}
+            detailPanelExpandedRowIds={open}
+            onDetailPanelExpandedRowIdsChange={setOpen}
+            onRowClick={({ id }) => setOpen((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))}
+          />
+        );
+      };
+      render(<Expandable />);
+
+      fireEvent.click(screen.getByText('Diaz'));
+      expect(screen.getByText('Billed to Aetna')).toBeInTheDocument();
+      expect(screen.getByText('Billed to Aetna').closest('tr')!.previousElementSibling).toHaveAttribute(
+        'data-id',
+        'c4'
+      );
+    });
+
+    it('moves between rows with the arrow keys past an open panel', () => {
+      renderTable({ getDetailPanelContent: detail, detailPanelExpandedRowIds: ['c1'], onRowClick: vi.fn() });
+
+      const first = screen.getByText('Cho').closest('tr')!;
+      first.focus();
+      fireEvent.keyDown(first, { key: 'ArrowDown' });
+
+      expect(document.activeElement).toHaveAttribute('data-id', 'c2');
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+      expect(document.activeElement).toBe(first);
+    });
+  });
+
   describe('CSV export', () => {
     const csvOf = (props: Partial<DataTableProps<Claim>> = {}): string => {
       const apiRef = createRef<DataTableApi>();

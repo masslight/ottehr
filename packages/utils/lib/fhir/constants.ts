@@ -147,6 +147,11 @@ export const FHIR_EXTENSION = {
     refills: {
       url: ottehrExtensionUrl('medication-refills'),
     },
+    /** Marks the staff note (an Annotation with its author and time) on a prescribed medication's statement, apart
+     * from the fixed-text marker note of an intake medication */
+    staffNote: {
+      url: ottehrExtensionUrl('medication-statement-staff-note'),
+    },
   },
   InsurancePlan: {
     insuranceRequirements: {
@@ -400,6 +405,8 @@ export const FHIR_ENCOUNTER_ERX_PATIENT_SYNC_TAG = {
 };
 
 export const ERX_MEDICATION_META_TAG_CODE = 'erx-medication';
+/** The eRx service's tag on the MedicationStatement it makes for an accepted prescription */
+export const PRESCRIBED_MEDICATION_META_TAG_CODE = 'prescribed-medication';
 
 export const FHIR_APPOINTMENT_TYPE_MAP: Record<string, AppointmentType> = {
   walkin: 'walk-in',
@@ -1248,7 +1255,25 @@ export const PREFERRED_PHARMACY_PLACES_ID_URL = ottehrExtensionUrl('pharmacy-pla
 export const PREFERRED_PHARMACY_ERX_ID_FOR_SYNC_URL =
   'https://extensions.fhir.oystehr.com/patient/erx-preferred-pharmacy-id';
 
+// The pharmacy eRx v4 sent a prescription to: one extension with `id`, `npi`, `name` and `phone` (valueString) inside
+export const PRESCRIPTION_ERX_PHARMACY_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy';
+// Older flat extensions, still read as a fallback
 export const PRESCRIPTION_ERX_PHARMACY_ID_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy-id';
+export const PRESCRIPTION_ERX_PHARMACY_NAME_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy-name';
+// The order's `metadata` (the directions blanks, `PrescriptionOrderMetadata`) as the eRx service keeps it: JSON in valueString
+export const PRESCRIPTION_ERX_METADATA_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-metadata';
+// The code system of the eRx service's prescription events (Provenance.activity)
+export const ERX_EVENT_CODE_SYSTEM = 'https://terminology.fhir.oystehr.com/CodeSystem/erx-event';
+// Requested from the eRx service: a cancel reply event's Provenance carries the reply's details in this extension,
+// with `note`, `denialReason` (valueString), `denialReasonCode` (valueCoding) and `priorDispensing` (valueBoolean)
+export const ERX_CANCEL_RESPONSE_EXTENSION_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-cancel-response';
+// The eRx service's Task for a pharmacy's renewal (refill) or change request: its code, the codes of its inputs (what the pharmacy
+// sent), and its identifier, the Surescripts message id of the newest request
+export const ERX_REQUEST_TASK_CODE_SYSTEM = 'https://terminology.fhir.oystehr.com/CodeSystem/erx-task';
+export const ERX_RENEWAL_REQUEST_TASK_CODE = 'rx-renewal';
+export const ERX_CHANGE_REQUEST_TASK_CODE = 'rx-change';
+export const ERX_REQUEST_TASK_INPUT_SYSTEM = 'https://terminology.fhir.oystehr.com/CodeSystem/erx-task-input';
+export const SURESCRIPTS_MESSAGE_ID_SYSTEM = 'https://identifiers.fhir.oystehr.com/surescripts-message-id';
 
 export const ENCOUNTER_PAYMENT_VARIANT_EXTENSION_URL = ottehrExtensionUrl('payment-variant');
 
@@ -1334,6 +1359,13 @@ export const VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE = 'video-chat-waitin
 
 export const ACCIDENT_TYPE_SYSTEM = ottehrCodeSystemUrl('accident-type');
 export const ACCIDENT_STATE_EXTENSION = ottehrExtensionUrl('accident-state');
+
+/** The Provenance Ottehr writes when staff mark a medication statement active or inactive: its agent is who did it. */
+export const MEDICATION_STATEMENT_STATUS_PROVENANCE_CODING: Coding = {
+  system: ottehrCodeSystemUrl('medication-statement-status'),
+  code: 'status-changed',
+  display: 'Status changed',
+};
 
 export const PROVENANCE_FAX_SYSTEM = ottehrCodeSystemUrl('faxes');
 export const PROVENANCE_FAX_ACTIVITY_CODES = {
