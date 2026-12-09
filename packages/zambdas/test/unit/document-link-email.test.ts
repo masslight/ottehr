@@ -164,6 +164,18 @@ describe('document link email attempt', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it('records the referral it sends, and the version sent, so the email shows on the referral', async () => {
+    await sendDocumentLinkEmailAttempt({
+      ...baseInput(),
+      basedOnReference: 'ServiceRequest/referral-1',
+      basedOnVersionId: '3',
+    });
+
+    const task = create.mock.calls[0][0] as Task;
+    expect(task.basedOn).toEqual([{ reference: 'ServiceRequest/referral-1' }]);
+    expect(getOutboundDeliveryInput(task, OUTBOUND_DELIVERY_INPUT_CODES.basedOnVersion)?.valueString).toBe('3');
+  });
+
   it('records what went into the packet, so Action Logs can name it', async () => {
     await sendDocumentLinkEmailAttempt({
       ...baseInput(),
