@@ -40,6 +40,12 @@ vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.f
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
 vi.mock('../../../src/shared/chart-data', () => ({ chartDataResourceHasMetaTagByCode: vi.fn() }));
+// candid-only billing (BILLING_INTEGRATION='candid') is incompatible with customOrganizationsEnabled;
+// tests that exercise the candid path need the flag off, as the production code comment says
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
+  const actual = await importOriginal<{ FEATURE_FLAGS_CONFIG: Record<string, unknown> }>();
+  return { ...actual, FEATURE_FLAGS_CONFIG: { ...actual.FEATURE_FLAGS_CONFIG, customOrganizationsEnabled: false } };
+});
 
 // ── Imports ────────────────────────────────────────────────────────────────────
 
