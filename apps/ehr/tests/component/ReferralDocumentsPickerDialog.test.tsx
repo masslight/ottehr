@@ -106,7 +106,7 @@ vi.mock('src/features/visits/shared/components/patient/docs/PatientDocumentFolde
   ),
   PatientDocumentFoldersColumnSkeleton: () => null,
 }));
-// The real table is a DataGrid; this stand-in shows what the explorer hands it and lets a row be ticked.
+// A stand-in for the documents table: it shows what the explorer hands it and lets a row be ticked.
 vi.mock('src/features/visits/shared/components/patient/docs/PatientDocumentsExplorerTable', async (importOriginal) => ({
   ...(await importOriginal<
     typeof import('src/features/visits/shared/components/patient/docs/PatientDocumentsExplorerTable')

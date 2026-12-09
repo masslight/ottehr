@@ -1,0 +1,57 @@
+{
+  "id": "develop-new-b/SupportChatModal",
+  "status": "ok",
+  "title": "Support chat",
+  "source": "apps/ehr/src/features/support-chat/components/SupportChatModal.tsx",
+  "base": "MUI Dialog",
+  "kind": "other",
+  "where": "Tasks → a patient request task → chat icon",
+  "notes": "Kept as is: a chat window, deliberately not migrated to AppDialog (same component on both sides). Opened from the real chat icon button; the conversation (get-support-chat) is mocked.",
+  "shot": "develop-new-b__SupportChatModal.png",
+  "full": "develop-new-b__SupportChatModal.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 718,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Support ChatPrescription Refill — Maya Thompson",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "20px 24px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Send",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 770
+      }
+    ]
+  },
+  "unmatched": []
+}

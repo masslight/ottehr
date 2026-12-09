@@ -1,11 +1,14 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Bundle, OperationOutcome, Questionnaire, Slot } from 'fhir/r4b';
+import { Appointment, Bundle, BundleEntry, OperationOutcome, Questionnaire, Slot } from 'fhir/r4b';
+import { TEST_USER_ID } from 'utils/lib/auth/user-me.helper';
+import { FHIR_APPOINTMENT_READY_FOR_PREPROCESSING_TAG } from 'utils/lib/fhir/constants';
 import { ScheduleOwnerFhirResource } from 'utils/lib/types/api/schedules';
 import { ServiceMode } from 'utils/lib/types/common';
 import { PatientInfo, VisitType } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SKIP_APPOINTMENT_PREPROCESSING_ENV } from '../../src/shared/appointment/preprocessing';
 import { ZambdaInput } from '../../src/shared/types/common';
 
 const transaction = vi.fn();
@@ -91,6 +94,7 @@ vi.mock('utils/lib/fhir/patient', async (importOriginal) => ({
   createUserResourcesForPatient: vi.fn(),
 }));
 
+const { getCaller } = await import('../../src/shared/auth');
 const { createUserResourcesForPatient } = await import('utils/lib/fhir/patient');
 const { createAppointmentComplexValidation } = await import(
   '../../src/patient/appointment/create-appointment/validateRequestParameters'
@@ -182,5 +186,76 @@ describe('create-appointment translates only FHIR rejections of the booking tran
     expect(transaction).toHaveBeenCalledOnce();
     expect(response.statusCode).toBe(500);
     expect(JSON.parse(response.body)).toEqual({ error: 'Internal error' });
+  });
+});
+
+// The appointment-chart-data-prefilling subscription only picks up appointments carrying this tag,
+// so an appointment created without it is silently never prefilled.
+describe('create-appointment tags the appointment for preprocessing', () => {
+  type Caller = Awaited<ReturnType<typeof getCaller>>;
+  const m2mCaller = { m2m: { id: 'm2m-1', isValid: async () => true } } as unknown as Caller;
+  const userCaller = (id: string): Caller => ({ user: { id, name: '+15555555555' } }) as unknown as Caller;
+
+  // The transaction is rejected so the handler stops right after building the booking; only the
+  // Appointment it tried to create matters here.
+  const createdAppointment = async (): Promise<Appointment> => {
+    transaction.mockRejectedValue(fhirRejection());
+    await invoke();
+    expect(transaction).toHaveBeenCalledOnce();
+    const requests = transaction.mock.calls[0][0].requests as BundleEntry[];
+    const appointment = requests.find((request) => request.resource?.resourceType === 'Appointment')?.resource;
+    expect(appointment).toBeDefined();
+    return appointment as Appointment;
+  };
+
+  const isTaggedForPreprocessing = (appointment: Appointment): boolean =>
+    (appointment.meta?.tag ?? []).some(
+      (tag) =>
+        tag.system === FHIR_APPOINTMENT_READY_FOR_PREPROCESSING_TAG.system &&
+        tag.code === FHIR_APPOINTMENT_READY_FOR_PREPROCESSING_TAG.code
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    vi.stubEnv(SKIP_APPOINTMENT_PREPROCESSING_ENV, undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  // Regression: an M2M caller has no `user`, and the tag used to depend on there being one.
+  it('tags an appointment created by an M2M caller with no user', async () => {
+    vi.mocked(getCaller).mockResolvedValueOnce(m2mCaller);
+
+    expect(isTaggedForPreprocessing(await createdAppointment())).toBe(true);
+  });
+
+  it('tags an appointment created by a regular user', async () => {
+    vi.mocked(getCaller).mockResolvedValueOnce(userCaller('user-1'));
+
+    expect(isTaggedForPreprocessing(await createdAppointment())).toBe(true);
+  });
+
+  it('does not tag an appointment created by the test user', async () => {
+    vi.mocked(getCaller).mockResolvedValueOnce(userCaller(TEST_USER_ID));
+
+    expect(isTaggedForPreprocessing(await createdAppointment())).toBe(false);
+  });
+
+  it.each([
+    ['an M2M caller', m2mCaller],
+    ['a regular user', userCaller('user-1')],
+  ])('does not tag an appointment created by %s when preprocessing is skipped by env', async (_, caller) => {
+    vi.stubEnv(SKIP_APPOINTMENT_PREPROCESSING_ENV, 'true');
+    vi.mocked(getCaller).mockResolvedValueOnce(caller);
+
+    expect(isTaggedForPreprocessing(await createdAppointment())).toBe(false);
+  });
+
+  it('still tags when the env override is set to anything other than "true"', async () => {
+    vi.stubEnv(SKIP_APPOINTMENT_PREPROCESSING_ENV, 'false');
+    vi.mocked(getCaller).mockResolvedValueOnce(m2mCaller);
+
+    expect(isTaggedForPreprocessing(await createdAppointment())).toBe(true);
   });
 });

@@ -120,7 +120,6 @@ module "ottehr_apps" {
     OYSTEHR_APPLICATION_CLIENT_ID    = module.oystehr.app_ehr_client_id
     OYSTEHR_APPLICATION_REDIRECT_URL = module.oystehr.app_ehr_redirect_url
     OYSTEHR_CONNECTION_NAME          = module.oystehr.app_ehr_connection_name == null ? "" : module.oystehr.app_ehr_connection_name
-    MUI_X_LICENSE_KEY                = module.oystehr.MUI_X_LICENSE_KEY
     OYSTEHR_APPLICATION_ID           = module.oystehr.app_ehr_id
     PROJECT_API_ZAMBDA_URL           = local.is_local ? "http://localhost:3000/local" : "https://project-api.zapehr.com/v1"
     PATIENT_APP_URL                  = var.patient_portal_domain == null ? one(module.infra[*].patient_portal_domain) == null ? "http://localhost:3002" : "https://${one(module.infra[*].patient_portal_domain)}" : "https://${var.patient_portal_domain}"

@@ -17,7 +17,6 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridRowSelectionModel } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo, useState } from 'react';
@@ -27,6 +26,8 @@ import { stripFileExtension } from 'src/helpers/files.helper';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
 import { DownloadDocumentOptions, PatientDocumentInfo } from 'src/hooks/useGetPatientDocs';
 import { PatientVisitOption, usePatientVisitOptions } from 'src/hooks/usePatientVisitOptions';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableRowId } from 'ui-components/lib/components/data-table/types';
 import { FAX_PACKET_CODE, MEDICAL_RECORD_EXPORT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { isFaxableAttachment } from 'utils/lib/utils/file';
 
@@ -284,14 +285,13 @@ const configureTableColumns = (
   visitsByEncounterId: Map<string, PatientVisitOption>,
   visitsByAppointmentId: Map<string, PatientVisitOption>,
   pickerMode: boolean
-): GridColDef<PatientDocumentInfo>[] => {
-  const columns: GridColDef<PatientDocumentInfo>[] = [
+): DataTableColumn<PatientDocumentInfo>[] => {
+  const columns: DataTableColumn<PatientDocumentInfo>[] = [
     {
       sortable: false,
       field: 'docName',
       headerName: 'Doc Name',
       width: 400,
-      display: 'flex',
       renderCell: ({ row: { id, docName } }) =>
         actions.isActionAllowed(id, DocumentTableActionType.ActionDownload) ? (
           <Link
@@ -314,7 +314,6 @@ const configureTableColumns = (
       // Sort by the visit's date/time rather than a raw resource id, which is meaningless to order.
       valueGetter: (_value, row) =>
         resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)?.dateTime ?? '',
-      display: 'flex',
       renderCell: ({ row }) => (
         <VisitCell visit={resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)} />
       ),
@@ -330,7 +329,6 @@ const configureTableColumns = (
       field: 'whenAddedDate',
       headerName: 'When added',
       width: 150,
-      display: 'flex',
       renderCell: ({ row: { whenAddedDate } }) => (whenAddedDate ? formatISOStringToDateAndTime(whenAddedDate) : '-'),
     },
     {
@@ -338,7 +336,6 @@ const configureTableColumns = (
       field: 'whoAdded',
       headerName: 'Who added',
       width: 150,
-      display: 'flex',
       renderCell: ({ row: { whoAdded } }) => whoAdded ?? '-',
     },
     {
@@ -346,7 +343,6 @@ const configureTableColumns = (
       field: 'actions',
       headerName: 'Action',
       width: 150,
-      display: 'flex',
       renderCell: ({ row }) => <DocActionsCell docInfo={row} actions={actions} />,
     },
   ];
@@ -359,8 +355,8 @@ export type PatientDocumentsExplorerTableProps = {
   documentTableActions: DocumentTableActions;
   /** Used to resolve each document's visit into a date/time + visit id for the "Visit" column. */
   patientId: string;
-  selectedDocumentIds: GridRowSelectionModel;
-  onSelectedDocumentIdsChange: (selectedDocumentIds: GridRowSelectionModel) => void;
+  selectedDocumentIds: DataTableRowId[];
+  onSelectedDocumentIdsChange: (selectedDocumentIds: DataTableRowId[]) => void;
   /**
    * Choosing documents rather than managing them: no Action column, the name opens the document, and a
    * selection survives the filters hiding its rows.
@@ -388,7 +384,7 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
   }, [documentTableActions, visitsByEncounterId, visitsByAppointmentId, pickerMode]);
 
   return (
-    <DataGridPro
+    <DataTable
       rows={filteredDocs}
       columns={tableColumns}
       initialState={{
@@ -404,16 +400,14 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
       autoHeight
       loading={isLoadingDocs}
       pagination
-      disableColumnMenu
       pageSizeOptions={[10]}
       checkboxSelection
       rowSelectionModel={selectedDocumentIds}
       keepNonExistentRowsSelected={pickerMode}
       onRowSelectionModelChange={onSelectedDocumentIdsChange}
-      disableRowSelectionOnClick
       sx={{
         border: 0,
-        '.MuiDataGrid-columnHeaderTitle': {
+        '.DataTable-columnHeaderTitle': {
           fontWeight: 500,
         },
       }}
