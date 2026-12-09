@@ -14,6 +14,7 @@ import { VisitType } from 'utils/lib/types/data/telemed/appointments/create-appo
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import {
   getEmailClient,
+  isUndeliverableSmsRecipientError,
   makeCancelVisitUrl,
   makeJoinVisitUrl,
   makePaperworkUrl,
@@ -198,7 +199,10 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
           } catch (e) {
             console.log('message send error: ', JSON.stringify(e));
             smsOutcome = 'failed';
-            captureException(e);
+            // An undeliverable recipient number was already reported as a warning by sendSmsToRelatedPersons.
+            if (!isUndeliverableSmsRecipientError(e)) {
+              captureException(e);
+            }
           }
         }
       } else {
@@ -269,7 +273,10 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
             smsOutcome = 'success';
           } catch (e) {
             console.log('message send error: ', JSON.stringify(e));
-            captureException(e);
+            // An undeliverable recipient number was already reported as a warning by sendSmsToRelatedPersons.
+            if (!isUndeliverableSmsRecipientError(e)) {
+              captureException(e);
+            }
             smsOutcome = 'failed';
           }
         }
