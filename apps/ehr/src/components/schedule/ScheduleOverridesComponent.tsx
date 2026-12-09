@@ -33,6 +33,7 @@ import { hasBadRanges, mergeRanges } from '../../features/provider-schedule/sche
 import {
   BlankButton,
   DateTimeBlank,
+  Sentence,
 } from '../../features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { datesCompareFn, OVERRIDE_DATE_FORMAT } from '../../helpers/formatDateTime';
 import { Closure, ClosureType, Day, DOW } from '../../types/types';
@@ -104,7 +105,9 @@ export function ScheduleOverridesComponent({
   // Moving an override to another date starts it from that weekday's normal hours.
   const changeDate = (dateString: string, date: DateTime | null): void => {
     const overridesTemp = { ...overrides };
-    const dateFormatted = date?.isValid ? date.toLocaleString(DateTime.DATE_SHORT) : undefined;
+    // A year still being typed ("2" on the way to "2026") is a valid date to the picker; wait for the whole year,
+    // because a new key remounts the row and the rest of the typing would be lost.
+    const dateFormatted = date?.isValid && date.year >= 1900 ? date.toLocaleString(DateTime.DATE_SHORT) : undefined;
     if (dateFormatted) {
       const schedule = model.schedule;
       const currentDayOfWeek = date?.toFormat('cccc').toLowerCase() as DOW;
@@ -139,7 +142,7 @@ export function ScheduleOverridesComponent({
       setToastWarning('Pick a date for the new override first');
     } else {
       overridesTemp['override-new'] = isProvider
-        ? providerDay([{ start: 8 * 60, end: 17 * 60 }])
+        ? providerDay([])
         : {
             open: 8,
             close: 17,
@@ -280,23 +283,44 @@ export function ScheduleOverridesComponent({
                 )}
                 {sortedDates.map((dateString) => {
                   const date = DateTime.fromFormat(dateString, 'D');
+                  const lead = (
+                    <>
+                      On{' '}
+                      <DateTimeBlank
+                        kind="date"
+                        label="Date"
+                        value={date.isValid ? date : null}
+                        onChange={(next) => changeDate(dateString, next)}
+                        readOnly={false}
+                        need
+                      />
+                    </>
+                  );
+                  const removeLink = (
+                    <BlankButton
+                      ghost
+                      label="Remove override"
+                      readOnly={false}
+                      onClick={() => removeOverride(dateString)}
+                    />
+                  );
+                  // No hours until a date is picked: picking one fills in that weekday's normal hours.
+                  if (!date.isValid)
+                    return (
+                      <Stack key={`override-${dateString}`} spacing={0.5}>
+                        <Box sx={{ width: 'fit-content', maxWidth: '100%' }}>
+                          <Sentence>{lead}.</Sentence>
+                        </Box>
+                        <Typography component="div" variant="body2">
+                          {removeLink}
+                        </Typography>
+                      </Stack>
+                    );
                   return (
                     <HoursRangesEditor
                       key={`override-${dateString}`}
                       dense
-                      lead={
-                        <>
-                          On{' '}
-                          <DateTimeBlank
-                            kind="date"
-                            label="Date"
-                            value={date.isValid ? date : null}
-                            onChange={(next) => changeDate(dateString, next)}
-                            readOnly={false}
-                            need
-                          />
-                        </>
-                      }
+                      lead={lead}
                       ranges={rowsOf(overrides![dateString])}
                       onChange={(next) =>
                         setOverrides((prev) => ({
@@ -307,14 +331,7 @@ export function ScheduleOverridesComponent({
                       onNotWorking={() =>
                         setOverrides((prev) => ({ ...(prev ?? {}), [dateString]: makeProviderOverrideDay([]) }))
                       }
-                      extraActions={
-                        <BlankButton
-                          ghost
-                          label="Remove override"
-                          readOnly={false}
-                          onClick={() => removeOverride(dateString)}
-                        />
-                      }
+                      extraActions={removeLink}
                     />
                   );
                 })}

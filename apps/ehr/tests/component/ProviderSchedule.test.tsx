@@ -1514,14 +1514,26 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
     expect(update.mock.calls[0][0].scheduleOverrides).toEqual({});
   });
 
-  it('+ override adds an 8 AM to 5 PM override waiting for its date', async () => {
-    renderOverrides({});
+  it('+ override adds "On [Date]." with no hours until a date is picked, then fills that weekday\'s hours', async () => {
+    const monday = makeProviderScheduleDay([
+      { start: H(8, 30), end: H(12) },
+      { start: H(13, 50), end: H(16, 30) },
+    ]);
+    renderOverrides({ schedule: { monday } as ScheduleExtension['schedule'] });
     expect(screen.queryByRole('button', { name: 'Add override rule' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: '+ override (empty)' }));
     const overrides = screen.getByTestId('provider-overrides');
     expect(within(overrides).getByLabelText('Date')).toHaveValue('');
-    expect(within(overrides).getByLabelText('Start')).toHaveValue('08:00 AM');
-    expect(within(overrides).getByLabelText('End')).toHaveValue('05:00 PM');
+    expect(within(overrides).queryByLabelText('Start')).toBeNull();
+    expect(within(overrides).queryByRole('button', { name: '+ hours (empty)' })).toBeNull();
+    expect(within(overrides).getByRole('button', { name: 'Remove override (empty)' })).toBeTruthy();
+    const nextMonday = DateTime.now().plus({ weeks: 1 }).set({ weekday: 1 });
+    const date = within(overrides).getByLabelText('Date');
+    await userEvent.click(date);
+    await userEvent.keyboard(nextMonday.toFormat('MMddyyyy'));
+    await waitFor(() => expect(within(overrides).getAllByLabelText('Start')).toHaveLength(2));
+    expect(within(overrides).getAllByLabelText('Start')[0]).toHaveValue('08:30 AM');
+    expect(within(overrides).getAllByLabelText('End')[1]).toHaveValue('04:30 PM');
   });
 
   it('Closed Dates read as sentences; ▾ switches one day ↔ period and the save sends it', async () => {
