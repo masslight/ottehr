@@ -25,6 +25,10 @@ export interface ErxDirectoryPharmacy {
 
 /** The directory search's filters: name, address (line 1) and city match as "contains", ignoring case; the rest exactly. */
 export interface ErxDirectoryQuery {
+  /** Free text: every word must be in the pharmacy's name, street, city, state or zip, or nearly (a typo) */
+  query?: string;
+  /** Five digits. Not a filter: the pharmacies nearest the zip come first */
+  nearZipCode?: string;
   name?: string;
   address?: string;
   city?: string;

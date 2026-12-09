@@ -1,5 +1,4 @@
 import { useQueries, useQuery, UseQueryResult } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 import { searchPharmacyDirectory } from 'src/api/api';
 import { useAuthToken } from 'src/hooks/useAuthToken';
 import {
@@ -11,11 +10,8 @@ import {
 } from 'utils/lib/helpers/erx-pharmacy-match';
 import { PharmacyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { ErxDirectoryPharmacy, ErxDirectoryQuery, PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
-import { PlacesResult, SearchPlacesInput, SearchPlacesOutput } from 'utils/lib/types/data/search-places';
+import { SearchPlacesInput, SearchPlacesOutput } from 'utils/lib/types/data/search-places';
 import { useOystehrAPIClient } from './useOystehrAPIClient';
-
-// As the patient paperwork's Google search: it searches from the third character.
-const MIN_PLACES_QUERY_LENGTH = 3;
 
 type SearchPlaces = (input: SearchPlacesInput) => Promise<SearchPlacesOutput>;
 
@@ -29,7 +25,7 @@ const findDirectoryPharmacies = async (token: string, place: PharmacyPlace): Pro
 const onlyPharmacy = (matches: PharmacySearchResult[]): PharmacySearchResult | undefined =>
   matches.length === 1 ? matches[0] : undefined;
 
-export interface CheckedPlace {
+interface CheckedPlace {
   name: string;
   zipCode?: string;
   /** Undefined when the place isn't a directory pharmacy that takes e-prescriptions. */
@@ -59,40 +55,6 @@ const checkPlace = async (token: string, searchPlaces: SearchPlaces, placesId: s
     several: matches.length > 1,
     matches,
   };
-};
-
-/** The check of a picked Google place; undefined until the clients are ready. */
-export const useCheckPlace = (): ((placesId: string) => Promise<CheckedPlace>) | undefined => {
-  const token = useAuthToken();
-  const apiClient = useOystehrAPIClient();
-  return token && apiClient ? (placesId) => checkPlace(token, apiClient.searchPlaces, placesId) : undefined;
-};
-
-type Location = NonNullable<SearchPlacesInput['locationBias']>;
-
-/** The browser's location, as the patient paperwork's Google search asks for it; undefined when denied. */
-const useBrowserLocation = (): Location | undefined => {
-  const [location, setLocation] = useState<Location>();
-  useEffect(() => {
-    navigator.geolocation?.getCurrentPosition(
-      ({ coords }) => setLocation({ latitude: coords.latitude, longitude: coords.longitude }),
-      () => undefined,
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  }, []);
-  return location;
-};
-
-/** Google's suggestions for what's typed, nearest the browser's location first. */
-export const usePharmacyPlaces = (query: string): UseQueryResult<PlacesResult[], Error> => {
-  const apiClient = useOystehrAPIClient();
-  const locationBias = useBrowserLocation();
-  return useQuery({
-    queryKey: ['erx-pharmacy-places', query, locationBias],
-    queryFn: async () =>
-      (await apiClient!.searchPlaces({ searchTerm: query, locationBias, pharmaciesOnly: true })).pharmacyPlaces,
-    enabled: Boolean(apiClient) && query.trim().length >= MIN_PLACES_QUERY_LENGTH,
-  });
 };
 
 /** The directory pharmacies for a query that an order can go to (those with an NPI); nothing without a query. */

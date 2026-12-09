@@ -33,7 +33,6 @@ export const bodySchema = z
       .regex(/^[A-Za-z0-9_-]+$/, 'must be a Google place id')
       .optional(),
     skipErxMatch: z.boolean().optional(),
-    pharmaciesOnly: z.boolean().optional(),
   })
   .refine((data) => data.searchTerm || data.placesId, {
     message: 'searchTerm or placesId must be sent',
@@ -49,7 +48,7 @@ let oystehrToken: string;
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const validatedInput = validateWithSchema(bodySchema, input);
-  const { searchTerm, locationBias, placesId, skipErxMatch, pharmaciesOnly, secrets } = validatedInput;
+  const { searchTerm, locationBias, placesId, skipErxMatch, secrets } = validatedInput;
 
   console.log('locationBias: ', JSON.stringify(locationBias));
 
@@ -69,7 +68,6 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     locationBias,
     placesId,
     skipErxMatch,
-    pharmaciesOnly,
     googleApiKey,
     oystehr,
   });
@@ -83,12 +81,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 const performEffect = async (
   input: SearchPlacesInput & { googleApiKey: string; oystehr: Oystehr }
 ): Promise<SearchPlacesOutput> => {
-  const { searchTerm, locationBias, placesId, skipErxMatch, pharmaciesOnly, googleApiKey, oystehr } = input;
+  const { searchTerm, locationBias, placesId, skipErxMatch, googleApiKey, oystehr } = input;
 
   const result: SearchPlacesOutput = { pharmacyPlaces: [] };
 
   if (searchTerm) {
-    result.pharmacyPlaces = await searchPharmaciesWithPlaces(searchTerm, locationBias, googleApiKey, pharmaciesOnly);
+    result.pharmacyPlaces = await searchPharmaciesWithPlaces(searchTerm, locationBias, googleApiKey);
   } else if (placesId) {
     result.pharmacyPlaces = await getPharmacyDetail(placesId, googleApiKey, oystehr, skipErxMatch);
   }
@@ -105,8 +103,7 @@ const performEffect = async (
 const searchPharmaciesWithPlaces = async (
   searchTerm: string,
   locationBias: { latitude: number; longitude: number } | undefined,
-  googleApiKey: string,
-  pharmaciesOnly?: boolean
+  googleApiKey: string
 ): Promise<PlacesResult[]> => {
   console.log('calling google places api with searchTerm', searchTerm);
 
@@ -122,9 +119,7 @@ const searchPharmaciesWithPlaces = async (
   // the downside to this is if someone inputs just the address, nothing will be returned
   // we could include "street_address" as a type but I think we want to discourage typing JUST the address
   // because with the current logic we won't be able to match against the erx pharmacy search
-  const includedPrimaryTypes = pharmaciesOnly
-    ? ['drugstore', 'pharmacy']
-    : ['drugstore', 'pharmacy', 'hospital', 'doctor', 'health']; // there can be 5 max
+  const includedPrimaryTypes = ['drugstore', 'pharmacy', 'hospital', 'doctor', 'health']; // there can be 5 max
 
   const body: any = {
     input: adjustedSearchTerm,

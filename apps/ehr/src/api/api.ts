@@ -689,7 +689,7 @@ export const enrollPractitioner = async (
   return body as CheckPractitionerEnrollmentOutput;
 };
 
-/** The Surescripts directory's pharmacies that take new prescriptions, by the query's filters (at most 50, by name). */
+/** The Surescripts directory's pharmacies that take new prescriptions, by the query's filters (at most 50: nearest the query's nearZipCode first, then by name). */
 export const searchPharmacyDirectory = async (
   token: string,
   query: ErxDirectoryQuery

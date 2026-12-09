@@ -14,7 +14,9 @@ import { PharmacySearch } from './PharmacySearch';
 /** The eRx order form. So far it picks the pharmacy the visit's prescriptions go to. */
 export const OrderPrescriptionForm: FC = () => {
   const theme = useTheme();
-  const { patient } = useAppointmentData();
+  const { patient, location } = useAppointmentData();
+  // Searches list the pharmacies nearest the visit's location first.
+  const nearZipCode = location?.address?.postalCode?.match(/^\d{5}/)?.[0];
   const { isAppointmentReadOnly: readOnly } = useGetAppointmentAccessibility();
   const { data: plan } = useChartSection('plan', {});
 
@@ -73,6 +75,7 @@ export const OrderPrescriptionForm: FC = () => {
                   }
                 }
                 sentBefore={sentBefore}
+                nearZipCode={nearZipCode}
               />
             )}
           </PopoverBlank>

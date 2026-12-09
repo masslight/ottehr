@@ -4,13 +4,8 @@ import { useDebounce } from 'src/shared/hooks/useDebounce';
 import { directoryPharmacyToResult } from 'utils/lib/helpers/erx-pharmacy-match';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { PharmacyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
-import { ErxDirectoryQuery, PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
-import {
-  useCheckPlace,
-  usePharmaciesByNcpdpId,
-  usePharmacyDirectory,
-  usePharmacyPlaces,
-} from '../../../shared/hooks/useErxPharmacies';
+import { PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
+import { usePharmaciesByNcpdpId, usePharmacyDirectory } from '../../../shared/hooks/useErxPharmacies';
 
 // The mockup's colors (erx-pharmacy-picker.html).
 const COLORS = {
@@ -26,34 +21,22 @@ const COLORS = {
   warnText: '#5F2B00',
 };
 
-/** A row in the list: a directory pharmacy (with whether it can e-prescribe, before anything is typed), a Google
- * suggestion, checked against the directory when picked, or the row that swaps Google's results for the directory's
- * and back. */
-type PharmacyOption =
-  | {
-      kind: 'pharmacy';
-      key: string;
-      name: string;
-      address: string;
-      group: string;
-      /** Undefined when it can't be e-prescribed to. */
-      pharmacy?: PharmacySearchResult;
-      /** The eRx chip: shown once known. */
-      erx?: boolean;
-    }
-  | { kind: 'place'; key: string; name: string; address: string; placesId: string }
-  | { kind: 'switch'; key: 'directory' | 'google'; name: string; address: '' };
+/** A row in the list: a directory pharmacy, with whether it can e-prescribe before anything is typed. */
+interface PharmacyOption {
+  key: string;
+  name: string;
+  address: string;
+  group: string;
+  /** Undefined when it can't be e-prescribed to. */
+  pharmacy?: PharmacySearchResult;
+  /** The eRx chip: shown once known. */
+  erx?: boolean;
+}
+
+// The directory is searched from the third character.
+const MIN_QUERY_LENGTH = 3;
 
 const SEARCHING = 'Searching…';
-
-/** What's typed as a directory search: a zip, an NCPDP ID, a phone number (punctuation ignored), else a name. */
-const directoryQuery = (text: string): ErxDirectoryQuery => {
-  if (/^\d{5}$/.test(text)) return { zipCode: text };
-  if (/^\d{7}$/.test(text)) return { ncpdpId: text };
-  const digits = text.replace(/\D/g, '');
-  if (digits.length === 10 && /^[\d\s().+-]+$/.test(text)) return { phone: digits };
-  return { name: text };
-};
 
 /** Warning shown between the field and the list. */
 const NoticeContext = createContext<ReactNode>(null);
@@ -73,7 +56,6 @@ const ListPaper: FC<HTMLAttributes<HTMLElement>> = ({ children, className }) => 
         display: 'flex',
         flexDirection: 'column',
         gap: '6px',
-        // As the notice's status above the row that switches between Google and the directory.
         '& .MuiAutocomplete-noOptions, & .MuiAutocomplete-loading': { padding: '8px 12px' },
         '& .MuiAutocomplete-noOptions:empty': { display: 'none' },
       }}
@@ -113,12 +95,11 @@ export interface OnFilePharmacy {
   several?: { zipCode?: string; matches: PharmacySearchResult[] };
 }
 
-/** Why a picked pharmacy can't be picked, and its zip for the list of those that can; when more than one directory
- * pharmacy matches it, those listed first. */
+/** The saved pharmacy matches more than one directory pharmacy: those matches, then those in its zip. */
 interface Notice {
   text: string;
   zipCode?: string;
-  matches?: { name: string; pharmacies: PharmacySearchResult[] };
+  matches: { name: string; pharmacies: PharmacySearchResult[] };
 }
 
 const severalNotice = (name: string, zipCode: string | undefined, pharmacies: PharmacySearchResult[]): Notice => ({
@@ -135,27 +116,23 @@ export const PharmacySearch: FC<{
   onFile?: OnFilePharmacy;
   /** ...and the pharmacies this visit's prescriptions went to, by NCPDP ID. */
   sentBefore?: { ncpdpId: string; name?: string }[];
-}> = ({ onPick, unavailable, onFile, sentBefore = [] }) => {
+  /** What's typed lists the pharmacies nearest this zip first. */
+  nearZipCode?: string;
+}> = ({ onPick, unavailable, onFile, sentBefore = [], nearZipCode }) => {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  // As the patient paperwork's Google search.
   const { debounce } = useDebounce(450);
-  const places = usePharmacyPlaces(debouncedQuery);
-  const checkPlace = useCheckPlace();
-  const [checking, setChecking] = useState(false);
-  const [checkError, setCheckError] = useState<string>();
-  // A picked place that can't be picked.
-  const [pickedNotice, setNotice] = useState<Notice>();
-  // Before anything is typed, a saved pharmacy matching more than one reads as a pick that does.
+  const typed = query.trim();
+  const searched = debouncedQuery.trim();
+  // Before anything is typed, a saved pharmacy matching more than one lists its matches.
   const notice =
-    pickedNotice ??
-    (onFile?.several && !query.trim()
+    onFile?.several && !typed
       ? severalNotice(onFile.saved.name, onFile.several.zipCode, onFile.several.matches)
-      : undefined);
+      : undefined;
   const sameZip = usePharmacyDirectory(notice?.zipCode ? { zipCode: notice.zipCode } : undefined);
-  // What was typed when the directory was searched for it; typing again goes back to Google.
-  const [directory, setDirectory] = useState<string>();
-  const directoryResults = usePharmacyDirectory(directory ? directoryQuery(directory) : undefined);
+  const directoryResults = usePharmacyDirectory(
+    searched.length >= MIN_QUERY_LENGTH ? { query: searched, nearZipCode } : undefined
+  );
   const sent = usePharmaciesByNcpdpId(
     sentBefore.map(({ ncpdpId }) => ncpdpId).filter((ncpdpId) => ncpdpId !== onFile?.pharmacy?.ncpdpId)
   );
@@ -163,7 +140,6 @@ export const PharmacySearch: FC<{
   const sentOptions: PharmacyOption[] = sent.map(({ ncpdpId, row, status }) => {
     const pharmacy = row && directoryPharmacyToResult(row);
     return {
-      kind: 'pharmacy' as const,
       key: ncpdpId,
       group: 'Sent to before',
       name: row?.name ?? sentBefore.find((item) => item.ncpdpId === ncpdpId)?.name ?? ncpdpId,
@@ -176,7 +152,6 @@ export const PharmacySearch: FC<{
     ...(onFile
       ? [
           {
-            kind: 'pharmacy' as const,
             key: 'on-file',
             group: `On file for ${onFile.firstName ?? 'the patient'}`,
             name: `${onFile.pharmacy?.name ?? onFile.saved.name} (preferred)`,
@@ -189,19 +164,15 @@ export const PharmacySearch: FC<{
     ...sentOptions,
   ];
 
-  const typed = query.trim();
-  const matched = notice?.matches?.pharmacies ?? [];
+  const matched = notice?.matches.pharmacies ?? [];
   // Before typing, the pharmacies sent to before still show, under the saved pharmacy's matches (decision 196).
-  const sentUnder = pickedNotice
-    ? []
-    : sentOptions.filter(({ key }) => !matched.some((match) => match.ncpdpId === key));
+  const sentUnder = sentOptions.filter(({ key }) => !matched.some((match) => match.ncpdpId === key));
   const options: PharmacyOption[] = notice
     ? [
         // With the phone, which may be all that tells them apart.
         ...matched.map((pharmacy) => ({
-          kind: 'pharmacy' as const,
           key: pharmacy.ncpdpId,
-          group: `Matches ${notice.matches?.name}`,
+          group: `Matches ${notice.matches.name}`,
           name: pharmacy.name,
           address: [pharmacy.address, formatPhoneNumberDisplay(pharmacy.phone)].filter(Boolean).join(' · '),
           pharmacy,
@@ -214,7 +185,6 @@ export const PharmacySearch: FC<{
               !sentUnder.some(({ key }) => key === pharmacy.ncpdpId)
           )
           .map((pharmacy) => ({
-            kind: 'pharmacy' as const,
             key: pharmacy.ncpdpId,
             group: `Can receive e-prescriptions in ${notice.zipCode}`,
             name: pharmacy.name,
@@ -222,51 +192,26 @@ export const PharmacySearch: FC<{
             pharmacy,
           })),
       ]
-    : checking
-    ? []
     : !typed
     ? beforeTyping
-    : directory
-    ? [
-        // First, so it's reachable without scrolling through the directory's results.
-        { kind: 'switch', key: 'google', name: 'Back to Google results', address: '' },
-        ...(directoryResults.data ?? []).map((pharmacy) => ({
-          kind: 'pharmacy' as const,
-          key: pharmacy.ncpdpId,
-          group: 'Pharmacies that take e-prescriptions',
-          name: pharmacy.name,
-          address: pharmacy.address,
-          pharmacy,
-        })),
-      ]
-    : typed.length < 3
+    : typed.length < MIN_QUERY_LENGTH
     ? []
-    : [
-        ...(places.data ?? []).map((place) => ({
-          kind: 'place' as const,
-          key: place.placesId,
-          name: place.name,
-          address: place.address,
-          placesId: place.placesId,
-        })),
-        {
-          kind: 'switch',
-          key: 'directory',
-          name: `Search compounding, mail-order and other pharmacies for "${typed}"`,
-          address: '',
-        },
-      ];
+    : (directoryResults.data ?? []).map((pharmacy) => ({
+        key: pharmacy.ncpdpId,
+        group: 'Pharmacies that take e-prescriptions',
+        name: pharmacy.name,
+        address: pharmacy.address,
+        pharmacy,
+      }));
   // A row with no directory match yet is still being looked up (no chip), else it has none.
   const whyNot = (option: PharmacyOption): string | undefined =>
-    option.kind !== 'pharmacy'
-      ? undefined
-      : option.pharmacy
+    option.pharmacy
       ? unavailable?.(option.pharmacy)
       : option.erx === undefined
       ? 'Checking whether it takes e-prescriptions'
       : "Can't e-prescribe";
-  const error = checkError ?? (notice ? sameZip.error : directory ? directoryResults.error : places.error)?.message;
-  // Why the list is empty; while typing it shows above the row that switches between Google and the directory.
+  const error = (notice ? sameZip.error : directoryResults.error)?.message;
+  // Why the list is empty.
   const status = error ? (
     <Box component="span" sx={{ color: 'error.main' }}>
       {error}
@@ -275,37 +220,16 @@ export const PharmacySearch: FC<{
     notice.zipCode ? (
       `No pharmacies in ${notice.zipCode} can receive e-prescriptions`
     ) : null
-  ) : !directory && typed.length < 3 ? null : (
-      directory ? directoryResults.isFetching : debouncedQuery !== query || places.isFetching
-    ) ? (
+  ) : typed.length < MIN_QUERY_LENGTH ? null : debouncedQuery !== query || directoryResults.isFetching ? (
     SEARCHING
   ) : (
     'Nothing found for this search criteria'
   );
-  const onlySwitch = options.length === 1 && options[0].kind === 'switch';
-
-  const pickPlace = async (option: Extract<PharmacyOption, { kind: 'place' }>): Promise<void> => {
-    if (!checkPlace) return;
-    setChecking(true);
-    try {
-      const { name, zipCode, pharmacy, several, matches = [] } = await checkPlace(option.placesId);
-      const why = pharmacy && unavailable?.(pharmacy);
-      if (pharmacy && !why) onPick(pharmacy);
-      else if (pharmacy) setNotice({ text: `${pharmacy.name}: ${why}. Pick another pharmacy.` });
-      else if (several) setNotice(severalNotice(name || option.name, zipCode, matches));
-      else setNotice({ text: `${name || option.name} can't receive e-prescriptions. Pick another pharmacy.`, zipCode });
-    } catch (e) {
-      console.error('Error checking the pharmacy:', e);
-      setCheckError(e instanceof Error && e.message ? e.message : 'The pharmacy could not be checked.');
-    } finally {
-      setChecking(false);
-    }
-  };
 
   return (
     <NoticeContext.Provider
       value={
-        notice ? (
+        notice && (
           <Box
             sx={{
               borderRadius: '4px',
@@ -318,8 +242,6 @@ export const PharmacySearch: FC<{
           >
             {notice.text}
           </Box>
-        ) : (
-          onlySwitch && <Box sx={{ color: 'text.secondary', padding: '8px 12px' }}>{status}</Box>
         )
       }
     >
@@ -333,10 +255,10 @@ export const PharmacySearch: FC<{
           PopperComponent={InlineList}
           PaperComponent={ListPaper}
           options={options}
-          loading={checking || (notice ? sameZip.isFetching : places.isFetching)}
+          loading={notice ? sameZip.isFetching : directoryResults.isFetching}
           loadingText={SEARCHING}
           filterOptions={(items) => items}
-          groupBy={(option) => (option.kind === 'pharmacy' ? option.group : '')}
+          groupBy={(option) => option.group}
           getOptionLabel={(option) => `${option.name} - ${option.address}`}
           getOptionDisabled={(option) => Boolean(whyNot(option))}
           isOptionEqualToValue={(option, value) => option.key === value.key}
@@ -367,20 +289,11 @@ export const PharmacySearch: FC<{
             </li>
           )}
           renderOption={(props, option) => {
-            if (option.kind === 'switch') {
-              return (
-                <li {...props} key={option.key}>
-                  <Box component="span" sx={{ color: 'primary.main', fontWeight: 500 }}>
-                    {option.name}
-                  </Box>
-                </li>
-              );
-            }
             const why = whyNot(option);
             const item = (
               <li {...props} key={option.key} style={why ? { pointerEvents: 'auto' } : undefined}>
                 <span>{option.name}</span>
-                {option.kind === 'pharmacy' && option.erx !== undefined && <Chip erx={option.erx} />}
+                {option.erx !== undefined && <Chip erx={option.erx} />}
                 <Box component="span" className="pharmacy-address" sx={{ gridColumn: 1, fontSize: '12.5px' }}>
                   {option.address}
                 </Box>
@@ -424,17 +337,11 @@ export const PharmacySearch: FC<{
             // A pick, or leaving the field, keeps what was typed (MUI reports them as selectOption and blur).
             if (reason === 'reset' || reason === 'selectOption' || reason === 'blur') return;
             setQuery(value);
-            setDirectory(undefined);
-            setNotice(undefined);
-            setCheckError(undefined);
             debounce(() => setDebouncedQuery(value));
           }}
           value={null}
           onChange={(_event, option) => {
-            if (!option || whyNot(option)) return;
-            if (option.kind === 'switch') setDirectory(option.key === 'directory' ? typed : undefined);
-            else if (option.kind === 'place') void pickPlace(option);
-            else if (option.pharmacy) onPick(option.pharmacy);
+            if (option?.pharmacy && !whyNot(option)) onPick(option.pharmacy);
           }}
           noOptionsText={status}
           renderInput={(params) => (
@@ -442,7 +349,7 @@ export const PharmacySearch: FC<{
               {...params}
               size="small"
               label="Pharmacy"
-              placeholder="Search by name, address or zip"
+              placeholder="Search by name, zip, phone or NCPDP ID"
               sx={{ '& .MuiInputBase-input': { fontSize: '14px' } }}
             />
           )}

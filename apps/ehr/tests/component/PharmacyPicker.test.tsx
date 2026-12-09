@@ -41,7 +41,7 @@ const result = (row: ErxDirectoryPharmacy): Record<string, string> => ({
   address: `${row.address1}, AUSTIN, TX 78704`,
 });
 
-// Google's places: CVS and Wilson's (not in the directory).
+// Google's places, for a saved pharmacy picked with Google: CVS and Wilson's (not in the directory).
 const PLACES = {
   'place-cvs': {
     name: 'CVS Pharmacy',
@@ -67,6 +67,13 @@ const searchDirectory = async (_token: string, query: ErxDirectoryQuery): Promis
       (!query.zipCode || row.zipCode.includes(query.zipCode)) &&
       (!query.ncpdpId || row.ncpdpId === query.ncpdpId) &&
       (!query.name || row.name.toLowerCase().includes(query.name.toLowerCase())) &&
+      (!query.query ||
+        query.query
+          .toLowerCase()
+          .split(/\s+/)
+          .every((word) =>
+            [row.name, row.address1, row.city, row.state, row.zipCode].join(' ').toLowerCase().includes(word)
+          )) &&
       (!query.phone || row.phone === query.phone)
   );
 
@@ -166,7 +173,7 @@ describe('eRx pharmacy picker', () => {
     expect(onFile).toHaveAttribute('aria-disabled', 'true');
   });
 
-  // Decision 181: as a Google pick matching 2 (decision 161), not "Can't e-prescribe".
+  // Decision 181: not "Can't e-prescribe".
   it('says a saved pharmacy matching 2 directory pharmacies matches more than one, and lists those in its zip', async () => {
     const user = userEvent.setup();
     const twin = result(directoryRow({ ncpdpId: '4400005', phone: '5125550199' })) as never;
@@ -209,152 +216,62 @@ describe('eRx pharmacy picker', () => {
     ]);
   });
 
-  it('checks a Google pick against the directory and picks the match', async () => {
+  it('searches the directory for what’s typed, and picks a result', async () => {
     const user = userEvent.setup();
     const onPick = renderPicker();
-    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'cvs congress');
-    await user.click(await screen.findByRole('option', { name: /CVS Pharmacy/ }));
-    await waitFor(() => expect(onPick).toHaveBeenCalledWith(result(CVS)));
-    expect(mocks.searchPharmacyDirectory).toHaveBeenCalledWith('user-token', {
-      address: '1200 s',
-      city: 'Austin',
-      state: 'TX',
-    });
-  });
-
-  it('says a pick outside the directory can’t receive e-prescriptions, and lists those in its zip', async () => {
-    const user = userEvent.setup();
-    const onPick = renderPicker();
-    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'wilson oltorf');
-    await user.click(await screen.findByRole('option', { name: /Wilson's Family Pharmacy/ }));
-    expect(
-      await screen.findByText("Wilson's Family Pharmacy can't receive e-prescriptions. Pick another pharmacy.")
-    ).toBeInTheDocument();
-    expect(await screen.findByText('Can receive e-prescriptions in 78704')).toBeInTheDocument();
-    // A directory row without an NPI can't be ordered to, so it isn't offered.
+    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'heb');
+    expect(await screen.findByText('Pharmacies that take e-prescriptions')).toBeInTheDocument();
+    expect(mocks.searchPharmacyDirectory).toHaveBeenCalledWith('user-token', { query: 'heb' });
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'CVS/PHARMACY #77411200 S CONGRESS AVE, AUSTIN, TX 78704',
       'HEB PHARMACY #6122400 S CONGRESS AVE, AUSTIN, TX 78704',
-      'WALGREENS #095522501 S LAMAR BLVD, AUSTIN, TX 78704',
     ]);
-    expect(onPick).not.toHaveBeenCalled();
     await user.click(screen.getByRole('option', { name: /HEB PHARMACY #612/ }));
     expect(onPick).toHaveBeenCalledWith(result(HEB));
+    expect(mocks.searchPlaces).not.toHaveBeenCalled();
   });
 
-  // Decision 161: two directory entries at the place can both take e-prescriptions; Ottehr can't tell which it is.
-  it('says a pick matching 2 directory pharmacies matches more than one, and lists those in its zip', async () => {
-    const user = userEvent.setup();
-    const twin = directoryRow({ ncpdpId: '4400005', phone: '5125550199' });
-    mocks.searchPharmacyDirectory.mockImplementation(async (token: string, query: ErxDirectoryQuery) => [
-      ...(await searchDirectory(token, query)),
-      ...(query.zipCode || query.address === '1200 s' ? [twin] : []),
-    ]);
-    const onPick = renderPicker();
-    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'cvs congress');
-    await user.click(await screen.findByRole('option', { name: /CVS Pharmacy/ }));
-    expect(
-      await screen.findByText('More than one pharmacy matches CVS Pharmacy. Pick the right one below.')
-    ).toBeInTheDocument();
-    expect(await screen.findByText('Can receive e-prescriptions in 78704')).toBeInTheDocument();
-    // Decision 192: the matches first, each with its phone so they can be told apart, then the rest of the zip.
-    expect(screen.getByText('Matches CVS Pharmacy')).toBeInTheDocument();
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'CVS/PHARMACY #77411200 S CONGRESS AVE, AUSTIN, TX 78704 · (512) 555-0142',
-      'CVS/PHARMACY #77411200 S CONGRESS AVE, AUSTIN, TX 78704 · (512) 555-0199',
-      'HEB PHARMACY #6122400 S CONGRESS AVE, AUSTIN, TX 78704',
-      'WALGREENS #095522501 S LAMAR BLVD, AUSTIN, TX 78704',
-    ]);
-    expect(onPick).not.toHaveBeenCalled();
-    await user.click(screen.getAllByRole('option')[1]);
-    expect(onPick).toHaveBeenCalledWith(result(twin));
-  });
-
-  // Decisions 202/206: a twin with no NPI can't take an order, so only the rows with one count.
-  it('picks a Google pick matching 2 directory rows when only one has an NPI', async () => {
-    const user = userEvent.setup();
-    const twin = directoryRow({ ncpdpId: '4400005', phone: '5125550199', npi: undefined });
-    mocks.searchPharmacyDirectory.mockImplementation(async (token: string, query: ErxDirectoryQuery) => [
-      ...(await searchDirectory(token, query)),
-      ...(query.address === '1200 s' ? [twin] : []),
-    ]);
-    const onPick = renderPicker();
-    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'cvs congress');
-    await user.click(await screen.findByRole('option', { name: /CVS Pharmacy/ }));
-    await waitFor(() => expect(onPick).toHaveBeenCalledWith(result(CVS)));
-    expect(screen.queryByText(/More than one pharmacy matches/)).not.toBeInTheDocument();
-  });
-
-  it('says a Google pick matching 2 directory rows with no NPI can’t receive e-prescriptions', async () => {
-    const user = userEvent.setup();
-    const noNpi = (row: ErxDirectoryPharmacy): ErxDirectoryPharmacy => ({ ...row, npi: undefined });
-    mocks.searchPharmacyDirectory.mockImplementation(async (token: string, query: ErxDirectoryQuery) =>
-      query.address === '1200 s'
-        ? [noNpi(CVS), noNpi(directoryRow({ ncpdpId: '4400005' }))]
-        : searchDirectory(token, query)
-    );
-    const onPick = renderPicker();
-    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'cvs congress');
-    await user.click(await screen.findByRole('option', { name: /CVS Pharmacy/ }));
-    expect(
-      await screen.findByText("CVS Pharmacy can't receive e-prescriptions. Pick another pharmacy.")
-    ).toBeInTheDocument();
-    expect(onPick).not.toHaveBeenCalled();
-  });
-
-  it('offers the directory search from 3 characters, as Google', async () => {
+  it('searches from 3 characters', async () => {
     const user = userEvent.setup();
     renderPicker();
     await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'he');
     expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    expect(mocks.searchPharmacyDirectory).not.toHaveBeenCalled();
   });
 
-  it('searches the directory for what’s typed on request, and goes back to Google', async () => {
+  it.each(['78704', '4400002', '(512) 555-0142', 'cvs austin'])(
+    'searches the directory for "%s" as typed',
+    async (typed) => {
+      const user = userEvent.setup();
+      renderPicker();
+      await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), typed);
+      await waitFor(() => expect(mocks.searchPharmacyDirectory).toHaveBeenCalledWith('user-token', { query: typed }));
+    }
+  );
+
+  it('searches nearest the zip it is given first', async () => {
     const user = userEvent.setup();
-    const onPick = renderPicker();
-    const field = screen.getByRole('combobox', { name: 'Pharmacy' });
-    await user.type(field, 'heb');
-    // Google finds nothing, so the row is all there is.
-    await user.click(
-      await screen.findByRole('option', { name: 'Search compounding, mail-order and other pharmacies for "heb"' })
+    renderPicker({ nearZipCode: '78704' });
+    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'cvs');
+    await waitFor(() =>
+      expect(mocks.searchPharmacyDirectory).toHaveBeenCalledWith('user-token', { query: 'cvs', nearZipCode: '78704' })
     );
-    expect(await screen.findByText('Pharmacies that take e-prescriptions')).toBeInTheDocument();
-    expect(mocks.searchPharmacyDirectory).toHaveBeenCalledWith('user-token', { name: 'heb' });
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Back to Google results',
-      'HEB PHARMACY #6122400 S CONGRESS AVE, AUSTIN, TX 78704',
-    ]);
-    await user.click(screen.getByRole('option', { name: 'Back to Google results' }));
-    expect(screen.queryByText('Pharmacies that take e-prescriptions')).not.toBeInTheDocument();
-    // With the keyboard, as any other row.
-    await user.keyboard('{ArrowUp}{Enter}');
-    await screen.findByText('Pharmacies that take e-prescriptions');
-    await user.click(await screen.findByRole('option', { name: /HEB PHARMACY #612/ }));
-    expect(onPick).toHaveBeenCalledWith(result(HEB));
-    // Typing again returns to Google.
-    await user.type(field, ' x');
-    expect(screen.queryByText('Pharmacies that take e-prescriptions')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['78704', { zipCode: '78704' }],
-    ['4400002', { ncpdpId: '4400002' }],
-    ['(512) 555-0142', { phone: '5125550142' }],
-    ['12345678', { name: '12345678' }],
-  ])('searches the directory for "%s" as %o', async (typed, query) => {
+  // A directory row without an NPI can't be ordered to, so it isn't offered.
+  it('leaves out a directory pharmacy with no NPI', async () => {
     const user = userEvent.setup();
     renderPicker();
-    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), typed);
-    await user.click(screen.getByRole('option', { name: /^Search compounding/ }));
-    await waitFor(() => expect(mocks.searchPharmacyDirectory).toHaveBeenCalledWith('user-token', query));
+    await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'no npi');
+    expect(await screen.findByText('Nothing found for this search criteria')).toBeInTheDocument();
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
   });
 
-  it('shows the error when Google can’t be searched', async () => {
-    mocks.searchPlaces.mockRejectedValue(new Error('Google is down'));
+  it('shows the error when the directory can’t be searched', async () => {
+    mocks.searchPharmacyDirectory.mockRejectedValue(new Error('The directory is down'));
     const user = userEvent.setup();
     renderPicker();
     await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'cvs');
-    expect(await screen.findByText('Google is down')).toBeInTheDocument();
+    expect(await screen.findByText('The directory is down')).toBeInTheDocument();
   });
 });
 
