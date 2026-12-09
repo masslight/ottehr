@@ -57,6 +57,12 @@ import {
 import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
 import {
+  MarkChatMessagesReadInput,
+  MarkChatMessagesReadResponse,
+  SendChatMessageInput,
+  SendChatMessageResponse,
+} from 'utils/lib/types/api/chat-messaging.types';
+import {
   CheckDuplicatePatientsInput,
   CheckDuplicatePatientsResponse,
 } from 'utils/lib/types/api/check-duplicate-patients.types';
@@ -1305,6 +1311,38 @@ export const getChatData = async (oystehr: Oystehr, parameters: GetChatDataInput
   try {
     const response = await oystehr.zambda.execute({
       id: 'get-chat-data',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const sendChatMessage = async (
+  oystehr: Oystehr,
+  parameters: SendChatMessageInput
+): Promise<SendChatMessageResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'send-chat-message',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const markChatMessagesRead = async (
+  oystehr: Oystehr,
+  parameters: MarkChatMessagesReadInput
+): Promise<MarkChatMessagesReadResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'mark-chat-messages-read',
       ...parameters,
     });
     return chooseJson(response);
