@@ -20,7 +20,8 @@ import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { makePatientInstructionsPdf, makeProgressNotePdf } from 'src/api/api';
 import { CustomDialog } from 'src/components/dialogs/CustomDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { faxBlockedReason, NO_RECIPIENT_LABEL } from 'src/features/referrals/referralForm.helpers';
+import { FEATURE_FLAGS } from 'src/constants/feature-flags';
+import { NO_RECIPIENT_LABEL, sendBlockedReason } from 'src/features/referrals/referralForm.helpers';
 import { getReferralPdf } from 'src/features/referrals/referrals.api';
 import { useReferralsQuery } from 'src/features/referrals/referrals.queries';
 import { ReferralUrgencyChip } from 'src/features/referrals/ReferralStatusChip';
@@ -460,39 +461,42 @@ export const DischargeDialog: FC<DischargeDialogProps> = ({ onClose, encounterId
                 Unsent referrals
               </Typography>
               <Stack spacing={1} sx={{ pl: 0.5 }}>
-                {unsentReferrals.map((referral) => (
-                  <Stack key={referral.id} direction="row" alignItems="center" spacing={1}>
-                    <Typography component="span" sx={{ flexGrow: 1 }}>
-                      <Typography component="span" sx={{ fontWeight: 500 }}>
-                        {referral.specialty}
+                {unsentReferrals.map((referral) => {
+                  const sendBlocked = sendBlockedReason(referral.recipient);
+                  return (
+                    <Stack key={referral.id} direction="row" alignItems="center" spacing={1}>
+                      <Typography component="span" sx={{ flexGrow: 1 }}>
+                        <Typography component="span" sx={{ fontWeight: 500 }}>
+                          {referral.specialty}
+                        </Typography>
+                        , {referral.recipient?.name ?? NO_RECIPIENT_LABEL}
                       </Typography>
-                      , {referral.recipient?.name ?? NO_RECIPIENT_LABEL}
-                    </Typography>
-                    <ReferralUrgencyChip urgency={referral.urgency} />
-                    {!referral.recipient?.fax && (
-                      <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-                        No fax on file:{' '}
-                        <Link component="button" type="button" onClick={() => void printReferralForm(referral.id)}>
-                          print the form
-                        </Link>
-                      </Typography>
-                    )}
-                    <Tooltip title={faxBlockedReason(!!referral.recipient, referral.recipient?.fax)}>
-                      <span>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          disabled={isLoading || !referral.recipient?.fax}
-                          onClick={() => sendReferralFax(referral.id)}
-                          sx={{ borderRadius: 100, textTransform: 'none', whiteSpace: 'nowrap' }}
-                          data-testid={dataTestIds.referrals.dischargeSendFax(referral.id)}
-                        >
-                          Send fax
-                        </Button>
-                      </span>
-                    </Tooltip>
-                  </Stack>
-                ))}
+                      <ReferralUrgencyChip urgency={referral.urgency} />
+                      {sendBlocked && (
+                        <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                          {FEATURE_FLAGS.SENDGRID_ENABLED ? 'No fax or email on file' : 'No fax on file'}:{' '}
+                          <Link component="button" type="button" onClick={() => void printReferralForm(referral.id)}>
+                            print the form
+                          </Link>
+                        </Typography>
+                      )}
+                      <Tooltip title={sendBlocked}>
+                        <span>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            disabled={isLoading || !!sendBlocked}
+                            onClick={() => sendReferralFax(referral.id)}
+                            sx={{ borderRadius: 100, textTransform: 'none', whiteSpace: 'nowrap' }}
+                            data-testid={dataTestIds.referrals.dischargeSendFax(referral.id)}
+                          >
+                            Send
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    </Stack>
+                  );
+                })}
               </Stack>
             </Box>
           )}

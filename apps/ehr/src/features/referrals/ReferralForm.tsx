@@ -57,10 +57,10 @@ import { CloseReferralDialog } from './CloseReferralDialog';
 import { ReferralDiagnosesField } from './ReferralDiagnosesField';
 import { ReferralDocumentsPickerDialog } from './ReferralDocumentsPickerDialog';
 import {
-  faxBlockedReason,
-  faxStatusText,
+  deliveryStatusTexts,
   PriorAuthorizationAnswer,
   ReferralFormValues,
+  sendBlockedReason,
   specialtyTag,
   toReferralFormValues,
   toSaveReferralInput,
@@ -166,12 +166,14 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const recipientName = useWatch({ control, name: 'recipientName' });
   const recipientContactId = useWatch({ control, name: 'recipientContactId' });
   const recipientFax = useWatch({ control, name: 'recipientFax' });
+  const recipientEmail = useWatch({ control, name: 'recipientEmail' });
   const earlierDocuments = useWatch({ control, name: 'earlierDocuments' });
   const includeDocuments = useWatch({ control, name: 'includeDocuments' });
 
   const contactFields = useContactFields({
     organizationName: 'recipientName',
     fax: 'recipientFax',
+    email: 'recipientEmail',
     phone: 'recipientPhone',
   });
   const handleSelect = (contact: AddressBookContact): void => {
@@ -186,6 +188,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     if (recipientContactId && recipientName !== pickedName.current) {
       setValue('recipientContactId', '');
       setValue('recipientFax', '');
+      setValue('recipientEmail', '');
       setValue('recipientPhone', '');
     }
   }, [recipientName, recipientContactId, setValue]);
@@ -196,7 +199,8 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const disabled = !editable || busy;
   const hasRecipient = !!recipientContactId;
   const hasVisit = !!(encounterId ?? referral?.encounterId);
-  const canFax = hasRecipient && !!recipientFax.trim();
+  const sendBlocked = sendBlockedReason(hasRecipient ? { fax: recipientFax, email: recipientEmail } : undefined);
+  const canSend = !sendBlocked;
   const visitAppointmentId = appointmentId ?? referral?.appointmentId;
   const specialtySelectOptions = getSpecialtyTransferSelectOptions(specialtyOptions);
 
@@ -264,7 +268,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     });
   };
 
-  const onSendFaxNow = handleSubmit(async (values) => {
+  const onSendNow = handleSubmit(async (values) => {
     const saved = await save(values);
     if (!saved) return;
     onSaved?.(saved);
@@ -296,7 +300,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     if (savedId) void printReferralForm(savedId);
   };
 
-  const lastFaxText = referral && faxStatusText(referral);
+  const deliveryTexts = referral ? deliveryStatusTexts(referral) : [];
 
   return (
     <>
@@ -610,11 +614,11 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                 Created {formatDateForDisplay(referral.createdAt)} by {referral.referringProvider.name}
               </Typography>
             )}
-            {lastFaxText && (
-              <Typography variant="body2" color="text.secondary">
-                {lastFaxText}
+            {deliveryTexts.map((text) => (
+              <Typography key={text} variant="body2" color="text.secondary">
+                {text}
               </Typography>
-            )}
+            ))}
             {referral?.givenToPatientAt && (
               <Typography variant="body2" color="text.secondary">
                 Given to patient {formatDateForDisplay(referral.givenToPatientAt)}
@@ -688,16 +692,16 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                 Save
               </RoundedButton>
               <ButtonGroup variant="contained" sx={{ boxShadow: 'none' }}>
-                <Tooltip title={faxBlockedReason(hasRecipient, recipientFax)}>
+                <Tooltip title={sendBlocked}>
                   <span>
                     <Button
                       variant="contained"
-                      disabled={cannotSave || !canFax}
-                      onClick={onSendFaxNow}
+                      disabled={cannotSave || !canSend}
+                      onClick={onSendNow}
                       data-testid={dataTestIds.referrals.sendFaxButton}
                       sx={{ borderRadius: '100px', textTransform: 'none' }}
                     >
-                      Fax
+                      Send
                     </Button>
                   </span>
                 </Tooltip>
@@ -723,7 +727,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                   Add to discharge paperwork
                 </MenuItem>
               </Menu>
-              {savedId && !canFax && (
+              {savedId && !canSend && (
                 <Link
                   component="button"
                   type="button"

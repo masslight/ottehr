@@ -9,6 +9,8 @@ import type {
   Task,
 } from 'fhir/r4b';
 import {
+  OUTBOUND_DELIVERY_INPUT_CODES,
+  OUTBOUND_DELIVERY_INPUT_SYSTEM,
   OUTBOUND_DELIVERY_OUTPUT_CODES,
   OUTBOUND_DELIVERY_OUTPUT_SYSTEM,
   OUTBOUND_DELIVERY_TASK_CODES,
@@ -17,6 +19,7 @@ import {
   OYSTEHR_OUTBOUND_FAX_STATUS_EXTENSION_URL,
   TASK_CATEGORY_IDENTIFIER,
 } from 'utils/lib/fhir/constants';
+import { makeOutboundDeliveryAttempt } from 'utils/lib/fhir/outbound-delivery';
 import {
   makeReferralServiceRequest,
   REFERRAL_FORM_DOC_REF_DOCTYPE,
@@ -213,7 +216,16 @@ describe('buildReferralDTOs', () => {
     authoredOn: NOW,
     code: { coding: [{ system: OUTBOUND_DELIVERY_TASK_SYSTEM, code: OUTBOUND_DELIVERY_TASK_CODES.fax }] },
     basedOn: [{ reference: 'ServiceRequest/sr-1' }],
+    requester: { reference: 'Practitioner/prac-1' },
     executionPeriod: { start: NOW },
+    input: [
+      {
+        type: {
+          coding: [{ system: OUTBOUND_DELIVERY_INPUT_SYSTEM, code: OUTBOUND_DELIVERY_INPUT_CODES.senderDisplay }],
+        },
+        valueString: 'Jordan Rivera, MD',
+      },
+    ],
     output: [
       {
         type: {
@@ -223,6 +235,19 @@ describe('buildReferralDTOs', () => {
       },
     ],
   };
+  const emailAttempt = (id: string, status: Task['status'], authoredOn: string): Task => ({
+    ...makeOutboundDeliveryAttempt({
+      channel: 'email',
+      patientId: PATIENT_ID,
+      recipientAddress: 'referrals@riverside.example',
+      requesterReference: 'Practitioner/prac-2',
+      senderDisplay: 'Sam Park',
+      basedOnReference: 'ServiceRequest/sr-1',
+      authoredOn,
+    }),
+    id,
+    status,
+  });
   const communication: Communication = {
     resourceType: 'Communication',
     id: 'comm-1',
@@ -262,7 +287,12 @@ describe('buildReferralDTOs', () => {
 
   const resourcesByType: Record<string, FhirResource[]> = {
     Organization: [organization],
-    Task: [referralTask, faxAttempt],
+    Task: [
+      referralTask,
+      faxAttempt,
+      emailAttempt('email-2', 'completed', '2026-11-02T15:00:00.000Z'),
+      emailAttempt('email-1', 'failed', NOW),
+    ],
     DocumentReference: [response('resp-2', '2026-11-05T00:00:00Z'), form, response('resp-1', '2026-11-03T00:00:00Z')],
     Encounter: [encounter],
     Communication: [communication],
@@ -310,6 +340,23 @@ describe('buildReferralDTOs', () => {
     expect(searches.find((search) => search.resourceType === 'Practitioner')?.params[0]).toEqual({
       name: '_id',
       value: 'prac-2',
+    });
+  });
+
+  it('reports the newest fax and the newest email of each referral, with who sent them', async () => {
+    const [dto] = await buildReferralDTOs(oystehr, [makeReferral('sr-1')]);
+
+    expect(dto.lastFax).toEqual({
+      attemptId: 'attempt-1',
+      status: 'sent',
+      sentAt: NOW,
+      sentBy: { id: 'prac-1', name: 'Jordan Rivera, MD' },
+    });
+    expect(dto.lastEmail).toEqual({
+      attemptId: 'email-2',
+      status: 'sent',
+      sentAt: '2026-11-02T15:00:00.000Z',
+      sentBy: { id: 'prac-2', name: 'Sam Park' },
     });
   });
 

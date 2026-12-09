@@ -210,6 +210,13 @@ export interface ReferralEarlierDocument {
   visitDate?: string;
 }
 
+export interface ReferralDeliveryAttempt {
+  attemptId: string;
+  status: ActionLogStatus;
+  sentAt?: string;
+  sentBy?: ReferralActor;
+}
+
 export interface ReferralDTO {
   id: string;
   patientId: string;
@@ -242,7 +249,8 @@ export interface ReferralDTO {
   overdueAt?: string;
   formDocumentReferenceId?: string;
   responseDocumentReferenceIds: string[];
-  lastFax?: { attemptId: string; status: ActionLogStatus; sentAt?: string };
+  lastFax?: ReferralDeliveryAttempt;
+  lastEmail?: ReferralDeliveryAttempt;
 }
 
 export interface ListReferralsOutput {
