@@ -156,7 +156,8 @@ export function HoursRangesEditor({
           )}
           {ranges.map((range, i) => (
             // As wide as its words, so the ✕ sits right after the sentence instead of at the card's far edge.
-            <Box key={i} sx={{ width: 'fit-content', maxWidth: '100%' }}>
+            // One line always, like an override's stretch: the box can end up narrower than its words.
+            <Box key={i} sx={{ width: 'fit-content', maxWidth: '100%', whiteSpace: 'nowrap' }}>
               <Sentence onRemove={readOnly ? undefined : () => remove(i)} removeLabel="Remove these hours">
                 From {times(range, i)}.
               </Sentence>
