@@ -25,6 +25,7 @@ import { JournalSideColumn } from '../components/JournalSideColumn';
 import { buildJournalActions, JournalActionHandlers } from '../helpers/journalActions';
 import {
   getChartVisit,
+  inProgressLabel,
   inProgressStatus,
   isInProgress,
   JOURNAL_COLORS,
@@ -455,7 +456,8 @@ export const JournalPage = (): ReactElement => {
           {(
             [
               ['blue', 'Ready to see'],
-              ['purple', 'With provider'],
+              // A clinician's patients in the room are in intake, so the key reads as their rows do.
+              ['purple', inProgressLabel(kind)],
               ['orange', 'Needs action'],
               ['green', 'No action required'],
             ] as const
