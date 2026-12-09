@@ -1,9 +1,9 @@
 import { captureException, captureMessage } from '@sentry/react';
 
-export function safelyCaptureException(error: unknown): void {
+export function safelyCaptureException(error: unknown, captureContext?: Parameters<typeof captureException>[1]): void {
   const { MODE: environment } = import.meta.env;
   if (['dev', 'testing', 'staging', 'demo', 'production'].includes(environment)) {
-    captureException(error);
+    captureException(error, captureContext);
   }
 }
 
