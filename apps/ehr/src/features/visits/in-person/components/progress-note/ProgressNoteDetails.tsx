@@ -52,6 +52,7 @@ import { isEligibleSupervisor } from 'src/helpers';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { isRosObservationSet } from 'utils/lib/config-helpers/review-of-systems';
 import { INCOMPATIBLE_EXAM_VERSION_MESSAGE } from 'utils/lib/fhir/constants';
+import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
 import { examConfig } from 'utils/lib/ottehr-config/examination';
 import { NOTE_TYPE } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
@@ -127,7 +128,7 @@ export const ProgressNoteDetails: FC = () => {
   const surgicalHistoryNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.SURGICAL_HISTORY);
   const inHouseMedicationNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.MEDICATION);
   const medicalDecision = note?.encounterNotes.medicalDecision?.text;
-  const prescriptions = note?.plan.prescribedMedications;
+  const prescriptions = excludeCancelledPrescriptions(note?.plan.prescribedMedications);
   const vitalsObservations = note?.vitalsObservations;
   const externalLabResults = note?.externalLabResults;
   const inHouseLabResults = note?.inHouseLabResults;
@@ -182,7 +183,7 @@ export const ProgressNoteDetails: FC = () => {
 
   const showProceduresContainer = (note?.assessment.procedures?.length ?? 0) > 0;
   const showDmeOrders = (dmeOrders?.length ?? 0) > 0;
-  const showPrescribedMedications = !!(prescriptions && prescriptions.length > 0);
+  const showPrescribedMedications = prescriptions.length > 0;
   const { showPatientInstructions } = usePatientInstructionsVisibility();
   const showInHouseMedications =
     !!(inHouseMedications && inHouseMedications.length > 0) ||

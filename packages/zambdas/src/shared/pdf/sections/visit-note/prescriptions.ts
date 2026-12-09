@@ -1,4 +1,5 @@
 import { ErxGetPharmacyResponse } from '@oystehr/sdk';
+import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
 import { mapResourceByNameField } from '../../helpers/mappers';
 import { groupPrescriptionsByPharmacy } from '../../helpers/pharmacy';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
@@ -9,7 +10,7 @@ export const composePrescriptions: DataComposer<
   { allChartData: AllChartData; erxPharmacies?: Record<string, ErxGetPharmacyResponse> },
   Prescriptions
 > = ({ allChartData, erxPharmacies }) => {
-  const meds = allChartData.additionalChartData?.prescribedMedications ?? [];
+  const meds = excludeCancelledPrescriptions(allChartData.additionalChartData?.prescribedMedications);
   const pharmacyGroups = groupPrescriptionsByPharmacy(meds, erxPharmacies).map(({ pharmacy, meds: groupMeds }) => ({
     pharmacy,
     prescriptions: mapResourceByNameField(groupMeds),

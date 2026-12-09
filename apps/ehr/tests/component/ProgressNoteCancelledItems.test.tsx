@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
-import { ProcedureDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { PrescribedMedicationDTO, ProcedureDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
 import { ExtendedMedicationDataForResponse } from 'utils/lib/types/api/medication-administration.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +32,10 @@ vi.mock('react-router-dom', async () => {
     useNavigate: vi.fn(),
   };
 });
+
+vi.mock('../../src/hooks/useAppClients', () => ({
+  useApiClients: () => ({ oystehr: undefined }),
+}));
 
 vi.mock('../../src/features/visits/shared/hooks/useVisitNote', () => ({
   useVisitNote: vi.fn(),
@@ -374,6 +378,46 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
 
     // When procedures array is empty, container should not render
     expect(mockProceduresContainer).not.toHaveBeenCalled();
+  });
+
+  const prescription = (name: string, status: PrescribedMedicationDTO['status']): PrescribedMedicationDTO => ({
+    resourceId: `${name}-id`,
+    name,
+    instructions: `Take ${name} daily`,
+    status,
+  });
+
+  const mockPrescriptions = (prescribedMedications: PrescribedMedicationDTO[]): void => {
+    const note = emptyVisitNote({ patientId: 'patient123' });
+    mockUseVisitNote.mockReturnValue({
+      ...noteResult({}),
+      data: { ...note, plan: { ...note.plan, prescribedMedications } },
+    } as ReturnType<typeof useVisitNote>);
+  };
+
+  it('omits cancelled, stopped and entered-in-error eRx prescriptions', () => {
+    mockPrescriptions([
+      prescription('Amoxicillin 500 mg', 'active'),
+      prescription('Ibuprofen 600 mg', 'cancelled'),
+      prescription('Prednisone 10 mg', 'stopped'),
+      prescription('Cetirizine 10 mg', 'entered-in-error'),
+    ]);
+
+    renderComponent();
+
+    expect(screen.getByText('Amoxicillin 500 mg')).toBeInTheDocument();
+    expect(screen.queryByText('Ibuprofen 600 mg')).not.toBeInTheDocument();
+    expect(screen.queryByText('Prednisone 10 mg')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cetirizine 10 mg')).not.toBeInTheDocument();
+  });
+
+  it('shows no prescriptions when every eRx prescription was cancelled', () => {
+    mockPrescriptions([prescription('Ibuprofen 600 mg', 'cancelled')]);
+
+    renderComponent();
+
+    expect(screen.queryByText('Ibuprofen 600 mg')).not.toBeInTheDocument();
+    expect(screen.getByText('No prescriptions')).toBeInTheDocument();
   });
 
   it('handles undefined procedures correctly', () => {
