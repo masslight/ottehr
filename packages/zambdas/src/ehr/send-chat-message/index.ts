@@ -70,34 +70,21 @@ export const performEffect = async (
   if (results.every((r) => r.error)) {
     throw new Error(`Message send failed: ${results[0].error}`);
   }
-  reportPartialSendFailures(patientId, recipients, outputs);
+  reportPartialSendFailures(patientId, results);
   return { results };
 };
 
-// The partial-success response doesn't throw, so wrapHandler never sees these failures. Only ids and
-// error codes go to Sentry: error messages from the SMS provider can quote the phone number.
-const reportPartialSendFailures = (
-  patientId: string,
-  recipients: { recipientResourceUri: string }[],
-  outputs: PromiseSettledResult<unknown>[]
-): void => {
-  const failures = outputs.flatMap((output, index) =>
-    output.status === 'rejected'
-      ? [{ recipient: recipients[index].recipientResourceUri, error: describeSendErrorType(output.reason) }]
-      : []
-  );
+// The partial-success response doesn't throw, so wrapHandler never sees these failures.
+const reportPartialSendFailures = (patientId: string, results: SendChatMessageRecipientResult[]): void => {
+  const failures = results
+    .filter((r) => r.error)
+    .map(({ recipientResourceUri, error }) => ({ recipient: recipientResourceUri, error }));
   if (failures.length === 0) return;
   withScope((scope) => {
     scope.setTag('patientId', patientId);
-    scope.setExtras({ failedCount: failures.length, recipientCount: recipients.length, failures });
+    scope.setExtras({ failedCount: failures.length, recipientCount: results.length, failures });
     captureMessage('SMS chat message failed for some recipients', 'error');
   });
-};
-
-const describeSendErrorType = (reason: unknown): string => {
-  if (reason instanceof Oystehr.OystehrSdkError) return `OystehrSdkError ${reason.code}`;
-  if (reason instanceof Error) return reason.name;
-  return typeof reason;
 };
 
 const describeResult = (result: SendChatMessageRecipientResult): string => {
@@ -105,8 +92,10 @@ const describeResult = (result: SendChatMessageRecipientResult): string => {
   return result.communicationId ?? 'sent, no Communication id';
 };
 
+// Only the error's type and code: SMS provider messages can quote the phone number, and this text is
+// logged, returned to the caller and, when every send fails, reported to Sentry.
 const describeSendError = (reason: unknown): string => {
-  if (reason instanceof Oystehr.OystehrSdkError) return `${reason.code}: ${reason.message}`;
-  if (reason instanceof Error) return reason.message;
-  return String(reason);
+  if (reason instanceof Oystehr.OystehrSdkError) return `OystehrSdkError ${reason.code}`;
+  if (reason instanceof Error) return reason.name;
+  return typeof reason;
 };

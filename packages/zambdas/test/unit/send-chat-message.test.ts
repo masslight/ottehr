@@ -61,7 +61,9 @@ describe('send-chat-message', () => {
 
   it('succeeds when only some recipients fail', async () => {
     givenRelatedPersons(relatedPerson('rp1', '+15550000001'), relatedPerson('rp2', '+15550000002'));
-    send.mockRejectedValueOnce(new Error('bad number')).mockResolvedValueOnce({ resourceId: 'comm2' });
+    send
+      .mockRejectedValueOnce(new Error('cannot deliver to +15550000001'))
+      .mockResolvedValueOnce({ resourceId: 'comm2' });
 
     const result = await performEffect(fhirOystehr, senderOystehr, {
       patientId: PATIENT_ID,
@@ -71,19 +73,35 @@ describe('send-chat-message', () => {
 
     expect(result).toEqual({
       results: [
-        { recipientResourceUri: 'RelatedPerson/rp1', error: 'bad number' },
+        { recipientResourceUri: 'RelatedPerson/rp1', error: 'Error' },
         { recipientResourceUri: 'RelatedPerson/rp2', communicationId: 'comm2' },
       ],
     });
   });
 
-  it('fails when every send fails', async () => {
-    givenRelatedPersons(relatedPerson('rp1', '+15550000001'));
-    send.mockRejectedValue(new Error('bad number'));
+  it("returns an Oystehr error's code, not its message", async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'), relatedPerson('rp2', '+15550000002'));
+    send
+      .mockRejectedValueOnce(new Oystehr.OystehrSdkError({ message: 'invalid number +15550000001', code: 400 }))
+      .mockResolvedValueOnce({ resourceId: 'comm2' });
 
-    await expect(
-      performEffect(fhirOystehr, senderOystehr, { patientId: PATIENT_ID, message: 'Hello', secrets })
-    ).rejects.toThrow(/Message send failed/);
+    const result = await performEffect(fhirOystehr, senderOystehr, {
+      patientId: PATIENT_ID,
+      message: 'Hello',
+      secrets,
+    });
+
+    expect(result.results[0]).toEqual({ recipientResourceUri: 'RelatedPerson/rp1', error: 'OystehrSdkError 400' });
+  });
+
+  it('fails when every send fails, without the provider message in the error', async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'));
+    send.mockRejectedValue(new Error('cannot deliver to +15550000001'));
+
+    const failure = performEffect(fhirOystehr, senderOystehr, { patientId: PATIENT_ID, message: 'Hello', secrets });
+
+    await expect(failure).rejects.toThrow('Message send failed: Error');
+    await expect(failure).rejects.not.toThrow(/\+1555/);
   });
 
   it('counts a send that returns no Communication id as sent', async () => {
@@ -133,7 +151,7 @@ describe('send-chat-message', () => {
     expect(captureMessage).not.toHaveBeenCalled();
   });
 
-  it('does not log phone numbers or the message text', async () => {
+  it('does not log phone numbers or the message text for a successful send', async () => {
     givenRelatedPersons(relatedPerson('rp1', '+15550000001'));
     send.mockResolvedValue({ resourceId: 'comm1' });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -144,6 +162,23 @@ describe('send-chat-message', () => {
     expect(logged).toContain('RelatedPerson/rp1');
     expect(logged).toContain('comm1');
     expect(logged).not.toContain('+15550000001');
+    expect(logged).not.toContain('Secret text');
+    log.mockRestore();
+  });
+
+  it('does not log phone numbers, the message text or provider messages for a failed send', async () => {
+    givenRelatedPersons(relatedPerson('rp1', '+15550000001'), relatedPerson('rp2', '+15550000002'));
+    send
+      .mockRejectedValueOnce(new Error('cannot deliver to +15550000001'))
+      .mockResolvedValueOnce({ resourceId: 'comm2' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await performEffect(fhirOystehr, senderOystehr, { patientId: PATIENT_ID, message: 'Secret text', secrets });
+
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).toContain('RelatedPerson/rp1 -> failed (Error)');
+    expect(logged).not.toContain('+1555');
+    expect(logged).not.toContain('cannot deliver');
     expect(logged).not.toContain('Secret text');
     log.mockRestore();
   });
