@@ -117,7 +117,12 @@ import {
   OpenEmployeeChatInput,
   OpenEmployeeChatResponse,
 } from 'utils/lib/types/api/employee-chat.types';
-import { ErxDirectoryPharmacy, ErxDirectoryQuery } from 'utils/lib/types/api/erx-search.types';
+import {
+  ErxDirectoryPharmacy,
+  ErxDirectoryQuery,
+  MedicationSearchDrug,
+  MedicationSearchResponse,
+} from 'utils/lib/types/api/erx-search.types';
 import { ExtractCardInput, ExtractCardResponse } from 'utils/lib/types/api/extract-card.types';
 import { GetFlowsheetInput, GetFlowsheetOutput } from 'utils/lib/types/api/flowsheets.types';
 import {
@@ -160,6 +165,7 @@ import {
   MailedStatementsReportZambdaOutput,
   SyncMailedStatementStatusesOutput,
 } from 'utils/lib/types/api/mailed-statements-report.types';
+import { OrderPrescriptionInput, OrderPrescriptionOutput } from 'utils/lib/types/api/order-prescription.types';
 import {
   GetPatientLoginPhoneNumbersInput,
   GetPatientLoginPhoneNumbersOutput,
@@ -657,6 +663,26 @@ const erxServiceError = (body: { message?: unknown } | undefined, status: number
   return new Error(known ? known[1] : message && !RECORD_ID.test(message) ? message : fallback);
 };
 
+export const orderPrescription = async (
+  token: string,
+  parameters: OrderPrescriptionInput
+): Promise<OrderPrescriptionOutput> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${ERX_API_URL}/v4/order-prescription`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+    body: JSON.stringify(parameters),
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw erxServiceError(body, response.status, "The prescription couldn't be sent. Please try again.");
+  }
+  return body as OrderPrescriptionOutput;
+};
+
 export const checkPractitionerEnrollment = async (
   token: string,
   practitionerId: string
@@ -719,6 +745,26 @@ export const searchPharmacyDirectory = async (
     throw new Error(body?.message ?? `Failed to search pharmacies (${response.status})`);
   }
   return (body as { data: ErxDirectoryPharmacy[] }).data;
+};
+
+const TERMINOLOGY_API_URL = import.meta.env.VITE_APP_TERMINOLOGY_API_URL ?? 'https://terminology-api.zapehr.com/v1';
+
+export const searchMedications = async (token: string, query: string): Promise<MedicationSearchDrug[]> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${TERMINOLOGY_API_URL}/medication/search?${new URLSearchParams({ query })}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw new Error(body?.message ?? `Failed to search medications (${response.status})`);
+  }
+  // An order needs an NDC, so a strength without one can't be picked, and a drug with no such strength is left out.
+  return (body as MedicationSearchResponse).medications
+    .map(({ name, strengths }) => ({ name, strengths: strengths.filter(({ ndcs }) => ndcs.length > 0) }))
+    .filter(({ strengths }) => strengths.length > 0);
 };
 
 if (!VITE_APP_IS_LOCAL) {

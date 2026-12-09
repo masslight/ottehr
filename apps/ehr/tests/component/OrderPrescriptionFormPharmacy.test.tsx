@@ -27,6 +27,32 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
   useAppointmentData: () => ({ patient: { resourceType: 'Patient', id: 'patient-1', name: [{ given: ['Ana'] }] } }),
+  useSaveChartData: () => ({ mutateAsync: vi.fn() }),
+}));
+// The prescriptions under the pharmacy have their own tests.
+vi.mock('../../src/features/visits/in-person/components/erx/PrescriptionSentences', () => ({
+  PrescriptionSentences: () => null,
+}));
+vi.mock('src/hooks/useEvolveUser', () => ({ default: () => undefined }));
+vi.mock('../../src/features/visits/shared/hooks/useChartData', () => ({
+  useChartData: () => ({ chartData: { diagnosis: [] }, setPartialChartData: vi.fn() }),
+}));
+vi.mock('../../src/features/visits/shared/hooks/useOrderPrescription', () => ({
+  useOrderPrescription: () => ({ mutateAsync: vi.fn() }),
+}));
+vi.mock('../../src/features/visits/shared/components/review-tab/components/AllergiesContainer', () => ({
+  AllergiesContainer: () => null,
+}));
+vi.mock('../../src/features/visits/shared/components/review-tab/components/MedicationsContainer', () => ({
+  MedicationsContainer: () => null,
+}));
+vi.mock('../../src/features/visits/in-person/components/erx/useVisitWeight', () => ({
+  useVisitWeight: () => undefined,
+  useVisitHeight: () => undefined,
+  useVisitAllergies: () => undefined,
+  useErxSendDataLoading: () => false,
+  useErxSendDataFailed: () => undefined,
+  useVisitVitalsLoad: () => undefined,
 }));
 vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility', () => ({
   useGetAppointmentAccessibility: () => ({ isAppointmentReadOnly: mocks.readOnly }),

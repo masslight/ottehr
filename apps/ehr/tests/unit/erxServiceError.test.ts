@@ -1,5 +1,6 @@
+import { OrderPrescriptionInput } from 'utils/lib/types/api/order-prescription.types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { enrollPractitioner } from '../../src/api/api';
+import { enrollPractitioner, orderPrescription } from '../../src/api/api';
 
 const ID = '3f2c9a1e-7b4d-4c8e-9f0a-1b2c3d4e5f60';
 
@@ -12,6 +13,7 @@ const refuse = (message: string): void => {
 };
 
 const enroll = (): Promise<unknown> => enrollPractitioner('token', 'practitioner-1', 'location-1');
+const order = (): Promise<unknown> => orderPrescription('token', {} as OrderPrescriptionInput);
 
 // Claim audit r7, flag 3: staff can't act on eRx v4's own wording or a record id.
 describe('eRx service errors', () => {
@@ -22,18 +24,29 @@ describe('eRx service errors', () => {
 
   it('puts the messages staff meet in plain words, with no record id', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const cases: [string, string][] = [
-      [`Practitioner ${ID} must have an NPI identifier`, 'Your profile has no NPI. Ask an administrator to add it.'],
+    const cases: [string, () => Promise<unknown>, string][] = [
+      [
+        `Practitioner ${ID} must have an NPI identifier`,
+        enroll,
+        'Your profile has no NPI. Ask an administrator to add it.',
+      ],
       [
         `Practitioner ${ID} must have a first and last name`,
+        enroll,
         'Your profile is missing a first or last name. Ask an administrator to add it.',
       ],
-      ['forbidden', "You don't have permission to do this in e-prescribing."],
-      [`Location not found: ${ID}`, "This visit's location can't be found."],
+      ['forbidden', enroll, "You don't have permission to do this in e-prescribing."],
+      [`Location not found: ${ID}`, enroll, "This visit's location can't be found."],
+      [
+        `Encounter ${ID} must have a location`,
+        order,
+        'This visit has no location. Add one to the visit and try again.',
+      ],
+      [`Location not found: ${ID}`, order, "This visit's location can't be found."],
     ];
-    for (const [message, plain] of cases) {
+    for (const [message, call, plain] of cases) {
       refuse(message);
-      await expect(enroll()).rejects.toThrow(plain);
+      await expect(call()).rejects.toThrow(plain);
     }
   });
 
@@ -47,5 +60,10 @@ describe('eRx service errors', () => {
     // One with no id still shows as written.
     refuse('Surescripts is unavailable');
     await expect(enroll()).rejects.toThrow(new Error('Surescripts is unavailable'));
+    refuse(`Encounter ${ID} does not belong to patient ${ID.toUpperCase()}`);
+    await expect(order()).rejects.toThrow(new Error("The prescription couldn't be sent. Please try again."));
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`does not belong to patient`));
+    refuse('Pharmacy rejected the order');
+    await expect(order()).rejects.toThrow(new Error('Pharmacy rejected the order'));
   });
 });

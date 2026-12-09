@@ -1,3 +1,50 @@
+/** One active ingredient of a strength, in RxNorm's units: amoxicillin 80 MG per 1 ML, ondansetron 4 MG per 1 EACH. */
+export interface MedicationIngredient {
+  name: string;
+  amount: number;
+  /** "MG", "MCG", "GM", ... */
+  unit: string;
+  per: number;
+  /** "ML", "EACH", "ACTUAT", "MG", ... */
+  perUnit: string;
+}
+
+/** What the order form knows of a product beyond its name: its RxNorm dose form ("Oral Suspension") and
+ * ingredients. Missing on a product picked before the search returned them. */
+export interface MedicationProductDetails {
+  /** Its RxNorm RxCUI (generic or brand), sent as the product's code. */
+  rxcui?: string;
+  /** RxNorm's term type of the RxCUI: SCD or SBD for a drug, GPCK or BPCK for a pack. */
+  tty?: string;
+  /** The RxNorm dose form name, exactly as RxNorm spells it. */
+  doseForm?: string;
+  ingredients?: MedicationIngredient[];
+  /** RxNorm's federal (DEA) schedule: 0 when not controlled, 1 to 5 for Schedules I to V; absent when RxNorm has none */
+  schedule?: number;
+}
+
+/** One strength of a drug in the terminology search; a strength is ordered by its first NDC. */
+export interface MedicationStrength extends MedicationProductDetails {
+  strength: string;
+  ndcs: string[];
+}
+
+/** One drug in the terminology search, with every strength it comes in. */
+export interface MedicationSearchDrug {
+  name: string;
+  strengths: MedicationStrength[];
+}
+
+export interface MedicationSearchResponse {
+  medications: MedicationSearchDrug[];
+}
+
+/** The product a prescription orders: one strength of a drug, named as the pharmacy reads it. */
+export interface MedicationSearchResult extends MedicationProductDetails {
+  ndc: string;
+  description: string;
+}
+
 export interface PharmacySearchResult {
   ncpdpId: string;
   npi: string;

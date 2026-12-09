@@ -14,7 +14,7 @@ import { findAiAddedFor, useAiAddedRecommendations } from '../../scribe-recommen
 
 export const MedicationsContainer: FC<{ notes?: NoteDTO[] }> = ({ notes }) => {
   const titleInCardHeader = useNoteSectionTitleInCardHeader();
-  const { data: note } = useVisitNote();
+  const { data: note, isLoading, error } = useVisitNote();
   const theme = useTheme();
   const aiAdded = useAiAddedRecommendations();
 
@@ -55,7 +55,10 @@ export const MedicationsContainer: FC<{ notes?: NoteDTO[] }> = ({ notes }) => {
           );
         })
       ) : (
-        <Typography color={theme.palette.text.secondary}>No current medications</Typography>
+        // "None" only once the note says so, not while it loads or after it failed.
+        <Typography color={theme.palette.text.secondary}>
+          {isLoading ? 'Loading…' : error && !note ? "Couldn't load medications" : 'No current medications'}
+        </Typography>
       )}
 
       {notes && notes.length > 0 && (

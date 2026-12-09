@@ -47,6 +47,9 @@ import { sentenceValue } from './sentenceValue';
 export interface BlankOption {
   value: string;
   label: string;
+  /** A second line under the label. */
+  secondary?: string;
+  /** Options with a group are listed under its heading, as the Autocomplete's groupBy does. */
   group?: string;
 }
 
@@ -54,7 +57,8 @@ const SEARCH_THRESHOLD = 8;
 
 const SENTENCE_SX: SxProps<Theme> = {
   fontSize: '16px',
-  lineHeight: 1.6,
+  // Room between wrapped lines, so the blanks on them don't touch.
+  lineHeight: 1.8,
   color: 'text.primary',
   // Prose line length, even when the column is wider.
   maxWidth: '75ch',
@@ -175,7 +179,9 @@ export const BlankButton: FC<BlankButtonProps> = ({
 interface PopoverBlankProps extends Omit<BlankButtonProps, 'onClick'> {
   /** Popover heading; defaults to the blank's label. */
   title?: string;
+  /** Hides the heading, for content with a labelled field of its own; the title still names the dialog. */
   hideTitle?: boolean;
+  /** For content that needs more room than the usual popover. */
   paperSx?: SxProps<Theme>;
   children: (close: () => void) => ReactNode;
   onClose?: () => void;
@@ -354,6 +360,7 @@ interface SelectBlankProps {
   emptyText?: string;
   dataTestId?: string;
   helperText?: string;
+  /** Shows the picked option as the list does, not lower-cased for running prose (a field of its own, not a sentence). */
   verbatim?: boolean;
 }
 
@@ -436,7 +443,7 @@ export const SelectBlank: FC<SelectBlankProps> = ({
                     if (option.value !== OTHER || !onOtherChange) close();
                   }}
                 >
-                  <ListItemText primary={option.label} />
+                  <ListItemText primary={option.label} secondary={option.secondary} />
                 </ListItemButton>
               </Fragment>
             ))}
@@ -561,6 +568,8 @@ const inlineInputSx = (theme: Theme, empty: boolean, need: boolean): Record<stri
     padding: '1px 4px',
     height: 'auto',
     font: 'inherit',
+    // The text's own height, not the sentence's line height, so a typed blank is as tall as a picked one.
+    lineHeight: 'normal',
     color: theme.palette.primary.dark,
     fontWeight: 500,
     ...(empty ? emptySx(theme, need) : { backgroundColor: alpha(theme.palette.primary.main, 0.06) }),
@@ -592,6 +601,8 @@ interface TextBlankProps {
   min?: number;
   max?: number;
   step?: number;
+  /** A number with more decimal places than this isn't taken: typing the extra digit does nothing. */
+  maxDecimals?: number;
   width?: string;
   /** Free text that wraps onto more lines and grows as it is typed (text only). */
   multiline?: boolean;
@@ -612,6 +623,7 @@ export const TextBlank: FC<TextBlankProps> = ({
   min,
   max,
   step,
+  maxDecimals,
   width,
   multiline,
   dataTestId,
@@ -628,7 +640,10 @@ export const TextBlank: FC<TextBlankProps> = ({
       multiline={grows}
       value={text}
       placeholder={placeholder}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => {
+        const decimals = event.target.value.split('.')[1]?.length ?? 0;
+        if (maxDecimals === undefined || decimals <= maxDecimals) onChange(event.target.value);
+      }}
       inputProps={{
         'aria-label': label,
         'aria-invalid': invalid || undefined,

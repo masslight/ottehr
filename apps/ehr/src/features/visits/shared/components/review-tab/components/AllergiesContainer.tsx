@@ -13,7 +13,7 @@ import { findAiAddedFor, useAiAddedRecommendations } from '../../scribe-recommen
 
 export const AllergiesContainer: FC<{ notes?: NoteDTO[] }> = ({ notes }) => {
   const titleInCardHeader = useNoteSectionTitleInCardHeader();
-  const { data: note } = useVisitNote();
+  const { data: note, isLoading, error } = useVisitNote();
   const theme = useTheme();
   const aiAdded = useAiAddedRecommendations();
 
@@ -38,7 +38,10 @@ export const AllergiesContainer: FC<{ notes?: NoteDTO[] }> = ({ notes }) => {
           );
         })
       ) : (
-        <Typography color={theme.palette.text.secondary}>No known allergies</Typography>
+        // "None" only once the note says so, not while it loads or after it failed.
+        <Typography color={theme.palette.text.secondary}>
+          {isLoading ? 'Loading…' : error && !note ? "Couldn't load allergies" : 'No known allergies'}
+        </Typography>
       )}
 
       {notes && notes.length > 0 && (
