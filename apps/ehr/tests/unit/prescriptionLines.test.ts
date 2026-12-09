@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   compoundOrderIngredients,
   CONTROLLED_DRUG_ERROR,
+  emptyCompoundIngredient,
   emptyPrescriptionLine,
   lineMissingDoseUnit,
   pickedStrength,
@@ -19,6 +20,7 @@ import {
   withCompound,
   withDirections,
   withDrug,
+  withNewKeys,
   withoutCompound,
   withProduct,
 } from '../../src/features/visits/in-person/components/erx/prescriptionLines';
@@ -1469,5 +1471,28 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
     expect(prescriptionLineToOrder(typed, context).metadata).toEqual(prescriptionLineMetadata(written));
     const typedOnly = { ...complete(), patientInstructions: 'Take 1 daily' };
     expect(prescriptionLineToOrder(typedOnly, context)).not.toHaveProperty('metadata');
+  });
+});
+
+describe('withNewKeys', () => {
+  it("gives a saved line and its compound's ingredients keys no line added after them will share", () => {
+    const compound = {
+      name: 'Magic mouthwash',
+      dosageForm: 'Suspension' as const,
+      ingredients: [
+        { ...emptyCompoundIngredient(), typed: 'Lidocaine' },
+        { ...emptyCompoundIngredient(), typed: 'Diphenhydramine' },
+      ],
+    };
+    const saved = { ...emptyPrescriptionLine(), key: 1_000_000, compound };
+    const loaded = withNewKeys(saved);
+    const added = emptyPrescriptionLine();
+    const keys = [loaded.key, ...loaded.compound!.ingredients.map((ingredient) => ingredient.key), added.key];
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(loaded.key).not.toBe(saved.key);
+    expect(loaded.compound!.ingredients.map((ingredient) => ingredient.typed)).toEqual([
+      'Lidocaine',
+      'Diphenhydramine',
+    ]);
   });
 });

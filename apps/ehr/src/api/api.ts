@@ -117,6 +117,7 @@ import {
   OpenEmployeeChatInput,
   OpenEmployeeChatResponse,
 } from 'utils/lib/types/api/employee-chat.types';
+import { ErxSavedFormInput, ErxSavedFormResponse } from 'utils/lib/types/api/erx.types';
 import {
   ErxDirectoryPharmacy,
   ErxDirectoryQuery,
@@ -745,6 +746,12 @@ export const searchPharmacyDirectory = async (
     throw new Error(body?.message ?? `Failed to search pharmacies (${response.status})`);
   }
   return (body as { data: ErxDirectoryPharmacy[] }).data;
+};
+
+/** Loads or saves the visit's eRx order form saved for a provider to send; saving an empty form removes it. */
+export const erxSavedForm = async (oystehr: Oystehr, parameters: ErxSavedFormInput): Promise<ErxSavedFormResponse> => {
+  const response = await oystehr.zambda.execute({ id: 'erx-saved-form', ...parameters });
+  return chooseJson(response);
 };
 
 const TERMINOLOGY_API_URL = import.meta.env.VITE_APP_TERMINOLOGY_API_URL ?? 'https://terminology-api.zapehr.com/v1';

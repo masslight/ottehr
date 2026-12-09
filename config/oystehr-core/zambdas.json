@@ -1998,6 +1998,13 @@
       "src": "src/patient/paperwork/get-booking-questionnaire/index",
       "zip": ".dist/zips/get-booking-questionnaire.zip"
     },
+    "ERX-SAVED-FORM": {
+      "name": "erx-saved-form",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/erx-saved-form/index",
+      "zip": ".dist/zips/erx-saved-form.zip"
+    },
     "SUB_GENERATE_STATEMENT": {
       "name": "generate-statement",
       "type": "subscription",
