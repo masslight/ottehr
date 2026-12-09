@@ -24,6 +24,7 @@ import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   getReferralDetails,
+  getReferralDiagnoses,
   getReferralEarlierDocumentIds,
   getReferralNotesToRecipient,
   getReferralReason,
@@ -134,9 +135,11 @@ export const toReferralDTO = (serviceRequest: ServiceRequest, context: ReferralD
     specialty: getReferralSpecialty(serviceRequest),
     recipient,
     reason: getReferralReason(serviceRequest),
+    diagnoses: getReferralDiagnoses(serviceRequest),
     urgency: getReferralUrgency(serviceRequest),
     whatIsAsked: details?.whatIsAsked ?? REFERRAL_DEFAULTS.whatIsAsked,
     whoSchedules: details?.whoSchedules ?? REFERRAL_DEFAULTS.whoSchedules,
+    priorAuthorizationNeeded: details?.priorAuthorizationNeeded,
     responseRequested: details?.responseRequested ?? REFERRAL_DEFAULTS.responseRequested,
     includeDocuments: details?.includeDocuments ?? [],
     earlierDocuments: context.earlierDocuments ?? [],

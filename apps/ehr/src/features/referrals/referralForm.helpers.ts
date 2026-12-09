@@ -6,6 +6,7 @@ import {
   REFERRAL_DEFAULTS,
   ReferralAsk,
   ReferralDeliveryAttempt,
+  ReferralDiagnosis,
   ReferralDTO,
   ReferralEarlierDocument,
   ReferralRecipient,
@@ -19,6 +20,8 @@ import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 export const specialtyTag = (specialty: string): string | undefined =>
   specialty && specialty !== OTHER_SPECIALTY_TRANSFER_OPTION ? toAddressBookTag(specialty) || undefined : undefined;
 
+export type PriorAuthorizationAnswer = '' | 'yes' | 'no';
+
 export interface ReferralFormValues {
   specialty: string;
   specialtyOther: string;
@@ -28,9 +31,11 @@ export interface ReferralFormValues {
   recipientEmail: string;
   recipientPhone: string;
   reason: string;
+  diagnoses: ReferralDiagnosis[];
   urgency: ReferralUrgency;
   whatIsAsked: ReferralAsk;
   whoSchedules: ReferralScheduler;
+  priorAuthorizationNeeded: PriorAuthorizationAnswer;
   responseRequested: boolean;
   includeDocuments: PacketDocumentKind[];
   earlierDocuments: ReferralEarlierDocument[];
@@ -52,9 +57,12 @@ export const toReferralFormValues = (
     recipientEmail: referral?.recipient?.email ?? '',
     recipientPhone: referral?.recipient?.phone ?? '',
     reason: referral?.reason ?? '',
+    diagnoses: referral?.diagnoses ?? [],
     urgency: referral?.urgency ?? REFERRAL_DEFAULTS.urgency,
     whatIsAsked: referral?.whatIsAsked ?? REFERRAL_DEFAULTS.whatIsAsked,
     whoSchedules: referral?.whoSchedules ?? REFERRAL_DEFAULTS.whoSchedules,
+    priorAuthorizationNeeded:
+      referral?.priorAuthorizationNeeded === undefined ? '' : referral.priorAuthorizationNeeded ? 'yes' : 'no',
     responseRequested: referral?.responseRequested ?? REFERRAL_DEFAULTS.responseRequested,
     includeDocuments: referral?.includeDocuments ?? (hasVisit ? [...REFERRAL_DEFAULTS.includeDocuments] : []),
     earlierDocuments: referral?.earlierDocuments ?? [],
@@ -73,9 +81,12 @@ export const toSaveReferralInput = (
   recipientContactId: values.recipientContactId || undefined,
   recipientFax: values.recipientContactId ? values.recipientFax.trim() || undefined : undefined,
   reason: values.reason.trim(),
+  diagnoses: values.diagnoses,
   urgency: values.urgency,
   whatIsAsked: values.whatIsAsked,
   whoSchedules: values.whoSchedules,
+  priorAuthorizationNeeded:
+    values.priorAuthorizationNeeded === '' ? undefined : values.priorAuthorizationNeeded === 'yes',
   responseRequested: values.recipientContactId ? values.responseRequested : false,
   includeDocuments: ids.encounterId
     ? values.includeDocuments.filter((kind) => !ids.unavailableDocuments?.includes(kind))

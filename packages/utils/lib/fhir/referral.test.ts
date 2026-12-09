@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { CODE_SYSTEM_ICD_10 } from '../helpers/rcm/constants';
 import { SaveReferralInput } from '../types/api/referrals/referrals.types';
 import {
   getReferralDetails,
+  getReferralDiagnoses,
   getReferralNotesToRecipient,
   getReferralReason,
   getReferralRecipientContactId,
@@ -21,15 +23,23 @@ const CONTACT_ID = '33333333-3333-4333-8333-333333333333';
 const NOW = '2026-11-01T15:00:00.000Z';
 const REQUESTER = { reference: 'Practitioner/abc', display: 'Jordan Rivera, MD' };
 
+const FRACTURE = {
+  code: 'S52.501A',
+  display: 'Unspecified fracture of the lower end of right radius, initial encounter',
+};
+const FALL = { code: 'W19.XXXA', display: 'Unspecified fall, initial encounter' };
+
 const input: SaveReferralInput = {
   patientId: PATIENT_ID,
   encounterId: ENCOUNTER_ID,
   specialty: 'Orthopedics',
   recipientContactId: CONTACT_ID,
   reason: 'Distal radius fracture, closed; evaluate for reduction vs cast',
+  diagnoses: [FRACTURE, FALL],
   urgency: 'urgent',
   whatIsAsked: 'evaluate-and-treat',
   whoSchedules: 'patient',
+  priorAuthorizationNeeded: true,
   responseRequested: true,
   includeDocuments: ['progress-note', 'lab-results'],
   notesToRecipient: 'Splint applied.',
@@ -60,6 +70,7 @@ describe('makeReferralServiceRequest', () => {
 
     expect(getReferralSpecialty(sr)).toBe('Orthopedics');
     expect(getReferralReason(sr)).toBe(input.reason);
+    expect(getReferralDiagnoses(sr)).toEqual([FRACTURE, FALL]);
     expect(getReferralUrgency(sr)).toBe('urgent');
     expect(getReferralNotesToRecipient(sr)).toBe('Splint applied.');
     expect(getReferralRecipientContactId(sr)).toBe(CONTACT_ID);
@@ -68,9 +79,57 @@ describe('makeReferralServiceRequest', () => {
       status: 'not-sent',
       whatIsAsked: 'evaluate-and-treat',
       whoSchedules: 'patient',
+      priorAuthorizationNeeded: true,
       responseRequested: true,
       includeDocuments: ['progress-note', 'lab-results'],
     });
+  });
+
+  it('keeps the reason as the uncoded reason and each diagnosis as an ICD-10-coded reason after it', () => {
+    const sr = makeReferralServiceRequest(input, { patientId: PATIENT_ID, requester: REQUESTER, now: NOW });
+
+    expect(sr.reasonCode).toEqual([
+      { text: input.reason },
+      { coding: [{ system: CODE_SYSTEM_ICD_10, ...FRACTURE }] },
+      { coding: [{ system: CODE_SYSTEM_ICD_10, ...FALL }] },
+    ]);
+    expect(getReferralReason({ ...sr, reasonCode: [...sr.reasonCode!].reverse() })).toBe(input.reason);
+  });
+
+  it('stores no diagnoses and no prior authorization answer when the input has none, as before these fields', () => {
+    const sr = makeReferralServiceRequest(
+      { ...input, diagnoses: undefined, priorAuthorizationNeeded: undefined },
+      { patientId: PATIENT_ID, requester: REQUESTER, now: NOW }
+    );
+    expect(sr.reasonCode).toEqual([{ text: input.reason }]);
+    expect(getReferralDiagnoses(sr)).toEqual([]);
+    expect(getReferralDetails(sr)).not.toHaveProperty('priorAuthorizationNeeded');
+  });
+
+  it('keeps a "no" for prior authorization apart from no answer', () => {
+    const sr = makeReferralServiceRequest(
+      { ...input, priorAuthorizationNeeded: false },
+      { patientId: PATIENT_ID, requester: REQUESTER, now: NOW }
+    );
+    expect(getReferralDetails(sr)?.priorAuthorizationNeeded).toBe(false);
+  });
+
+  it('drops the diagnoses and the prior authorization answer when an edit saves the referral without them', () => {
+    const created = makeReferralServiceRequest(input, { patientId: PATIENT_ID, requester: REQUESTER, now: NOW });
+
+    const edited = makeReferralServiceRequest(
+      { ...input, diagnoses: [], priorAuthorizationNeeded: undefined },
+      {
+        patientId: PATIENT_ID,
+        requester: REQUESTER,
+        now: '2026-11-02T10:00:00.000Z',
+        existing: { ...created, id: 'sr-1' },
+      }
+    );
+
+    expect(getReferralDiagnoses(edited)).toEqual([]);
+    expect(getReferralReason(edited)).toBe(input.reason);
+    expect(getReferralDetails(edited)).not.toHaveProperty('priorAuthorizationNeeded');
   });
 
   it('leaves out the visit, recipient and notes when the input has none', () => {
