@@ -18,6 +18,7 @@ import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../.
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../easy-chart-shared/visit-lock';
 import {
   applyOrderAdministrationDetails,
   IMMUNIZATION_ORDER_CREATED_DATETIME_EXTENSION_URL,
@@ -54,6 +55,7 @@ async function createImmunizationOrder(
   userPractitionerId: string
 ): Promise<CreateUpdateImmunizationOrderResponse> {
   const { encounterId, details, administrationDetails } = input;
+  await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
   const encounter = await oystehr.fhir.get<Encounter>({
     resourceType: 'Encounter',
     id: encounterId,

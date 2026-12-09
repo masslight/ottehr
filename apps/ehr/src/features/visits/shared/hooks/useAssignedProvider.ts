@@ -1,3 +1,4 @@
+import { Encounter } from 'fhir/r4b';
 import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import { EmployeeDetails } from 'utils/lib/types/api/get-employees/get-employees.types';
 import { useAppointmentData } from '../stores/appointment/appointment.store';
@@ -33,7 +34,22 @@ export interface AssignedProvider {
 export const useAssignedProvider = (): AssignedProvider => {
   const { encounter } = useAppointmentData();
   const { data: employees } = useGetEmployeesWithDetails();
+  return resolveAssignedProvider(encounter, employees);
+};
 
+/**
+ * Same resolution as `useAssignedProvider`, for an encounter other than the selected one (for example
+ * the command palette's target encounter).
+ */
+export const useAssignedProviderForEncounter = (encounter: Encounter | undefined): AssignedProvider => {
+  const { data: employees } = useGetEmployeesWithDetails();
+  return resolveAssignedProvider(encounter, employees);
+};
+
+const resolveAssignedProvider = (
+  encounter: Encounter | undefined,
+  employees: ReturnType<typeof useGetEmployeesWithDetails>['data']
+): AssignedProvider => {
   const assignedProviderId = encounter ? getAttendingPractitionerId(encounter) : undefined;
   const assignedProviderProfile = assignedProviderId ? `Practitioner/${assignedProviderId}` : undefined;
 

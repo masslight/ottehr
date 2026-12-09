@@ -113,6 +113,7 @@ async function performEffect(
   }
   if (orderId && orderData && newStatus !== 'cancelled') {
     const orderResources = await getOrderResources(oystehr, orderId);
+    await assertStoredOrderVisitAllowsOrders(oystehr, orderResources.medicationAdministration);
     // Captured before updateOrder writes the new status, so the vitals re-check can tell a real
     // transition into "administered" from a re-save of an already-administered order.
     const previousStatus = mapFhirToOrderStatus(orderResources.medicationAdministration);
@@ -145,6 +146,10 @@ async function performEffect(
     };
   } else if (orderId && newStatus) {
     const orderResources = await getOrderResources(oystehr, orderId);
+    // Cancelling an order stays allowed so a cancelled visit can still be cleaned up.
+    if (newStatus !== 'cancelled') {
+      await assertStoredOrderVisitAllowsOrders(oystehr, orderResources.medicationAdministration);
+    }
     const { retainedCptCodes, billingReviewRequired } = await changeOrderStatus(
       oystehr,
       billingOystehr,
@@ -183,6 +188,15 @@ async function performEffect(
     };
   }
   return { message: 'No action was made because no orderId or orderData was provided' };
+}
+
+// The encounter comes from the stored MedicationAdministration, not from the request body.
+async function assertStoredOrderVisitAllowsOrders(
+  oystehr: Oystehr,
+  medicationAdministration: MedicationAdministration
+): Promise<void> {
+  const encounterId = getEncounterIdFromMA(medicationAdministration);
+  if (encounterId) await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
 }
 
 async function updateOrder(

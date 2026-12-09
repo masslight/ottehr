@@ -1,4 +1,5 @@
 import { Appointment } from 'fhir/r4b';
+import { useAssignedProviderForEncounter } from '../features/visits/shared/hooks/useAssignedProvider';
 import { useAppointmentData } from '../features/visits/shared/stores/appointment/appointment.store';
 import { getAppointmentAccessibilityData } from '../features/visits/shared/utils/appointment-accessibility.helper';
 import { useCommandPaletteRouteContext } from './useCommandPaletteRouteContext';
@@ -33,6 +34,8 @@ export function useCommandPaletteDocumentTarget(): CommandPaletteDocumentTarget 
     ? rawResources?.find((r): r is Appointment => r.resourceType === 'Appointment' && r.id === visitId) ?? appointment
     : appointment;
 
+  const { isAssignedProviderStale } = useAssignedProviderForEncounter(visitEncounter);
+
   return {
     visitId,
     routePatientId,
@@ -45,6 +48,7 @@ export function useCommandPaletteDocumentTarget(): CommandPaletteDocumentTarget 
         encounter: visitEncounter,
         appointment: visitAppointment,
         user,
+        isAssignedProviderStale,
       }).isAppointmentReadOnly,
   };
 }
