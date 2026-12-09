@@ -1,6 +1,7 @@
-import { Box, Stack, Typography } from '@mui/material';
+import { Close } from '@mui/icons-material';
+import { Box, IconButton, Stack, Typography } from '@mui/material';
 import { DateTime, Duration } from 'luxon';
-import { ReactElement, useEffect, useState } from 'react';
+import { Fragment, ReactElement, ReactNode, useEffect, useState } from 'react';
 import {
   BlankButton,
   ClockTimeBlank,
@@ -39,6 +40,8 @@ interface HoursRangesEditorProps {
   extraActions?: ReactElement | false;
   dense?: boolean;
   disabled?: boolean;
+  /** One line instead of a sentence per stretch: "[lead]: from [start] to [end] ✕, from … ✕." (overrides). */
+  lead?: ReactNode;
 }
 
 /** "From [start] to [end]." per stretch in 10-minute steps, with ✕ per sentence and "+ hours" (req 27, 36). */
@@ -50,6 +53,7 @@ export function HoursRangesEditor({
   extraActions,
   dense,
   disabled,
+  lead,
 }: HoursRangesEditorProps): ReactElement {
   // End's picker is controlled so "midnight", which the picker can't show, can open it: the click swaps in
   // the field first, then opens the picker once the field is there to anchor it.
@@ -66,59 +70,96 @@ export function HoursRangesEditor({
   };
 
   const readOnly = Boolean(disabled);
+  const remove = (index: number): void => onChange(ranges.filter((__, j) => j !== index));
+  const times = (range: MinuteRange, i: number): ReactElement => (
+    <>
+      <ClockTimeBlank
+        label="Start"
+        value={toClockTime(range.start)}
+        onChange={(clock) => update(i, 'start', clock)}
+        readOnly={readOnly}
+        need
+        pickerProps={STEP_PROPS}
+      />{' '}
+      to{' '}
+      {range.end === DAY && endPicker?.index !== i ? (
+        <BlankButton
+          label="End"
+          value="midnight"
+          readOnly={readOnly}
+          onClick={() => setEndPicker({ index: i, open: false })}
+        />
+      ) : (
+        <ClockTimeBlank
+          label="End"
+          value={toClockTime(range.end)}
+          onChange={(clock) => update(i, 'end', clock)}
+          readOnly={readOnly}
+          need
+          pickerProps={{
+            ...STEP_PROPS,
+            shortcuts: UNTIL_MIDNIGHT,
+            open: endPicker?.index === i && endPicker.open,
+            onOpen: () => setEndPicker({ index: i, open: true }),
+            onClose: () => setEndPicker(null),
+            // Only the shortcut means midnight: a typed 12:00 AM (even on the way to 12:30) stays 12:00 AM.
+            onAccept: (_, context) => context.shortcut && set(i, 'end', DAY),
+          }}
+        />
+      )}
+    </>
+  );
   return (
     <Stack spacing={dense ? 0.5 : 1}>
-      {ranges.length === 0 && (
-        <Typography variant="body2" color="text.secondary">
-          Not working
-        </Typography>
-      )}
-      {ranges.map((range, i) => (
-        // As wide as its words, so the ✕ sits right after the sentence instead of at the card's far edge.
-        <Box key={i} sx={{ width: 'fit-content', maxWidth: '100%' }}>
-          <Sentence
-            onRemove={readOnly ? undefined : () => onChange(ranges.filter((__, j) => j !== i))}
-            removeLabel="Remove these hours"
-          >
-            From{' '}
-            <ClockTimeBlank
-              label="Start"
-              value={toClockTime(range.start)}
-              onChange={(clock) => update(i, 'start', clock)}
-              readOnly={readOnly}
-              need
-              pickerProps={STEP_PROPS}
-            />{' '}
-            to{' '}
-            {range.end === DAY && endPicker?.index !== i ? (
-              <BlankButton
-                label="End"
-                value="midnight"
-                readOnly={readOnly}
-                onClick={() => setEndPicker({ index: i, open: false })}
-              />
+      {lead !== undefined ? (
+        <Box sx={{ width: 'fit-content', maxWidth: '100%' }}>
+          <Sentence>
+            {lead}:{' '}
+            {ranges.length === 0 ? (
+              <Box component="span" sx={{ color: 'text.secondary' }}>
+                not working.
+              </Box>
             ) : (
-              <ClockTimeBlank
-                label="End"
-                value={toClockTime(range.end)}
-                onChange={(clock) => update(i, 'end', clock)}
-                readOnly={readOnly}
-                need
-                pickerProps={{
-                  ...STEP_PROPS,
-                  shortcuts: UNTIL_MIDNIGHT,
-                  open: endPicker?.index === i && endPicker.open,
-                  onOpen: () => setEndPicker({ index: i, open: true }),
-                  onClose: () => setEndPicker(null),
-                  // Only the shortcut means midnight: a typed 12:00 AM (even on the way to 12:30) stays 12:00 AM.
-                  onAccept: (_, context) => context.shortcut && set(i, 'end', DAY),
-                }}
-              />
+              <>
+                {ranges.map((range, i) => (
+                  <Fragment key={i}>
+                    {i > 0 ? ', from ' : 'from '}
+                    {times(range, i)}
+                    {!readOnly && (
+                      // Each ✕ removes the stretch right before it.
+                      <IconButton
+                        size="small"
+                        aria-label="Remove these hours"
+                        onClick={() => remove(i)}
+                        sx={{ p: '2px', mx: '2px', verticalAlign: 'middle' }}
+                      >
+                        <Close fontSize="small" />
+                      </IconButton>
+                    )}
+                  </Fragment>
+                ))}
+                .
+              </>
             )}
-            .
           </Sentence>
         </Box>
-      ))}
+      ) : (
+        <>
+          {ranges.length === 0 && (
+            <Typography variant="body2" color="text.secondary">
+              Not working
+            </Typography>
+          )}
+          {ranges.map((range, i) => (
+            // As wide as its words, so the ✕ sits right after the sentence instead of at the card's far edge.
+            <Box key={i} sx={{ width: 'fit-content', maxWidth: '100%' }}>
+              <Sentence onRemove={readOnly ? undefined : () => remove(i)} removeLabel="Remove these hours">
+                From {times(range, i)}.
+              </Sentence>
+            </Box>
+          ))}
+        </>
+      )}
       <Typography
         component="div"
         variant="body2"

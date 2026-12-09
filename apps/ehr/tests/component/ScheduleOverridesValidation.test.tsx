@@ -10,7 +10,8 @@ import { ClosureType } from '../../src/types/types';
 const CONFIRM_DIALOG_TITLE = 'Schedule change may affect visits';
 
 const renderOverrides = (
-  model: ScheduleExtension
+  model: ScheduleExtension,
+  ownerType = 'Location'
 ): { update: ReturnType<typeof vi.fn>; setToastMessage: ReturnType<typeof vi.fn> } => {
   const update = vi.fn().mockResolvedValue(undefined);
   const setToastMessage = vi.fn();
@@ -25,7 +26,7 @@ const renderOverrides = (
         setToastMessage={setToastMessage}
         setToastType={vi.fn()}
         setSnackbarOpen={vi.fn()}
-        ownerType="Location"
+        ownerType={ownerType}
       />
     </MemoryRouter>
   );
@@ -77,5 +78,67 @@ describe('ScheduleOverridesComponent validation', () => {
 
     expect(setToastMessage).not.toHaveBeenCalled();
     expect(screen.getByText(CONFIRM_DIALOG_TITLE)).toBeInTheDocument();
+  });
+
+  describe('provider schedule', () => {
+    it("asks for the new override's date before adding another", async () => {
+      const { setToastMessage } = renderOverrides(BLANK_SCHEDULE_JSON_TEMPLATE, 'PractitionerRole');
+
+      await userEvent.click(screen.getByRole('button', { name: '+ override (empty)' }));
+      await userEvent.click(screen.getByRole('button', { name: '+ override (empty)' }));
+      expect(setToastMessage).toHaveBeenCalledWith('Pick a date for the new override first');
+
+      await save();
+      expect(setToastMessage).toHaveBeenCalledWith('Please select a date for each schedule override');
+      expect(screen.queryByText(CONFIRM_DIALOG_TITLE)).not.toBeInTheDocument();
+    });
+
+    it('blocks saving a closed date with no start date picked', async () => {
+      const { update, setToastMessage } = renderOverrides(
+        { ...BLANK_SCHEDULE_JSON_TEMPLATE, closures: [] },
+        'PractitionerRole'
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: '+ closed date (empty)' }));
+      await save();
+
+      expect(setToastMessage).toHaveBeenCalledWith('Please select a start date for each closed date');
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('blocks saving a closed period with no end date, or one ending before it starts', async () => {
+      const { setToastMessage } = renderOverrides(
+        {
+          ...BLANK_SCHEDULE_JSON_TEMPLATE,
+          closures: [{ start: '1/16/2030', end: '', type: ClosureType.Period }],
+        },
+        'PractitionerRole'
+      );
+
+      await save();
+      expect(setToastMessage).toHaveBeenLastCalledWith('Please select an end date for each closed period');
+
+      await userEvent.click(screen.getByLabelText('End date'));
+      await userEvent.keyboard('01102030');
+      await save();
+      expect(setToastMessage).toHaveBeenLastCalledWith('Closed time end date must be after start date');
+      expect(screen.queryByText(CONFIRM_DIALOG_TITLE)).not.toBeInTheDocument();
+    });
+
+    it('blocks saving two closed dates starting the same day', async () => {
+      const { setToastMessage } = renderOverrides(
+        {
+          ...BLANK_SCHEDULE_JSON_TEMPLATE,
+          closures: [
+            { start: '1/16/2030', end: '', type: ClosureType.OneDay },
+            { start: '1/16/2030', end: '', type: ClosureType.OneDay },
+          ],
+        },
+        'PractitionerRole'
+      );
+
+      await save();
+      expect(setToastMessage).toHaveBeenCalledWith('Closed times cannot start on the same day');
+    });
   });
 });

@@ -16,6 +16,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { DateTime } from 'luxon';
@@ -29,7 +30,10 @@ import {
 import { HourOfDay, ScheduleExtension, ScheduleOverrideDay, ScheduleOverrides } from 'utils/lib/utils/scheduleUtils';
 import { HoursRangesEditor } from '../../features/provider-schedule/components/HoursRangesEditor';
 import { hasBadRanges, mergeRanges } from '../../features/provider-schedule/scheduleModel';
-import { DateTimeBlank, Sentence } from '../../features/visits/in-person/components/procedures/narrative/InlineBlanks';
+import {
+  BlankButton,
+  DateTimeBlank,
+} from '../../features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { datesCompareFn, OVERRIDE_DATE_FORMAT } from '../../helpers/formatDateTime';
 import { Closure, ClosureType, Day, DOW } from '../../types/types';
 import DateSearch from '../DateSearch';
@@ -50,6 +54,8 @@ interface ScheduleOverridesProps {
   setToastType: React.Dispatch<React.SetStateAction<AlertColor | undefined>>;
   setSnackbarOpen: React.Dispatch<React.SetStateAction<boolean>>;
   ownerType?: string;
+  /** Provider Working Hours have bad times: Save Changes is disabled until they're fixed. */
+  saveBlocked?: boolean;
 }
 
 export function ScheduleOverridesComponent({
@@ -60,6 +66,7 @@ export function ScheduleOverridesComponent({
   setToastType,
   setSnackbarOpen,
   ownerType,
+  saveBlocked,
 }: ScheduleOverridesProps): ReactElement {
   const [isScheduleOverridesDialogOpen, setIsScheduleOverridesDialogOpen] = useState<boolean>(false);
   const [overridesOpen, setOverridesOpen] = React.useState<{ [index: string]: boolean }>({});
@@ -126,6 +133,24 @@ export function ScheduleOverridesComponent({
     setOverrides(overridesTemp);
   };
 
+  const addOverride = (): void => {
+    const overridesTemp = { ...overrides };
+    if (overridesTemp['override-new']) {
+      setToastWarning('Pick a date for the new override first');
+    } else {
+      overridesTemp['override-new'] = isProvider
+        ? providerDay([{ start: 8 * 60, end: 17 * 60 }])
+        : {
+            open: 8,
+            close: 17,
+            openingBuffer: 0,
+            closingBuffer: 0,
+            hours: [],
+          };
+    }
+    setOverrides(overridesTemp);
+  };
+
   const sortedDates = Object.keys(overrides ?? {}).sort(datesCompareFn(OVERRIDE_DATE_FORMAT));
 
   const handleOverridesSave = (event: any): void => {
@@ -158,6 +183,10 @@ export function ScheduleOverridesComponent({
       }
 
       for (const closure of closures) {
+        if (closure.type === ClosureType.Period && !closure.end) {
+          setToastWarning('Please select an end date for each closed period');
+          return;
+        }
         if (
           closure.type === ClosureType.Period &&
           DateTime.fromFormat(closure.end, OVERRIDE_DATE_FORMAT) <
@@ -206,6 +235,22 @@ export function ScheduleOverridesComponent({
     );
   };
 
+  const saveButton = (
+    <Button
+      variant="contained"
+      type="submit"
+      disabled={saveBlocked}
+      sx={{
+        borderRadius: '50px',
+        textTransform: 'none',
+        height: 36,
+        fontWeight: 'bold',
+      }}
+    >
+      Save Changes
+    </Button>
+  );
+
   return (
     <>
       <Paper>
@@ -218,21 +263,29 @@ export function ScheduleOverridesComponent({
 
             {/* Schedule overrides subtext */}
             <Typography variant="body1" color="black" marginTop={2}>
-              One-time deviations from standing working hours. Any changes made will override the standard working hours
-              set above for the date(s) selected.
+              {isProvider
+                ? 'One-time changes to the working hours on a date.'
+                : 'One-time deviations from standing working hours. Any changes made will override the standard working hours set above for the date(s) selected.'}
             </Typography>
             {/* Schedule overrides table */}
             {/* Headers: Date, From, Opening buffer, To, Closing Buffer, Capacity, Trash */}
 
             {isProvider ? (
-              // Provider overrides read as sentences, like their hours: "On [date]" and its hours under it.
-              <Stack spacing={4} sx={{ marginTop: 3 }} data-testid="provider-overrides">
+              // Provider overrides read as one sentence each, like their hours: "On [date]: from … to … ✕, from … ✕."
+              <Stack spacing={3} sx={{ marginTop: 3 }} data-testid="provider-overrides">
+                {sortedDates.length === 0 && (
+                  <Typography variant="body1" color="text.secondary">
+                    No overrides.
+                  </Typography>
+                )}
                 {sortedDates.map((dateString) => {
                   const date = DateTime.fromFormat(dateString, 'D');
                   return (
-                    <Box key={`override-${dateString}`}>
-                      <Box sx={{ width: 'fit-content', maxWidth: '100%' }}>
-                        <Sentence onRemove={() => removeOverride(dateString)} removeLabel="Remove this override">
+                    <HoursRangesEditor
+                      key={`override-${dateString}`}
+                      dense
+                      lead={
+                        <>
                           On{' '}
                           <DateTimeBlank
                             kind="date"
@@ -242,23 +295,27 @@ export function ScheduleOverridesComponent({
                             readOnly={false}
                             need
                           />
-                        </Sentence>
-                      </Box>
-                      <Box sx={{ pl: 3, mt: 0.5 }}>
-                        <HoursRangesEditor
-                          ranges={rowsOf(overrides![dateString])}
-                          onChange={(next) =>
-                            setOverrides((prev) => ({
-                              ...(prev ?? {}),
-                              [dateString]: makeProviderOverrideDay(next),
-                            }))
-                          }
-                          onNotWorking={() =>
-                            setOverrides((prev) => ({ ...(prev ?? {}), [dateString]: makeProviderOverrideDay([]) }))
-                          }
+                        </>
+                      }
+                      ranges={rowsOf(overrides![dateString])}
+                      onChange={(next) =>
+                        setOverrides((prev) => ({
+                          ...(prev ?? {}),
+                          [dateString]: makeProviderOverrideDay(next),
+                        }))
+                      }
+                      onNotWorking={() =>
+                        setOverrides((prev) => ({ ...(prev ?? {}), [dateString]: makeProviderOverrideDay([]) }))
+                      }
+                      extraActions={
+                        <BlankButton
+                          ghost
+                          label="Remove override"
+                          readOnly={false}
+                          onClick={() => removeOverride(dateString)}
                         />
-                      </Box>
-                    </Box>
+                      }
+                    />
                   );
                 })}
               </Stack>
@@ -428,53 +485,38 @@ export function ScheduleOverridesComponent({
             )}
 
             {/* Add new override button */}
-            <Button
-              variant="outlined"
-              color="primary"
-              sx={{
-                borderRadius: '50px',
-                textTransform: 'none',
-                height: 36,
-                fontWeight: 'bold',
-                marginTop: 3,
-              }}
-              onClick={() => {
-                const overridesTemp = { ...overrides };
-                if (overridesTemp['override-new']) {
-                  setToastWarning('Pick a date for the new override first');
-                } else {
-                  overridesTemp['override-new'] = isProvider
-                    ? providerDay([{ start: 8 * 60, end: 17 * 60 }])
-                    : {
-                        open: 8,
-                        close: 17,
-                        openingBuffer: 0,
-                        closingBuffer: 0,
-                        hours: [],
-                      };
-                }
-                setOverrides(overridesTemp);
-              }}
-            >
-              Add override rule
-            </Button>
-
-            <OfficeClosures closures={closures} setClosures={setClosures} />
-
-            {/* save changes and cancel buttons */}
-            <Box marginTop={5}>
+            {isProvider ? (
+              <Typography component="div" variant="body2" marginTop={2}>
+                <BlankButton ghost label="+ override" readOnly={false} onClick={addOverride} />
+              </Typography>
+            ) : (
               <Button
-                variant="contained"
-                type="submit"
+                variant="outlined"
+                color="primary"
                 sx={{
                   borderRadius: '50px',
                   textTransform: 'none',
                   height: 36,
                   fontWeight: 'bold',
+                  marginTop: 3,
                 }}
+                onClick={addOverride}
               >
-                Save Changes
+                Add override rule
               </Button>
+            )}
+
+            <OfficeClosures closures={closures} setClosures={setClosures} sentences={isProvider} />
+
+            {/* save changes and cancel buttons */}
+            <Box marginTop={5}>
+              {saveBlocked ? (
+                <Tooltip title="Fix the times first.">
+                  <span>{saveButton}</span>
+                </Tooltip>
+              ) : (
+                saveButton
+              )}
             </Box>
           </Box>
         </form>

@@ -17,10 +17,15 @@ import {
 import Alert, { AlertColor } from '@mui/material/Alert';
 import Snackbar from '@mui/material/Snackbar';
 import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useMemo } from 'react';
 import { UpdateScheduleParams } from 'utils/lib/types/api/schedules';
+import { APIError, isApiError } from 'utils/lib/types/errors';
+import { effectiveDayRanges, MinuteRange, toScheduleTimeRanges } from 'utils/lib/utils/scheduleRanges';
 import { DailySchedule, DOW, HourOfDay, ScheduleDTO } from 'utils/lib/utils/scheduleUtils';
 import { ProviderWorkingHours } from '../../features/provider-schedule/components/ProviderWorkingHours';
+import { useSaveProviderHoursMutation } from '../../features/provider-schedule/providerSchedule.queries';
+import { hasBadRanges, mergeRanges } from '../../features/provider-schedule/scheduleModel';
 import { Weekday } from '../../types/types';
 import { ScheduleCapacity } from './ScheduleCapacity';
 import { ScheduleOverridesComponent, UpdateOverridesInput } from './ScheduleOverridesComponent';
@@ -268,12 +273,18 @@ export default function ScheduleComponent({
   const today = DateTime.now().toLocaleString({ weekday: 'long' }).toLowerCase();
   const [dayOfWeek, setDayOfWeek] = React.useState(today);
   const [days, setDays] = React.useState<DailySchedule | undefined>(item.schema.schedule);
+  // A provider's Working Hours edited this session, by weekday, kept across weekday buttons and saved together
+  // with the overrides and closures by the tab's one Save Changes.
+  const isProvider = item.owner.type === 'PractitionerRole';
+  const [weekEdits, setWeekEdits] = React.useState<Partial<Record<DOW, MinuteRange[]>>>({});
+  const saveHours = useSaveProviderHoursMutation();
   // Reconcile local `days` when the upstream `item` changes (e.g., after a
   // refetch). Without this, the tab UI keeps showing the value captured at
   // mount and divergence between server truth and rendered state is invisible
   // until the page is reloaded.
   React.useEffect(() => {
     setDays(item.schema.schedule);
+    setWeekEdits({});
   }, [item.schema.schedule]);
   const [toastMessage, setToastMessage] = React.useState<string | undefined>(undefined);
   const [toastType, setToastType] = React.useState<AlertColor | undefined>(undefined);
@@ -293,8 +304,31 @@ export default function ScheduleComponent({
   const saveOverrides = async (overrides: UpdateOverridesInput): Promise<void> => {
     setSavingOverrides(true);
     console.log('handling overrides', overrides);
-    await update({ scheduleId: item.id, ...overrides });
-    setSavingOverrides(false);
+    try {
+      // A provider's edited weekdays go first, in one call; if that fails nothing else is saved.
+      if (isProvider && Object.keys(weekEdits).length > 0) {
+        try {
+          await saveHours.mutateAsync({
+            action: 'set-normal-week',
+            scheduleId: item.id,
+            week: Object.fromEntries(
+              Object.entries(weekEdits).map(([dow, ranges]) => [dow, toScheduleTimeRanges(mergeRanges(ranges))])
+            ),
+          });
+        } catch (error) {
+          enqueueSnackbar(
+            isApiError(error)
+              ? (error as APIError).message
+              : 'Something went wrong! Schedule changes could not be saved.',
+            { variant: 'error' }
+          );
+          return;
+        }
+      }
+      await update({ scheduleId: item.id, ...overrides });
+    } finally {
+      setSavingOverrides(false);
+    }
   };
 
   const handleSnackBarClose = (): void => {
@@ -354,12 +388,13 @@ export default function ScheduleComponent({
             {days &&
               Object.keys(days).map((day) => (
                 <TabPanel value={day} key={day}>
-                  {item.owner.type === 'PractitionerRole' ? (
+                  {isProvider ? (
                     <ProviderWorkingHours
-                      key={JSON.stringify(days[day as DOW])}
-                      scheduleId={item.id}
-                      weekday={day as DOW}
-                      day={days[day as DOW]}
+                      ranges={
+                        weekEdits[day as DOW] ??
+                        (days[day as DOW].workingDay ? effectiveDayRanges(days[day as DOW]) : [])
+                      }
+                      onChange={(ranges) => setWeekEdits((prev) => ({ ...prev, [day as DOW]: ranges }))}
                     />
                   ) : (
                     <InfoForDay
@@ -411,6 +446,7 @@ export default function ScheduleComponent({
           setToastType={setToastType}
           setSnackbarOpen={setSnackbarOpen}
           ownerType={item.owner.type}
+          saveBlocked={isProvider && Object.values(weekEdits).some(hasBadRanges)}
         />
       )}
     </>

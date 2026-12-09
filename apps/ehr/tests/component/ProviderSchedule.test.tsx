@@ -11,6 +11,7 @@ import { APIErrorCode } from 'utils/lib/types/errors';
 import { makeProviderOverrideDay, makeProviderScheduleDay, MinuteRange } from 'utils/lib/utils/scheduleRanges';
 import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ScheduleComponent from '../../src/components/schedule/ScheduleComponent';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
 import {
   scheduleReturnUrl,
@@ -24,11 +25,11 @@ import { HoursRangesEditor } from '../../src/features/provider-schedule/componen
 import { LengthStepper, MIN_LENGTH_HINT } from '../../src/features/provider-schedule/components/LengthStepper';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
 import { MonthStrip, WeekTable } from '../../src/features/provider-schedule/components/ProviderTables';
-import { ProviderWorkingHours } from '../../src/features/provider-schedule/components/ProviderWorkingHours';
 import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-schedule/components/ScheduleCards';
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
 import ProviderSchedulePage from '../../src/features/provider-schedule/pages/ProviderSchedulePage';
 import { buildGroupDay, buildProviderDay, gridBounds, STEP } from '../../src/features/provider-schedule/scheduleModel';
+import { ClosureType } from '../../src/types/types';
 import {
   FIXTURE_DATE,
   fixtureGroups,
@@ -1289,26 +1290,91 @@ describe('Week editor with two schedules (R3-C4)', () => {
   });
 });
 
-describe('Admin Working Hours for a provider schedule', () => {
-  it('saves the weekday as normal-week ranges', async () => {
-    const day = {
-      open: 8,
-      close: 17,
-      openingBuffer: 0,
-      closingBuffer: 0,
-      workingDay: true,
-      hours: [],
-      ranges: [{ start: '08:30', end: '12:00' }],
+describe('Admin Schedule tab for a provider schedule', () => {
+  const nineToNoon = makeProviderScheduleDay([{ start: H(8, 30), end: H(12) }]);
+  const off = makeProviderScheduleDay([]);
+  const OVERRIDE_DATE = '1/15/2030';
+  const renderTab = (): ReturnType<typeof vi.fn> => {
+    const update = vi.fn().mockResolvedValue(undefined);
+    const item = {
+      id: 'sched-1',
+      active: true,
+      timezone: 'America/Chicago',
+      owner: { type: 'PractitionerRole', id: 'pr-1', name: 'Avery Lin', slug: 'avery-lin', active: true },
+      schema: {
+        schedule: {
+          monday: nineToNoon,
+          tuesday: nineToNoon,
+          wednesday: off,
+          thursday: off,
+          friday: off,
+          saturday: off,
+          sunday: off,
+        },
+        scheduleOverrides: { [OVERRIDE_DATE]: makeProviderOverrideDay([{ start: H(8), end: H(12) }]) },
+        closures: [],
+      },
     };
-    wrap(<ProviderWorkingHours scheduleId="sched-1" weekday="monday" day={day as never} />);
+    wrap(<ScheduleComponent id="sched-1" item={item as never} loading={false} update={update} />);
+    return update;
+  };
+  const workingHours = (): HTMLElement => screen.getByTestId('provider-working-hours');
+  const saveAll = async (): Promise<void> => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
+  };
+
+  it('one Save Changes saves the edits on two weekdays, then the overrides', async () => {
+    const update = renderTab();
+    // Only one Save Changes on the tab.
+    expect(screen.getAllByRole('button', { name: 'Save Changes' })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await typeTime(within(workingHours()).getByLabelText('Start'), '09:00 AM');
+    await userEvent.click(screen.getByRole('tab', { name: 'Tuesday' }));
+    await userEvent.click(within(workingHours()).getByRole('button', { name: 'Not working (empty)' }));
+    // Monday's edit survives switching weekdays.
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    expect(within(workingHours()).getByLabelText('Start')).toHaveValue('09:00 AM');
+    await saveAll();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(api.saveProviderHours).toHaveBeenCalledTimes(1);
+    expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
+      action: 'set-normal-week',
+      scheduleId: 'sched-1',
+      week: { monday: [{ start: '09:00', end: '12:00' }], tuesday: [] },
+    });
+    expect(update.mock.calls[0][0].scheduleOverrides[OVERRIDE_DATE].ranges).toEqual([{ start: '08:00', end: '12:00' }]);
+    expect(api.saveProviderHours.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
+  });
+
+  it('saves only the overrides when no working hours changed', async () => {
+    const update = renderTab();
+    await saveAll();
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(api.saveProviderHours).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing else and shows the error when the working hours fail to save', async () => {
+    api.saveProviderHours.mockRejectedValue(new Error('boom'));
+    const update = renderTab();
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await userEvent.click(within(workingHours()).getByRole('button', { name: 'Not working (empty)' }));
+    await saveAll();
     await waitFor(() =>
-      expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
-        action: 'set-normal-week',
-        scheduleId: 'sched-1',
-        week: { monday: [{ start: '08:30', end: '12:00' }] },
+      expect(enqueueSnackbar).toHaveBeenCalledWith('Something went wrong! Schedule changes could not be saved.', {
+        variant: 'error',
       })
     );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('disables Save Changes while any weekday has bad times, even on another weekday', async () => {
+    renderTab();
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await typeTime(within(workingHours()).getByLabelText('End'), '08:00 AM');
+    expect(within(workingHours()).getByText(/Check the times/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('tab', { name: 'Tuesday' }));
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
   });
 });
 
@@ -1373,18 +1439,25 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
     expect(slots.length).toBeGreaterThan(0);
   });
 
-  it('shows each override as "On [date]" with its hours under it, and ✕ removes the override', async () => {
-    const date = DateTime.now().plus({ days: 2 });
-    const off = makeProviderScheduleDay([]);
-    const model: ScheduleExtension = {
-      schedule: { monday: off, tuesday: off, wednesday: off, thursday: off, friday: off, saturday: off, sunday: off },
-      scheduleOverrides: { [date.toFormat('M/d/yyyy')]: makeProviderOverrideDay([{ start: H(8, 30), end: H(12) }]) },
-      closures: [],
-    };
+  const off = makeProviderScheduleDay([]);
+  const renderOverrides = (model: Partial<ScheduleExtension>): ReturnType<typeof vi.fn> => {
     const update = vi.fn().mockResolvedValue(undefined);
     wrap(
       <ScheduleOverridesComponent
-        model={model}
+        model={{
+          schedule: {
+            monday: off,
+            tuesday: off,
+            wednesday: off,
+            thursday: off,
+            friday: off,
+            saturday: off,
+            sunday: off,
+          },
+          scheduleOverrides: {},
+          closures: [],
+          ...model,
+        }}
         dayOfWeek="monday"
         loading={false}
         update={update}
@@ -1394,15 +1467,96 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
         ownerType="PractitionerRole"
       />
     );
-    const overrides = screen.getByTestId('provider-overrides');
-    expect(within(overrides).queryByRole('table')).toBeNull();
-    expect(within(overrides).getByLabelText('Date')).toHaveValue(date.toFormat('MM/dd/yyyy'));
-    expect(within(overrides).getByText(/^From/)).toBeInTheDocument();
-    await userEvent.click(within(overrides).getByRole('button', { name: 'Remove this override' }));
+    return update;
+  };
+  const saveAndConfirm = async (update: ReturnType<typeof vi.fn>): Promise<void> => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
     await waitFor(() => expect(update).toHaveBeenCalled());
+  };
+
+  it('shows an override as one line, stretches separated by commas, and ✕ removes the stretch before it', async () => {
+    const date = DateTime.now().plus({ days: 2 });
+    const key = date.toFormat('M/d/yyyy');
+    const update = renderOverrides({
+      scheduleOverrides: {
+        [key]: makeProviderOverrideDay([
+          { start: H(8), end: H(12) },
+          { start: H(13), end: H(15) },
+        ]),
+      },
+    });
+    const overrides = screen.getByTestId('provider-overrides');
+    expect(within(overrides).queryByRole('table')).toBeNull();
+    expect(within(overrides).getByLabelText('Date')).toHaveValue(date.toFormat('MM/dd/yyyy'));
+    expect(
+      within(overrides)
+        .getByText(/^On/)
+        .textContent!.replace(/\u2060/g, '')
+    ).toBe('On : from  to , from  to .');
+    const removes = within(overrides).getAllByRole('button', { name: 'Remove these hours' });
+    expect(removes).toHaveLength(2);
+    await userEvent.click(removes[0]);
+    expect(within(overrides).queryByText(/, from/)).toBeNull();
+    await saveAndConfirm(update);
+    expect(update.mock.calls[0][0].scheduleOverrides[key].ranges).toEqual([{ start: '13:00', end: '15:00' }]);
+  });
+
+  it('reads "not working." for a date with no hours, and Remove override removes the override', async () => {
+    const key = DateTime.now().plus({ days: 2 }).toFormat('M/d/yyyy');
+    const update = renderOverrides({ scheduleOverrides: { [key]: makeProviderOverrideDay([]) } });
+    const overrides = screen.getByTestId('provider-overrides');
+    expect(within(overrides).getByText('not working.')).toBeInTheDocument();
+    expect(within(overrides).queryByRole('button', { name: 'Not working (empty)' })).toBeNull();
+    await userEvent.click(within(overrides).getByRole('button', { name: 'Remove override (empty)' }));
+    expect(within(overrides).getByText('No overrides.')).toBeInTheDocument();
+    await saveAndConfirm(update);
     expect(update.mock.calls[0][0].scheduleOverrides).toEqual({});
+  });
+
+  it('+ override adds an 8 AM to 5 PM override waiting for its date', async () => {
+    renderOverrides({});
+    expect(screen.queryByRole('button', { name: 'Add override rule' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '+ override (empty)' }));
+    const overrides = screen.getByTestId('provider-overrides');
+    expect(within(overrides).getByLabelText('Date')).toHaveValue('');
+    expect(within(overrides).getByLabelText('Start')).toHaveValue('08:00 AM');
+    expect(within(overrides).getByLabelText('End')).toHaveValue('05:00 PM');
+  });
+
+  it('Closed Dates read as sentences; ▾ switches one day ↔ period and the save sends it', async () => {
+    const update = renderOverrides({ closures: [{ start: '1/16/2030', end: '', type: ClosureType.OneDay }] });
+    const closures = screen.getByTestId('provider-closures');
+    expect(within(closures).queryByRole('table')).toBeNull();
+    expect(within(closures).queryByLabelText('End date')).toBeNull();
+    await userEvent.click(within(closures).getByRole('button', { name: 'One day or period: on' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'from' }));
+    expect(within(closures).getByRole('button', { name: 'One day or period: from' })).toBeTruthy();
+    await userEvent.click(within(closures).getByLabelText('End date'));
+    await userEvent.keyboard('01202030');
+    expect(within(closures).getByLabelText('End date')).toHaveValue('01/20/2030');
+    await saveAndConfirm(update);
+    expect(update.mock.calls[0][0].closures).toEqual([
+      { start: '1/16/2030', end: '1/20/2030', type: ClosureType.Period },
+    ]);
+  });
+
+  it('switching a period back to one day drops its end date; ✕ and + closed date edit the list', async () => {
+    const update = renderOverrides({
+      closures: [
+        { start: '1/16/2030', end: '1/20/2030', type: ClosureType.Period },
+        { start: '2/1/2030', end: '', type: ClosureType.OneDay },
+      ],
+    });
+    const closures = screen.getByTestId('provider-closures');
+    await userEvent.click(within(closures).getByRole('button', { name: 'One day or period: from' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'on' }));
+    await userEvent.click(within(closures).getAllByRole('button', { name: 'Remove this closed date' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: '+ closed date (empty)' }));
+    expect(within(closures).getAllByLabelText('Start date')).toHaveLength(2);
+    await userEvent.click(within(closures).getAllByRole('button', { name: 'Remove this closed date' })[1]);
+    await saveAndConfirm(update);
+    expect(update.mock.calls[0][0].closures).toEqual([{ start: '1/16/2030', end: '', type: ClosureType.OneDay }]);
   });
 });
 
