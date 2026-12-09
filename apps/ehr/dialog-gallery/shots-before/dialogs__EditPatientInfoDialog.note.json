@@ -1,0 +1,54 @@
+{
+  "id": "dialogs/EditPatientInfoDialog.note",
+  "status": "ok",
+  "title": "Update current tracking board note",
+  "source": "apps/ehr/src/components/dialogs/EditPatientInfoDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit details page → \"Current tracking board note\" card → pencil icon",
+  "notes": "EditPatientInfoDialog as a real caller uses it (AppointmentNotesHistory passes the title, a multiline Note field and the \"Update note\" label). The note is mock data.",
+  "shot": "dialogs__EditPatientInfoDialog.note.png",
+  "full": "dialogs__EditPatientInfoDialog.note.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 506,
+      "height": 288,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Update current tracking board note",
+      "isDialogTitle": false,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(33, 105, 245)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Update note",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 348
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -1,0 +1,14 @@
+{
+  "id": "telemed-admin/PayerAssociations.validation",
+  "status": "error",
+  "title": "Associate payers with a fee schedule — validation",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/charge-items/PayerAssociations.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Admin → Billing → Fee Schedules / Charge Masters → an entry → Payer Associations tab → Add payer",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "error": "Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Associate)\nError: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Associate)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2635:5)\n    at PointerHost.move (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2735:65)\n    at pointerAction (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3152:33)\n    at Object.pointer$1 [as pointer] (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3120:9)",
+  "logs": [
+    "[gallery] story failed Error: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Associate)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2635:5)\n    at PointerHost.mo"
+  ]
+}

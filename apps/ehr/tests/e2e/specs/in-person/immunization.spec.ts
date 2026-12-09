@@ -291,7 +291,7 @@ test.describe('Immunization administration outcomes', () => {
     await test.step('Verify vaccine order on vaccine details page, Administer order and verify', async () => {
       const vaccineDetailsTab = await createOrderForAdministration(ADMINISTERED_VACCINE);
       const administrationConfirmationDialog = await vaccineDetailsTab.clickAdministeredButton();
-      await administrationConfirmationDialog.verifyTitle('Order Administered');
+      await administrationConfirmationDialog.verifyTitle('Order administered');
       await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
       await administrationConfirmationDialog.verifyVaccine(ADMINISTERED_VACCINE);
       await administrationConfirmationDialog.verifyMessage(
@@ -316,7 +316,7 @@ test.describe('Immunization administration outcomes', () => {
     await test.step('Verify vaccine order on vaccine details page, Partly Administer order and verify', async () => {
       const vaccineDetailsTab = await createOrderForAdministration(PARTLY_ADMINISTERED_VACCINE);
       const administrationConfirmationDialog = await vaccineDetailsTab.clickPartlyAdministeredButton();
-      await administrationConfirmationDialog.verifyTitle('Order Partly Administered');
+      await administrationConfirmationDialog.verifyTitle('Order partly administered');
       await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
       await administrationConfirmationDialog.verifyVaccine(PARTLY_ADMINISTERED_VACCINE);
       await administrationConfirmationDialog.verifyMessage(
@@ -342,7 +342,7 @@ test.describe('Immunization administration outcomes', () => {
   test('Immunization happy path for making order not administered', async () => {
     const vaccineDetailsTab = await createOrderForAdministration(NOT_ADMINISTERED_VACCINE);
     const administrationConfirmationDialog = await vaccineDetailsTab.clickNotAdministeredButton();
-    await administrationConfirmationDialog.verifyTitle('Order Not Administered');
+    await administrationConfirmationDialog.verifyTitle('Order not administered');
     await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
     await administrationConfirmationDialog.verifyVaccine(NOT_ADMINISTERED_VACCINE);
     await administrationConfirmationDialog.verifyMessage(

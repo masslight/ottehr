@@ -503,7 +503,7 @@ export default function PatientPage(): JSX.Element {
 
           <SendDocumentsDialog
             controller={sendDocumentsController}
-            title={sendDocumentsDialog === 'medical-record' ? 'Send Medical Record' : 'Send Patient Docs'}
+            title={sendDocumentsDialog === 'medical-record' ? 'Send medical record' : 'Send patient docs'}
             visits={sendDocumentsDialog === 'patient-docs' ? sendableVisits : undefined}
           />
 

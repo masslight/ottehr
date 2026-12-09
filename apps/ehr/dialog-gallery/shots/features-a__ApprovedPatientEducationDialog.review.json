@@ -1,0 +1,87 @@
+{
+  "id": "features-a/ApprovedPatientEducationDialog.review",
+  "status": "ok",
+  "title": "New approved patient education (step 2: review generated content)",
+  "source": "apps/ehr/src/features/admin/patient-education/ApprovedPatientEducationDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Admin → Patient Education → \"New\" → pick diagnosis → \"Generate\"",
+  "notes": "Same dialog as step 1 after \"Generate\"; ICD search and the AI generation zambda are mocked.",
+  "shot": "features-a__ApprovedPatientEducationDialog.review.png",
+  "full": "features-a__ApprovedPatientEducationDialog.review.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 682,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Review patient education",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Back",
+        "Approve & Save"
+      ]
+    },
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Back",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 639
+      },
+      {
+        "label": "Approve & Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 714
+      }
+    ]
+  },
+  "unmatched": []
+}

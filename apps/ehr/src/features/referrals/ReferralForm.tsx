@@ -18,7 +18,7 @@ import {
 import { enqueueSnackbar } from 'notistack';
 import { BaseSyntheticEvent, FC, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useFormContext, useWatch } from 'react-hook-form';
-import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
+import { confirmDestructive } from 'src/components/dialogs/confirmDialog';
 import { FormTextField } from 'src/components/form/FormTextField';
 import { PhoneInput } from 'src/components/input/PhoneInput';
 import { RoundedButton } from 'src/components/RoundedButton';
@@ -646,23 +646,30 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
               >
                 Close
               </RoundedButton>
-              <ConfirmationDialog
-                title="Cancel this referral?"
-                description="The referral is taken off the list and nothing is sent."
-                response={onCancelReferral}
-                actionButtons={{ proceed: { text: 'Cancel referral', color: 'error', loading: busy } }}
+              <RoundedButton
+                color="error"
+                disabled={busy}
+                onClick={() => {
+                  void confirmDestructive({
+                    title: 'Cancel this referral?',
+                    body: 'The referral is taken off the list and nothing is sent.',
+                    confirmLabel: 'Cancel Referral',
+                    // "Cancel" beside "Cancel Referral" would read as the same action.
+                    cancelLabel: 'Keep Referral',
+                  }).then(async (confirmed) => {
+                    if (!confirmed) return;
+                    try {
+                      await onCancelReferral();
+                    } catch (error: unknown) {
+                      console.error(error);
+                      enqueueSnackbar('Failed to cancel the referral. Please try again.', { variant: 'error' });
+                    }
+                  });
+                }}
+                data-testid={dataTestIds.referrals.cancelButton}
               >
-                {(showDialog) => (
-                  <RoundedButton
-                    color="error"
-                    disabled={busy}
-                    onClick={showDialog}
-                    data-testid={dataTestIds.referrals.cancelButton}
-                  >
-                    Cancel
-                  </RoundedButton>
-                )}
-              </ConfirmationDialog>
+                Cancel
+              </RoundedButton>
             </>
           )}
           {!editable && savedId ? (

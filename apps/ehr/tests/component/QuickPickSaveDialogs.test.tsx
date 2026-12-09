@@ -42,7 +42,7 @@ describe('QuickPickSaveDialogs', () => {
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith();
-    expect(screen.queryByText('Update Existing Quick Pick?')).not.toBeInTheDocument();
+    expect(screen.queryByText('Update existing quick pick?')).not.toBeInTheDocument();
   });
 
   it('lists existing quick picks in the name dropdown', async () => {
@@ -61,7 +61,7 @@ describe('QuickPickSaveDialogs', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Flu shot' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save Quick Pick' }));
 
-    expect(await screen.findByText('Update Existing Quick Pick?')).toBeInTheDocument();
+    expect(await screen.findByText('Update existing quick pick?')).toBeInTheDocument();
     expect(screen.getByText(/replace it with the current medication data/)).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
 
@@ -78,11 +78,12 @@ describe('QuickPickSaveDialogs', () => {
     expect(onSave).toHaveBeenCalledWith('qp-1', 'Albuterol');
   });
 
-  it('matches existing names case-insensitively and Back does not save', async () => {
+  it('matches existing names case-insensitively and Cancel does not save', async () => {
     const onSave = renderDialogs('  albuterol ');
 
     await userEvent.click(screen.getByRole('button', { name: 'Save Quick Pick' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await screen.findByText('Update existing quick pick?');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(onSave).not.toHaveBeenCalled();
   });
@@ -101,9 +102,13 @@ describe('QuickPickSaveDialogs', () => {
     expect(onSave).toHaveBeenCalledWith('qp-1b', 'Albuterol');
   });
 
-  it('disables saving when the name is blank', () => {
-    renderDialogs('   ');
+  it('asks for a name on Save when the name is blank, and does not save', async () => {
+    const onSave = renderDialogs('   ');
 
-    expect(screen.getByRole('button', { name: 'Save Quick Pick' })).toBeDisabled();
+    expect(screen.queryByText('Quick pick name is required')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save Quick Pick' }));
+
+    expect(screen.getByText('Quick pick name is required')).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
   });
 });

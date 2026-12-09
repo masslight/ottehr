@@ -1,0 +1,45 @@
+{
+  "id": "telemed-call-rcm/OutreachTasksReport.paperMailHistory",
+  "status": "ok",
+  "title": "Outreach paper statements history",
+  "source": "apps/ehr/src/rcm/features/scheduled-patient-outreach/OutreachTasksReport.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Admin → Outreach → Patient outreach → Outreach Tracker → task row → paper mail history button",
+  "notes": "Real OutreachTasksReport with mocked task list; history content is mocked (FHIR Communication search).",
+  "shot": "telemed-call-rcm__OutreachTasksReport.paperMailHistory.png",
+  "full": "telemed-call-rcm__OutreachTasksReport.paperMailHistory.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 359,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Paper statements — Maya Thompson",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}

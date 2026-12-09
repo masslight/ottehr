@@ -13,16 +13,10 @@ import PsychologyIcon from '@mui/icons-material/Psychology';
 import SearchIcon from '@mui/icons-material/Search';
 import {
   Box,
-  Button,
   Card,
   CardActionArea,
   CardContent,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   GridLegacy as Grid,
   IconButton,
   InputAdornment,
@@ -40,6 +34,7 @@ import { SavedAdHocReport } from 'utils/lib/types/adhoc/saved/saved.types';
 import { AD_HOC_REPORT_EDIT_ROLES, SAVED_AD_HOC_REPORT_ROLES } from 'utils/lib/types/api/adhoc-report-access';
 import { getRoleLabels, RoleType } from 'utils/lib/types/api/user.types';
 import { deleteAdHocReport, listAdHocReports, saveAdHocReport } from '../api/api';
+import { AppDialog } from '../components/dialogs/AppDialog';
 import { SavedReportRolesSelect } from '../features/report-builder/page/SavedReportRolesSelect';
 import { useApiClients } from '../hooks/useAppClients';
 import useEvolveUser from '../hooks/useEvolveUser';
@@ -323,6 +318,8 @@ export default function Reports(): React.ReactElement {
   const [renameTarget, setRenameTarget] = useState<SavedAdHocReport | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [descriptionValue, setDescriptionValue] = useState('');
+  // Set by the first Save attempt; the name's error shows only from then on.
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
   const [rolesValue, setRolesValue] = useState<RoleType[]>([]);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
@@ -379,6 +376,7 @@ export default function Reports(): React.ReactElement {
   }, [oystehrZambda, deleteTarget]);
 
   const handleSaveEdit = useCallback(async (): Promise<void> => {
+    setRenameSubmitted(true);
     if (!oystehrZambda || !renameTarget || !renameValue.trim()) return;
     setBusy(true);
     try {
@@ -506,6 +504,7 @@ export default function Reports(): React.ReactElement {
                         onOpen={() => navigate(`/reports/ad-hoc?saved=${encodeURIComponent(report.id)}`)}
                         onRename={() => {
                           setRenameValue(report.name);
+                          setRenameSubmitted(false);
                           setDescriptionValue(report.description ?? '');
                           setRolesValue(report.roles);
                           setRenameTarget(report);
@@ -520,73 +519,60 @@ export default function Reports(): React.ReactElement {
           )}
         </Box>
 
-        <Dialog
+        <AppDialog
+          variant="destructive"
           open={!!deleteTarget}
-          onClose={() => (busy ? undefined : setDeleteTarget(null))}
-          maxWidth="xs"
-          fullWidth
+          onClose={() => setDeleteTarget(null)}
+          title="Delete saved report"
+          busy={busy}
+          primary={{ label: 'Delete Report', onClick: () => void handleDelete(), loading: busy }}
         >
-          <DialogTitle>Delete saved report</DialogTitle>
-          <DialogContent>
-            <DialogContentText>
-              Delete “{deleteTarget?.name}”? This removes the tile for everyone. The underlying data is unaffected.
-            </DialogContentText>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setDeleteTarget(null)} disabled={busy}>
-              Cancel
-            </Button>
-            <Button color="error" variant="contained" onClick={() => void handleDelete()} disabled={busy}>
-              {busy ? <CircularProgress size={18} /> : 'Delete'}
-            </Button>
-          </DialogActions>
-        </Dialog>
+          Delete “{deleteTarget?.name}”? This removes the tile for everyone. The underlying data is unaffected.
+        </AppDialog>
 
-        <Dialog
+        <AppDialog
+          variant="form"
+          size="s"
           open={!!renameTarget}
-          onClose={() => (busy ? undefined : setRenameTarget(null))}
-          maxWidth="xs"
-          fullWidth
+          onClose={() => setRenameTarget(null)}
+          title="Edit report"
+          busy={busy}
+          primary={{
+            label: 'Save',
+            onClick: () => void handleSaveEdit(),
+            loading: busy,
+          }}
         >
-          <DialogTitle>Edit report</DialogTitle>
-          <DialogContent>
-            <TextField
-              autoFocus
-              fullWidth
-              size="small"
-              label="Report name"
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && renameValue.trim() && !busy) {
-                  e.preventDefault();
-                  void handleSaveEdit();
-                }
-              }}
-              sx={{ mt: 1 }}
-            />
-            <TextField
-              fullWidth
-              size="small"
-              multiline
-              minRows={2}
-              label="Description (optional)"
-              placeholder="A sentence or two describing what this report shows."
-              value={descriptionValue}
-              onChange={(e) => setDescriptionValue(e.target.value)}
-              sx={{ mt: 2 }}
-            />
-            <SavedReportRolesSelect value={rolesValue} onChange={setRolesValue} />
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setRenameTarget(null)} disabled={busy}>
-              Cancel
-            </Button>
-            <Button variant="contained" onClick={() => void handleSaveEdit()} disabled={busy || !renameValue.trim()}>
-              {busy ? <CircularProgress size={18} /> : 'Save'}
-            </Button>
-          </DialogActions>
-        </Dialog>
+          <TextField
+            autoFocus
+            fullWidth
+            size="small"
+            label="Report name"
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            error={renameSubmitted && !renameValue.trim()}
+            helperText={renameSubmitted && !renameValue.trim() ? 'Report name is required' : undefined}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !busy) {
+                e.preventDefault();
+                void handleSaveEdit();
+              }
+            }}
+            sx={{ mt: 1 }}
+          />
+          <TextField
+            fullWidth
+            size="small"
+            multiline
+            minRows={2}
+            label="Description (optional)"
+            placeholder="A sentence or two describing what this report shows."
+            value={descriptionValue}
+            onChange={(e) => setDescriptionValue(e.target.value)}
+            sx={{ mt: 2 }}
+          />
+          <SavedReportRolesSelect value={rolesValue} onChange={setRolesValue} />
+        </AppDialog>
       </>
     </PageContainer>
   );

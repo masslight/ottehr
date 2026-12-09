@@ -1,0 +1,42 @@
+{
+  "id": "telemed-call-rcm/OutreachTasksReport.emailHistory",
+  "status": "ok",
+  "title": "Outreach email history",
+  "source": "apps/ehr/src/rcm/features/scheduled-patient-outreach/OutreachTasksReport.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Admin → Outreach → Patient outreach → Outreach Tracker → task row → email history button",
+  "notes": "Real OutreachTasksReport with mocked task list; history content is mocked (FHIR Communication search).",
+  "shot": "telemed-call-rcm__OutreachTasksReport.emailHistory.png",
+  "full": "telemed-call-rcm__OutreachTasksReport.emailHistory.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 500,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Email History — Maya Thompson",
+      "isDialogTitle": false,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgba(0, 0, 0, 0.87)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}

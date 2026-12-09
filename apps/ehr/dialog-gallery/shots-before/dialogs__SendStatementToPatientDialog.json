@@ -1,0 +1,68 @@
+{
+  "id": "dialogs/SendStatementToPatientDialog",
+  "status": "ok",
+  "title": "Send statement (preview + generate / mail)",
+  "source": "apps/ehr/src/components/dialogs/SendStatementToPatientDialog.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Reports → Invoiceable patients → send statement",
+  "notes": "Preview iframe renders the real packages/zambdas statement-template.html and logo.png filled with mock statement details. Dialog is 92vh tall, so the crop is the full dialog at a 900px viewport; the preview scrolls inside it.",
+  "shot": "dialogs__SendStatementToPatientDialog.png",
+  "full": "dialogs__SendStatementToPatientDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 1066,
+      "height": 828,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "1080px",
+      "muiMaxWidth": "Xl",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Send Statement",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "20px 24px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Generate Statement",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 724
+      },
+      {
+        "label": "Send by Mail",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 914
+      }
+    ]
+  },
+  "unmatched": []
+}

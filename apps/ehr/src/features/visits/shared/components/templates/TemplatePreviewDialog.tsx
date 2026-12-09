@@ -2,14 +2,9 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   Alert,
   Box,
-  Button,
   Chip,
   CircularProgress,
   Collapse,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   MenuItem,
   Select,
@@ -22,6 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import React, { useEffect, useMemo, useState } from 'react';
 import { getTemplateDetail } from 'src/api/api';
 import { ContainedPrimaryToggleButton } from 'src/components/ContainedPrimaryToggleButton';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { formatCptCodeAndModifiersForDisplay, getProcedureDisplayFields } from 'src/helpers/templates';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { groupExamFindingsBySection } from 'utils/lib/config-helpers/exam-observations';
@@ -743,6 +739,8 @@ const ExternalLabsApplyControls: React.FC<{
   paymentMethod: CreateLabPaymentMethod | '';
   onPaymentMethodChange: (method: CreateLabPaymentMethod) => void;
   disabled: boolean;
+  /** Mark the payment method as missing; set once Apply has been clicked without one. */
+  paymentMethodError?: boolean;
 }> = ({
   resourcesLoading,
   resourcesError,
@@ -753,6 +751,7 @@ const ExternalLabsApplyControls: React.FC<{
   paymentMethod,
   onPaymentMethodChange,
   disabled,
+  paymentMethodError,
 }) => {
   if (resourcesLoading) {
     return (
@@ -799,6 +798,7 @@ const ExternalLabsApplyControls: React.FC<{
             value={paymentMethod}
             onChange={(e) => onPaymentMethodChange(e.target.value as CreateLabPaymentMethod)}
             disabled={disabled}
+            error={paymentMethodError}
             sx={{ minWidth: 180 }}
             data-testid="template-external-labs-payment-method"
             renderValue={(value) =>
@@ -855,6 +855,8 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
     ...TEMPLATE_SECTION_DEFAULT_ACTIONS,
   });
   const [externalLabPaymentMethod, setExternalLabPaymentMethod] = useState<CreateLabPaymentMethod | ''>('');
+  // Set by an Apply click that could not go ahead; cleared each time the dialog opens.
+  const [showErrors, setShowErrors] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['admin-get-template-detail', templateId],
@@ -869,6 +871,7 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
     if (open) {
       setActions({ ...TEMPLATE_SECTION_DEFAULT_ACTIONS });
       setExternalLabPaymentMethod('');
+      setShowErrors(false);
     }
   }, [open, templateId]);
 
@@ -921,6 +924,10 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
   };
 
   const handleApply = (): void => {
+    if (applyError) {
+      setShowErrors(true);
+      return;
+    }
     // Build a complete action map covering every known section key. Sections the
     // template doesn't carry content for - and therefore weren't shown to the user -
     // are explicitly set to 'skip'. Without this, the server's default action map
@@ -939,12 +946,6 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
     onApply(payload, options);
   };
 
-  const buttonSx = {
-    fontWeight: 500,
-    textTransform: 'none',
-    borderRadius: 6,
-  };
-
   const allSkipped = sectionsWithContent.length > 0 && sectionsWithContent.every((s) => actions[s.key] === 'skip');
 
   // Appending external lab orders requires a confirmed payment method before
@@ -953,11 +954,23 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
   // When the office isn't lab-configured there's nothing to require - the
   // orders are skipped server-side with a warning.
   const externalLabsAppendSelected = hasExternalLabs && actions.externalLabs === 'append';
-  const externalLabsRequirementUnmet =
+  const externalLabsLoading = externalLabsAppendSelected && externalLabResourcesQuery.isLoading;
+  const externalLabsUnavailable = externalLabsAppendSelected && externalLabResourcesQuery.isError;
+  const paymentMethodMissing =
     externalLabsAppendSelected &&
-    (externalLabResourcesQuery.isLoading ||
-      externalLabResourcesQuery.isError ||
-      (Boolean(orderingOfficeName) && !externalLabPaymentMethod));
+    !externalLabResourcesQuery.isLoading &&
+    !externalLabResourcesQuery.isError &&
+    Boolean(orderingOfficeName) &&
+    !externalLabPaymentMethod;
+
+  // What stops Apply that the user can put right in this dialog. Shown once Apply has been clicked.
+  const applyError = allSkipped
+    ? 'Select at least one section to apply'
+    : externalLabsUnavailable
+    ? 'Payment options for external labs could not be loaded. Set that section to Skip to apply the rest'
+    : paymentMethodMissing
+    ? 'Select a payment method for external labs, or set that section to Skip'
+    : undefined;
 
   // Echo the payment selection in the card's header summary so the user gets
   // a reminder of what the orders will use without expanding the card (the
@@ -975,97 +988,81 @@ export const TemplatePreviewDialog: React.FC<TemplatePreviewDialogProps> = ({
   })();
 
   return (
-    <Dialog
+    <AppDialog
+      variant="form"
+      size="m"
       open={open}
-      onClose={isApplying ? undefined : onCancel}
-      disableScrollLock
-      maxWidth="md"
-      fullWidth
-      sx={{
-        '.MuiPaper-root': {
-          padding: 2,
-        },
+      onClose={onCancel}
+      title={`Apply template: ${templateName}`}
+      primary={{
+        label: 'Apply Template',
+        onClick: handleApply,
+        loading: isApplying,
+        // Only what the user cannot fix here: the preview (or the lab ordering options it needs) is
+        // still loading or failed to load, or the template is empty.
+        disabled:
+          detailQuery.isLoading || !!detailQuery.error || sectionsWithContent.length === 0 || externalLabsLoading,
       }}
     >
-      <DialogTitle variant="h4" color="primary.dark">
-        Apply Template: {templateName}
-      </DialogTitle>
-      <DialogContent>
-        <Typography variant="body1" sx={{ color: 'text.primary', mb: 2 }}>
-          Review what will be applied and choose how each section should be merged with the current note.
-        </Typography>
-        {detailQuery.isLoading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 6 }}>
-            <CircularProgress size={32} />
-          </Box>
-        ) : detailQuery.error ? (
-          <Alert severity="error">
-            Failed to load template preview: {(detailQuery.error as Error).message ?? 'Unknown error'}
-          </Alert>
-        ) : sectionsWithContent.length === 0 ? (
-          <Alert severity="info">This template is empty — nothing to apply.</Alert>
-        ) : (
-          <Stack spacing={1}>
-            {sectionsWithContent.map((section) => (
-              <SectionCard
-                key={section.key}
-                descriptor={section}
-                sections={detailQuery.data!.sections}
-                action={actions[section.key]}
-                onActionChange={(action) => handleActionChange(section.key, action)}
-                disabled={isApplying}
-                summaryPrefix={section.key === 'externalLabs' ? externalLabsSummaryPrefix : undefined}
-                content={
-                  section.key === 'externalLabs' ? (
-                    <>
-                      <Box data-testid="template-section-externalLabs-controls" sx={{ mb: 2 }}>
-                        <ExternalLabsApplyControls
-                          resourcesLoading={externalLabResourcesQuery.isLoading}
-                          resourcesError={externalLabResourcesQuery.isError}
-                          hasInsurance={hasInsurance}
-                          isWorkersComp={isWorkersComp}
-                          coverageInfo={coverageInfo}
-                          orderingOfficeName={orderingOfficeName}
-                          paymentMethod={externalLabPaymentMethod}
-                          onPaymentMethodChange={setExternalLabPaymentMethod}
-                          disabled={isApplying || actions.externalLabs === 'skip'}
-                        />
-                      </Box>
-                      <ExternalLabPlansList
-                        plans={detailQuery.data!.sections.externalLabs}
+      <Typography variant="body1" sx={{ color: 'text.primary', mb: 2 }}>
+        Review what will be applied and choose how each section should be merged with the current note.
+      </Typography>
+      {detailQuery.isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', py: 6 }}>
+          <CircularProgress size={32} />
+        </Box>
+      ) : detailQuery.error ? (
+        <Alert severity="error">
+          Failed to load template preview: {(detailQuery.error as Error).message ?? 'Unknown error'}
+        </Alert>
+      ) : sectionsWithContent.length === 0 ? (
+        <Alert severity="info">This template is empty — nothing to apply.</Alert>
+      ) : (
+        <Stack spacing={1}>
+          {sectionsWithContent.map((section) => (
+            <SectionCard
+              key={section.key}
+              descriptor={section}
+              sections={detailQuery.data!.sections}
+              action={actions[section.key]}
+              onActionChange={(action) => handleActionChange(section.key, action)}
+              disabled={isApplying}
+              summaryPrefix={section.key === 'externalLabs' ? externalLabsSummaryPrefix : undefined}
+              content={
+                section.key === 'externalLabs' ? (
+                  <>
+                    <Box data-testid="template-section-externalLabs-controls" sx={{ mb: 2 }}>
+                      <ExternalLabsApplyControls
+                        resourcesLoading={externalLabResourcesQuery.isLoading}
+                        resourcesError={externalLabResourcesQuery.isError}
+                        hasInsurance={hasInsurance}
+                        isWorkersComp={isWorkersComp}
+                        coverageInfo={coverageInfo}
+                        orderingOfficeName={orderingOfficeName}
                         paymentMethod={externalLabPaymentMethod}
+                        onPaymentMethodChange={setExternalLabPaymentMethod}
+                        disabled={isApplying || actions.externalLabs === 'skip'}
+                        paymentMethodError={showErrors && paymentMethodMissing}
                       />
-                    </>
-                  ) : (
-                    <SectionPreview sectionKey={section.key} sections={detailQuery.data!.sections} />
-                  )
-                }
-              />
-            ))}
-          </Stack>
-        )}
-      </DialogContent>
-      <DialogActions sx={{ justifyContent: 'space-between', px: 3 }}>
-        <Button variant="outlined" onClick={onCancel} size="medium" sx={buttonSx} disabled={isApplying}>
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          onClick={handleApply}
-          size="medium"
-          sx={buttonSx}
-          loading={isApplying}
-          disabled={
-            detailQuery.isLoading ||
-            !!detailQuery.error ||
-            sectionsWithContent.length === 0 ||
-            allSkipped ||
-            externalLabsRequirementUnmet
-          }
-        >
-          Apply Template
-        </Button>
-      </DialogActions>
-    </Dialog>
+                    </Box>
+                    <ExternalLabPlansList
+                      plans={detailQuery.data!.sections.externalLabs}
+                      paymentMethod={externalLabPaymentMethod}
+                    />
+                  </>
+                ) : (
+                  <SectionPreview sectionKey={section.key} sections={detailQuery.data!.sections} />
+                )
+              }
+            />
+          ))}
+          {showErrors && applyError && (
+            <Typography color="error" variant="body2" data-testid="template-apply-error">
+              {applyError}
+            </Typography>
+          )}
+        </Stack>
+      )}
+    </AppDialog>
   );
 };

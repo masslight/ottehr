@@ -1,0 +1,113 @@
+{
+  "id": "pages/VisitDetailsPage.deleteForm",
+  "status": "ok",
+  "title": "Delete custom form from visit",
+  "source": "apps/ehr/src/pages/VisitDetailsPage.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Visit details page → custom form card → ⋮ menu → Delete",
+  "route": "/visit/appointment-1",
+  "routePath": "/visit/:id",
+  "notes": "Whole visit page rendered from mocked zambdas (visit in \"arrived\" status, patient account with no coverages, consent not attested, one standalone custom form); requests with no mock answer empty.",
+  "shot": "pages__VisitDetailsPage.deleteForm.png",
+  "full": "pages__VisitDetailsPage.deleteForm.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 210,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete form?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px",
+      "labels": [
+        "Cancel",
+        "Delete"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 368
+      },
+      {
+        "label": "Delete",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 476
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-insurance-override-list/execute",
+    "POST https://mock.invalid/zambda/zambda/get-charge-master-entry/execute",
+    "POST https://mock.invalid/fhir/Appointment/_search",
+    "POST https://mock.invalid/zambda/zambda/practice-managed-questionnaire-list/execute",
+    "POST https://mock.invalid/zambda/zambda/get-employees/execute",
+    "GET https://mock.invalid/fhir/Encounter/encounter-1",
+    "GET https://mock.invalid/fhir/Practitioner/practitioner-1",
+    "POST https://mock.invalid/zambda/zambda/get-patient-notes-count/execute",
+    "POST https://mock.invalid/zambda/zambda/payment-methods-list/execute",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/zambda/zambda/get-charge-master-entry/execute",
+    "POST https://mock.invalid/zambda/zambda/get-visit-note/execute",
+    "POST https://mock.invalid/fhir/List/_search",
+    "POST https://mock.invalid/fhir/List/_search",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/zambda/zambda/get-patient-balances/execute",
+    "POST https://mock.invalid/fhir/Encounter/_search",
+    "POST https://mock.invalid/zambda/zambda/list-billing-patient-payments/execute",
+    "POST https://mock.invalid/fhir/",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "PATCH https://mock.invalid/fhir/Practitioner/practitioner-1",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/zambda/zambda/get-all-insurance-payers/execute",
+    "POST https://mock.invalid/zambda/zambda/search-address-book/execute",
+    "POST https://mock.invalid/zambda/zambda/get-answer-options/execute",
+    "POST https://mock.invalid/zambda/zambda/search-address-book/execute"
+  ]
+}

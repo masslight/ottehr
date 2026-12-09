@@ -1,0 +1,87 @@
+{
+  "id": "dialogs/PaymentDetailsDialog",
+  "status": "ok",
+  "title": "Payment details",
+  "source": "apps/ehr/src/components/dialogs/PaymentDetailsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Patient payments list → click a payment row",
+  "notes": "Mock card payment with no refunds, so the refund alert and the Transactions table (shown only once a refund exists) are absent. canManagePayments=true (Billing Admin).",
+  "shot": "dialogs__PaymentDetailsDialog.png",
+  "full": "dialogs__PaymentDetailsDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 334,
+      "padding": "8px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Payment Details",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 16px",
+      "labels": [
+        "Refund Payment",
+        "Record External Refund",
+        "Close"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Refund Payment",
+        "variant": "outlined",
+        "color": "Error",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Record External Refund",
+        "variant": "outlined",
+        "color": "Error",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 185
+      },
+      {
+        "label": "Close",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 468
+      }
+    ]
+  },
+  "unmatched": []
+}

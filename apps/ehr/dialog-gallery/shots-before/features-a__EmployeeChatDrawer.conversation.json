@@ -1,0 +1,42 @@
+{
+  "id": "features-a/EmployeeChatDrawer.conversation",
+  "status": "ok",
+  "title": "Employee chat drawer (conversation)",
+  "source": "apps/ehr/src/features/employee-chat/EmployeeChatDrawer.tsx",
+  "base": "MUI Drawer",
+  "kind": "other",
+  "where": "Navbar → chat icon → select a chat",
+  "notes": "Temporary right-anchored drawer. The Twilio Conversations connection is not started; the zustand store is seeded as \"connected\" with mock chats/messages.",
+  "shot": "features-a__EmployeeChatDrawer.conversation.png",
+  "full": "features-a__EmployeeChatDrawer.conversation.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 420,
+      "height": 840,
+      "padding": "0px",
+      "radius": "0px",
+      "maxWidth": "none",
+      "muiMaxWidth": null,
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Jane Smith",
+      "isDialogTitle": false,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}
