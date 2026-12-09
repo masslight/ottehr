@@ -500,6 +500,8 @@ export interface PharmacyDTO {
   address: string;
   phone?: string;
   primary?: true;
+  /** The Google place ID, when it was picked with the Google search */
+  placesId?: string;
 }
 
 export interface PdfBulletPointItem {

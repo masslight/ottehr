@@ -117,6 +117,7 @@ import {
   OpenEmployeeChatInput,
   OpenEmployeeChatResponse,
 } from 'utils/lib/types/api/employee-chat.types';
+import { ErxDirectoryPharmacy, ErxDirectoryQuery } from 'utils/lib/types/api/erx-search.types';
 import { ExtractCardInput, ExtractCardResponse } from 'utils/lib/types/api/extract-card.types';
 import { GetFlowsheetInput, GetFlowsheetOutput } from 'utils/lib/types/api/flowsheets.types';
 import {
@@ -178,6 +179,7 @@ import {
   PracticeKpisReportZambdaInput,
   PracticeKpisReportZambdaOutput,
 } from 'utils/lib/types/api/practice-kpis-report.types';
+import { CheckPractitionerEnrollmentOutput } from 'utils/lib/types/api/practitioner-enrollment.types';
 import {
   CreateAppointmentInputParams,
   CreateAppointmentResponse,
@@ -629,6 +631,94 @@ const DELETE_INBOUND_FAX_ZAMBDA_ID = 'delete-inbound-fax';
 export const getUser = async (token: string): Promise<User> => {
   const oystehr = createClinicalOystehrClient(token);
   return oystehr.user.me();
+};
+
+const ERX_API_URL = import.meta.env.VITE_APP_ERX_API_URL ?? 'https://erx-api.zapehr.com';
+
+/** The eRx service's messages Ottehr knows, in plain words for staff. */
+const ERX_SERVICE_MESSAGES: [RegExp, string][] = [
+  [/is not registered with Surescripts/i, 'You are not enrolled in Surescripts e-prescribing.'],
+  [/must have an NPI identifier/i, 'Your profile has no NPI. Ask an administrator to add it.'],
+  [/must have a first and last name/i, 'Your profile is missing a first or last name. Ask an administrator to add it.'],
+  [/^forbidden$/i, "You don't have permission to do this in e-prescribing."],
+  [/must have a location/i, 'This visit has no location. Add one to the visit and try again.'],
+  [/^Location not found/i, "This visit's location can't be found."],
+];
+
+/** A record id in a message staff can't act on. */
+const RECORD_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+/** An eRx service error for staff: its message, in plain words where it's one Ottehr knows, else `fallback`, which also
+ * stands in for any other message naming a record id. The HTTP status and the message go to the console. */
+const erxServiceError = (body: { message?: unknown } | undefined, status: number, fallback: string): Error => {
+  console.error(`eRx service error (${status}): ${body?.message ?? 'no message'}`);
+  const message = typeof body?.message === 'string' ? body.message : undefined;
+  const known = message && ERX_SERVICE_MESSAGES.find(([pattern]) => pattern.test(message));
+  return new Error(known ? known[1] : message && !RECORD_ID.test(message) ? message : fallback);
+};
+
+export const checkPractitionerEnrollment = async (
+  token: string,
+  practitionerId: string
+): Promise<CheckPractitionerEnrollmentOutput> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${ERX_API_URL}/v4/practitioner/${practitionerId}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+  });
+  const body = await response.json().catch(() => undefined);
+  // eRx v4 answers 403 to a role it gives no eRx access: that user isn't an enrolled prescriber.
+  if (response.status === 403) return { registered: false };
+  if (!response.ok) {
+    throw new Error(body?.message ?? `Failed to check Surescripts registration (${response.status})`);
+  }
+  return body as CheckPractitionerEnrollmentOutput;
+};
+
+export const enrollPractitioner = async (
+  token: string,
+  practitionerId: string,
+  locationId: string
+): Promise<CheckPractitionerEnrollmentOutput> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${ERX_API_URL}/v4/practitioner/${practitionerId}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+    body: JSON.stringify({ locationId }),
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw erxServiceError(body, response.status, 'An error occurred while enrolling in Surescripts. Please try again.');
+  }
+  return body as CheckPractitionerEnrollmentOutput;
+};
+
+/** The Surescripts directory's pharmacies that take new prescriptions, by the query's filters (at most 50, by name). */
+export const searchPharmacyDirectory = async (
+  token: string,
+  query: ErxDirectoryQuery
+): Promise<ErxDirectoryPharmacy[]> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const params = new URLSearchParams(
+    Object.entries(query).filter((entry): entry is [string, string] => Boolean(entry[1]))
+  );
+  const response = await fetch(`${ERX_API_URL}/v4/pharmacy?${params}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw new Error(body?.message ?? `Failed to search pharmacies (${response.status})`);
+  }
+  return (body as { data: ErxDirectoryPharmacy[] }).data;
 };
 
 if (!VITE_APP_IS_LOCAL) {
