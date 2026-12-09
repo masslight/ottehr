@@ -274,7 +274,7 @@ export default function ScheduleComponent({
   const [dayOfWeek, setDayOfWeek] = React.useState(today);
   const [days, setDays] = React.useState<DailySchedule | undefined>(item.schema.schedule);
   // A provider's Working Hours edited this session, by weekday, kept across weekday buttons and saved together
-  // with the overrides and closures by the tab's one Save Changes.
+  // with the overrides by the tab's one Save Changes.
   const isProvider = item.owner.type === 'PractitionerRole';
   const [weekEdits, setWeekEdits] = React.useState<Partial<Record<DOW, MinuteRange[]>>>({});
   const saveHours = useSaveProviderHoursMutation();

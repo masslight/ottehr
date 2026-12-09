@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { makeProviderOverrideDay } from 'utils/lib/utils/scheduleRanges';
 import { BLANK_SCHEDULE_JSON_TEMPLATE, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
@@ -93,52 +94,63 @@ describe('ScheduleOverridesComponent validation', () => {
       expect(screen.queryByText(CONFIRM_DIALOG_TITLE)).not.toBeInTheDocument();
     });
 
-    it('blocks saving a closed date with no start date picked', async () => {
-      const { update, setToastMessage } = renderOverrides(
-        { ...BLANK_SCHEDULE_JSON_TEMPLATE, closures: [] },
-        'PractitionerRole'
-      );
-
-      await userEvent.click(screen.getByRole('button', { name: '+ closed date (empty)' }));
-      await save();
-
-      expect(setToastMessage).toHaveBeenCalledWith('Please select a start date for each closed date');
-      expect(update).not.toHaveBeenCalled();
+    const oneOverride = (): ScheduleExtension => ({
+      ...BLANK_SCHEDULE_JSON_TEMPLATE,
+      scheduleOverrides: { '1/16/2030': makeProviderOverrideDay([]) },
     });
 
-    it('blocks saving a closed period with no end date, or one ending before it starts', async () => {
-      const { setToastMessage } = renderOverrides(
-        {
-          ...BLANK_SCHEDULE_JSON_TEMPLATE,
-          closures: [{ start: '1/16/2030', end: '', type: ClosureType.Period }],
-        },
-        'PractitionerRole'
-      );
+    it('blocks an override range with no end date picked, or one ending before it starts', async () => {
+      const { update, setToastMessage } = renderOverrides(oneOverride(), 'PractitionerRole');
 
+      await userEvent.click(screen.getByRole('button', { name: '+ end date (empty)' }));
       await save();
-      expect(setToastMessage).toHaveBeenLastCalledWith('Please select an end date for each closed period');
+      expect(setToastMessage).toHaveBeenLastCalledWith('Please select a date for each schedule override');
 
       await userEvent.click(screen.getByLabelText('End date'));
       await userEvent.keyboard('01102030');
       await save();
-      expect(setToastMessage).toHaveBeenLastCalledWith('Closed time end date must be after start date');
+      expect(setToastMessage).toHaveBeenLastCalledWith('Override end date must not be before start date');
+      expect(screen.queryByText(CONFIRM_DIALOG_TITLE)).not.toBeInTheDocument();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('blocks an override range longer than 366 days', async () => {
+      const { setToastMessage } = renderOverrides(oneOverride(), 'PractitionerRole');
+
+      await userEvent.click(screen.getByRole('button', { name: '+ end date (empty)' }));
+      await userEvent.click(screen.getByLabelText('End date'));
+      await userEvent.keyboard('01172031');
+      await save();
+      expect(setToastMessage).toHaveBeenLastCalledWith('An override can cover at most 366 days');
       expect(screen.queryByText(CONFIRM_DIALOG_TITLE)).not.toBeInTheDocument();
     });
 
-    it('blocks saving two closed dates starting the same day', async () => {
+    it('blocks override lines whose dates overlap', async () => {
       const { setToastMessage } = renderOverrides(
         {
           ...BLANK_SCHEDULE_JSON_TEMPLATE,
-          closures: [
-            { start: '1/16/2030', end: '', type: ClosureType.OneDay },
-            { start: '1/16/2030', end: '', type: ClosureType.OneDay },
-          ],
+          scheduleOverrides: {
+            '1/16/2030': makeProviderOverrideDay([]),
+            '1/18/2030': makeProviderOverrideDay([{ start: 9 * 60, end: 12 * 60 }]),
+          },
         },
         'PractitionerRole'
       );
 
+      // The first line (1/16) stretched to 1/18 runs into the second.
+      await userEvent.click(screen.getAllByRole('button', { name: '+ end date (empty)' })[0]);
+      await userEvent.click(screen.getByLabelText('End date'));
+      await userEvent.keyboard('01182030');
       await save();
-      expect(setToastMessage).toHaveBeenCalledWith('Closed times cannot start on the same day');
+      expect(setToastMessage).toHaveBeenLastCalledWith('Schedule overrides cannot overlap');
+      expect(screen.queryByText(CONFIRM_DIALOG_TITLE)).not.toBeInTheDocument();
+    });
+
+    it('has no Closed Dates section', () => {
+      renderOverrides({ ...BLANK_SCHEDULE_JSON_TEMPLATE, closures: [] }, 'PractitionerRole');
+      expect(screen.queryByText('Closed Dates')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '+ closed date (empty)' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add closed date' })).not.toBeInTheDocument();
     });
   });
 });

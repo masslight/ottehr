@@ -374,7 +374,6 @@ const makeScheduleItem = (
     return {
       date,
       ranges: toScheduleTimeRanges(resolved.ranges),
-      ...(resolved.closedDate && { closed: 'closed-date' as const }),
       changed: resolved.changed,
       ...(isCopiedDay(extension, date) && { copied: true }),
       visits: visits.filter((v) => v.date === date).map((v) => v.visit),

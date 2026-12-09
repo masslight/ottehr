@@ -26,6 +26,7 @@ import {
   makeProviderOverrideDay,
   MinuteRange,
   parseRangeTime,
+  sameRanges,
 } from 'utils/lib/utils/scheduleRanges';
 import { HourOfDay, ScheduleExtension, ScheduleOverrideDay, ScheduleOverrides } from 'utils/lib/utils/scheduleUtils';
 import { HoursRangesEditor } from '../../features/provider-schedule/components/HoursRangesEditor';
@@ -46,6 +47,67 @@ export interface UpdateOverridesInput {
   scheduleOverrides: ScheduleOverrides;
   closures: Closure[];
 }
+
+/** The most days one provider override line may cover. */
+export const MAX_OVERRIDE_RANGE_DAYS = 366;
+
+/**
+ * One line of a provider's overrides: a date, or a run of dates from `start` to `end` with the same hours.
+ * Storage stays one override per date; a line writes its hours to every date it covers.
+ */
+interface OverrideLine {
+  /** Stable React key: a line keeps its row while its date is typed. */
+  id: number;
+  /** Override key (M/d/yyyy); '' until a date is picked. */
+  start: string;
+  /** Last date of a range line (M/d/yyyy; '' until picked). Unset on a one-day line. */
+  end?: string;
+  day: ScheduleOverrideDay;
+}
+
+let nextLineId = 0;
+
+const toKey = (date: DateTime): string => date.toFormat(OVERRIDE_DATE_FORMAT);
+const fromKey = (key: string): DateTime => DateTime.fromFormat(key, OVERRIDE_DATE_FORMAT);
+
+/** Calendar days a line covers (1 for a one-day line); NaN while a date is missing. */
+const lineLength = (line: OverrideLine): number =>
+  line.end === undefined ? 1 : fromKey(line.end).diff(fromKey(line.start), 'days').days + 1;
+
+/** The dates a line covers, start to end inclusive. */
+const lineDates = (line: OverrideLine): string[] => {
+  const start = fromKey(line.start);
+  const end = line.end ? fromKey(line.end) : start;
+  const out: string[] = [];
+  for (let d = start; d.isValid && end.isValid && d <= end; d = d.plus({ days: 1 })) out.push(toKey(d));
+  return out;
+};
+
+/** Stored overrides as lines: consecutive dates with identical hours read as one "From … to …" line. */
+const linesFromOverrides = (overrides: ScheduleOverrides | undefined): OverrideLine[] => {
+  const lines: OverrideLine[] = [];
+  for (const key of Object.keys(overrides ?? {}).sort(datesCompareFn(OVERRIDE_DATE_FORMAT))) {
+    const day = overrides![key];
+    const last = lines[lines.length - 1];
+    if (
+      last &&
+      toKey(fromKey(last.end ?? last.start).plus({ days: 1 })) === key &&
+      sameRanges(effectiveDayRanges(last.day), effectiveDayRanges(day))
+    ) {
+      last.end = key;
+    } else {
+      lines.push({ id: nextLineId++, start: key, day });
+    }
+  }
+  return lines;
+};
+
+/** By start date; a line whose date isn't picked yet comes last. */
+const byStartDate = (a: OverrideLine, b: OverrideLine): number => {
+  const [startA, startB] = [fromKey(a.start), fromKey(b.start)];
+  if (!startA.isValid || !startB.isValid) return Number(!startA.isValid) - Number(!startB.isValid);
+  return startA.toMillis() - startB.toMillis();
+};
 interface ScheduleOverridesProps {
   model: ScheduleExtension;
   dayOfWeek: string;
@@ -73,8 +135,10 @@ export function ScheduleOverridesComponent({
   const [overridesOpen, setOverridesOpen] = React.useState<{ [index: string]: boolean }>({});
   const [overrides, setOverrides] = React.useState<ScheduleOverrides | undefined>(model.scheduleOverrides);
   const [closures, setClosures] = React.useState<Closure[] | undefined>(model.closures ?? []);
-  // Provider schedules use the start–end rows of Edit hours (10-minute steps), no whole hours or capacity (req 36).
+  // Provider schedules use the start–end rows of Edit hours (10-minute steps), no whole hours or capacity (req 36),
+  // edited as lines that may cover a date range, and no Closed Dates (a day off is an override with no hours).
   const isProvider = ownerType === 'PractitionerRole';
+  const [lines, setLines] = React.useState<OverrideLine[]>(() => linesFromOverrides(model.scheduleOverrides));
   const providerDay = (ranges: MinuteRange[]): ScheduleOverrideDay => makeProviderOverrideDay(mergeRanges(ranges));
   // The rows as typed, including one whose end isn't after its start yet (checked on save).
   const rowsOf = (day: ScheduleOverrideDay): MinuteRange[] =>
@@ -83,6 +147,7 @@ export function ScheduleOverridesComponent({
 
   useEffect(() => {
     setOverrides(model.scheduleOverrides);
+    setLines(linesFromOverrides(model.scheduleOverrides));
     setClosures(model.closures ?? []);
   }, [model]);
 
@@ -112,9 +177,7 @@ export function ScheduleOverridesComponent({
       const schedule = model.schedule;
       const currentDayOfWeek = date?.toFormat('cccc').toLowerCase() as DOW;
       const currentDayInfo = currentDayOfWeek && schedule?.[currentDayOfWeek as DOW];
-      if (currentDayInfo && isProvider) {
-        overridesTemp[dateFormatted] = providerDay(currentDayInfo.workingDay ? effectiveDayRanges(currentDayInfo) : []);
-      } else if (currentDayInfo) {
+      if (currentDayInfo) {
         overridesTemp[dateFormatted] = {
           open: currentDayInfo.open,
           close: currentDayInfo.close,
@@ -141,33 +204,74 @@ export function ScheduleOverridesComponent({
     if (overridesTemp['override-new']) {
       setToastWarning('Pick a date for the new override first');
     } else {
-      overridesTemp['override-new'] = isProvider
-        ? providerDay([])
-        : {
-            open: 8,
-            close: 17,
-            openingBuffer: 0,
-            closingBuffer: 0,
-            hours: [],
-          };
+      overridesTemp['override-new'] = {
+        open: 8,
+        close: 17,
+        openingBuffer: 0,
+        closingBuffer: 0,
+        hours: [],
+      };
     }
     setOverrides(overridesTemp);
   };
 
   const sortedDates = Object.keys(overrides ?? {}).sort(datesCompareFn(OVERRIDE_DATE_FORMAT));
 
+  // ── Provider override lines ──────────────────────────────────────────────
+  const updateLine = (id: number, change: Partial<OverrideLine>): void =>
+    setLines((prev) => prev.map((line) => (line.id === id ? { ...line, ...change } : line)));
+  const removeLine = (id: number): void => setLines((prev) => prev.filter((line) => line.id !== id));
+  const addLine = (): void => {
+    if (lines.some((line) => !line.start)) setToastWarning('Pick a date for the new override first');
+    else setLines([...lines, { id: nextLineId++, start: '', day: providerDay([]) }]);
+  };
+  // Moving a one-day override to another date starts it from that weekday's normal hours; a range line keeps
+  // its hours and covers its new dates.
+  const changeLineDate = (line: OverrideLine, field: 'start' | 'end', date: DateTime | null): void => {
+    // A year still being typed ("2" on the way to "2026") is a valid date to the picker; wait for the whole year.
+    if (!date?.isValid || date.year < 1900) return;
+    const change: Partial<OverrideLine> = { [field]: toKey(date) };
+    if (field === 'start' && line.end === undefined) {
+      const normal = model.schedule?.[date.toFormat('cccc').toLowerCase() as DOW];
+      change.day = providerDay(normal?.workingDay ? effectiveDayRanges(normal) : []);
+    }
+    updateLine(line.id, change);
+  };
+
+  const validateLines = (): string | undefined => {
+    if (lines.some((l) => !fromKey(l.start).isValid || (l.end !== undefined && !fromKey(l.end).isValid))) {
+      return 'Please select a date for each schedule override';
+    }
+    if (lines.some((l) => hasBadRanges(rowsOf(l.day)))) {
+      return "Check the times. Each end must be after its start, and hours can't overlap.";
+    }
+    if (lines.some((l) => lineLength(l) < 1)) return 'Override end date must not be before start date';
+    if (lines.some((l) => lineLength(l) > MAX_OVERRIDE_RANGE_DAYS)) {
+      return `An override can cover at most ${MAX_OVERRIDE_RANGE_DAYS} days`;
+    }
+    const dates = lines.flatMap(lineDates);
+    if (new Set(dates).size !== dates.length) return 'Schedule overrides cannot overlap';
+    return undefined;
+  };
+
   const handleOverridesSave = (event: any): void => {
     event.preventDefault();
+
+    if (isProvider) {
+      const problem = validateLines();
+      if (problem) {
+        setToastWarning(problem);
+        return;
+      }
+      setIsScheduleOverridesDialogOpen(true);
+      return;
+    }
 
     // validate overrides; an override is keyed by its date, so a row with no date picked (or a
     // partially typed one) is keyed by a placeholder that never matches a day and would be saved
     // as dead data
     if (Object.keys(overrides ?? {}).some((date) => !DateTime.fromFormat(date, OVERRIDE_DATE_FORMAT).isValid)) {
       setToastWarning('Please select a date for each schedule override');
-      return;
-    }
-    if (isProvider && Object.values(overrides ?? {}).some((o) => hasBadRanges(rowsOf(o)))) {
-      setToastWarning("Check the times. Each end must be after its start, and hours can't overlap.");
       return;
     }
 
@@ -275,39 +379,43 @@ export function ScheduleOverridesComponent({
 
             {isProvider ? (
               // Provider overrides read as one sentence each, like their hours: "On [date]: from … to … ✕, from … ✕."
+              // or, over a range, "From [date] to [date]: …".
               <Stack spacing={3} sx={{ marginTop: 3 }} data-testid="provider-overrides">
-                {sortedDates.length === 0 && (
+                {lines.length === 0 && (
                   <Typography variant="body1" color="text.secondary">
                     No overrides.
                   </Typography>
                 )}
-                {sortedDates.map((dateString) => {
-                  const date = DateTime.fromFormat(dateString, 'D');
-                  const lead = (
-                    <>
-                      On{' '}
+                {[...lines].sort(byStartDate).map((line) => {
+                  const start = fromKey(line.start);
+                  const isRange = line.end !== undefined;
+                  const dateBlank = (field: 'start' | 'end', label: string): ReactElement => {
+                    const value = fromKey(line[field] ?? '');
+                    return (
                       <DateTimeBlank
                         kind="date"
-                        label="Date"
-                        value={date.isValid ? date : null}
-                        onChange={(next) => changeDate(dateString, next)}
+                        label={label}
+                        value={value.isValid ? value : null}
+                        onChange={(next) => changeLineDate(line, field, next)}
                         readOnly={false}
                         need
                       />
+                    );
+                  };
+                  const lead = isRange ? (
+                    <>
+                      From {dateBlank('start', 'Start date')} to {dateBlank('end', 'End date')}
                     </>
+                  ) : (
+                    <>On {dateBlank('start', 'Date')}</>
                   );
                   const removeLink = (
-                    <BlankButton
-                      ghost
-                      label="Remove override"
-                      readOnly={false}
-                      onClick={() => removeOverride(dateString)}
-                    />
+                    <BlankButton ghost label="Remove override" readOnly={false} onClick={() => removeLine(line.id)} />
                   );
                   // No hours until a date is picked: picking one fills in that weekday's normal hours.
-                  if (!date.isValid)
+                  if (!start.isValid)
                     return (
-                      <Stack key={`override-${dateString}`} spacing={0.5}>
+                      <Stack key={`override-${line.id}`} spacing={0.5}>
                         <Box sx={{ width: 'fit-content', maxWidth: '100%' }}>
                           <Sentence>{lead}.</Sentence>
                         </Box>
@@ -318,20 +426,33 @@ export function ScheduleOverridesComponent({
                     );
                   return (
                     <HoursRangesEditor
-                      key={`override-${dateString}`}
+                      key={`override-${line.id}`}
                       dense
                       lead={lead}
-                      ranges={rowsOf(overrides![dateString])}
-                      onChange={(next) =>
-                        setOverrides((prev) => ({
-                          ...(prev ?? {}),
-                          [dateString]: makeProviderOverrideDay(next),
-                        }))
+                      ranges={rowsOf(line.day)}
+                      onChange={(next) => updateLine(line.id, { day: makeProviderOverrideDay(next) })}
+                      onNotWorking={() => updateLine(line.id, { day: makeProviderOverrideDay([]) })}
+                      extraActions={
+                        <>
+                          {removeLink}
+                          {isRange ? (
+                            // Back to the start date's override only.
+                            <BlankButton
+                              ghost
+                              label="One day"
+                              readOnly={false}
+                              onClick={() => updateLine(line.id, { end: undefined })}
+                            />
+                          ) : (
+                            <BlankButton
+                              ghost
+                              label="+ end date"
+                              readOnly={false}
+                              onClick={() => updateLine(line.id, { end: '' })}
+                            />
+                          )}
+                        </>
                       }
-                      onNotWorking={() =>
-                        setOverrides((prev) => ({ ...(prev ?? {}), [dateString]: makeProviderOverrideDay([]) }))
-                      }
-                      extraActions={removeLink}
                     />
                   );
                 })}
@@ -504,7 +625,7 @@ export function ScheduleOverridesComponent({
             {/* Add new override button */}
             {isProvider ? (
               <Typography component="div" variant="body2" marginTop={2}>
-                <BlankButton ghost label="+ override" readOnly={false} onClick={addOverride} />
+                <BlankButton ghost label="+ override" readOnly={false} onClick={addLine} />
               </Typography>
             ) : (
               <Button
@@ -523,7 +644,7 @@ export function ScheduleOverridesComponent({
               </Button>
             )}
 
-            <OfficeClosures closures={closures} setClosures={setClosures} sentences={isProvider} />
+            {!isProvider && <OfficeClosures closures={closures} setClosures={setClosures} />}
 
             {/* save changes and cancel buttons */}
             <Box marginTop={5}>
@@ -542,16 +663,20 @@ export function ScheduleOverridesComponent({
           handleClose={() => setIsScheduleOverridesDialogOpen(false)}
           open={isScheduleOverridesDialogOpen}
           handleConfirm={() => {
+            // A provider's lines become one override per date; its closures are cleared (none are shown).
             const scheduleOverrides = isProvider
               ? Object.fromEntries(
-                  Object.entries(overrides ?? {}).map(([date, o]) => [
-                    date,
+                  lines.flatMap((line) => {
+                    const o = line.day;
                     // Legacy whole-hour overrides stay as they are until edited (A3).
-                    o.ranges ? { ...providerDay(rowsOf(o)), ...(o.copiedFrom && { copiedFrom: o.copiedFrom }) } : o,
-                  ])
+                    const day = o.ranges
+                      ? { ...providerDay(rowsOf(o)), ...(o.copiedFrom && { copiedFrom: o.copiedFrom }) }
+                      : o;
+                    return lineDates(line).map((date) => [date, day]);
+                  })
                 )
               : overrides ?? {};
-            void update({ scheduleOverrides, closures: closures ?? [] });
+            void update({ scheduleOverrides, closures: isProvider ? [] : closures ?? [] });
             setIsScheduleOverridesDialogOpen(false);
           }}
         />

@@ -73,11 +73,9 @@ export interface ProviderScheduleVisit {
 export interface ProviderScheduleDay {
   /** yyyy-MM-dd */
   date: string;
-  /** Working ranges for the date after Closed Dates and overrides; [] = not working. */
+  /** Working ranges for the date after its override; [] = not working. */
   ranges: ScheduleTimeRange[];
-  /** 'closed-date' when a Closed Date entered in Admin covers the date (not editable from Edit hours). */
-  closed?: 'closed-date';
-  /** True when the date differs from the normal week (a date override, or "Not working" saved for the date). */
+  /** True when the date has an override (hours differing from the normal week, or "Not working"). */
   changed: boolean;
   /** True when copy forward set the date (a later copy may replace it; days changed by hand are kept). */
   copied?: boolean;
@@ -158,7 +156,7 @@ const dayRanges = z.object({ date: isoDate, ranges: z.array(timeRange).max(24) }
 const dowRanges = z.array(timeRange).max(24);
 
 export const SaveProviderHoursInputSchema = z.discriminatedUnion('action', [
-  /** One date's hours as a date override; ranges [] = "Not working" (one-day closure). Matching the normal week removes the change. */
+  /** One date's hours as a date override; ranges [] = "Not working". Matching the normal week removes the change. */
   z
     .object({
       action: z.literal('set-date'),
@@ -167,11 +165,11 @@ export const SaveProviderHoursInputSchema = z.discriminatedUnion('action', [
       ranges: z.array(timeRange).max(24),
     })
     .strict(),
-  /** Put one date back to the normal week (removes its override and "Not working" closure). */
+  /** Put one date back to the normal week (removes its override). */
   z.object({ action: z.literal('reset-date'), scheduleId: z.string().uuid(), date: isoDate }).strict(),
   /**
    * Save each given date of one week (as set-date), then optionally copy the week's hours to the same weekdays
-   * of the next 1–12 weeks, keeping dates already changed and skipping Closed Dates and Not working days.
+   * of the next 1–12 weeks, keeping dates already changed and skipping Not working days.
    */
   z
     .object({
@@ -209,8 +207,8 @@ export interface SaveProviderHoursResponse {
   /** Dates written (yyyy-MM-dd). Empty for set-normal-week. */
   savedDates: string[];
   /**
-   * Dates not written, with why: a Closed Date, a past date, or (copy forward) already changed by hand or the
-   * source day is set to Not working.
+   * Dates not written, with why: a past date, or (copy forward) already changed by hand or the source day is
+   * set to Not working.
    */
-  skipped: { date: string; reason: 'closed-date' | 'past' | 'already-changed' | 'not-working' }[];
+  skipped: { date: string; reason: 'past' | 'already-changed' | 'not-working' }[];
 }

@@ -7,7 +7,6 @@ import {
   IconButton,
   Radio,
   RadioGroup,
-  Stack,
   Table,
   TableBody,
   TableCell,
@@ -17,12 +16,6 @@ import {
 } from '@mui/material';
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
-import {
-  BlankButton,
-  DateTimeBlank,
-  SelectBlank,
-  Sentence,
-} from '../../features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { OVERRIDE_DATE_FORMAT } from '../../helpers/formatDateTime';
 import { Closure, ClosureType } from '../../types/types';
 import DateSearch from '../DateSearch';
@@ -30,22 +23,9 @@ import DateSearch from '../DateSearch';
 interface OfficeClosuresProps {
   closures: Closure[] | undefined;
   setClosures: (closures: Closure[] | undefined) => void;
-  /** Provider schedules: "Closed [on] [date]." or "Closed [from] [date] to [date]." instead of the table. */
-  sentences?: boolean;
 }
 
-const CLOSURE_KINDS = [
-  { value: ClosureType.OneDay, label: 'on' },
-  { value: ClosureType.Period, label: 'from' },
-];
-
-const toDate = (value: string): DateTime | null => {
-  const date = DateTime.fromFormat(value, OVERRIDE_DATE_FORMAT);
-  return date.isValid ? date : null;
-};
-const fromDate = (date: DateTime | null): string => (date?.isValid ? date.toFormat(OVERRIDE_DATE_FORMAT) : '');
-
-export default function OfficeClosures({ closures, setClosures, sentences }: OfficeClosuresProps): ReactElement {
+export default function OfficeClosures({ closures, setClosures }: OfficeClosuresProps): ReactElement {
   function handleUpdateClosures(index: number, newClosure: Closure): void {
     const newClosures: Closure[] | undefined = closures?.map((closureTemp, indexTemp) => {
       if (index === indexTemp) {
@@ -61,76 +41,6 @@ export default function OfficeClosures({ closures, setClosures, sentences }: Off
     const defaultClosure = { start: '', end: '', type: ClosureType.OneDay };
     setClosures([...(closures ?? []), defaultClosure]);
   };
-
-  if (sentences) {
-    return (
-      <Box marginTop={5}>
-        <Typography variant="h4" color="primary.dark">
-          Closed Dates
-        </Typography>
-        <Typography variant="body1" color="black" marginTop={2}>
-          The provider isn't booked on these dates.
-        </Typography>
-        <Stack spacing={0.5} sx={{ marginTop: 3 }} data-testid="provider-closures">
-          {!closures?.length && (
-            <Typography variant="body1" color="text.secondary">
-              No closed dates.
-            </Typography>
-          )}
-          {closures?.map((closure, index) => (
-            <Box key={`closure-${index}`} sx={{ width: 'fit-content', maxWidth: '100%' }}>
-              <Sentence
-                onRemove={() => setClosures(closures.filter((__, i) => i !== index))}
-                removeLabel="Remove this closed date"
-              >
-                Closed{' '}
-                <SelectBlank
-                  label="One day or period"
-                  options={CLOSURE_KINDS}
-                  value={closure.type}
-                  verbatim
-                  onChange={(type) =>
-                    handleUpdateClosures(index, {
-                      ...closure,
-                      type: type as ClosureType,
-                      end: type === ClosureType.OneDay ? '' : closure.end,
-                    })
-                  }
-                  readOnly={false}
-                />{' '}
-                <DateTimeBlank
-                  kind="date"
-                  label={closure.type === ClosureType.Period ? 'Start date' : 'Date'}
-                  value={toDate(closure.start)}
-                  onChange={(date) => handleUpdateClosures(index, { ...closure, start: fromDate(date) })}
-                  readOnly={false}
-                  need
-                />
-                {closure.type === ClosureType.Period && (
-                  <>
-                    {' '}
-                    to{' '}
-                    <DateTimeBlank
-                      kind="date"
-                      label="End date"
-                      value={toDate(closure.end)}
-                      onChange={(date) => handleUpdateClosures(index, { ...closure, end: fromDate(date) })}
-                      readOnly={false}
-                      need
-                    />
-                  </>
-                )}
-                .
-              </Sentence>
-            </Box>
-          ))}
-        </Stack>
-        <Typography component="div" variant="body2" marginTop={2}>
-          <BlankButton ghost label="+ closed date" readOnly={false} onClick={addClosure} />
-        </Typography>
-      </Box>
-    );
-  }
 
   return (
     <Box marginTop={5}>

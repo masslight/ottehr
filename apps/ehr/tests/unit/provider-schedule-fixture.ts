@@ -128,7 +128,7 @@ export const fixtureResponse = (): GetProviderScheduleViewResponse => ({
     {
       practitionerId: WHITAKER,
       name: 'Sam Whitaker',
-      schedules: [schedule('11111111-0000-4000-8000-000000000006', NORTHSIDE, [], {}, { closed: 'closed-date' })],
+      schedules: [schedule('11111111-0000-4000-8000-000000000006', NORTHSIDE, [], {}, { changed: true })],
     },
   ],
   groups: [],

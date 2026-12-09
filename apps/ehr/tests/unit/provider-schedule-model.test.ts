@@ -67,7 +67,7 @@ describe('provider schedule model', () => {
     expect(formatRanges(nair.ranges)).toBe('8:00–12:00, 1:00–5:00');
     expect(ortega.parts.map((p) => p.locationName)).toEqual(['Northside', 'Riverside']);
     expect(ortega.changed).toBe(true);
-    expect(whitaker.closedDate).toBe(true);
+    expect(whitaker.changed).toBe(true);
     expect(whitaker.ranges).toEqual([]);
   });
 

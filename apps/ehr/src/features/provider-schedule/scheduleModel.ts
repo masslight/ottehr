@@ -178,8 +178,6 @@ export interface ProviderDay {
   /** Hours across every part. */
   ranges: MinuteRange[];
   visits: PlacedVisit[];
-  /** Every schedule is covered by a Closed Date. */
-  closedDate: boolean;
   /** Any schedule's hours differ from its normal week. */
   changed: boolean;
   /** Time only some services can be booked, for the "X only" label and the service's tint. */
@@ -212,14 +210,10 @@ export const buildProviderDay = (
   const visits: PlacedVisit[] = [];
   const seenVisits = new Set<string>();
   const capacity: CapacityRange[] = [];
-  let anyDay = false;
-  let allClosed = true;
   let changed = false;
   for (const schedule of provider.schedules) {
     const day = schedule.days.find((d) => d.date === date);
     if (!day) continue;
-    anyDay = true;
-    if (day.closed !== 'closed-date') allClosed = false;
     if (day.changed) changed = true;
     const ranges = shiftRanges(rangesToMinutes(day.ranges), shift(schedule.timezone));
     for (const c of day.capacity ?? []) {
@@ -265,7 +259,6 @@ export const buildProviderDay = (
     parts,
     ranges: mergeRanges(parts.flatMap((p) => p.ranges)),
     visits: visits.sort((a, b) => a.start - b.start),
-    closedDate: anyDay && allClosed,
     changed,
     serviceWindows: parts.flatMap(serviceWindows),
     elsewhere: [...elsewhere].map(([locationName, ranges]) => ({ locationName, ranges })),
@@ -329,7 +322,6 @@ export const buildPoolDay = (
     parts,
     ranges,
     visits: visits.sort((a, b) => a.start - b.start),
-    closedDate: members.length > 0 && members.every((m) => m.closedDate),
     changed: false,
     serviceWindows: [],
     elsewhere: [],
@@ -439,7 +431,7 @@ export const isNotWorking = (day: ProviderDay): boolean => day.ranges.length ===
 
 /** Why a day's hours can't be edited from Hours mode, or undefined when they can. */
 export const editDayHint = (day: ProviderDay, now: Now): string | undefined =>
-  day.date < now.date ? "Past days can't be edited." : day.closedDate ? 'Closed Date: change it in Admin.' : undefined;
+  day.date < now.date ? "Past days can't be edited." : undefined;
 
 export const PAST_WEEK_HINT = "Past weeks can't be edited.";
 

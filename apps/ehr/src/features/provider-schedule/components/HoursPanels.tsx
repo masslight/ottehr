@@ -192,12 +192,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
           ranges: toLocation(targets[i][0], date, drafts[i]),
         });
       }
-      enqueueSnackbar(
-        notWorking ? `${formatDate(date)} saved as a one-day closure.` : `Saved hours for ${formatDate(date)}.`,
-        {
-          variant: 'success',
-        }
-      );
+      enqueueSnackbar(`Saved hours for ${formatDate(date)}.`, { variant: 'success' });
       onClose();
     } catch (error) {
       showSaveError(error);
@@ -257,12 +252,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
           {outsideList(outside)}
         </Alert>
       )}
-      {notWorking ? (
-        <Alert severity="info">
-          Saves as a one-day closure on {provider.name}'s schedule{schedules.length > 1 ? 's' : ''}. It shows under
-          Closed Dates in Admin.
-        </Alert>
-      ) : draftIsNormal ? (
+      {draftIsNormal ? (
         changed && <Alert severity="info">Matches the normal week, so saving removes the change.</Alert>
       ) : (
         <Alert severity="info">Saves as a change to this date only. The normal week stays the same.</Alert>
@@ -312,8 +302,7 @@ interface WeekHoursPanelProps {
 export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPanelProps): ReactElement {
   const dates = useMemo(() => datesFrom(monday, 7), [monday]);
   const schedules = provider.schedules;
-  const editable = (s: ProviderScheduleItem, d: string): boolean =>
-    d >= now.date && dayOf(s, d)?.closed !== 'closed-date';
+  const editable = (_s: ProviderScheduleItem, d: string): boolean => d >= now.date;
   const together = schedules.length === 1;
   const [scheduleIndex, setScheduleIndex] = useState(0);
   const schedule = schedules[scheduleIndex];
@@ -383,19 +372,17 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
     const notes: string[] = [];
     let outsideCount = 0;
     dates.forEach((source, i) => {
-      if (dayOf(schedule, source)?.closed === 'closed-date') return;
       const target = DateTime.fromISO(source)
         .plus({ weeks: w + 1 })
         .toISODate()!;
       const targetDay = dayOf(futureSchedule, target);
       if (!targetDay) return;
       const sourceRanges = editable(schedule, source) ? mergeRanges(draft[i]) : rangesOn(schedule, source);
-      // Saved as Not working (not the normal week): not copied, like a Closed Date.
+      // Saved as Not working (not the normal week): not copied.
       const sourceNotWorking =
         sourceRanges.length === 0 &&
         (editable(schedule, source) ? normalOn(schedule, source).length > 0 : !!dayOf(schedule, source)?.changed);
       if (sourceNotWorking) notes.push(`${formatShortDate(target)} skipped: ${formatShortDate(source)} is Not working`);
-      else if (targetDay.closed === 'closed-date') notes.push(`${formatShortDate(target)} skipped: closed date`);
       else if (targetDay.changed && !targetDay.copied) notes.push(`${formatShortDate(target)} kept: already changed`);
       else {
         const targetVisits = buildProviderDay({ ...futureProvider, schedules: [futureSchedule] }, target).visits;
@@ -459,7 +446,6 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
       )}
       <Box>
         {dates.map((d, i) => {
-          const sourceDay = dayOf(schedule, d);
           const normal = normalOn(schedule, d);
           return (
             <Box
@@ -479,11 +465,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
                   {formatShortDate(d)}
                 </Typography>
               </Typography>
-              {sourceDay?.closed === 'closed-date' ? (
-                <Typography variant="body2" color="text.disabled">
-                  Closed
-                </Typography>
-              ) : d < now.date ? (
+              {d < now.date ? (
                 <Typography variant="body2" color="text.disabled">
                   Past · {formatRanges(rangesOn(schedule, d)) || 'not working'}
                 </Typography>
@@ -525,7 +507,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
       <Stack direction="row" spacing={1} alignItems="center">
         {disabledHint(
           bad || !editableIdx.length,
-          bad ? 'Fix the times first.' : 'Every day of this week is past or closed.',
+          bad ? 'Fix the times first.' : 'Every day of this week is past.',
           <Button
             variant="contained"
             disabled={bad || !editableIdx.length}

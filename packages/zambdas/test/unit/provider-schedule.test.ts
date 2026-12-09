@@ -23,7 +23,6 @@ import {
   GetProviderScheduleViewResponse,
   SaveProviderHoursResponse,
 } from 'utils/lib/types/api/schedules/provider-schedule';
-import { ClosureType } from 'utils/lib/types/common';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import {
   makeProviderOverrideDay,
@@ -356,11 +355,11 @@ describe('save-provider-hours: writes', () => {
     expect(JSON.parse(result.body).updatedScheduleIds).toEqual([IDS.sickSchedule]);
   });
 
-  it('Not working saves a one-day closure; matching the normal week removes the change', async () => {
+  it('Not working saves an override with no hours, never a closure; matching the normal week removes the change', async () => {
     await save(makeInput({ action: 'set-date', scheduleId: IDS.sickSchedule, date: day(2), ranges: [] }));
-    expect(written()[IDS.sickSchedule].closures).toEqual([
-      { type: ClosureType.OneDay, start: key(day(2)), end: '', notWorking: true },
-    ]);
+    const notWorking = written()[IDS.sickSchedule];
+    expect(notWorking.scheduleOverrides[key(day(2))]).toMatchObject({ ranges: [], open: 0, close: 0, hours: [] });
+    expect(notWorking.closures).toEqual([]);
 
     seed({ sick: { scheduleOverrides: { [key(day(2))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) } } });
     await save(
@@ -374,22 +373,22 @@ describe('save-provider-hours: writes', () => {
     expect(written()[IDS.sickSchedule].scheduleOverrides).toEqual({});
   });
 
-  it('reset-date removes the override and the Not working closure but keeps an Admin Closed Date', async () => {
+  it('reset-date removes the date’s override, with hours or Not working', async () => {
+    const notWorking = makeProviderOverrideDay([]);
     seed({
       sick: {
-        scheduleOverrides: { [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) },
-        closures: [
-          { type: ClosureType.OneDay, start: key(day(2)), end: '', notWorking: true },
-          { type: ClosureType.OneDay, start: key(day(3)), end: '' },
-        ],
+        scheduleOverrides: {
+          [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]),
+          [key(day(2))]: notWorking,
+        },
       },
     });
     await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(1) }));
+    expect(written()[IDS.sickSchedule].scheduleOverrides).toEqual({ [key(day(2))]: notWorking });
+    seed({ sick: { scheduleOverrides: { [key(day(2))]: notWorking } } });
+    const result = await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(2) }));
     expect(written()[IDS.sickSchedule].scheduleOverrides).toEqual({});
-    await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(2) }));
-    expect(written()[IDS.sickSchedule].closures).toEqual([{ type: ClosureType.OneDay, start: key(day(3)), end: '' }]);
-    const result = await save(makeInput({ action: 'reset-date', scheduleId: IDS.sickSchedule, date: day(3) }));
-    expect(JSON.parse(result.body).skipped).toEqual([{ date: day(3), reason: 'closed-date' }]);
+    expect(JSON.parse(result.body)).toMatchObject({ savedDates: [day(2)], skipped: [] });
   });
 
   it('refuses to change a past date (skipped as past)', async () => {
@@ -399,11 +398,10 @@ describe('save-provider-hours: writes', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
-  it('save-week + copy forward keeps dates already changed and skips Closed Dates', async () => {
+  it('save-week + copy forward keeps dates already changed', async () => {
     seed({
       sick: {
         scheduleOverrides: { [key(day(8))]: makeProviderOverrideDay([{ start: H(10), end: H(11) }]) },
-        closures: [{ type: ClosureType.Period, start: key(day(14)), end: key(day(15)) }],
       },
     });
     const result = await save(
@@ -418,18 +416,13 @@ describe('save-provider-hours: writes', () => {
       })
     );
     const body = JSON.parse(result.body) as SaveProviderHoursResponse;
-    expect(body.skipped).toEqual(
-      expect.arrayContaining([
-        { date: day(8), reason: 'already-changed' },
-        { date: day(14), reason: 'closed-date' },
-        { date: day(15), reason: 'closed-date' },
-      ])
-    );
+    expect(body.skipped).toEqual([{ date: day(8), reason: 'already-changed' }]);
     const overrides = written()[IDS.sickSchedule].scheduleOverrides;
     expect(overrides[key(day(0))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
     expect(overrides[key(day(7))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
     expect(overrides[key(day(8))].ranges).toEqual([{ start: '10:00', end: '11:00' }]); // kept
-    expect(overrides[key(day(14))]).toBeUndefined();
+    expect(overrides[key(day(14))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
+    expect(overrides[key(day(15))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
     // Wednesday was the normal week, so copying it adds no override.
     expect(overrides[key(day(9))]).toBeUndefined();
   });
@@ -454,7 +447,9 @@ describe('save-provider-hours: writes', () => {
       ])
     );
     const ext = written()[IDS.sickSchedule];
-    expect(ext.closures).toEqual([{ type: ClosureType.OneDay, start: key(day(3)), end: '', notWorking: true }]);
+    expect(ext.scheduleOverrides[key(day(3))].ranges).toEqual([]);
+    expect(ext.scheduleOverrides[key(day(10))]).toBeUndefined();
+    expect(ext.closures).toEqual([]);
     expect(ext.scheduleOverrides[key(day(7))].ranges).toEqual([{ start: '08:30', end: '12:00' }]);
   });
 
@@ -603,15 +598,14 @@ describe('get-provider-schedule-view', () => {
     expect(fakeSearch).not.toHaveBeenCalled();
   });
 
-  it('groups schedules by provider and resolves each date (override, Not working, Closed Date) with visits', async () => {
+  it('groups schedules by provider and resolves each date (override, Not working, normal week) with visits', async () => {
     asUser('Staff');
     seed({
       sick: {
-        scheduleOverrides: { [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) },
-        closures: [
-          { type: ClosureType.OneDay, start: key(day(2)), end: '', notWorking: true },
-          { type: ClosureType.OneDay, start: key(day(3)), end: '' },
-        ],
+        scheduleOverrides: {
+          [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]),
+          [key(day(2))]: makeProviderOverrideDay([]),
+        },
       },
     });
     const start = MONDAY.plus({ hours: 9, minutes: 40 });
@@ -671,8 +665,7 @@ describe('get-provider-schedule-view', () => {
     expect(sick.days[0]).toMatchObject({ date: day(0), ranges: [{ start: '08:00', end: '12:00' }], changed: false });
     expect(sick.days[1]).toMatchObject({ ranges: [{ start: '09:00', end: '10:00' }], changed: true });
     expect(sick.days[2]).toMatchObject({ ranges: [], changed: true });
-    expect(sick.days[2].closed).toBeUndefined();
-    expect(sick.days[3]).toMatchObject({ ranges: [], closed: 'closed-date', changed: false });
+    expect(sick.days[3]).toMatchObject({ ranges: [{ start: '08:00', end: '12:00' }], changed: false });
 
     expect(sick.days[0].visits).toEqual([
       {
@@ -924,7 +917,7 @@ describe('get-provider-schedule-view', () => {
 });
 
 describe('capacityForDate', () => {
-  it('reads the per-hour count inside the day’s ranges, 1 for a day written as ranges, none when closed', () => {
+  it('reads the per-hour count inside the day’s ranges, 1 for a day written as ranges, none when not working', () => {
     const hours = [8, 9, 10].map((h) => ({
       hour: h as ScheduleDay['hours'][number]['hour'],
       capacity: 8,
@@ -933,8 +926,11 @@ describe('capacityForDate', () => {
     const legacy: ScheduleDay = { open: 8, close: 11, openingBuffer: 0, closingBuffer: 30, workingDay: true, hours };
     const ext: ScheduleExtension = {
       schedule: weekOf(legacy),
-      scheduleOverrides: { [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]) },
-      closures: [{ type: ClosureType.OneDay, start: key(day(2)), end: '' }],
+      scheduleOverrides: {
+        [key(day(1))]: makeProviderOverrideDay([{ start: H(9), end: H(10) }]),
+        [key(day(2))]: makeProviderOverrideDay([]),
+      },
+      closures: [],
     };
     expect(capacityForDate(ext, day(0))).toEqual([
       { start: H(8), end: H(10), count: 2 },

@@ -18,15 +18,7 @@ import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import {
-  isCopiedDay,
-  isNotWorkingChange,
-  parseRanges,
-  resetDate,
-  resolveDay,
-  setDateRanges,
-  setNormalWeekday,
-} from '../shared';
+import { isCopiedDay, parseRanges, resetDate, resolveDay, setDateRanges, setNormalWeekday } from '../shared';
 
 let m2mToken: string;
 
@@ -99,10 +91,6 @@ export const performEffect = async (
       return;
     }
     const current = resolveDay(named.extension, date);
-    if (current.closedDate) {
-      skipped.push({ date, reason: 'closed-date' });
-      return;
-    }
     // Same hours as now: nothing to write (a copied day keeps its copy mark, and isn't counted as set).
     if (ranges !== 'reset' && sameRanges(ranges, current.ranges)) return;
     if (ranges === 'reset') resetDate(named.extension, date);
@@ -122,14 +110,12 @@ export const performEffect = async (
       for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
         const source = monday.plus({ days: dayIndex }).toISODate()!;
         const sourceDay = resolveDay(named.extension, source);
-        if (sourceDay.closedDate) continue;
-        // A day set to Not working (a holiday, a day off) is not copied, like a Closed Date.
-        const sourceNotWorking = isNotWorkingChange(named.extension, source);
+        // A day set to Not working (a holiday, a day off) is not copied; a normal day off is.
+        const sourceNotWorking = sourceDay.changed && sourceDay.ranges.length === 0;
         for (let week = 1; week <= input.copyForwardWeeks; week++) {
           const target = monday.plus({ days: dayIndex + 7 * week }).toISODate()!;
           const targetDay = resolveDay(named.extension, target);
           if (sourceNotWorking) skipped.push({ date: target, reason: 'not-working' });
-          else if (targetDay.closedDate) skipped.push({ date: target, reason: 'closed-date' });
           else if (targetDay.changed && !isCopiedDay(named.extension, target)) {
             skipped.push({ date: target, reason: 'already-changed' });
           } else writeDate(target, sourceDay.ranges, source);
