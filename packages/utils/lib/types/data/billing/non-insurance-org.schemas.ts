@@ -102,6 +102,7 @@ export const CreateNonInsuranceOrgInputSchema = z.object({
   name: nonEmptyString,
   employer: z.boolean(),
   address: NioAddressSchema.optional(),
+  notes: optionalTrimmedString,
   contacts: z.array(NioContactSchema).optional(),
   covers: coversSchema.optional(),
 });

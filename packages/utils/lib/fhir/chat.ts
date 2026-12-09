@@ -17,6 +17,18 @@ import { getPatchBinary, getPatchOperationForNewMetaTag } from './resourcePatch'
 export const ZAP_SMS_MEDIUM_SYSTEM = 'http://terminology.hl7.org/CodeSystem/v3-ParticipationMode';
 export const ZAP_SMS_MEDIUM_CODE = 'SMSWRIT';
 
+export const OUTREACH_EMAIL_MEDIUM_CODING = {
+  system: 'https://terminology.hl7.org/6.0.2/ValueSet-v3-ParticipationMode.html',
+  code: 'EMAILWRIT',
+  display: 'email',
+};
+// Persisted on every recorded outreach email. Not ottehrCodeSystemUrl('communication-category'), whose host differs.
+export const OUTREACH_COMMUNICATION_CATEGORY_CODING = {
+  system: 'https://ottehr.com/CodeSystem/communication-category',
+  code: 'outreach',
+  display: 'Patient Outreach',
+};
+
 export const getMessageFromComm = (communication: Communication): string => {
   if (communication.payload && communication.payload.length) {
     return communication.payload[0].contentString ?? '';
@@ -170,6 +182,23 @@ export const getCommunicationsAndSenders = async (
         { name: 'medium', value: ZAP_SMS_MEDIUM_CODE },
         { name: 'sender:RelatedPerson.telecom', value: uniqueNumbers.join(',') },
         { name: '_include', value: 'Communication:sender:RelatedPerson' },
+      ],
+    })
+  ).unbundle();
+};
+
+export const getOutreachEmailCommunications = async (oystehr: Oystehr, patientId: string): Promise<Communication[]> => {
+  const { system: categorySystem, code: categoryCode } = OUTREACH_COMMUNICATION_CATEGORY_CODING;
+  const { system: mediumSystem, code: mediumCode } = OUTREACH_EMAIL_MEDIUM_CODING;
+  return (
+    await oystehr.fhir.search<Communication>({
+      resourceType: 'Communication',
+      params: [
+        { name: 'subject', value: `Patient/${patientId}` },
+        { name: 'category', value: `${categorySystem}|${categoryCode}` },
+        { name: 'medium', value: `${mediumSystem}|${mediumCode}` },
+        { name: '_sort', value: '-sent' },
+        { name: '_count', value: '50' },
       ],
     })
   ).unbundle();

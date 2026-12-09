@@ -39,13 +39,14 @@ import {
   MedicationInteractions,
   MedicationOrderStatusesType,
   UpdateMedicationOrderInput,
+  vaccineSiteLocations,
 } from '../types/api/medication-administration.types';
 import { getCoding } from './helpers';
 
 // Local const so that DEPRECATED system doesn't get imported from utils
 const CODE_SYSTEM_HCPCS = 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'; // formerly used by Ottehr clinical in-house meds
 
-export type MedicationUnitOptions = 'mg' | 'ml' | 'g' | 'cc' | 'unit' | 'application' | 'Puff(s)';
+export type MedicationUnitOptions = 'mg' | 'mcg' | 'ml' | 'g' | 'cc' | 'unit' | 'application' | 'Puff(s)';
 
 export const BASE_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[] = [
   { value: 'mg', label: 'mg' },
@@ -57,7 +58,9 @@ export const BASE_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[
 ];
 
 export const IN_HOUSE_MEDICATION_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[] = [
-  ...BASE_UNIT_OPTIONS,
+  BASE_UNIT_OPTIONS[0],
+  { value: 'mcg', label: 'mcg' },
+  ...BASE_UNIT_OPTIONS.slice(1),
   { value: 'Puff(s)', label: 'Puff(s)' },
 ];
 
@@ -147,9 +150,12 @@ export function getLocationFromMedicationAdministration(
   );
   if (!coding?.code) return undefined;
   // Match (code, display) to keep left/right apart; fall back to code-only on display drift.
+  // A vaccine site is saved with its name as display.
   const match =
     medicationApplianceLocations.find((l) => l.code === coding.code && l.display === coding.display) ??
-    medicationApplianceLocations.find((l) => l.code === coding.code);
+    vaccineSiteLocations.find((l) => l.code === coding.code && l.name === coding.display) ??
+    medicationApplianceLocations.find((l) => l.code === coding.code) ??
+    vaccineSiteLocations.find((l) => l.code === coding.code);
   if (!match?.name) return undefined;
   return { code: match.code, name: match.name };
 }
@@ -225,7 +231,8 @@ export function searchMedicationLocation(
   code: string | undefined,
   name?: string | undefined
 ): MedicationApplianceLocation | undefined {
-  return medicationApplianceLocations.find(
+  // the vaccine sentences' short list is searched too, so their sites save
+  return [...medicationApplianceLocations, ...vaccineSiteLocations].find(
     (location) => location.code === code && (name ? location.name === name : true)
   );
 }

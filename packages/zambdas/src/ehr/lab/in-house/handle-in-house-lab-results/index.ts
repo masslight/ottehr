@@ -37,6 +37,7 @@ import {
   checkIfReflexIsTriggered,
   extractAbnormalValueSetValues,
   extractQuantityRange,
+  hasQuantityRange,
 } from 'utils/lib/helpers/in-house-labs';
 import { NonNormalResult } from 'utils/lib/types/api/lab';
 import {
@@ -58,6 +59,7 @@ import {
   EntryMode,
   HandleInHouseLabResultsZambdaOutput,
   LabComponentValueSetConfig,
+  QuantityRange,
   ResultEntryInput,
 } from 'utils/lib/types/data/in-house/in-house.types';
 import { PROVENANCE_ACTIVITY_CODING_ENTITY } from 'utils/lib/types/data/labs/labs.constants';
@@ -71,6 +73,7 @@ import { ZambdaInput } from '../../../../shared/types/common';
 import {
   getInHouseLabTestUrlAndVersionForADFromServiceRequest,
   getRelatedServiceRequests,
+  makeInHouseObservationCode,
   provenanceIsInHouseLabResultEntry,
 } from '../../shared/in-house-labs';
 import { validateRequestParameters } from './validateRequestParameters';
@@ -557,12 +560,15 @@ const makeObservationPostRequests = (
   nonNormalResultRecorded: NonNormalResult[];
   reflexTestTriggered: Extension | undefined;
 } => {
-  if (!activityDefinition.code) throw new Error('activityDefinition.code is missing and is required');
+  const testCode = activityDefinition.code;
+
+  if (!testCode) throw new Error('activityDefinition.code is missing and is required');
 
   const activityDefContained = activityDefinition.contained;
+
   if (!activityDefContained) throw new Error('activityDefinition.contained is missing and is required');
 
-  const obsConfig: Observation = {
+  const obsConfig: Omit<Observation, 'code'> = {
     resourceType: 'Observation',
     basedOn: [
       {
@@ -581,7 +587,6 @@ const makeObservationPostRequests = (
         display: curUser.name,
       },
     ],
-    code: activityDefinition.code,
   };
 
   const obsRefs: Reference[] = [];
@@ -608,6 +613,7 @@ const makeObservationPostRequests = (
     }
     const obsFinalConfig: Observation = {
       ...obsConfig,
+      code: makeInHouseObservationCode(testCode, obsDef),
       ...obsValue,
       ...obsInterpretation,
       extension: [
@@ -618,7 +624,7 @@ const makeObservationPostRequests = (
       ],
     };
 
-    reflexTestTriggered = checkIfReflexIsTriggered(activityDefinition, obsFinalConfig);
+    reflexTestTriggered ??= checkIfReflexIsTriggered(activityDefinition, obsFinalConfig);
 
     const request: BatchInputPostRequest<Observation> = {
       method: 'POST',
@@ -641,7 +647,7 @@ const getObsDefFromActivityDef = (obsDefId: string, activityDefContained: FhirRe
   return obsDef as ObservationDefinition;
 };
 
-const formatObsValueAndInterpretation = (
+export const formatObsValueAndInterpretation = (
   dataEntry: string,
   obsDef: ObservationDefinition,
   activityDefContained: FhirResource[]
@@ -674,9 +680,7 @@ const formatObsValueAndInterpretation = (
       obsValue,
       range
     );
-    const obsInterpretation = {
-      interpretation: [interpretationCodeableConcept],
-    };
+    const obsInterpretation = interpretationCodeableConcept ? { interpretation: [interpretationCodeableConcept] } : {};
     return { obsValue, obsInterpretation, nonNormalResult };
   }
 
@@ -716,18 +720,14 @@ const formatObsValueAndInterpretation = (
 
 const determineQuantInterpretation = (
   obsValue: { valueQuantity: Quantity } | { valueString: string },
-  range: {
-    low: number;
-    high: number;
-    unit: string;
-    precision?: number;
-  }
-): { interpretation: CodeableConcept; nonNormalResult?: NonNormalResult } => {
+  range: QuantityRange
+): { interpretation?: CodeableConcept; nonNormalResult?: NonNormalResult } => {
   const errorMsg = `Something is malformed with this quantity observation value: ${JSON.stringify(obsValue)}`;
 
   if ('valueQuantity' in obsValue) {
     const entry = obsValue.valueQuantity.value;
     if (entry === undefined) throw new Error(errorMsg);
+    if (!hasQuantityRange(range)) return { nonNormalResult: NonNormalResult.Neutral };
     if (entry > range.high || entry < range.low) {
       return { interpretation: ABNORMAL_OBSERVATION_INTERPRETATION, nonNormalResult: NonNormalResult.Abnormal };
     } else {

@@ -7,6 +7,7 @@ import BusinessCenterOutlinedIcon from '@mui/icons-material/BusinessCenterOutlin
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import FaxOutlinedIcon from '@mui/icons-material/FaxOutlined';
 import FolderCopyOutlinedIcon from '@mui/icons-material/FolderCopyOutlined';
 import Groups2OutlinedIcon from '@mui/icons-material/Groups2Outlined';
@@ -25,6 +26,7 @@ import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import { ReactElement, ReactNode } from 'react';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { ActionLogsTabs } from 'src/features/action-logs/ActionLogsTabs';
+import EligibilityConfigAdminPage from 'src/features/admin/eligibility-config/EligibilityConfigAdminPage';
 import { FeeSchedulesIcon } from 'src/features/admin/icons/FeeSchedulesIcon';
 import { InHouseLabsIcon } from 'src/features/admin/icons/InHouseLabsIcon';
 import { InsuranceIcon } from 'src/features/admin/icons/InsuranceIcon';
@@ -215,6 +217,12 @@ export const adminNavGroups: AdminNavGroup[] = [
         path: '/admin/billing/invoicing',
         icon: <ReceiptLongOutlinedIcon />,
         render: () => <Invoicing />,
+      },
+      {
+        label: 'Eligibility Config',
+        path: '/admin/billing/eligibility-config',
+        icon: <FactCheckOutlinedIcon />,
+        render: () => <EligibilityConfigAdminPage />,
       },
       {
         label: 'E&M Codes',

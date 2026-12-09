@@ -589,7 +589,6 @@ export interface PlanData extends PdfData {
     specialty?: string;
   };
   subSpecialtyFollowup?: string[];
-  referrals?: ReferralsData['referrals'];
   workSchoolExcuse?: string[];
   addendumNote?: string;
   addendumNotes?: AddendumEntry[];
@@ -1011,6 +1010,7 @@ export interface VitalsDataInDischargeSummary extends PdfData {
     vision?: string;
     dotVisionScreening?: string[];
     lastMenstrualPeriod?: string;
+    notes?: string[];
   };
 }
 
@@ -1148,6 +1148,7 @@ export interface ProgressNoteData extends PdfData {
   dmeOrders: DmeOrdersData;
   prescriptions: Prescriptions;
   plan: PlanData;
+  referrals: ReferralsData;
   followupCompleted: FollowupCompleted;
   upcomingVisits: UpcomingVisitsData;
   signature: SignatureData;

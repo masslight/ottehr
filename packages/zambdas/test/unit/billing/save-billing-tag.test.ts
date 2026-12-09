@@ -1,6 +1,6 @@
 import Oystehr from '@oystehr/sdk';
-import { Basic, Claim } from 'fhir/r4b';
-import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
+import { Basic, Claim, PaymentReconciliation } from 'fhir/r4b';
+import { CLAIM_TAG_SYSTEM, ERA_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { CLAIM_PROVENANCE_ACTIVITY } from 'utils/lib/types/data/billing/claim-history';
 import { AUTO_ACCIDENT_TAG_NAME, HOLD_TAG_NAME } from 'utils/lib/types/data/billing/system-tags';
 import { beforeEach, describe, expect, it, Mock, vi } from 'vitest';
@@ -91,7 +91,10 @@ describe('save-billing-tag rename', () => {
       },
     }) as Claim;
 
-  const makeRenameClient = (claims: Claim[]): { oystehr: Oystehr; transaction: Mock } => {
+  const makeRenameClient = (
+    claims: Claim[],
+    eras: PaymentReconciliation[] = []
+  ): { oystehr: Oystehr; transaction: Mock } => {
     const transaction = vi.fn().mockResolvedValue({
       entry: [],
     });
@@ -99,10 +102,10 @@ describe('save-billing-tag rename', () => {
       oystehr: {
         fhir: {
           patch: vi.fn().mockResolvedValue({}),
-          search: vi.fn().mockResolvedValue({
+          search: vi.fn(async ({ resourceType }: { resourceType: string }) => ({
             entry: [],
-            unbundle: () => claims,
-          }),
+            unbundle: () => (resourceType === 'PaymentReconciliation' ? eras : claims),
+          })),
           transaction,
         },
       } as unknown as Oystehr,
@@ -186,6 +189,39 @@ describe('save-billing-tag rename', () => {
       message: 'Tag renamed but 1 claim(s) failed to update: claim-1',
     });
     expect(transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("retags each ERA carrying the old name, locked to its version and keeping the ERA's other tags", async () => {
+    const workspaceTag = { system: 'https://fhir.ottehr.com/workspace', code: 'billing' };
+    const era: PaymentReconciliation = {
+      resourceType: 'PaymentReconciliation',
+      id: 'era-1',
+      meta: { versionId: '7', tag: [workspaceTag, { system: ERA_TAG_SYSTEM, code: 'VIP' }] },
+    } as PaymentReconciliation;
+    const { oystehr, transaction } = makeRenameClient([], [era]);
+
+    await rename(oystehr, 'Priority');
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    const [patch] = transaction.mock.calls[0][0].requests;
+    expect(patch).toMatchObject({ method: 'PATCH', url: '/PaymentReconciliation/era-1', ifMatch: 'W/"7"' });
+    expect(JSON.parse(atob(patch.resource.data))).toEqual([
+      { op: 'add', path: '/meta/tag', value: [workspaceTag, { system: ERA_TAG_SYSTEM, code: 'Priority' }] },
+    ]);
+  });
+
+  it('reports an ERA that failed to retag', async () => {
+    const era = {
+      resourceType: 'PaymentReconciliation',
+      id: 'era-1',
+      meta: { versionId: '1', tag: [{ system: ERA_TAG_SYSTEM, code: 'VIP' }] },
+    } as PaymentReconciliation;
+    const { oystehr, transaction } = makeRenameClient([taggedClaim('claim-1')], [era]);
+    transaction.mockResolvedValueOnce({ entry: [] }).mockRejectedValueOnce(new Error('precondition failed'));
+
+    await expect(rename(oystehr, 'Priority')).rejects.toMatchObject({
+      message: 'Tag renamed but 1 ERA(s) failed to update: era-1',
+    });
   });
 
   it('leaves claims and the caller alone when only the description changes', async () => {

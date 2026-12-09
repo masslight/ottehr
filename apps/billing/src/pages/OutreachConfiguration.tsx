@@ -1,10 +1,17 @@
-import { Add as AddIcon, DeleteOutline as DeleteIcon } from '@mui/icons-material';
+import {
+  Add as AddIcon,
+  DeleteOutline as DeleteIcon,
+  KeyboardArrowDown as KeyboardArrowDownIcon,
+  KeyboardArrowRight as KeyboardArrowRightIcon,
+} from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
   Checkbox,
+  Chip,
   CircularProgress,
+  Collapse,
   Divider,
   FormControlLabel,
   FormGroup,
@@ -25,6 +32,8 @@ import {
   ACTION_TYPE_LABELS,
   ALLOWED_ACTIONS,
   buildDefaultConfig,
+  dayChipBackground,
+  dayChipTextColor,
   DEFAULT_EMAIL_TEMPLATE,
   DEFAULT_SMS_TEMPLATE,
   MEDIUM_LABELS,
@@ -48,6 +57,7 @@ import {
 } from 'utils/lib/types/api/scheduled-outreach.types';
 import { getOutreachConfig, saveOutreachConfig } from '../api/api';
 import { InvoiceTemplateField } from '../components/InvoiceTemplateField';
+import { OutreachActionChip } from '../components/OutreachActionChip';
 import { OutreachTracker } from '../components/OutreachTracker';
 import { useApiClients } from '../hooks/useAppClients';
 
@@ -58,6 +68,11 @@ interface OutreachSettings {
 
 const MEDIUMS = Object.keys(MEDIUM_LABELS) as NotificationMedium[];
 const STATEMENT_TYPES = Object.keys(STATEMENT_TYPE_LABELS) as OutreachStatementType[];
+const MEDIUM_CHIP_COLORS: Record<NotificationMedium, string> = {
+  sms: otherColors.outreachMediumSms,
+  email: otherColors.outreachMediumEmail,
+  'paper-mail': otherColors.outreachMediumPaperMail,
+};
 // The clinical outreach delivery resolves this placeholder in addition to the invoice ones.
 const OUTREACH_EXTRA_SAMPLE_VALUES = { 'location-review-link': 'https://g.page/r/example-clinic/review' };
 const noop = (): void => undefined;
@@ -276,36 +291,131 @@ function ChargeCardEditor({
   );
 }
 
+function ChannelChips({ label, mediums }: { label: string; mediums: NotificationMedium[] }): ReactElement | null {
+  if (mediums.length === 0) return null;
+  return (
+    <>
+      <Typography variant="body2" color="text.secondary">
+        {label}
+      </Typography>
+      {mediums.map((medium) => (
+        <Chip
+          key={medium}
+          label={MEDIUM_LABELS[medium]}
+          variant="outlined"
+          size="small"
+          sx={{
+            borderRadius: '4px',
+            fontSize: 12,
+            fontWeight: 500,
+            color: MEDIUM_CHIP_COLORS[medium],
+            borderColor: MEDIUM_CHIP_COLORS[medium],
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 function ActionEditor({
   action,
   onChange,
   onDelete,
+  expanded,
+  onToggle,
   showErrors,
   disabled,
 }: {
   action: OutreachAction;
   onChange: (action: OutreachAction) => void;
   onDelete: () => void;
+  expanded: boolean;
+  onToggle: () => void;
   showErrors: boolean;
   disabled: boolean;
 }): ReactElement {
   return (
-    <Stack
+    <Box
       role="group"
       aria-label={`${ACTION_TYPE_LABELS[action.actionType]} action`}
-      spacing={2}
-      sx={{ border: `1px solid ${otherColors.lightDivider}`, borderRadius: 1, p: 2 }}
+      sx={{ border: `1px solid ${otherColors.lightDivider}`, borderRadius: 1 }}
     >
+      <Stack direction="row" alignItems="center">
+        <Stack
+          direction="row"
+          spacing={1}
+          alignItems="center"
+          flexWrap="wrap"
+          useFlexGap
+          onClick={onToggle}
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            alignSelf: 'stretch',
+            px: 1,
+            py: 0.5,
+            cursor: 'pointer',
+            '&:hover': { bgcolor: 'action.hover' },
+          }}
+        >
+          <IconButton size="small" aria-expanded={expanded} aria-label="Toggle action details">
+            {expanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
+          </IconButton>
+          <Chip
+            label={`Day ${action.trigger.daysAfter}`}
+            size="small"
+            sx={{
+              borderRadius: '4px',
+              fontSize: 13,
+              fontWeight: 600,
+              minWidth: 65,
+              bgcolor: dayChipBackground(action.trigger),
+              color: dayChipTextColor(action.trigger),
+            }}
+          />
+          <OutreachActionChip actionType={action.actionType} label={ACTION_TYPE_LABELS[action.actionType]} />
+          {action.actionType === 'send-notification' && action.sendNotificationConfig && (
+            <ChannelChips label="via" mediums={action.sendNotificationConfig.mediums} />
+          )}
+          {action.actionType === 'charge-card' && action.chargeCardConfig?.onSuccess.enabled && (
+            <ChannelChips label="· on success send" mediums={action.chargeCardConfig.onSuccess.mediums} />
+          )}
+          {action.actionType === 'charge-card' && action.chargeCardConfig?.onFailure.enabled && (
+            <ChannelChips label="· on failure send" mediums={action.chargeCardConfig.onFailure.mediums} />
+          )}
+        </Stack>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 0.5, pr: 1 }}>
+          <Switch
+            checked={action.enabled !== false}
+            onChange={(event) => onChange({ ...action, enabled: event.target.checked })}
+            slotProps={{ input: { 'aria-label': 'Enabled' } }}
+          />
+          <IconButton aria-label="Delete action" onClick={onDelete} disabled={disabled}>
+            <DeleteIcon />
+          </IconButton>
+        </Stack>
+      </Stack>
+      <Collapse in={expanded} unmountOnExit>
+        <ActionFields action={action} onChange={onChange} showErrors={showErrors} disabled={disabled} />
+      </Collapse>
+    </Box>
+  );
+}
+
+function ActionFields({
+  action,
+  onChange,
+  showErrors,
+  disabled,
+}: {
+  action: OutreachAction;
+  onChange: (action: OutreachAction) => void;
+  showErrors: boolean;
+  disabled: boolean;
+}): ReactElement {
+  return (
+    <Stack spacing={2} sx={{ p: 2 }}>
       <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
-        <FormControlLabel
-          label="Enabled"
-          control={
-            <Switch
-              checked={action.enabled !== false}
-              onChange={(event) => onChange({ ...action, enabled: event.target.checked })}
-            />
-          }
-        />
         <TextField
           select
           label="Trigger Event"
@@ -366,9 +476,6 @@ function ActionEditor({
             </MenuItem>
           ))}
         </TextField>
-        <IconButton aria-label="Delete action" onClick={onDelete} disabled={disabled} sx={{ ml: 'auto' }}>
-          <DeleteIcon />
-        </IconButton>
       </Stack>
       {action.actionType === 'send-notification' && action.sendNotificationConfig && (
         <NotificationEditor
@@ -408,6 +515,7 @@ export default function OutreachConfiguration(): ReactElement {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [tab, setTab] = useState<'configuration' | 'tracker'>('tracker');
   const isLoaded = saved !== null;
 
@@ -445,7 +553,9 @@ export default function OutreachConfiguration(): ReactElement {
 
   const onSave = async (): Promise<void> => {
     if (!oystehrZambda || !edited) return;
-    if (edited.actions.some(actionHasProblem)) {
+    const problemIds = edited.actions.filter(actionHasProblem).map((action) => action.id);
+    if (problemIds.length > 0) {
+      setExpandedIds((ids) => [...new Set([...ids, ...problemIds])]);
       setShowErrors(true);
       setSaveError('Fix the highlighted problems before saving.');
       return;
@@ -524,6 +634,12 @@ export default function OutreachConfiguration(): ReactElement {
                       onDelete={() =>
                         setEdited({ ...edited, actions: edited.actions.filter((a) => a.id !== action.id) })
                       }
+                      expanded={expandedIds.includes(action.id)}
+                      onToggle={() =>
+                        setExpandedIds((ids) =>
+                          ids.includes(action.id) ? ids.filter((id) => id !== action.id) : [...ids, action.id]
+                        )
+                      }
                       showErrors={showErrors}
                       disabled={saving}
                     />
@@ -531,20 +647,22 @@ export default function OutreachConfiguration(): ReactElement {
                 <Box>
                   <Button
                     startIcon={<AddIcon />}
-                    onClick={() =>
+                    onClick={() => {
+                      const id = crypto.randomUUID();
                       setEdited({
                         ...edited,
                         actions: [
                           ...edited.actions,
                           {
-                            id: crypto.randomUUID(),
+                            id,
                             trigger: { event, daysAfter: 0 },
                             actionType: 'send-notification',
                             ...buildDefaultConfig('send-notification'),
                           },
                         ],
-                      })
-                    }
+                      });
+                      setExpandedIds((ids) => [...ids, id]);
+                    }}
                   >
                     Add action
                   </Button>

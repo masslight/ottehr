@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   DEFAULT_EMAIL_TEMPLATE,
@@ -8,6 +8,7 @@ import {
 import { OutreachAction, OutreachConfigResponse } from 'utils/lib/types/api/scheduled-outreach.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OutreachConfiguration from '../../src/pages/OutreachConfiguration';
+import { clearTemplate, templateText } from './templateEditor';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -50,6 +51,7 @@ async function openConfiguration(user: ReturnType<typeof userEvent.setup>): Prom
   render(<OutreachConfiguration />);
   await user.click(screen.getByRole('tab', { name: 'Configuration' }));
   await screen.findByRole('button', { name: 'Save changes' });
+  for (const toggle of screen.getAllByRole('button', { name: 'Toggle action details' })) await user.click(toggle);
 }
 const section = (label: string): ReturnType<typeof within> =>
   within(screen.getByRole('region', { name: `Triggered by ${label}` }));
@@ -64,17 +66,91 @@ describe('Outreach Configuration', () => {
     );
   });
 
+  it('starts every action collapsed and opens one that blocks saving', async () => {
+    const user = userEvent.setup();
+    mocks.get.mockResolvedValue(
+      config([{ ...reminder, sendNotificationConfig: { mediums: ['sms'], smsTemplate: '', emailTemplate: '' } }])
+    );
+    render(<OutreachConfiguration />);
+    await user.click(screen.getByRole('tab', { name: 'Configuration' }));
+    const toggle = await screen.findByRole('button', { name: 'Toggle action details' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('textbox', { name: 'SMS Template' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Restrict notifications to specific hours' }));
+    await user.click(saveButton());
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('SMS Template is required')).toBeVisible();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('opens a row from its summary and not from its switch or Delete button', async () => {
+    const user = userEvent.setup();
+    render(<OutreachConfiguration />);
+    await user.click(screen.getByRole('tab', { name: 'Configuration' }));
+    const row = within(await screen.findByRole('group', { name: 'Send Notification action' }));
+    const toggle = row.getByRole('button', { name: 'Toggle action details' });
+
+    await user.click(row.getByText('Day 3'));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(row.getByRole('switch', { name: 'Enabled' }));
+    expect(row.getByRole('switch', { name: 'Enabled' })).not.toBeChecked();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // While a save runs the button is disabled, and MUI's pointer-events: none sends a click on it to its parent.
+    fireEvent.click(row.getByRole('button', { name: 'Delete action' }).parentElement!);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('shows saved actions under their trigger event and keeps Save disabled until an edit', async () => {
     const user = userEvent.setup();
     await openConfiguration(user);
-    expect(section('Invoice Issue Date').getByRole('group', { name: 'Send Notification action' })).toBeVisible();
-    expect(section('Invoice Issue Date').getByRole('textbox', { name: 'SMS Template' })).toHaveValue('Pay {{amount}}');
+    const reminderRow = section('Invoice Issue Date').getByRole('group', { name: 'Send Notification action' });
+    expect(within(reminderRow).getByText('Day 3')).toBeVisible();
+    expect(within(reminderRow).getByText('Send Notification', { selector: '.MuiChip-label' })).toBeVisible();
+    expect(within(reminderRow).getByRole('switch', { name: 'Enabled' })).toBeChecked();
+    expect(within(reminderRow).queryByText('Enabled')).not.toBeInTheDocument();
+    expect(within(reminderRow).getByText('via')).toBeVisible();
+    expect(within(reminderRow).getByText('SMS', { selector: '.MuiChip-label' })).toBeVisible();
+    expect(templateText(section('Invoice Issue Date').getByRole('textbox', { name: 'SMS Template' }))).toBe(
+      'Pay {{amount}}'
+    );
     expect(
       section('Invoice Due Date').getByText('Automated referral to collections action is not yet available.')
     ).toBeVisible();
     expect(saveButton()).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'SMS Template' }), '!');
     expect(saveButton()).toBeEnabled();
+  });
+
+  it('lists the success and failure channels of a card charge on its collapsed row', async () => {
+    const user = userEvent.setup();
+    const notification = defaultNotificationConfig();
+    mocks.get.mockResolvedValue(
+      config([
+        {
+          id: 'charge-id',
+          trigger: { event: 'invoice-due', daysAfter: 5 },
+          actionType: 'charge-card',
+          chargeCardConfig: {
+            onSuccess: { ...notification, mediums: ['sms', 'email'] },
+            onFailure: { ...notification, mediums: ['paper-mail'] },
+            retryAttempts: 0,
+            retryIntervalDays: 0,
+          },
+        },
+      ])
+    );
+    render(<OutreachConfiguration />);
+    await user.click(screen.getByRole('tab', { name: 'Configuration' }));
+    const row = await screen.findByRole('group', { name: 'Charge Credit Card on File action' });
+    expect(within(row).getByRole('button', { name: 'Toggle action details' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    expect(row).toHaveTextContent('· on success sendSMSEmail· on failure sendMail Statement');
+    await user.click(within(row).getByRole('button', { name: 'Toggle action details' }));
+    await user.click(within(row).getByRole('checkbox', { name: 'Notify on Failed Charge' }));
+    expect(within(row).getByText('· on success send')).toBeVisible();
+    expect(within(row).queryByText('· on failure send')).not.toBeInTheDocument();
   });
 
   it('sends every action back with ids and unshown fields untouched', async () => {
@@ -148,7 +224,7 @@ describe('Outreach Configuration', () => {
   it('blocks saving an empty template', async () => {
     const user = userEvent.setup();
     await openConfiguration(user);
-    await user.clear(screen.getByRole('textbox', { name: 'SMS Template' }));
+    await clearTemplate(user, screen.getByRole('textbox', { name: 'SMS Template' }));
     await user.click(saveButton());
     expect(screen.getByText('SMS Template is required')).toBeVisible();
     expect(mocks.save).not.toHaveBeenCalled();
