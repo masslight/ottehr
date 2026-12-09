@@ -176,9 +176,10 @@ export const JournalRow = memo(function JournalRow({
         cursor: 'pointer',
         '&:hover': { bgcolor: JOURNAL_COLORS.hover },
         // Transparent rather than removed: the to-dos don't move when the icons appear, and keyboard and screen
-        // reader users still reach them.
+        // reader users still reach them. Only keyboard focus keeps them up: a clicked icon keeps focus (and a closed
+        // dialog hands it back), which would leave its row's icons showing.
         [`& .${ROW_ACTIONS_CLASS}`]: { opacity: 0 },
-        [`&:hover .${ROW_ACTIONS_CLASS}, &:focus-within .${ROW_ACTIONS_CLASS}`]: { opacity: 1 },
+        [`&:hover .${ROW_ACTIONS_CLASS}, &:has(:focus-visible) .${ROW_ACTIONS_CLASS}`]: { opacity: 1 },
         ...(selected && {
           borderColor: theme.palette.primary.main,
           bgcolor: JOURNAL_COLORS.selected,
