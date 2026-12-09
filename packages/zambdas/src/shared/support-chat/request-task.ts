@@ -50,6 +50,8 @@ export interface Visit {
   location?: { id: string; name?: string };
   providerId?: string;
   date: string;
+  /** The visit location's timezone, which `date` is in. */
+  timezone?: string;
   label: string;
 }
 
@@ -85,9 +87,8 @@ export async function getVisits(
       const encounter = encounters[appointment.id!];
       const locationId = encounter.location?.[0]?.location?.reference?.replace('Location/', '');
       const location = places.find((r): r is Location => r.resourceType === 'Location' && r.id === locationId);
-      const date = DateTime.fromISO(appointment.start!, { zone: getLocationTimezone(locationId, places) }).toFormat(
-        'MM/dd/yyyy'
-      );
+      const timezone = getLocationTimezone(locationId, places);
+      const date = DateTime.fromISO(appointment.start!, { zone: timezone }).toFormat('MM/dd/yyyy');
 
       return [
         {
@@ -97,6 +98,7 @@ export async function getVisits(
           location: locationId ? { id: locationId, name: location?.name } : undefined,
           providerId: getAttendingPractitionerId(encounter),
           date,
+          timezone,
           label: `${getFullestAvailableName(patient)} ${date}`,
         },
       ];

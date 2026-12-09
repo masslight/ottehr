@@ -1011,6 +1011,7 @@ describe('getVisits', () => {
         location: { id: 'location-1', name: 'Clinic' },
         providerId: undefined,
         date: '07/11/2026',
+        timezone: 'America/Los_Angeles',
         label: 'Sarah Black 07/11/2026',
       },
     ]);
