@@ -422,6 +422,23 @@ describe('Schema20250925 generate()', () => {
       expect(() => new Schema20250925(specs, {}, tmpDir, '/zambdas')).not.toThrow();
     });
 
+    it('resolves every zambda execution role to a committed role', async () => {
+      const specs = (await Promise.all(CONFIG_DIRS.map(readSpecFiles))).flat();
+      const schema = new Schema20250925(specs, {}, tmpDir, '/zambdas');
+      const executionRoles = Object.fromEntries(
+        Object.entries(schema.resources.zambdas)
+          .filter(([, zambda]) => zambda.executionRoleId != null)
+          .map(([key, zambda]) => [key, schema.getValue(zambda.executionRoleId, schema.resources)])
+      );
+
+      expect(executionRoles['GET-APPOINTMENTS']).toBe('${oystehr_role.ZAMBDA_GET_APPOINTMENTS.id}');
+      // A reference to a role that is not in the spec is left as written, and would reach the Zambda API as a role id.
+      const unresolved = Object.entries(executionRoles).filter(
+        ([, role]) => !/^\$\{oystehr_role\.\w+\.id\}$/.test(role)
+      );
+      expect(unresolved).toEqual([]);
+    });
+
     it('suffixes every archived canonical resource key with a version', async () => {
       const specs = await readSpecFiles('config/oystehr');
       const offenders: string[] = [];
@@ -434,6 +451,34 @@ describe('Schema20250925 generate()', () => {
         }
       }
       expect(offenders).toEqual([]);
+    });
+  });
+
+  describe('zambda execution roles', () => {
+    const generateZambda = async (zambda: Record<string, unknown>): Promise<any> => {
+      const spec = {
+        'schema-version': '2025-09-25',
+        roles: { MY_ROLE: { name: 'My Role', accessPolicy: [] } },
+        zambdas: {
+          'MY-ZAMBDA': { name: 'my-zambda', type: 'http_auth', runtime: 'nodejs22.x', zip: 'my-zambda.zip', ...zambda },
+        },
+      };
+      await new Schema20250925([{ path: 'zambdas.json', spec }], {}, tmpDir, '/zambdas').generate();
+      const zambdas = JSON.parse(await fs.readFile(path.join(tmpDir, 'zambdas.tf.json'), 'utf8'));
+      return zambdas.resource.oystehr_zambda['MY-ZAMBDA'];
+    };
+
+    it('gives the zambda the role its executionRoleId references', async () => {
+      const zambda = await generateZambda({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
+
+      expect(zambda.execution_role_id).toBe('${oystehr_role.MY_ROLE.id}');
+    });
+
+    // The provider clears the role of a zambda whose execution_role_id is not set.
+    it('sets no role on a zambda without an executionRoleId', async () => {
+      const zambda = await generateZambda({});
+
+      expect(zambda).not.toHaveProperty('execution_role_id');
     });
   });
 
