@@ -140,7 +140,7 @@ describe('User menu: Enroll in eRX', () => {
       );
     });
 
-    // Audit r5 flag 5: eRx v4's refusal for a profile with no first or last name, in plain words, with no record id.
+    // Audit r5 flag 5: eRx v4's refusal for a profile with no first or last name, in plain words, by its code.
     it('says in plain words when eRx v4 finds no first or last name', async () => {
       const { enrollPractitioner } = await vi.importActual<typeof import('src/api/api')>('src/api/api');
       mocks.enrollPractitioner.mockImplementation(enrollPractitioner);
@@ -148,7 +148,7 @@ describe('User menu: Enroll in eRX', () => {
         'fetch',
         vi.fn(
           async () =>
-            new Response(JSON.stringify({ message: 'Practitioner 1f3c-77 must have a first and last name' }), {
+            new Response(JSON.stringify({ message: 'Practitioner must have a first and last name.', code: '4052' }), {
               status: 400,
             })
         )
