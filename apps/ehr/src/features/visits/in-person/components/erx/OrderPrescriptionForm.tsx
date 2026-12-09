@@ -3,9 +3,12 @@ import { Box, Button, Divider, FormHelperText, Stack, Tooltip, Typography, useTh
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useState } from 'react';
+import { createPrescriptionQuickPick } from 'src/api/api';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { RoundedButton } from 'src/components/RoundedButton';
+import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
+import { useMergedPrescriptionQuickPicks, useMergedPrescriptionSetQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { getFirstName } from 'utils/lib/fhir/patient';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
@@ -16,8 +19,11 @@ import {
   erxSavedLineHasContent,
 } from 'utils/lib/types/api/erx.types';
 import { PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
+import { PrescriptionSetQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { RoleType } from 'utils/lib/types/api/user.types';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { SectionHeading } from '../../../shared/components/NoteSectionHeading';
+import { QuickPickSaveDialogs } from '../../../shared/components/QuickPickSaveDialogs';
 import { AllergiesContainer } from '../../../shared/components/review-tab/components/AllergiesContainer';
 import { MedicationsContainer } from '../../../shared/components/review-tab/components/MedicationsContainer';
 import { useChartData } from '../../../shared/hooks/useChartData';
@@ -35,11 +41,16 @@ import {
   PrescriptionLine,
   prescriptionLineErrors,
   prescriptionLineToOrder,
+  prescriptionLineToQuickPick,
   prescriptionVitals,
+  quickPickNameInUse,
+  quickPickProductMissing,
   sentVitalText,
+  suggestedQuickPickName,
   withNewKeys,
 } from './prescriptionLines';
 import { PrescriptionSentences } from './PrescriptionSentences';
+import { missingSetMembersText, withListedQuickPick, withPrescriptionSet } from './prescriptionSuggestions';
 import {
   useErxSendDataFailed,
   useErxSendDataLoading,
@@ -95,12 +106,17 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
   const sendDataLoading = useErxSendDataLoading();
   const sendDataFailed = useErxSendDataFailed();
   const user = useEvolveUser();
+  // The roles that manage quick picks in Admin.
+  const isAdmin = user?.hasRole([RoleType.Administrator, RoleType.Manager, RoleType.CustomerSupport]) ?? false;
   const { isAppointmentReadOnly: readOnly } = useGetAppointmentAccessibility();
+  const { oystehrZambda } = useApiClients();
   const { mutateAsync: orderPrescription } = useOrderPrescription();
   const { data: plan, refetch: refetchPrescriptions } = useChartSection('plan', {});
   const { chartData, setPartialChartData } = useChartData({});
   const { mutateAsync: saveChartData } = useSaveChartData();
   const visitDiagnoses = chartData?.diagnosis ?? [];
+  const { quickPicks, refetch: refetchQuickPicks } = useMergedPrescriptionQuickPicks();
+  const { quickPicks: sets, refetch: refetchSets } = useMergedPrescriptionSetQuickPicks();
 
   // The saved form's lines, when there are any, in place of an empty one (requirement 53b).
   const [savedLines] = useState(() => ((saved?.form.lines ?? []) as unknown as PrescriptionLine[]).map(withNewKeys));
@@ -127,8 +143,20 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
       : []
   );
 
+  const [quickPickLineKey, setQuickPickLineKey] = useState<number | null>(null);
+  const [quickPickName, setQuickPickName] = useState('');
+  const [quickPickSaving, setQuickPickSaving] = useState(false);
+  const [quickPickNameError, setQuickPickNameError] = useState<string>();
+
   const updateLine = (key: number, next: PrescriptionLine): void =>
     setLines((current) => current.map((line) => (line.key === key ? next : line)));
+
+  /** A set's quick picks in place of the line and after it; a quick pick deleted since is left out, with a notice. */
+  const applySet = (line: PrescriptionLine, set: PrescriptionSetQuickPickData): void => {
+    const { lines: next, missing } = withPrescriptionSet(line, set, quickPicks);
+    setLines((current) => current.flatMap((item) => (item.key === line.key ? next : [item])));
+    if (missing) enqueueSnackbar(missingSetMembersText(missing), { variant: 'warning' });
+  };
 
   const clearForm = (): void => {
     setLines([emptyPrescriptionLine()]);
@@ -248,241 +276,305 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
     }
   };
 
+  // Only adds: existing quick picks are edited in Admin → Quick Picks. Every quick pick orders a product or a compound.
+  const openQuickPickDialog = (line: PrescriptionLine): void => {
+    const noProduct = quickPickProductMissing(line);
+    if (noProduct) {
+      enqueueSnackbar(noProduct, { variant: 'error' });
+      return;
+    }
+    setQuickPickName(suggestedQuickPickName(line));
+    setQuickPickNameError(undefined);
+    setQuickPickLineKey(line.key);
+  };
+
+  const onSaveAsQuickPick = async (): Promise<void> => {
+    const line = lines.find((item) => item.key === quickPickLineKey);
+    if (!oystehrZambda || !line) return;
+    if (!quickPickName.trim()) {
+      enqueueSnackbar('Quick pick name is required', { variant: 'error' });
+      return;
+    }
+    // Only adds: a name already in use is edited in Admin, never saved over.
+    const nameInUse = quickPickNameInUse(quickPickName, quickPicks);
+    if (nameInUse) {
+      setQuickPickNameError(nameInUse);
+      return;
+    }
+    setQuickPickSaving(true);
+    try {
+      const quickPickData = prescriptionLineToQuickPick(line, quickPickName);
+      await createPrescriptionQuickPick(oystehrZambda, { quickPick: quickPickData });
+      enqueueSnackbar(`Quick pick "${quickPickName}" created`, { variant: 'success' });
+      setQuickPickLineKey(null);
+      // A set lists quick picks, so the sets reload with them: one removed elsewhere drops out of both.
+      void Promise.all([refetchQuickPicks(), refetchSets()]);
+    } catch (error) {
+      console.error('Failed to save quick pick:', error);
+      enqueueSnackbar(getApiError({ error, defaultError: 'Failed to save quick pick' }), { variant: 'error' });
+    } finally {
+      setQuickPickSaving(false);
+    }
+  };
+
   const isPreferred = pharmacy != null && preferredPharmacy?.ncpdpId === pharmacy.ncpdpId;
 
   return (
-    <Box sx={{ containerType: 'inline-size' }}>
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr)',
-          gap: `${COLUMN_GAP_PX}px`,
-          alignItems: 'start',
-          [SIDE_COLUMN_QUERY]: {
-            gridTemplateColumns: `minmax(${FORM_COLUMN_MIN_WIDTH}px, 1fr) minmax(${SIDE_COLUMN_MIN_WIDTH}px, ${SIDE_COLUMN_WIDTH}px)`,
-          },
-        }}
-      >
-        <AccordionCard>
-          <Stack spacing={1.5} style={{ padding: '24px' }}>
-            <Typography
-              component="h3"
-              sx={{
-                fontSize: '12px',
-                fontWeight: 500,
-                textTransform: 'uppercase',
-                color: theme.palette.primary.dark,
-              }}
-            >
-              Pharmacy
-            </Typography>
-            <Sentence>
-              Send to{' '}
-              <PopoverBlank
-                label="pharmacy"
-                title="Pharmacy"
-                // The search's own field says "Pharmacy".
-                hideTitle
-                value={pharmacy?.name}
-                need
-                readOnly={readOnly}
+    <>
+      <Box sx={{ containerType: 'inline-size' }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr)',
+            gap: `${COLUMN_GAP_PX}px`,
+            alignItems: 'start',
+            [SIDE_COLUMN_QUERY]: {
+              gridTemplateColumns: `minmax(${FORM_COLUMN_MIN_WIDTH}px, 1fr) minmax(${SIDE_COLUMN_MIN_WIDTH}px, ${SIDE_COLUMN_WIDTH}px)`,
+            },
+          }}
+        >
+          <AccordionCard>
+            <Stack spacing={1.5} style={{ padding: '24px' }}>
+              <Typography
+                component="h3"
+                sx={{
+                  fontSize: '12px',
+                  fontWeight: 500,
+                  textTransform: 'uppercase',
+                  color: theme.palette.primary.dark,
+                }}
               >
-                {(close) => (
-                  <PharmacySearch
-                    onPick={(next) => {
-                      setPickedPharmacy(next);
-                      close();
-                    }}
-                    onFile={
-                      savedPharmacy && {
-                        firstName: patient && getFirstName(patient),
-                        saved: savedPharmacy,
-                        pharmacy: preferredPharmacy,
-                        several,
-                      }
-                    }
-                    sentBefore={sentBefore}
-                  />
-                )}
-              </PopoverBlank>
-              {pharmacy && (
-                <>
-                  {isPreferred && ' (preferred)'},{' '}
-                  <Box component="span" sx={{ color: 'text.secondary' }}>
-                    {[pharmacy.address, formatPhoneNumberDisplay(pharmacy.phone)].filter(Boolean).join(' · ')}
-                  </Box>
-                </>
-              )}
-              .
-            </Sentence>
-            {sendAttempted && !pharmacy && (
-              <FormHelperText error sx={{ mt: '-8px' }}>
-                Pick a pharmacy.
-              </FormHelperText>
-            )}
-
-            <Typography
-              component="h3"
-              sx={{
-                fontSize: '12px',
-                fontWeight: 500,
-                textTransform: 'uppercase',
-                color: theme.palette.primary.dark,
-              }}
-            >
-              Prescriptions
-            </Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              {lines.map((line, index) => (
-                <PrescriptionSentences
-                  key={line.key}
-                  line={line}
-                  index={index}
-                  onChange={(next) => updateLine(line.key, next)}
-                  onRemove={
-                    lines.length > 1
-                      ? () => setLines((current) => current.filter((item) => item.key !== line.key))
-                      : undefined
-                  }
-                  visitDiagnoses={visitDiagnoses}
-                  // A controlled drug's error shows as soon as it's picked; the rest once Send is tried.
-                  errors={sendAttempted ? prescriptionLineErrors(line) : controlledDrugErrors(line)}
-                  readOnly={readOnly}
-                />
-              ))}
-            </Box>
-            {!readOnly && (
-              <Button
-                size="small"
-                startIcon={<Add />}
-                sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
-                onClick={() => setLines((current) => [...current, emptyPrescriptionLine()])}
-              >
-                Add another prescription
-              </Button>
-            )}
-
-            <Divider orientation="horizontal" />
-
-            {!readOnly && sendDataFailed && (
-              <Typography variant="body2" color="warning.dark">
-                {sendDataFailed}
+                Pharmacy
               </Typography>
-            )}
-            <Box
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-                flexWrap: 'wrap',
-              }}
-            >
-              <Tooltip title={readOnly ? SIGNED : sending ? 'Sending…' : ''}>
-                <span>
-                  <RoundedButton color="primary" onClick={clearForm} disabled={readOnly || sending}>
-                    Clear Form
-                  </RoundedButton>
-                </span>
-              </Tooltip>
+              <Sentence>
+                Send to{' '}
+                <PopoverBlank
+                  label="pharmacy"
+                  title="Pharmacy"
+                  // The search's own field says "Pharmacy".
+                  hideTitle
+                  value={pharmacy?.name}
+                  need
+                  readOnly={readOnly}
+                >
+                  {(close) => (
+                    <PharmacySearch
+                      onPick={(next) => {
+                        setPickedPharmacy(next);
+                        close();
+                      }}
+                      onFile={
+                        savedPharmacy && {
+                          firstName: patient && getFirstName(patient),
+                          saved: savedPharmacy,
+                          pharmacy: preferredPharmacy,
+                          several,
+                        }
+                      }
+                      sentBefore={sentBefore}
+                    />
+                  )}
+                </PopoverBlank>
+                {pharmacy && (
+                  <>
+                    {isPreferred && ' (preferred)'},{' '}
+                    <Box component="span" sx={{ color: 'text.secondary' }}>
+                      {[pharmacy.address, formatPhoneNumberDisplay(pharmacy.phone)].filter(Boolean).join(' · ')}
+                    </Box>
+                  </>
+                )}
+                .
+              </Sentence>
+              {sendAttempted && !pharmacy && (
+                <FormHelperText error sx={{ mt: '-8px' }}>
+                  Pick a pharmacy.
+                </FormHelperText>
+              )}
+
+              <Typography
+                component="h3"
+                sx={{
+                  fontSize: '12px',
+                  fontWeight: 500,
+                  textTransform: 'uppercase',
+                  color: theme.palette.primary.dark,
+                }}
+              >
+                Prescriptions
+              </Typography>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                {lines.map((line, index) => (
+                  <PrescriptionSentences
+                    key={line.key}
+                    line={line}
+                    index={index}
+                    onChange={(next) => updateLine(line.key, next)}
+                    onRemove={
+                      lines.length > 1
+                        ? () => setLines((current) => current.filter((item) => item.key !== line.key))
+                        : undefined
+                    }
+                    quickPicks={quickPicks}
+                    onQuickPick={(quickPick) => updateLine(line.key, withListedQuickPick(line, quickPick))}
+                    sets={sets}
+                    onSet={(set) => applySet(line, set)}
+                    onSaveQuickPick={isAdmin ? () => openQuickPickDialog(line) : undefined}
+                    visitDiagnoses={visitDiagnoses}
+                    // A controlled drug's error shows as soon as it's picked; the rest once Send is tried.
+                    errors={sendAttempted ? prescriptionLineErrors(line) : controlledDrugErrors(line)}
+                    readOnly={readOnly}
+                  />
+                ))}
+              </Box>
+              {!readOnly && (
+                <Button
+                  size="small"
+                  startIcon={<Add />}
+                  sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
+                  onClick={() => setLines((current) => [...current, emptyPrescriptionLine()])}
+                >
+                  Add another prescription
+                </Button>
+              )}
+
+              <Divider orientation="horizontal" />
+
+              {!readOnly && sendDataFailed && (
+                <Typography variant="body2" color="warning.dark">
+                  {sendDataFailed}
+                </Typography>
+              )}
               <Box
                 style={{
                   display: 'flex',
+                  justifyContent: 'space-between',
                   alignItems: 'center',
                   gap: 12,
                   flexWrap: 'wrap',
-                  justifyContent: 'flex-end',
                 }}
               >
-                {saved && (
-                  <Typography variant="body2" color="text.secondary">
-                    {savedByText(saved)}
-                  </Typography>
-                )}
-                {onSaveForm && (
-                  <Tooltip title={readOnly ? SIGNED : sending ? 'Sending…' : ''}>
-                    <span>
-                      <RoundedButton
-                        color="primary"
-                        onClick={() => void onSave()}
-                        disabled={readOnly || sending}
-                        loading={savingForm}
-                      >
-                        Save
-                      </RoundedButton>
-                    </span>
-                  </Tooltip>
-                )}
-                <Tooltip
-                  title={
-                    readOnly
-                      ? SIGNED
-                      : notEnrolled
-                      ? 'Only an enrolled prescriber can send'
-                      : sendDataLoading
-                      ? 'Loading allergies and vitals'
-                      : ''
-                  }
-                >
+                <Tooltip title={readOnly ? SIGNED : sending ? 'Sending…' : ''}>
                   <span>
-                    <RoundedButton
-                      color="primary"
-                      variant="contained"
-                      disabled={readOnly || notEnrolled || sendDataLoading}
-                      loading={sending}
-                      onClick={() => void send()}
-                    >
-                      {lines.length === 1 ? 'Send Prescription' : `Send ${lines.length} Prescriptions`}
+                    <RoundedButton color="primary" onClick={clearForm} disabled={readOnly || sending}>
+                      Clear Form
                     </RoundedButton>
                   </span>
                 </Tooltip>
+                <Box
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                    justifyContent: 'flex-end',
+                  }}
+                >
+                  {saved && (
+                    <Typography variant="body2" color="text.secondary">
+                      {savedByText(saved)}
+                    </Typography>
+                  )}
+                  {onSaveForm && (
+                    <Tooltip title={readOnly ? SIGNED : sending ? 'Sending…' : ''}>
+                      <span>
+                        <RoundedButton
+                          color="primary"
+                          onClick={() => void onSave()}
+                          disabled={readOnly || sending}
+                          loading={savingForm}
+                        >
+                          Save
+                        </RoundedButton>
+                      </span>
+                    </Tooltip>
+                  )}
+                  <Tooltip
+                    title={
+                      readOnly
+                        ? SIGNED
+                        : notEnrolled
+                        ? 'Only an enrolled prescriber can send'
+                        : sendDataLoading
+                        ? 'Loading allergies and vitals'
+                        : ''
+                    }
+                  >
+                    <span>
+                      <RoundedButton
+                        color="primary"
+                        variant="contained"
+                        disabled={readOnly || notEnrolled || sendDataLoading}
+                        loading={sending}
+                        onClick={() => void send()}
+                      >
+                        {lines.length === 1 ? 'Send Prescription' : `Send ${lines.length} Prescriptions`}
+                      </RoundedButton>
+                    </span>
+                  </Tooltip>
+                </Box>
               </Box>
-            </Box>
-          </Stack>
-        </AccordionCard>
-
-        <Box sx={{ [SIDE_COLUMN_QUERY]: { position: 'sticky', top: 16 } }}>
-          <AccordionCard>
-            <Stack spacing={1.5} style={{ padding: '24px' }}>
-              {/* Read-only: what's sent about the patient that the visit header doesn't show, or shows unlike sent
-                  (the header's weight has no date and may be in lbs). */}
-              <Box>
-                <SectionHeading>Patient Info</SectionHeading>
-                {patientContact.address && (
-                  <Typography>
-                    <Box component="span" color="text.secondary">
-                      Address:
-                    </Box>{' '}
-                    {patientContact.address}
-                  </Typography>
-                )}
-                {patientContact.phone && (
-                  <Typography>
-                    <Box component="span" color="text.secondary">
-                      Phone:
-                    </Box>{' '}
-                    {patientContact.phone}
-                  </Typography>
-                )}
-                <Typography>
-                  <Box component="span" color="text.secondary">
-                    Height:
-                  </Box>{' '}
-                  {sentVitalText(vitals?.height, vitalsLoad)}
-                </Typography>
-                <Typography>
-                  <Box component="span" color="text.secondary">
-                    Weight:
-                  </Box>{' '}
-                  {sentVitalText(vitals?.weight, vitalsLoad)}
-                </Typography>
-              </Box>
-              <AllergiesContainer />
-              <MedicationsContainer />
             </Stack>
           </AccordionCard>
+
+          <Box sx={{ [SIDE_COLUMN_QUERY]: { position: 'sticky', top: 16 } }}>
+            <AccordionCard>
+              <Stack spacing={1.5} style={{ padding: '24px' }}>
+                {/* Read-only: what's sent about the patient that the visit header doesn't show, or shows unlike sent
+                  (the header's weight has no date and may be in lbs). */}
+                <Box>
+                  <SectionHeading>Patient Info</SectionHeading>
+                  {patientContact.address && (
+                    <Typography>
+                      <Box component="span" color="text.secondary">
+                        Address:
+                      </Box>{' '}
+                      {patientContact.address}
+                    </Typography>
+                  )}
+                  {patientContact.phone && (
+                    <Typography>
+                      <Box component="span" color="text.secondary">
+                        Phone:
+                      </Box>{' '}
+                      {patientContact.phone}
+                    </Typography>
+                  )}
+                  <Typography>
+                    <Box component="span" color="text.secondary">
+                      Height:
+                    </Box>{' '}
+                    {sentVitalText(vitals?.height, vitalsLoad)}
+                  </Typography>
+                  <Typography>
+                    <Box component="span" color="text.secondary">
+                      Weight:
+                    </Box>{' '}
+                    {sentVitalText(vitals?.weight, vitalsLoad)}
+                  </Typography>
+                </Box>
+                <AllergiesContainer />
+                <MedicationsContainer />
+              </Stack>
+            </AccordionCard>
+          </Box>
         </Box>
       </Box>
-    </Box>
+
+      <QuickPickSaveDialogs
+        open={quickPickLineKey != null}
+        name={quickPickName}
+        onNameChange={(name) => {
+          setQuickPickName(name);
+          setQuickPickNameError(undefined);
+        }}
+        existingQuickPicks={[]}
+        saving={quickPickSaving}
+        onClose={() => setQuickPickLineKey(null)}
+        onSave={() => void onSaveAsQuickPick()}
+        entityLabel="prescription"
+        placeholder="Quick pick name"
+        nameError={quickPickNameError}
+      />
+    </>
   );
 };

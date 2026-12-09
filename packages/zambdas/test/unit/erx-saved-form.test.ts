@@ -73,6 +73,7 @@ const line = (overrides: Record<string, unknown> = {}): ErxSavedForm['lines'][nu
   noteToPharmacy: '',
   diagnosis: null,
   generated: { patientInstructions: '', quantityValue: '', daysSupply: '' },
+  quickPicked: null,
   ...overrides,
 });
 const amoxicillin = line({

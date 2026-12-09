@@ -1,10 +1,13 @@
 import { measureOf } from 'utils/lib/helpers/medications/plain-dose';
 import { MedicationIngredient, MedicationStrength } from 'utils/lib/types/api/erx-search.types';
 import { CompoundIngredientInput, CompoundInput, QuantityUnit } from 'utils/lib/types/api/order-prescription.types';
+import { PrescriptionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { describe, expect, it } from 'vitest';
 import {
+  applyPrescriptionQuickPick,
   compoundOrderIngredients,
   CONTROLLED_DRUG_ERROR,
+  controlledDrugErrors,
   emptyCompoundIngredient,
   emptyPrescriptionLine,
   lineMissingDoseUnit,
@@ -14,6 +17,8 @@ import {
   prescriptionLineErrors,
   prescriptionLineMetadata,
   prescriptionLineToOrder,
+  prescriptionLineToQuickPick,
+  productDetailsOf,
   productOf,
   scheduleLabel,
   sentSigInWords,
@@ -24,6 +29,11 @@ import {
   withoutCompound,
   withProduct,
 } from '../../src/features/visits/in-person/components/erx/prescriptionLines';
+import { withPrescriptionSet } from '../../src/features/visits/in-person/components/erx/prescriptionSuggestions';
+import {
+  emptyPrescriptionQuickPickForm,
+  prescriptionQuickPickFromForm,
+} from '../../src/features/visits/telemed/components/admin/prescriptionQuickPickForm';
 import { detailed, ERX_PRODUCT_DETAILS } from '../component/helpers/erxProducts';
 
 const complete = (): PrescriptionLine => ({
@@ -403,6 +413,69 @@ describe('a controlled drug', () => {
     });
     expect(prescriptionLineErrors(at(0))[0]).toBe(CONTROLLED_DRUG_ERROR);
     expect(prescriptionLineErrors(at(1))).not.toContain(CONTROLLED_DRUG_ERROR);
+  });
+
+  // A quick pick keeps its strength's schedule, so one saved from a controlled line is still blocked when used.
+  const METHYLPHENIDATE = {
+    name: 'Methylphenidate',
+    strengths: [
+      { strength: '10 mg Tab', ndcs: ['00406112101'], rxcui: '1091170', doseForm: 'Oral Tablet', schedule: 2 },
+    ],
+  };
+  const saved = (quickPick: Omit<PrescriptionQuickPickData, 'id'>): PrescriptionQuickPickData =>
+    JSON.parse(JSON.stringify({ ...quickPick, id: 'qp-1' }));
+
+  it('stays controlled through a quick pick saved from the line, alone or in a set', () => {
+    const line = withProduct(complete(), METHYLPHENIDATE, METHYLPHENIDATE.strengths[0]);
+    expect(controlledDrugErrors(line)).toEqual([CONTROLLED_DRUG_ERROR]);
+    const quickPick = saved(prescriptionLineToQuickPick(line, 'Methylphenidate 10 mg'));
+    expect(controlledDrugErrors(applyPrescriptionQuickPick(emptyPrescriptionLine(), quickPick))).toEqual([
+      CONTROLLED_DRUG_ERROR,
+    ]);
+    const set = { id: 'set-1', name: 'ADHD', memberIds: ['qp-1'], status: 'Active' as const };
+    const { lines } = withPrescriptionSet(emptyPrescriptionLine(), set, [quickPick]);
+    expect(lines.map(controlledDrugErrors)).toEqual([[CONTROLLED_DRUG_ERROR]]);
+  });
+
+  it('stays controlled through a quick pick made in Admin › Quick Picks from a controlled strength', () => {
+    const product = productOf(METHYLPHENIDATE, METHYLPHENIDATE.strengths[0]);
+    const result = prescriptionQuickPickFromForm({
+      ...emptyPrescriptionQuickPickForm(),
+      name: 'Methylphenidate 10 mg',
+      ndc: product.ndc,
+      medicationDescription: product.description,
+      productDetails: productDetailsOf(product),
+      patientInstructions: 'Take 1 tablet by mouth every morning.',
+      quantityValue: '30',
+      quantityUnit: 'Tablet',
+      daysSupply: '30',
+    });
+    if (result.errors) throw new Error(JSON.stringify(result.errors));
+    const quickPick = saved(result.quickPick);
+    expect(controlledDrugErrors(applyPrescriptionQuickPick(emptyPrescriptionLine(), quickPick))).toEqual([
+      CONTROLLED_DRUG_ERROR,
+    ]);
+  });
+
+  it('stays controlled through a compound quick pick with a controlled ingredient', () => {
+    const line = withCompound(emptyPrescriptionLine(), { drug: METHYLPHENIDATE });
+    const [first] = line.compound!.ingredients;
+    const compound: PrescriptionLine = {
+      ...line,
+      compound: {
+        ...line.compound!,
+        name: 'Methylphenidate 1 mg/mL suspension',
+        dosageForm: 'Suspension',
+        ingredients: [
+          { ...first, product: productOf(METHYLPHENIDATE, METHYLPHENIDATE.strengths[0]), value: '1', unit: 'mg/mL' },
+        ],
+      },
+    };
+    expect(controlledDrugErrors(compound)).toEqual([CONTROLLED_DRUG_ERROR]);
+    const quickPick = saved(prescriptionLineToQuickPick(compound, 'Methylphenidate suspension'));
+    expect(controlledDrugErrors(applyPrescriptionQuickPick(emptyPrescriptionLine(), quickPick))).toEqual([
+      CONTROLLED_DRUG_ERROR,
+    ]);
   });
 });
 
@@ -1064,7 +1137,62 @@ describe('prescriptionAllergies', () => {
   });
 });
 
+describe('prescription quick picks', () => {
+  it('round-trips a line with its diagnosis, which replaces the line’s', () => {
+    const line = { ...complete(), substitutionAllowed: false };
+    const quickPick = prescriptionLineToQuickPick(line, '  Amoxicillin 10 days  ');
+    expect(quickPick.name).toBe('Amoxicillin 10 days');
+    expect(quickPick.diagnosis).toEqual({ code: 'J02.9', display: 'Acute pharyngitis, unspecified' });
+
+    const target = { ...emptyPrescriptionLine(), diagnosis: { code: 'R50.9', display: 'Fever, unspecified' } };
+    const applied = applyPrescriptionQuickPick(target, { id: 'qp-1', ...quickPick });
+    expect(applied).toEqual({
+      ...line,
+      key: target.key,
+      quickPicked: { quantityValue: '20', daysSupply: '10', numberOfRefills: '0', noteToPharmacy: '' },
+    });
+  });
+
+  it('saves no diagnosis from a line without one, and one without leaves the line’s diagnosis', () => {
+    const quickPick = prescriptionLineToQuickPick({ ...complete(), diagnosis: null }, 'Amoxicillin');
+    expect(quickPick).not.toHaveProperty('diagnosis');
+
+    const fever = { code: 'R50.9', display: 'Fever, unspecified' };
+    expect(applyPrescriptionQuickPick({ ...emptyPrescriptionLine(), diagnosis: fever }, quickPick).diagnosis).toEqual(
+      fever
+    );
+    expect(applyPrescriptionQuickPick(emptyPrescriptionLine(), quickPick).diagnosis).toBeNull();
+  });
+
+  it('starts the blanks empty, so they never overwrite the quick pick’s directions', () => {
+    const applied = applyPrescriptionQuickPick(emptyPrescriptionLine(), {
+      id: 'qp-1',
+      ...prescriptionLineToQuickPick(complete(), 'Amoxicillin'),
+    });
+    expect(applied).toMatchObject({ route: 'by mouth', dose: '', frequency: '', durationDays: '' });
+    expect(withDirections(applied, { dose: '2' }).patientInstructions).toBe(
+      'Take 1 capsule by mouth twice daily for 10 days.'
+    );
+  });
+});
+
 describe('product changes', () => {
+  it('picking another drug after a quick pick clears the quick pick’s quantity, days supply, refills and note', () => {
+    const applied = applyPrescriptionQuickPick(emptyPrescriptionLine(), {
+      id: 'qp-1',
+      ...prescriptionLineToQuickPick(
+        { ...complete(), numberOfRefills: '2', noteToPharmacy: 'Dispense in original bottle' },
+        'Amoxicillin'
+      ),
+    });
+    expect(applied).toMatchObject({ quantityValue: '20', daysSupply: '10', numberOfRefills: '2' });
+    const other = withProduct(applied, MUPIROCIN, MUPIROCIN.strengths[0]);
+    expect(other).toMatchObject({ quantityValue: '', daysSupply: '', numberOfRefills: '0', noteToPharmacy: '' });
+    // What the provider changed after the quick pick stays theirs.
+    const edited = withProduct({ ...applied, numberOfRefills: '1' }, MUPIROCIN, MUPIROCIN.strengths[0]);
+    expect(edited.numberOfRefills).toBe('1');
+  });
+
   it('re-measures to the calculator’s steps: a whole tablet, mL to the half', () => {
     const liquid = (strength: number, dose: string): PrescriptionLine =>
       withDirections(withProduct(emptyPrescriptionLine(), AMOXICILLIN, AMOXICILLIN.strengths[strength]), {
@@ -1156,8 +1284,29 @@ describe('compound helpers', () => {
 
 // Review #2: a line never holds both a product and a compound; the compound would be what's sent.
 describe('a product and a compound on one line', () => {
+  const COMPOUND_PICK = {
+    id: 'qp-cream',
+    name: 'Pain cream',
+    compound: {
+      description: 'Ketoprofen cream',
+      ingredients: [
+        { description: 'Ketoprofen Powder', ndc: '00000000001', strength: { value: 10, unit: '%' as const } },
+      ],
+    },
+    quantityValue: 60,
+    quantityUnit: 'Gram' as const,
+    patientInstructions: 'Apply twice daily.',
+  };
+
+  it('a compound quick pick applied while a drug waits for its strength clears the drug', () => {
+    const applied = applyPrescriptionQuickPick(withDrug(emptyPrescriptionLine(), AMOXICILLIN), COMPOUND_PICK);
+    expect(applied.drug).toBeNull();
+    expect(applied.medication).toBeNull();
+    expect(applied.compound?.name).toBe('Ketoprofen cream');
+  });
+
   it('a product picked on a compound line ends the compound', () => {
-    const compoundLine = withCompound(emptyPrescriptionLine(), {});
+    const compoundLine = applyPrescriptionQuickPick(emptyPrescriptionLine(), COMPOUND_PICK);
     const withStrength = withProduct(compoundLine, AMOXICILLIN, AMOXICILLIN.strengths[0]);
     expect(withStrength.compound).toBeUndefined();
     expect(withDrug(compoundLine, AMOXICILLIN).compound).toBeUndefined();
