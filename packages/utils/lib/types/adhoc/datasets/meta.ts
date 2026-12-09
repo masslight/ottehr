@@ -10,6 +10,7 @@ import {
   MedicationInventoryBaseRowSchema,
 } from './medication-inventory';
 import { PATIENT_LAYERS, PatientBaseRowSchema } from './patients';
+import { REFERRAL_LAYERS, ReferralBaseRowSchema } from './referrals';
 
 export interface AdHocDatasetMeta {
   rowKey: string;
@@ -24,6 +25,7 @@ export const DATASET_META: Record<string, AdHocDatasetMeta> = {
     layers: ENCOUNTER_ALL_LAYERS,
   },
   patients: { rowKey: 'patientId', baseSchema: PatientBaseRowSchema, layers: PATIENT_LAYERS },
+  referrals: { rowKey: 'referralId', baseSchema: ReferralBaseRowSchema, layers: REFERRAL_LAYERS },
   billing: { rowKey: 'encounterId', baseSchema: BillingBaseRowSchema, layers: BILLING_ALL_LAYERS },
   [BILLING_CLAIMS_DATASET_ID]: {
     rowKey: 'claimId',
@@ -40,4 +42,8 @@ export const DATASET_META: Record<string, AdHocDatasetMeta> = {
 
 export function layersForDataset(datasetId: string): AdHocLayerMap {
   return DATASET_META[datasetId]?.layers ?? {};
+}
+
+export function defaultLayerSelection(datasetId: string): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(layersForDataset(datasetId)).map(([id, def]) => [id, !!def.default]));
 }

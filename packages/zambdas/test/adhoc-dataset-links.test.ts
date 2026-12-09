@@ -208,9 +208,13 @@ describe('applyDatasetLinks', () => {
 describe('access to linked claims', () => {
   // The link step does not check the Claims dataset's roles; if these ever differ, it must.
   it('adhoc-report and adhoc-billing-dataset require the same roles', () => {
-    const gate = 'requireUserWithRole(getUserToken(input), secrets, AD_HOC_REPORT_VIEW_ROLES)';
+    const gates = [
+      'requireUserWithRole(getUserToken(input), secrets, SAVED_AD_HOC_REPORT_ROLES)',
+      'requireAdHocDatasetAccess(',
+    ];
     for (const file of ['src/ehr/adhoc-report/index.ts', 'src/billing/adhoc-billing-dataset/index.ts']) {
-      expect(readFileSync(join(__dirname, '..', file), 'utf8'), file).toContain(gate);
+      const source = readFileSync(join(__dirname, '..', file), 'utf8');
+      for (const gate of gates) expect(source, file).toContain(gate);
     }
   });
 });
