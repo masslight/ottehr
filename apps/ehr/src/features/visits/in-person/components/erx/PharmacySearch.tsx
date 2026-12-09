@@ -421,8 +421,8 @@ export const PharmacySearch: FC<{
           }}
           inputValue={query}
           onInputChange={(_event, value, reason) => {
-            // A pick keeps what was typed.
-            if (reason === 'reset') return;
+            // A pick, or leaving the field, keeps what was typed (MUI reports them as selectOption and blur).
+            if (reason === 'reset' || reason === 'selectOption' || reason === 'blur') return;
             setQuery(value);
             setDirectory(undefined);
             setNotice(undefined);

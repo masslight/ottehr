@@ -5,14 +5,6 @@ import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { Alert, Box, Button, Chip, CircularProgress, IconButton, Paper, Tooltip, Typography } from '@mui/material';
 import { Stack } from '@mui/system';
-import {
-  DataGridPro,
-  GRID_CHECKBOX_SELECTION_COL_DEF,
-  GRID_DETAIL_PANEL_TOGGLE_COL_DEF,
-  GridColDef,
-  GridRowId,
-  GridRowSelectionModel,
-} from '@mui/x-data-grid-pro';
 import { Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
@@ -20,6 +12,9 @@ import { FC, useCallback, useMemo, useRef, useState } from 'react';
 import { updateErxPrescription } from 'src/api/api';
 import { MappedStatusChip } from 'src/components/MappedStatusChip';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { dataTableClasses } from 'ui-components/lib/components/data-table/classes';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableRowId } from 'ui-components/lib/components/data-table/types';
 import { isInPersonAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getAppointmentType } from 'utils/lib/helpers/helpers';
@@ -31,12 +26,7 @@ import { useChartSection } from '../../../shared/hooks/useChartSection';
 import { useGetAppointmentAccessibility } from '../../../shared/hooks/useGetAppointmentAccessibility';
 import { useAppointmentData } from '../../../shared/stores/appointment/appointment.store';
 import { CancelPrescriptionsDialog } from './CancelPrescriptionsDialog';
-import {
-  PrescriptionDetailsAndHistory,
-  PrescriptionDetailsToggle,
-  PrescriptionDetailsTooltip,
-  PrescriptionVisit,
-} from './PrescriptionHistory';
+import { PrescriptionDetailsAndHistory, PrescriptionDetailsTooltip, PrescriptionVisit } from './PrescriptionHistory';
 import { compoundDetailsText } from './prescriptionLines';
 import { PrescriptionNote } from './PrescriptionNote';
 import {
@@ -241,8 +231,8 @@ export const PrescriptionTable: FC = () => {
         }),
     [chartFields?.prescribedMedications, takingPicked]
   );
-  const [selectedIds, setSelectedIds] = useState<GridRowSelectionModel>([]);
-  const [expandedIds, setExpandedIds] = useState<GridRowId[]>([]);
+  const [selectedIds, setSelectedIds] = useState<DataTableRowId[]>([]);
+  const [expandedIds, setExpandedIds] = useState<DataTableRowId[]>([]);
   // Each row's saves run one at a time, in order, so a quick second click or a note can't land before the first.
   const saveQueues = useRef(new Map<string, Promise<unknown>>());
   const latestTakingSave = useRef(new Map<string, number>());
@@ -258,7 +248,7 @@ export const PrescriptionTable: FC = () => {
   const cancelUnavailable = unavailable('cancel');
   const sendElsewhereUnavailable = unavailable('sendToAnotherPharmacy');
   const toggleExpanded = useCallback(
-    (id: GridRowId): void =>
+    (id: DataTableRowId): void =>
       setExpandedIds((ids) => (ids.includes(id) ? ids.filter((open) => open !== id) : [...ids, id])),
     []
   );
@@ -321,21 +311,8 @@ export const PrescriptionTable: FC = () => {
   );
 
   const columns = useMemo(
-    (): GridColDef<PrescribedMedicationDTO>[] => [
-      // The expander leads the row, before the checkbox, as on Ottehr's other expandable tables. It opens a row's
-      // details and history under it; its click doesn't also reach the row's.
-      {
-        ...GRID_DETAIL_PANEL_TOGGLE_COL_DEF,
-        renderCell: ({ row }) => (
-          <Box onClick={(event) => event.stopPropagation()}>
-            <PrescriptionDetailsToggle
-              expanded={expandedIds.includes(row.resourceId!)}
-              onToggle={() => toggleExpanded(row.resourceId!)}
-            />
-          </Box>
-        ),
-      },
-      GRID_CHECKBOX_SELECTION_COL_DEF,
+    // The table's caret leads each row, before the checkbox, and opens the row's details and history under it.
+    (): DataTableColumn<PrescribedMedicationDTO>[] => [
       {
         sortable: false,
         field: 'name',
@@ -392,7 +369,7 @@ export const PrescriptionTable: FC = () => {
         headerName: 'Ordered',
         width: 110,
         // The date only, in the browser's timezone
-        valueGetter: ({ row }) => formatDateToMDYWithTime(row.sent, userTimezone)?.date,
+        valueGetter: (_value, row) => formatDateToMDYWithTime(row.sent, userTimezone)?.date,
       },
       {
         sortable: false,
@@ -465,7 +442,6 @@ export const PrescriptionTable: FC = () => {
       chartFields?.prescribedMedicationsRequesterPractitioners,
       isAppointmentReadOnly,
       expandedIds,
-      toggleExpanded,
       visit,
       userTimezone,
       updateStatement,
@@ -524,27 +500,24 @@ export const PrescriptionTable: FC = () => {
             )}
           </Stack>
           <Paper>
-            <DataGridPro
+            <DataTable
               rows={prescriptions}
               columns={columns}
               getRowId={(row) => row.resourceId!}
+              aria-label="Ordered prescriptions"
               // The directions under each name, and a note being written, make rows taller.
-              getRowHeight={() => 'auto'}
+              rowHeight="auto"
               initialState={{ pagination: { paginationModel: { pageSize: 10 } } }}
               autoHeight
               pagination
               hideFooter={prescriptions.length <= 10}
-              disableColumnMenu
               pageSizeOptions={[10]}
               checkboxSelection
               isRowSelectable={({ row }) => isRowSelectable(row)}
               // A click on a row's cells opens or closes its details; only the checkbox selects it.
-              disableRowSelectionOnClick
               onRowClick={({ id }) => toggleExpanded(id)}
-              getRowClassName={({ row }) => (expandedIds.includes(row.resourceId!) ? 'expanded' : '')}
               detailPanelExpandedRowIds={expandedIds}
               onDetailPanelExpandedRowIdsChange={setExpandedIds}
-              getDetailPanelHeight={() => 'auto'}
               getDetailPanelContent={({ row }) => (
                 <Box sx={{ p: '4px 16px 16px 98px', bgcolor: EXPANDED_BG }}>
                   <PrescriptionDetailsAndHistory
@@ -559,18 +532,15 @@ export const PrescriptionTable: FC = () => {
               onRowSelectionModelChange={setSelectedIds}
               sx={{
                 border: 0,
-                '.MuiDataGrid-row': { cursor: 'pointer' },
-                // A click opens the row, so the clicked cell keeps no focus box.
-                '& .MuiDataGrid-cell:focus': { outline: 'none' },
-                '.expanded, .expanded:hover': { bgcolor: EXPANDED_BG },
+                [`.${dataTableClasses.rowExpanded}, .${dataTableClasses.rowExpanded}:hover`]: { bgcolor: EXPANDED_BG },
                 // A row's icons show on hover, as on the Provider Journal, and stay while the row is open. Transparent
                 // rather than removed: the row doesn't move when they appear, and keyboard and screen reader users
                 // still reach them. Only keyboard focus keeps them up: a clicked button keeps focus, which would leave
                 // its row's icons showing. A touch screen can't hover, so there they always show.
                 [`@media (hover: hover)`]: { [`.${ROW_ACTIONS_CLASS}`]: { opacity: 0 } },
-                [`.MuiDataGrid-row:hover .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row.expanded .${ROW_ACTIONS_CLASS}, .MuiDataGrid-row:has(:focus-visible) .${ROW_ACTIONS_CLASS}`]:
+                [`.${dataTableClasses.row}:hover .${ROW_ACTIONS_CLASS}, .${dataTableClasses.rowExpanded} .${ROW_ACTIONS_CLASS}, .${dataTableClasses.row}:has(:focus-visible) .${ROW_ACTIONS_CLASS}`]:
                   { opacity: 1 },
-                '.MuiDataGrid-columnHeaderTitle': {
+                [`.${dataTableClasses.columnHeaderTitle}`]: {
                   fontWeight: 500,
                 },
               }}

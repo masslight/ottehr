@@ -1,4 +1,3 @@
-import { DataGridProProps } from '@mui/x-data-grid-pro';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -111,14 +110,6 @@ vi.mock('src/api/api', async (importOriginal) => ({
   searchPharmacyDirectory: (await import('./helpers/samplePharmacies')).searchSampleDirectory,
 }));
 
-// jsdom measures nothing, so the grid's virtualization would render no rows.
-vi.mock('@mui/x-data-grid-pro', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@mui/x-data-grid-pro')>();
-  return {
-    ...actual,
-    DataGridPro: (props: DataGridProProps) => <actual.DataGridPro {...props} disableVirtualization />,
-  };
-});
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
 vi.mock('src/hooks/useAuthToken', () => ({ useAuthToken: () => 'user-token' }));
 vi.mock('src/hooks/useEvolveUser', () => ({ default: () => ({ profileResource: { id: 'practitioner-1' } }) }));

@@ -1,6 +1,4 @@
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
-import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
-import { Box, IconButton, Link, Tooltip } from '@mui/material';
+import { Box, Link, Tooltip } from '@mui/material';
 import { Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { FC, Fragment, ReactElement, ReactNode } from 'react';
@@ -236,12 +234,4 @@ export const PrescriptionDetailsTooltip: FC<
   >
     {children}
   </Tooltip>
-);
-
-/** The row's expander: a click opens or closes its details and history under the row. Right closed, down open, as
- * on Ottehr's other expandable tables. */
-export const PrescriptionDetailsToggle: FC<{ expanded: boolean; onToggle: () => void }> = ({ expanded, onToggle }) => (
-  <IconButton aria-label="Details" aria-expanded={expanded} size="small" onClick={onToggle}>
-    {expanded ? <KeyboardArrowDownIcon fontSize="small" /> : <KeyboardArrowRightIcon fontSize="small" />}
-  </IconButton>
 );

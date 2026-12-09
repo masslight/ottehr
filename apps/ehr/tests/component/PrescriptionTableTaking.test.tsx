@@ -1,4 +1,3 @@
-import { DataGridProProps } from '@mui/x-data-grid-pro';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -129,14 +128,6 @@ const mocks = vi.hoisted(() => ({
   rows: [] as PrescribedMedicationDTO[],
 }));
 
-// jsdom measures nothing, so the grid's virtualization would render no rows.
-vi.mock('@mui/x-data-grid-pro', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@mui/x-data-grid-pro')>();
-  return {
-    ...actual,
-    DataGridPro: (props: DataGridProProps) => <actual.DataGridPro {...props} disableVirtualization />,
-  };
-});
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn(), closeSnackbar: vi.fn() }));
 vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {} }) }));
 vi.mock('src/api/api', () => ({ updateErxPrescription: mocks.updateErxPrescription }));
@@ -195,7 +186,7 @@ describe('Prescription table: taking, supply ends and notes', () => {
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
     expect(headers.slice(2)).toEqual(['Medication', '', 'Ordered', 'Status', 'Taking', 'Supply ends', 'Notes']);
     // The expander leads the row, before the checkbox, as on Ottehr's other expandable tables.
-    const [toggle, check] = Array.from(row(FUTURE.name!).querySelectorAll<HTMLElement>('[data-field]'));
+    const [toggle, check] = within(row(FUTURE.name!)).getAllByRole('cell');
     expect(within(toggle).getByRole('button', { name: 'Details' })).toBeInTheDocument();
     expect(within(check).getByRole('checkbox', { hidden: true })).toBeInTheDocument();
     expect(within(cell(FUTURE.name!, 'actions')).queryByRole('button', { name: 'Details' })).toBeNull();

@@ -1,4 +1,3 @@
-import { DataGridProProps } from '@mui/x-data-grid-pro';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -45,14 +44,6 @@ const mocks = vi.hoisted(() => ({
   noteFailed: false,
 }));
 
-// jsdom measures nothing, so the grid's virtualization would render no rows.
-vi.mock('@mui/x-data-grid-pro', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@mui/x-data-grid-pro')>();
-  return {
-    ...actual,
-    DataGridPro: (props: DataGridProProps) => <actual.DataGridPro {...props} disableVirtualization />,
-  };
-});
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
 vi.mock('src/hooks/useAuthToken', () => ({ useAuthToken: () => 'user-token' }));
 vi.mock('src/hooks/useEvolveUser', () => ({ default: () => ({ profileResource: { id: 'practitioner-1' } }) }));
@@ -191,14 +182,15 @@ describe('Prescription table: cancel eRx prescriptions', () => {
     expect(checkbox(ONDANSETRON.name!)).toBeDisabled();
     await user.click(checkbox(AMOX.name!));
     expect(screen.getByText('1 selected')).toBeInTheDocument();
-    // The grid's header checkbox clears a partial selection, then selects every selectable row.
-    await user.click(screen.getByRole('checkbox', { name: 'Unselect all rows' }));
-    expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    // The table's header checkbox selects every selectable row from a partial selection, and clears them again.
     await user.click(selectAll());
     expect(screen.getByText('2 selected')).toBeInTheDocument();
     expect(checkbox(IBU.name!)).toBeChecked();
     expect(checkbox(PRED.name!)).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Cancel prescriptions…' })).toBeEnabled();
+    await user.click(selectAll());
+    expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+    await user.click(selectAll());
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel prescriptions…' })).toBeDisabled();
@@ -219,20 +211,6 @@ describe('Prescription table: cancel eRx prescriptions', () => {
     await user.click(checkbox(IBU.name!));
     // Another row adds to the selection.
     expect(screen.getByText('2 selected')).toBeInTheDocument();
-  });
-
-  // As other Ottehr tables do: a clicked cell keeps no focus box.
-  it('draws no focus outline on a clicked cell', async () => {
-    const user = renderTable();
-    await user.click(within(row(AMOX.name!)).getByText('Sent'));
-    const focused = row(AMOX.name!).querySelector<HTMLElement>('[data-field="status"]')!;
-    expect(focused).toHaveFocus();
-    // jsdom computes no :focus style, so the grid's rule for it is read from its stylesheet.
-    const focusRules = Array.from(document.styleSheets)
-      .flatMap((sheet) => Array.from(sheet.cssRules))
-      .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
-      .filter((rule) => rule.selectorText.endsWith('.MuiDataGrid-cell:focus') && focused.matches(rule.selectorText));
-    expect(focusRules.at(-1)?.style.outline).toBe('none');
   });
 
   it('does not select from a row’s action, nor a row that cannot be cancelled', async () => {
