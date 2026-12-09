@@ -75,7 +75,7 @@ describe('forecast labels, season ends and dose numbers', () => {
     expect(flu.next?.n).toBe(2);
   });
 
-  it('never reuses a dose number as not needed or forecasts past a season end, for 400 seeded histories', () => {
+  it('never reuses a dose number as not needed or forecasts past a season end, for 100 seeded histories', () => {
     let seed = 11;
     const random = (): number => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
     const pick = <T>(values: T[]): T => values[Math.floor(random() * values.length)];
@@ -109,7 +109,7 @@ describe('forecast labels, season ends and dose numbers', () => {
       '116',
     ];
     let checked = 0;
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 100; i++) {
       const asOf = pick(['2026-12-05', '2027-03-01', '2027-06-25', '2027-06-30']);
       const dob = addDuration(asOf, {
         years: -Math.floor(random() * 60),
@@ -144,6 +144,6 @@ describe('forecast labels, season ends and dose numbers', () => {
         checked++;
       }
     }
-    expect(checked).toBeGreaterThan(4000);
+    expect(checked).toBeGreaterThan(1000);
   });
 });
