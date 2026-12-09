@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { Schedule } from 'fhir/r4b';
 import { DateTime, Settings } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { ReactNode } from 'react';
+import { ReactElement, ReactNode, useState } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SCHEDULE_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { APIErrorCode } from 'utils/lib/types/errors';
-import { makeProviderOverrideDay, makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
+import { makeProviderOverrideDay, makeProviderScheduleDay, MinuteRange } from 'utils/lib/utils/scheduleRanges';
 import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
@@ -20,6 +20,7 @@ import { DayGrid, ROW_HEIGHT } from '../../src/features/provider-schedule/compon
 import { daySummaryText, fitText } from '../../src/features/provider-schedule/components/DayHoverCard';
 import { PAST_DATE_PEN_HINT } from '../../src/features/provider-schedule/components/EditHoursPen';
 import { DayHoursPanel, WeekHoursPanel } from '../../src/features/provider-schedule/components/HoursPanels';
+import { HoursRangesEditor } from '../../src/features/provider-schedule/components/HoursRangesEditor';
 import { LengthStepper, MIN_LENGTH_HINT } from '../../src/features/provider-schedule/components/LengthStepper';
 import { MonthCalendar } from '../../src/features/provider-schedule/components/MonthCalendar';
 import { MonthStrip, WeekTable } from '../../src/features/provider-schedule/components/ProviderTables';
@@ -1053,13 +1054,19 @@ describe('Visit length on the booking card (L2)', () => {
   });
 });
 
+/** Types a time into an hours editor's time blank, key by key as staff would. MUI's field reads "1:30 PM"
+ * as 3:00 AM (a leading 1 waits for a second hour digit), so tests type "01:30 PM". */
+const typeTime = async (input: HTMLElement, time: string): Promise<void> => {
+  await userEvent.click(input);
+  await userEvent.keyboard(time);
+};
+
 describe('Hours editor', () => {
   it('disables Save until the times are fixed', async () => {
     const provider = fixtureResponse().providers[0];
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
     const starts = screen.getAllByLabelText('Start');
-    await userEvent.click(starts[1]);
-    await userEvent.click(await screen.findByRole('option', { name: '11:00 AM' }));
+    await typeTime(starts[1], '11:00 AM');
     expect(await screen.findByText(/Check the times/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.saveProviderHours).not.toHaveBeenCalled();
@@ -1068,7 +1075,7 @@ describe('Hours editor', () => {
   it('saves one day as a change to that date', async () => {
     const provider = fixtureResponse().providers[0];
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Not working' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not working (empty)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
@@ -1104,6 +1111,80 @@ describe('Hours editor', () => {
   });
 });
 
+describe('Hours sentences', () => {
+  /** 8:30–10:30 in the editor; `onChange` sees every emitted list of ranges. */
+  const renderEditor = (props: { disabled?: boolean; ranges?: MinuteRange[] } = {}): ReturnType<typeof vi.fn> => {
+    const onChange = vi.fn();
+    function Host(): ReactElement {
+      const [ranges, setRanges] = useState<MinuteRange[]>(props.ranges ?? [{ start: 510, end: 630 }]);
+      const change = (next: MinuteRange[]): void => {
+        onChange(next);
+        setRanges(next);
+      };
+      return (
+        <HoursRangesEditor
+          ranges={ranges}
+          onChange={change}
+          onNotWorking={() => change([])}
+          disabled={props.disabled}
+        />
+      );
+    }
+    render(<Host />);
+    return onChange;
+  };
+
+  it('saves a typed 8:10 AM as 490 minutes', async () => {
+    const onChange = renderEditor();
+    await typeTime(screen.getByLabelText('Start'), '8:10 AM');
+    expect(onChange).toHaveBeenLastCalledWith([{ start: 490, end: 630 }]);
+  });
+
+  it('does not save a typed time off the 10-minute steps, and marks it invalid', async () => {
+    const onChange = renderEditor();
+    const start = screen.getByLabelText('Start');
+    await typeTime(start, '8:15 AM');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(start.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('saves Until midnight as 1440 and reads "to midnight"; a typed 12:00 PM is noon', async () => {
+    const onChange = renderEditor();
+    await typeTime(screen.getByLabelText('End'), '12:00 PM');
+    expect(onChange).toHaveBeenLastCalledWith([{ start: 510, end: 720 }]);
+    await userEvent.click(screen.getAllByRole('button', { name: /^Choose time/ })[1]);
+    await userEvent.click(await screen.findByText('Until midnight'));
+    expect(onChange).toHaveBeenLastCalledWith([{ start: 510, end: 1440 }]);
+    expect(screen.getByRole('button', { name: 'End: midnight' })).toBeTruthy();
+    expect(screen.getByText(/From/).textContent).toBe('From  to midnight\u2060.');
+    // Clicking "midnight" opens the picker to change it.
+    await userEvent.click(screen.getByRole('button', { name: 'End: midnight' }));
+    expect(await screen.findByText('Until midnight')).toBeTruthy();
+  });
+
+  it('removes, adds and clears hours', async () => {
+    const onChange = renderEditor();
+    await userEvent.click(screen.getByRole('button', { name: '+ hours (empty)' }));
+    expect(onChange).toHaveBeenLastCalledWith([
+      { start: 510, end: 630 },
+      { start: 690, end: 810 },
+    ]);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove these hours' })[0]);
+    expect(onChange).toHaveBeenLastCalledWith([{ start: 690, end: 810 }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Not working (empty)' }));
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(screen.getByText('Not working')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Not working (empty)' })).toBeNull();
+  });
+
+  it('shows the hours as plain text when disabled', () => {
+    renderEditor({ disabled: true, ranges: [{ start: 510, end: 1440 }] });
+    expect(screen.getByText(/From/).textContent).toBe('From 8:30 AM to midnight\u2060.');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+});
+
 describe('Overlapping schedules at one location', () => {
   /** Priya Nair: Sick + follow-up 8:00–12:00 and Well 1:00–5:00 on Thu, Nov 19. */
   const nairSplit = (): ReturnType<typeof fixtureResponse>['providers'][number] => {
@@ -1116,8 +1197,7 @@ describe('Overlapping schedules at one location', () => {
     const provider = nairSplit();
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
     expect(screen.queryByText(/Overlaps/)).toBeNull();
-    await userEvent.click(screen.getAllByLabelText('End')[0]);
-    await userEvent.click(await screen.findByRole('option', { name: '1:30 PM' }));
+    await typeTime(screen.getAllByLabelText('End')[0], '01:30 PM');
     expect(await screen.findByText("Overlaps Priya Nair's Well hours (1:00pm–1:30pm).")).toBeTruthy();
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
@@ -1135,8 +1215,7 @@ describe('Overlapping schedules at one location', () => {
   it('week editor names the day of the overlap', async () => {
     wrap(<WeekHoursPanel provider={nairSplit()} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
     // Rows: Wed Nov 18 (no hours), Thu Nov 19 (8:00–12:00); Mon and Tue are past.
-    await userEvent.click(screen.getAllByLabelText('End')[0]);
-    await userEvent.click(await screen.findByRole('option', { name: '1:30 PM' }));
+    await typeTime(screen.getAllByLabelText('End')[0], '01:30 PM');
     expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00pm–1:30pm).")).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save week' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -1149,7 +1228,7 @@ describe('Times in the browser’s timezone', () => {
   it('shows 8:30 Chicago hours as 7:30 and books the same moment on Add Visit', () => {
     const provider = fixtureResponse().providers[0];
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
-    expect(screen.getAllByLabelText('Start')[0].textContent).toBe('7:30 AM');
+    expect((screen.getAllByLabelText('Start')[0] as HTMLInputElement).value).toBe('07:30 AM');
     const url = new URL(
       scheduleBookingUrl({ day: buildProviderDay(provider, FIXTURE_DATE), minute: H(7, 30) }),
       'http://x'
@@ -1161,8 +1240,7 @@ describe('Times in the browser’s timezone', () => {
     const provider = fixtureResponse().providers[0];
     provider.schedules[0].days[0].ranges = [{ start: '08:00', end: '12:00' }];
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
-    await userEvent.click(screen.getAllByLabelText('Start')[0]);
-    await userEvent.click(await screen.findByRole('option', { name: '7:30 AM' }));
+    await typeTime(screen.getAllByLabelText('Start')[0], '07:30 AM');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(api.saveProviderHours).toHaveBeenCalledWith(clients.oystehrZambda, {
@@ -1266,10 +1344,8 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
     );
     expect(screen.queryByText('Capacity')).toBeNull();
     expect(screen.queryByText('Opening buffer')).toBeNull();
-    await userEvent.click(screen.getByLabelText('Start'));
-    await userEvent.click(await screen.findByRole('option', { name: '1:00 PM' }));
-    await userEvent.click(screen.getByLabelText('End'));
-    await userEvent.click(await screen.findByRole('option', { name: '5:00 PM' }));
+    await typeTime(screen.getByLabelText('Start'), '01:00 PM');
+    await typeTime(screen.getByLabelText('End'), '05:00 PM');
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
     await waitFor(() => expect(update).toHaveBeenCalled());
@@ -1507,7 +1583,7 @@ describe('Why-hovers, helper text and errors', () => {
   it('shows the server message when hours could not be saved', async () => {
     api.saveProviderHours.mockRejectedValue({ code: APIErrorCode.INVALID_INPUT, message: 'Hours for Thu: bad times' });
     wrap(<DayHoursPanel provider={fixtureResponse().providers[0]} date={FIXTURE_DATE} onClose={vi.fn()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Not working' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not working (empty)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledWith('Hours for Thu: bad times', { variant: 'error' }));
   });
@@ -1520,7 +1596,7 @@ describe('Why-hovers, helper text and errors', () => {
 
   it('tells staff what they can do about visits outside new hours', async () => {
     wrap(<DayHoursPanel provider={fixtureResponse().providers[0]} date={FIXTURE_DATE} onClose={vi.fn()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Not working' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Not working (empty)' }));
     expect(screen.queryByText(/move them from the day view/)).toBeNull();
     expect(screen.queryByText(/Visit Details/)).toBeNull();
     expect(screen.getByText(/They stay booked; staff can cancel or rebook them if needed\./)).toBeTruthy();

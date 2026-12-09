@@ -20,7 +20,14 @@ import {
   Typography,
 } from '@mui/material';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { DatePicker, LocalizationProvider, TimePicker } from '@mui/x-date-pickers-pro';
+import {
+  DatePicker,
+  LocalizationProvider,
+  PickersShortcutsItem,
+  PickersShortcutsItemContext,
+  TimePicker,
+  TimePickerProps,
+} from '@mui/x-date-pickers-pro';
 import { DateTime } from 'luxon';
 import {
   FC,
@@ -649,6 +656,16 @@ export const TextBlank: FC<TextBlankProps> = ({
   );
 };
 
+/** Extra settings for a time blank: a minute step (the picker offers only those minutes and a typed time
+ * off the step shows as invalid), one-click shortcuts beside the columns, and a parent-controlled popup. */
+export type TimeBlankPickerProps = Pick<
+  TimePickerProps<DateTime>,
+  'minutesStep' | 'timeSteps' | 'open' | 'onOpen' | 'onClose'
+> & {
+  shortcuts?: PickersShortcutsItem<DateTime | null>[];
+  onAccept?: (value: DateTime | null, context: { shortcut?: PickersShortcutsItemContext }) => void;
+};
+
 interface DateTimeBlankProps {
   kind: 'date' | 'time';
   label: string;
@@ -657,23 +674,39 @@ interface DateTimeBlankProps {
   readOnly: boolean;
   need?: boolean;
   dataTestId?: string;
+  /** Time only. */
+  pickerProps?: TimeBlankPickerProps;
 }
 
 /** The existing MUI pickers, restyled as inline blanks so date/time semantics stay exactly as before. */
-export const DateTimeBlank: FC<DateTimeBlankProps> = ({ kind, label, value, onChange, readOnly, need, dataTestId }) => {
-  const display = value?.isValid
-    ? kind === 'date'
-      ? value.toLocaleString(DateTime.DATE_MED)
-      : value.toLocaleString(DateTime.TIME_SIMPLE)
-    : undefined;
+export const DateTimeBlank: FC<DateTimeBlankProps> = ({
+  kind,
+  label,
+  value,
+  onChange,
+  readOnly,
+  need,
+  dataTestId,
+  pickerProps,
+}) => {
+  const { shortcuts, ...timeProps } = (kind === 'time' && pickerProps) || {};
+  const offStep = Boolean(value?.isValid && timeProps.minutesStep && value.minute % timeProps.minutesStep);
+  const display =
+    value?.isValid && !offStep
+      ? kind === 'date'
+        ? value.toLocaleString(DateTime.DATE_MED)
+        : value.toLocaleString(DateTime.TIME_SIMPLE)
+      : undefined;
   if (readOnly) return <ReadOnlyBlank label={label} value={display} dataTestId={dataTestId} />;
   const Picker = kind === 'date' ? DatePicker : TimePicker;
   return (
     <LocalizationProvider dateAdapter={AdapterLuxon}>
       <Picker
+        {...timeProps}
         value={value ?? null}
         onChange={(next: DateTime | null) => onChange(next)}
         slotProps={{
+          shortcuts: shortcuts && { items: shortcuts },
           textField: {
             variant: 'standard',
             InputProps: { disableUnderline: true },
@@ -726,9 +759,10 @@ interface ClockTimeBlankProps {
   onChange: (value: string | undefined) => void;
   readOnly: boolean;
   need?: boolean;
+  pickerProps?: TimeBlankPickerProps;
 }
 
-export const ClockTimeBlank: FC<ClockTimeBlankProps> = ({ label, value, onChange, readOnly, need }) => {
+export const ClockTimeBlank: FC<ClockTimeBlankProps> = ({ label, value, onChange, readOnly, need, pickerProps }) => {
   const [draft, setDraft] = useState<DateTime | null>(() => parseClockTime(value));
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
@@ -747,6 +781,7 @@ export const ClockTimeBlank: FC<ClockTimeBlankProps> = ({ label, value, onChange
       }}
       readOnly={readOnly}
       need={need}
+      pickerProps={pickerProps}
     />
   );
 };

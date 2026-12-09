@@ -68,10 +68,6 @@ const clock = (minutes: number): string => {
 export const formatTime = (minutes: number): string =>
   `${clock(minutes)}${minutes % MINUTES_PER_DAY < 720 ? 'am' : 'pm'}`;
 
-/** 580 → "9:40 AM", for the hours selects. */
-export const formatTimeOption = (minutes: number): string =>
-  minutes === MINUTES_PER_DAY ? '12:00 AM (midnight)' : `${clock(minutes)} ${minutes < 720 ? 'AM' : 'PM'}`;
-
 /** [{510,720},{830,990}] → "8:30–12:00, 1:50–4:30" */
 export const formatRanges = (ranges: MinuteRange[]): string =>
   ranges.map((r) => `${clock(r.start)}–${clock(r.end)}`).join(', ');
