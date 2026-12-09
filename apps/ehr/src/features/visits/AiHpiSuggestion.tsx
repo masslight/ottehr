@@ -9,10 +9,13 @@ import { useSaveChartData } from './shared/stores/appointment/appointment.store'
 
 const normalizeWhitespace = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-/** True when the suggestion's text is already in the field, so "+" would only add a second copy. */
-export const isSuggestionInText = (fieldText: string | undefined, suggestion: string): boolean => {
-  const needle = normalizeWhitespace(suggestion);
-  return needle.length > 0 && normalizeWhitespace(fieldText ?? '').includes(needle);
+export const isSuggestionInText = (fieldText: string | undefined, suggestion: unknown): boolean => {
+  if (typeof suggestion !== 'string') return false;
+  const needle = normalizeWhitespace(suggestion).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (
+    needle.length > 0 &&
+    new RegExp(`(?<![\\p{L}\\p{N}])${needle}(?![\\p{L}\\p{N}])`, 'u').test(normalizeWhitespace(fieldText ?? ''))
+  );
 };
 
 export const AiHpiSuggestion: FC = () => {
@@ -117,8 +120,6 @@ export const AiHpiSuggestion: FC = () => {
     [encounterNotes, saveChartData, setSectionData]
   );
 
-  // The on-page "added" ticks reset on reload, and the Chief Complaint and HPI screens both write the HPI field,
-  // so a suggestion also counts as added when its text is already in the field.
   const addedIds = new Set(appendedIds);
   for (const [suggestions, fieldText] of [
     [aiHistoryOfPresentIllness, encounterNotes?.chiefComplaint?.text],
