@@ -1,9 +1,7 @@
-import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { PaymentNotice } from 'fhir/r4b';
 import { BILLING_RESOURCE_TAG, PAYMENT_METHOD_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { buildPaymentRefundsExtension } from 'utils/lib/fhir/paymentRefunds';
-import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import { getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
 import { PaymentRefundDTO } from 'utils/lib/types/api/patient-payment-types';
@@ -39,10 +37,6 @@ vi.mock('../../../src/shared/stripeIntegration', async (importOriginal) => ({
   getStripeClient: vi.fn().mockReturnValue({}),
 }));
 vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.fn() }));
-vi.mock('utils/lib/fhir/payments', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  getStripeAccountForAppointmentOrEncounter: vi.fn().mockResolvedValue('acct_schedule'),
-}));
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
 vi.mock('../../../src/shared/chart-data', () => ({ chartDataResourceHasMetaTagByCode: vi.fn() }));
@@ -55,9 +49,9 @@ import {
   stripeAccountExtension,
 } from '../../../src/billing/payments';
 import { index } from '../../../src/billing/refund-billing-patient-payment';
-import { createBillingClient, STRIPE_ACCOUNT_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
+import { BillingOystehr, createBillingClient, STRIPE_ACCOUNT_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
 import { CANDID_PRE_ENCOUNTER_APPOINTMENT_ID_IDENTIFIER_SYSTEM } from '../../../src/shared/candid';
-import { createClinicalOystehrClient } from '../../../src/shared/helpers';
+import { ClinicalOystehr, createClinicalOystehrClient } from '../../../src/shared/helpers';
 import {
   applyRefundsToPaymentNotice,
   getStripeClient,
@@ -171,11 +165,11 @@ beforeEach(() => {
 
   vi.mocked(createClinicalOystehrClient).mockReturnValue({
     fhir: { get: clinicalGet, search: clinicalSearch },
-  } as unknown as Oystehr);
+  } as unknown as ClinicalOystehr);
   vi.mocked(createBillingClient).mockReturnValue({
     zambda: { execute: ehr.execute },
     fhir: { get: billingGet, search: billingSearch, create: billingCreate, patch: billingPatch },
-  } as unknown as Oystehr);
+  } as unknown as BillingOystehr);
   vi.mocked(getOrCreateCandidApiClient).mockResolvedValue({
     patientRefunds: { v1: { getMulti: candidGetMulti, create: candidCreate } },
   } as any);
@@ -464,11 +458,8 @@ describe('refund-billing-patient-payment legacy EHR notices', () => {
 
   it('refunds a cash payment without looking up a Stripe account, so it needs no schedule', async () => {
     // a manual billing payment's encounter may have no appointment, so there is no schedule owner
-    vi.mocked(getStripeAccountForAppointmentOrEncounter).mockRejectedValueOnce(new Error('Appointment not found'));
-
     await invoke('candid', { paymentNoticeId: LEGACY_NOTICE_ID });
 
-    expect(getStripeAccountForAppointmentOrEncounter).not.toHaveBeenCalled();
     expect(ehr.stripeAccountRequests()).toHaveLength(0);
     expect(stampedRefunds()).toContainEqual(expect.objectContaining({ amountInCents: 500, status: 'succeeded' }));
   });

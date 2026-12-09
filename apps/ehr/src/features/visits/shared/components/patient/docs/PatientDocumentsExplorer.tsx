@@ -2,8 +2,7 @@ import DownloadIcon from '@mui/icons-material/Download';
 import ScannerIcon from '@mui/icons-material/Scanner';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
-import { Box, debounce, Grid, IconButton, Stack, TextField, Typography, useTheme } from '@mui/material';
-import { GridRowSelectionModel } from '@mui/x-data-grid-pro';
+import { Box, debounce, GridLegacy as Grid, IconButton, Stack, TextField, Typography, useTheme } from '@mui/material';
 import { Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
@@ -11,16 +10,20 @@ import { ChangeEvent, FC, useCallback, useEffect, useMemo, useRef, useState } fr
 import DateSearch, { CustomFormEventHandler } from 'src/components/DateSearch';
 import { RoundedButton } from 'src/components/RoundedButton';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { useSendFax } from 'src/features/fax/hooks/useSendFax';
-import { SendFaxDialog } from 'src/features/fax/ui/SendFaxDialog';
+import { useSendDocuments } from 'src/features/send-documents/hooks/useSendDocuments';
+import { SendDocumentsDialog } from 'src/features/send-documents/ui/SendDocumentsDialog';
 import { useDownloadDocumentsZip } from 'src/hooks/useDownloadDocumentsZip';
 import {
   DocumentVisitRef,
+  filterFolderDocuments,
+  PatientDocumentInfo,
   PatientDocumentsFilters,
   PatientDocumentsFolder,
   useGetPatientDocs,
 } from 'src/hooks/useGetPatientDocs';
 import { PatientVisitOption, usePatientVisitOptions } from 'src/hooks/usePatientVisitOptions';
+import { DataTableRowId } from 'ui-components/lib/components/data-table/types';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { isSyntheticFolderId } from 'utils/lib/types/data/custom-folder.types';
 import { describeIncompleteArchive, isSingleFileDownload, makeDocumentsZipFileName } from './documentsZip';
 import { PatientDocumentFoldersColumn, PatientDocumentFoldersColumnSkeleton } from './PatientDocumentFoldersColumn';
@@ -45,6 +48,23 @@ const DOWNLOAD_ERROR_MESSAGES = {
   },
 };
 
+export type PatientDocumentsPickerOptions = {
+  /** Internal names of the folders offered; documents filed only elsewhere are not listed. */
+  folderNames: readonly string[];
+  isDocumentAllowed: (folderName: string, document: PatientDocumentInfo) => boolean;
+  /** Leaves this visit's documents and the visit itself out of the picker. */
+  excludeEncounterId?: string;
+  initialSelectedIds?: string[];
+  /** Start filtered to the most recent past visit that has offered documents, with them ticked. */
+  preselectLatestVisit?: boolean;
+  /** Every change of the selection; `documentsById` holds each document listed so far. */
+  onSelectionChange: (selectedIds: string[], documentsById: ReadonlyMap<string, PatientDocumentInfo>) => void;
+};
+
+const isDocumentOfVisit = (document: PatientDocumentInfo, visit: DocumentVisitRef): boolean =>
+  (!!document.encounterId && document.encounterId === visit.encounterId) ||
+  (!!document.appointmentId && document.appointmentId === visit.appointmentId);
+
 export type PatientDocumentsExplorerProps = {
   patientId: string;
   patient?: Patient;
@@ -55,11 +75,15 @@ export type PatientDocumentsExplorerProps = {
   uploadEncounterId?: string;
   /** Preselect this folder once folders have loaded, matched case-insensitively on display name. */
   initialFolderName?: string;
+  /** Preselect this folder once folders have loaded, matched on its List id. Wins over `initialFolderName`. */
+  initialFolderId?: string;
   /**
    * Browse-only: hides upload/scan and the rename/delete row actions. Downloading stays available.
    * Set by visit surfaces when the chart is locked or the user may not edit it.
    */
   readOnly?: boolean;
+  /** Picker mode: no upload, scan, download or row actions; omitted everywhere else. */
+  picker?: PatientDocumentsPickerOptions;
 };
 
 /**
@@ -72,14 +96,16 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   patient,
   uploadEncounterId,
   initialFolderName,
+  initialFolderId,
   readOnly = false,
+  picker,
 }) => {
   const theme = useTheme();
 
   const {
-    documents,
+    documents: allDocuments,
     isLoadingDocuments,
-    documentsFolders,
+    documentsFolders: allDocumentsFolders,
     isLoadingFolders,
     searchDocuments,
     downloadDocument,
@@ -87,7 +113,11 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
     documentActions,
   } = useGetPatientDocs(patientId, undefined, { uploadEncounterId });
 
-  const { visitOptions, isLoading: isLoadingVisits } = usePatientVisitOptions(patientId);
+  const {
+    visitOptions: allVisitOptions,
+    visitsByEncounterId,
+    isLoading: isLoadingVisits,
+  } = usePatientVisitOptions(patientId);
   const [searchDocNameFieldValue, setSearchDocNameFieldValue] = useState<string>('');
   const [docNameTextDebounced, setDocNameTextDebounced] = useState<string>('');
   const [searchDocAddedDate, setSearchDocAddedDate] = useState<DateTime | null>(null);
@@ -95,21 +125,106 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   const [selectedFolder, setSelectedFolder] = useState<PatientDocumentsFolder | undefined>(undefined);
   const [uploadMode, setUploadMode] = useState<UploadDocumentMode | null>(null);
   const [pendingSelectInternalName, setPendingSelectInternalName] = useState<string | null>(null);
-  const [documentIdToFax, setDocumentIdToFax] = useState<string | null>(null);
-  const [selectedDocumentIds, setSelectedDocumentIds] = useState<GridRowSelectionModel>([]);
+  const [documentIdToSend, setDocumentIdToSend] = useState<string | null>(null);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<DataTableRowId[]>(picker?.initialSelectedIds ?? []);
   const { downloadDocumentsZip, isDownloading: isDownloadingDocuments } = useDownloadDocumentsZip();
 
-  const faxSource = useMemo(
-    () =>
-      documentIdToFax ? ({ type: 'document', patientId, documentReferenceId: documentIdToFax } as const) : undefined,
-    [documentIdToFax, patientId]
+  const [seenDocuments, setSeenDocuments] = useState<ReadonlyMap<string, PatientDocumentInfo>>(new Map());
+  const [hasPreselected, setHasPreselected] = useState(false);
+  const isPicker = !!picker;
+  useEffect(() => {
+    if (!isPicker || !allDocuments?.length) return;
+    setSeenDocuments((seen) => new Map([...seen, ...allDocuments.map((document) => [document.id, document] as const)]));
+  }, [isPicker, allDocuments]);
+  // The seen list catches up a render late; the documents on screen are always known.
+  const knownDocuments = useMemo(
+    () => new Map([...seenDocuments, ...(allDocuments ?? []).map((document) => [document.id, document] as const)]),
+    [seenDocuments, allDocuments]
   );
-  const faxController = useSendFax(faxSource);
-  const { open: openFaxDialog, isOpen: isFaxDialogOpen } = faxController;
+
+  const excludedVisit: DocumentVisitRef | undefined = useMemo(
+    () =>
+      picker?.excludeEncounterId
+        ? {
+            encounterId: picker.excludeEncounterId,
+            appointmentId: visitsByEncounterId.get(picker.excludeEncounterId)?.appointmentId,
+          }
+        : undefined,
+    [picker?.excludeEncounterId, visitsByEncounterId]
+  );
+  const visitOptions = useMemo(
+    () => allVisitOptions.filter((visit) => visit.encounterId !== excludedVisit?.encounterId),
+    [allVisitOptions, excludedVisit]
+  );
+
+  const documentsFolders = useMemo(() => {
+    if (!picker) return allDocumentsFolders;
+    return filterFolderDocuments(
+      allDocumentsFolders.filter((folder) => !!folder.internalName && picker.folderNames.includes(folder.internalName)),
+      (documentId, folder) => {
+        const document = knownDocuments.get(documentId);
+        return (
+          !!document &&
+          picker.isDocumentAllowed(folder.internalName!, document) &&
+          !(excludedVisit && isDocumentOfVisit(document, excludedVisit))
+        );
+      }
+    );
+  }, [picker, allDocumentsFolders, knownDocuments, excludedVisit]);
+
+  const documents = useMemo(() => {
+    if (!picker || !allDocuments) return allDocuments;
+    const offeredIds = new Set(
+      documentsFolders.flatMap((folder) =>
+        (folder.documentsRefs ?? []).map((ref) => getIdFromReference(ref.reference?.reference, 'DocumentReference'))
+      )
+    );
+    return allDocuments.filter((document) => offeredIds.has(document.id));
+  }, [picker, allDocuments, documentsFolders]);
 
   useEffect(() => {
-    if (!isFaxDialogOpen) setDocumentIdToFax(null);
-  }, [isFaxDialogOpen]);
+    if (!picker?.preselectLatestVisit || hasPreselected) return;
+    // Folders always include the system ones once loaded, so an empty list means they have not arrived yet.
+    if (isLoadingFolders || !allDocumentsFolders.length || isLoadingVisits || !documents) return;
+    setHasPreselected(true);
+    const now = DateTime.now();
+    const latestVisit = visitOptions.find((visit) => {
+      const visitDate = visit.dateTime ? DateTime.fromISO(visit.dateTime) : undefined;
+      return (
+        !!visitDate?.isValid && visitDate <= now && documents.some((document) => isDocumentOfVisit(document, visit))
+      );
+    });
+    if (!latestVisit) return;
+    setSelectedVisit(latestVisit);
+    setSelectedDocumentIds(
+      documents.filter((document) => isDocumentOfVisit(document, latestVisit)).map((document) => document.id)
+    );
+  }, [
+    picker?.preselectLatestVisit,
+    hasPreselected,
+    isLoadingFolders,
+    allDocumentsFolders.length,
+    isLoadingVisits,
+    documents,
+    visitOptions,
+  ]);
+
+  const onPickerSelectionChange = picker?.onSelectionChange;
+  useEffect(() => {
+    onPickerSelectionChange?.(selectedDocumentIds.map(String), knownDocuments);
+  }, [onPickerSelectionChange, selectedDocumentIds, knownDocuments]);
+
+  const packetSource = useMemo(
+    () =>
+      documentIdToSend ? ({ type: 'document', patientId, documentReferenceId: documentIdToSend } as const) : undefined,
+    [documentIdToSend, patientId]
+  );
+  const sendDocumentsController = useSendDocuments(packetSource);
+  const { open: openSendDialog, isOpen: isSendDialogOpen } = sendDocumentsController;
+
+  useEffect(() => {
+    if (!isSendDialogOpen) setDocumentIdToSend(null);
+  }, [isSendDialogOpen]);
 
   // A dialog left open across navigation must not file into another patient or visit.
   const uploadTarget = useRef({ patientId, uploadEncounterId });
@@ -121,12 +236,12 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
     if (previous.patientId !== patientId || previous.uploadEncounterId !== uploadEncounterId) setUploadMode(null);
   }, [patientId, uploadEncounterId]);
 
-  const handleDocumentFax = useCallback(
+  const handleDocumentSend = useCallback(
     (documentId: string): void => {
-      setDocumentIdToFax(documentId);
-      openFaxDialog();
+      setDocumentIdToSend(documentId);
+      openSendDialog();
     },
-    [openFaxDialog]
+    [openSendDialog]
   );
 
   useEffect(() => {
@@ -147,14 +262,20 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
     if (real) setSelectedFolder(real);
   }, [documentsFolders, selectedFolder]);
 
-  // Used by the Patient Follow-up Task "Go To Task" deep link from completed practice-managed forms.
+  // Task deep links: Patient Follow-up "Go To Task" (by name) and the inbound fax review "View" (by id).
+  // Applied once, so clearing the folder afterwards doesn't re-select it.
+  const initialFolderApplied = useRef(false);
   useEffect(() => {
-    if (!initialFolderName) return;
-    if (selectedFolder) return;
-    if (!documentsFolders.length) return;
-    const match = documentsFolders.find((f) => f.folderName?.toLowerCase() === initialFolderName.toLowerCase());
-    if (match) setSelectedFolder(match);
-  }, [initialFolderName, documentsFolders, selectedFolder]);
+    if (initialFolderApplied.current || selectedFolder) return;
+    const match = documentsFolders.find((f) =>
+      initialFolderId
+        ? f.id === initialFolderId
+        : !!initialFolderName && f.folderName?.toLowerCase() === initialFolderName.toLowerCase()
+    );
+    if (!match) return;
+    initialFolderApplied.current = true;
+    setSelectedFolder(match);
+  }, [initialFolderId, initialFolderName, documentsFolders, selectedFolder]);
 
   const shouldShowClearFilters =
     searchDocNameFieldValue.trim().length > 0 || !!searchDocAddedDate || !!selectedFolder || !!selectedVisit;
@@ -265,14 +386,17 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   const documentTableActions: DocumentTableActions = useMemo(() => {
     return {
       // Reading a document is always allowed; only the mutating actions respect read-only.
+      // Downloading and sending leave the record unchanged, so a signed (read-only) visit still offers them.
       isActionAllowed: (_documentId: string, actionType: DocumentTableActionType): boolean =>
-        actionType === DocumentTableActionType.ActionDownload || !readOnly,
+        actionType === DocumentTableActionType.ActionDownload ||
+        actionType === DocumentTableActionType.ActionSend ||
+        !readOnly,
       onDocumentDownload: downloadDocument,
-      onDocumentFax: handleDocumentFax,
+      onDocumentSend: handleDocumentSend,
       onDocumentRename: renameDocument,
       onDocumentDelete: documentActions.deleteDocumentAction,
     };
-  }, [documentActions.deleteDocumentAction, downloadDocument, handleDocumentFax, renameDocument, readOnly]);
+  }, [documentActions.deleteDocumentAction, downloadDocument, handleDocumentSend, renameDocument, readOnly]);
 
   return (
     <Stack spacing={2}>
@@ -363,7 +487,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
                 : 'All Documents'}
             </Typography>
 
-            {!readOnly && (
+            {!readOnly && !picker && (
               <>
                 <RoundedButton
                   variant="outlined"
@@ -383,16 +507,18 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
               </>
             )}
 
-            <RoundedButton
-              disabled={isDownloadingDocuments}
-              loading={isDownloadingDocuments}
-              variant="outlined"
-              startIcon={<DownloadIcon fontSize="small" />}
-              onClick={() => void handleDownloadSelectedDocuments()}
-              data-testid={dataTestIds.patientDocsPage.downloadSelectedDocumentsButton}
-            >
-              Download
-            </RoundedButton>
+            {!picker && (
+              <RoundedButton
+                disabled={isDownloadingDocuments}
+                loading={isDownloadingDocuments}
+                variant="outlined"
+                startIcon={<DownloadIcon fontSize="small" />}
+                onClick={() => void handleDownloadSelectedDocuments()}
+                data-testid={dataTestIds.patientDocsPage.downloadSelectedDocumentsButton}
+              >
+                Download
+              </RoundedButton>
+            )}
           </Box>
 
           <PatientDocumentsExplorerTable
@@ -402,6 +528,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
             patientId={patientId}
             selectedDocumentIds={selectedDocumentIds}
             onSelectedDocumentIdsChange={setSelectedDocumentIds}
+            pickerMode={!!picker}
           />
         </Grid>
       </Grid>
@@ -417,7 +544,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
           onUploaded={handleUploaded}
         />
       )}
-      <SendFaxDialog controller={faxController} title="Fax Document" />
+      <SendDocumentsDialog controller={sendDocumentsController} title="Send Document" />
     </Stack>
   );
 };

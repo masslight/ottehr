@@ -13,7 +13,7 @@ const OPTIONS: Option[] = [
 
 let currentValue: Option[] = [];
 
-function Harness({ initial = [] }: { initial?: Option[] }): React.JSX.Element {
+function Harness({ initial = [], noLimit = false }: { initial?: Option[]; noLimit?: boolean }): React.JSX.Element {
   const methods = useForm<{ location: Option[] }>({ defaultValues: { location: initial } });
   currentValue = methods.watch('location');
   return (
@@ -27,7 +27,7 @@ function Harness({ initial = [] }: { initial?: Option[] }): React.JSX.Element {
         isOptionEqualToValue={(option, value) => option.id === value.id}
         multiple
         withSelectAll
-        limitTags={1}
+        limitTags={noLimit ? undefined : 1}
       />
     </FormProvider>
   );
@@ -50,7 +50,7 @@ describe('AutocompleteInput withSelectAll', () => {
     expect(checkboxes[0].dataset.indeterminate).toBe('true');
   });
 
-  it('selects every option, then clears them, keeping the list open', () => {
+  it('selects every option, then clears them', () => {
     render(<Harness />);
     fireEvent.click(within(openList()).getByRole('option', { name: 'Select all' }));
     expect(ids()).toEqual(['1', '2', '3']);
@@ -88,5 +88,43 @@ describe('AutocompleteInput withSelectAll', () => {
     expect(screen.getByText('Alpha')).toBeTruthy();
     expect(screen.queryByText('Beta')).toBeNull();
     expect(screen.getByText('+2')).toBeTruthy();
+  });
+
+  it('leaves the field after "Select all", so the list closes and the chips collapse', () => {
+    render(<Harness />);
+    screen.getByRole('combobox').focus();
+    fireEvent.click(within(openList()).getByRole('option', { name: 'Select all' }));
+
+    expect(ids()).toEqual(['1', '2', '3']);
+    expect(screen.getByRole('combobox')).not.toHaveFocus();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Beta' })).toBeNull();
+    expect(screen.getByText('+2')).toBeTruthy();
+  });
+
+  it('stays in a field without a chip limit after "Select all"', () => {
+    render(<Harness noLimit />);
+    screen.getByRole('combobox').focus();
+    fireEvent.click(within(openList()).getByRole('option', { name: 'Select all' }));
+
+    expect(ids()).toEqual(['1', '2', '3']);
+    expect(screen.getByRole('combobox')).toHaveFocus();
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  it('stays in the field when "Select all" clears the selection', () => {
+    render(<Harness initial={OPTIONS} />);
+    screen.getByRole('combobox').focus();
+    fireEvent.click(within(openList()).getByRole('option', { name: 'Select all' }));
+
+    expect(ids()).toEqual([]);
+    expect(screen.getByRole('combobox')).toHaveFocus();
+    expect(screen.getByRole('listbox')).toBeTruthy();
+  });
+
+  it('removes a shown chip with its delete icon', () => {
+    render(<Harness initial={OPTIONS} />);
+    fireEvent.click(within(screen.getByRole('button', { name: 'Alpha' })).getByTestId('CancelIcon'));
+    expect(ids()).toEqual(['2', '3']);
   });
 });

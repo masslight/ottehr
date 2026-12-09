@@ -28,7 +28,11 @@ const formatAddendumTimestamp = (timestamp: string | undefined, timezone: string
 };
 
 export const composePlanData: DataComposer<
-  { allChartData: AllChartData; encounter?: Encounter; appointmentPackage?: FullAppointmentResourcePackage },
+  {
+    allChartData: AllChartData;
+    encounter?: Encounter;
+    appointmentPackage?: FullAppointmentResourcePackage;
+  },
   PlanData
 > = ({ allChartData, encounter, appointmentPackage }) => {
   const timezone = appointmentPackage?.timezone;
@@ -225,6 +229,7 @@ export const createPlanSection = <TData extends { plan?: PlanData }>(): PdfSecti
             drawRegularText(client, styles, attribution);
           }
         });
+        client.drawSeparatedLine(styles.lineStyles.separator);
       }
     },
   }));

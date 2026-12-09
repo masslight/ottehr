@@ -11,6 +11,7 @@ import {
   formatPhoneForPdf,
 } from './sections/discharge-summary/patientInfo';
 import { composeRadiology, createRadiologySection } from './sections/discharge-summary/radiology';
+import { createReferralsSection } from './sections/referrals';
 import { composeUpcomingVisits, createUpcomingVisitsSection } from './sections/upcomingVisits';
 import {
   composeAdditionalQuestions,
@@ -50,6 +51,7 @@ import {
   composeProgressNoteVisitDetails,
   createProgressNoteVisitDetailsSection,
 } from './sections/visit-note/progressNoteVisitDetails';
+import { composeReferrals } from './sections/visit-note/referrals';
 import { composeReviewOfSystems, createReviewOfSystemsSection } from './sections/visit-note/reviewOfSystems';
 import { composeRosObservations, createRosObservationsSection } from './sections/visit-note/rosObservations';
 import { composeSignature, createSignatureSection } from './sections/visit-note/signature';
@@ -177,6 +179,7 @@ export const composeProgressNoteData: DataComposer<ProgressNoteInput, ProgressNo
       encounter,
       appointmentPackage,
     }),
+    referrals: composeReferrals({ referrals: input.referrals }),
     patientInstructions: composePlanData({
       allChartData,
       encounter,
@@ -286,6 +289,7 @@ export const progressNoteRenderConfig: PdfRenderConfig<ProgressNoteData> = {
     createDmeOrdersSection(),
     createPrescriptionsSection(),
     createPlanSection(),
+    createReferralsSection(),
     createUpcomingVisitsSection(),
     createFollowupCompletedSection(),
     createSignatureSection(),
@@ -296,7 +300,7 @@ export const progressNoteRenderConfig: PdfRenderConfig<ProgressNoteData> = {
  * Single render path for the visit/progress note: resolves the service category catalog, composes the
  * note data and renders it. Both the uploading (`createProgressNotePdf`) and the bytes-only
  * (`createProgressNotePdfBytes`) entry points go through here so the note can never drift between the
- * document stored on the visit and the copy merged into an outbound fax packet.
+ * document stored on the visit and the copy merged into an outbound document packet.
  */
 const renderProgressNote = async (
   input: ProgressNoteInput,
@@ -311,7 +315,7 @@ const renderProgressNote = async (
 /**
  * Renders the visit/progress note and returns the raw PDF bytes without uploading anything or
  * touching any DocumentReference. Used when the note has to be regenerated on the fly (e.g. for an
- * outbound fax packet of an unsigned visit) and must not become the canonical visit note.
+ * outbound document packet of an unsigned visit) and must not become the canonical visit note.
  */
 export const createProgressNotePdfBytes = async (
   input: ProgressNoteInput,

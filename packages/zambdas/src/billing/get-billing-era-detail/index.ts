@@ -30,19 +30,19 @@ import {
   fetchEraProcessingProvenances,
   fetchResourcesGrouped,
   isMatchedToClaim,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
   summarizeClaimPayments,
 } from '../claim-amounts';
 import { buildEraClaimRemit, eraContainedMemberId, eraPatientAccountNumber, resolveEraPayee } from '../era-remits';
 import { manualEraEntryFromFhir } from '../manual-era';
 import {
   createBillingClient,
-  createEraReadClient,
   fhirName,
   findById,
   findRef,
   getEraCheckNumber,
   getEraSource,
+  getEraTagNames,
   resolvePayersByRef,
   sortClaimInsurance,
 } from '../shared';
@@ -56,18 +56,13 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const params = validateWithSchema(GetEraDetailInputSchema, input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const eraReadClient = createEraReadClient(m2mToken, params.secrets);
 
-  const response = await performEffect(oystehr, eraReadClient, params);
+  const response = await performEffect(oystehr, params);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
-export async function performEffect(
-  oystehr: Oystehr,
-  eraReadClient: Oystehr,
-  params: GetEraDetailParams
-): Promise<EraDetailResponse> {
-  const bundle = await eraReadClient.fhir.search<PaymentReconciliation>({
+export async function performEffect(oystehr: Oystehr, params: GetEraDetailParams): Promise<EraDetailResponse> {
+  const bundle = await oystehr.fhir.search<PaymentReconciliation>({
     resourceType: 'PaymentReconciliation',
     params: [{ name: '_id', value: params.eraId }],
   });
@@ -76,7 +71,7 @@ export async function performEffect(
 
   // ClaimResponses linked to this ERA via its era-processing Provenance
   const claimResponses: ClaimResponse[] =
-    (await fetchClaimResponsesByPaymentReconciliations(eraReadClient, [pr])).get(params.eraId) ?? [];
+    (await fetchClaimResponsesByPaymentReconciliations(oystehr, [pr])).get(params.eraId) ?? [];
 
   // process-era PaymentReconciliations carry no paymentIssuer; fall back to the payer on the
   // ClaimResponses
@@ -187,7 +182,7 @@ export async function performEffect(
     const patient = findRef<Patient>(patients, claim.patient?.reference);
     const matched = !claim.id?.startsWith('unmatched');
 
-    const orderedResponses = sortClaimResponsesByRecency(claimResponses);
+    const orderedResponses = sortClaimResponsesByOldestFirst(claimResponses);
     // our own claim total for matched rows; an unmatched row's contained claim carries no total,
     // so fall back to the charge the payer reported (CLP03 / line charges) on the latest remit
     const billed =
@@ -257,6 +252,7 @@ export async function performEffect(
     x12: getExtension(pr, RAW_X12_EXTENSION_URL)?.valueString ?? '',
     claims: claimItems,
     attachments,
+    tags: getEraTagNames(pr),
     ...(manual ? { manualEntry: manualEraEntryFromFhir(pr, claimResponses, provenance) } : {}),
   };
 }

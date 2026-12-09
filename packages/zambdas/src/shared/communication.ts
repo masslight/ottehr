@@ -2,6 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import sendgrid from '@sendgrid/mail';
 import { Communication, Location, Patient, RelatedPerson } from 'fhir/r4b';
 import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
+import { OUTREACH_COMMUNICATION_CATEGORY_CODING, OUTREACH_EMAIL_MEDIUM_CODING } from 'utils/lib/fhir/chat';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getPatientContactEmail } from 'utils/lib/fhir/patient';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
@@ -44,6 +45,11 @@ async function fetchLocationSupportPhonesMap(oystehr: Oystehr): Promise<Record<s
   return buildLocationSupportPhonesMap(locations);
 }
 
+export interface EmailSendOptions {
+  /** Keep the link as written: SendGrid click tracking would rewrite it through a logged redirect. */
+  disableClickTracking?: boolean;
+}
+
 class EmailClient {
   private config: SendgridConfig;
   private secrets: Secrets | null;
@@ -73,7 +79,8 @@ class EmailClient {
     to: string | string[],
     template: T,
     templateData: DynamicTemplateDataRecord<T>,
-    attachments?: EmailAttachment[]
+    attachments?: EmailAttachment[],
+    options?: EmailSendOptions
   ): Promise<void> {
     const { templateIdSecretName } = template;
     let SENDGRID_EMAIL_BCC: string[] = [];
@@ -134,6 +141,9 @@ class EmailClient {
       bcc: SENDGRID_EMAIL_BCC.filter((item): item is string => !to.includes(item)),
       replyTo,
       templateId,
+      ...(options?.disableClickTracking && {
+        trackingSettings: { clickTracking: { enable: false, enableText: false } },
+      }),
       dynamic_template_data: {
         ...templateData,
         env: environmentSubjectPrepend,
@@ -254,8 +264,12 @@ class EmailClient {
     await this.sendEmail(to, this.config.templates.orderResultAlert, templateData);
   }
 
-  async sendGenericOutreachEmail(to: string | string[], templateData: GenericOutreachTemplateData): Promise<void> {
-    await this.sendEmail(to, this.config.templates.genericOutreach, templateData);
+  async sendGenericOutreachEmail(
+    to: string | string[],
+    templateData: GenericOutreachTemplateData,
+    options?: EmailSendOptions
+  ): Promise<void> {
+    await this.sendEmail(to, this.config.templates.genericOutreach, templateData, undefined, options);
   }
 }
 
@@ -518,25 +532,13 @@ export async function createOutreachEmailCommunication({
     status: 'completed',
     medium: [
       {
-        coding: [
-          {
-            system: 'https://terminology.hl7.org/6.0.2/ValueSet-v3-ParticipationMode.html',
-            code: 'EMAILWRIT',
-            display: 'email',
-          },
-        ],
+        coding: [OUTREACH_EMAIL_MEDIUM_CODING],
         text: 'email',
       },
     ],
     category: [
       {
-        coding: [
-          {
-            system: 'https://ottehr.com/CodeSystem/communication-category',
-            code: 'outreach',
-            display: 'Patient Outreach',
-          },
-        ],
+        coding: [OUTREACH_COMMUNICATION_CATEGORY_CODING],
       },
     ],
     subject: {

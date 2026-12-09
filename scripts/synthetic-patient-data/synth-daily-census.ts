@@ -16,7 +16,7 @@
 //
 //   npx env-cmd -f packages/zambdas/.env/demo.json npx tsx \
 //     scripts/synthetic-patient-data/synth-daily-census.ts \
-//     [--env demo] [--count 40] [--phase both|catchup|generate] [--dry] [--zambda-api URL]
+//     [--env demo] [--count 40] [--phase both|catchup|generate] [--dry] [--ensure-locations] [--zambda-api URL]
 
 import Oystehr from '@oystehr/sdk';
 import { spawn } from 'child_process';
@@ -52,13 +52,16 @@ import { absolutizeFixtures } from './shared/fixtures';
 import { type HarnessCommand, prepareHarnessCommand } from './shared/harness-bundle';
 import { createOystehrFromToken, mintAccessToken, need, searchAllPages } from './shared/oystehr-client';
 import { withRetry } from './shared/retry';
+import { ensureSynthLocations } from './shared/synth-locations';
 import { ensureSynthM2MInProcess } from './shared/synth-m2m';
+import { findGlobalTemplateLists } from './shared/templates';
 import { type ZambdaCtx, zambdaPost } from './shared/zambda';
 
 const ENV = arg('--env', 'demo');
 const COUNT = argInt('--count', { default: 40, min: 1 });
 const PHASE = arg('--phase', 'both'); // both | catchup | generate
 const DRY = flag('--dry');
+const ENSURE_LOCATIONS = flag('--ensure-locations');
 const CONCURRENCY = argInt('--concurrency', { default: 4, min: 1 });
 const ZAMBDA_API = arg('--zambda-api', process.env.ZAMBDA_API || 'http://localhost:3000/local');
 const HERE = __dirname;
@@ -863,56 +866,17 @@ async function main(): Promise<void> {
   const { at, o, projectId } = await auth();
 
   // ── Env readiness (runs every time, so the script adapts to any project) ──
-  // FATAL: in-person Locations + their Schedules, and ≥1 provider — without these
-  // no visit can be booked. NON-FATAL (warn): progress-note templates — missing
-  // ones make those archetypes' notes thin (the harness skips meds/labs/payers it
-  // can't resolve, so those are degrade-not-fail).
-  // Resolve each required Location by an exact NAME search — never a capped list fetch.
-  // A project with >100 Locations (e.g. a local project full of integration-test
-  // Locations) would otherwise hide the real "Los Angeles"/"New York" past the first
-  // page and falsely report them missing. FHIR `name` is a starts-with match, so filter
-  // to the exact, active Location.
-  for (const ln of IN_PERSON_LOCATIONS) {
-    const loc = (
-      await o.fhir.search({
-        resourceType: 'Location',
-        params: [
-          { name: 'name', value: ln },
-          { name: '_count', value: '20' },
-        ],
-      })
-    )
-      .unbundle()
-      .find((l: any) => l.name === ln && l.status !== 'inactive') as any;
-    if (!loc?.id) {
-      throw new Error(`Environment '${ENV}' is missing required in-person location: ${ln}.`);
-    }
-    const sched = (
-      await o.fhir.search({
-        resourceType: 'Schedule',
-        params: [
-          { name: 'actor', value: `Location/${loc.id}` },
-          { name: '_count', value: '1' },
-        ],
-      })
-    ).unbundle();
-    if (!sched.length)
-      throw new Error(`Environment '${ENV}': Location "${ln}" has no Schedule — slot booking would fail.`);
-  }
+  await ensureSynthLocations(o, {
+    create: ENSURE_LOCATIONS,
+    dry: DRY,
+    missingHint: `Environment '${ENV}': re-run with --ensure-locations to create/repair it.`,
+  });
   // Resolve attending/intake staff from THIS env's actual employees (portable).
   const staff = await resolveStaff(at, projectId);
   console.log(
     `[ready] env '${ENV}': locations + schedules OK, ${staff.providers.length} provider(s), ${staff.mas.length} intake employee(s).`
   );
-  // Templates warning (non-fatal). Paginate Lists filtering by the global-template code system.
-  const TEMPLATE_SYS = [
-    'https://fhir.ottehr.com/CodeSystem/global-template-in-person',
-    'https://fhir.ottehr.com/CodeSystem/global-template-telemed',
-  ];
-  const allLists = await searchAllPages<any>(o, 'List', []);
-  const tmplCount = allLists.filter((l: any) =>
-    (l.code?.coding ?? []).some((c: any) => TEMPLATE_SYS.includes(c.system))
-  ).length;
+  const tmplCount = (await findGlobalTemplateLists(o)).length;
   if (tmplCount === 0) {
     console.warn(
       `⚠ env '${ENV}' has no progress-note templates — templated archetypes will produce thin notes. Seed with copy-templates.ts.`

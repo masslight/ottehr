@@ -1,27 +1,31 @@
 import Oystehr from '@oystehr/sdk';
 import { Medication, MedicationAdministration, Organization, Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { codeableConcept, getCoding } from 'utils/lib/fhir/helpers';
+import { codeableConcept, getCoding, sanitizeStringForFhirCode } from 'utils/lib/fhir/helpers';
 import { searchMedicationLocation, searchRouteByCode } from 'utils/lib/fhir/medication-administration';
 import { getFullName } from 'utils/lib/fhir/patient';
 import { ottehrExtensionUrl } from 'utils/lib/fhir/systemUrls';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
   CVX_CODE_SYSTEM_URL,
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   MEDICATION_ADMINISTRATION_ROUTES_CODES_SYSTEM,
   MEDICATION_ADMINISTRATION_UNITS_SYSTEM,
+  MEDICATION_IDENTIFIER_NAME_SYSTEM,
+  MEDICATION_TYPE_SYSTEM,
   MVX_CODE_SYSTEM_URL,
   PRACTITIONER_ORDERED_BY_MEDICATION_CODE,
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
   VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
+import { CvxVaccine } from 'utils/lib/types/data/immunization/vaccine-codes';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
-import { createMedicationCopy } from '../create-update-medication-order/helpers';
 
 export const CONTAINED_MEDICATION_ID = 'medication';
 export const CONTAINED_EMERGENCY_CONTACT_ID = 'emergencyContact';
@@ -50,34 +54,24 @@ export async function updateOrderDetails(
   )?.valueString;
 
   if (medication.id !== currentMedicationId) {
-    const medicationResource = await oystehr.fhir.get<Medication>({
-      resourceType: 'Medication',
-      id: medication.id,
-    });
-    const medicationLocalCopy = createMedicationCopy(medicationResource, {});
-    if (medicationLocalCopy.extension == null) {
-      medicationLocalCopy.extension = [];
+    const vaccine = findCvxVaccine(medication.id);
+    if (!vaccine) {
+      throw INVALID_INPUT_ERROR(
+        `"${medication.name || medication.id}" is not in the vaccine list, pick another vaccine`
+      );
     }
-    medicationLocalCopy.extension.push({
-      url: IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL,
-      valueString: medication.id,
-    });
     medicationAdministration.medicationReference = { reference: '#' + CONTAINED_MEDICATION_ID };
-    medicationAdministration.contained = [
-      {
-        ...medicationLocalCopy,
-        id: CONTAINED_MEDICATION_ID,
-      },
-    ];
+    medicationAdministration.contained = [makeVaccineMedication(vaccine)];
   }
 
   const containedMed = getContainedMedication(medicationAdministration);
+  const manufacturerName = manufacturer?.trim();
   if (containedMed) {
-    if (manufacturer) {
+    if (manufacturerName) {
       const manufacturerOrg: Organization = {
         resourceType: 'Organization',
         id: CONTAINED_MANUFACTURER_ORG_ID,
-        name: manufacturer,
+        name: manufacturerName,
       };
       medicationAdministration.contained = [
         ...(medicationAdministration.contained ?? []).filter((r) => r.id !== CONTAINED_MANUFACTURER_ORG_ID),
@@ -130,7 +124,7 @@ export async function updateOrderDetails(
           ],
         }
       : undefined,
-    text: instructions,
+    text: instructions?.trim() || undefined,
   };
 
   const orderedProviderResource = await oystehr.fhir.get<Practitioner>({
@@ -161,12 +155,41 @@ export async function updateOrderDetails(
   ];
 }
 
+export function makeVaccineMedication(vaccine: CvxVaccine): Medication {
+  return {
+    resourceType: 'Medication',
+    id: CONTAINED_MEDICATION_ID,
+    identifier: [
+      { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+      { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: vaccine.name },
+    ],
+    code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: vaccine.cvx, display: vaccine.fullName }] },
+    extension: [{ url: IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL, valueString: vaccine.cvx }],
+  };
+}
+
+/** A list vaccine's own CVX code, or the one recorded on an order placed before the CVX list. */
+export function getOrderVaccineCvx(medication: Medication): string | undefined {
+  const vaccineId = medication.extension?.find((e) => e.url === IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL)
+    ?.valueString;
+  const listedVaccine = findCvxVaccine(vaccineId);
+  if (listedVaccine) return listedVaccine.cvx;
+  for (const extension of medication.extension ?? []) {
+    if (extension.url !== VACCINE_ADMINISTRATION_CODES_EXTENSION_URL) continue;
+    const recorded = getCoding(extension.valueCodeableConcept, CVX_CODE_SYSTEM_URL)?.code;
+    if (recorded) return recorded;
+  }
+  return undefined;
+}
+
 export function updateVaccineMedicationDetails(
   medication: Medication,
   administrationDetails: InputImmunizationOrderAdministrationDetails
 ): void {
-  const { lot, expDate, mvx, cvx, ndc, cptCodes, visGivenDate } = administrationDetails;
-  medication.batch = lot || expDate ? { lotNumber: lot, expirationDate: expDate } : undefined;
+  const { lot, expDate, mvx, ndc, cptCodes, visGivenDate } = administrationDetails;
+  // read before the codes are rewritten: an order placed before the vaccine list keeps its recorded code
+  const cvx = getOrderVaccineCvx(medication);
+  medication.batch = lot || expDate ? { lotNumber: lot || undefined, expirationDate: expDate || undefined } : undefined;
   medication.extension = (medication.extension ?? []).filter(
     (ext) =>
       ext.url !== VACCINE_ADMINISTRATION_CODES_EXTENSION_URL &&
@@ -220,7 +243,7 @@ export function applyOrderAdministrationDetails(
   ];
 }
 
-// Validates dates and trims codes in place
+// Validates dates and normalises lot and codes in place
 export function validateAdministrationDetailsValues(
   administrationDetails: InputImmunizationOrderAdministrationDetails | undefined
 ): void {
@@ -237,10 +260,11 @@ export function validateAdministrationDetailsValues(
       throw INVALID_INPUT_ERROR(`Invalid ${label}, "${value}" is not a valid date`);
     }
   }
-  for (const field of ['mvx', 'cvx', 'ndc'] as const) {
+  for (const field of ['mvx', 'ndc'] as const) {
     const value = administrationDetails[field];
-    if (value) administrationDetails[field] = value.trim();
+    if (value) administrationDetails[field] = sanitizeStringForFhirCode(value) || undefined;
   }
+  if (administrationDetails.lot) administrationDetails.lot = administrationDetails.lot.trim() || undefined;
 }
 
 export function validateOrderDetails(orderDetails: any): string[] {

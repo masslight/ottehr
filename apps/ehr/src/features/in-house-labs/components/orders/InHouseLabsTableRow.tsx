@@ -163,7 +163,7 @@ const InHouseLabResultCell = ({ labOrderData }: InHouseLabResultCellProps): Reac
     <ResultCell
       isAbnormal={result.interpretationCode === OBSERVATION_CODES.ABNORMAL}
       resultString={units ? `${result.entry} ${units}` : result.entry}
-      referenceRangeString={units ? `${referenceRange} ${units}` : referenceRange}
+      referenceRangeString={units && referenceRange ? `${referenceRange} ${units}` : referenceRange}
     />
   );
 };

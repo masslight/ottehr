@@ -1,20 +1,22 @@
 import Oystehr, { User } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, Communication, DocumentReference, Practitioner, Task } from 'fhir/r4b';
+import { Appointment, Communication, DocumentReference, Practitioner, ServiceRequest, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { OUTBOUND_DELIVERY_RETRY_IDENTIFIER_SYSTEM } from 'utils/lib/fhir/constants';
+import { OUTBOUND_DELIVERY_INPUT_CODES, OUTBOUND_DELIVERY_RETRY_IDENTIFIER_SYSTEM } from 'utils/lib/fhir/constants';
 import { getAddressStringForScheduleResource } from 'utils/lib/fhir/helpers';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import {
   getOutboundDeliveryAttemptStatus,
   getOutboundDeliveryChannel,
-  getOutboundDeliveryFaxPacketSnapshot,
+  getOutboundDeliveryInput,
+  getOutboundDeliveryPacketSnapshot,
   getOutboundDeliveryRecipientSnapshot,
+  isDocumentLinkAttempt,
   makeOutboundDeliveryAttempt,
 } from 'utils/lib/fhir/outbound-delivery';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
-import { removePrefix } from 'utils/lib/helpers/helpers';
+import { isReferralServiceRequest } from 'utils/lib/fhir/referral';
 import { getPresignedURL } from 'utils/lib/helpers/presigned-file-url/helpers';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
@@ -27,12 +29,14 @@ import { VISIT_NOTE_SUMMARY_CODE } from 'utils/lib/types/data/paperwork/paperwor
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { checkOrCreateM2MClientToken, requireUserWithRole } from '../../shared/auth';
 import { getEmailClient } from '../../shared/communication';
+import { assertReferralFaxable } from '../../shared/document-packet/resolve-packet-source';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import {
   createOutboundDeliveryAttemptIdempotently,
   requireOutboundDeliveryValue,
 } from '../../shared/outbound-delivery';
 import { getAppointmentAndRelatedResources } from '../../shared/pdf/visit-details-pdf/get-video-resources';
+import { markReferralSent } from '../../shared/referrals/mark-referral-sent';
 import { deliverFaxAttempt, SendFaxAttemptInput } from '../../shared/send-fax-attempt';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -67,6 +71,7 @@ export async function performEffect(
   if (await hasRetryChild(parameters.attemptId, oystehr)) {
     throw new Error('This delivery attempt has already been retried');
   }
+  if (channel === 'fax') await assertBasedOnReferralFaxable(original, oystehr);
 
   const emailClient = channel === 'email' ? getEmailClient(parameters.secrets, oystehr) : undefined;
   if (channel === 'email') {
@@ -81,9 +86,9 @@ export async function performEffect(
     getIdFromReference(original.for?.reference, 'Patient'),
     'patient reference'
   );
-  const appointmentId = removePrefix('Appointment/', original.focus?.reference ?? '') || undefined;
+  const appointmentId = getIdFromReference(original.focus?.reference, 'Appointment');
   const recipient = getOutboundDeliveryRecipientSnapshot(original);
-  const faxPacket = getOutboundDeliveryFaxPacketSnapshot(original);
+  const packetSnapshot = getOutboundDeliveryPacketSnapshot(original);
   const recipientAddress = requireOutboundDeliveryValue(recipient.address, 'recipient address');
   const recipientName = recipient.name;
   const documentReference = await resolveDocumentReference(original, appointmentId, oystehr);
@@ -98,6 +103,9 @@ export async function performEffect(
 
   let retried: Task;
   if (channel === 'fax') {
+    const basedOnReference = original.basedOn?.[0]?.reference;
+    const basedOnVersionId = getOutboundDeliveryInput(original, OUTBOUND_DELIVERY_INPUT_CODES.basedOnVersion)
+      ?.valueString;
     const organizationId = getSecret(SecretsKeys.ORGANIZATION_ID, parameters.secrets);
     const faxInput: SendFaxAttemptInput = {
       appointmentId,
@@ -110,8 +118,8 @@ export async function performEffect(
       recipientName,
       recipientOrganization: recipient.organization,
       recipientPhone: recipient.phone,
-      faxPacketPageCount: faxPacket.pageCount,
-      faxPacketParts: faxPacket.parts,
+      packetPageCount: packetSnapshot.pageCount,
+      packetParts: packetSnapshot.parts,
       parentAttemptId: originalId,
       senderId: user.id,
     };
@@ -125,12 +133,14 @@ export async function performEffect(
         recipientName,
         recipientOrganization: recipient.organization,
         recipientPhone: recipient.phone,
-        faxPacketPageCount: faxPacket.pageCount,
-        faxPacketParts: faxPacket.parts,
+        packetPageCount: packetSnapshot.pageCount,
+        packetParts: packetSnapshot.parts,
         documentReferenceId,
         requesterReference,
         senderOrganizationReference: `Organization/${organizationId}`,
         parentAttemptId: originalId,
+        basedOnReference,
+        basedOnVersionId,
         senderId: user.id,
         senderDisplay,
       }),
@@ -138,6 +148,8 @@ export async function performEffect(
     );
     if (claim.status === 'existing') throw new Error('This delivery attempt has already been retried');
     retried = await deliverFaxAttempt(faxInput, oystehr, claim.attempt);
+    const referralId = getIdFromReference(basedOnReference, 'ServiceRequest');
+    if (referralId) await markReferralSent(referralId, basedOnVersionId, oystehr);
   } else {
     if (!emailClient) throw new Error('Visit note email client was not initialized');
     const emailAppointmentId = requireOutboundDeliveryValue(appointmentId, 'appointment reference');
@@ -193,6 +205,13 @@ export async function performEffect(
   return { attemptId: retried.id };
 }
 
+async function assertBasedOnReferralFaxable(task: Task, oystehr: Oystehr): Promise<void> {
+  const referralId = getIdFromReference(task.basedOn?.[0]?.reference, 'ServiceRequest');
+  if (!referralId) return;
+  const serviceRequest = await oystehr.fhir.get<ServiceRequest>({ resourceType: 'ServiceRequest', id: referralId });
+  if (isReferralServiceRequest(serviceRequest)) assertReferralFaxable(serviceRequest);
+}
+
 export async function hasRetryChild(attemptId: string, oystehr: Oystehr): Promise<boolean> {
   const bundle = await oystehr.fhir.search<Task>({
     resourceType: 'Task',
@@ -205,6 +224,8 @@ export async function hasRetryChild(attemptId: string, oystehr: Oystehr): Promis
 }
 
 export async function isRetryable(task: Task, channel: 'fax' | 'email', oystehr: Oystehr): Promise<boolean> {
+  // A failed link email is usually a bad address; it is sent again from the Send dialog, not retried.
+  if (isDocumentLinkAttempt(task)) return false;
   if (channel === 'email') return task.status === 'failed';
   const communicationId = getOutboundDeliveryRecipientSnapshot(task).communicationId;
   if (!communicationId) return task.status === 'failed';

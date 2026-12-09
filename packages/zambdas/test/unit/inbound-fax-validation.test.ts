@@ -55,6 +55,15 @@ describe('File Inbound Fax - validateRequestParameters', () => {
     expect(result.secrets).toBeNull();
   });
 
+  test('passes a referral id through only when it is a UUID', () => {
+    const referralId = '850e8400-e29b-41d4-a716-446655440000';
+    expect(validateFileParams(createMockZambdaInput({ ...validBody, referralId })).referralId).toBe(referralId);
+    expect(validateFileParams(createMockZambdaInput(validBody)).referralId).toBeUndefined();
+
+    const error = catchApiError(() => validateFileParams(createMockZambdaInput({ ...validBody, referralId: 'nope' })));
+    expect(error.code).toBe(APIErrorCode.INVALID_INPUT);
+  });
+
   test('should throw structured error when body is missing', () => {
     const error = catchApiError(() => validateFileParams(emptyBodyInput));
     expect(error.code).toBe(APIErrorCode.MISSING_REQUEST_BODY);
@@ -87,6 +96,33 @@ describe('File Inbound Fax - validateRequestParameters', () => {
   test('should not require pdfUrl', () => {
     const input = createMockZambdaInput(validBody);
     expect(() => validateFileParams(input)).not.toThrow();
+  });
+
+  test('should pass through the optional visit and review task assignee', () => {
+    const assignee = { id: 'prac-1', name: 'Samwise Gamgee' };
+    const result = validateFileParams(
+      createMockZambdaInput({ ...validBody, encounterId: 'enc-1', reviewTaskAssignee: assignee })
+    );
+
+    expect(result.encounterId).toBe('enc-1');
+    expect(result.reviewTaskAssignee).toEqual(assignee);
+  });
+
+  test('should leave the visit and review task unset when omitted', () => {
+    const result = validateFileParams(createMockZambdaInput(validBody));
+
+    expect(result.encounterId).toBeUndefined();
+    expect(result.reviewTaskAssignee).toBeUndefined();
+  });
+
+  test.each([
+    ['a non-string encounterId', { encounterId: 42 }],
+    ['an empty encounterId', { encounterId: '' }],
+    ['a review task assignee without a name', { reviewTaskAssignee: { id: 'prac-1' } }],
+    ['a review task assignee that is not an object', { reviewTaskAssignee: 'prac-1' }],
+  ])('should reject %s', (_, extra) => {
+    const error = catchApiError(() => validateFileParams(createMockZambdaInput({ ...validBody, ...extra })));
+    expect(error.code).toBe(APIErrorCode.INVALID_INPUT);
   });
 });
 

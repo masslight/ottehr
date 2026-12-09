@@ -26,6 +26,7 @@ import {
 import { DmeOrderDTO } from 'utils/lib/types/api/dme.types';
 import { ProviderDetails } from 'utils/lib/types/api/encounter.types';
 import { ExternalLabOrderResult, InHouseLabResult as InHouseLabResultPdfData } from 'utils/lib/types/api/lab';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
 import { PatientPaymentDTO } from 'utils/lib/types/api/patient-payment-types';
 import { OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
 import { QuantityDataEntryComponent } from 'utils/lib/types/data/in-house/in-house.types';
@@ -33,6 +34,7 @@ import { SupportedObsImgAttachmentTypes } from 'utils/lib/types/data/labs/labs.c
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
 import { StandaloneFormDTO } from 'utils/lib/types/data/practice-managed-questionnaires/practice-managed-questionnaire.types';
 import { testDataForOrderForm } from '../../ehr/lab/external/submit-lab-order/helpers';
+import { EncounterReferral } from '../referrals/load-encounter-referrals';
 import { UpcomingFollowUp } from './get-upcoming-follow-ups';
 import { Column, PdfInfo } from './pdf-utils';
 import { AllChartData, FullAppointmentResourcePackage } from './visit-details-pdf/types';
@@ -180,6 +182,8 @@ interface LabsData {
 export type OrderFormInsuranceInfo = {
   insuranceRank: number;
   insuredName?: string;
+  insuredDOB?: string;
+  relationToInsured?: string;
   insuredAddress?: string;
   insuranceName?: string;
   insuranceAddress?: string;
@@ -633,6 +637,10 @@ export interface DmeOrdersData extends PdfData {
   dmeOrders: { itemName: string; lines: string[] }[];
 }
 
+export interface ReferralsData extends PdfData {
+  referrals: { title: string; lines: string[] }[];
+}
+
 export interface ContactInfo extends PdfData {
   streetAddress: string;
   addressLineOptional: string;
@@ -710,6 +718,16 @@ interface Payment {
 
 export interface PatientPaymentsInfo extends PdfData {
   payments: Payment[];
+}
+
+export interface EligibilityRowGroup {
+  title?: string;
+  rows: { label: string; value: string }[];
+}
+
+export interface EligibilityInfo extends PdfData {
+  groups: EligibilityRowGroup[];
+  unavailable?: boolean;
 }
 
 export interface ResponsiblePartyInfo extends PdfData {
@@ -804,6 +822,7 @@ export interface VisitDetailsInput {
   consents: Consent[];
   questionnaireResponse?: QuestionnaireResponse;
   payments: PatientPaymentDTO[];
+  coverageChecks: CoverageCheckWithDetails[] | undefined;
   serviceCategories?: ServiceCategoryCatalogEntry[];
 }
 
@@ -888,9 +907,17 @@ export interface PatientPaymentsDataInput {
   payments: PatientPaymentDTO[];
 }
 
+export interface EligibilityDataInput {
+  coverages: OrderedCoveragesWithSubscribers;
+  insurances: InsuranceInfo;
+  coverageChecks: CoverageCheckWithDetails[] | undefined;
+  timezone: string;
+}
+
 export interface UploadMetadata {
   patientId: string;
   fileName: string;
+  title?: string;
   bucketName: string;
   /** Reuse one object per patient instead of writing a new timestamped one. */
   stableKey?: boolean;
@@ -978,10 +1005,12 @@ export interface VitalsDataInDischargeSummary extends PdfData {
     oxygenSat?: string;
     weight?: string;
     height?: string;
+    headCircumference?: string;
     bmi?: string;
     vision?: string;
     dotVisionScreening?: string[];
     lastMenstrualPeriod?: string;
+    notes?: string[];
   };
 }
 
@@ -1006,6 +1035,7 @@ export interface DischargeSummaryData extends PdfData {
   patientInstructions?: PatientInstructionsData;
   educationDocuments?: EducationDocumentsData;
   disposition: DispositionData;
+  referrals?: ReferralsData;
   physician: PhysicianData;
   workSchoolExcuse?: WorkSchoolExcuseData;
   upcomingVisits: UpcomingVisitsData;
@@ -1028,6 +1058,7 @@ export interface VisitDetailsData extends PdfData {
   documents: Documents;
   pharmacy: pharmacyInfo;
   paymentHistory: PatientPaymentsInfo;
+  eligibility: EligibilityInfo;
 }
 export interface GetPaymentDataResponse {
   chargeUuid: string;
@@ -1077,6 +1108,7 @@ export interface ProgressNoteInput {
   serviceCategories?: ServiceCategoryCatalogEntry[];
   erxPharmacies?: Record<string, ErxGetPharmacyResponse>;
   dmeOrders?: DmeOrderDTO[];
+  referrals?: EncounterReferral[];
   signatures?: ProgressNoteSignatures;
   signed?: boolean;
   /** This visit's responses to practice forms that belong in the note (Screening and Questionnaires). */
@@ -1116,6 +1148,7 @@ export interface ProgressNoteData extends PdfData {
   dmeOrders: DmeOrdersData;
   prescriptions: Prescriptions;
   plan: PlanData;
+  referrals: ReferralsData;
   followupCompleted: FollowupCompleted;
   upcomingVisits: UpcomingVisitsData;
   signature: SignatureData;
@@ -1134,6 +1167,7 @@ export interface DischargeSummaryInput {
   serviceCategories?: ServiceCategoryCatalogEntry[];
   erxPharmacies?: Record<string, ErxGetPharmacyResponse>;
   dmeOrders?: DmeOrderDTO[];
+  referrals?: EncounterReferral[];
 }
 
 export interface DischargeSummaryData extends PdfData {
@@ -1153,19 +1187,20 @@ export interface DischargeSummaryData extends PdfData {
   patientInstructions?: PatientInstructionsData;
   educationDocuments?: EducationDocumentsData;
   disposition: DispositionData;
+  referrals?: ReferralsData;
   physician: PhysicianData;
   workSchoolExcuse?: WorkSchoolExcuseData;
   upcomingVisits: UpcomingVisitsData;
   documentsAttached?: boolean;
 }
 /**
- * Data for the generated first page of an outbound fax packet.
+ * Data for the generated first page of an outbound document packet.
  */
 /**
  * Who and what the cover sheet is about. The visit fields are absent for packets that do not belong
  * to a single visit (a whole medical record, or one document from the patient's Docs table).
  */
-export interface FaxCoverSheetSubject {
+export interface PacketCoverSheetSubject {
   /** "Black, Oliver" */
   patientName: string;
   /** MRN or patient uuid — printed as PID. */
@@ -1178,8 +1213,9 @@ export interface FaxCoverSheetSubject {
   visitTypeLabel?: string;
 }
 
-export interface FaxCoverSheetData extends PdfData {
-  recipient: { name?: string; organization?: string; faxNumber: string; phoneNumber?: string };
+export interface PacketCoverSheetData extends PdfData {
+  /** Exactly one of `faxNumber` / `email` is set, matching the recipient's delivery channel. */
+  recipient: { name?: string; organization?: string; faxNumber?: string; email?: string; phoneNumber?: string };
   sender: {
     practitionerName: string;
     npi?: string;
@@ -1188,7 +1224,7 @@ export interface FaxCoverSheetData extends PdfData {
     phoneNumber?: string;
     faxNumber?: string;
   };
-  subject: FaxCoverSheetSubject;
+  subject: PacketCoverSheetSubject;
   /** Total pages of the merged packet, cover sheet included. */
   totalPages: number;
   /** Already formatted "MM/DD/YYYY  hh:mm A". */

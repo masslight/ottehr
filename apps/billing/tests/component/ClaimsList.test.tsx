@@ -1,11 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
 import { AR_STAGE, emptyClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
+import { CLAIMS_LIST_COLUMNS_BY_ID, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
+import { shownClaimsListColumnIds } from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ClaimsList from '../../src/pages/ClaimsList';
+import { findRowCheckboxFor, rowCheckboxFor, sortButton } from './dataTableQueries';
 
 const {
   searchBillingClaimsMock,
@@ -17,6 +21,9 @@ const {
   downloadTextFileMock,
   searchBillingPatientsMock,
   searchBillingServicesMock,
+  checkBillingNioInvoiceMock,
+  searchBillingTagsMock,
+  searchBillingProcedureCodesMock,
   mockOystehrZambda,
 } = vi.hoisted(() => ({
   searchBillingClaimsMock: vi.fn(),
@@ -28,6 +35,9 @@ const {
   downloadTextFileMock: vi.fn(),
   searchBillingPatientsMock: vi.fn().mockResolvedValue({ patients: [] }),
   searchBillingServicesMock: vi.fn().mockResolvedValue({ services: [] }),
+  checkBillingNioInvoiceMock: vi.fn(),
+  searchBillingTagsMock: vi.fn().mockResolvedValue({ tags: [] }),
+  searchBillingProcedureCodesMock: vi.fn().mockResolvedValue({ codes: [] }),
   mockOystehrZambda: {},
 }));
 
@@ -42,7 +52,9 @@ vi.mock('../../src/api/api', () => ({
   searchBillingCustomInsuranceOrgs: vi.fn().mockResolvedValue({ organizations: [] }),
   // Preloaded on mount — without this export the load explodes after the test body has finished.
   searchBillingServices: searchBillingServicesMock,
-  searchBillingTags: vi.fn().mockResolvedValue({ tags: [] }),
+  searchBillingTags: searchBillingTagsMock,
+  checkBillingNioInvoice: checkBillingNioInvoiceMock,
+  searchBillingProcedureCodes: searchBillingProcedureCodesMock,
 }));
 
 // mockOystehrZambda is a stable reference, like the real store-backed hook returns — a fresh object on
@@ -61,12 +73,13 @@ vi.mock('notistack', () => ({
   SnackbarProvider: ({ children }: { children?: ReactNode }) => children ?? null,
 }));
 
-vi.mock('../../src/components/BillingDataGrid', () => ({
-  dataGridSlots: (props?: { onExportCsv?: () => void; exporting?: boolean }) => ({ exportSlot: props }),
-  dataGridSx: {},
+const { useInvoicingInBillingAppMock } = vi.hoisted(() => ({
+  useInvoicingInBillingAppMock: vi.fn(() => true),
 }));
 
-vi.mock('../../src/hooks/useInvoicingInBillingApp', () => ({ useInvoicingInBillingApp: () => true }));
+vi.mock('../../src/hooks/useInvoicingInBillingApp', () => ({
+  useInvoicingInBillingApp: useInvoicingInBillingAppMock,
+}));
 
 vi.mock('../../src/components/SendInvoiceDialog', () => ({
   SendInvoiceDialog: ({ claim, onSent }: { claim: BillingClaimItem; onSent: () => void }) => (
@@ -79,75 +92,23 @@ vi.mock('../../src/components/SendInvoiceDialog', () => ({
   ),
 }));
 
+vi.mock('../../src/components/NioInvoiceDialog', () => ({
+  NioInvoiceDialog: ({ claimIds, onCreated }: { claimIds: string[]; onCreated: () => void }) => (
+    <div role="dialog" aria-label="Create NIO Invoice">
+      {claimIds.join(',')}
+      <button type="button" onClick={onCreated}>
+        Created
+      </button>
+    </div>
+  ),
+}));
+
 vi.mock('../../src/utils/pollExportTask', () => ({
   pollExportTask: pollExportTaskMock,
 }));
 
 vi.mock('../../src/utils/downloadFile', () => ({
   downloadTextFile: downloadTextFileMock,
-}));
-
-// DataGridPro doesn't render rows under jsdom (no layout/ResizeObserver). Replace it with a minimal
-// stand-in that renders one checkbox per row honoring isRowSelectable — enough to exercise the page's
-// selection → submit wiring without depending on MUI's virtualization.
-vi.mock('@mui/x-data-grid-pro', () => ({
-  useGridApiRef: () => ({ current: null }),
-  DataGridPro: ({
-    rows,
-    isRowSelectable,
-    rowSelectionModel = [],
-    onRowSelectionModelChange,
-    paginationModel,
-    onPaginationModelChange,
-    onSortModelChange,
-    slots,
-  }: {
-    rows: BillingClaimItem[];
-    isRowSelectable?: (params: { row: BillingClaimItem }) => boolean;
-    rowSelectionModel?: (string | number)[];
-    onRowSelectionModelChange?: (model: (string | number)[]) => void;
-    paginationModel?: { page: number; pageSize: number };
-    onPaginationModelChange?: (model: { page: number; pageSize: number }) => void;
-    onSortModelChange?: (model: { field: string; sort: 'asc' | 'desc' }[]) => void;
-    slots?: { exportSlot?: { onExportCsv?: () => void; exporting?: boolean } };
-  }) => (
-    <div>
-      {slots?.exportSlot?.onExportCsv && (
-        <button type="button" onClick={slots.exportSlot.onExportCsv} disabled={slots.exportSlot.exporting}>
-          Export
-        </button>
-      )}
-      {rows.map((row) => (
-        <input
-          key={row.id}
-          type="checkbox"
-          aria-label={`select ${row.patientName}`}
-          disabled={isRowSelectable ? !isRowSelectable({ row }) : false}
-          checked={rowSelectionModel.includes(row.id)}
-          onChange={(e) =>
-            onRowSelectionModelChange?.(
-              e.target.checked ? [...rowSelectionModel, row.id] : rowSelectionModel.filter((id) => id !== row.id)
-            )
-          }
-        />
-      ))}
-      <button
-        type="button"
-        aria-label="next page"
-        onClick={() =>
-          onPaginationModelChange?.({
-            page: (paginationModel?.page ?? 0) + 1,
-            pageSize: paginationModel?.pageSize ?? 25,
-          })
-        }
-      >
-        next page
-      </button>
-      <button type="button" onClick={() => onSortModelChange?.([{ field: 'billed', sort: 'desc' }])}>
-        sort by billed
-      </button>
-    </div>
-  ),
 }));
 
 const makeRow = (
@@ -187,10 +148,19 @@ const makeRow = (
 });
 
 function renderList(): void {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
   render(
-    <MemoryRouter>
-      <ClaimsList />
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <ClaimsList />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -229,14 +199,14 @@ describe('ClaimsList — submit claims', () => {
     });
     renderList();
 
-    const insurable = await screen.findByLabelText('select Insurable Patient');
-    const selfPay = screen.getByLabelText('select Self-Pay Patient');
-    const adjudicated = screen.getByLabelText('select Adjudicated');
+    const insurable = await findRowCheckboxFor('Insurable Patient');
+    const selfPay = rowCheckboxFor('Self-Pay Patient');
+    const adjudicated = rowCheckboxFor('Adjudicated');
     expect(insurable).toBeEnabled();
     expect(selfPay).toBeEnabled();
     expect(adjudicated).toBeEnabled();
     // A row no engine applies to (Patient AR with coverage) stays unselectable.
-    expect(screen.getByLabelText('select Covered Patient AR')).toBeDisabled();
+    expect(rowCheckboxFor('Covered Patient AR')).toBeDisabled();
 
     fireEvent.click(insurable);
     fireEvent.click(selfPay);
@@ -266,7 +236,7 @@ describe('ClaimsList — submit claims', () => {
     runBillingRulesEngineMock.mockRejectedValue(new Error('kickoff failed'));
     renderList();
 
-    fireEvent.click(await screen.findByLabelText('select Insurable Patient'));
+    fireEvent.click(await findRowCheckboxFor('Insurable Patient'));
     fireEvent.click(await screen.findByRole('button', { name: 'Run Rules (1)' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Run Rules' }));
 
@@ -284,10 +254,10 @@ describe('ClaimsList — submit claims', () => {
     });
     renderList();
 
-    fireEvent.click(await screen.findByLabelText('select Insurable Patient'));
+    fireEvent.click(await findRowCheckboxFor('Insurable Patient'));
     expect(await screen.findByRole('button', { name: 'Run Rules (1)' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'next page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
 
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Run Rules \(/ })).not.toBeInTheDocument());
   });
@@ -308,13 +278,13 @@ describe('ClaimsList — send invoice', () => {
     });
     renderList();
 
-    fireEvent.click(await screen.findByLabelText('select New Patient'));
+    fireEvent.click(await findRowCheckboxFor('New Patient'));
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
     const sendInvoice = screen.getByRole('menuitem', { name: 'Send Patient Invoice' });
     expect(sendInvoice).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByLabelText('select Ready Patient'));
+    fireEvent.click(rowCheckboxFor('Ready Patient'));
     expect(sendInvoice).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByLabelText('select New Patient'));
+    fireEvent.click(rowCheckboxFor('New Patient'));
     fireEvent.click(sendInvoice);
 
     const dialog = await screen.findByRole('dialog', { name: 'Send Invoice' });
@@ -323,6 +293,169 @@ describe('ClaimsList — send invoice', () => {
 
     await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('dialog', { name: 'Send Invoice' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ClaimsList — create NIO invoice', () => {
+  const nioRow = (id: string, patientName: string): BillingClaimItem => ({
+    ...makeRow(id, patientName, AR_STAGE.nonInsurancePayer, 'non-insurance-payer-pre-invoice'),
+    statuses: {
+      ...emptyClaimStatusValues(),
+      arStage: AR_STAGE.nonInsurancePayer,
+      nonInsuranceArStatus: 'ready-to-invoice',
+    },
+  });
+
+  beforeEach(() => {
+    useInvoicingInBillingAppMock.mockReturnValue(true);
+    checkBillingNioInvoiceMock.mockReset();
+    searchBillingClaimsMock.mockReset().mockResolvedValue({
+      claims: [nioRow('c-1', 'First Patient'), nioRow('c-2', 'Second Patient')],
+      total: 2,
+    });
+  });
+
+  it('keeps Create NIO Invoice disabled with the broken rule until the server confirms the claims', async () => {
+    checkBillingNioInvoiceMock.mockResolvedValue({
+      invoiceable: false,
+      reason: 'All claims must have the same service facility',
+    });
+    renderList();
+
+    const first = await findRowCheckboxFor('First Patient');
+    fireEvent.click(first);
+    const second = rowCheckboxFor('Second Patient');
+    fireEvent.click(second);
+    const actions = screen.getByRole('button', { name: 'Actions' });
+    fireEvent.click(actions);
+
+    const createInvoice = screen.getByRole('menuitem', { name: 'Create NIO Invoice' });
+    expect(createInvoice).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() =>
+      expect(checkBillingNioInvoiceMock).toHaveBeenCalledWith(mockOystehrZambda, {
+        claimIds: ['c-1', 'c-2'],
+      })
+    );
+    const user = userEvent.setup();
+    await user.hover(createInvoice.parentElement!);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('All claims must have the same service facility.');
+    expect(createInvoice).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('spins on Create NIO Invoice while the claims are checked', async () => {
+    let resolveCheck: (result: { invoiceable: boolean }) => void = () => {};
+    checkBillingNioInvoiceMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCheck = resolve;
+      })
+    );
+    renderList();
+
+    const first = await findRowCheckboxFor('First Patient');
+    fireEvent.click(first);
+    const actions = screen.getByRole('button', { name: 'Actions' });
+    fireEvent.click(actions);
+
+    const checking = screen.getByRole('menuitem', { name: 'Create NIO Invoice' });
+    expect(within(checking).getByRole('progressbar', { hidden: true })).toBeInTheDocument();
+
+    resolveCheck({
+      invoiceable: true,
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Create NIO Invoice' })).not.toHaveAttribute('aria-disabled')
+    );
+    const checked = screen.getByRole('menuitem', { name: 'Create NIO Invoice' });
+    expect(within(checked).queryByRole('progressbar', { hidden: true })).not.toBeInTheDocument();
+  });
+
+  it('opens the invoice dialog for claims that can be invoiced and reloads the claims once it is created', async () => {
+    checkBillingNioInvoiceMock.mockResolvedValue({
+      invoiceable: true,
+    });
+    renderList();
+
+    const first = await findRowCheckboxFor('First Patient');
+    fireEvent.click(first);
+    const second = rowCheckboxFor('Second Patient');
+    fireEvent.click(second);
+    const actions = screen.getByRole('button', { name: 'Actions' });
+    fireEvent.click(actions);
+
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Create NIO Invoice' })).not.toHaveAttribute('aria-disabled')
+    );
+    const createInvoice = screen.getByRole('menuitem', { name: 'Create NIO Invoice' });
+    fireEvent.click(createInvoice);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Create NIO Invoice' });
+    expect(dialog).toHaveTextContent('c-1,c-2');
+    const created = within(dialog).getByRole('button', { name: 'Created' });
+    fireEvent.click(created);
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('dialog', { name: 'Create NIO Invoice' })).not.toBeInTheDocument();
+  });
+
+  it('checks the claims again each time the menu opens', async () => {
+    checkBillingNioInvoiceMock.mockResolvedValue({
+      invoiceable: true,
+    });
+    renderList();
+
+    const first = await findRowCheckboxFor('First Patient');
+    fireEvent.click(first);
+    const actions = screen.getByRole('button', { name: 'Actions' });
+    fireEvent.click(actions);
+    await waitFor(() => expect(checkBillingNioInvoiceMock).toHaveBeenCalledTimes(1));
+    fireEvent.keyDown(screen.getByRole('menu'), {
+      key: 'Escape',
+    });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+    fireEvent.click(actions);
+
+    await waitFor(() => expect(checkBillingNioInvoiceMock).toHaveBeenCalledTimes(2));
+  });
+
+  it('reaches an enabled Create NIO Invoice with the arrow keys', async () => {
+    checkBillingNioInvoiceMock.mockResolvedValue({
+      invoiceable: true,
+    });
+    renderList();
+
+    const first = await findRowCheckboxFor('First Patient');
+    fireEvent.click(first);
+    const actions = screen.getByRole('button', { name: 'Actions' });
+    fireEvent.click(actions);
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Create NIO Invoice' })).not.toHaveAttribute('aria-disabled')
+    );
+    const user = userEvent.setup();
+    await user.keyboard('{ArrowUp}');
+
+    const createInvoice = screen.getByRole('menuitem', { name: 'Create NIO Invoice' });
+    expect(createInvoice).toHaveFocus();
+  });
+
+  it('offers Create NIO Invoice when invoicing in the billing app is off', async () => {
+    useInvoicingInBillingAppMock.mockReturnValue(false);
+    checkBillingNioInvoiceMock.mockResolvedValue({
+      invoiceable: true,
+    });
+    renderList();
+
+    const first = await findRowCheckboxFor('First Patient');
+    fireEvent.click(first);
+    const actions = screen.getByRole('button', { name: 'Actions' });
+    fireEvent.click(actions);
+
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Create NIO Invoice' })).not.toHaveAttribute('aria-disabled')
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Send Patient Invoice' })).not.toBeInTheDocument();
   });
 });
 
@@ -375,7 +508,13 @@ describe('ClaimsList — export', () => {
 
     await clickExport();
 
-    await waitFor(() => expect(exportBillingClaimsMock).toHaveBeenCalledWith({}, { searchText: 'Smith' }));
+    // It writes the columns on screen: here, the default ones.
+    await waitFor(() =>
+      expect(exportBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        { searchText: 'Smith', columns: shownClaimsListColumnIds({}) }
+      )
+    );
     expect(exportBillingClaimsMock.mock.calls[0][1]).not.toHaveProperty('offset');
     expect(exportBillingClaimsMock.mock.calls[0][1]).not.toHaveProperty('pageSize');
 
@@ -528,7 +667,7 @@ describe('ClaimsList — incomplete results', () => {
 
     expect(await screen.findByText(INCOMPLETE_WARNING)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'next page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
 
     await waitFor(() => expect(screen.queryByText(INCOMPLETE_WARNING)).not.toBeInTheDocument());
   });
@@ -689,6 +828,158 @@ describe('ClaimsList — persisted filters', () => {
   });
 });
 
+describe('ClaimsList — columns', () => {
+  const storedView = (layout: object): string =>
+    JSON.stringify({
+      searchText: '',
+      arStageFilter: [],
+      statusFilter: [],
+      tagFilter: [],
+      createdFrom: '',
+      createdTo: '',
+      serviceDateFrom: '',
+      serviceDateTo: '',
+      selectedPayers: [],
+      selectedPatients: [],
+      typeFilter: [],
+      selectedServices: [],
+      paginationModel: { page: 0, pageSize: 25 },
+      layout,
+    });
+
+  // the column headers' labels, left to right, without the row-selection column's empty header
+  const headers = (): string[] =>
+    screen
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent ?? '')
+      .filter(Boolean);
+
+  const openColumns = async (): Promise<HTMLElement> => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Columns' }));
+    return screen.findByRole('dialog', { name: 'Columns' });
+  };
+
+  const storedLayout = (): unknown => JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}').layout;
+
+  beforeEach(() => {
+    searchBillingClaimsMock.mockReset();
+    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
+    exportBillingClaimsMock.mockReset();
+    pollExportTaskMock.mockReset();
+    enqueueSnackbarMock.mockReset();
+  });
+
+  it('shows the columns chosen in the dialog, and keeps the choice for the session', async () => {
+    renderList();
+    expect(await screen.findByRole('columnheader', { name: 'Payer ID' })).toBeInTheDocument();
+    expect(headers()).not.toContain('Claim ID');
+
+    const dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Claim ID' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+    expect(headers()).toContain('Claim ID');
+    expect(headers()).not.toContain('Payer ID');
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { claimId: true, payerId: false } }));
+  });
+
+  it('leaves the columns alone when the dialog is cancelled, and starts over the next time', async () => {
+    renderList();
+
+    let dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+    expect(headers()).toContain('Payer ID');
+    dialog = await openColumns();
+    expect(within(dialog).getByRole('checkbox', { name: 'Payer ID' })).toBeChecked();
+  });
+
+  it('restores the columns chosen earlier in the session, and exports exactly the columns on screen', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ columnOrder: ['billed', 'patientName'], columnVisibility: { claimId: true, payerId: false } })
+    );
+    exportBillingClaimsMock.mockResolvedValue({ taskId: 'task-1' });
+    pollExportTaskMock.mockResolvedValue({ status: 'failed', error: 'Export failed' });
+    renderList();
+
+    await waitFor(() => expect(headers().slice(0, 3)).toEqual(['Billed', 'Patient Name', 'Claim ID']));
+    expect(headers()).not.toContain('Payer ID');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+
+    await waitFor(() => expect(exportBillingClaimsMock).toHaveBeenCalled());
+    const columns: ClaimsListColumnId[] = exportBillingClaimsMock.mock.calls[0][1].columns;
+    expect(columns.map((id) => CLAIMS_LIST_COLUMNS_BY_ID[id].label)).toEqual(headers());
+  });
+
+  it('stops sorting by a column once the list no longer shows it', async () => {
+    sessionStorage.setItem(FILTERS_STORAGE_KEY, storedView({ sort: { field: 'billed', direction: 'desc' } }));
+    renderList();
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ sort: { field: 'billed', direction: 'desc' } })
+      )
+    );
+    const searches = searchBillingClaimsMock.mock.calls.length;
+
+    let dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    // Hiding a column the list isn't sorted by keeps the sort, and doesn't search again.
+    await waitFor(() => expect(storedLayout()).toEqual(expect.objectContaining({ sort: expect.anything() })));
+    expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches);
+
+    dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Billed' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches + 1));
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('sort');
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).toMatchObject({ offset: 0 });
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { payerId: false, billed: false } }));
+  });
+
+  it('starts unsorted when the kept layout sorts by a column it hides', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ columnVisibility: { billed: false }, sort: { field: 'billed', direction: 'desc' } })
+    );
+    renderList();
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
+    expect(searchBillingClaimsMock.mock.calls.every((call) => !('sort' in call[1]))).toBe(true);
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { billed: false } }));
+  });
+
+  it('falls back to the default layout when the kept one does not read back, keeping the filters', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        ...JSON.parse(storedView({ columnVisibility: { claimId: 'yes' }, sort: { field: 'patientName' } })),
+        searchText: 'Smith',
+      })
+    );
+    renderList();
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ searchText: 'Smith' }))
+    );
+    expect(headers()).not.toContain('Claim ID');
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('sort');
+
+    // Applying the columns with no usable sort doesn't break the list.
+    const dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+  });
+});
+
 describe('ClaimsList — service filter', () => {
   beforeEach(() => {
     searchBillingClaimsMock.mockReset();
@@ -804,7 +1095,9 @@ describe('ClaimsList — sorting', () => {
     renderList();
     await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: 'sort by billed' }));
+    // the first click sorts ascending, the second descending
+    fireEvent.click(sortButton('Billed'));
+    fireEvent.click(sortButton('Billed'));
 
     await waitFor(() =>
       expect(searchBillingClaimsMock).toHaveBeenLastCalledWith(
@@ -816,5 +1109,213 @@ describe('ClaimsList — sorting', () => {
       const stored = JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
       expect(stored.layout).toEqual({ sort: { field: 'billed', direction: 'desc' } });
     });
+  });
+});
+
+describe('ClaimsList — tag filter', () => {
+  beforeEach(() => {
+    searchBillingClaimsMock.mockReset();
+    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
+    searchBillingTagsMock.mockResolvedValue({
+      tags: [
+        { id: 't-1', name: 'needs-review' },
+        { id: 't-2', name: 'urgent' },
+        { id: 't-3', name: 'on-hold' },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    searchBillingTagsMock.mockResolvedValue({ tags: [] });
+  });
+
+  it('searches for claims with some tags and without others', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    const tagsField = await screen.findByLabelText('Tags');
+    await waitFor(() => expect(tagsField).not.toBeDisabled());
+    await user.click(tagsField);
+
+    await user.click(await screen.findByLabelText('Include'));
+    await user.click(await screen.findByRole('option', { name: 'needs-review' }));
+    await user.click(screen.getByLabelText('Exclude'));
+    // A tag already included isn't offered for exclusion.
+    expect(screen.queryByRole('option', { name: 'needs-review' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'on-hold' }));
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith(
+        {},
+        expect.objectContaining({ tag: ['needs-review'], excludeTag: ['on-hold'] })
+      )
+    );
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('tagMatch');
+    expect(tagsField).toHaveValue('needs-review; not on-hold');
+  });
+
+  it('restores kept include, all-match and exclude tag filters', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        searchText: '',
+        arStageFilter: [],
+        statusFilter: [],
+        tagFilter: ['needs-review', 'urgent'],
+        tagMatch: 'all',
+        excludeTagFilter: ['on-hold'],
+        createdFrom: '',
+        createdTo: '',
+        serviceDateFrom: '',
+        serviceDateTo: '',
+        selectedPayers: [],
+        selectedPatients: [],
+        typeFilter: [],
+        selectedServices: [],
+        paginationModel: { page: 0, pageSize: 25 },
+      })
+    );
+
+    renderList();
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ tag: ['needs-review', 'urgent'], tagMatch: 'all', excludeTag: ['on-hold'] })
+      )
+    );
+    expect(await screen.findByLabelText('Tags')).toHaveValue('needs-review and urgent; not on-hold');
+  });
+});
+
+describe('ClaimsList — service line filter', () => {
+  beforeEach(() => {
+    searchBillingClaimsMock.mockReset();
+    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
+  });
+
+  it('searches for claims by CPT code, modifier and place of service', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    const linesField = await screen.findByLabelText('Service Lines');
+    await user.click(linesField);
+
+    await user.type(await screen.findByLabelText('CPT / HCPCS codes'), '99213{Enter}');
+    await user.type(screen.getByLabelText('Modifiers'), '25{Enter}');
+    await user.click(screen.getByLabelText('Places of service'));
+    await user.click(await screen.findByRole('option', { name: /^11 - / }));
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith(
+        {},
+        expect.objectContaining({ cptCode: ['99213'], modifier: ['25'], placeOfService: ['11'] })
+      )
+    );
+    expect(linesField).toHaveValue('CPT 99213; Mod 25; POS 11');
+  });
+
+  it('keeps the newest CPT suggestions when an older lookup answers last', async () => {
+    let answerOlder: (value: { codes: { code: string; display: string }[] }) => void = () => undefined;
+    searchBillingProcedureCodesMock
+      .mockImplementationOnce(() => new Promise((resolve) => (answerOlder = resolve)))
+      .mockResolvedValueOnce({ codes: [{ code: '99214', display: 'Office visit, moderate' }] });
+    const user = userEvent.setup();
+    renderList();
+
+    await user.click(await screen.findByLabelText('Service Lines'));
+    const cptInput = await screen.findByLabelText('CPT / HCPCS codes');
+    await user.type(cptInput, '992');
+    await waitFor(() => expect(searchBillingProcedureCodesMock).toHaveBeenCalledWith({}, { query: '992' }));
+    await user.type(cptInput, '14');
+    expect(await screen.findByRole('option', { name: /99214/ })).toBeInTheDocument();
+
+    await act(async () => answerOlder({ codes: [{ code: '99213', display: 'Office visit, low' }] }));
+
+    expect(screen.getByRole('option', { name: /99214/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /99213/ })).not.toBeInTheDocument();
+  });
+
+  it('restores kept service line filters', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        searchText: '',
+        arStageFilter: [],
+        statusFilter: [],
+        tagFilter: [],
+        createdFrom: '',
+        createdTo: '',
+        serviceDateFrom: '',
+        serviceDateTo: '',
+        selectedPayers: [],
+        selectedPatients: [],
+        typeFilter: [],
+        selectedServices: [],
+        cptCodeFilter: ['99213', '99214'],
+        modifierFilter: ['25'],
+        placeOfServiceFilter: ['20'],
+        paginationModel: { page: 0, pageSize: 25 },
+      })
+    );
+
+    renderList();
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ cptCode: ['99213', '99214'], modifier: ['25'], placeOfService: ['20'] })
+      )
+    );
+    expect(await screen.findByLabelText('Service Lines')).toHaveValue('CPT 99213, 99214; Mod 25; POS 20');
+  });
+});
+
+describe('ClaimsList — plan type filter', () => {
+  beforeEach(() => {
+    searchBillingClaimsMock.mockReset();
+    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
+  });
+
+  it('searches for claims by the plan type of their primary coverage', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await user.click(await screen.findByLabelText('Plan Type'));
+    await user.click(await screen.findByRole('option', { name: 'PPO' }));
+    await user.click(await screen.findByRole('option', { name: 'Medicaid' }));
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith({}, expect.objectContaining({ planType: ['12', 'MC'] }))
+    );
+  });
+
+  it('restores a kept plan type filter', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        searchText: '',
+        arStageFilter: [],
+        statusFilter: [],
+        tagFilter: [],
+        planTypeFilter: ['HM'],
+        createdFrom: '',
+        createdTo: '',
+        serviceDateFrom: '',
+        serviceDateTo: '',
+        selectedPayers: [],
+        selectedPatients: [],
+        typeFilter: [],
+        selectedServices: [],
+        paginationModel: { page: 0, pageSize: 25 },
+      })
+    );
+
+    renderList();
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ planType: ['HM'] }))
+    );
+    expect(await screen.findByText('HMO')).toBeInTheDocument();
   });
 });

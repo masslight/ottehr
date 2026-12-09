@@ -12,17 +12,17 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { ReactElement, useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CreditCardBrandIcon } from 'ui-components/lib/components/CreditCardBrandIcon';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { CardOnFileReportRow, GetBillingCardsOnFileReportResponse } from 'utils/lib/types/data/billing/billing.types';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { getBillingCardsOnFileReport } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { ReportStatusBar } from '../components/ReportStatusBar';
 import { useBillingReport } from '../hooks/useBillingReport';
 import { useBillingReportHistory } from '../hooks/useBillingReportHistory';
@@ -39,13 +39,13 @@ const stripeCustomerUrl = (row: CardOnFileReportRow): string =>
     .filter(Boolean)
     .join('/');
 
-const columns: GridColDef[] = [
+const columns: DataTableColumn[] = [
   {
     field: 'patientName',
     headerName: 'Patient',
     flex: 1,
     minWidth: 200,
-    valueGetter: (params) => (params.row as CardOnFileReportRow).patientName || '—',
+    valueGetter: (_value, row: CardOnFileReportRow) => row.patientName || '—',
     renderCell: ({ row }) => {
       const cardRow = row as CardOnFileReportRow;
       if (!cardRow.patientName) return '—';
@@ -69,8 +69,7 @@ const columns: GridColDef[] = [
     headerName: 'Stripe Customer',
     flex: 1,
     minWidth: 220,
-    valueGetter: (params) => {
-      const row = params.row as CardOnFileReportRow;
+    valueGetter: (_value, row: CardOnFileReportRow) => {
       return row.customerName || row.stripeCustomerId;
     },
     renderCell: ({ row }) => {
@@ -124,7 +123,7 @@ const columns: GridColDef[] = [
     field: 'openInvoiceAmount',
     headerName: 'Invoices Due',
     width: 170,
-    valueGetter: (params) => (params.row as CardOnFileReportRow).openInvoiceAmount ?? 0,
+    valueGetter: (_value, row: CardOnFileReportRow) => row.openInvoiceAmount ?? 0,
     renderCell: ({ row }) => {
       const cardRow = row as CardOnFileReportRow;
       if (!cardRow.openInvoiceCount) return '—';
@@ -307,7 +306,7 @@ export default function CardsOnFileReport(): ReactElement {
         />
       </Stack>
 
-      <DataGridPro
+      <BillingDataTable
         // remount on filter change so pagination resets to the first page
         key={`${cardFilter}|${dueInvoicesOnly}`}
         autoHeight
@@ -315,13 +314,9 @@ export default function CardsOnFileReport(): ReactElement {
         getRowId={(row) => `${row.stripeAccountId}|${row.stripeCustomerId}`}
         columns={columns}
         loading={loading}
-        disableRowSelectionOnClick
-        disableColumnMenu
         pagination
         initialState={{ pagination: { paginationModel: { pageSize: 50 } } }}
         pageSizeOptions={[25, 50, 100]}
-        sx={dataGridSx}
-        slots={dataGridSlots()}
       />
     </Box>
   );

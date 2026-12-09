@@ -16,24 +16,17 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGrid, GridColDef, GridToolbarContainer, GridToolbarExport } from '@mui/x-data-grid';
 import { Location } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
 import type { RecentPatientsReportZambdaOutput } from 'utils/lib/types/api/recent-patients-report.types';
 import { getRecentPatientsReport } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import PageContainer from '../../layout/PageContainer';
-
-function CustomToolbar(): React.ReactElement {
-  return (
-    <GridToolbarContainer>
-      <GridToolbarExport printOptions={{ disableToolbarButton: true }} />
-    </GridToolbarContainer>
-  );
-}
 
 export default function RecentPatients(): React.ReactElement {
   const navigate = useNavigate();
@@ -251,7 +244,7 @@ export default function RecentPatients(): React.ReactElement {
     [customStartDate, customEndDate]
   );
 
-  const columns = useMemo<GridColDef[]>(
+  const columns = useMemo<DataTableColumn[]>(
     () =>
       [
         {
@@ -342,7 +335,7 @@ export default function RecentPatients(): React.ReactElement {
           minWidth: 150,
           sortable: true,
         },
-      ] as GridColDef[],
+      ] as DataTableColumn[],
     []
   );
 
@@ -463,7 +456,8 @@ export default function RecentPatients(): React.ReactElement {
             <Typography variant="h6" sx={{ mb: 2 }}>
               Patients for {getDateRangeLabel(dateFilter)}
             </Typography>
-            <DataGrid
+            <DataTable
+              columnMenu
               rows={transformedRows}
               columns={columns}
               getRowId={(row) => row.patientId}
@@ -476,15 +470,9 @@ export default function RecentPatients(): React.ReactElement {
                 },
               }}
               pageSizeOptions={[10, 25, 50, 100]}
-              slots={{
-                toolbar: CustomToolbar,
-              }}
-              disableRowSelectionOnClick
+              toolbar={{ columns: true, filters: true, csvExport: { fileName: 'recent-patients-report' } }}
               sx={{
-                '& .MuiDataGrid-cell:focus': {
-                  outline: 'none',
-                },
-                '& .MuiDataGrid-row:hover': {
+                '& .DataTable-row:hover': {
                   cursor: 'pointer',
                 },
               }}

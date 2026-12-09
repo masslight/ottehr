@@ -11,6 +11,7 @@ import {
   Reference,
   RelatedPerson,
 } from 'fhir/r4b';
+import { getEmergencyContactSummary, isEmergencyContactRelatedPerson } from 'utils/lib/fhir/emergency-contact';
 import { createReference } from 'utils/lib/fhir/helpers';
 import {
   getMedicationName,
@@ -41,6 +42,7 @@ import {
   CONTAINED_MANUFACTURER_ORG_ID,
   CONTAINED_MEDICATION_ID,
   getContainedMedication,
+  getOrderVaccineCvx,
   updateOrderDetails,
   updateVaccineMedicationDetails,
   validateAdministrationDetailsValues,
@@ -68,7 +70,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
-async function administerImmunizationOrder(
+export async function administerImmunizationOrder(
   oystehr: Oystehr,
   input: AdministerImmunizationOrderRequest,
   userPractitioner: Practitioner
@@ -85,10 +87,20 @@ async function administerImmunizationOrder(
     throw new Error(`Can't administer order in "${currentStatus}" status`);
   }
 
+  const wasGiven = ['administered', 'administered-partly'].includes(
+    mapFhirToOrderStatus(medicationAdministration) ?? ''
+  );
+  const recordedEmergencyContact = medicationAdministration.contained?.find(
+    (resource): resource is RelatedPerson =>
+      resource.resourceType === 'RelatedPerson' && resource.id === CONTAINED_EMERGENCY_CONTACT_ID
+  );
+
   await updateOrderDetails(medicationAdministration, details, oystehr);
 
   medicationAdministration.status = mapOrderStatusToFhir(type);
-  medicationAdministration.effectiveDateTime = administrationDetails.administeredDateTime;
+  if (administrationDetails.administeredDateTime) {
+    medicationAdministration.effectiveDateTime = administrationDetails.administeredDateTime;
+  }
 
   if (reason) {
     medicationAdministration.note = [
@@ -114,21 +126,24 @@ async function administerImmunizationOrder(
     },
   });
 
-  if (administrationDetails.emergencyContact) {
-    const emergencyContactRelatedPerson = createEmergencyContactRelatedPerson(
-      medicationAdministration.subject,
-      administrationDetails.emergencyContact
-    );
-
-    if (emergencyContactRelatedPerson) {
-      medicationAdministration.contained?.push(emergencyContactRelatedPerson);
-      medicationAdministration.supportingInformation = [
-        {
-          reference: '#' + CONTAINED_EMERGENCY_CONTACT_ID,
-        },
-      ];
-    }
-  }
+  const isGiven = ['administered', 'administered-partly'].includes(type);
+  const emergencyContactRelatedPerson = isGiven
+    ? (administrationDetails.emergencyContact &&
+        createEmergencyContactRelatedPerson(
+          medicationAdministration.subject,
+          administrationDetails.emergencyContact
+        )) ||
+      (wasGiven
+        ? recordedEmergencyContact
+        : await findPatientEmergencyContact(oystehr, medicationAdministration.subject))
+    : undefined;
+  medicationAdministration.contained = [
+    ...(medicationAdministration.contained ?? []).filter((resource) => resource.id !== CONTAINED_EMERGENCY_CONTACT_ID),
+    ...(emergencyContactRelatedPerson ? [emergencyContactRelatedPerson] : []),
+  ];
+  medicationAdministration.supportingInformation = emergencyContactRelatedPerson
+    ? [{ reference: '#' + CONTAINED_EMERGENCY_CONTACT_ID }]
+    : undefined;
 
   const medication = getContainedMedication(medicationAdministration);
   if (!medication) {
@@ -136,6 +151,12 @@ async function administerImmunizationOrder(
   }
 
   updateVaccineMedicationDetails(medication, administrationDetails);
+  // A given dose is recorded with its vaccine's CVX code. Only a vaccine ordered before the vaccine list can lack one.
+  if (isGiven && !getOrderVaccineCvx(medication)) {
+    throw INVALID_INPUT_ERROR(
+      `Vaccine "${getMedicationName(medication) ?? ''}" has no CVX code. Pick the immunization from the vaccine list.`
+    );
+  }
 
   const transactionRequests: BatchInputRequest<FhirResource>[] = [
     {
@@ -219,7 +240,9 @@ async function administerImmunizationOrder(
 export function validateRequestParameters(
   input: ZambdaInput
 ): AdministerImmunizationOrderRequest & Pick<ZambdaInput, 'secrets'> {
-  const { orderId, type, reason, details, administrationDetails } = validateJsonBody(input);
+  const { orderId, type, reason: rawReason, details, administrationDetails } = validateJsonBody(input);
+  const reason: string | undefined = rawReason?.trim() || undefined;
+  validateAdministrationDetailsValues(administrationDetails);
 
   const missingFields: string[] = [];
   if (!orderId) missingFields.push('orderId');
@@ -232,7 +255,6 @@ export function validateRequestParameters(
 
   if (['administered', 'administered-partly'].includes(type)) {
     if (!administrationDetails?.mvx) missingFields.push('administrationDetails.mvx');
-    if (!administrationDetails?.cvx) missingFields.push('administrationDetails.cvx');
     if (!administrationDetails?.ndc) missingFields.push('administrationDetails.ndc');
     if (!administrationDetails?.lot) missingFields.push('administrationDetails.lot');
     if (!administrationDetails?.expDate) missingFields.push('administrationDetails.expDate');
@@ -242,7 +264,7 @@ export function validateRequestParameters(
     }
   }
 
-  if (missingFields.length > 0) throw new Error(`Missing required fields [${missingFields.join(', ')}]`);
+  if (missingFields.length > 0) throw INVALID_INPUT_ERROR(`Missing required fields [${missingFields.join(', ')}]`);
 
   // Emergency contact is optional as a whole, but if any field is provided - all three are required.
   // A partially-filled contact would violates FHIR constraint ele-1.
@@ -268,8 +290,6 @@ export function validateRequestParameters(
       );
     }
   }
-
-  validateAdministrationDetailsValues(administrationDetails);
 
   return {
     orderId,
@@ -323,6 +343,29 @@ function createMedicationStatement(
   };
 }
 
+async function findPatientEmergencyContact(
+  oystehr: Oystehr,
+  patientReference: Reference
+): Promise<RelatedPerson | undefined> {
+  if (!patientReference.reference) return undefined;
+  try {
+    const relatedPerson = (
+      await oystehr.fhir.search<RelatedPerson>({
+        resourceType: 'RelatedPerson',
+        params: [{ name: 'patient', value: patientReference.reference }],
+      })
+    )
+      .unbundle()
+      .find(isEmergencyContactRelatedPerson);
+    if (!relatedPerson) return undefined;
+    const { relationship, fullName, phone } = getEmergencyContactSummary(relatedPerson);
+    return createEmergencyContactRelatedPerson(patientReference, { relationship, fullName, mobile: phone });
+  } catch (error) {
+    console.error('Could not read the patient emergency contact', error);
+    return undefined;
+  }
+}
+
 function createEmergencyContactRelatedPerson(
   patientReference: Reference,
   emergencyContact: ImmunizationEmergencyContact
@@ -330,8 +373,9 @@ function createEmergencyContactRelatedPerson(
   const fullName = emergencyContact.fullName?.trim();
   const mobile = emergencyContact.mobile?.trim();
 
+  const relationshipValue = emergencyContact.relationship?.trim();
   const relationshipCoding = EMERGENCY_CONTACT_RELATIONSHIPS.find(
-    (relationship) => relationship.code === emergencyContact.relationship
+    (relationship) => relationship.code === relationshipValue || relationship.display === relationshipValue
   );
 
   const name: RelatedPerson['name'] = fullName ? [{ text: fullName }] : undefined;
@@ -349,6 +393,8 @@ function createEmergencyContactRelatedPerson(
           ],
         },
       ]
+    : relationshipValue
+    ? [{ text: relationshipValue }]
     : undefined;
 
   if (!name && !telecom && !relationship) {

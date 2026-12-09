@@ -8,8 +8,8 @@ import { Secrets } from 'utils/lib/secrets';
 import { detectMimeTypeFromBytes, MIME_TYPES } from 'utils/lib/utils/file';
 import { uploadPDF } from 'utils/lib/utils/pdf';
 import { makeZ3Url } from '../presigned-file-urls/helpers';
-import { PDF_CLIENT_STYLES } from './pdf-consts';
-import { createPdfClient, getPdfLogo, PdfInfo } from './pdf-utils';
+import { LOGO_BOTTOM_GAP, PDF_CLIENT_STYLES } from './pdf-consts';
+import { createPdfClient, getPdfLogo, getPdfLogoDimensions, PdfInfo } from './pdf-utils';
 import {
   AssetPaths,
   ImageReference,
@@ -163,7 +163,7 @@ const renderPdfHeader = <TData extends PdfData>(
     textStyles: Object.keys(styles.textStyles),
     hasHeaderStyle: !!styles.textStyles.header,
   });
-  const headerStartY = pdfClient.getY();
+  let headerStartY = pdfClient.getY();
   const pageWidth = pdfClient.getRightBound() - pdfClient.getLeftBound();
   const columnWidth = pageWidth / 2;
   const leftX = pdfClient.getLeftBound();
@@ -177,7 +177,7 @@ const renderPdfHeader = <TData extends PdfData>(
 
   if (config.logo && assets.logo) {
     console.log('Rendering logo...');
-    const { width, height } = assets.logo.scaleToFit(config.logo.maxWidth, config.logo.maxHeight);
+    const { width, height } = getPdfLogoDimensions(assets.logo, config.logo);
     console.log('Logo config:', {
       boxWidth: config.logo.maxWidth,
       boxHeight: config.logo.maxHeight,
@@ -188,6 +188,8 @@ const renderPdfHeader = <TData extends PdfData>(
       width,
       height,
     });
+    headerStartY -= height + LOGO_BOTTOM_GAP;
+    pdfClient.setY(headerStartY);
   }
 
   const title = typeof config.title === 'function' ? config.title(data) : config.title;
@@ -498,7 +500,7 @@ export const uploadPdfToStorage = async (
   secrets: Secrets | null,
   token: string
 ): Promise<PdfInfo> => {
-  const { patientId, fileName, bucketName, stableKey } = metadata;
+  const { patientId, fileName, title, bucketName, stableKey } = metadata;
 
   const baseFileUrl = makeZ3Url({
     secrets,
@@ -510,7 +512,7 @@ export const uploadPdfToStorage = async (
 
   await uploadPDF(pdfBytes, baseFileUrl, token, patientId);
 
-  return { title: fileName, uploadURL: baseFileUrl };
+  return { title: title ?? fileName, uploadURL: baseFileUrl };
 };
 
 export const generatePdf = async <TInput, TData extends PdfData>(

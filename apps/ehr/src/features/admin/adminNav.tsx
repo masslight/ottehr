@@ -7,10 +7,12 @@ import BusinessCenterOutlinedIcon from '@mui/icons-material/BusinessCenterOutlin
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import FaxOutlinedIcon from '@mui/icons-material/FaxOutlined';
 import FolderCopyOutlinedIcon from '@mui/icons-material/FolderCopyOutlined';
 import Groups2OutlinedIcon from '@mui/icons-material/Groups2Outlined';
 import HistoryEduOutlinedIcon from '@mui/icons-material/HistoryEduOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import ListAltIcon from '@mui/icons-material/ListAlt';
 import ListOutlinedIcon from '@mui/icons-material/ListOutlined';
 import MedicalInformationOutlinedIcon from '@mui/icons-material/MedicalInformationOutlined';
@@ -24,10 +26,12 @@ import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import { ReactElement, ReactNode } from 'react';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { ActionLogsTabs } from 'src/features/action-logs/ActionLogsTabs';
+import EligibilityConfigAdminPage from 'src/features/admin/eligibility-config/EligibilityConfigAdminPage';
 import { FeeSchedulesIcon } from 'src/features/admin/icons/FeeSchedulesIcon';
 import { InHouseLabsIcon } from 'src/features/admin/icons/InHouseLabsIcon';
 import { InsuranceIcon } from 'src/features/admin/icons/InsuranceIcon';
 import { ProgressNoteIcon } from 'src/features/admin/icons/ProgressNoteIcon';
+import InventoryAdminPage from 'src/features/admin/inventory/InventoryAdminPage';
 import { PatientEducationAdminPage } from 'src/features/admin/patient-education/PatientEducationAdminPage';
 import ProgressNoteAdminPage from 'src/features/admin/ProgressNoteAdminPage';
 import { FormTemplatesAdminPage } from 'src/features/form-templates/FormTemplatesAdminPage';
@@ -52,7 +56,7 @@ import ServiceCategoriesAdminPage from 'src/pages/ServiceCategoriesAdminPage';
 import Invoicing from 'src/rcm/features/invoicing/Invoicing';
 import ScheduledPatientOutreach from 'src/rcm/features/scheduled-patient-outreach/ScheduledPatientOutreach';
 import { GLOBAL_ACTION_LOG_VIEWER_ROLES } from 'utils/lib/types/api/action-logs.types';
-import { ADMIN_TIER_ROLES, RoleType } from 'utils/lib/types/api/user.types';
+import { ADMIN_TIER_ROLES, INVENTORY_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import PaperworkFlowsAdminPage from '../visits/telemed/components/admin/paperwork-flows/PaperworkFlowsAdminPage';
 import QuestionnaireAdminPage from '../visits/telemed/components/admin/questionnaires/QuestionnaireAdminPage';
 
@@ -165,6 +169,14 @@ export const adminNavGroups: AdminNavGroup[] = [
         icon: <MedicationOutlinedIcon />,
         render: () => <MedicationsConfigurationPage />,
       },
+      {
+        label: 'Medications Inventory',
+        title: 'In-house Medications Inventory',
+        path: '/admin/inventory',
+        icon: <Inventory2OutlinedIcon />,
+        allowedRoles: INVENTORY_STAFF_ROLES,
+        render: () => <InventoryAdminPage />,
+      },
     ],
   },
   {
@@ -206,6 +218,12 @@ export const adminNavGroups: AdminNavGroup[] = [
         path: '/admin/billing/invoicing',
         icon: <ReceiptLongOutlinedIcon />,
         render: () => <Invoicing />,
+      },
+      {
+        label: 'Eligibility Config',
+        path: '/admin/billing/eligibility-config',
+        icon: <FactCheckOutlinedIcon />,
+        render: () => <EligibilityConfigAdminPage />,
       },
       {
         label: 'E&M Codes',

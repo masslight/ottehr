@@ -60,6 +60,7 @@ import {
   linkNewPatientToAccountHolder,
   makePatientBillingAccountRequest,
 } from '../../../shared/appointment/helpers';
+import { SKIP_APPOINTMENT_PREPROCESSING_ENV } from '../../../shared/appointment/preprocessing';
 import { getCaller, isTestUser, M2MCaller } from '../../../shared/auth';
 import { fhirValidationErrorToApiError } from '../../../shared/errors';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
@@ -333,10 +334,13 @@ export async function createAppointment(
     oystehr: oystehr,
     updatePatientRequest,
     createPatientRequest,
-    performPreProcessing: Boolean(user) && !isTestUser(user!),
+    performPreProcessing:
+      process.env[SKIP_APPOINTMENT_PREPROCESSING_ENV] !== 'true' &&
+      (Boolean(m2m) || (Boolean(user) && !isTestUser(user!))),
     listRequests,
     newPatientDob: (createPatientRequest?.resource as Patient | undefined)?.birthDate,
     createdBy,
+    createdByCode: !m2m && isEHRUser ? user?.id : undefined,
     slot,
     appointmentMetadata,
     followUpOptions: input.followUpOptions,
@@ -418,6 +422,8 @@ interface TransactionInput {
   oystehr: Oystehr;
   secrets: Secrets | null;
   createdBy: string;
+  /** Stable user id of the staff creator (EHR users only); lets the activity log show their current name. */
+  createdByCode?: string;
   verifiedPhoneNumber: string | undefined;
   contactInfo: { phone: string; email: string; noEmail?: boolean };
   additionalInfo?: string;
@@ -463,6 +469,7 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
     updatePatientRequest,
     newPatientDob,
     createdBy,
+    createdByCode,
     serviceMode,
     slot,
     appointmentMetadata,
@@ -658,6 +665,7 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
         { code: serviceMode === ServiceMode.virtual ? OTTEHR_MODULE.TM : OTTEHR_MODULE.IP },
         {
           system: CREATED_BY_SYSTEM,
+          ...(createdByCode ? { code: createdByCode } : {}),
           display: createdBy,
         },
         ...otherMetaTags,

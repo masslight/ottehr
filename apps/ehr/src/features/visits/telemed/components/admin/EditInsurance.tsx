@@ -1,5 +1,4 @@
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import { LoadingButton } from '@mui/lab';
 import {
   Autocomplete,
   Box,
@@ -8,7 +7,7 @@ import {
   Chip,
   FormControlLabel,
   FormLabel,
-  Grid,
+  GridLegacy as Grid,
   Paper,
   Skeleton,
   Switch,
@@ -231,6 +230,10 @@ export default function EditInsurance(): JSX.Element {
   const onSubmit = async (): Promise<void> => {
     setError('');
     const formData = getValues();
+    if (formData.showInPaperwork && !formData.displayName?.trim()) {
+      setError('Display name is required to show this insurance in patient paperwork');
+      return;
+    }
     const submitSnackbarText = `${formData.displayName} was updated successfully`;
 
     try {
@@ -476,7 +479,7 @@ export default function EditInsurance(): JSX.Element {
                     {error}
                   </Box>
                 )}
-                <LoadingButton
+                <Button
                   variant="contained"
                   color="primary"
                   loading={mutationPending}
@@ -491,7 +494,7 @@ export default function EditInsurance(): JSX.Element {
                   disabled={false}
                 >
                   Save changes
-                </LoadingButton>
+                </Button>
                 <Link to={`${BILLING_URL}/insurance`}>
                   <Button
                     variant="text"

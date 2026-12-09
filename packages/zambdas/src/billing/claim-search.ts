@@ -2,6 +2,7 @@ import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import {
   Claim,
   ClaimResponse,
+  CodeableConcept,
   Coverage,
   Location,
   Organization,
@@ -11,10 +12,10 @@ import {
   Resource,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { getClaimNonInsurancePayer } from 'utils/lib/fhir/billing';
+import { getClaimNonInsurancePayer, getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { deduplicateUnbundledResources } from 'utils/lib/fhir/deduplicateUnbundledResources';
 import { getAllFhirSearchPages, searchPageWithSizeRetry } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
+import { getPayerId, getPayerUrl, removePrefix } from 'utils/lib/helpers/helpers';
 import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { ClaimSort, ClaimSortField, SearchBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
@@ -28,8 +29,10 @@ import {
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { isValidUUID } from 'utils/lib/validation/helper';
+import { mapWithConcurrency } from '../shared/concurrency';
 import {
   fetchClaimResponsesByClaimIds,
+  fetchNioPaidByClaimId,
   fetchPatientPaymentsByClaimId,
   summarizeClaimPayments,
   sumPatientPaymentsByClaimId,
@@ -144,6 +147,8 @@ export type ClaimFilterInput = Pick<
   | 'payerName'
   | 'nonInsurancePayerId'
   | 'tag'
+  | 'tagMatch'
+  | 'excludeTag'
 >;
 
 export async function buildClaimFilterParams({
@@ -245,7 +250,18 @@ export async function buildClaimFilterParams({
       name: 'insurer',
       value: insurerFilter,
     });
-  pushTagFilter(CLAIM_TAG_SYSTEM, params.tag);
+  if (params.tagMatch === 'all') {
+    params.tag?.forEach((tag) => pushTagFilter(CLAIM_TAG_SYSTEM, [tag]));
+  } else {
+    pushTagFilter(CLAIM_TAG_SYSTEM, params.tag);
+  }
+  // One :not param per tag: separate params AND together, so a claim with any excluded tag drops out.
+  params.excludeTag?.forEach((tag) =>
+    filterParams.push({
+      name: '_tag:not',
+      value: `${CLAIM_TAG_SYSTEM}|${tag}`,
+    })
+  );
   pushTagFilter(CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM, params.nonInsurancePayerId);
 
   return filterParams;
@@ -261,6 +277,11 @@ export const getClaimServiceDate = (claim: Claim): string =>
 const toServiceDay = (value?: string): string | null =>
   value ? DateTime.fromISO(value, { setZone: true }).toISODate() : null;
 
+export const getClaimServiceDay = (claim: Claim): string => {
+  const serviceDate = getClaimServiceDate(claim);
+  return toServiceDay(serviceDate) ?? DateTime.fromISO(serviceDate).toFormat('yyyy-MM-dd');
+};
+
 export const claimMatchesServiceDateRange = (claim: Claim, from?: string, to?: string): boolean => {
   const day = toServiceDay(getClaimServiceDate(claim));
   if (!day) return false;
@@ -271,16 +292,68 @@ export const claimMatchesServiceDateRange = (claim: Claim, from?: string, to?: s
   return true;
 };
 
+export type ClaimServiceLineFilterInput = Pick<SearchBillingClaimsInput, 'cptCode' | 'modifier' | 'placeOfService'>;
+
+export const hasServiceLineFilter = (params: ClaimServiceLineFilterInput): boolean =>
+  Boolean(params.cptCode?.length || params.modifier?.length || params.placeOfService?.length);
+
+const normalizeCode = (code: string | undefined): string => (code ?? '').trim().toUpperCase();
+
+const codesOf = (concept: CodeableConcept | undefined): string[] =>
+  (concept?.coding ?? []).map((coding) => normalizeCode(coding.code)).filter(Boolean);
+
+// Whether one of the claim's service lines matches every line filter given: one of its CPT codes, one
+// of its modifiers and one of its places of service (an unset filter matches any line). Asking it of
+// a single line keeps "99213 with modifier 25" from matching a claim whose 25 sits on another line.
+export function claimMatchesServiceLineFilter(claim: Claim, params: ClaimServiceLineFilterInput): boolean {
+  if (!hasServiceLineFilter(params)) return true;
+  const wanted = (values: string[] | undefined): Set<string> | undefined =>
+    values?.length ? new Set(values.map(normalizeCode)) : undefined;
+  const cptCodes = wanted(params.cptCode);
+  const modifiers = wanted(params.modifier);
+  const placesOfService = wanted(params.placeOfService);
+  const hasAny = (want: Set<string> | undefined, have: string[]): boolean =>
+    !want || have.some((code) => want.has(code));
+
+  return (claim.item ?? []).some(
+    (line) =>
+      hasAny(cptCodes, codesOf(line.productOrService)) &&
+      hasAny(
+        modifiers,
+        (line.modifier ?? []).flatMap((modifier) => codesOf(modifier))
+      ) &&
+      hasAny(placesOfService, codesOf(line.locationCodeableConcept))
+  );
+}
+
+// The claim filters no FHIR search parameter can apply, so they run over the scanned claims, which
+// must carry the service date elements (claimScanElements with withServiceDate).
+export type ClaimInMemoryFilterInput = ClaimServiceLineFilterInput &
+  Pick<SearchBillingClaimsInput, 'serviceDateFrom' | 'serviceDateTo'>;
+
+export const hasInMemoryClaimFilter = (params: ClaimInMemoryFilterInput): boolean =>
+  Boolean(params.serviceDateFrom || params.serviceDateTo) || hasServiceLineFilter(params);
+
+export const claimMatchesInMemoryFilters = (claim: Claim, params: ClaimInMemoryFilterInput): boolean =>
+  (!(params.serviceDateFrom || params.serviceDateTo) ||
+    claimMatchesServiceDateRange(claim, params.serviceDateFrom, params.serviceDateTo)) &&
+  claimMatchesServiceLineFilter(claim, params);
+
 export const CLAIM_SEARCH_TEXT_MATCH_LIMIT = 1000;
 export const CLAIM_SEARCH_TEXT_CONCURRENCY = 4;
 
-export const claimScanElements = (withServiceDate: boolean, withTotal = false): ClaimSearchParam => ({
+export const claimScanElements = (
+  withServiceDate: boolean,
+  withTotal = false,
+  withInsurance = false
+): ClaimSearchParam => ({
   name: '_elements',
   value: [
     'id',
     'meta',
     ...(withServiceDate ? ['created', 'item', 'billablePeriod'] : []),
     ...(withTotal ? ['total'] : []),
+    ...(withInsurance ? ['insurance'] : []),
   ].join(','),
 });
 
@@ -384,6 +457,7 @@ export async function scanClaimIds({
   maxMatches,
   withServiceDate,
   withTotal,
+  withInsurance,
   beforePage,
 }: {
   oystehr: Oystehr;
@@ -392,12 +466,14 @@ export async function scanClaimIds({
   withServiceDate: boolean;
   // Also read Claim.total, for sorting or summing by billed amount.
   withTotal?: boolean;
+  // Also read Claim.insurance, for filtering by the primary coverage's plan type.
+  withInsurance?: boolean;
   // Runs before each page is requested; a caller with a time budget throws from it to stop the scan.
   beforePage?: () => void;
 }): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
   const searchParams = {
     resourceType: 'Claim' as const,
-    params: [...params, claimScanElements(withServiceDate, withTotal)],
+    params: [...params, claimScanElements(withServiceDate, withTotal, withInsurance)],
   };
 
   const claims: FhirResourceReturnValue<Claim>[] = [];
@@ -450,6 +526,7 @@ export async function searchClaimsBySearchText({
   filterParams,
   withServiceDateElements,
   withTotalElements,
+  withInsuranceElements,
   patientNameOnly,
 }: {
   oystehr: Oystehr;
@@ -457,6 +534,7 @@ export async function searchClaimsBySearchText({
   filterParams: ClaimSearchParam[];
   withServiceDateElements: boolean;
   withTotalElements?: boolean;
+  withInsuranceElements?: boolean;
   patientNameOnly?: boolean;
 }): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
   const clauses = buildClaimSearchTextQueries({ searchText, patientNameOnly });
@@ -476,6 +554,7 @@ export async function searchClaimsBySearchText({
             maxMatches: CLAIM_SEARCH_TEXT_MATCH_LIMIT,
             withServiceDate: withServiceDateElements,
             withTotal: withTotalElements,
+            withInsurance: withInsuranceElements,
           });
         } catch (error) {
           // One clause the server won't accept shouldn't empty the search, but it must be loud.
@@ -511,11 +590,74 @@ export async function searchClaimsBySearchText({
   };
 }
 
+const PLAN_TYPE_COVERAGE_CHUNK_SIZE = 100;
+const PLAN_TYPE_COVERAGE_CONCURRENCY = 4;
+
+const primaryCoverageId = (claim: Pick<Claim, 'insurance'>): string | undefined => {
+  const ref = sortClaimInsurance(claim)[0]?.coverage?.reference;
+  return ref ? removePrefix('Coverage/', ref) : undefined;
+};
+
+/**
+ * The claims whose primary coverage has one of the plan types. Claim has no search parameter that
+ * reaches its coverage, so this reads the coverages the claims point at (which must carry
+ * Claim.insurance) and matches in memory. A claim with no coverage (self-pay stub) has no plan type.
+ */
+export async function filterClaimsByPrimaryPlanType<T extends Pick<Claim, 'insurance'>>({
+  oystehr,
+  claims,
+  planTypes,
+}: {
+  oystehr: Oystehr;
+  claims: T[];
+  planTypes: string[];
+}): Promise<T[]> {
+  const coverageIds = [...new Set(claims.map(primaryCoverageId).filter((id): id is string => !!id))];
+  if (coverageIds.length === 0) return [];
+
+  const chunks: string[][] = [];
+  for (let start = 0; start < coverageIds.length; start += PLAN_TYPE_COVERAGE_CHUNK_SIZE) {
+    chunks.push(coverageIds.slice(start, start + PLAN_TYPE_COVERAGE_CHUNK_SIZE));
+  }
+  // The plan type lives in an extension or a Coverage.type coding (see getCoveragePlanType), and an
+  // extension can't be searched, so read both and decide here. Page through each chunk: _count is
+  // only the page size asked for, so a server returning a smaller page would otherwise drop the rest.
+  const coverages = (
+    await mapWithConcurrency(chunks, PLAN_TYPE_COVERAGE_CONCURRENCY, (ids) =>
+      getAllFhirSearchPages<Coverage>(
+        {
+          resourceType: 'Coverage',
+          params: [
+            { name: '_id', value: ids.join(',') },
+            { name: '_elements', value: 'id,type,extension' },
+          ],
+        },
+        oystehr,
+        ids.length
+      )
+    )
+  ).flat();
+
+  const wanted = new Set(planTypes);
+  const matchingCoverageIds = new Set(
+    coverages
+      .filter((coverage) => {
+        const planType = getCoveragePlanType(coverage);
+        return !!coverage.id && !!planType && wanted.has(planType);
+      })
+      .map((coverage) => coverage.id)
+  );
+  return claims.filter((claim) => {
+    const id = primaryCoverageId(claim);
+    return !!id && matchingCoverageIds.has(id);
+  });
+}
+
 /**
  * Every claim a claims list search matches, as the scan fields only (id, meta, plus dates and total
  * when asked for) — for when the matches can't be paged by the server: a search text, a service
- * date range, a sort with no search parameter, or a sum across all matches. Bounded by the scan
- * limits, so `incomplete` reports whether claims were left out.
+ * date range or service line filter, a plan type, a sort with no search parameter, or a sum across all
+ * matches. Bounded by the scan limits, so `incomplete` reports whether claims were left out.
  */
 export async function scanMatchingClaims({
   oystehr,
@@ -525,13 +667,15 @@ export async function scanMatchingClaims({
   withTotal,
 }: {
   oystehr: Oystehr;
-  params: Pick<SearchBillingClaimsInput, 'searchText' | 'patientNameOnly' | 'serviceDateFrom' | 'serviceDateTo'>;
+  params: Pick<SearchBillingClaimsInput, 'searchText' | 'patientNameOnly' | 'planType'> & ClaimInMemoryFilterInput;
   filterParams: ClaimSearchParam[];
   withServiceDate?: boolean;
   withTotal?: boolean;
 }): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
-  const filteringByServiceDate = Boolean(params.serviceDateFrom || params.serviceDateTo);
-  const withDates = Boolean(withServiceDate) || filteringByServiceDate;
+  const filteringInMemory = hasInMemoryClaimFilter(params);
+  // The service date elements include Claim.item, which the service line filters read too.
+  const withDates = Boolean(withServiceDate) || filteringInMemory;
+  const filteringByPlanType = Boolean(params.planType?.length);
   const matched = params.searchText
     ? await searchClaimsBySearchText({
         oystehr,
@@ -539,6 +683,7 @@ export async function scanMatchingClaims({
         filterParams,
         withServiceDateElements: withDates,
         withTotalElements: withTotal,
+        withInsuranceElements: filteringByPlanType,
         patientNameOnly: params.patientNameOnly,
       })
     : await scanClaimIds({
@@ -547,11 +692,16 @@ export async function scanMatchingClaims({
         maxMatches: CLAIM_SCAN_MATCH_LIMIT,
         withServiceDate: withDates,
         withTotal,
+        withInsurance: filteringByPlanType,
       });
+  let claims = filteringInMemory
+    ? matched.claims.filter((c) => claimMatchesInMemoryFilters(c, params))
+    : matched.claims;
+  if (params.planType?.length) {
+    claims = await filterClaimsByPrimaryPlanType({ oystehr, claims, planTypes: params.planType });
+  }
   return {
-    claims: filteringByServiceDate
-      ? matched.claims.filter((c) => claimMatchesServiceDateRange(c, params.serviceDateFrom, params.serviceDateTo))
-      : matched.claims,
+    claims,
     incomplete: matched.incomplete,
   };
 }
@@ -703,19 +853,22 @@ export async function buildClaimLookups({
     );
   }
 
-  const [resolvedPayersByRef, claimResponsesByClaimId, patientPaymentsByClaimId, writeOffs] = await Promise.all([
-    payersByRef ??
-      resolvePayersByRef(
+  const claimIds = claims.map((c) => c.id).filter(Boolean) as string[];
+  const [resolvedPayersByRef, claimResponsesByClaimId, patientPaymentsByClaimId, writeOffs, nioPaidByClaimId] =
+    await Promise.all([
+      payersByRef ??
+        resolvePayersByRef(
+          oystehr,
+          claims.map((c) => c.insurer?.reference)
+        ),
+      fetchClaimResponsesByClaimIds(oystehr, claimIds),
+      fetchPatientPaymentsByClaimId({
         oystehr,
-        claims.map((c) => c.insurer?.reference)
-      ),
-    fetchClaimResponsesByClaimIds(oystehr, claims.map((c) => c.id).filter(Boolean) as string[]),
-    fetchPatientPaymentsByClaimId({
-      oystehr,
-      claims,
-    }),
-    fetchWriteOffsByClaimIds(oystehr, claims.map((c) => c.id).filter(Boolean) as string[]),
-  ]);
+        claims,
+      }),
+      fetchWriteOffsByClaimIds(oystehr, claimIds),
+      fetchNioPaidByClaimId(oystehr, claimIds),
+    ]);
 
   return {
     patients,
@@ -727,6 +880,7 @@ export async function buildClaimLookups({
     patientPaidByClaimId: sumPatientPaymentsByClaimId(patientPaymentsByClaimId),
     patientPaymentsByClaimId,
     writeOffs,
+    nioPaidByClaimId,
   };
 }
 
@@ -741,6 +895,7 @@ export interface ClaimLookups {
   // The notices patientPaidByClaimId sums; set by buildClaimLookups.
   patientPaymentsByClaimId?: Map<string, PaymentNotice[]>;
   writeOffs: Map<string, PaymentNotice[]>;
+  nioPaidByClaimId: Map<string, number>;
 }
 
 export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClaimItem {
@@ -753,8 +908,7 @@ export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClai
   const renderingRef = claim.careTeam?.[0]?.provider?.reference;
   const renderingProvider = findRef<Practitioner | Organization>(lookups.providers, renderingRef);
   const patientName = fhirName(patient);
-  const claimServiceDate = getClaimServiceDate(claim);
-  const serviceDate = toServiceDay(claimServiceDate) ?? DateTime.fromISO(claimServiceDate).toFormat('yyyy-MM-dd');
+  const serviceDate = getClaimServiceDay(claim);
   const patientPaid = lookups.patientPaidByClaimId.get(claim.id ?? '') ?? 0;
   const writeOffsTotal = sumWriteOffs(lookups.writeOffs.get(claim.id ?? '') ?? []);
 
@@ -762,7 +916,8 @@ export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClai
     lookups.claimResponsesByClaimId.get(claim.id ?? '') ?? [],
     billed,
     patientPaid,
-    writeOffsTotal
+    writeOffsTotal,
+    lookups.nioPaidByClaimId.get(claim.id ?? '') ?? 0
   );
 
   return {

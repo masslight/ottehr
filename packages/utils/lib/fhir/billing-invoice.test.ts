@@ -1,24 +1,31 @@
 import { Location, Organization, PaymentNotice, Practitioner } from 'fhir/r4b';
 import { describe, expect, it } from 'vitest';
 import {
+  BILLING_INVOICE_IDEMPOTENCY_KEY_SYSTEM,
   buildBillingInvoice,
   BuildBillingInvoiceInput,
   formatInvoiceNumber,
   getBillingInvoiceClaims,
   getBillingInvoiceDueDate,
+  getBillingInvoiceIdempotencyKey,
   getBillingInvoiceKind,
   getHostedInvoiceUrl,
+  getInvoiceCardPaymentReservation,
   getInvoiceNumber,
   getPaymentNoticeInvoiceId,
   getStripeInvoiceLink,
   INVOICE_NUMBER_IDENTIFIER_SYSTEM,
+  INVOICE_UNCOLLECTIBLE_EXTENSION_URL,
   invoiceClaimTag,
+  invoiceExtensionsWithCardPaymentReservation,
   invoicePaymentExtension,
   invoiceStatusFromStripe,
   isInvoicePastDue,
+  isInvoiceUncollectible,
   isSameInvoiceIssuer,
   resolveInvoiceIssuer,
   withHostedInvoiceUrl,
+  withInvoiceUncollectible,
   withStripeInvoiceLink,
 } from './billing-invoice';
 
@@ -250,6 +257,40 @@ describe('formatInvoiceNumber', () => {
   });
 });
 
+describe('getBillingInvoiceIdempotencyKey', () => {
+  it('reads the key the creating request stored, ignoring other identifiers', () => {
+    const invoice = buildBillingInvoice({
+      ...base,
+      recipient: {
+        reference: 'Organization/fedex',
+      },
+      claims: [
+        {
+          claimId: 'claim-1',
+          amountCents: 5000,
+        },
+      ],
+    });
+
+    expect(getBillingInvoiceIdempotencyKey(invoice)).toBeUndefined();
+    expect(
+      getBillingInvoiceIdempotencyKey({
+        ...invoice,
+        identifier: [
+          {
+            system: INVOICE_NUMBER_IDENTIFIER_SYSTEM,
+            value: 'INV-00042',
+          },
+          {
+            system: BILLING_INVOICE_IDEMPOTENCY_KEY_SYSTEM,
+            value: 'key-1',
+          },
+        ],
+      })
+    ).toBe('key-1');
+  });
+});
+
 describe('getPaymentNoticeInvoiceId', () => {
   const notice: PaymentNotice = {
     resourceType: 'PaymentNotice',
@@ -278,6 +319,22 @@ describe('getPaymentNoticeInvoiceId', () => {
 
   it('is undefined for a notice without an invoice', () => {
     expect(getPaymentNoticeInvoiceId(notice)).toBeUndefined();
+  });
+
+  it('is undefined when the extension references another resource type', () => {
+    expect(
+      getPaymentNoticeInvoiceId({
+        ...notice,
+        extension: [
+          {
+            url: invoicePaymentExtension('invoice-1').url,
+            valueReference: {
+              reference: 'Claim/claim-1',
+            },
+          },
+        ],
+      })
+    ).toBeUndefined();
   });
 });
 
@@ -320,6 +377,88 @@ describe('withHostedInvoiceUrl', () => {
     expect(getHostedInvoiceUrl(hosted)).toBe('https://pay.test/new');
     expect(getBillingInvoiceDueDate(hosted)).toBe('2026-11-08');
     expect(hosted.extension).toHaveLength(2);
+  });
+});
+
+describe('withInvoiceUncollectible', () => {
+  const invoice = withHostedInvoiceUrl(
+    buildBillingInvoice({
+      ...base,
+      recipient: { reference: 'Patient/jane' },
+      claims: [{ claimId: 'claim-1', amountCents: 5000 }],
+    }),
+    'https://pay.test/in_1'
+  );
+
+  it('is not uncollectible until marked', () => {
+    expect(isInvoiceUncollectible(invoice)).toBe(false);
+    expect(isInvoiceUncollectible(withInvoiceUncollectible(invoice))).toBe(true);
+  });
+
+  it('keeps one marker next to the due date and hosted URL', () => {
+    const marked = withInvoiceUncollectible(withInvoiceUncollectible(invoice));
+
+    expect(marked.extension?.filter((ext) => ext.url === INVOICE_UNCOLLECTIBLE_EXTENSION_URL)).toHaveLength(1);
+    expect(getBillingInvoiceDueDate(marked)).toBe('2026-11-08');
+    expect(getHostedInvoiceUrl(marked)).toBe('https://pay.test/in_1');
+    expect(isInvoiceUncollectible(invoice)).toBe(false);
+  });
+});
+
+describe('invoiceExtensionsWithCardPaymentReservation', () => {
+  const invoice = buildBillingInvoice({
+    ...base,
+    recipient: {
+      reference: 'Organization/nio-1',
+    },
+    claims: [
+      {
+        claimId: 'claim-1',
+        amountCents: 5000,
+      },
+    ],
+  });
+  const reservation = {
+    paymentId: 'payment-1',
+    reservedAt: '2026-11-23T15:00:00.000Z',
+    renewedAt: '2026-11-23T15:05:00.000Z',
+  };
+
+  it('keeps one reservation next to the claims and due date', () => {
+    const reserved = {
+      ...invoice,
+      extension: invoiceExtensionsWithCardPaymentReservation(
+        {
+          ...invoice,
+          extension: invoiceExtensionsWithCardPaymentReservation(invoice, {
+            paymentId: 'payment-old',
+            reservedAt: '2026-11-23T14:00:00.000Z',
+            renewedAt: '2026-11-23T14:00:00.000Z',
+          }),
+        },
+        reservation
+      ),
+    };
+
+    expect(getInvoiceCardPaymentReservation(reserved)).toEqual(reservation);
+    expect(getBillingInvoiceClaims(reserved)).toEqual(getBillingInvoiceClaims(invoice));
+    expect(getBillingInvoiceDueDate(reserved)).toBe('2026-11-08');
+  });
+
+  it('releases the reservation', () => {
+    const released = {
+      ...invoice,
+      extension: invoiceExtensionsWithCardPaymentReservation(
+        {
+          ...invoice,
+          extension: invoiceExtensionsWithCardPaymentReservation(invoice, reservation),
+        },
+        undefined
+      ),
+    };
+
+    expect(getInvoiceCardPaymentReservation(released)).toBeUndefined();
+    expect(released.extension).toEqual(invoice.extension);
   });
 });
 

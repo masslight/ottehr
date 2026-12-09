@@ -10,10 +10,12 @@ import {
   ServiceRequest,
   Task,
 } from 'fhir/r4b';
+import { convert } from 'html-to-text';
 import { FHIR_EXTENSION } from 'utils/lib/fhir/constants';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import {
+  decodeRadiologyReportHtml,
   LATERALITY_SELECTORS,
   LateralityValue,
   RADIOLOGY_PERFORMING_ORGANIZATION_CONTAINED_ID,
@@ -172,6 +174,9 @@ export const findRadiologyFinalReviewTask = (tasks: Task[], serviceRequestId: st
 export const isRadiologyOrderReviewed = (tasks: Task[], serviceRequestId: string): boolean =>
   findRadiologyFinalReviewTask(tasks, serviceRequestId)?.status === 'completed';
 
+export const radiologyReportText = (stored: string | undefined): string =>
+  stored ? convert(decodeRadiologyReportHtml(stored), { wordwrap: false }) : '';
+
 export const getMostRecentReport = (reports: DiagnosticReport[]): DiagnosticReport | undefined => {
   if (!reports.length) return undefined;
 
@@ -195,6 +200,11 @@ export const takeMostRecentPreliminaryReport = (
   return getMostRecentReport(preliminaryReports);
 };
 
+const CORRECTED_REPORT_STATUSES: DiagnosticReport['status'][] = ['amended', 'corrected', 'appended'];
+
+export const isFinalizedRadiologyReport = (report: DiagnosticReport): boolean =>
+  report.status === 'final' || CORRECTED_REPORT_STATUSES.includes(report.status);
+
 export const takeTheBestFinalDiagnosticReport = (
   diagnosticReports: DiagnosticReport[]
 ): DiagnosticReport | undefined => {
@@ -203,8 +213,8 @@ export const takeTheBestFinalDiagnosticReport = (
   }
 
   // Filter reports by status priority
-  const amendedCorrectedAppended = diagnosticReports.filter(
-    (report) => report.status === 'amended' || report.status === 'corrected' || report.status === 'appended'
+  const amendedCorrectedAppended = diagnosticReports.filter((report) =>
+    CORRECTED_REPORT_STATUSES.includes(report.status)
   );
 
   const finalReports = diagnosticReports.filter((report) => report.status === 'final');
