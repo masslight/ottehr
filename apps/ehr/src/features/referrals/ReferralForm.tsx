@@ -47,16 +47,19 @@ import {
   REFERRAL_STATUS_LABELS,
   REFERRAL_URGENCIES,
   REFERRAL_URGENCY_LABELS,
+  ReferralDiagnosis,
   ReferralDTO,
   ReferralEarlierDocument,
 } from 'utils/lib/types/api/referrals/referrals.types';
 import { AddressBookContact } from 'utils/lib/types/data/address-book';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { CloseReferralDialog } from './CloseReferralDialog';
+import { ReferralDiagnosesField } from './ReferralDiagnosesField';
 import { ReferralDocumentsPickerDialog } from './ReferralDocumentsPickerDialog';
 import {
   faxBlockedReason,
   faxStatusText,
+  PriorAuthorizationAnswer,
   ReferralFormValues,
   specialtyTag,
   toReferralFormValues,
@@ -67,6 +70,12 @@ import { usePrintReferralForm } from './usePrintReferralForm';
 
 const SAVE_ERROR = 'Failed to save the referral. Please try again.';
 const RECIPIENT_ERROR = 'Pick a directory contact or add a new one, or clear the field so the patient chooses.';
+
+const PRIOR_AUTHORIZATION_OPTIONS: { value: PriorAuthorizationAnswer; label: string }[] = [
+  { value: '', label: 'Not specified' },
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+];
 
 const requiredText =
   (message: string) =>
@@ -83,6 +92,7 @@ interface ReferralFormProps {
   encounterId?: string;
   appointmentId?: string;
   referral?: ReferralDTO;
+  diagnosisQuickPicks?: ReferralDiagnosis[];
   onSaved?: (referral: ReferralDTO) => void;
   onDiscard?: () => void;
   /** Open the parent's fax dialog for this referral; the parent owns the fax so it outlives this form. */
@@ -125,6 +135,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   encounterId,
   appointmentId,
   referral,
+  diagnosisQuickPicks,
   specialtyOptions,
   onSaved,
   onDiscard,
@@ -373,6 +384,20 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
           inputProps={{ 'data-testid': dataTestIds.referrals.reason }}
         />
 
+        <Controller
+          name="diagnoses"
+          control={control}
+          render={({ field: { value, onChange } }) => (
+            <ReferralDiagnosesField
+              value={value}
+              onChange={onChange}
+              quickPicks={diagnosisQuickPicks}
+              disabled={disabled}
+              dataTestId={dataTestIds.referrals.diagnoses}
+            />
+          )}
+        />
+
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <Box sx={{ minWidth: 160 }}>
             <FormTextField
@@ -424,6 +449,24 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
               {REFERRAL_SCHEDULERS.map((option) => (
                 <MenuItem key={option} value={option}>
                   {REFERRAL_SCHEDULER_LABELS[option]}
+                </MenuItem>
+              ))}
+            </FormTextField>
+          </Box>
+          <Box sx={{ minWidth: 220 }}>
+            <FormTextField
+              name="priorAuthorizationNeeded"
+              control={control}
+              select
+              variant="outlined"
+              size="small"
+              label="Prior authorization needed"
+              disabled={disabled}
+              data-testid={dataTestIds.referrals.priorAuthorizationNeeded}
+            >
+              {PRIOR_AUTHORIZATION_OPTIONS.map(({ value, label }) => (
+                <MenuItem key={label} value={value}>
+                  {label}
                 </MenuItem>
               ))}
             </FormTextField>

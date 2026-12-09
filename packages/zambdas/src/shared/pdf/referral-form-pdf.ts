@@ -3,10 +3,16 @@ import { randomUUID } from 'crypto';
 import { DocumentReference, Location, Organization, Patient, Practitioner, ServiceRequest } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { BUCKET_NAMES, FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
-import { createFilesDocumentReferences, getAddressString, getOrganizationFaxNumber } from 'utils/lib/fhir/helpers';
+import {
+  createFilesDocumentReferences,
+  getAddressString,
+  getAllPractitionerCredentials,
+  getOrganizationFaxNumber,
+} from 'utils/lib/fhir/helpers';
 import { getFullestAvailableName, getPatientFriendlyId } from 'utils/lib/fhir/patient';
 import {
   getReferralDetails,
+  getReferralDiagnoses,
   getReferralNotesToRecipient,
   getReferralReason,
   getReferralSpecialty,
@@ -36,7 +42,7 @@ import { getPatientLastFirstName } from '../patients';
 import { byVisitDateAscending, ReferralDocument, referralDocumentTitle } from '../referrals/referral-documents';
 import { drawFieldLine } from './helpers/render/drawFieldLine';
 import { DataComposer, generatePdf, PdfRenderConfig, StyleFactory } from './pdf-common';
-import { rgbNormalized } from './pdf-utils';
+import { rgbNormalized, splitLongStringToPageSize } from './pdf-utils';
 import { AssetPaths, PdfData, PdfSection } from './types';
 
 interface OrganizationBlock {
@@ -58,19 +64,21 @@ export interface ReferralFormInput {
   oystehr: Oystehr;
 }
 
-interface ReferralFormData extends PdfData {
+export interface ReferralFormData extends PdfData {
   patient: { name: string; dob: string; id: string; phone?: string };
   from: OrganizationBlock;
   to: OrganizationBlock;
-  provider: { name: string; npi?: string; signatureName: string };
+  provider: { name: string; npi?: string; signatureName: string; credentials?: string };
   referral: {
     referredAtISO?: string;
     timezone: string;
     specialty: string;
     reason: string;
+    diagnoses: string[];
     urgency: string;
     whatIsAsked: string;
     whoSchedules: string;
+    priorAuthorizationNeeded?: boolean;
     documents: string;
     notes?: string;
     responseRequested: boolean;
@@ -120,15 +128,20 @@ export const composeReferralFormData: DataComposer<ReferralFormInput, ReferralFo
       name: practitioner ? getFullestAvailableName(practitioner) ?? '' : serviceRequest.requester?.display ?? '',
       npi: practitioner?.identifier?.find((id) => id.system === FHIR_IDENTIFIER_NPI)?.value,
       signatureName,
+      credentials: practitioner ? getAllPractitionerCredentials(practitioner).join(', ') || undefined : undefined,
     },
     referral: {
       referredAtISO: serviceRequest.authoredOn,
       timezone,
       specialty,
       reason: getReferralReason(serviceRequest),
+      diagnoses: getReferralDiagnoses(serviceRequest).map(({ code, display }) =>
+        display ? `${code} - ${display}` : code
+      ),
       urgency: REFERRAL_URGENCY_LABELS[getReferralUrgency(serviceRequest)],
       whatIsAsked: REFERRAL_ASK_LABELS[details?.whatIsAsked ?? REFERRAL_DEFAULTS.whatIsAsked],
       whoSchedules: REFERRAL_SCHEDULER_LABELS[details?.whoSchedules ?? REFERRAL_DEFAULTS.whoSchedules],
+      priorAuthorizationNeeded: details?.priorAuthorizationNeeded,
       documents:
         [
           ...(details?.includeDocuments ?? []).map((kind) => PACKET_DOCUMENT_LABELS[kind]),
@@ -162,6 +175,7 @@ const createReferralFormStyles: StyleFactory = (assets) => {
       patientName: { fontSize: 13, font: assets.fonts.bold, spacing: 3, newLineAfter: true },
       specialtyHeading: { fontSize: 15, font: assets.fonts.bold, spacing: 6, newLineAfter: true },
       signature: { fontSize: 20, font: assets.fonts.signature, spacing: 5, newLineAfter: true },
+      signatureCredentials: { fontSize: 13, font: assets.fonts.regular, spacing: 5 },
       confidentiality: {
         fontSize: 10,
         font: assets.fonts.regular,
@@ -241,9 +255,18 @@ const referralSection: PdfSection<ReferralFormData, ReferralFormData> = {
     client.drawText(referral.specialty, styles.textStyles.specialtyHeading);
     drawFieldLine(client, styles, { label: 'Specialty:', value: referral.specialty });
     drawFieldLine(client, styles, { label: 'Reason for referral:', value: referral.reason });
+    if (referral.diagnoses.length) {
+      drawFieldLine(client, styles, { label: 'Diagnosis:', value: referral.diagnoses.join('; ') });
+    }
     drawFieldLine(client, styles, { label: 'Urgency:', value: referral.urgency });
     drawFieldLine(client, styles, { label: 'What is asked:', value: referral.whatIsAsked });
     drawFieldLine(client, styles, { label: 'Who schedules:', value: referral.whoSchedules });
+    if (referral.priorAuthorizationNeeded !== undefined) {
+      drawFieldLine(client, styles, {
+        label: 'Prior authorization needed:',
+        value: referral.priorAuthorizationNeeded ? 'Yes' : 'No',
+      });
+    }
     drawFieldLine(client, styles, { label: 'Documents included:', value: referral.documents });
     if (referral.notes) {
       drawFieldLine(client, styles, { label: 'Notes:', value: referral.notes });
@@ -262,9 +285,30 @@ const signatureSection: PdfSection<ReferralFormData, ReferralFormData['provider'
   dataSelector: (data) => data.provider,
   shouldRender: (provider) => !!provider.signatureName,
   render: (client, provider, styles) => {
+    const { signature, signatureCredentials, regular } = styles.textStyles;
     client.newLine(48);
-    client.drawText(provider.signatureName, styles.textStyles.signature);
-    client.drawText(provider.name, styles.textStyles.regular);
+    const leftBound = client.getLeftBound();
+    const rightBound = client.getRightBound();
+    const nameLines = splitLongStringToPageSize(
+      provider.signatureName,
+      signature.font,
+      signature.fontSize,
+      rightBound - leftBound
+    );
+    const lastLine = nameLines[nameLines.length - 1]?.trimEnd() ?? '';
+    const credentialsX = leftBound + client.getTextDimensions(lastLine, signature).width;
+    const credentials = `, ${provider.credentials}`;
+    const credentialsBeside =
+      !!provider.credentials &&
+      credentialsX + client.getTextDimensions(credentials, signatureCredentials).width <= rightBound;
+    client.drawText(provider.signatureName, { ...signature, newLineAfter: !credentialsBeside });
+    if (credentialsBeside) {
+      client.drawStartXPosSpecifiedText(credentials, signatureCredentials, credentialsX);
+      client.newLine(client.getTextDimensions(lastLine, signature).height + signature.spacing);
+    } else if (provider.credentials) {
+      client.drawText(provider.credentials, { ...signatureCredentials, newLineAfter: true });
+    }
+    client.drawText(provider.name, regular);
   },
 };
 
@@ -277,7 +321,7 @@ const confidentialitySection: PdfSection<ReferralFormData, ReferralFormData> = {
   },
 };
 
-const referralFormRenderConfig: PdfRenderConfig<ReferralFormData> = {
+export const referralFormRenderConfig: PdfRenderConfig<ReferralFormData> = {
   header: { title: 'SPECIALIST REFERRAL', titleLayout: 'banner' },
   headerBodySeparator: false,
   assetPaths: referralFormAssetPaths,

@@ -19,6 +19,7 @@ const referral: ReferralDTO = {
   specialty: 'Rheumatology',
   recipient: { contactId: 'c1', name: 'Riverside', organizationName: 'Riverside', fax: '+12125554321' },
   reason: 'Joint pain',
+  diagnoses: [{ code: 'M25.50', display: 'Pain in unspecified joint' }],
   urgency: 'routine',
   whatIsAsked: 'evaluate-and-treat',
   whoSchedules: 'patient',
@@ -110,6 +111,18 @@ describe('toReferralFormValues', () => {
   it('formats the fax for the masked Fax field', () => {
     expect(toReferralFormValues(referral).recipientFax).toBe('(212) 555-4321');
   });
+
+  it.each([
+    [true, 'yes'],
+    [false, 'no'],
+    [undefined, ''],
+  ] as const)('shows a prior authorization answer of %s as %j', (priorAuthorizationNeeded, answer) => {
+    expect(toReferralFormValues({ ...referral, priorAuthorizationNeeded }).priorAuthorizationNeeded).toBe(answer);
+  });
+
+  it('starts a new referral with no diagnoses and no prior authorization answer', () => {
+    expect(toReferralFormValues()).toMatchObject({ diagnoses: [], priorAuthorizationNeeded: '' });
+  });
 });
 
 describe('toSaveReferralInput', () => {
@@ -129,5 +142,16 @@ describe('toSaveReferralInput', () => {
     expect(
       toSaveReferralInput(values, { patientId: 'patient-1', encounterId: 'encounter-1' }).includeDocuments
     ).toEqual(['progress-note', 'lab-results']);
+  });
+
+  it.each([
+    ['yes', true],
+    ['no', false],
+    ['', undefined],
+  ] as const)('sends a prior authorization answer of %j as %s', (answer, priorAuthorizationNeeded) => {
+    expect(
+      toSaveReferralInput({ ...values, priorAuthorizationNeeded: answer }, { patientId: 'patient-1' })
+        .priorAuthorizationNeeded
+    ).toBe(priorAuthorizationNeeded);
   });
 });

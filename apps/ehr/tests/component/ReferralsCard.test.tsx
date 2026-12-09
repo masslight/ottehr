@@ -25,9 +25,11 @@ const referrals: ReferralDTO[] = vi.hoisted(() => [
       fax: '+12125554321',
     },
     reason: 'Distal radius fracture, closed; evaluate for reduction vs cast',
+    diagnoses: [{ code: 'S52.501A', display: 'Unspecified fracture of the lower end of right radius' }],
     urgency: 'urgent',
     whatIsAsked: 'evaluate-and-treat',
     whoSchedules: 'patient',
+    priorAuthorizationNeeded: true,
     responseRequested: true,
     includeDocuments: ['progress-note', 'lab-results', 'radiology-results'],
     earlierDocuments: [
@@ -51,6 +53,7 @@ const referrals: ReferralDTO[] = vi.hoisted(() => [
     encounterId: 'encounter-1',
     specialty: 'ENT',
     reason: 'Recurrent otitis media',
+    diagnoses: [],
     urgency: 'routine',
     whatIsAsked: 'evaluate-and-treat',
     whoSchedules: 'patient',
@@ -81,8 +84,22 @@ const progressNoteConfig = vi.hoisted(() => ({
   current: { data: undefined as { specialtyTransferOptions: string[] } | undefined, isLoading: false },
 }));
 const enqueueSnackbar = vi.hoisted(() => vi.fn());
+const chart = vi.hoisted(() => ({
+  diagnosis: [] as { code: string; display: string; isPrimary: boolean; resourceId?: string }[],
+}));
+const icdSearch = vi.hoisted(() => ({ codes: [] as { code: string; display: string }[] }));
 
 vi.mock('src/features/referrals/referrals.api', () => api);
+vi.mock('src/features/visits/shared/hooks/useChartData', () => ({
+  useChartData: () => ({ chartData: { diagnosis: chart.diagnosis } }),
+}));
+vi.mock('src/features/visits/shared/stores/appointment/appointment.queries', () => ({
+  useICD10SearchNew: ({ search }: { search: string }) => ({
+    data: search ? { codes: icdSearch.codes } : undefined,
+    isFetching: false,
+    isPlaceholderData: false,
+  }),
+}));
 vi.mock('src/features/address-book/addressBook.api', () => ({
   searchAddressBook: vi.fn().mockResolvedValue({ contacts: [] }),
   createAddressBookContact: vi.fn(),
@@ -140,6 +157,7 @@ describe('ReferralsCard', () => {
     packetPreview.current = undefined;
     packetPreview.calls = [];
     progressNoteConfig.current = { data: undefined, isLoading: false };
+    chart.diagnosis = [];
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
       referral: { ...referrals[1], id: '33333333-3333-4333-8333-333333333333', reason: input.reason },
@@ -454,15 +472,83 @@ describe('ReferralsCard', () => {
       specialty: 'ENT',
       recipientContactId: undefined,
       reason: 'Recurrent otitis media',
+      diagnoses: [],
       urgency: 'routine',
       whatIsAsked: 'evaluate-and-treat',
       whoSchedules: 'patient',
+      priorAuthorizationNeeded: undefined,
       responseRequested: false,
       includeDocuments: ['progress-note', 'lab-results', 'radiology-results'],
       earlierDocumentIds: [],
       notesToRecipient: undefined,
     });
     await waitFor(() => expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull());
+  });
+
+  it("saves the prior authorization answer and a diagnosis picked from the visit's charted diagnoses", async () => {
+    chart.diagnosis = [
+      { code: 'H66.93', display: 'Otitis media, unspecified, bilateral', isPrimary: true, resourceId: 'cond-1' },
+      { code: 'R50.9', display: 'Fever, unspecified', isPrimary: false, resourceId: 'cond-2' },
+    ];
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.specialty)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'ENT' }));
+    await user.type(within(form).getByTestId(dataTestIds.referrals.reason), 'Recurrent otitis media');
+    await user.click(
+      within(within(form).getByTestId(dataTestIds.referrals.priorAuthorizationNeeded)).getByRole('combobox')
+    );
+    await user.click(await screen.findByRole('option', { name: 'Yes' }));
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.diagnoses)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'H66.93 Otitis media, unspecified, bilateral' }));
+    await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+    await waitFor(() => expect(api.saveReferral).toHaveBeenCalledTimes(1));
+    const input = api.saveReferral.mock.calls[0][1];
+    expect(input.priorAuthorizationNeeded).toBe(true);
+    expect(input.diagnoses).toEqual([{ code: 'H66.93', display: 'Otitis media, unspecified, bilateral' }]);
+  });
+
+  it("shows a referral's diagnoses and prior authorization answer, and saves them cleared", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    const diagnoses = within(form).getByTestId(dataTestIds.referrals.diagnoses);
+    const priorAuthorization = within(form).getByTestId(dataTestIds.referrals.priorAuthorizationNeeded);
+    expect(diagnoses).toHaveTextContent('S52.501A Unspecified fracture of the lower end of right radius');
+    expect(priorAuthorization).toHaveTextContent('Yes');
+
+    await user.click(within(diagnoses).getByTestId('CancelIcon'));
+    await user.click(within(priorAuthorization).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'Not specified' }));
+    await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+    await waitFor(() => expect(api.saveReferral).toHaveBeenCalledTimes(1));
+    const input = api.saveReferral.mock.calls[0][1];
+    expect(input.diagnoses).toEqual([]);
+    expect(input.priorAuthorizationNeeded).toBeUndefined();
+  });
+
+  it('keeps the diagnoses and prior authorization answer of a referral with a filed response read-only', async () => {
+    api.listReferrals.mockResolvedValue({
+      referrals: [{ ...referrals[0], status: 'response-received', responseDocumentReferenceIds: ['d1'] }],
+    });
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+
+    expect(within(within(form).getByTestId(dataTestIds.referrals.diagnoses)).getByRole('combobox')).toBeDisabled();
+    expect(within(within(form).getByTestId(dataTestIds.referrals.diagnoses)).queryByTestId('CancelIcon')).toBeNull();
+    expect(
+      within(within(form).getByTestId(dataTestIds.referrals.priorAuthorizationNeeded)).getByRole('combobox')
+    ).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('shows earlier-visit documents as chips dated by their visit, and saves without a removed one', async () => {
@@ -913,6 +999,7 @@ describe('PatientReferralsTab', () => {
     packetPreview.current = undefined;
     packetPreview.calls = [];
     progressNoteConfig.current = { data: undefined, isLoading: false };
+    icdSearch.codes = [];
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
       referral: { ...referrals[0], reason: input.reason },
@@ -994,6 +1081,37 @@ describe('PatientReferralsTab', () => {
     expect(screen.getByText('No visit: created from the patient record')).toBeInTheDocument();
     expect(form).not.toHaveTextContent('This visit');
     expect(packetPreview.calls.every((call) => !call.enabled)).toBe(true);
+  });
+
+  it('finds a diagnosis by ICD-10 search, with no visit diagnoses to offer', async () => {
+    icdSearch.codes = [{ code: 'M17.11', display: 'Unilateral primary osteoarthritis, right knee' }];
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <PatientReferralsTab patientId="patient-1" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const diagnoses = within(screen.getByTestId(dataTestIds.referrals.form)).getByTestId(
+      dataTestIds.referrals.diagnoses
+    );
+    const search = within(diagnoses).getByRole('combobox');
+    await user.click(search);
+    expect(await screen.findByText('Start typing to load results')).toBeInTheDocument();
+
+    await user.type(search, 'knee');
+    await user.click(
+      await screen.findByRole(
+        'option',
+        { name: 'M17.11 Unilateral primary osteoarthritis, right knee' },
+        { timeout: 3000 }
+      )
+    );
+
+    expect(diagnoses).toHaveTextContent('M17.11 Unilateral primary osteoarthritis, right knee');
   });
 
   it('opens and closes a referral from the keyboard with its Expand button, which says whether it is open', async () => {

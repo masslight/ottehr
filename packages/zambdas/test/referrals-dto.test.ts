@@ -151,6 +151,16 @@ describe('toReferralDTO', () => {
     expect(dto.notesToRecipient).toBeUndefined();
   });
 
+  it('returns the diagnoses and the prior authorization answer, and none of either for a referral without them', () => {
+    const diagnoses = [{ code: 'S52.501A', display: 'Unspecified fracture of the lower end of right radius' }];
+    const dto = toReferralDTO(makeReferral('sr-1', { diagnoses, priorAuthorizationNeeded: false }), {});
+    expect(dto).toMatchObject({ reason: 'Distal radius fracture', diagnoses, priorAuthorizationNeeded: false });
+
+    const before = toReferralDTO(makeReferral('sr-2'), {});
+    expect(before.diagnoses).toEqual([]);
+    expect(before.priorAuthorizationNeeded).toBeUndefined();
+  });
+
   it('keeps the recipient from the stored display when the contact could not be loaded', () => {
     const dto = toReferralDTO(makeReferral('sr-1'), {});
     expect(dto.recipient).toEqual({ contactId: CONTACT_ID, name: 'Riverside Orthopedic Associates' });
