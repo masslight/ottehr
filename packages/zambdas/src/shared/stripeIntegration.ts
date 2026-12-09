@@ -64,6 +64,7 @@ const throttledStripeFetch: typeof fetch = async (input, init) => {
   const startAt = Math.max(now, stripeNextRequestAt);
   stripeNextRequestAt = startAt + STRIPE_MIN_REQUEST_SPACING_MS;
   if (startAt > now) await new Promise<void>((resolve) => setTimeout(resolve, startAt - now));
+  // zambda-permissions: covered -- the Stripe SDK sends its requests here, to Stripe with the Stripe key from secrets
   return fetch(input, init);
 };
 

@@ -239,6 +239,29 @@ Generation passes the role to `oystehr_zambda` as `execution_role_id`, which req
 `0.0.26` or later. To detach a role, remove `executionRoleId` from the zambda and apply: the provider clears the role of
 a zambda that has none set.
 
+A prototype in `packages/zambdas/scripts/zambda-permissions` derives the permissions a zambda's code needs by reading
+everything its handler can reach, which is what its role has to allow:
+
+```bash
+cd packages/zambdas
+npm run zambda-permissions -- GET-APPOINTMENTS --explain  # each permission, and the code it comes from
+npm run zambda-permissions -- GET-APPOINTMENTS --role     # the access policy of a role that grants them
+npm run zambda-permissions -- --check                     # every zambda that has a role, against that role
+npm run zambda-permissions -- --all                       # how far the analysis gets across every zambda
+```
+
+It follows the resource type of a FHIR request from the SDK call back to where the type is written, through the
+helpers in between, and reads what a call to any other Oystehr service needs from the SDK's documentation, so a
+derived policy covers every service the zambda calls: Z3, Zambda, RCM, messaging, eRx and the rest. Which function a
+Zambda call invokes, and whether a presigned Z3 URL uploads or downloads, is followed back from the call's argument
+the same way; one that is only known at runtime gets `Zambda:Function:*`, or both Z3 actions. Z3 permissions are on
+`Z3:*`: a bucket's name starts with the project's ID, which a role cannot name. An
+`_include` or a chained search is granted search and read on every type FHIR lets its reference point at, and on
+every resource type (`FHIR:*`) when the reference may point at anything. A request it cannot complete is reported as
+unresolved, and the permissions of a zambda that has one are incomplete: a resource type that only exists at runtime,
+a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every request counts as the zambda's own,
+whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
+
 ## Testing
 
 ```bash
