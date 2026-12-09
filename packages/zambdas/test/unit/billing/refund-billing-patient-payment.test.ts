@@ -37,6 +37,10 @@ vi.mock('../../../src/shared/stripeIntegration', async (importOriginal) => ({
   getStripeClient: vi.fn().mockReturnValue({}),
 }));
 vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.fn() }));
+// FEATURE_FLAGS_CONFIG is a frozen compile-time constant; pin customOrganizationsEnabled off so
+// 'candid'-only BILLING_INTEGRATION tests can exercise that path without hitting the NIO guard.
+const flags = vi.hoisted(() => ({ customOrganizationsEnabled: false }));
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({ FEATURE_FLAGS_CONFIG: flags }));
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
 vi.mock('../../../src/shared/chart-data', () => ({ chartDataResourceHasMetaTagByCode: vi.fn() }));
