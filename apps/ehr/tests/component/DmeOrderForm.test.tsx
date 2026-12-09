@@ -16,8 +16,9 @@ const { getDmeQuickPicks, createDmeQuickPick, updateDmeQuickPick } = vi.hoisted(
 const refetchQuickPicks = vi.fn();
 const zambdaClient = {};
 
-const { assigned } = vi.hoisted(() => ({
+const { assigned, currentUser } = vi.hoisted(() => ({
   assigned: { id: undefined as string | undefined, name: '', eligible: false },
+  currentUser: { isProvider: true },
 }));
 const { visitAccess } = vi.hoisted(() => ({ visitAccess: { readOnly: false, visitType: 'main' } }));
 
@@ -118,7 +119,11 @@ vi.mock('../../src/hooks/useAppClients', () => ({
 }));
 
 vi.mock('../../src/hooks/useEvolveUser', () => ({
-  default: () => ({ profile: `Practitioner/${PRACTITIONER_ID}`, userName: 'Dr. Ordering', hasRole: () => true }),
+  default: () => ({
+    profile: `Practitioner/${PRACTITIONER_ID}`,
+    userName: 'Dr. Ordering',
+    hasRole: () => currentUser.isProvider,
+  }),
 }));
 
 vi.mock('../../src/shared/hooks/useDebounce', () => ({
@@ -135,11 +140,17 @@ const ids = dataTestIds.dmeOrders.form;
 
 const renderForm = (
   order?: DmeOrderDTO
-): { onFinished: ReturnType<typeof vi.fn>; onCancel: ReturnType<typeof vi.fn>; unmount: () => void } => {
+): {
+  onFinished: ReturnType<typeof vi.fn>;
+  onCancel: ReturnType<typeof vi.fn>;
+  unmount: () => void;
+  rerender: () => void;
+} => {
   const onFinished = vi.fn();
   const onCancel = vi.fn();
-  const { unmount } = render(<DmeOrderForm order={order} onFinished={onFinished} onCancel={onCancel} />);
-  return { onFinished, onCancel, unmount };
+  const element = <DmeOrderForm order={order} onFinished={onFinished} onCancel={onCancel} />;
+  const { unmount, rerender } = render(element);
+  return { onFinished, onCancel, unmount, rerender: () => rerender(element) };
 };
 
 const itemNameInput = (): HTMLElement => screen.getByTestId(ids.item);
@@ -189,6 +200,7 @@ describe('DmeOrderForm', () => {
     assigned.id = undefined;
     assigned.name = '';
     assigned.eligible = false;
+    currentUser.isProvider = true;
     chart.diagnosis = KNEE_DIAGNOSES;
     chart.mainDiagnosis = [];
     icdSearch.codes = [];
@@ -209,6 +221,72 @@ describe('DmeOrderForm', () => {
 
     await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
     expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe('assigned-practitioner');
+  });
+
+  it('switches an untouched "Ordered by" when the visit\'s provider changes while the form is open', async () => {
+    assigned.id = 'first-practitioner';
+    assigned.name = 'Dr. First';
+    assigned.eligible = true;
+    const { rerender } = renderForm();
+
+    assigned.id = 'second-practitioner';
+    assigned.name = 'Dr. Second';
+    rerender();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe('second-practitioner');
+  });
+
+  it('drops an assigned provider who turns out to be ineligible once employees resolve', async () => {
+    assigned.id = 'stale-practitioner';
+    assigned.name = 'Dr. Stale';
+    assigned.eligible = true;
+    const { rerender } = renderForm();
+
+    assigned.eligible = false;
+    rerender();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe(PRACTITIONER_ID);
+  });
+
+  it('clears an untouched "Ordered by" when no eligible provider or provider user remains', async () => {
+    assigned.id = 'stale-practitioner';
+    assigned.name = 'Dr. Stale';
+    assigned.eligible = true;
+    currentUser.isProvider = false;
+    const { rerender } = renderForm();
+
+    assigned.eligible = false;
+    rerender();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+    await waitFor(() => expect(screen.getByTestId(ids.orderedBy)).toBeInTheDocument());
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
+  it('keeps a manually chosen "Ordered by" when the visit\'s provider changes', async () => {
+    assigned.id = 'first-practitioner';
+    assigned.name = 'Dr. First';
+    assigned.eligible = true;
+    const { rerender } = renderForm();
+
+    await userEvent.click(screen.getByTestId(ids.orderedBy));
+    await userEvent.click(await screen.findByRole('option', { name: 'Dr. Ordering' }));
+
+    assigned.id = 'second-practitioner';
+    assigned.name = 'Dr. Second';
+    rerender();
+
+    await typeItemName('Knee brace');
+    await userEvent.click(screen.getByTestId(ids.submitButton));
+    await waitFor(() => expect(createOrder).toHaveBeenCalledTimes(1));
+    expect(createOrder.mock.calls[0][0].orderedByPractitionerId).toBe(PRACTITIONER_ID);
   });
 
   it('falls back to the logged-in provider when the assigned provider is no longer eligible', async () => {

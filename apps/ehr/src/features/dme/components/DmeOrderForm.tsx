@@ -287,7 +287,7 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
     return () => subscription.unsubscribe();
   }, [draftEncounterId, watch, setDraft]);
 
-  // chart data and the user's profile can arrive after the form mounts
+  // chart data, the user's profile and the visit's provider can arrive or change after the form mounts
   useEffect(() => {
     if (order || restoredDraft) return;
     if (!chartDiagnoses.length || getFieldState('diagnoses').isDirty || getValues('diagnoses').length) return;
@@ -296,7 +296,10 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
 
   useEffect(() => {
     if (order || restoredDraft) return;
-    if (!defaultOrderedBy || getFieldState('orderedBy').isDirty || getValues('orderedBy')) return;
+    // The default follows the assigned provider and their eligibility, so keep untouched values in step with it.
+    if (getFieldState('orderedBy').isDirty) return;
+    const current = getValues('orderedBy');
+    if (current?.id === defaultOrderedBy?.id && current?.name === defaultOrderedBy?.name) return;
     setValue('orderedBy', defaultOrderedBy);
   }, [order, restoredDraft, defaultOrderedBy, getFieldState, getValues, setValue]);
 
