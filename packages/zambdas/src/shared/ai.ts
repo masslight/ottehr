@@ -34,7 +34,7 @@ import { generateNarrative } from '../ehr/easy-chart-shared/narrative';
 import { makeObservationResource } from './chart-data/index';
 import { assertDefined } from './helpers';
 import { parseCreatedResourcesBundle, saveResourceRequest, updateResourceRequest } from './resources.helpers';
-import { removeTranscriptLoop, withoutLeadingTime } from './transcript-guard';
+import { removeTranscriptLoop, TRANSCRIPT_LOOP_NOTE, transcriptIsOnly } from './transcript-guard';
 import { createPresignedUrl } from './z3Utils';
 
 export const NO_SPEECH_DETECTED = 'NO_SPEECH_DETECTED';
@@ -43,10 +43,9 @@ export const TRANSCRIPT_PROMPT =
   'Give a transcript of this file, include only the transcript without other input, include who the speaker is ' +
   'with labels for the provider and the patient. If the audio contains just silence or background noise, ' +
   `respond with "${NO_SPEECH_DETECTED}". ` +
-  // A time on every line keeps the model anchored to the audio; without it, it can get stuck repeating a phrase.
+  // Without per-line times the model can loop on one phrase until its output limit.
   'Start each line with the time it is spoken (m:ss), then the speaker label.';
 
-const TRANSCRIPTION_ATTEMPT_TIMEOUT_MS = 240_000;
 const EXTRACTION_ATTEMPT_TIMEOUT_MS = 60_000;
 
 let chatbot: ChatAnthropic;
@@ -330,27 +329,18 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
     `[transcribeAndCreateResourcesFromZ3Audio] z3URL=${args.z3URL} rawContentType=${rawMimeType} sentMimeType=${mimeType} bytes=${bytes.byteLength} base64Length=${fileBase64.length}`
   );
 
-  // Sequential: a transcription takes longer than the hedged ladder's 3 s step, so hedging would send the
-  // recording two or three times and throw the extra answers away.
   const rawTranscript = await invokeChatbotVertexAI(
     [{ text: TRANSCRIPT_PROMPT }, { inlineData: { mimeType, data: fileBase64 } }],
     secrets,
     'ambient-scribe-transcription',
     undefined,
     undefined,
-    { retryMode: 'sequential', attemptTimeoutMs: TRANSCRIPTION_ATTEMPT_TIMEOUT_MS }
+    { retryMode: 'sequential' }
   );
-  const { transcript, looped } = removeTranscriptLoop(rawTranscript);
-  if (looped) {
-    // Error level so it reaches monitoring; the transcript is PHI, so log sizes only.
-    console.error(
-      `[transcribeAndCreateResourcesFromZ3Audio] transcription repeated itself; cut from ${rawTranscript.length} to ${transcript.length} chars z3URL=${args.z3URL}`
-    );
-  }
 
-  // Trim: Vertex commonly wraps the sentinel in trailing whitespace/newline, and an untrimmed compare would
-  // fall through and build chart resources out of the sentinel string itself.
-  if (withoutLeadingTime(transcript) === NO_SPEECH_DETECTED) {
+  const { transcript, looped } = removeTranscriptLoop(rawTranscript);
+  const withoutLoopNotes = transcript.split(TRANSCRIPT_LOOP_NOTE).join('');
+  if ([rawTranscript, withoutLoopNotes].some((text) => transcriptIsOnly(text, NO_SPEECH_DETECTED))) {
     console.log(
       `[transcribeAndCreateResourcesFromZ3Audio] No speech detected in recording z3URL=${args.z3URL}; skipping AI resource creation`
     );
@@ -362,6 +352,13 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
       await clearPendingRecordingMarker(oystehr, args.existingDocumentReference);
     }
     return 'no speech detected; skipped AI resource creation';
+  }
+
+  if (looped) {
+    // Sizes only: the transcript is PHI.
+    console.error(
+      `[transcribeAndCreateResourcesFromZ3Audio] transcription repeated itself; cut from ${rawTranscript.length} to ${transcript.length} chars z3URL=${args.z3URL}`
+    );
   }
 
   return createResourcesFromAiInterview(
@@ -569,7 +566,6 @@ export async function createResourcesFromAiInterview(
       feature,
       undefined,
       undefined,
-      // The extraction also outlasts the hedged ladder's 3 s step; sequential sends it once.
       { retryMode: 'sequential', attemptTimeoutMs: EXTRACTION_ATTEMPT_TIMEOUT_MS }
     );
     narrativeLines = await settledWithin(narrative, NARRATIVE_GRACE_MS);
@@ -788,8 +784,6 @@ function updateDocumentReference(
     ],
   };
   const request = updateResourceRequest(documentReference);
-  // Only one run may write a recording's results: if Oystehr delivers the recording again while a run is still
-  // working, every later run sees a newer version here and its whole transaction is rejected.
   return lockToExistingVersion
     ? { ...request, ifMatch: makeOptimisticLockIfMatchHeader(existingDocumentReference) }
     : request;
