@@ -39,6 +39,9 @@ const SENDS_NOTHING = new Set(['rcm.constructPayerUrl', 'conversation.getConvers
 // may read itself: the action on `m2m.me` is the one `m2m.get` needs to read another. As Oystehr's team gave it.
 const NEEDS_NOTHING = new Set(['m2m.me']);
 
+// Actions the SDK's documentation misnames, by the name Oystehr checks (docs.oystehr.com, Access Policies, Actions).
+const CORRECTED_ACTIONS: Record<string, string> = { 'App:GetM2MClient': 'IAM:GetM2MClient' };
+
 // Members the SDK adds that wrap documented calls.
 const WRAPPERS: Record<string, ServicePermission[]> = {
   'z3.uploadFile': [{ action: 'Z3:PutObject', resource: Z3_OBJECT }],
@@ -71,7 +74,7 @@ export function servicePermissionsOf(
     const action = ACTION_LINE.exec(line);
     const resource = RESOURCE_LINE.exec(line);
     if (action) {
-      actions = action[1].match(NAME) ?? [];
+      actions = (action[1].match(NAME) ?? []).map((name) => CORRECTED_ACTIONS[name] ?? name);
     } else if (resource) {
       for (const name of resource[1].match(NAME) ?? []) {
         for (const each of actions)

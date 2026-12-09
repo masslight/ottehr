@@ -690,11 +690,11 @@ describe('servicePermissionsOf', () => {
     ]);
   });
 
-  it('takes m2m.me to need nothing, whatever action its documentation names', () => {
+  it('takes m2m.me to need nothing, and gives m2m.get the action Oystehr checks, not the one the SDK names', () => {
     const documented = 'Access Policy Action: `App:GetM2MClient`\nAccess Policy Resource: `IAM:M2MClient`';
     expect(servicePermissionsOf('m2m', 'me', documented)).toEqual([]);
     expect(servicePermissionsOf('m2m', 'get', documented)).toEqual([
-      { action: 'App:GetM2MClient', resource: 'IAM:M2MClient' },
+      { action: 'IAM:GetM2MClient', resource: 'IAM:M2MClient' },
     ]);
   });
 
