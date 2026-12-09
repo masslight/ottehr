@@ -9,13 +9,9 @@ import { useSaveChartData } from './shared/stores/appointment/appointment.store'
 
 const normalizeWhitespace = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-export const isSuggestionInText = (fieldText: string | undefined, suggestion: unknown): boolean => {
-  if (typeof suggestion !== 'string') return false;
-  const needle = normalizeWhitespace(suggestion).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return (
-    needle.length > 0 &&
-    new RegExp(`(?<![\\p{L}\\p{N}])${needle}(?![\\p{L}\\p{N}])`, 'u').test(normalizeWhitespace(fieldText ?? ''))
-  );
+export const isSuggestionInText = (fieldText: string | undefined, suggestion: string): boolean => {
+  const needle = normalizeWhitespace(suggestion);
+  return needle.length > 0 && normalizeWhitespace(fieldText ?? '').includes(needle);
 };
 
 export const AiHpiSuggestion: FC = () => {

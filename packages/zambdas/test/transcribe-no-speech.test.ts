@@ -115,63 +115,6 @@ describe('transcribeAndCreateResourcesFromZ3Audio - silent recordings', () => {
     expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
   });
 
-  it.each([
-    '**0:00** NO_SPEECH_DETECTED',
-    '0:00 **Speaker:** NO_SPEECH_DETECTED',
-    '0:00 - 0:15 NO_SPEECH_DETECTED',
-    '0:00 NO_SPEECH_DETECTED\n0:30 NO_SPEECH_DETECTED',
-    Array.from({ length: 12 }, (_, i) => `0:${String(i * 5).padStart(2, '0')} NO_SPEECH_DETECTED`).join('\n'),
-    'NO_SPEECH_DETECTED '.repeat(12),
-    '"NO_SPEECH_DETECTED"',
-    'NO_SPEECH_DETECTED.',
-    '[NO_SPEECH_DETECTED]',
-    '0:00 — NO_SPEECH_DETECTED',
-    `${'NO_SPEECH_DETECTED '.repeat(40)}NO_SPEECH_DET`,
-    ...['NO', '2:30 Spea', '2:30 Speaker:', '2:30 Speaker: NO'].map(
-      (cut) =>
-        `${Array.from({ length: 30 }, (_, i) => `0:${String(i).padStart(2, '0')} Speaker: NO_SPEECH_DETECTED`).join(
-          '\n'
-        )}\n${cut}`
-    ),
-  ])('recognizes the sentinel in %j', async (response) => {
-    stubFetch(response);
-    const oystehr = makeOystehr();
-
-    await transcribeAndCreateResourcesFromZ3Audio(
-      oystehr,
-      'm2m-token',
-      {
-        encounterID: 'enc-1',
-        z3URL: Z3_URL,
-        providerUserProfile: 'Practitioner/practitioner-1',
-        existingDocumentReference: pendingDocumentReference(),
-      },
-      secrets
-    );
-
-    expect(oystehr.fhir.update).toHaveBeenCalledTimes(1);
-    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
-  });
-
-  it('locks the pending-marker update to the version the run read', async () => {
-    stubFetch(NO_SPEECH_DETECTED);
-    const oystehr = makeOystehr();
-
-    await transcribeAndCreateResourcesFromZ3Audio(
-      oystehr,
-      'm2m-token',
-      {
-        encounterID: 'enc-1',
-        z3URL: Z3_URL,
-        providerUserProfile: 'Practitioner/practitioner-1',
-        existingDocumentReference: { ...pendingDocumentReference(), meta: { versionId: '7' } },
-      },
-      secrets
-    );
-
-    expect(oystehr.fhir.update).toHaveBeenCalledWith(expect.anything(), { optimisticLockingVersionId: '7' });
-  });
-
   it('has nothing to clear for a telemed recording, which has no pending DocumentReference', async () => {
     stubFetch(NO_SPEECH_DETECTED);
     const oystehr = makeOystehr();

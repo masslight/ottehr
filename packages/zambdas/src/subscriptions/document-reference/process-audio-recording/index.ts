@@ -5,7 +5,6 @@ import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { transcribeAndCreateResourcesFromZ3Audio } from '../../../shared/ai';
-import { isFhirVersionConflictError } from '../../../shared/errors';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { assertDefined } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
@@ -20,13 +19,6 @@ export interface ProcessAudioRecordingSubscriptionInput {
 }
 
 let oystehrToken: string;
-
-const isPendingRecording = (recording: DocumentReference): boolean =>
-  recording.type?.coding?.some(
-    (coding) =>
-      coding.system === AMBIENT_SCRIBE_RECORDING_PENDING_CODING.system &&
-      coding.code === AMBIENT_SCRIBE_RECORDING_PENDING_CODING.code
-  ) ?? false;
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { documentReference, secrets } = validateRequestParameters(input);
@@ -62,13 +54,16 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     getSecret(SecretsKeys.PROJECT_API, secrets)
   );
 
-  const readRecording = (): Promise<DocumentReference> =>
-    oystehr.fhir.get<DocumentReference>({
-      resourceType: 'DocumentReference',
-      id: assertDefined(documentReference.id, 'documentReference.id'),
-    });
-  const currentDocumentReference = await readRecording();
-  if (!isPendingRecording(currentDocumentReference)) {
+  const currentDocumentReference = await oystehr.fhir.get<DocumentReference>({
+    resourceType: 'DocumentReference',
+    id: assertDefined(documentReference.id, 'documentReference.id'),
+  });
+  const stillPending = currentDocumentReference.type?.coding?.some(
+    (coding) =>
+      coding.system === AMBIENT_SCRIBE_RECORDING_PENDING_CODING.system &&
+      coding.code === AMBIENT_SCRIBE_RECORDING_PENDING_CODING.code
+  );
+  if (!stillPending) {
     console.log(`DocumentReference/${documentReference.id} is no longer pending; skipping.`);
     return { statusCode: 200, body: JSON.stringify('Already processed; skipped') };
   }
@@ -82,8 +77,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       secrets
     );
   } catch (error) {
-    if (!isFhirVersionConflictError(error)) throw error;
-    if (await readRecording().then(isPendingRecording, () => true)) throw error;
+    // 412: an overlapping run already saved this recording's results.
+    if ((error as { code?: unknown } | null)?.code !== 412) throw error;
     console.log(`DocumentReference/${documentReference.id} was already processed by another run; skipping.`);
     return { statusCode: 200, body: JSON.stringify('Already processed; skipped') };
   }

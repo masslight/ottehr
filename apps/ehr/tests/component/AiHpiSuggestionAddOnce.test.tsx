@@ -67,24 +67,6 @@ describe('AiHpiSuggestion "+"', () => {
     );
   });
 
-  it('renders a suggestion whose value is not text', () => {
-    vi.mocked(useChartData).mockReturnValue({
-      chartData: { observations: [{ field: AiObservationField.MechanismOfInjury, resourceId: 'obs-2', value: false }] },
-    } as any);
-    renderWithHpi('Seen for ankle injury.');
-    expect(screen.getByRole('button', { name: 'add obs-2' })).toBeInTheDocument();
-  });
-
-  it('offers a suggestion whose text only appears inside a longer word', () => {
-    vi.mocked(useChartData).mockReturnValue({
-      chartData: {
-        observations: [{ field: AiObservationField.HistoryOfPresentIllness, resourceId: 'obs-3', value: 'Fall' }],
-      },
-    } as any);
-    renderWithHpi('Fallen object at work.');
-    expect(screen.getByRole('button', { name: 'add obs-3' })).toBeInTheDocument();
-  });
-
   it('shows a suggestion as added when its text is already in the HPI, e.g. after a reload', () => {
     renderWithHpi(`Seen for ankle injury.\n\n${SUGGESTION.replace('after a', 'after  a')}`);
     expect(screen.getByText('added obs-1')).toBeInTheDocument();

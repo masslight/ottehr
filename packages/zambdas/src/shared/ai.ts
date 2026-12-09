@@ -34,7 +34,7 @@ import { generateNarrative } from '../ehr/easy-chart-shared/narrative';
 import { makeObservationResource } from './chart-data/index';
 import { assertDefined } from './helpers';
 import { parseCreatedResourcesBundle, saveResourceRequest, updateResourceRequest } from './resources.helpers';
-import { removeTranscriptLoop, TRANSCRIPT_LOOP_NOTE, transcriptIsOnly } from './transcript-guard';
+import { removeTranscriptLoop, withoutLeadingTime } from './transcript-guard';
 import { createPresignedUrl } from './z3Utils';
 
 export const NO_SPEECH_DETECTED = 'NO_SPEECH_DETECTED';
@@ -45,8 +45,6 @@ export const TRANSCRIPT_PROMPT =
   `respond with "${NO_SPEECH_DETECTED}". ` +
   // Without per-line times the model can loop on one phrase until its output limit.
   'Start each line with the time it is spoken (m:ss), then the speaker label.';
-
-const EXTRACTION_ATTEMPT_TIMEOUT_MS = 60_000;
 
 let chatbot: ChatAnthropic;
 
@@ -126,7 +124,6 @@ const TERMINAL_FINISH_REASONS = new Set(['SAFETY', 'RECITATION', 'PROHIBITED_CON
 interface VertexAIRequestOptions {
   /** Sequential retries wait for an error; hedged requests overlap to reduce latency. */
   retryMode?: 'sequential' | 'hedged';
-  attemptTimeoutMs?: number;
 }
 
 export async function invokeChatbotVertexAI(
@@ -169,15 +166,6 @@ export async function invokeChatbotVertexAI(
     // Reject rather than resolve, so a skipped attempt can never become Promise.any's winning value.
     if (resolved || terminal) throw new Error('Vertex AI attempt superseded');
 
-    const startedAt = Date.now();
-    const { attemptTimeoutMs } = options;
-    const abort = new AbortController();
-    const attemptTimer = attemptTimeoutMs
-      ? setTimeout(
-          () => abort.abort(new Error(`Vertex AI attempt timed out after ${attemptTimeoutMs} ms`)),
-          attemptTimeoutMs
-        )
-      : undefined;
     try {
       const response = await fetch(
         `https://aiplatform.googleapis.com/v1/projects/${GOOGLE_CLOUD_PROJECT_ID}/locations/global/publishers/google/models/${model}:generateContent?key=${GOOGLE_CLOUD_API_KEY}`,
@@ -203,7 +191,6 @@ export async function invokeChatbotVertexAI(
               }),
             },
           }),
-          signal: abort.signal,
         }
       );
 
@@ -223,7 +210,7 @@ export async function invokeChatbotVertexAI(
 
       const body = await response.text();
       // Size only: on a transcription call the body is the transcript, which is PHI.
-      console.log(`Vertex AI responded with ${body.length} bytes in ${Date.now() - startedAt} ms`);
+      console.log(`Vertex AI responded with ${body.length} bytes`);
 
       let parsed: any;
       try {
@@ -260,8 +247,6 @@ export async function invokeChatbotVertexAI(
       // whatever this function finally throws reaches Sentry once via the handler's topLevelCatch.
       console.warn('Vertex AI attempt failed:', error);
       throw error;
-    } finally {
-      clearTimeout(attemptTimer);
     }
   };
 
@@ -337,10 +322,17 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
     undefined,
     { retryMode: 'sequential' }
   );
-
   const { transcript, looped } = removeTranscriptLoop(rawTranscript);
-  const withoutLoopNotes = transcript.split(TRANSCRIPT_LOOP_NOTE).join('');
-  if ([rawTranscript, withoutLoopNotes].some((text) => transcriptIsOnly(text, NO_SPEECH_DETECTED))) {
+  if (looped) {
+    // Sizes only: the transcript is PHI.
+    console.error(
+      `[transcribeAndCreateResourcesFromZ3Audio] transcription repeated itself; cut from ${rawTranscript.length} to ${transcript.length} chars z3URL=${args.z3URL}`
+    );
+  }
+
+  // Trim: Vertex commonly wraps the sentinel in trailing whitespace/newline, and an untrimmed compare would
+  // fall through and build chart resources out of the sentinel string itself.
+  if (withoutLeadingTime(transcript) === NO_SPEECH_DETECTED) {
     console.log(
       `[transcribeAndCreateResourcesFromZ3Audio] No speech detected in recording z3URL=${args.z3URL}; skipping AI resource creation`
     );
@@ -352,13 +344,6 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
       await clearPendingRecordingMarker(oystehr, args.existingDocumentReference);
     }
     return 'no speech detected; skipped AI resource creation';
-  }
-
-  if (looped) {
-    // Sizes only: the transcript is PHI.
-    console.error(
-      `[transcribeAndCreateResourcesFromZ3Audio] transcription repeated itself; cut from ${rawTranscript.length} to ${transcript.length} chars z3URL=${args.z3URL}`
-    );
   }
 
   return createResourcesFromAiInterview(
@@ -385,15 +370,12 @@ async function clearPendingRecordingMarker(
   oystehr: Oystehr,
   existingDocumentReference: DocumentReference
 ): Promise<void> {
-  await oystehr.fhir.update<DocumentReference>(
-    {
-      ...existingDocumentReference,
-      type: {
-        coding: [VISIT_CONSULT_NOTE_DOC_REF_CODING_CODE],
-      },
+  await oystehr.fhir.update<DocumentReference>({
+    ...existingDocumentReference,
+    type: {
+      coding: [VISIT_CONSULT_NOTE_DOC_REF_CODING_CODE],
     },
-    { optimisticLockingVersionId: existingDocumentReference.meta?.versionId }
-  );
+  });
 }
 
 const CHATBOT_TIMEOUT_MS = 10000;
@@ -566,7 +548,7 @@ export async function createResourcesFromAiInterview(
       feature,
       undefined,
       undefined,
-      { retryMode: 'sequential', attemptTimeoutMs: EXTRACTION_ATTEMPT_TIMEOUT_MS }
+      { retryMode: 'sequential' }
     );
     narrativeLines = await settledWithin(narrative, NARRATIVE_GRACE_MS);
   } finally {
