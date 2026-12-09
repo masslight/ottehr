@@ -40,7 +40,8 @@ export const FeatureFlagsConfigSchema = z.object({
   customOrganizationsEnabled: z.boolean().optional(),
   // Unsolicited lab results inbox: the header icon (which polls get-unsolicited-results-resources) and the
   // /unsolicited-results inbox page. Off when omitted.
-  unsolicitedResultsInboxEnabled: z.boolean().optional(),
+  // off unless a customer config turns it on explicitly
+  unsolicitedResultsInboxEnabled: z.boolean().default(false),
 });
 
 export type FeatureFlagsConfig = z.input<typeof FeatureFlagsConfigSchema>;
