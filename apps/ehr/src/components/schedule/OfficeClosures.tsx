@@ -100,7 +100,7 @@ export default function OfficeClosures({ closures, setClosures, sentences }: Off
                 />{' '}
                 <DateTimeBlank
                   kind="date"
-                  label="Start date"
+                  label={closure.type === ClosureType.Period ? 'Start date' : 'Date'}
                   value={toDate(closure.start)}
                   onChange={(date) => handleUpdateClosures(index, { ...closure, start: fromDate(date) })}
                   readOnly={false}

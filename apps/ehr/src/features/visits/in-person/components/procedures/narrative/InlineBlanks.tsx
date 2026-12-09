@@ -855,7 +855,18 @@ function attachPunctuation(children: ReactNode): ReactNode[] {
         )}
         {slot.element}
         {slot.suffix && (
-          <Box component="span" sx={/^[)\]]/.test(slot.suffix) ? { ml: '2px' } : undefined}>
+          <Box
+            component="span"
+            sx={
+              /^[)\]]/.test(slot.suffix)
+                ? { ml: '2px' }
+                : // A picker blank keeps a gap for the next word; its punctuation sits right after it.
+                isValidElement(slot.element) &&
+                  (slot.element.type === DateTimeBlank || slot.element.type === ClockTimeBlank)
+                ? { ml: '-0.35em' }
+                : undefined
+            }
+          >
             {`${JOIN}${slot.suffix}`}
           </Box>
         )}

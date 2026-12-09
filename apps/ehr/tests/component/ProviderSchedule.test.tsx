@@ -1553,7 +1553,7 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'on' }));
     await userEvent.click(within(closures).getAllByRole('button', { name: 'Remove this closed date' })[1]);
     await userEvent.click(screen.getByRole('button', { name: '+ closed date (empty)' }));
-    expect(within(closures).getAllByLabelText('Start date')).toHaveLength(2);
+    expect(within(closures).getAllByLabelText('Date')).toHaveLength(2);
     await userEvent.click(within(closures).getAllByRole('button', { name: 'Remove this closed date' })[1]);
     await saveAndConfirm(update);
     expect(update.mock.calls[0][0].closures).toEqual([{ start: '1/16/2030', end: '', type: ClosureType.OneDay }]);

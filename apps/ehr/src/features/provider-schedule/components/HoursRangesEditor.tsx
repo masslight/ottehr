@@ -123,22 +123,25 @@ export function HoursRangesEditor({
               <>
                 {ranges.map((range, i) => (
                   <Fragment key={i}>
-                    {i > 0 ? ', from ' : 'from '}
-                    {times(range, i)}
-                    {!readOnly && (
-                      // Each ✕ removes the stretch right before it.
-                      <IconButton
-                        size="small"
-                        aria-label="Remove these hours"
-                        onClick={() => remove(i)}
-                        sx={{ p: '2px', mx: '2px', verticalAlign: 'middle' }}
-                      >
-                        <Close fontSize="small" />
-                      </IconButton>
-                    )}
+                    {i > 0 && ' '}
+                    {/* A stretch never breaks inside: the line wraps only between stretches. */}
+                    <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+                      from {times(range, i)}
+                      {!readOnly && (
+                        // Each ✕ removes the stretch right before it.
+                        <IconButton
+                          size="small"
+                          aria-label="Remove these hours"
+                          onClick={() => remove(i)}
+                          sx={{ p: '2px', ml: '-2px', verticalAlign: 'middle' }}
+                        >
+                          <Close fontSize="small" />
+                        </IconButton>
+                      )}
+                      {i < ranges.length - 1 ? ',' : '.'}
+                    </Box>
                   </Fragment>
                 ))}
-                .
               </>
             )}
           </Sentence>
