@@ -17,7 +17,6 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridRowSelectionModel } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo, useState } from 'react';
@@ -28,6 +27,8 @@ import { stripFileExtension } from 'src/helpers/files.helper';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
 import { DownloadDocumentOptions, PatientDocumentInfo } from 'src/hooks/useGetPatientDocs';
 import { PatientVisitOption, usePatientVisitOptions } from 'src/hooks/usePatientVisitOptions';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableRowId } from 'ui-components/lib/components/data-table/types';
 import { FAX_PACKET_CODE, MEDICAL_RECORD_EXPORT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { isFaxableAttachment } from 'utils/lib/utils/file';
 
@@ -256,7 +257,7 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
  * Only documents a fax can actually carry get the action — offering it for a medical-record archive
  * or another unsupported format would fail later with "nothing faxable".
  */
-const isDocumentSendable = (docInfo: PatientDocumentInfo): boolean => {
+export const isDocumentSendable = (docInfo: PatientDocumentInfo): boolean => {
   if (docInfo.typeCodes?.some((code) => code === FAX_PACKET_CODE || code === MEDICAL_RECORD_EXPORT_CODE)) return false;
   // Judged on the stored attachment, exactly as the server judges it when the fax is built — a
   // display title is not a MIME type, and offering an action the server will drop is worse than
@@ -295,7 +296,7 @@ const VisitCell: FC<{ visit?: PatientVisitOption }> = ({ visit }) => {
  * Resolves a document's visit from either linkage: EHR uploads carry an encounter, intake paperwork
  * only an appointment. Encounter is tried first — it is the more specific of the two.
  */
-const resolveDocumentVisit = (
+export const resolveDocumentVisit = (
   doc: PatientDocumentInfo,
   visitsByEncounterId: Map<string, PatientVisitOption>,
   visitsByAppointmentId: Map<string, PatientVisitOption>
@@ -311,9 +312,10 @@ const openInNewTab = (documentId: string, download: DocumentTableActions['onDocu
 const configureTableColumns = (
   actions: DocumentTableActions,
   visitsByEncounterId: Map<string, PatientVisitOption>,
-  visitsByAppointmentId: Map<string, PatientVisitOption>
-): GridColDef<PatientDocumentInfo>[] => {
-  return [
+  visitsByAppointmentId: Map<string, PatientVisitOption>,
+  pickerMode: boolean
+): DataTableColumn<PatientDocumentInfo>[] => {
+  const columns: DataTableColumn<PatientDocumentInfo>[] = [
     {
       sortable: false,
       field: 'docName',
@@ -321,7 +323,12 @@ const configureTableColumns = (
       width: 400,
       renderCell: ({ row: { id, docName } }) =>
         actions.isActionAllowed(id, DocumentTableActionType.ActionDownload) ? (
-          <Link component="button" underline="hover" onClick={() => openInNewTab(id, actions.onDocumentDownload)}>
+          <Link
+            component="button"
+            type="button"
+            underline="hover"
+            onClick={() => openInNewTab(id, actions.onDocumentDownload)}
+          >
             {docName}
           </Link>
         ) : (
@@ -334,7 +341,8 @@ const configureTableColumns = (
       headerName: 'Visit',
       width: 200,
       // Sort by the visit's date/time rather than a raw resource id, which is meaningless to order.
-      valueGetter: ({ row }) => resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)?.dateTime ?? '',
+      valueGetter: (_value, row) =>
+        resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)?.dateTime ?? '',
       renderCell: ({ row }) => (
         <VisitCell visit={resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)} />
       ),
@@ -367,6 +375,7 @@ const configureTableColumns = (
       renderCell: ({ row }) => <DocActionsCell docInfo={row} actions={actions} />,
     },
   ];
+  return pickerMode ? columns.filter((column) => column.field !== 'actions') : columns;
 };
 
 export type PatientDocumentsExplorerTableProps = {
@@ -375,8 +384,13 @@ export type PatientDocumentsExplorerTableProps = {
   documentTableActions: DocumentTableActions;
   /** Used to resolve each document's visit into a date/time + visit id for the "Visit" column. */
   patientId: string;
-  selectedDocumentIds: GridRowSelectionModel;
-  onSelectedDocumentIdsChange: (selectedDocumentIds: GridRowSelectionModel) => void;
+  selectedDocumentIds: DataTableRowId[];
+  onSelectedDocumentIdsChange: (selectedDocumentIds: DataTableRowId[]) => void;
+  /**
+   * Choosing documents rather than managing them: no Action column, the name opens the document, and a
+   * selection survives the filters hiding its rows.
+   */
+  pickerMode?: boolean;
 };
 
 export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProps> = (props) => {
@@ -387,6 +401,7 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
     patientId,
     selectedDocumentIds,
     onSelectedDocumentIdsChange,
+    pickerMode = false,
   } = props;
 
   const { visitsByEncounterId, visitsByAppointmentId } = usePatientVisitOptions(patientId);
@@ -394,11 +409,11 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
   const filteredDocs = documents ?? [];
 
   const tableColumns = useMemo(() => {
-    return configureTableColumns(documentTableActions, visitsByEncounterId, visitsByAppointmentId);
-  }, [documentTableActions, visitsByEncounterId, visitsByAppointmentId]);
+    return configureTableColumns(documentTableActions, visitsByEncounterId, visitsByAppointmentId, pickerMode);
+  }, [documentTableActions, visitsByEncounterId, visitsByAppointmentId, pickerMode]);
 
   return (
-    <DataGridPro
+    <DataTable
       rows={filteredDocs}
       columns={tableColumns}
       initialState={{
@@ -414,15 +429,14 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
       autoHeight
       loading={isLoadingDocs}
       pagination
-      disableColumnMenu
       pageSizeOptions={[10]}
       checkboxSelection
       rowSelectionModel={selectedDocumentIds}
+      keepNonExistentRowsSelected={pickerMode}
       onRowSelectionModelChange={onSelectedDocumentIdsChange}
-      disableRowSelectionOnClick
       sx={{
         border: 0,
-        '.MuiDataGrid-columnHeaderTitle': {
+        '.DataTable-columnHeaderTitle': {
           fontWeight: 500,
         },
       }}

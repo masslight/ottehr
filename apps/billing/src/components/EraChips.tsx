@@ -5,7 +5,7 @@ import {
   X12_ADJUSTMENT_GROUP_CODE,
   X12AdjustmentGroupCode,
 } from 'utils/lib/types/data/billing/billing.constants';
-import { ERA_STATUS_LABELS, isAdverseRemitStatus } from '../constants/era';
+import { ERA_STATUS_LABELS, isAdverseRemitStatus } from 'utils/lib/types/data/billing/era';
 
 // The chip styling and colors the ERA screens share, so remit money and adjustments read the same
 // wherever they appear.

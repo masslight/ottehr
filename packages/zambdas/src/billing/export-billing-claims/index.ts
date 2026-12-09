@@ -61,8 +61,9 @@ async function performEffect(
         },
       ],
     },
-    // The whole filter set travels as one JSON string the worker re-validates with the same schema,
-    // so the export can never read back a different search than the caller asked for.
+    // The whole filter set, with the columns to write, travels as one JSON string the worker
+    // re-validates with the same schema, so the export can never read back a different search than
+    // the caller asked for.
     input: [
       {
         type: {

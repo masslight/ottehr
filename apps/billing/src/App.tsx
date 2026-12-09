@@ -1,6 +1,5 @@
 import { useAuth0 } from '@auth0/auth0-react';
 import { CssBaseline, ThemeProvider } from '@mui/material';
-import { LicenseInfo } from '@mui/x-data-grid-pro';
 import { SnackbarProvider } from 'notistack';
 import { ReactElement } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
@@ -50,9 +49,6 @@ import Tags from './pages/Tags';
 import WorkQueueDetail from './pages/WorkQueueDetail';
 import WorkQueues from './pages/WorkQueues';
 import { theme } from './themes/ottehr';
-
-const MUI_X_LICENSE_KEY = import.meta.env.VITE_APP_MUI_X_LICENSE_KEY;
-if (MUI_X_LICENSE_KEY) LicenseInfo.setLicenseKey(MUI_X_LICENSE_KEY);
 
 export default function App(): ReactElement {
   useApiClients();

@@ -5,12 +5,12 @@ import {
   KeyboardArrowUp as ArrowUpIcon,
 } from '@mui/icons-material';
 import { Alert, Box, Button, CircularProgress, Collapse, Drawer, IconButton, Stack, Typography } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { Fragment, ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Chart } from 'react-google-charts';
 import { useNavigate } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import { ReportDateWindowParams } from 'utils/lib/types/data/billing/billing.schemas';
@@ -22,7 +22,7 @@ import {
 } from 'utils/lib/types/data/billing/billing.types';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { getBillingNetCollectionsDrilldown, getBillingNetCollectionsReport } from '../api/api';
-import { dataGridSlots, dataGridSx, drilldownIndicatorColumn } from '../components/BillingDataGrid';
+import { BillingDataTable, drilldownIndicatorColumn } from '../components/BillingDataTable';
 import { ReportStatusBar, sameWindow, windowParamsOf } from '../components/ReportStatusBar';
 import { RichTooltip } from '../components/RichTooltip';
 import { useApiClients } from '../hooks/useAppClients';
@@ -46,16 +46,16 @@ const monthLabel = (month: string): string => DateTime.fromISO(`${month}-01`).to
 
 const dayLabel = (day: string): string => (day ? DateTime.fromISO(day).toLocaleString(DateTime.DATE_MED) : '—');
 
-const currencyCol = (field: string, headerName: string, width = 130): GridColDef => ({
+const currencyCol = (field: string, headerName: string, width = 130): DataTableColumn => ({
   field,
   headerName,
   width,
   align: 'right',
   headerAlign: 'right',
-  valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+  valueFormatter: (value: number) => formatCurrency(value),
 });
 
-const payerColumns: GridColDef[] = [
+const payerColumns: DataTableColumn[] = [
   { field: 'payerName', headerName: 'Payer', flex: 1, minWidth: 220 },
   { field: 'payerId', headerName: 'Payer ID', width: 110 },
   { field: 'claimCount', headerName: 'Claims', width: 90, align: 'right', headerAlign: 'right' },
@@ -69,8 +69,7 @@ const payerColumns: GridColDef[] = [
     width: 100,
     align: 'right',
     headerAlign: 'right',
-    valueGetter: (params) => {
-      const row = params.row as NetCollectionsPayerRow;
+    valueGetter: (_value, row: NetCollectionsPayerRow) => {
       return row.expected > 0 ? (row.paid / row.expected) * 100 : null;
     },
     renderCell: (params) => {
@@ -606,7 +605,7 @@ export default function NetCollectionsReport(): ReactElement {
       <Typography variant="h5" color="primary.dark" fontWeight={600} sx={{ mb: 1.5 }}>
         Net Collections by Payer
       </Typography>
-      <DataGridPro
+      <BillingDataTable
         autoHeight
         rows={report?.payerRows ?? []}
         getRowId={(row) => row.payerKey}
@@ -614,18 +613,8 @@ export default function NetCollectionsReport(): ReactElement {
         // pinned right so the clickability arrow stays visible when the grid scrolls horizontally
         pinnedColumns={{ right: [drilldownIndicatorColumn.field] }}
         loading={loading}
-        disableRowSelectionOnClick
-        disableColumnMenu
         hideFooter
         onRowClick={(gridRow) => openPayerEras(gridRow.row as NetCollectionsPayerRow)}
-        // keyboard parity with onRowClick: Enter/Space on a focused cell opens the drawer
-        onCellKeyDown={(params, event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          openPayerEras(params.row as NetCollectionsPayerRow);
-        }}
-        sx={dataGridSx}
-        slots={dataGridSlots()}
       />
 
       <PayerErasDrawer criteria={drilldown} onClose={() => setDrilldown(null)} />

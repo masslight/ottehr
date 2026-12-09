@@ -7,18 +7,16 @@ import {
 } from 'tests/e2e/page/in-person/Immunization/EditVaccineOrderPage';
 import { openImmunizationPage } from 'tests/e2e/page/in-person/Immunization/ImmunizationPage';
 import { expectMarTab } from 'tests/e2e/page/in-person/Immunization/MarTab';
-import { OrderDetailsSection } from 'tests/e2e/page/in-person/Immunization/OrderDetailsSection';
+import { OrderSentencesSection } from 'tests/e2e/page/in-person/Immunization/OrderSentencesSection';
 import { VaccineDetailsTab } from 'tests/e2e/page/in-person/Immunization/VaccineDetailsTab';
 import { openInPersonProgressNotePage } from 'tests/e2e/page/in-person/InPersonProgressNotePage';
 import { InPersonHeader } from 'tests/e2e/page/InPersonHeader';
 import { SideMenu } from 'tests/e2e/page/SideMenu';
 import { ResourceHandler } from 'tests/e2e-utils/resource-handler';
 import { getFirstName, getLastName } from 'utils/lib/fhir/patient';
-import {
-  medicationApplianceLocations,
-  medicationApplianceRoutes,
-} from 'utils/lib/types/api/medication-administration.types';
-import vaccines from '../../../../../../config/oystehr/vaccines.json';
+import { medicationApplianceRoutes, vaccineSiteLocations } from 'utils/lib/types/api/medication-administration.types';
+import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 
 interface VaccineInfo {
   vaccine: string;
@@ -34,8 +32,6 @@ interface VaccineInfo {
 interface AdministrationDetails {
   lotNumber: string;
   expiredDate: string;
-  mvxCode: string;
-  cvxCode: string;
   ndcCode: string;
   cptCode: string;
   administeredDate: string;
@@ -43,15 +39,23 @@ interface AdministrationDetails {
   visGivenDate: string;
 }
 
-const vaccineKeys = Object.keys(vaccines.fhirResources);
-// Clamp to the available vaccines: an instance may configure only a single vaccine, in which case
-// the administration tests reuse it (the locators tolerate the resulting duplicate MAR and
-// progress-note entries). When more vaccines exist, each test gets a distinct one.
-const vaccineNameAt = (index: number): string =>
-  vaccines.fhirResources[vaccineKeys[Math.min(index, vaccineKeys.length - 1)] as keyof typeof vaccines.fhirResources]
-    ?.resource.identifier[1].value;
+const vaccineName = (cvx: string): string => {
+  const vaccine = findCvxVaccine(cvx);
+  if (!vaccine) throw new Error(`CVX ${cvx} is not in the vaccine list`);
+  return vaccine.name;
+};
 
-const vaccine = vaccineNameAt(0);
+// MAR rows are matched by a substring of the vaccine name, so none of these names may contain another
+const [TDAP, VARICELLA, HEP_A_ADULT] = ['115', '21', '52'].map(vaccineName);
+
+const vaccine = TDAP;
+
+// Two manufacturers from the MVX list (Merck, Pfizer), picked by name: the MVX code is saved with the pick.
+const manufacturerNameFor = (mvx: string): string => {
+  const manufacturer = MVX_MANUFACTURERS.find((candidate) => candidate.mvx === mvx);
+  if (!manufacturer) throw new Error(`MVX ${mvx} is not in the manufacturer list`);
+  return manufacturer.name;
+};
 
 const DIAGNOSIS_CODE_ONE = 'J45.901';
 const DIAGNOSIS_CODE_TWO = 'J45.991';
@@ -61,9 +65,9 @@ const VACCINE: VaccineInfo = {
   dose: '0.5',
   units: 'mg',
   route: medicationApplianceRoutes.BODY_CAVITY.display!,
-  location: medicationApplianceLocations[0].name!,
+  location: vaccineSiteLocations[0].name!,
   instructions: 'test vaccine instructions',
-  manufacturer: 'example',
+  manufacturer: manufacturerNameFor('MSD'),
   associatedDx: DIAGNOSIS_CODE_ONE,
 };
 
@@ -72,24 +76,21 @@ const EDITED_VACCINE: VaccineInfo = {
   dose: '1',
   units: 'mL',
   route: medicationApplianceRoutes.CAUDAL.display!,
-  location: medicationApplianceLocations[1].name!,
+  location: vaccineSiteLocations[1].name!,
   instructions: 'test vaccine instructions edited',
-  manufacturer: 'example edited',
+  manufacturer: manufacturerNameFor('PFR'),
   associatedDx: DIAGNOSIS_CODE_TWO,
 };
 
 // The administration tests share one appointment, so the orders they leave behind accumulate on the
-// MAR and the progress note. Each uses a distinct vaccine where the instance configures enough of
-// them, which keeps the list entries unique.
-const ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: vaccineNameAt(0) };
-const PARTLY_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: vaccineNameAt(1) };
-const NOT_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: vaccineNameAt(2) };
+// MAR and the progress note. Each uses a distinct vaccine, which keeps the list entries unique.
+const ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: TDAP };
+const PARTLY_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: VARICELLA };
+const NOT_ADMINISTERED_VACCINE: VaccineInfo = { ...VACCINE, vaccine: HEP_A_ADULT };
 
 const ADMINISTRATION_DETAILS: AdministrationDetails = {
   lotNumber: '1234567',
   expiredDate: '01/01/2030',
-  mvxCode: '1111fff',
-  cvxCode: 'aaa222',
   cptCode: '11900',
   ndcCode: '555555ftf',
   administeredDate: '02/10/2025',
@@ -151,18 +152,18 @@ async function tearDownAppointment(
   await resourceHandler.cleanupResources();
 }
 
-async function enterVaccineInfo(vaccineInfo: VaccineInfo, orderDetailsSection: OrderDetailsSection): Promise<void> {
+async function enterVaccineInfo(vaccineInfo: VaccineInfo, orderDetailsSection: OrderSentencesSection): Promise<void> {
   await orderDetailsSection.selectVaccine(vaccineInfo.vaccine);
   await orderDetailsSection.enterDose(vaccineInfo.dose);
   await orderDetailsSection.selectUnits(vaccineInfo.units);
   await orderDetailsSection.selectRoute(vaccineInfo.route);
   await orderDetailsSection.selectLocation(vaccineInfo.location);
   await orderDetailsSection.enterInstructions(vaccineInfo.instructions);
-  await orderDetailsSection.enterManufacturer(vaccineInfo.manufacturer);
+  await orderDetailsSection.selectManufacturer(vaccineInfo.manufacturer);
   await orderDetailsSection.selectAssociatedDx(vaccineInfo.associatedDx);
 }
 
-async function verifyVaccineInfo(vaccineInfo: VaccineInfo, orderDetailsSection: OrderDetailsSection): Promise<void> {
+async function verifyVaccineInfo(vaccineInfo: VaccineInfo, orderDetailsSection: OrderSentencesSection): Promise<void> {
   await orderDetailsSection.verifyVaccine(vaccineInfo.vaccine);
   await orderDetailsSection.verifyDose(vaccineInfo.dose);
   await orderDetailsSection.verifyUnits(vaccineInfo.units);
@@ -179,13 +180,10 @@ async function enterAdministrationDetails(
 ): Promise<void> {
   await vaccineDetailsPage.enterLotNumber(administrationDetails.lotNumber);
   await vaccineDetailsPage.enterExpiredDate(administrationDetails.expiredDate);
-  await vaccineDetailsPage.enterMvxCode(administrationDetails.mvxCode);
-  await vaccineDetailsPage.enterCvxCode(administrationDetails.cvxCode);
   await vaccineDetailsPage.selectCptCode(administrationDetails.cptCode);
   await vaccineDetailsPage.enterNdcCode(administrationDetails.ndcCode);
   await vaccineDetailsPage.enterAdministeredDate(administrationDetails.administeredDate);
   await vaccineDetailsPage.enterAdministeredTime(administrationDetails.administeredTime);
-  await vaccineDetailsPage.setVisCheckboxChecked(true);
   await vaccineDetailsPage.enterVisGivenDate(administrationDetails.visGivenDate);
 }
 
@@ -200,8 +198,6 @@ async function getCurrentPractitionerName(resourceHandler: ResourceHandler): Pro
  * Keeping it in its own describe also lets it run in parallel with the administration tests.
  */
 test.describe('Immunization order lifecycle', () => {
-  test.skip(!vaccineKeys.length, 'Need vaccines to run immunization tests');
-
   const resourceHandler = new ResourceHandler(`immunization-lifecycle-${DateTime.now().toMillis()}`);
   let context: BrowserContext | undefined;
   let page: Page;
@@ -266,7 +262,6 @@ test.describe('Immunization order lifecycle', () => {
  * and each creates its own order, identified on the MAR by vaccine plus status.
  */
 test.describe('Immunization administration outcomes', () => {
-  test.skip(!vaccineKeys.length, 'Need vaccines to run immunization tests');
   test.describe.configure({ mode: 'serial' });
 
   const resourceHandler = new ResourceHandler(`immunization-administration-${DateTime.now().toMillis()}`);

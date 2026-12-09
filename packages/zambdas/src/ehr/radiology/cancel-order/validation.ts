@@ -62,16 +62,9 @@ export const validateSecrets = (secrets: Secrets | null): Secrets => {
     FHIR_API,
     PROJECT_API,
   } = secrets;
-  if (
-    !ADVAPACS_CLIENT_ID ||
-    !ADVAPACS_CLIENT_SECRET ||
-    !AUTH0_ENDPOINT ||
-    !AUTH0_CLIENT ||
-    !AUTH0_SECRET ||
-    !AUTH0_AUDIENCE ||
-    !FHIR_API ||
-    !PROJECT_API
-  ) {
+  // ADVAPACS_* are intentionally NOT required here: external (print-only) orders never reach AdvaPACS,
+  // so projects without an AdvaPACS integration must still be able to cancel them.
+  if (!AUTH0_ENDPOINT || !AUTH0_CLIENT || !AUTH0_SECRET || !AUTH0_AUDIENCE || !FHIR_API || !PROJECT_API) {
     throw new Error('Missing required secrets');
   }
   return {

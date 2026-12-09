@@ -9,21 +9,32 @@ import {
   withLotOnHand,
 } from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_HL7_HCPCS, CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
-import { InHouseMedicationInventory } from 'utils/lib/types/api/config/in-house-medications';
 import {
+  CreateInHouseMedicationRequestSchema,
+  InHouseMedicationInventory,
+  UpdateInHouseMedicationInputSchema,
+  VACCINE_DEFAULT_INVENTORY,
+} from 'utils/lib/types/api/config/in-house-medications';
+import {
+  CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_DISPENSABLE_DRUG_ID,
   MEDICATION_DISPENSABLE_DRUG_ID_FOR_INTERACTIONS,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { APIErrorCode } from 'utils/lib/types/errors';
+import {
+  APIErrorCode,
+  INVALID_INPUT_ERROR,
+  MISSING_REQUEST_BODY,
+  MISSING_REQUEST_SECRETS,
+} from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { performEffect as createPerformEffect } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/index';
-import { validateRequestParameters as createValidate } from '../../src/ehr/configuration/in-house-medications/create-in-house-medication/validateRequestParameters';
 import { performEffect as updatePerformEffect } from '../../src/ehr/configuration/in-house-medications/update-in-house-medication/index';
-import { validateRequestParameters } from '../../src/ehr/configuration/in-house-medications/update-in-house-medication/validateRequestParameters';
 import { ZambdaInput } from '../../src/shared/types/common';
+import { ValidatedZambdaInput, validateWithSchema } from '../../src/shared/validation';
 
 // Local const so that DEPRECATED system doesn't get imported from utils
 const CODE_SYSTEM_HCPCS = 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'; // formerly used by Ottehr clinical in-house meds
@@ -34,73 +45,112 @@ const createInput = (body: Record<string, unknown>): ZambdaInput => ({
   secrets: null,
 });
 
-// ─── create-in-house-medication/validateRequestParameters ─────────────────────
+// ─── create-in-house-medication request validation ────────────────────────────
 
-describe('create-in-house-medication - validateRequestParameters', () => {
-  it('validates with all fields', () => {
-    const result = createValidate(
-      createInput({
-        name: 'Ibuprofen 200mg',
-        ndc: '12345-678-90',
-        medispanID: 'DRUG123',
-      })
+describe('create-in-house-medication - request validation', () => {
+  const secrets = { ENVIRONMENT: 'development' };
+  const request = (body: Record<string, unknown>): ZambdaInput => ({ ...createInput(body), secrets });
+  const validate = (input: ZambdaInput): unknown => validateWithSchema(CreateInHouseMedicationRequestSchema, input);
+
+  it('accepts a medication with every field', () => {
+    const body = {
+      name: 'Ibuprofen 200mg',
+      ndc: '12345-678-90',
+      medispanID: 'DRUG123',
+      medispanIDForInteractions: 'DRUG456',
+    };
+    expect(validate(request(body))).toEqual({ ...body, secrets });
+  });
+
+  it('accepts a medication without the optional ndc and medispanIDForInteractions', () => {
+    expect(validate(request({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' }))).toEqual({
+      name: 'Ibuprofen 200mg',
+      medispanID: 'DRUG123',
+      secrets,
+    });
+  });
+
+  it.each([
+    ['name is missing', { medispanID: 'DRUG123' }, 'name'],
+    ['name is empty', { name: '', medispanID: 'DRUG123' }, 'name'],
+    ['medispanID is missing', { name: 'Ibuprofen 200mg' }, 'medispanID'],
+    ['medispanID is empty', { name: 'Ibuprofen 200mg', medispanID: '' }, 'medispanID'],
+    ['ndc is not a string', { name: 'Ibuprofen 200mg', medispanID: 'DRUG123', ndc: 1234567890 }, 'ndc'],
+    [
+      'medispanIDForInteractions is not a string',
+      { name: 'Ibuprofen 200mg', medispanID: 'DRUG123', medispanIDForInteractions: 456 },
+      'medispanIDForInteractions',
+    ],
+  ])('rejects a medication whose %s', (_, body, field) => {
+    expect(() => validate(request(body))).toThrow(
+      expect.objectContaining({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining(`"${field}"`) })
     );
-    expect(result.name).toBe('Ibuprofen 200mg');
-    expect(result.ndc).toBe('12345-678-90');
-    expect(result.medispanID).toBe('DRUG123');
   });
 
-  it('validates without optional ndc', () => {
-    const result = createValidate(createInput({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' }));
-    expect(result.name).toBe('Ibuprofen 200mg');
-    expect(result.ndc).toBeUndefined();
-  });
-
-  it('throws when body is missing', () => {
-    const input: ZambdaInput = { body: '', headers: { Authorization: 'Bearer test-token' }, secrets: null };
-    expect(() => createValidate(input)).toThrow();
-  });
-
-  it('throws when name is missing', () => {
-    expect(() => createValidate(createInput({ medispanID: 'DRUG123' }))).toThrow('name');
-  });
-
-  it('throws when medispanID is missing', () => {
-    expect(() => createValidate(createInput({ name: 'Ibuprofen 200mg' }))).toThrow('medispanID');
+  it('rejects a request without a body, with malformed JSON, or without secrets', () => {
+    expect(() => validate({ ...request({}), body: '' })).toThrow(expect.objectContaining(MISSING_REQUEST_BODY));
+    expect(() => validate({ ...request({}), body: '{"name":' })).toThrow(
+      expect.objectContaining(INVALID_INPUT_ERROR('Invalid JSON in request body'))
+    );
+    expect(() => validate(createInput({ name: 'Ibuprofen 200mg', medispanID: 'DRUG123' }))).toThrow(
+      expect.objectContaining(MISSING_REQUEST_SECRETS)
+    );
   });
 });
 
-// ─── update-in-house-medication/validateRequestParameters ─────────────────────
+// ─── update-in-house-medication request validation ────────────────────────────
 
-describe('update-in-house-medication - validateRequestParameters', () => {
-  it('validates status update', () => {
-    const result = validateRequestParameters(createInput({ medicationID: 'med-123', status: 'active' }));
-    expect(result.medicationID).toBe('med-123');
-    expect(result.status).toBe('active');
+const updateSecrets = { ENVIRONMENT: 'development' };
+const validateUpdate = (input: ZambdaInput): ValidatedZambdaInput<typeof UpdateInHouseMedicationInputSchema> =>
+  validateWithSchema(UpdateInHouseMedicationInputSchema, input);
+const updateRequest = (body: Record<string, unknown>): ZambdaInput => ({
+  ...createInput(body),
+  secrets: updateSecrets,
+});
+
+describe('update-in-house-medication - request validation', () => {
+  it('accepts a status change', () => {
+    expect(validateUpdate(updateRequest({ medicationID: 'med-123', status: 'active' }))).toEqual({
+      medicationID: 'med-123',
+      status: 'active',
+      secrets: updateSecrets,
+    });
   });
 
-  it('validates name update', () => {
-    const result = validateRequestParameters(
-      createInput({ medicationID: 'med-123', name: 'Updated Name', medispanID: 'DRUG456' })
+  it('accepts a rename', () => {
+    const body = { medicationID: 'med-123', name: 'Updated Name', medispanID: 'DRUG456' };
+    expect(validateUpdate(updateRequest(body))).toEqual({ ...body, secrets: updateSecrets });
+  });
+
+  it.each([
+    ['medicationID is missing', { name: 'Drug' }, 'medicationID'],
+    ['status is neither active nor inactive', { medicationID: 'med-123', status: 'deleted' }, 'status'],
+    ['status is empty', { medicationID: 'med-123', status: '', name: 'Drug' }, 'status'],
+    ['neither status nor name is given', { medicationID: 'med-123' }, 'name'],
+    ['name is empty', { medicationID: 'med-123', status: 'active', name: '' }, 'name'],
+    ['ndc is not a string', { medicationID: 'med-123', name: 'Drug', ndc: 1234567890 }, 'ndc'],
+    ['medispanID is not a string', { medicationID: 'med-123', name: 'Drug', medispanID: 123 }, 'medispanID'],
+    [
+      'medispanIDForInteractions is not a string',
+      { medicationID: 'med-123', name: 'Drug', medispanIDForInteractions: 456 },
+      'medispanIDForInteractions',
+    ],
+  ])('rejects an update whose %s', (_, body, field) => {
+    expect(() => validateUpdate(updateRequest(body))).toThrow(
+      expect.objectContaining({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining(`"${field}"`) })
     );
-    expect(result.name).toBe('Updated Name');
   });
 
-  it('throws when body is missing', () => {
-    const input: ZambdaInput = { body: '', headers: { Authorization: 'Bearer test-token' }, secrets: null };
-    expect(() => validateRequestParameters(input)).toThrow();
-  });
-
-  it('throws when medicationID is missing', () => {
-    expect(() => validateRequestParameters(createInput({ name: 'Drug' }))).toThrow('medicationID');
-  });
-
-  it('throws for invalid status value', () => {
-    expect(() => validateRequestParameters(createInput({ medicationID: 'med-123', status: 'deleted' }))).toThrow();
-  });
-
-  it('throws when neither status nor name is provided', () => {
-    expect(() => validateRequestParameters(createInput({ medicationID: 'med-123' }))).toThrow('name');
+  it('rejects a request without a body, with malformed JSON, or without secrets', () => {
+    expect(() => validateUpdate({ ...updateRequest({}), body: '' })).toThrow(
+      expect.objectContaining(MISSING_REQUEST_BODY)
+    );
+    expect(() => validateUpdate({ ...updateRequest({}), body: '{"medicationID":' })).toThrow(
+      expect.objectContaining(INVALID_INPUT_ERROR('Invalid JSON in request body'))
+    );
+    expect(() => validateUpdate(createInput({ medicationID: 'med-123', status: 'active' }))).toThrow(
+      expect.objectContaining(MISSING_REQUEST_SECRETS)
+    );
   });
 });
 
@@ -119,7 +169,12 @@ describe('create-in-house-medication - performEffect', () => {
 
   it('creates medication with all fields', async () => {
     const oystehr = makeMockOystehr();
-    const result = await createPerformEffect(oystehr, 'Ibuprofen 200mg', '12345-678-90', 'DRUG123', 'DRUG456');
+    const result = await createPerformEffect(oystehr, {
+      name: 'Ibuprofen 200mg',
+      ndc: '12345-678-90',
+      medispanID: 'DRUG123',
+      medispanIDForInteractions: 'DRUG456',
+    });
 
     expect(oystehr.fhir.create).toHaveBeenCalledOnce();
     const callArg = vi.mocked(oystehr.fhir.create).mock.calls[0][0] as Medication;
@@ -145,7 +200,7 @@ describe('create-in-house-medication - performEffect', () => {
 
   it('creates medication without optional ndc', async () => {
     const oystehr = makeMockOystehr();
-    await createPerformEffect(oystehr, 'Ibuprofen 200mg', undefined, 'DRUG123');
+    await createPerformEffect(oystehr, { name: 'Ibuprofen 200mg', medispanID: 'DRUG123' });
 
     const callArg = vi.mocked(oystehr.fhir.create).mock.calls[0][0] as Medication;
     const codings = callArg.code?.coding ?? [];
@@ -335,19 +390,17 @@ describe('update-in-house-medication - inventory validation', () => {
   it('accepts a full inventory setup and defaults reorderLevels', () => {
     const { countedAs, eachContains, use } = inventory;
     const withoutLevels = { countedAs, eachContains, use };
-    const result = validateRequestParameters(
-      createInput({ medicationID: 'med-123', name: 'Drug', inventory: withoutLevels })
-    );
+    const result = validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug', inventory: withoutLevels }));
     expect(result.inventory).toEqual({ ...withoutLevels, reorderLevels: [] });
   });
 
   it('passes null through so the setup can be cleared', () => {
-    const result = validateRequestParameters(createInput({ medicationID: 'med-123', name: 'Drug', inventory: null }));
+    const result = validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug', inventory: null }));
     expect(result.inventory).toBeNull();
   });
 
   it('leaves inventory undefined when not sent', () => {
-    const result = validateRequestParameters(createInput({ medicationID: 'med-123', name: 'Drug' }));
+    const result = validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug' }));
     expect(result.inventory).toBeUndefined();
   });
 
@@ -359,9 +412,9 @@ describe('update-in-house-medication - inventory validation', () => {
     ['negative reorder level', { ...inventory, reorderLevels: [{ locationId: 'loc-main', level: -1 }] }],
     ['fractional reorder level', { ...inventory, reorderLevels: [{ locationId: 'loc-main', level: 1.5 }] }],
   ])('rejects %s', (_label, bad) => {
-    expect(() =>
-      validateRequestParameters(createInput({ medicationID: 'med-123', name: 'Drug', inventory: bad }))
-    ).toThrow();
+    expect(() => validateUpdate(updateRequest({ medicationID: 'med-123', name: 'Drug', inventory: bad }))).toThrow(
+      expect.objectContaining({ code: APIErrorCode.INVALID_INPUT })
+    );
   });
 });
 
@@ -454,14 +507,14 @@ describe('update-in-house-medication - Counting Unit after inventory has been re
     ...existingMedication,
     extension: [makeMedicationInventoryExtension(inventory)],
   } as Medication & { id: string };
-  const lotAt = (locationId: string, onHand: number): Medication => ({
+  const lotAt = (locationId: string, onHand: number, unit = 'vial'): Medication => ({
     ...withLotOnHand(
       makeInventoryLot(trackedCatalog, {
         locationId,
         lotNumber: 'A123',
         expirationDate: '2027-03-31',
         ndc: '12345-678-90',
-        unit: 'vial',
+        unit,
       }),
       onHand
     ),
@@ -548,11 +601,125 @@ describe('update-in-house-medication - Counting Unit after inventory has been re
     const differentUnit = makeMockOystehr(existingMedication, [lotAt('loc-main', 10)]);
     await expect(
       updatePerformEffect(differentUnit, { medicationID: 'med-123', inventory: asTablets })
-    ).rejects.toMatchObject(rejected);
+    ).rejects.toMatchObject({
+      ...rejected,
+      message:
+        "The Counting Unit can't be changed after inventory has been recorded for this medication. Please select Vial.",
+    });
     expect(differentUnit.fhir.patch).not.toHaveBeenCalled();
 
     const recordedUnit = makeMockOystehr(existingMedication, [lotAt('loc-main', 10)]);
     await updatePerformEffect(recordedUnit, { medicationID: 'med-123', inventory });
     expect(recordedUnit.fhir.patch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['mixed units', [lotAt('loc-main', 10), lotAt('loc-north', 10, 'syringe')]],
+    ['a missing unit', [lotAt('loc-main', 10, '')]],
+    ['an unrecognized unit', [lotAt('loc-main', 10, 'box')]],
+  ])('after tracking was turned off, suggests no unit when the inventory was recorded in %s', async (_case, lots) => {
+    const oystehr = makeMockOystehr(existingMedication, lots);
+    await expect(updatePerformEffect(oystehr, { medicationID: 'med-123', inventory: asTablets })).rejects.toMatchObject(
+      {
+        ...rejected,
+        message: "The Counting Unit can't be changed after inventory has been recorded for this medication.",
+      }
+    );
+    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('update-in-house-medication - vaccine catalog name', () => {
+  const vaccineName = 'Influenza, split virus, quadrivalent, PF';
+  const catalogVaccine: Medication = {
+    resourceType: 'Medication',
+    id: 'vax-150',
+    status: 'active',
+    identifier: [
+      { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+      { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: vaccineName },
+    ],
+    code: {
+      coding: [
+        {
+          system: CVX_CODE_SYSTEM_URL,
+          code: '150',
+          display: 'Influenza, split virus, quadrivalent, injectable, preservative free',
+        },
+      ],
+    },
+    extension: [makeMedicationInventoryExtension(VACCINE_DEFAULT_INVENTORY)],
+  };
+  const makeMockOystehr = (vaccine: Medication = catalogVaccine): Oystehr =>
+    ({
+      fhir: {
+        get: vi.fn().mockResolvedValue(vaccine),
+        patch: vi.fn().mockResolvedValue(vaccine),
+        search: vi.fn().mockResolvedValue(lotSearchBundle([])),
+      },
+    }) as unknown as Oystehr;
+  const renameRejected = {
+    code: APIErrorCode.INVALID_INPUT,
+    message: "The name of a vaccine in the catalog can't be changed.",
+  };
+
+  it.each([
+    ['with its CVX code', catalogVaccine],
+    ['missing its CVX code', { ...catalogVaccine, code: undefined }],
+  ])('rejects renaming a vaccine %s', async (_case, vaccine) => {
+    const oystehr = makeMockOystehr(vaccine);
+    await expect(updatePerformEffect(oystehr, { medicationID: 'vax-150', name: 'Flu shot' })).rejects.toMatchObject(
+      renameRejected
+    );
+    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a rename sent with status and inventory changes, applying none of them', async () => {
+    const oystehr = makeMockOystehr();
+    await expect(
+      updatePerformEffect(oystehr, {
+        medicationID: 'vax-150',
+        name: 'Flu shot',
+        status: 'inactive',
+        inventory: { ...VACCINE_DEFAULT_INVENTORY, use: 'multi-use' },
+      })
+    ).rejects.toMatchObject(renameRejected);
+    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('accepts its stored name without patching', async () => {
+    const oystehr = makeMockOystehr();
+    await expect(updatePerformEffect(oystehr, { medicationID: 'vax-150', name: vaccineName })).resolves.toBe(
+      catalogVaccine
+    );
+    expect(oystehr.fhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('changes the status', async () => {
+    const oystehr = makeMockOystehr();
+    await updatePerformEffect(oystehr, { medicationID: 'vax-150', status: 'inactive' });
+
+    expect(oystehr.fhir.patch).toHaveBeenCalledOnce();
+    expect(oystehr.fhir.patch).toHaveBeenCalledWith({
+      resourceType: 'Medication',
+      id: 'vax-150',
+      operations: [{ op: 'replace', path: '/status', value: 'inactive' }],
+    });
+  });
+
+  it('changes the inventory setup when saved with its stored name', async () => {
+    const oystehr = makeMockOystehr();
+    const changed: InHouseMedicationInventory = {
+      ...VACCINE_DEFAULT_INVENTORY,
+      reorderLevels: [{ locationId: 'loc-main', level: 5 }],
+    };
+    await updatePerformEffect(oystehr, { medicationID: 'vax-150', name: vaccineName, inventory: changed });
+
+    expect(oystehr.fhir.patch).toHaveBeenCalledOnce();
+    expect(oystehr.fhir.patch).toHaveBeenCalledWith({
+      resourceType: 'Medication',
+      id: 'vax-150',
+      operations: [{ op: 'replace', path: '/extension', value: [makeMedicationInventoryExtension(changed)] }],
+    });
   });
 });

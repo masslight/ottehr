@@ -60,6 +60,8 @@ export const FHIR_IDENTIFIER_CODE_TAX_SS = 'SS';
 export const FHIR_IDENTIFIER_CODE_TAXONOMY = 'ZZ';
 export const FHIR_IDENTIFIER_CODE_STATE_LICENSE = 'SL';
 export const OYSTEHR_RCM_PAYER_ID_SYSTEM = 'https://identifiers.fhir.oystehr.com/rcm-payer-id';
+export const OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL =
+  'https://extensions.fhir.oystehr.com/rcm-payer-capability-attachments';
 export const FRIENDLY_PATIENT_ID_SYSTEM_BASE = 'https://identifiers.fhir.oystehr.com/friendly-patient-id';
 export const FHIR_AI_CHAT_CONSENT_CATEGORY_CODE = 'ai-chat';
 export const FHIR_HL7_ORG_VALUE_SET_BASE_URL = 'http://hl7.org/fhir/ValueSet';
@@ -817,6 +819,7 @@ export const BUCKET_NAMES = {
   CUSTOM_FOLDERS: 'patient-docs-custom-folders',
   MEDICAL_RECORD_EXPORTS: 'medical-record-exports',
   FAXES: 'faxes',
+  REFERRALS: 'referrals',
 } as const;
 
 export type BucketName = (typeof BUCKET_NAMES)[keyof typeof BUCKET_NAMES];
@@ -916,6 +919,13 @@ export const FOLDERS_CONFIG: ListConfig[] = [
     title: BUCKET_NAMES.FAXES,
     display: 'Faxes',
     documentTypeCode: FAX_PACKET_CODE,
+  },
+  {
+    title: BUCKET_NAMES.REFERRALS,
+    display: 'Referrals',
+    // Literal rather than REFERRAL_FORM_DOC_REF_DOCTYPE.code: `./referral` imports `./radiology`, which imports
+    // this file, so importing it here would close an import cycle.
+    documentTypeCode: 'referral-form',
   },
 ];
 
@@ -1396,6 +1406,7 @@ export const OUTBOUND_DELIVERY_INPUT_CODES = {
   senderOrganization: 'sender-organization',
   packetPageCount: 'fax-packet-page-count',
   packetParts: 'fax-packet-parts',
+  basedOnVersion: 'based-on-version',
 } as const;
 export const OUTBOUND_DELIVERY_OUTPUT_SYSTEM = ottehrCodeSystemUrl('outbound-delivery-output');
 export const OUTBOUND_DELIVERY_OUTPUT_CODES = {

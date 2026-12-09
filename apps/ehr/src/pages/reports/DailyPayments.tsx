@@ -18,11 +18,12 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridToolbarContainer, GridToolbarExport } from '@mui/x-data-grid-pro';
 import { Location } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
 import type {
   DailyPaymentsReportZambdaOutput,
@@ -309,24 +310,15 @@ export default function DailyPayments(): React.ReactElement {
     return payments;
   }, [reportData]);
 
-  // Custom toolbar component with export functionality
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'daily-payments-report' }} />
-      </GridToolbarContainer>
-    );
-  };
-
-  // DataGrid column definitions
-  const paymentColumns: GridColDef[] = [
+  // Table column definitions
+  const paymentColumns: DataTableColumn[] = [
     {
       field: 'createdDate',
       headerName: 'Date',
       width: 160,
-      valueFormatter: (params) => {
-        if (!params.value) return 'N/A';
-        return DateTime.fromISO(params.value as string).toFormat('MM/dd/yyyy HH:mm');
+      valueFormatter: (value?: string) => {
+        if (!value) return 'N/A';
+        return DateTime.fromISO(value).toFormat('MM/dd/yyyy HH:mm');
       },
     },
     {
@@ -335,7 +327,7 @@ export default function DailyPayments(): React.ReactElement {
       width: 120,
       align: 'right',
       headerAlign: 'right',
-      valueFormatter: (params) => formatCurrency(params.value as number),
+      valueFormatter: (value: number) => formatCurrency(value),
     },
     {
       field: 'paymentMethod',
@@ -526,7 +518,8 @@ export default function DailyPayments(): React.ReactElement {
                 Individual Payments
               </Typography>
               <Box sx={{ height: 600, width: '100%', maxWidth: 800 }}>
-                <DataGridPro
+                <DataTable
+                  columnMenu
                   rows={allPayments}
                   columns={paymentColumns}
                   getRowId={(row) => row.id}
@@ -537,15 +530,12 @@ export default function DailyPayments(): React.ReactElement {
                       sortModel: [{ field: 'createdDate', sort: 'desc' }],
                     },
                   }}
-                  slots={{
-                    toolbar: CustomToolbar,
-                  }}
-                  disableRowSelectionOnClick
+                  toolbar={{ columns: true, filters: true, csvExport: { fileName: 'daily-payments-report' } }}
                   sx={{
-                    '& .MuiDataGrid-cell': {
+                    '& .DataTable-cell': {
                       borderBottom: '1px solid #f0f0f0',
                     },
-                    '& .MuiDataGrid-columnHeaders': {
+                    '& .DataTable-columnHeaders': {
                       backgroundColor: '#f5f5f5',
                       borderBottom: '2px solid #e0e0e0',
                     },

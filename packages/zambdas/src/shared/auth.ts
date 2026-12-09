@@ -115,15 +115,16 @@ async function isValidM2MToken(token: string, clientId: string, secrets: Secrets
 
 export const isOystehrAuthErrorCode = (code: unknown): boolean => /^40[13]\d?$/.test(String(code));
 
+export const userHasRole = (user: User, allowedRoles: RoleType[]): boolean =>
+  user.roles?.some((role) => allowedRoles.some((allowed) => role.name === allowed)) ?? false;
+
 export const requireUserWithRole = async (
   userToken: string,
   secrets: Secrets | null,
   allowedRoles: RoleType[]
 ): Promise<User> => {
   const user = await getUser(userToken, secrets);
-  if (!user) throw NOT_AUTHORIZED;
-  const hasAllowedRole = user.roles?.some((role) => allowedRoles.some((allowed) => role.name === allowed)) ?? false;
-  if (!hasAllowedRole) throw NOT_AUTHORIZED;
+  if (!user || !userHasRole(user, allowedRoles)) throw NOT_AUTHORIZED;
   return user;
 };
 

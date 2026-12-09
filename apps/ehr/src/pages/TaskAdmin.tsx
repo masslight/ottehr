@@ -1,10 +1,10 @@
 import { BarChart as BarChartIcon, Refresh as RefreshIcon, TableView as TableViewIcon } from '@mui/icons-material';
-import { LoadingButton } from '@mui/lab';
 import {
+  Button,
   Chip,
   CircularProgress,
   FormControl,
-  Grid,
+  GridLegacy as Grid,
   IconButton,
   InputLabel,
   MenuItem,
@@ -15,15 +15,16 @@ import {
   Tooltip as MuiTooltip,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridRenderCellParams } from '@mui/x-data-grid-pro';
 import { DatePicker } from '@mui/x-date-pickers';
+import { LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { LocalizationProvider } from '@mui/x-date-pickers-pro';
 import { BarElement, CategoryScale, Chart as ChartJS, Colors, Legend, LinearScale, Title, Tooltip } from 'chart.js';
 import { Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import React from 'react';
 import { Bar } from 'react-chartjs-2';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableCellParams, DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getAllTaskTypes, TaskTypeOption } from 'utils/lib/helpers/tasks/task-types';
 import { useApiClients } from '../hooks/useAppClients';
@@ -139,8 +140,8 @@ export default function TaskAdmin(): React.ReactElement {
     }
   };
 
-  // DataGrid column definitions
-  const columns: GridColDef[] = [
+  // Table column definitions
+  const columns: DataTableColumn[] = [
     {
       field: 'id',
       headerName: 'ID',
@@ -152,7 +153,7 @@ export default function TaskAdmin(): React.ReactElement {
       headerName: 'Status',
       width: 120,
       sortable: true,
-      renderCell: (params: GridRenderCellParams) => (
+      renderCell: (params: DataTableCellParams) => (
         <Chip
           label={params.value}
           color={
@@ -181,7 +182,7 @@ export default function TaskAdmin(): React.ReactElement {
       headerName: 'System',
       width: 200,
       sortable: true,
-      renderCell: (params: GridRenderCellParams) => (
+      renderCell: (params: DataTableCellParams) => (
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{params.value}</div>
       ),
     },
@@ -196,21 +197,21 @@ export default function TaskAdmin(): React.ReactElement {
       headerName: 'Authored On',
       width: 160,
       sortable: true,
-      renderCell: (params: GridRenderCellParams) => params.value || 'N/A',
+      renderCell: (params: DataTableCellParams) => params.value || 'N/A',
     },
     {
       field: 'statusReason',
       headerName: 'Status Reason',
       width: 150,
       sortable: true,
-      renderCell: (params: GridRenderCellParams) => params.value || 'N/A',
+      renderCell: (params: DataTableCellParams) => params.value || 'N/A',
     },
     {
       field: 'focus',
       headerName: 'Focus',
       width: 200,
       sortable: true,
-      renderCell: (params: GridRenderCellParams) => (
+      renderCell: (params: DataTableCellParams) => (
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {params.value || 'N/A'}
         </div>
@@ -221,7 +222,7 @@ export default function TaskAdmin(): React.ReactElement {
       headerName: 'Actions',
       width: 100,
       sortable: false,
-      renderCell: (params: GridRenderCellParams) => {
+      renderCell: (params: DataTableCellParams) => {
         const row = params.row as TaskDetailRow;
         if (row.canRetry) {
           const isRetrying = retryingTaskIds.has(row.id);
@@ -504,7 +505,7 @@ export default function TaskAdmin(): React.ReactElement {
                   </LocalizationProvider>
                 </Grid>
                 <Grid item md={1.5} xs={12}>
-                  <LoadingButton
+                  <Button
                     sx={{
                       borderRadius: 100,
                       textTransform: 'none',
@@ -517,7 +518,7 @@ export default function TaskAdmin(): React.ReactElement {
                     onClick={handleCustomTimeRange}
                   >
                     Apply Range
-                  </LoadingButton>
+                  </Button>
                 </Grid>
               </>
             )}
@@ -726,14 +727,15 @@ export default function TaskAdmin(): React.ReactElement {
           </Grid>
         )}
 
-        {/* DataGrid Table */}
+        {/* Tasks table */}
         {!loading && !error && taskDetails.length > 0 && viewType === ViewType.Table && (
           <Grid item xs={12}>
             <Paper sx={{ p: 3, height: 600 }}>
               <Typography variant="h6" gutterBottom>
                 Task Details
               </Typography>
-              <DataGridPro
+              <DataTable
+                columnMenu
                 rows={taskDetails}
                 columns={columns}
                 getRowId={(row) => row.id}
@@ -746,9 +748,9 @@ export default function TaskAdmin(): React.ReactElement {
                   },
                 }}
                 pageSizeOptions={[10, 25, 50, 100]}
-                disableRowSelectionOnClick
+                toolbar={{ columns: true, filters: true }}
                 sx={{
-                  '& .MuiDataGrid-cell': {
+                  '& .DataTable-cell': {
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                   },

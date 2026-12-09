@@ -18,6 +18,7 @@ import {
   PUBLIC_EXTENSION_BASE_URL,
   SERVICE_CATEGORY_SYSTEM,
 } from 'utils/lib/fhir/constants';
+import { makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getFormatDuration } from 'utils/lib/helpers/helpers';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
@@ -33,6 +34,7 @@ import { generateNarrative } from '../ehr/easy-chart-shared/narrative';
 import { makeObservationResource } from './chart-data/index';
 import { assertDefined } from './helpers';
 import { parseCreatedResourcesBundle, saveResourceRequest, updateResourceRequest } from './resources.helpers';
+import { removeTranscriptLoop, withoutLeadingTime } from './transcript-guard';
 import { createPresignedUrl } from './z3Utils';
 
 export const NO_SPEECH_DETECTED = 'NO_SPEECH_DETECTED';
@@ -40,7 +42,9 @@ export const NO_SPEECH_DETECTED = 'NO_SPEECH_DETECTED';
 export const TRANSCRIPT_PROMPT =
   'Give a transcript of this file, include only the transcript without other input, include who the speaker is ' +
   'with labels for the provider and the patient. If the audio contains just silence or background noise, ' +
-  `respond with "${NO_SPEECH_DETECTED}"`;
+  `respond with "${NO_SPEECH_DETECTED}". ` +
+  // Without per-line times the model can loop on one phrase until its output limit.
+  'Start each line with the time it is spoken (m:ss), then the speaker label.';
 
 let chatbot: ChatAnthropic;
 
@@ -310,15 +314,25 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
     `[transcribeAndCreateResourcesFromZ3Audio] z3URL=${args.z3URL} rawContentType=${rawMimeType} sentMimeType=${mimeType} bytes=${bytes.byteLength} base64Length=${fileBase64.length}`
   );
 
-  const transcript = await invokeChatbotVertexAI(
+  const rawTranscript = await invokeChatbotVertexAI(
     [{ text: TRANSCRIPT_PROMPT }, { inlineData: { mimeType, data: fileBase64 } }],
     secrets,
-    'ambient-scribe-transcription'
+    'ambient-scribe-transcription',
+    undefined,
+    undefined,
+    { retryMode: 'sequential' }
   );
+  const { transcript, looped } = removeTranscriptLoop(rawTranscript);
+  if (looped) {
+    // Sizes only: the transcript is PHI.
+    console.error(
+      `[transcribeAndCreateResourcesFromZ3Audio] transcription repeated itself; cut from ${rawTranscript.length} to ${transcript.length} chars z3URL=${args.z3URL}`
+    );
+  }
 
   // Trim: Vertex commonly wraps the sentinel in trailing whitespace/newline, and an untrimmed compare would
   // fall through and build chart resources out of the sentinel string itself.
-  if (transcript.trim() === NO_SPEECH_DETECTED) {
+  if (withoutLeadingTime(transcript) === NO_SPEECH_DETECTED) {
     console.log(
       `[transcribeAndCreateResourcesFromZ3Audio] No speech detected in recording z3URL=${args.z3URL}; skipping AI resource creation`
     );
@@ -342,7 +356,8 @@ export async function transcribeAndCreateResourcesFromZ3Audio(
     args.providerUserProfile,
     args.existingDocumentReference,
     secrets,
-    'ambient-scribe-summary'
+    'ambient-scribe-summary',
+    { lockExistingDocumentReference: true }
   );
 }
 
@@ -458,7 +473,8 @@ export async function createResourcesFromAiInterview(
   providerUserProfile: string | null,
   existingDocumentReference: DocumentReference | undefined,
   secrets: Secrets | null,
-  feature: string
+  feature: string,
+  { lockExistingDocumentReference = false }: { lockExistingDocumentReference?: boolean } = {}
 ): Promise<string> {
   let fields =
     'history of present illness, past medical history, past surgical history, medications history, allergies, social history, family history, hospitalizations history';
@@ -529,7 +545,10 @@ export async function createResourcesFromAiInterview(
     aiResponseString = await invokeChatbotVertexAI(
       [{ text: getPrompt(patientInfoDetails || 'unknown patient details', fields) + '\n' + chatTranscript }],
       secrets,
-      feature
+      feature,
+      undefined,
+      undefined,
+      { retryMode: 'sequential' }
     );
     narrativeLines = await settledWithin(narrative, NARRATIVE_GRACE_MS);
   } finally {
@@ -557,7 +576,12 @@ export async function createResourcesFromAiInterview(
     : `urn:uuid:${uuid()}`;
   requests.push(
     existingDocumentReference
-      ? updateDocumentReference(existingDocumentReference, chatTranscript, narrativeLines)
+      ? updateDocumentReference(
+          existingDocumentReference,
+          chatTranscript,
+          narrativeLines,
+          lockExistingDocumentReference
+        )
       : createDocumentReference(
           encounterID,
           patientId,
@@ -710,7 +734,8 @@ function createDocumentReference(
 function updateDocumentReference(
   existingDocumentReference: DocumentReference,
   transcript: string,
-  narrativeLines: NarrativeLine[]
+  narrativeLines: NarrativeLine[],
+  lockToExistingVersion: boolean
 ): BatchInputPutRequest<DocumentReference> {
   const documentReference: DocumentReference = {
     ...existingDocumentReference,
@@ -740,7 +765,10 @@ function updateDocumentReference(
       },
     ],
   };
-  return updateResourceRequest(documentReference);
+  const request = updateResourceRequest(documentReference);
+  return lockToExistingVersion
+    ? { ...request, ifMatch: makeOptimisticLockIfMatchHeader(existingDocumentReference) }
+    : request;
 }
 
 const FIELDS_WITH_ITEMS = new Set([

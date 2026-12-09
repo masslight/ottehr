@@ -1,19 +1,26 @@
 import Oystehr, { BatchInputPostRequest, BatchInputRequest } from '@oystehr/sdk';
 import { DocumentReference, FhirResource, Invoice, PaymentNotice } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import Stripe from 'stripe';
 import {
   buildBillingInvoice,
   getNioInvoicePaymentId,
   getPaymentNoticeInvoiceId,
   INVOICE_NUMBER_IDENTIFIER_SYSTEM,
   INVOICE_PAYMENT_TAG_SYSTEM,
+  invoiceExtensionsWithCardPaymentReservation,
   invoicePaymentExtension,
   invoicePaymentTag,
   NIO_INVOICE_PAYMENT_ID_SYSTEM,
   PAYMENT_REFERENCE_IDENTIFIER_SYSTEM,
 } from 'utils/lib/fhir/billing-invoice';
-import { INVALID_INPUT_ERROR, MANUAL_PAYMENT_CONFLICT_ERROR } from 'utils/lib/types/errors';
+import {
+  BILLING_INVOICE_CONFLICT_ERROR,
+  INVALID_INPUT_ERROR,
+  MANUAL_PAYMENT_CONFLICT_ERROR,
+} from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
+import { readPayableInvoice } from '../../../src/billing/invoice-payments';
 import { buildPaymentNotice } from '../../../src/billing/payments';
 import { performEffect } from '../../../src/billing/record-billing-nio-invoice-payment';
 
@@ -21,6 +28,33 @@ vi.mock('../../../src/shared/sentry', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   wrapHandler: (_name: string, fn: (...args: unknown[]) => unknown) => fn,
 }));
+
+vi.mock('../../../src/billing/invoice-stripe', async () => {
+  const { ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE, ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE_ACCOUNT } = await import(
+    'utils/lib/fhir/constants'
+  );
+  return {
+    resolveInvoiceStripePayer: vi.fn(async () => ({
+      stripeAccount: 'acct_issuer',
+      nio: {
+        resourceType: 'Organization',
+        id: 'nio-1',
+        identifier: [
+          {
+            system: ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE,
+            value: 'cus_nio',
+            extension: [
+              {
+                url: ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE_ACCOUNT,
+                valueString: 'acct_issuer',
+              },
+            ],
+          },
+        ],
+      },
+    })),
+  };
+});
 
 const INVOICE_ID = 'invoice-1';
 const PAYMENT_ID = 'payment-key-1';
@@ -92,9 +126,11 @@ const existingPayment = (paymentId: string, amount: number): PaymentNotice => ({
 const recordedPaymentNotice = ({
   claimId,
   amountInCents,
+  paymentId = PAYMENT_ID,
 }: {
   claimId: string;
   amountInCents: number;
+  paymentId?: string;
 }): PaymentNotice => ({
   ...buildPaymentNotice({
     request: {
@@ -107,7 +143,7 @@ const recordedPaymentNotice = ({
     paymentMethod: 'check',
     identifier: {
       system: NIO_INVOICE_PAYMENT_ID_SYSTEM,
-      value: PAYMENT_ID,
+      value: paymentId,
     },
     paymentDate: '2026-11-18',
     createdISO: '2026-11-19T15:00:00.000Z',
@@ -122,7 +158,7 @@ const recordedPaymentNotice = ({
     },
     invoiceId: INVOICE_ID,
   }),
-  id: `notice-${claimId}`,
+  id: `notice-${paymentId}-${claimId}`,
 });
 
 const recordedPayment = (): PaymentNotice[] => [
@@ -146,6 +182,7 @@ const setup = ({
   oystehr: Oystehr;
   search: ReturnType<typeof vi.fn>;
   transaction: ReturnType<typeof vi.fn>;
+  resultsByType: Record<string, unknown[]>;
 } => {
   const resultsByType: Record<string, unknown[]> = {
     Invoice: [invoice],
@@ -166,7 +203,16 @@ const setup = ({
     } as unknown as Oystehr,
     search,
     transaction,
+    resultsByType,
   };
+};
+
+const VERSION_CONFLICT = {
+  code: 412,
+};
+
+const getStripe = (): Stripe => {
+  throw new Error('Stripe is only needed while another card payment holds a reservation');
 };
 
 const params = {
@@ -183,6 +229,12 @@ const params = {
 const writtenRequests = (transaction: ReturnType<typeof vi.fn>): BatchInputRequest<FhirResource>[] =>
   transaction.mock.calls[0][0].requests;
 
+const writtenInvoiceStatus = (transaction: ReturnType<typeof vi.fn>): string | undefined => {
+  const [invoicePatch] = writtenRequests(transaction) as { resource: { data: string } }[];
+  const operations: { path: string; value: unknown }[] = JSON.parse(atob(invoicePatch.resource.data));
+  return operations.find((operation) => operation.path === '/status')?.value as string | undefined;
+};
+
 const writtenNotices = (transaction: ReturnType<typeof vi.fn>): PaymentNotice[] =>
   writtenRequests(transaction)
     .filter(
@@ -197,6 +249,7 @@ describe('record-billing-nio-invoice-payment', () => {
 
     const result = await performEffect({
       oystehr,
+      getStripe,
       params,
       now: NOW,
     });
@@ -242,6 +295,7 @@ describe('record-billing-nio-invoice-payment', () => {
 
     await performEffect({
       oystehr,
+      getStripe,
       params,
       now: NOW,
     });
@@ -258,6 +312,7 @@ describe('record-billing-nio-invoice-payment', () => {
 
     await performEffect({
       oystehr,
+      getStripe,
       params: {
         ...params,
         attachment: {
@@ -300,6 +355,7 @@ describe('record-billing-nio-invoice-payment', () => {
 
     const result = await performEffect({
       oystehr,
+      getStripe,
       params,
       now: NOW,
     });
@@ -337,6 +393,7 @@ describe('record-billing-nio-invoice-payment', () => {
       await expect(
         performEffect({
           oystehr,
+          getStripe,
           params: {
             ...params,
             ...change,
@@ -348,20 +405,106 @@ describe('record-billing-nio-invoice-payment', () => {
     }
   });
 
-  it('refuses an amount other than the balance', async () => {
+  it("records a payment dated the practice's today", async () => {
+    const { oystehr, transaction } = setup();
+
+    await performEffect({
+      oystehr,
+      getStripe,
+      params: {
+        ...params,
+        paymentDate: '2026-11-19',
+      },
+      now: NOW,
+    });
+
+    expect(transaction).toHaveBeenCalled();
+  });
+
+  it('refuses a payment dated in the future', async () => {
     const { oystehr, transaction } = setup();
 
     await expect(
       performEffect({
         oystehr,
+        getStripe,
         params: {
           ...params,
-          amountInCents: 18000,
+          paymentDate: '2026-11-20',
         },
         now: NOW,
       })
-    ).rejects.toEqual(INVALID_INPUT_ERROR('The payment must be the invoice balance of $320.00'));
+    ).rejects.toEqual(INVALID_INPUT_ERROR("Payment date can't be in the future"));
     expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses an amount over the balance', async () => {
+    const { oystehr, transaction } = setup();
+
+    await expect(
+      performEffect({
+        oystehr,
+        getStripe,
+        params: {
+          ...params,
+          amountInCents: 32001,
+        },
+        now: NOW,
+      })
+    ).rejects.toEqual(INVALID_INPUT_ERROR("The payment can't be more than the invoice balance of $320.00"));
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('pays claims in invoice order and leaves a partially paid invoice issued', async () => {
+    const { oystehr, transaction } = setup();
+
+    await performEffect({
+      oystehr,
+      getStripe,
+      params: {
+        ...params,
+        amountInCents: 20000,
+      },
+      now: NOW,
+    });
+
+    expect(writtenNotices(transaction).map((notice) => [notice.request?.reference, notice.amount.value])).toEqual([
+      ['Claim/claim-1', 180],
+      ['Claim/claim-2', 20],
+    ]);
+    expect(writtenInvoiceStatus(transaction)).toBe('issued');
+  });
+
+  it("pays what's left on each claim and balances the invoice once its balance is paid", async () => {
+    const { oystehr, transaction } = setup({
+      notices: [
+        recordedPaymentNotice({
+          claimId: 'claim-1',
+          amountInCents: 18000,
+          paymentId: 'earlier-payment',
+        }),
+        recordedPaymentNotice({
+          claimId: 'claim-2',
+          amountInCents: 2000,
+          paymentId: 'earlier-payment',
+        }),
+      ],
+    });
+
+    await performEffect({
+      oystehr,
+      getStripe,
+      params: {
+        ...params,
+        amountInCents: 12000,
+      },
+      now: NOW,
+    });
+
+    expect(writtenNotices(transaction).map((notice) => [notice.request?.reference, notice.amount.value])).toEqual([
+      ['Claim/claim-2', 120],
+    ]);
+    expect(writtenInvoiceStatus(transaction)).toBe('balanced');
   });
 
   it('refuses an invoice that is not issued', async () => {
@@ -374,13 +517,14 @@ describe('record-billing-nio-invoice-payment', () => {
     await expect(
       performEffect({
         oystehr,
+        getStripe,
         params,
         now: NOW,
       })
     ).rejects.toEqual(INVALID_INPUT_ERROR("Invoice INV-00042 is cancelled, so it can't take a payment"));
   });
 
-  it('refuses an invoice that already has a payment toward it', async () => {
+  it('refuses more than the balance left after an earlier payment', async () => {
     const { oystehr } = setup({
       notices: [existingPayment('other-payment', 100)],
     });
@@ -388,15 +532,14 @@ describe('record-billing-nio-invoice-payment', () => {
     await expect(
       performEffect({
         oystehr,
+        getStripe,
         params: {
           ...params,
-          amountInCents: 22000,
+          amountInCents: 22001,
         },
         now: NOW,
       })
-    ).rejects.toEqual(
-      INVALID_INPUT_ERROR('Invoice INV-00042 already has a payment, and only full payments can be recorded')
-    );
+    ).rejects.toEqual(INVALID_INPUT_ERROR("The payment can't be more than the invoice balance of $220.00"));
   });
 
   it('refuses a patient invoice', async () => {
@@ -411,9 +554,159 @@ describe('record-billing-nio-invoice-payment', () => {
     await expect(
       performEffect({
         oystehr,
+        getStripe,
         params,
         now: NOW,
       })
     ).rejects.toEqual(INVALID_INPUT_ERROR('Only non-insurance payer invoices take recorded payments'));
+  });
+
+  it('returns without writing again when another writer records the same payment first', async () => {
+    const { oystehr, transaction, resultsByType } = setup();
+    transaction.mockImplementationOnce(async () => {
+      resultsByType.PaymentNotice = recordedPayment();
+      throw VERSION_CONFLICT;
+    });
+
+    const result = await performEffect({
+      oystehr,
+      getStripe,
+      params,
+      now: NOW,
+    });
+
+    expect(result).toEqual({
+      paymentId: PAYMENT_ID,
+    });
+    expect(transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses when another writer records different details under the same key first', async () => {
+    const { oystehr, transaction, resultsByType } = setup();
+    transaction.mockImplementationOnce(async () => {
+      resultsByType.PaymentNotice = recordedPayment();
+      throw VERSION_CONFLICT;
+    });
+
+    await expect(
+      performEffect({
+        oystehr,
+        getStripe,
+        params: {
+          ...params,
+          paymentMethod: 'wire',
+        },
+        now: NOW,
+      })
+    ).rejects.toEqual(MANUAL_PAYMENT_CONFLICT_ERROR(PAYMENT_ID));
+    expect(transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes against the current invoice version when the invoice changed under it', async () => {
+    const { oystehr, transaction, resultsByType } = setup();
+    transaction.mockImplementationOnce(async () => {
+      resultsByType.Invoice = [
+        nioInvoice({
+          meta: {
+            versionId: '4',
+          },
+        }),
+      ];
+      throw VERSION_CONFLICT;
+    });
+
+    await performEffect({
+      oystehr,
+      getStripe,
+      params,
+      now: NOW,
+    });
+
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(transaction.mock.calls[1][0].requests[0]).toMatchObject({
+      ifMatch: 'W/"4"',
+    });
+  });
+
+  it('refuses when a different payment balanced the invoice first', async () => {
+    const { oystehr, transaction, resultsByType } = setup();
+    transaction.mockImplementationOnce(async () => {
+      resultsByType.Invoice = [
+        nioInvoice({
+          status: 'balanced',
+        }),
+      ];
+      resultsByType.PaymentNotice = [existingPayment('other-payment', 320)];
+      throw VERSION_CONFLICT;
+    });
+
+    await expect(
+      performEffect({
+        oystehr,
+        getStripe,
+        params,
+        now: NOW,
+      })
+    ).rejects.toEqual(INVALID_INPUT_ERROR("Invoice INV-00042 is balanced, so it can't take a payment"));
+    expect(transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses while another request is charging a card for the invoice', async () => {
+    const invoice = nioInvoice();
+    const { oystehr, transaction } = setup({
+      invoice: {
+        ...invoice,
+        extension: invoiceExtensionsWithCardPaymentReservation(invoice, {
+          paymentId: 'card-payment',
+          reservedAt: NOW.minus({ seconds: 30 }).toUTC().toISO()!,
+          renewedAt: NOW.minus({ seconds: 30 }).toUTC().toISO()!,
+        }),
+      },
+    });
+    const list = vi.fn().mockResolvedValue({
+      data: [],
+    });
+
+    await expect(
+      performEffect({
+        oystehr,
+        getStripe: () =>
+          ({
+            paymentIntents: {
+              list,
+            },
+          }) as unknown as Stripe,
+        params,
+        now: NOW,
+      })
+    ).rejects.toEqual(
+      BILLING_INVOICE_CONFLICT_ERROR('A card payment on invoice INV-00042 is in progress. Try again in a few minutes.')
+    );
+    expect(list).toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('readPayableInvoice', () => {
+  it('reads the invoice before its payments, so a payment landing between the reads fails the lock', async () => {
+    const { oystehr, search, resultsByType } = setup();
+    const reads: string[] = [];
+    search.mockImplementation(async ({ resourceType }: { resourceType: string }) => {
+      reads.push(`start ${resourceType}`);
+      await Promise.resolve();
+      reads.push(`end ${resourceType}`);
+      return {
+        unbundle: () => resultsByType[resourceType],
+      };
+    });
+
+    await readPayableInvoice({
+      oystehr,
+      invoiceId: INVOICE_ID,
+      paymentId: PAYMENT_ID,
+      amountInCents: 32000,
+    });
+
+    expect(reads).toEqual(['start Invoice', 'end Invoice', 'start PaymentNotice', 'end PaymentNotice']);
   });
 });

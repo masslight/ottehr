@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { claimsListFiltersToSearchInput, isSameClaimsListView } from './claims-list-view.schemas';
+import {
+  claimsListFiltersToSearchInput,
+  ClaimsListLayoutSchema,
+  isSameClaimsListView,
+  shownClaimsListColumnIds,
+} from './claims-list-view.schemas';
 
 describe('claimsListFiltersToSearchInput', () => {
   it('turns the chosen options into the ids the claim search filters by, dropping empty filters', () => {
@@ -41,6 +46,51 @@ describe('isSameClaimsListView', () => {
       )
     ).toBe(false);
   });
+
+  it('notices a column shown or hidden', () => {
+    expect(
+      isSameClaimsListView(
+        { filters: {}, layout: { columnVisibility: { payerId: false } } },
+        { filters: {}, layout: {} }
+      )
+    ).toBe(false);
+  });
+
+  it("ignores a column choice that matches the column's default", () => {
+    expect(
+      isSameClaimsListView(
+        { filters: {}, layout: { columnVisibility: { payerId: true, claimId: false } } },
+        { filters: {}, layout: {} }
+      )
+    ).toBe(true);
+  });
+});
+
+describe('ClaimsListLayoutSchema', () => {
+  it('still reads a layout naming a column that has since been removed', () => {
+    expect(ClaimsListLayoutSchema.parse({ columnVisibility: { retiredColumn: true, payerId: false } })).toEqual({
+      columnVisibility: { retiredColumn: true, payerId: false },
+    });
+  });
+});
+
+describe('shownClaimsListColumnIds', () => {
+  it('lists the shown columns in the order the layout shows them', () => {
+    const ids = shownClaimsListColumnIds({
+      columnOrder: ['billed', 'patientName'],
+      columnVisibility: { claimId: true, payerId: false, retiredColumn: true },
+    });
+    expect(ids.slice(0, 4)).toEqual(['billed', 'patientName', 'claimId', 'serviceDate']);
+    expect(ids).not.toContain('payerId');
+    expect(ids).not.toContain('memberId');
+  });
+
+  it('shows the default columns in their default order without a layout', () => {
+    const ids = shownClaimsListColumnIds({});
+    expect(ids[0]).toBe('patientName');
+    expect(ids).toContain('payerId');
+    expect(ids).not.toContain('claimId');
+  });
 });
 
 describe('claimsListFiltersToSearchInput: tags', () => {
@@ -65,5 +115,25 @@ describe('claimsListFiltersToSearchInput: tags', () => {
         { filters: { tag: ['a'] }, layout: {} }
       )
     ).toBe(true);
+  });
+});
+
+describe('claimsListFiltersToSearchInput: service lines', () => {
+  it('passes the CPT code, modifier and place of service filters', () => {
+    expect(
+      claimsListFiltersToSearchInput({ cptCode: ['99213'], modifier: ['25', 'QW'], placeOfService: ['11'] })
+    ).toEqual({ cptCode: ['99213'], modifier: ['25', 'QW'], placeOfService: ['11'] });
+  });
+
+  it('leaves out empty service line filters', () => {
+    expect(claimsListFiltersToSearchInput({ cptCode: [], modifier: [], placeOfService: [] })).toEqual({});
+    expect(isSameClaimsListView({ filters: { cptCode: [] }, layout: {} }, { filters: {}, layout: {} })).toBe(true);
+  });
+});
+
+describe('claimsListFiltersToSearchInput: plan type', () => {
+  it('passes the chosen plan types and drops an empty choice', () => {
+    expect(claimsListFiltersToSearchInput({ planType: ['12', 'MC'] })).toEqual({ planType: ['12', 'MC'] });
+    expect(claimsListFiltersToSearchInput({ planType: [] })).toEqual({});
   });
 });

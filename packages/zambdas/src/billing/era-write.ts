@@ -1,5 +1,7 @@
-import Oystehr from '@oystehr/sdk';
-import { ClaimResponse, PaymentReconciliation, Reference } from 'fhir/r4b';
+import Oystehr, { BatchInputPatchRequest } from '@oystehr/sdk';
+import { ClaimResponse, Coding, FhirResource, PaymentReconciliation, Reference } from 'fhir/r4b';
+import { makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
+import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
 import { Secrets } from 'utils/lib/secrets';
 import { ERA_VOID_STATUS } from 'utils/lib/types/data/billing/billing.constants';
 import { INVALID_INPUT_ERROR, NOT_AUTHORIZED } from 'utils/lib/types/errors';
@@ -20,4 +22,17 @@ export function assertEraNotVoided(era: PaymentReconciliation): void {
 export async function assertClaimResponseEraNotVoided(oystehr: Oystehr, claimResponse: ClaimResponse): Promise<void> {
   const { paymentReconciliations } = await fetchClaimEraLinks(oystehr, [claimResponse]);
   paymentReconciliations.forEach(assertEraNotVoided);
+}
+
+// Sets an ERA's full meta.tag array, locked to the ERA as read so a concurrent tag change isn't lost.
+export function eraMetaTagsPatchRequest(
+  era: PaymentReconciliation,
+  updatedTags: Coding[]
+): BatchInputPatchRequest<FhirResource> {
+  return getPatchBinary({
+    resourceType: 'PaymentReconciliation',
+    resourceId: era.id!,
+    ifMatch: makeOptimisticLockIfMatchHeader(era),
+    patchOperations: [{ op: 'add', path: '/meta/tag', value: updatedTags }],
+  });
 }

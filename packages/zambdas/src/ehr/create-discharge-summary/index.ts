@@ -3,6 +3,7 @@ import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DocumentReference } from 'fhir/r4b';
 import { uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { thisVisitNotes } from 'utils/lib/helpers/visit-note/progress-note-chart-data-requested-fields.helper';
 import { visitNoteToLegacyChartData } from 'utils/lib/helpers/visit-note/visit-note-to-chart-data.helper';
 import { Secrets } from 'utils/lib/secrets';
 import {
@@ -20,6 +21,7 @@ import { getUpcomingFollowUps } from '../../shared/pdf/get-upcoming-follow-ups';
 import { makeDischargeSummaryPdfDocumentReference } from '../../shared/pdf/make-discharge-summary-document-reference';
 import { countPdfPages, downloadFileBytes, mergePdfDocuments } from '../../shared/pdf/merge-pdfs';
 import { getAppointmentAndRelatedResources } from '../../shared/pdf/visit-details-pdf/get-video-resources';
+import { loadEncounterReferrals } from '../../shared/referrals/load-encounter-referrals';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { createPresignedUrl } from '../../shared/z3Utils';
@@ -94,14 +96,19 @@ export const performEffect = async (
     encounter.id
   );
 
-  const [visitNote, medicationOrdersData, upcomingFollowUps, dmeOrders] = await Promise.all([
+  const [visitNote, medicationOrdersData, upcomingFollowUps, dmeOrders, referrals] = await Promise.all([
     visitNotePromise,
     medicationOrdersPromise,
     upcomingFollowUpsPromise,
     getEncounterDmeOrders(oystehr, encounter.id!),
+    loadEncounterReferrals(oystehr, encounter.id!),
   ]);
-  // The discharge summary composers read the two whole-chart shapes; the adapter presents the note as both.
-  const { chartData, additionalChartData } = visitNoteToLegacyChartData(visitNote, { module: 'in-person' });
+  // The discharge summary composers read the two whole-chart shapes; the adapter presents the note as both, with
+  // this visit's notes only.
+  const { chartData, additionalChartData } = visitNoteToLegacyChartData(
+    { ...visitNote, notes: { notes: thisVisitNotes(visitNote.notes.notes, encounter.id) } },
+    { module: 'in-person' }
+  );
   const medicationOrders = medicationOrdersData?.orders.filter((order) => order.status !== 'cancelled');
 
   console.log('Chart data received');
@@ -118,6 +125,7 @@ export const performEffect = async (
       upcomingFollowUps,
       erxPharmacies,
       dmeOrders,
+      referrals,
     },
     secrets,
     m2mToken

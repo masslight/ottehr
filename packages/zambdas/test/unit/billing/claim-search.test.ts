@@ -1,8 +1,9 @@
 import Oystehr from '@oystehr/sdk';
 import { Claim, ClaimResponse, Coverage, Location, Organization, Patient, Practitioner, Resource } from 'fhir/r4b';
+import { CANDID_PLAN_TYPE_SYSTEM } from 'utils/lib/fhir/insurance';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
-import { CODE_SYSTEM_CLAIM_TYPE } from 'utils/lib/helpers/rcm/constants';
+import { CODE_SYSTEM_CLAIM_TYPE, EXTENSION_CLAIM_INSURANCE_TYPE } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import {
@@ -17,8 +18,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildClaimFilterParams,
   CLAIM_LIST_ELEMENTS,
+  claimMatchesInMemoryFilters,
   claimMatchesServiceDateRange,
+  claimMatchesServiceLineFilter,
+  filterClaimsByPrimaryPlanType,
   getClaimServiceDate,
+  hasInMemoryClaimFilter,
   mapClaimToItem,
 } from '../../../src/billing/claim-search';
 import { getClaimTypeCoding } from '../../../src/billing/shared';
@@ -669,5 +674,161 @@ describe('claim search service date', () => {
   it('includes same-day claims when bounds are passed as ISO datetimes', () => {
     const claim = makeServiceDatedClaim('2026-07-21', '2026-07-19');
     expect(claimMatchesServiceDateRange(claim, '2026-07-19T00:00:00Z', '2026-07-19T23:59:59Z')).toBe(true);
+  });
+});
+
+describe('claim search service lines', () => {
+  const line = (cpt: string, modifiers: string[], pos?: string): NonNullable<Claim['item']>[number] => ({
+    sequence: 1,
+    productOrService: { coding: [{ system: 'http://www.ama-assn.org/go/cpt', code: cpt }] },
+    modifier: modifiers.map((code) => ({ coding: [{ code }] })),
+    ...(pos ? { locationCodeableConcept: { coding: [{ code: pos }] } } : {}),
+  });
+  const claimWith = (...items: NonNullable<Claim['item']>): Claim => ({
+    ...makeClaim('c-1', 100),
+    item: items,
+  });
+  const claim = claimWith(line('99213', ['25'], '11'), line('87880', ['QW'], '20'));
+
+  it('matches every claim when no line filter is set', () => {
+    expect(claimMatchesServiceLineFilter(claimWith(), {})).toBe(true);
+    expect(claimMatchesServiceLineFilter(claimWith(), { cptCode: [], modifier: [], placeOfService: [] })).toBe(true);
+  });
+
+  it('matches a claim with a line carrying any one of the CPT codes', () => {
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['87880'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99999', '99213'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99214'] })).toBe(false);
+  });
+
+  it('matches modifiers and places of service, ignoring case and whitespace', () => {
+    expect(claimMatchesServiceLineFilter(claim, { modifier: ['qw'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { modifier: [' 59 '] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claim, { placeOfService: ['20'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { placeOfService: ['22'] })).toBe(false);
+  });
+
+  it('requires one line to match every filter, not the filters spread over lines', () => {
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99213'], modifier: ['25'], placeOfService: ['11'] })).toBe(
+      true
+    );
+    // 99213 is on the office line and QW on the urgent care line.
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99213'], modifier: ['QW'] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['87880'], placeOfService: ['11'] })).toBe(false);
+  });
+
+  it('matches a modifier on any position of the line', () => {
+    expect(claimMatchesServiceLineFilter(claimWith(line('20610', ['RT', '59'])), { modifier: ['59'] })).toBe(true);
+  });
+
+  it('never matches a claim without service lines or the asked-for fields', () => {
+    expect(claimMatchesServiceLineFilter(claimWith(), { cptCode: ['99213'] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claimWith(line('99213', [])), { modifier: ['25'] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claimWith(line('99213', [])), { placeOfService: ['11'] })).toBe(false);
+  });
+
+  it('combines the line filters with the service date range', () => {
+    const dated = claimWith({ ...line('99213', [], '11'), servicedPeriod: { start: '2026-07-19' } });
+    expect(hasInMemoryClaimFilter({ cptCode: ['99213'] })).toBe(true);
+    expect(hasInMemoryClaimFilter({ cptCode: [] })).toBe(false);
+    expect(
+      claimMatchesInMemoryFilters(dated, {
+        cptCode: ['99213'],
+        serviceDateFrom: '2026-07-01',
+        serviceDateTo: '2026-07-31',
+      })
+    ).toBe(true);
+    expect(claimMatchesInMemoryFilters(dated, { cptCode: ['99213'], serviceDateFrom: '2026-08-01' })).toBe(false);
+    expect(claimMatchesInMemoryFilters(dated, { cptCode: ['99214'], serviceDateFrom: '2026-07-01' })).toBe(false);
+  });
+});
+
+describe('filterClaimsByPrimaryPlanType', () => {
+  const claimWithCoverages = (id: string, coverages: { ref: string; sequence: number }[]): Claim =>
+    ({
+      resourceType: 'Claim',
+      id,
+      insurance: coverages.map(({ ref, sequence }) => ({
+        sequence,
+        focal: sequence === 1,
+        coverage: { reference: ref },
+      })),
+    }) as unknown as Claim;
+
+  const coverage = (id: string, planType: { extension?: string; typeCoding?: string }): Coverage =>
+    ({
+      resourceType: 'Coverage',
+      id,
+      ...(planType.extension
+        ? { extension: [{ url: EXTENSION_CLAIM_INSURANCE_TYPE, valueString: planType.extension }] }
+        : {}),
+      ...(planType.typeCoding
+        ? { type: { coding: [{ system: CANDID_PLAN_TYPE_SYSTEM, code: planType.typeCoding }] } }
+        : {}),
+    }) as unknown as Coverage;
+
+  const coverageBundle = (coverages: Coverage[], total: number): unknown => ({
+    total,
+    entry: coverages.map((resource) => ({ resource, search: { mode: 'match' } })),
+    unbundle: () => coverages,
+  });
+
+  it('keeps claims whose primary coverage has one of the plan types, read from the extension or Coverage.type', async () => {
+    const search = vi
+      .fn()
+      .mockResolvedValue(
+        coverageBundle(
+          [
+            coverage('cov-ppo', { extension: '12' }),
+            coverage('cov-mc', { typeCoding: 'MC' }),
+            coverage('cov-hmo', { extension: 'HM' }),
+          ],
+          3
+        )
+      );
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
+    const claims = [
+      claimWithCoverages('ppo', [{ ref: 'Coverage/cov-ppo', sequence: 1 }]),
+      // Medicaid is only the secondary coverage here, so this claim's plan type is HMO.
+      claimWithCoverages('hmo-primary', [
+        { ref: 'Coverage/cov-mc', sequence: 2 },
+        { ref: 'Coverage/cov-hmo', sequence: 1 },
+      ]),
+      claimWithCoverages('medicaid', [{ ref: 'Coverage/cov-mc', sequence: 1 }]),
+      claimWithCoverages('self-pay', []),
+    ];
+
+    const kept = await filterClaimsByPrimaryPlanType({ oystehr, claims, planTypes: ['12', 'MC'] });
+
+    expect(kept.map((c) => c.id)).toEqual(['ppo', 'medicaid']);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls[0][0].params).toContainEqual({ name: '_id', value: 'cov-ppo,cov-hmo,cov-mc' });
+  });
+
+  it('pages past a short page, so a coverage the server held back still counts', async () => {
+    const search = vi
+      .fn()
+      .mockResolvedValueOnce(coverageBundle([coverage('cov-a', { extension: '12' })], 2))
+      .mockResolvedValueOnce(coverageBundle([coverage('cov-b', { extension: '12' })], 2));
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
+    const claims = [
+      claimWithCoverages('a', [{ ref: 'Coverage/cov-a', sequence: 1 }]),
+      claimWithCoverages('b', [{ ref: 'Coverage/cov-b', sequence: 1 }]),
+    ];
+
+    const kept = await filterClaimsByPrimaryPlanType({ oystehr, claims, planTypes: ['12'] });
+
+    expect(kept.map((c) => c.id)).toEqual(['a', 'b']);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(search.mock.calls[1][0].params).toContainEqual({ name: '_offset', value: '1' });
+  });
+
+  it('reads no coverages when no claim has one', async () => {
+    const search = vi.fn();
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
+    expect(
+      await filterClaimsByPrimaryPlanType({ oystehr, claims: [claimWithCoverages('a', [])], planTypes: ['12'] })
+    ).toEqual([]);
+    expect(search).not.toHaveBeenCalled();
   });
 });

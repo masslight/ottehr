@@ -1,5 +1,4 @@
 import { otherColors } from '@ehrTheme/colors';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
   Button,
@@ -9,7 +8,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
-  Grid,
+  GridLegacy as Grid,
   InputLabel,
   MenuItem,
   Select,
@@ -29,6 +28,7 @@ import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { getMedicationName } from 'utils/lib/fhir/medication-administration';
+import { isExpirationDatePast, isVaccineCatalogMedication } from 'utils/lib/fhir/medication-inventory';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import {
   InHouseMedicationInventory,
@@ -37,8 +37,14 @@ import {
   ReceiveExpirationConflict,
   ReceiveMedicationShipmentInput,
 } from 'utils/lib/types/api/config/in-house-medications';
+import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
+import {
+  VACCINE_FUNDING_SOURCE_LABELS,
+  VACCINE_FUNDING_SOURCES,
+  VaccineFundingSource,
+} from 'utils/lib/types/data/immunization/vaccine-funding-source';
 import { DISPLAY_DATE_FORMAT } from 'utils/lib/utils/dateUtils';
-import { formatExpiration, inventoryButtonSx, storedLocationId, unitLabel } from './inventory.helpers';
+import { formatExpiration, formatQuantity, inventoryButtonSx, storedLocationId, unitLabel } from './inventory.helpers';
 import { useLastReceivedLot } from './inventory.queries';
 
 interface ReceiveShipmentDialogProps {
@@ -53,11 +59,13 @@ interface ReceiveShipmentDialogProps {
 interface ReceiveFormState {
   ndc: string;
   manufacturer: string;
+  mvx: string;
   lotNumber: string;
   expirationDate: DateTime | null;
   quantity: string;
   locationId: string;
   vendor: string;
+  fundingSource: VaccineFundingSource | '';
 }
 
 type LookupState = { status: 'idle' | 'loading' } | LookupNdcResponse;
@@ -83,12 +91,15 @@ export default function ReceiveShipmentDialog({
   const [form, setForm] = useState<ReceiveFormState>(() => ({
     ndc: '',
     manufacturer: '',
+    mvx: '',
     lotNumber: '',
     expirationDate: null,
     quantity: '',
     locationId: storedLocationId(locations) ?? locations[0]?.id ?? '',
     vendor: '',
+    fundingSource: '',
   }));
+  const isVaccine = isVaccineCatalogMedication(medication);
   const [lookup, setLookup] = useState<LookupState>({ status: 'idle' });
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<ReceiveExpirationConflict | undefined>(undefined);
@@ -108,13 +119,14 @@ export default function ReceiveShipmentDialog({
       ...prev,
       ndc: prev.ndc || (lastLot.ndc ?? ''),
       manufacturer: prev.manufacturer || (lastLot.manufacturer ?? ''),
+      mvx: prev.mvx || (lastLot.mvx ?? ''),
       vendor: prev.vendor || (lastLot.vendor ?? ''),
     }));
   }, [lastReceivedLot.data]);
 
   useEffect(() => {
     const ndc = form.ndc.trim();
-    if (!oystehrZambda || !ndc) {
+    if (!oystehrZambda || !ndc || isVaccine) {
       setLookup({ status: 'idle' });
       return;
     }
@@ -136,12 +148,12 @@ export default function ReceiveShipmentDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [form.ndc, oystehrZambda, medication.id]);
+  }, [form.ndc, oystehrZambda, medication.id, isVaccine]);
 
   const locationName = locations.find((location) => location.id === form.locationId)?.name ?? 'the location';
 
   const receive = async (expirationConflict?: ReceiveMedicationShipmentInput['expirationConflict']): Promise<void> => {
-    if (!oystehrZambda || !form.expirationDate) return;
+    if (!oystehrZambda || !form.expirationDate || (isVaccine && (!form.fundingSource || !form.mvx))) return;
     setSaving(true);
     try {
       const result = await receiveMedicationShipment(oystehrZambda, {
@@ -151,8 +163,10 @@ export default function ReceiveShipmentDialog({
         expirationDate: form.expirationDate.toISODate() ?? '',
         quantity,
         ndc: form.ndc.trim(),
-        manufacturer: form.manufacturer.trim() || undefined,
         vendor: form.vendor.trim() || undefined,
+        ...(isVaccine && form.fundingSource
+          ? { mvx: form.mvx, fundingSource: form.fundingSource }
+          : { manufacturer: form.manufacturer.trim() || undefined }),
         expirationConflict,
         lotId: expirationConflict === 'correct-existing' ? conflict?.lotId : undefined,
       });
@@ -162,7 +176,20 @@ export default function ReceiveShipmentDialog({
       }
       setConflict(undefined);
       onReceived?.();
-      enqueueSnackbar(`Received ${quantity} ${units.plural} of ${name} at ${locationName}`, { variant: 'success' });
+      enqueueSnackbar(`Received ${formatQuantity(quantity, inventory.countedAs)} of ${name} at ${locationName}`, {
+        variant: 'success',
+      });
+      if (result.manufacturerMismatch) {
+        const { lotManufacturer, shipmentManufacturer } = result.manufacturerMismatch;
+        enqueueSnackbar(
+          `Quantity successfully received. The manufacturer was not changed: lot ${form.lotNumber.trim()} is already recorded as ${
+            lotManufacturer.name
+          }, while ${
+            shipmentManufacturer.name
+          } was selected for this shipment. The existing manufacturer remains assigned to the lot.`,
+          { variant: 'warning', autoHideDuration: 12000 }
+        );
+      }
       onClose();
     } catch (error) {
       console.error('Error receiving shipment', error);
@@ -174,7 +201,9 @@ export default function ReceiveShipmentDialog({
 
   const mismatch = lookup.status === 'mismatch';
   const product = 'product' in lookup ? lookup.product : undefined;
-  const unitsLabel = capitalize(units.plural);
+  const expirationIso = form.expirationDate?.toISODate() ?? undefined;
+  const expired = isVaccine && isExpirationDatePast(expirationIso, DateTime.now().toISODate() ?? '');
+  const unitsLabel = capitalize(unitLabel(inventory.countedAs, quantity > 0 ? quantity : 2));
   const receiveLabel = quantity > 0 ? `Receive ${quantity} ${unitsLabel}` : `Receive ${unitsLabel}`;
   const lookupPanel = ((): ReactElement | null => {
     if (lookup.status === 'idle') return null;
@@ -234,7 +263,7 @@ export default function ReceiveShipmentDialog({
         ref={formRef}
         onSubmit={(event) => {
           event.preventDefault();
-          if (!mismatch) void receive();
+          if (!mismatch && !expired) void receive();
         }}
       >
         <DialogTitle component="div">
@@ -258,12 +287,31 @@ export default function ReceiveShipmentDialog({
               />
             </Grid>
             <Grid item xs={6}>
-              <TextField
-                fullWidth
-                label="Manufacturer"
-                value={form.manufacturer}
-                onChange={(e) => setField('manufacturer', e.target.value)}
-              />
+              {isVaccine ? (
+                <FormControl fullWidth required>
+                  <InputLabel id="receive-manufacturer-label">Manufacturer</InputLabel>
+                  <Select
+                    labelId="receive-manufacturer-label"
+                    label="Manufacturer"
+                    value={form.mvx}
+                    onChange={(e) => setField('mvx', e.target.value)}
+                    data-testid={dataTestIds.receiveShipmentDialog.manufacturerSelect}
+                  >
+                    {MVX_MANUFACTURERS.map((manufacturer) => (
+                      <MenuItem key={manufacturer.mvx} value={manufacturer.mvx}>
+                        {manufacturer.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              ) : (
+                <TextField
+                  fullWidth
+                  label="Manufacturer"
+                  value={form.manufacturer}
+                  onChange={(e) => setField('manufacturer', e.target.value)}
+                />
+              )}
             </Grid>
             {lookupPanel ? (
               <Grid item xs={12}>
@@ -319,7 +367,7 @@ export default function ReceiveShipmentDialog({
                 </Select>
               </FormControl>
             </Grid>
-            <Grid item xs={6}>
+            <Grid item xs={isVaccine ? 3 : 6}>
               <TextField
                 fullWidth
                 label="Vendor (optional)"
@@ -327,6 +375,26 @@ export default function ReceiveShipmentDialog({
                 onChange={(e) => setField('vendor', e.target.value)}
               />
             </Grid>
+            {isVaccine ? (
+              <Grid item xs={3}>
+                <FormControl fullWidth required>
+                  <InputLabel id="receive-funding-source-label">Funding source</InputLabel>
+                  <Select
+                    labelId="receive-funding-source-label"
+                    label="Funding source"
+                    value={form.fundingSource}
+                    onChange={(e) => setField('fundingSource', e.target.value as VaccineFundingSource)}
+                    data-testid={dataTestIds.receiveShipmentDialog.fundingSourceSelect}
+                  >
+                    {VACCINE_FUNDING_SOURCES.map((source) => (
+                      <MenuItem key={source} value={source}>
+                        {VACCINE_FUNDING_SOURCE_LABELS[source]}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+            ) : null}
             {prefilledFromLastLot || lastReceivedLot.isError ? (
               <Grid item xs={12}>
                 <Typography variant="body2" color="text.secondary">
@@ -342,17 +410,25 @@ export default function ReceiveShipmentDialog({
           <Button variant="outlined" onClick={onClose} sx={inventoryButtonSx}>
             Cancel
           </Button>
-          {mismatch ? (
+          {mismatch || expired ? (
             <ConfirmationDialog
-              title="Receive under a different medication?"
-              description={`The FDA NDC directory says NDC ${product?.packageNdc ?? form.ndc.trim()} is ${
-                product?.name ?? 'a different medication'
-              }, not ${name}.`}
+              title={mismatch ? 'Receive under a different medication?' : 'Receive an expired lot?'}
+              description={
+                mismatch
+                  ? `The FDA NDC directory says NDC ${product?.packageNdc ?? form.ndc.trim()} is ${
+                      product?.name ?? 'a different medication'
+                    }, not ${name}.`
+                  : `This lot expired on ${formatExpiration(expirationIso)}.`
+              }
               response={() => receive()}
-              actionButtons={{ proceed: { text: receiveLabel, color: 'error', loading: saving }, reverse: true }}
+              actionButtons={{
+                proceed: { text: receiveLabel, color: 'error', loading: saving },
+                back: mismatch ? undefined : { text: 'Change date' },
+                reverse: true,
+              }}
             >
               {(showDialog) => (
-                <LoadingButton
+                <Button
                   type="button"
                   variant="contained"
                   loading={saving}
@@ -363,11 +439,11 @@ export default function ReceiveShipmentDialog({
                   }}
                 >
                   {receiveLabel}
-                </LoadingButton>
+                </Button>
               )}
             </ConfirmationDialog>
           ) : (
-            <LoadingButton
+            <Button
               type="submit"
               variant="contained"
               loading={saving}
@@ -376,7 +452,7 @@ export default function ReceiveShipmentDialog({
               data-testid={dataTestIds.receiveShipmentDialog.receiveButton}
             >
               {receiveLabel}
-            </LoadingButton>
+            </Button>
           )}
         </DialogActions>
       </form>
@@ -441,14 +517,9 @@ function ExpirationConflictDialog({
         <Stack spacing={2} sx={{ mt: 2 }}>
           {choices.map(({ choice, label, help }) => (
             <Box key={choice}>
-              <LoadingButton
-                variant="contained"
-                loading={saving}
-                sx={inventoryButtonSx}
-                onClick={() => onChoose(choice)}
-              >
+              <Button variant="contained" loading={saving} sx={inventoryButtonSx} onClick={() => onChoose(choice)}>
                 {label}
-              </LoadingButton>
+              </Button>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {help}
               </Typography>

@@ -39,6 +39,7 @@ import PageContainer from '../../../layout/PageContainer';
 import { ReportFrame } from '../sandbox/ReportFrame';
 import { AllDatasetsInfo, DatasetLayersInfo } from './DatasetLayersInfo';
 import { RawDataGrid } from './RawDataGrid';
+import { SavedReportRolesSelect } from './SavedReportRolesSelect';
 import { useReportBuilder } from './useReportBuilder';
 
 export default function ReportBuilderPage(): React.ReactElement {
@@ -431,7 +432,7 @@ export default function ReportBuilderPage(): React.ReactElement {
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
               This saves the dataset, the date-range criteria, and the view — not the data. Opening it later re-fetches
               fresh data for the criteria and re-renders this report. It appears as a tile under Saved reports for
-              everyone with report access.
+              selected roles.
             </Typography>
             <TextField
               autoFocus
@@ -458,6 +459,7 @@ export default function ReportBuilderPage(): React.ReactElement {
               onChange={(e) => rb.setSavedDescription(e.target.value)}
               sx={{ mt: 2 }}
             />
+            <SavedReportRolesSelect value={rb.savedRoles} onChange={rb.setSavedRoles} />
           </DialogContent>
           <DialogActions>
             <Button onClick={() => rb.setSaveDialogOpen(false)} disabled={rb.saving}>

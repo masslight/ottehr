@@ -1,13 +1,13 @@
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
-import { LoadingButton } from '@mui/lab';
 import {
   Autocomplete,
+  Button,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   FormControl,
-  Grid,
+  GridLegacy as Grid,
   IconButton,
   // MenuItem,
   // Select,
@@ -279,12 +279,9 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
 
         const patchedPatientData = createPatientResourcePatchData(patient, data);
 
-        // Updates Patient's master record
-        await editPatient.mutateAsync({ originalPatientData: patient, updatedPatientData: patchedPatientData });
+        const updatedPatient = await editPatient.mutateAsync({ updatedPatientData: patchedPatientData });
 
-        setState({
-          patient: { ...patchedPatientData },
-        });
+        setState({ patient: updatedPatient });
 
         onClose();
       } catch (error) {
@@ -642,7 +639,7 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
           >
             Cancel
           </RoundedButton>
-          <LoadingButton
+          <Button
             loading={isSavingData}
             type="submit"
             variant="contained"
@@ -652,7 +649,7 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
             disabled={!formState.isValid}
           >
             Save
-          </LoadingButton>
+          </Button>
         </DialogActions>
         {error && (
           <Typography color="error" variant="body2" my={1} mx={2}>

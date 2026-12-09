@@ -13,7 +13,7 @@ export const CallSideCard: FC = () => {
   return (
     <Card
       sx={{
-        flex: '1 auto',
+        flex: 'none',
         py: 5,
         px: isCardExpanded ? 5 : 2,
         borderRadius: 2,

@@ -1,5 +1,4 @@
 import { Close } from '@mui/icons-material';
-import { LoadingButton } from '@mui/lab';
 import {
   Button,
   Dialog,
@@ -61,7 +60,7 @@ export const CustomDialog: FC<CustomDialogProps> = ({
 }) => {
   const theme = useTheme();
   const confirmButton = (
-    <LoadingButton
+    <Button
       disabled={disabled}
       loading={confirmLoading}
       variant="contained"
@@ -75,7 +74,7 @@ export const CustomDialog: FC<CustomDialogProps> = ({
       data-testid={dataTestIds.dialog.proceedButton}
     >
       {confirmText}
-    </LoadingButton>
+    </Button>
   );
 
   return (

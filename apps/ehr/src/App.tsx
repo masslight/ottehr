@@ -1,6 +1,5 @@
 import { TabContext } from '@mui/lab';
 import { CssBaseline } from '@mui/material';
-import { LicenseInfo } from '@mui/x-data-grid-pro';
 import { SnackbarProvider } from 'notistack';
 import { lazy, ReactElement, Suspense, useState } from 'react';
 import { useIdleTimer } from 'react-idle-timer';
@@ -44,7 +43,6 @@ import {
 import { AdminLayout } from './features/admin/AdminSidebar';
 import { EmployeeChatDrawer } from './features/employee-chat/EmployeeChatDrawer';
 import { EmployeeChatManager } from './features/employee-chat/EmployeeChatManager';
-import { UnsolicitedResultsInbox } from './features/external-labs/pages/UnsolicitedResultsInbox';
 import { UnsolicitedResultsMatch } from './features/external-labs/pages/UnsolicitedResultsMatch';
 import { UnsolicitedResultsReview } from './features/external-labs/pages/UnsolicitedResultsReview';
 import { FormTemplateDetailPage } from './features/form-templates/FormTemplateDetailPage';
@@ -107,11 +105,6 @@ setupSentry({
 });
 
 const InPersonRoutingLazy = lazy(() => import('./features/visits/in-person/routing/InPersonRouting'));
-
-const MUI_X_LICENSE_KEY = import.meta.env.VITE_APP_MUI_X_LICENSE_KEY;
-if (MUI_X_LICENSE_KEY != null) {
-  LicenseInfo.setLicenseKey(MUI_X_LICENSE_KEY);
-}
 
 export const showEnvironmentBanner = import.meta.env.VITE_APP_ENV !== 'production';
 
@@ -209,6 +202,7 @@ function App(): ReactElement {
             {currentUser?.hasRole(PRIMARY_EHR_STAFF_ROLES) && (
               <>
                 <Route path="/reports" element={<Reports />} />
+                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/incomplete-encounters" element={<IncompleteEncounters />} />
                 <Route path="/reports/complete-encounters" element={<CompleteEncounters />} />
                 <Route path="/reports/daily-payments" element={<DailyPayments />} />
@@ -221,7 +215,6 @@ function App(): ReactElement {
             )}
             {currentUser?.hasRole([RoleType.Administrator]) && (
               <>
-                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/ai-assisted-encounters" element={<AiAssistedEncounters />} />
                 <Route path="/reports/practice-kpis" element={<PracticeKpis />} />
                 <Route path="/reports/data-exports" element={<DataExports />} />
@@ -342,7 +335,6 @@ function App(): ReactElement {
 
                 <Route path="/inbound-fax/:communicationId/match" element={<InboundFaxMatch />} />
 
-                <Route path="/unsolicited-results" element={<UnsolicitedResultsInbox />} />
                 <Route path="/unsolicited-results/:diagnosticReportId/match" element={<UnsolicitedResultsMatch />} />
                 <Route path="/unsolicited-results/:diagnosticReportId/review" element={<UnsolicitedResultsReview />} />
 

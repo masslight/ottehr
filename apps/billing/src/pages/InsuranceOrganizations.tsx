@@ -1,13 +1,24 @@
 import { Add as AddIcon, ArrowBack as ArrowBackIcon, Search as SearchIcon } from '@mui/icons-material';
-import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, TextField, Typography } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  IconButton,
+  InputAdornment,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
-import { BillingPayerOption } from 'utils/lib/types/data/billing/billing.types';
+import { BillingPayerOption, PayerAttachmentsSupport } from 'utils/lib/types/data/billing/billing.types';
 import { CustomInsuranceOrgItem } from 'utils/lib/types/data/billing/custom-insurance-org.types';
 import { deleteBillingCustomInsuranceOrg, searchBillingCustomInsuranceOrgs, searchBillingPayers } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { CustomInsuranceOrgDetailSection } from '../components/insurance-org/CustomInsuranceOrgDetailSection';
 import { CustomInsuranceOrgDialog } from '../components/insurance-org/CustomInsuranceOrgDialog';
 import { useApiClients } from '../hooks/useAppClients';
@@ -19,6 +30,7 @@ interface InsuranceOrgRow {
   source: 'rcm' | 'custom';
   name: string;
   payerId: string;
+  attachments?: PayerAttachmentsSupport;
 }
 
 function payerToRow(payer: BillingPayerOption): InsuranceOrgRow {
@@ -28,8 +40,22 @@ function payerToRow(payer: BillingPayerOption): InsuranceOrgRow {
     source: 'rcm',
     name: payer.name,
     payerId: payer.payerId,
+    attachments: payer.attachments,
   };
 }
+
+const ATTACHMENTS_CHIP: Record<
+  PayerAttachmentsSupport,
+  { label: string; color: 'success' | 'warning' | 'default'; tooltip: string }
+> = {
+  yes: { label: 'Yes', color: 'success', tooltip: 'Payer accepts claim attachments' },
+  enrollment: {
+    label: 'Enrollment required',
+    color: 'warning',
+    tooltip: 'Payer accepts claim attachments after enrollment',
+  },
+  no: { label: 'No', color: 'default', tooltip: 'Payer does not accept claim attachments' },
+};
 
 function customOrgToRow(item: CustomInsuranceOrgItem): InsuranceOrgRow {
   return {
@@ -42,9 +68,30 @@ function customOrgToRow(item: CustomInsuranceOrgItem): InsuranceOrgRow {
   };
 }
 
-const columns: GridColDef<InsuranceOrgRow>[] = [
+const columns: DataTableColumn<InsuranceOrgRow>[] = [
   { field: 'name', headerName: 'Name', flex: 1, minWidth: 240 },
   { field: 'payerId', headerName: 'Payer ID', width: 160 },
+  {
+    field: 'attachments',
+    headerName: 'Attachments',
+    width: 180,
+    sortable: false,
+    renderCell: ({ row }) => {
+      if (!row.attachments) return '—';
+      const chip = ATTACHMENTS_CHIP[row.attachments];
+      return (
+        <Tooltip title={chip.tooltip}>
+          <Chip
+            size="small"
+            variant="outlined"
+            color={chip.color}
+            label={chip.label}
+            sx={{ height: 20, fontSize: 12 }}
+          />
+        </Tooltip>
+      );
+    },
+  },
 ];
 
 export function InsuranceOrganizationsList(): ReactElement {
@@ -146,13 +193,11 @@ export function InsuranceOrganizationsList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={rows}
         columns={columns}
         getRowId={(row) => row.rowId}
         loading={loading}
-        disableRowSelectionOnClick
-        disableColumnMenu
         hideFooter
         onRowClick={(params) => {
           navigate(
@@ -163,11 +208,9 @@ export function InsuranceOrganizationsList(): ReactElement {
         }}
         getRowClassName={() => 'clickable-row'}
         sx={{
-          ...dataGridSx,
           height: 'calc(100vh - 360px)',
           '& .clickable-row': { cursor: 'pointer' },
         }}
-        slots={dataGridSlots()}
       />
 
       {!searchName && nextCursor && (

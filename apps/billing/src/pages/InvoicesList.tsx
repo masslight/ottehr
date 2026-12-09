@@ -12,9 +12,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { DataTableColumn, DataTablePaginationModel } from 'ui-components/lib/components/data-table/types';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { toCsv } from 'utils/lib/helpers/csv';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
@@ -26,7 +26,7 @@ import { SearchBillingInvoicesInput } from 'utils/lib/types/data/billing/billing
 import { BillingInvoiceListItem } from 'utils/lib/types/data/billing/billing.types';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { searchBillingInvoices } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { DateRangeInput } from '../components/DateInput';
 import { FacilitySelect } from '../components/FacilitySelect';
 import { InvoiceStatementDialog } from '../components/InvoiceStatementDialog';
@@ -71,7 +71,7 @@ const columns = (
       field: 'serviceDate',
       headerName: 'Date of Service',
       width: 130,
-      valueFormatter: (params: { value?: string }) => formatDate(params.value ?? ''),
+      valueFormatter: (value?: string) => formatDate(value ?? ''),
     },
     {
       field: 'amount',
@@ -79,19 +79,19 @@ const columns = (
       width: 120,
       align: 'right',
       headerAlign: 'right',
-      valueFormatter: (params: { value: number }) => formatCurrency(params.value),
+      valueFormatter: (value: number) => formatCurrency(value),
     },
     {
       field: 'issueDate',
       headerName: 'Issued',
       width: 120,
-      valueFormatter: (params: { value: string }) => formatDate(params.value),
+      valueFormatter: (value: string) => formatDate(value),
     },
     {
       field: 'dueDate',
       headerName: 'Due',
       width: 120,
-      valueFormatter: (params: { value: string }) => formatDate(params.value),
+      valueFormatter: (value: string) => formatDate(value),
     },
     {
       field: 'status',
@@ -127,7 +127,7 @@ const columns = (
           '—'
         ),
     },
-  ] satisfies GridColDef<BillingInvoiceListItem>[]
+  ] satisfies DataTableColumn<BillingInvoiceListItem>[]
 ).map((column) => ({ ...column, sortable: false }));
 
 interface Filters {
@@ -161,12 +161,12 @@ export default function InvoicesList(): ReactElement {
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
+  const [paginationModel, setPaginationModel] = useState<DataTablePaginationModel>({ page: 0, pageSize: 25 });
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [statementInvoice, setStatementInvoice] = useState<BillingInvoiceListItem | null>(null);
   const latestRequest = useRef(0);
 
-  const columnsWithStatement = useMemo<GridColDef<BillingInvoiceListItem>[]>(
+  const columnsWithStatement = useMemo<DataTableColumn<BillingInvoiceListItem>[]>(
     () => [
       ...columns,
       {
@@ -193,7 +193,7 @@ export default function InvoicesList(): ReactElement {
   );
 
   const fetchInvoices = useCallback(
-    async (next: Filters, pagination: GridPaginationModel): Promise<void> => {
+    async (next: Filters, pagination: DataTablePaginationModel): Promise<void> => {
       if (!oystehrZambda) return;
       // Cancel pending searches that use older filters.
       clear();
@@ -353,7 +353,7 @@ export default function InvoicesList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={invoices}
         columns={columnsWithStatement}
         loading={loading}
@@ -368,12 +368,10 @@ export default function InvoicesList(): ReactElement {
           if (row.kind === 'nio') navigate(`/invoices/${row.id}`);
           else if (row.claimId) navigate(`/claims/${row.claimId}`);
         }}
-        disableRowSelectionOnClick
-        disableColumnMenu
         pageSizeOptions={[25, 50, 100]}
-        slots={dataGridSlots({ onExportCsv: () => void handleExport(), exporting })}
-        pagination={true}
-        sx={{ ...dataGridSx, height: 'calc(100vh - 330px)' }}
+        onExportCsv={() => void handleExport()}
+        exporting={exporting}
+        sx={{ height: 'calc(100vh - 330px)' }}
       />
       {statementInvoice && (
         <InvoiceStatementDialog invoice={statementInvoice} onClose={() => setStatementInvoice(null)} />

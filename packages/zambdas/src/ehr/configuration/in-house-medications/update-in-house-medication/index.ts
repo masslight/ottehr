@@ -12,11 +12,18 @@ import {
   parseInventoryLot,
 } from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
-import { UpdateInHouseMedicationInput } from 'utils/lib/types/api/config/in-house-medications';
 import {
+  MEDICATION_COUNTED_AS_LABELS,
+  MEDICATION_COUNTED_AS_OPTIONS,
+  UpdateInHouseMedicationInput,
+  UpdateInHouseMedicationInputSchema,
+} from 'utils/lib/types/api/config/in-house-medications';
+import {
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_DISPENSABLE_DRUG_ID,
   MEDICATION_DISPENSABLE_DRUG_ID_FOR_INTERACTIONS,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
+  MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
 import { ADMIN_TIER_ROLES } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
@@ -24,7 +31,7 @@ import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
-import { validateRequestParameters } from './validateRequestParameters';
+import { validateWithSchema } from '../../../../shared/validation';
 
 let m2mToken: string;
 
@@ -32,7 +39,7 @@ export const index = wrapHandler(
   'admin-update-in-house-medication',
   async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
     const { medicationID, status, name, ndc, medispanID, medispanIDForInteractions, inventory, secrets } =
-      validateRequestParameters(input);
+      validateWithSchema(UpdateInHouseMedicationInputSchema, input);
 
     await requireUserWithRole(getUserToken(input), secrets, ADMIN_TIER_ROLES);
 
@@ -74,6 +81,13 @@ export const performEffect = async (
   const medicationName = getMedicationName(medication) || '';
 
   if (name !== undefined && name !== medicationName) {
+    if (
+      medication.identifier?.some(
+        (identifier) => identifier.system === MEDICATION_TYPE_SYSTEM && identifier.value === INVENTORY_VACCINE_TYPE_CODE
+      )
+    ) {
+      throw INVALID_INPUT_ERROR("The name of a vaccine in the catalog can't be changed.");
+    }
     const medicationNameIndex = medication.identifier?.findIndex(
       (identifier) => identifier.system === MEDICATION_IDENTIFIER_NAME_SYSTEM
     );
@@ -154,8 +168,15 @@ export const performEffect = async (
         ? lots.length > 0
         : lots.some((lot) => parseInventoryLot(lot)?.unit !== inventory.countedAs);
       if (conflictsWithHistory) {
+        const recordedUnits = new Set(lots.map((lot) => parseInventoryLot(lot)?.unit));
+        const suggestedUnit =
+          existingInventory || recordedUnits.size !== 1
+            ? undefined
+            : MEDICATION_COUNTED_AS_OPTIONS.find((option) => recordedUnits.has(option));
         throw INVALID_INPUT_ERROR(
-          "The Counting Unit can't be changed after inventory has been recorded for this medication."
+          `The Counting Unit can't be changed after inventory has been recorded for this medication.${
+            suggestedUnit ? ` Please select ${MEDICATION_COUNTED_AS_LABELS[suggestedUnit].singular}.` : ''
+          }`
         );
       }
     }

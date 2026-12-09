@@ -27,6 +27,7 @@ import {
 import { composePhysician, createPhysicianSection } from './sections/discharge-summary/physicianInfo';
 import { composeRadiology, createRadiologySection } from './sections/discharge-summary/radiology';
 import { createReasonForVisitSection } from './sections/discharge-summary/reasonForVisit';
+import { composeReferralsForDischargeSummary } from './sections/discharge-summary/referrals';
 import {
   composeVitalsForDischargeSummary,
   createVitalsSectionForDischargeSummary,
@@ -35,6 +36,7 @@ import {
   composeWorkSchoolExcuseSection,
   createWorkSchoolExcuseSection,
 } from './sections/discharge-summary/workSchoolExcuse';
+import { createReferralsSection } from './sections/referrals';
 import { composeUpcomingVisits, createUpcomingVisitsSection } from './sections/upcomingVisits';
 import { composeAllergies } from './sections/visit-note/allergiesInfo';
 import { composeDmeOrders, createDmeOrdersSection } from './sections/visit-note/dme';
@@ -73,6 +75,7 @@ const composeDischargeSummaryData: DataComposer<DischargeSummaryInput, Discharge
     patientInstructions: composePatientInstructions({ allChartData }),
     educationDocuments: composeEducationalDocuments({ allChartData }),
     disposition: composeDisposition({ allChartData }),
+    referrals: composeReferralsForDischargeSummary({ referrals: input.referrals, timezone }),
     physician: composePhysician({ appointmentPackage }),
     workSchoolExcuse,
     upcomingVisits: composeUpcomingVisits({ upcomingFollowUps }),
@@ -105,6 +108,7 @@ const dischargeSummaryRenderConfig: PdfRenderConfig<DischargeSummaryData> = {
     createPatientInstructionsSection(),
     createEducationalDocumentsSection(),
     createDispositionSection(),
+    createReferralsSection(),
     createWorkSchoolExcuseSection(),
     createUpcomingVisitsSection(),
     createPhysicianSection(),

@@ -166,6 +166,10 @@ export interface BillingProviderOption {
 
 // Payer option from the Oystehr RCM service. id is the RCM payer id (used in payer URLs);
 // payerId is the clearinghouse payer id shown to users.
+// Whether an RCM payer accepts claim attachments: 'enrollment' means only after the provider enrolls.
+export const PAYER_ATTACHMENTS_SUPPORT_VALUES = ['yes', 'enrollment', 'no'] as const;
+export type PayerAttachmentsSupport = (typeof PAYER_ATTACHMENTS_SUPPORT_VALUES)[number];
+
 export interface BillingPayerOption {
   id: string;
   name: string;
@@ -173,6 +177,7 @@ export interface BillingPayerOption {
   alternateNames?: string[];
   alternatePayerIds?: string[];
   addresses?: Address[];
+  attachments?: PayerAttachmentsSupport;
 }
 
 // A diagnosis (ICD-10) or procedure (CPT/HCPCS) code option from terminology search.
@@ -194,6 +199,7 @@ export interface EraListItem {
   claimCount: number;
   matchedCount: number;
   unmatchedCount: number;
+  tags: string[];
 }
 
 // One adjudicated ERA service line (835 SVC loop), joined back to the submitted claim's line via
@@ -328,6 +334,7 @@ export interface EraDetailResponse {
   x12: string;
   claims: EraClaimListItem[];
   attachments: EraAttachment[];
+  tags: string[];
   // manual remits only: the remit as keyed in, and who keyed it
   manualEntry?: ManualEraEntry;
 }
@@ -434,8 +441,8 @@ export interface ListBillingPatientAccountPaymentsResponse {
   visits: BillingPatientVisit[];
 }
 
-// a saved card on the Stripe customer a visit takes payments on
-export interface BillingPatientCard {
+// a saved card on a patient's or non-insurance payer's Stripe customer
+export interface BillingCard {
   // Stripe PaymentMethod id
   id: string;
   brand: string;
@@ -448,7 +455,7 @@ export interface BillingPatientCard {
 
 export interface ListBillingPatientPaymentMethodsResponse {
   // unexpired cards, the default first
-  cards: BillingPatientCard[];
+  cards: BillingCard[];
 }
 
 export interface GetBillingPatientAccountPaymentResponse {
@@ -471,6 +478,7 @@ export interface ClaimPatientPayment {
   description: string;
   checkNumber?: string;
   status: string;
+  outcome?: string;
 }
 
 export interface ClaimNioPayment {
@@ -559,8 +567,10 @@ export interface ClaimDetailResponse {
   patientDob: string;
   patientGender: string;
   patientId: string;
-  // Clinical Patient behind the claim's working copy (from its source identifier) — used to list coverages.
+  // Billing Patient the claim's working copy was made from (its source reference) — used to list coverages.
   patientOriginalId: string;
+  patientClinicalId: string;
+  patientFriendlyId: string;
   patientAddress: string;
   patientAddressParts: {
     line1: string;
@@ -1345,10 +1355,21 @@ export interface PresignBillingInvoicePaymentAttachmentResponse {
   path: string;
 }
 
+export interface SetupBillingNioInvoiceCardResponse {
+  clientSecret: string;
+  // undefined for the platform account
+  stripeAccount?: string;
+}
+
+export interface ListBillingNioInvoicePaymentMethodsResponse {
+  cards: BillingCard[];
+}
+
 export interface BillingInvoiceDetail extends BillingInvoiceListItem {
   claims: BillingInvoiceClaimLine[];
   payments: BillingInvoicePayment[];
   pdfUrl?: string;
+  voidReason?: string;
 }
 
 export interface IssueBillingInvoiceNumberResponse {
