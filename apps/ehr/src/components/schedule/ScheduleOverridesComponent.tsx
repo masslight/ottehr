@@ -226,7 +226,7 @@ export function ScheduleOverridesComponent({
 
             {isProvider ? (
               // Provider overrides read as sentences, like their hours: "On [date]" and its hours under it.
-              <Stack spacing={2} sx={{ marginTop: 3 }} data-testid="provider-overrides">
+              <Stack spacing={4} sx={{ marginTop: 3 }} data-testid="provider-overrides">
                 {sortedDates.map((dateString) => {
                   const date = DateTime.fromFormat(dateString, 'D');
                   return (
@@ -441,7 +441,7 @@ export function ScheduleOverridesComponent({
               onClick={() => {
                 const overridesTemp = { ...overrides };
                 if (overridesTemp['override-new']) {
-                  setToastWarning('Cannot have two overrides for the same day');
+                  setToastWarning('Pick a date for the new override first');
                 } else {
                   overridesTemp['override-new'] = isProvider
                     ? providerDay([{ start: 8 * 60, end: 17 * 60 }])
