@@ -38,6 +38,7 @@ import {
   QUANTITY_UNITS,
   QuantityUnit,
 } from 'utils/lib/types/api/order-prescription.types';
+import { PrescriptionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { roundNumberToDecimalPlaces } from 'utils/lib/utils/convert';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { z } from 'zod';
@@ -53,7 +54,7 @@ interface GeneratedFields {
 export interface PrescriptionLine extends PrescriptionDirections {
   /** Stable React key; lines are added and removed in any order. */
   key: number;
-  /** The search hit the medication was picked from; its strengths fill the strength blank. */
+  /** The search hit the medication was picked from; its strengths fill the strength blank. A quick pick has none. */
   drug: MedicationSearchDrug | null;
   medication: MedicationSearchResult | null;
   /** Shown on the line only: the order service has no urgent flag yet. */
@@ -69,6 +70,8 @@ export interface PrescriptionLine extends PrescriptionDirections {
   noteToPharmacy: string;
   diagnosis: { code: string; display: string } | null;
   generated: GeneratedFields;
+  /** What the quick pick in use set beyond the directions, which a new product clears where still unchanged. */
+  quickPicked: QuickPickedFields | null;
   /** The notes on the doses the last strength change re-measured: the first step's, then each "then" step's. */
   doseNotes?: (DoseNote | undefined)[];
   /** Set on a compound: its name and ingredients stand in for the medication, and it has no substitution. */
@@ -137,6 +140,44 @@ export const lineMissingDoseUnit = (line: PrescriptionLine): boolean =>
   prescriptionDoseUnit(line.medication) === undefined &&
   line.patientInstructions === line.generated.patientInstructions;
 
+/** An ingredient as the line reads it: "Ketoprofen Powder 10%", "Gabapentin Powder 6 grams", "Cream base". */
+export const compoundIngredientText = ({ description, amount, strength, base }: CompoundIngredientInput): string =>
+  [
+    description,
+    base
+      ? 'base'
+      : strength
+      ? `${strength.value}${strength.unit === '%' ? '' : ' '}${strength.unit}`
+      : amount
+      ? `${amount.value} ${unitLabel(amount.unit, String(amount.value)).toLowerCase()}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+/** The compound's rows for one saved: a product ingredient as picked (without its search hit), a typed one as
+ * typed. */
+export const compoundLineOf = ({ description, dosageForm, ingredients }: CompoundInput): CompoundLine => ({
+  name: description,
+  dosageForm: dosageForm ?? '',
+  ingredients: ingredients.map((ingredient) => ({
+    ...emptyCompoundIngredient(),
+    ...(ingredient.ndc
+      ? {
+          product: {
+            ndc: ingredient.ndc,
+            description: ingredient.description,
+            ...(ingredient.rxcui ? { rxcui: ingredient.rxcui } : {}),
+            ...(ingredient.tty ? { tty: ingredient.tty } : {}),
+            ...(ingredient.schedule !== undefined ? { schedule: ingredient.schedule } : {}),
+          },
+        }
+      : { typed: ingredient.description, notControlled: ingredient.typedNotControlled === true }),
+    value: String(ingredient.strength?.value ?? ingredient.amount?.value ?? ''),
+    unit: ingredient.base ? 'base' : ingredient.strength?.unit ?? ingredient.amount?.unit ?? '',
+  })),
+});
+
 /** How far a dose a strength change re-measured lands from the mg it was. */
 export interface DoseNote {
   dose: string;
@@ -144,6 +185,9 @@ export interface DoseNote {
 }
 
 let nextKey = 0;
+
+/** What a quick pick set beyond the directions, as it set it. */
+type QuickPickedFields = Pick<PrescriptionLine, 'quantityValue' | 'daysSupply' | 'numberOfRefills' | 'noteToPharmacy'>;
 
 const NOTHING_GENERATED: GeneratedFields = { patientInstructions: '', quantityValue: '', daysSupply: '' };
 
@@ -177,6 +221,7 @@ export const emptyPrescriptionLine = (): PrescriptionLine => ({
   noteToPharmacy: '',
   diagnosis: null,
   generated: NOTHING_GENERATED,
+  quickPicked: null,
 });
 
 /** A line from a saved form, with keys of this page's, so it never shares one with a line added after it. */
@@ -291,10 +336,22 @@ const remeasured = (
   return { dose: String(measures), note: text ? { dose: String(measures), text } : undefined };
 };
 
+/** The quick pick's values a new product clears: those still as the quick pick set them. */
+const withoutQuickPick = (line: PrescriptionLine): Partial<PrescriptionLine> => {
+  const picked = line.quickPicked;
+  if (!picked) return {};
+  const empty = emptyPrescriptionLine();
+  const keys = ['quantityValue', 'daysSupply', 'numberOfRefills', 'noteToPharmacy'] as const;
+  return {
+    ...Object.fromEntries(keys.filter((key) => line[key] === picked[key]).map((key) => [key, empty[key]])),
+    quickPicked: null,
+  };
+};
+
 /** The line on a drug picked from the search, before its strength: the strength is the provider's to pick (none is
  * chosen for them), and nothing written for the product before carries over: the directions, quantity, unit, days
  * supply and route go (the strength picked next sets what its product implies). The refills, substitution and note
- * to pharmacy aren't the product's and stay. */
+ * to pharmacy aren't the product's and stay, unless still as a quick pick set them. */
 export const withDrug = (line: PrescriptionLine, drug: MedicationSearchDrug): PrescriptionLine =>
   withDirections(
     {
@@ -309,6 +366,7 @@ export const withDrug = (line: PrescriptionLine, drug: MedicationSearchDrug): Pr
       quantityUnit: '',
       daysSupply: '',
       patientInstructions: '',
+      ...withoutQuickPick(line),
       doseNotes: undefined,
     },
     {}
@@ -330,6 +388,7 @@ export const withCompound = (
   daysSupply: '',
   patientInstructions: '',
   generated: NOTHING_GENERATED,
+  ...withoutQuickPick(line),
   doseNotes: undefined,
   compound: { name: '', dosageForm: '', ingredients: [emptyCompoundIngredient(start)] },
 });
@@ -389,7 +448,7 @@ export const withProduct = (
     quantityUnit: prescriptionQuantityUnit(medication) ?? line.quantityUnit,
     route: prescriptionRoute(medication) ?? line.route,
     ...(otherDrug ? NO_DIRECTIONS : {}),
-    ...(changed ? { patientInstructions: '' } : {}),
+    ...(changed ? { patientInstructions: '', ...withoutQuickPick(line) } : {}),
   };
   if (!changed || otherDrug || from === null) return withDirections({ ...next, doseNotes: undefined }, {});
   const first = remeasured(line.dose, from, next);
@@ -849,3 +908,136 @@ const compoundIngredientToOrder = (ingredient: CompoundIngredientLine): Compound
       : { amount: { value, unit: unit as QuantityUnit } }),
   };
 };
+
+/** The product a quick pick orders, with the details it was saved with (none on one saved before them). */
+export const quickPickProduct = (quickPick: PrescriptionQuickPickData): MedicationSearchResult | null =>
+  quickPick.ndc && quickPick.medicationDescription
+    ? { ndc: quickPick.ndc, description: quickPick.medicationDescription, ...productDetailsOf(quickPick) }
+    : null;
+
+/** A quick pick sets the whole prescription; its diagnosis, when it has one, replaces the line's, else the line keeps
+ * its own. Its directions were written out, so the blanks start empty (the route from the product's dose form) and
+ * never overwrite them. */
+export const applyPrescriptionQuickPick = (
+  line: PrescriptionLine,
+  quickPick: PrescriptionQuickPickData
+): PrescriptionLine => {
+  // A compound quick pick sets the whole compound; a product's ends one.
+  const compound = quickPick.compound && compoundLineOf(quickPick.compound);
+  const medication = compound ? null : quickPickProduct(quickPick) ?? line.medication;
+  const applied: PrescriptionLine = {
+    ...line,
+    // A compound ends any drug the line had, even one still waiting for its strength.
+    drug: !compound && medication === line.medication ? line.drug : null,
+    medication,
+    compound,
+    route: prescriptionRoute(medication) ?? '',
+    ...NO_DIRECTIONS,
+    quantityValue: quickPick.quantityValue === undefined ? '' : String(quickPick.quantityValue),
+    quantityUnit: quickPick.quantityUnit ?? '',
+    daysSupply: quickPick.daysSupply === undefined ? '' : String(quickPick.daysSupply),
+    numberOfRefills: String(quickPick.numberOfRefills ?? 0),
+    substitutionAllowed: quickPick.substitutionAllowed ?? true,
+    patientInstructions: quickPick.patientInstructions ?? '',
+    noteToPharmacy: quickPick.noteToPharmacy ?? '',
+    diagnosis: quickPick.diagnosis ?? line.diagnosis,
+    generated: NOTHING_GENERATED,
+    doseNotes: undefined,
+  };
+  return {
+    ...applied,
+    quickPicked: {
+      quantityValue: applied.quantityValue,
+      daysSupply: applied.daysSupply,
+      numberOfRefills: applied.numberOfRefills,
+      noteToPharmacy: applied.noteToPharmacy,
+    },
+  };
+};
+
+/** A compound's quick pick: it has no product or substitution to save. */
+const compoundLineToQuickPick = (
+  line: PrescriptionLine,
+  compound: CompoundLine,
+  name: string
+): Omit<PrescriptionQuickPickData, 'id'> => ({
+  name: name.trim(),
+  compound: compoundToOrder(compound),
+  quantityValue: numberOrUndefined(line.quantityValue),
+  quantityUnit: line.quantityUnit || undefined,
+  daysSupply: numberOrUndefined(line.daysSupply),
+  numberOfRefills: numberOrUndefined(line.numberOfRefills),
+  patientInstructions: line.patientInstructions.trim() || undefined,
+  noteToPharmacy: line.noteToPharmacy.trim() || undefined,
+  ...(line.diagnosis ? { diagnosis: line.diagnosis } : {}),
+});
+
+const productLineToQuickPick = (line: PrescriptionLine, name: string): Omit<PrescriptionQuickPickData, 'id'> => ({
+  name: name.trim(),
+  ndc: line.medication?.ndc,
+  medicationDescription: line.medication?.description,
+  // The product's details, so the quick pick's product doses as the picked one did.
+  ...(line.medication ? productDetailsOf(line.medication) : {}),
+  quantityValue: numberOrUndefined(line.quantityValue),
+  quantityUnit: line.quantityUnit || undefined,
+  daysSupply: numberOrUndefined(line.daysSupply),
+  numberOfRefills: numberOrUndefined(line.numberOfRefills),
+  substitutionAllowed: line.substitutionAllowed,
+  patientInstructions: line.patientInstructions.trim() || undefined,
+  noteToPharmacy: line.noteToPharmacy.trim() || undefined,
+  ...(line.diagnosis ? { diagnosis: line.diagnosis } : {}),
+});
+
+export const prescriptionLineToQuickPick = (
+  line: PrescriptionLine,
+  name: string
+): Omit<PrescriptionQuickPickData, 'id'> =>
+  line.compound ? compoundLineToQuickPick(line, line.compound, name) : productLineToQuickPick(line, name);
+
+const daysText = (days: number): string => `${days} ${days === 1 ? 'day' : 'days'}`;
+
+/** The name the order form's "Save as quick pick" suggests, its parts joined as the other quick-pick screens join
+ * theirs: "Amoxicillin 400 mg/5ml Susp | 6 mL | twice daily | 10 days". Empty parts are left out. */
+export const suggestedQuickPickName = (line: PrescriptionLine): string => {
+  const amount = numberOrUndefined(line.dose);
+  const doseUnit = prescriptionDoseUnit(line.medication);
+  const durationDays = numberOrUndefined(line.durationDays);
+  const name = [
+    line.medication?.description ?? line.compound?.name.trim(),
+    amount !== undefined ? (doseUnit ? doseAmountText(amount, doseUnit) : String(amount)) : undefined,
+    line.frequency || undefined,
+    durationDays !== undefined ? daysText(durationDays) : undefined,
+  ]
+    .filter((part): part is string => !!part)
+    .join(' | ');
+  // A course's later steps aren't in the name, only that there are some.
+  return line.steps.length > 0 ? `${name} +taper` : name;
+};
+
+/** Whether another quick pick or set already has this name (trimmed, in any case); the one being edited keeps its
+ * own. The server checks the same when it saves. */
+export const nameTaken = (name: string, items: { id?: string; name: string }[], editingId?: string): boolean => {
+  const trimmed = name.trim().toLowerCase();
+  return items.some(
+    (item) => item.name.trim().toLowerCase() === trimmed && (editingId === undefined || item.id !== editingId)
+  );
+};
+
+/** Why the order form's "Save as Quick Pick", which only adds, can't save this name: a quick pick already has it
+ * (trimmed, in any case). */
+export const quickPickNameInUse = (
+  name: string,
+  quickPicks: Pick<PrescriptionQuickPickData, 'id' | 'name'>[]
+): string | undefined =>
+  nameTaken(name, quickPicks)
+    ? `A quick pick named "${name.trim()}" already exists. Edit it in Admin → Quick Picks, or choose another name.`
+    : undefined;
+
+/** Why the order form's "Save as Quick Pick" can't save the line: every quick pick orders a product, or a compound
+ * that could be sent. */
+export const quickPickProductMissing = (line: Pick<PrescriptionLine, 'medication' | 'compound'>): string | undefined =>
+  line.compound
+    ? compoundErrors(line.compound)[0]
+    : line.medication
+    ? undefined
+    : 'Pick a medication and strength before saving a quick pick';

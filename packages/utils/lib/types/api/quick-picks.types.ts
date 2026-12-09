@@ -1,5 +1,7 @@
 import type { StructuredFacts } from '../../procedure-coding/structured-fields';
 import type { DmeDurationUnit, DmeLaterality, DmeModifier, DmeThirdParty } from './dme.types';
+import type { MedicationProductDetails } from './erx-search.types';
+import type { CompoundInput, QuantityUnit } from './order-prescription.types';
 // ── Generic CRUD types for all quick pick categories ──
 
 export interface QuickPickCreateInput<T> {
@@ -169,6 +171,72 @@ export type CreateRadiologyQuickPickResponse = QuickPickCreateResponse<Radiology
 export type UpdateRadiologyQuickPickInput = QuickPickUpdateInput<RadiologyQuickPickData>;
 export type UpdateRadiologyQuickPickResponse = QuickPickUpdateResponse<RadiologyQuickPickData>;
 export type GetRadiologyQuickPicksResponse = QuickPickListResponse<RadiologyQuickPickData>;
+
+// ── Prescription (eRx) Quick Picks ──
+
+/** Where a quick pick comes from (a guideline): shown in the admin list, as a link with a URL. */
+export interface PrescriptionQuickPickSource {
+  label: string;
+  /** https only. */
+  url?: string;
+}
+
+/** A whole prescription: the medication with its dispense details and directions, and optionally its diagnosis. The
+ * pharmacy is encounter-specific and never saved. The product's RxCUI, dose form, ingredients and schedule are kept
+ * from the picked strength; one saved before them has none. */
+export interface PrescriptionQuickPickData extends MedicationProductDetails {
+  id?: string;
+  name: string;
+  ndc?: string;
+  medicationDescription?: string;
+  quantityValue?: number;
+  quantityUnit?: QuantityUnit;
+  daysSupply?: number;
+  numberOfRefills?: number;
+  substitutionAllowed?: boolean;
+  patientInstructions?: string;
+  noteToPharmacy?: string;
+  /** One ICD-10 code; using the quick pick replaces the line's diagnosis with it. */
+  diagnosis?: { code: string; display: string };
+  source?: PrescriptionQuickPickSource;
+  /** A compound in place of a product: no NDC, medication description or substitution. */
+  compound?: CompoundInput;
+}
+
+export type CreatePrescriptionQuickPickInput = QuickPickCreateInput<PrescriptionQuickPickData>;
+export type CreatePrescriptionQuickPickResponse = QuickPickCreateResponse<PrescriptionQuickPickData>;
+export type UpdatePrescriptionQuickPickInput = QuickPickUpdateInput<PrescriptionQuickPickData>;
+export type UpdatePrescriptionQuickPickResponse = QuickPickUpdateResponse<PrescriptionQuickPickData>;
+export type GetPrescriptionQuickPicksResponse = QuickPickListResponse<PrescriptionQuickPickData>;
+
+// ── Prescription Sets ──
+
+export const PRESCRIPTION_SET_STATUSES = ['Active', 'Inactive'] as const;
+export type PrescriptionSetStatus = (typeof PRESCRIPTION_SET_STATUSES)[number];
+
+/** A member quick pick taken out of the set when it was removed, for the admin to review. */
+export interface PrescriptionSetRemovedMember {
+  name: string;
+  /** ISO date-time of the removal. */
+  removedAt: string;
+}
+
+/** Prescription quick picks ordered together. */
+export interface PrescriptionSetQuickPickData {
+  id?: string;
+  name: string;
+  status: PrescriptionSetStatus;
+  /** Prescription quick pick ids, in order. */
+  memberIds: string[];
+  /** Members removed since the set was last saved; cleared by saving it again. */
+  removedMembers?: PrescriptionSetRemovedMember[];
+}
+
+export type CreatePrescriptionSetQuickPickInput = QuickPickCreateInput<PrescriptionSetQuickPickData>;
+export type CreatePrescriptionSetQuickPickResponse = QuickPickCreateResponse<PrescriptionSetQuickPickData>;
+export type UpdatePrescriptionSetQuickPickInput = QuickPickUpdateInput<PrescriptionSetQuickPickData>;
+export type UpdatePrescriptionSetQuickPickResponse = QuickPickUpdateResponse<PrescriptionSetQuickPickData>;
+export type GetPrescriptionSetQuickPicksResponse = QuickPickListResponse<PrescriptionSetQuickPickData>;
 
 // ── Immunization Quick Picks ──
 

@@ -5,12 +5,14 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   emptyPrescriptionLine,
   PrescriptionLine,
+  withCompound,
   withDirections,
   withProduct,
 } from '../../src/features/visits/in-person/components/erx/prescriptionLines';
 import {
   NO_DOSE_UNIT_WARNING,
   PrescriptionSentences,
+  SAVE_QUICK_PICK_LABEL,
 } from '../../src/features/visits/in-person/components/erx/PrescriptionSentences';
 import { detailed } from './helpers/erxProducts';
 
@@ -43,7 +45,15 @@ vi.mock('../../src/features/admin/patient-education/useIcd10SearchInput', () => 
   useIcd10SearchInput: () => ({ inputValue: '', setInputValue: () => undefined, options: [], isFetching: false }),
 }));
 
-const Harness = ({ initial, onRemove }: { initial: PrescriptionLine; onRemove?: () => void }): JSX.Element => {
+const Harness = ({
+  initial,
+  onRemove,
+  onSaveQuickPick,
+}: {
+  initial: PrescriptionLine;
+  onRemove?: () => void;
+  onSaveQuickPick?: () => void;
+}): JSX.Element => {
   const [line, setLine] = useState(initial);
   return (
     <PrescriptionSentences
@@ -51,6 +61,9 @@ const Harness = ({ initial, onRemove }: { initial: PrescriptionLine; onRemove?: 
       index={0}
       onChange={setLine}
       onRemove={onRemove}
+      quickPicks={[]}
+      onQuickPick={() => undefined}
+      onSaveQuickPick={onSaveQuickPick}
       visitDiagnoses={[]}
       errors={[]}
       readOnly={false}
@@ -243,6 +256,45 @@ describe('PrescriptionSentences', () => {
     expect(screen.getByRole('button', { name: '+ urgent (empty)' })).toBeInTheDocument();
   });
 
+  it('puts "Save as quick pick" on its own row under the line’s last sentence, for admins only, once it has a medication', async () => {
+    const user = userEvent.setup();
+    const onSaveQuickPick = vi.fn();
+    const { unmount } = render(<Harness initial={emptyPrescriptionLine()} onSaveQuickPick={onSaveQuickPick} />);
+    const save = (): HTMLElement => screen.getByRole('button', { name: SAVE_QUICK_PICK_LABEL });
+    const sentences = (): HTMLElement[] => screen.getAllByText(/./, { selector: '.MuiTypography-root' });
+    /** In no sentence, and after the last one. */
+    const underLastSentence = (): void => {
+      expect(save().closest('.MuiTypography-root')).toBeNull();
+      const all = sentences();
+      expect(all[all.length - 1].compareDocumentPosition(save()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    };
+    // Nothing on the line yet: nothing to save.
+    expect(screen.queryByRole('button', { name: SAVE_QUICK_PICK_LABEL })).not.toBeInTheDocument();
+
+    await pickAmoxicillin(user);
+    underLastSentence();
+    expect(sentences()[sentences().length - 1]).toHaveTextContent(/^Substitution/);
+    await user.click(save());
+    expect(onSaveQuickPick).toHaveBeenCalledTimes(1);
+    expect(save()).toHaveClass('MuiButton-sizeSmall', 'MuiButton-text');
+    expect(within(save()).getByTestId('SaveOutlinedIcon')).toBeInTheDocument();
+    unmount();
+
+    render(<Harness initial={emptyPrescriptionLine()} />);
+    expect(screen.queryByRole('button', { name: SAVE_QUICK_PICK_LABEL })).not.toBeInTheDocument();
+  });
+
+  it('offers "Save as quick pick" only once something is on the line, a product or a compound', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness initial={emptyPrescriptionLine()} onSaveQuickPick={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: SAVE_QUICK_PICK_LABEL })).not.toBeInTheDocument();
+    await pickAmoxicillin(user);
+    expect(screen.getByRole('button', { name: SAVE_QUICK_PICK_LABEL })).toBeInTheDocument();
+    unmount();
+    render(<Harness initial={withCompound(emptyPrescriptionLine(), {})} onSaveQuickPick={vi.fn()} />);
+    expect(screen.getByRole('button', { name: SAVE_QUICK_PICK_LABEL })).toBeInTheDocument();
+  });
+
   it('names the medication and diagnosis popups once: by their search fields, with no heading repeating them', async () => {
     const user = userEvent.setup();
     render(<Harness initial={emptyPrescriptionLine()} />);
@@ -420,6 +472,8 @@ describe('PrescriptionSentences: the days supply', () => {
         line={{ ...lineFor(LIQUIDS), ...FIELDS, daysSupply: '' }}
         index={0}
         onChange={() => undefined}
+        quickPicks={[]}
+        onQuickPick={() => undefined}
         visitDiagnoses={[]}
         errors={[]}
         readOnly

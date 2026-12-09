@@ -1,9 +1,10 @@
-import { Close } from '@mui/icons-material';
+import { Close, SaveOutlined } from '@mui/icons-material';
 import {
   Alert,
   AlertColor,
   Autocomplete,
   Box,
+  Button,
   Checkbox,
   FormControlLabel,
   FormHelperText,
@@ -14,7 +15,7 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { FC, KeyboardEvent, MouseEvent, ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { FC, KeyboardEvent, MouseEvent, ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import ReportIssueDialog from 'src/components/dialogs/ReportIssueDialog';
 import { useIcd10SearchInput } from 'src/features/admin/patient-education/useIcd10SearchInput';
 import { useApiClients } from 'src/hooks/useAppClients';
@@ -38,6 +39,7 @@ import {
   QUANTITY_UNITS,
   QuantityUnit,
 } from 'utils/lib/types/api/order-prescription.types';
+import { PrescriptionQuickPickData, PrescriptionSetQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { useSearchMedications } from '../../../shared/hooks/useErxSearch';
 import { useAppointmentData } from '../../../shared/stores/appointment/appointment.store';
 import {
@@ -69,10 +71,15 @@ import {
   withoutCompound,
   withProduct,
 } from './prescriptionLines';
+import { isEmptyPrescriptionLine, prescriptionSetMembers } from './prescriptionSuggestions';
+
 const SUBSTITUTION_OPTIONS = [
   { value: 'allowed', label: 'allowed' },
   { value: 'not allowed', label: 'not allowed (dispense as written)' },
 ];
+
+/** The admins' button under the line that saves it as a quick pick. */
+export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
 
 const SEARCH_UNAVAILABLE = 'Medication search is unavailable.';
 
@@ -132,7 +139,7 @@ interface TypedPick {
   typed: string;
 }
 
-/** The drug search, as a compound ingredient's blank opens it. A compound ingredient's
+/** The drug search: also the quick pick admin's product search, at its dialog's width. A compound ingredient's
  * search starts with `initialQuery` and, with `onTyped`, offers the text typed when nothing matches. */
 export const MedicationSearch: FC<{
   onPick: (drug: MedicationSearchDrug) => void;
@@ -242,12 +249,52 @@ const DiagnosisSearch: FC<{
 
 /** A pick in the line's medication menu. */
 type MedicationMenuPick =
+  | { kind: 'set'; set: PrescriptionSetQuickPickData; members: PrescriptionQuickPickData[] }
+  | { kind: 'quickPick'; quickPick: PrescriptionQuickPickData }
   | { kind: 'drug'; drug: MedicationSearchDrug }
   // Starts a compound: with the search's first drug when there are results, else with what's typed.
   | { kind: 'compound'; drug?: MedicationSearchDrug };
 
 /** How a compound's first ingredient starts: a drug picked from the menu, or a search for the text typed. */
 type CompoundStart = { drug?: MedicationSearchDrug; search?: string };
+
+/** How many sets and how many quick picks the menu lists before anything is typed. */
+const MEDICATION_MENU_LIMIT = 10;
+
+/** The menu's quick picks column, sets after the quick picks. Before anything is typed: the first quick picks and the first sets, `more` when there are
+ * others. Typed: every set matching by name or by a quick pick's name or product, and every quick pick matching by
+ * name or product (a compound's name or an ingredient's). */
+const quickPickColumn = (
+  typed: string,
+  sets: PrescriptionSetQuickPickData[],
+  quickPicks: PrescriptionQuickPickData[]
+): { sets: MedicationMenuPick[]; quickPicks: MedicationMenuPick[]; more: boolean } => {
+  const setPicks = sets.map((set) => ({
+    kind: 'set' as const,
+    set,
+    members: prescriptionSetMembers(set, quickPicks).members,
+  }));
+  const query = typed.trim().toLowerCase();
+  const toPick = (quickPick: PrescriptionQuickPickData): MedicationMenuPick => ({ kind: 'quickPick', quickPick });
+  if (!query)
+    return {
+      sets: setPicks.slice(0, MEDICATION_MENU_LIMIT),
+      quickPicks: quickPicks.slice(0, MEDICATION_MENU_LIMIT).map(toPick),
+      more: sets.length > MEDICATION_MENU_LIMIT || quickPicks.length > MEDICATION_MENU_LIMIT,
+    };
+  const matches = (quickPick: PrescriptionQuickPickData): boolean =>
+    [
+      quickPick.name,
+      quickPick.medicationDescription,
+      quickPick.compound?.description,
+      ...(quickPick.compound?.ingredients.map((ingredient) => ingredient.description) ?? []),
+    ].some((text) => text?.toLowerCase().includes(query));
+  return {
+    sets: setPicks.filter(({ set, members }) => set.name.toLowerCase().includes(query) || members.some(matches)),
+    quickPicks: quickPicks.filter(matches).map(toPick),
+    more: false,
+  };
+};
 
 const MENU_HEADING_SX = { display: 'block', px: 2, pt: 1, pb: 0.5, fontWeight: 700, color: 'text.secondary' };
 const MENU_LIST_SX = { listStyle: 'none', m: 0, p: 0 };
@@ -264,12 +311,17 @@ const MenuMessage: FC<{ children: ReactNode }> = ({ children }) => (
   </Typography>
 );
 
-/** The line's medication menu: the medication search's results, then "+ compound", following what's typed. Focus
- * stays in the field: Up/Down move through the rows, Enter picks. */
+/** The line's medication menu: the practice's quick picks, then its sets, in the left column; the medication search's
+ * results, then "+ compound", in the right, both following what's typed. Focus stays in the field: Up/Down move
+ * within a column, Left/Right (once a row is highlighted) between them, Enter picks. */
 const MedicationMenu: FC<{
+  quickPicks: PrescriptionQuickPickData[];
+  sets: PrescriptionSetQuickPickData[];
   onDrug: (drug: MedicationSearchDrug) => void;
+  onQuickPick: (quickPick: PrescriptionQuickPickData) => void;
+  onSet: (set: PrescriptionSetQuickPickData) => void;
   onCompound: (start: CompoundStart) => void;
-}> = ({ onDrug, onCompound }) => {
+}> = ({ quickPicks, sets, onDrug, onQuickPick, onSet, onCompound }) => {
   const id = useId();
   const theme = useTheme();
   const [query, setQuery] = useState('');
@@ -287,13 +339,15 @@ const MedicationMenu: FC<{
     !searched || (!searching && !isError)
       ? { kind: 'compound', drug: medicationPicks.length ? drugs?.[0] : undefined }
       : undefined;
-  const rows = [...medicationPicks, ...(compoundPick ? [compoundPick] : [])];
-  const [active, setActive] = useState<number>();
-  // A highlight the list no longer reaches is none.
-  const highlighted = active !== undefined && rows[active] ? active : undefined;
-  const optionId = (row: number): string => `${id}-option-${row}`;
-  const activeId = highlighted !== undefined ? optionId(highlighted) : undefined;
-  // A row the keyboard moves to is scrolled into view within the list only. Never on hover: scrolling to a
+  const listed = quickPickColumn(query, sets, quickPicks);
+  const quickPickPicks = [...listed.quickPicks, ...listed.sets];
+  const columns = [[...medicationPicks, ...(compoundPick ? [compoundPick] : [])], quickPickPicks];
+  const [active, setActive] = useState<{ column: number; row: number }>();
+  // A highlight the lists no longer reach is none.
+  const highlighted = active && columns[active.column][active.row] ? active : undefined;
+  const optionId = (column: number, row: number): string => `${id}-option-${column}-${row}`;
+  const activeId = highlighted && optionId(highlighted.column, highlighted.row);
+  // A row the keyboard moves to is scrolled into view within its column only. Never on hover: scrolling to a
   // half-shown hovered row moved the rows under the pointer, which hovered the next one, and so on (scrollIntoView
   // also scrolled the popup itself).
   const keyboardMoved = useRef(false);
@@ -308,39 +362,50 @@ const MedicationMenu: FC<{
   }, [activeId]);
 
   const choose = (pick: MedicationMenuPick): void => {
-    if (pick.kind === 'compound') onCompound(pick.drug ? { drug: pick.drug } : { search: query.trim() });
+    if (pick.kind === 'set') onSet(pick.set);
+    else if (pick.kind === 'quickPick') onQuickPick(pick.quickPick);
+    else if (pick.kind === 'compound') onCompound(pick.drug ? { drug: pick.drug } : { search: query.trim() });
     else onDrug(pick.drug);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const count = rows.length;
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      if (!count) return;
+    const move = (column: number, row: number): void => {
       event.preventDefault();
       keyboardMoved.current = true;
-      setActive(highlighted !== undefined ? (highlighted + step + count) % count : step > 0 ? 0 : count - 1);
-    } else if (event.key === 'Enter' && highlighted !== undefined) {
+      setActive({ column, row });
+    };
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      // Without results, the quick picks first: "+ compound" is a Right away.
+      const column = highlighted?.column ?? (medicationPicks.length || !quickPickPicks.length ? 0 : 1);
+      const count = columns[column].length;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      if (count) move(column, highlighted ? (highlighted.row + step + count) % count : step > 0 ? 0 : count - 1);
+    } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && highlighted) {
+      // Until a row is highlighted, Left/Right move in the text. The quick picks (column 1) are on the left.
+      const column = event.key === 'ArrowLeft' ? 1 : 0;
+      const count = columns[column].length;
+      if (column !== highlighted.column && count) move(column, Math.min(highlighted.row, count - 1));
+    } else if (event.key === 'Enter' && highlighted) {
       event.preventDefault();
-      choose(rows[highlighted]);
+      choose(columns[highlighted.column][highlighted.row]);
     }
   };
 
-  /** A row of the list; "+ compound" after a message sits in its text as a link. */
-  const option = (pick: MedicationMenuPick, row: number, inText = false): ReactNode => {
-    const isActive = highlighted === row;
+  /** A row of a column; "+ compound" after a message sits in its text as a link. */
+  const option = (pick: MedicationMenuPick, column: number, row: number, inText = false): ReactNode => {
+    const isActive = highlighted?.column === column && highlighted.row === row;
     return (
       <Box
         component={inText ? 'span' : 'li'}
-        key={optionId(row)}
-        id={optionId(row)}
+        key={optionId(column, row)}
+        id={optionId(column, row)}
         role="option"
         aria-selected={isActive}
         // The field keeps focus.
         onMouseDown={(event: MouseEvent) => event.preventDefault()}
         onMouseMove={() => {
           keyboardMoved.current = false;
-          if (!isActive) setActive(row);
+          if (!isActive) setActive({ column, row });
         }}
         onClick={() => choose(pick)}
         sx={{
@@ -350,19 +415,49 @@ const MedicationMenu: FC<{
           bgcolor: isActive ? 'action.hover' : undefined,
         }}
       >
-        {pick.kind === 'drug'
-          ? pick.drug.name
-          : pick.drug
-          ? `+ compound starting with ${pick.drug.name}`
-          : '+ compound'}
+        {pick.kind === 'drug' ? (
+          pick.drug.name
+        ) : pick.kind === 'compound' ? (
+          pick.drug ? (
+            `+ compound starting with ${pick.drug.name}`
+          ) : (
+            '+ compound'
+          )
+        ) : (
+          <>
+            {pick.kind === 'set' && (
+              <Box component="span" sx={{ color: 'text.secondary' }}>
+                Set:{' '}
+              </Box>
+            )}
+            <Box component="span" sx={{ fontStyle: 'italic' }}>
+              {pick.kind === 'set' ? pick.set.name : pick.quickPick.name}
+            </Box>
+            {/* A quick pick or set shows only its name, which the practice words as it likes. */}
+          </>
+        )}
       </Box>
     );
   };
 
-  // The list scrolls on its own (the rows' offsets measured from it). A fixed height, not a maximum: one following
-  // the rows resized the popup as typing emptied and refilled the list.
+  /** A heading and its picks, numbered from `from` in the column; nothing when it has none. */
+  const group = (heading: string, picks: MedicationMenuPick[], from: number): ReactNode =>
+    picks.length > 0 && (
+      <li role="presentation">
+        <MenuHeading id={`${id}-heading-${from}`}>{heading}</MenuHeading>
+        <Box component="ul" role="group" aria-labelledby={`${id}-heading-${from}`} sx={MENU_LIST_SX}>
+          {picks.map((pick, i) => option(pick, 1, from + i))}
+        </Box>
+      </li>
+    );
+
+  // The quick picks on the left, the search's medications on the right. Each column scrolls on its own (the rows'
+  // offsets measured from it); on a narrow screen the medications go under the quick picks. A fixed height, not a maximum: one following the rows resized the popup as typing emptied and
+  // refilled the columns.
   const columnSx = {
     position: 'relative',
+    flex: 1,
+    minWidth: 0,
     height: 180,
     [theme.breakpoints.up('sm')]: { height: 300 },
     overflowY: 'auto',
@@ -373,7 +468,7 @@ const MedicationMenu: FC<{
         size="small"
         fullWidth
         label="Medication"
-        placeholder="Type to search"
+        placeholder="Select a quick pick or type to search"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -386,52 +481,72 @@ const MedicationMenu: FC<{
           autoComplete: 'off',
           'aria-autocomplete': 'list',
           'aria-expanded': true,
-          'aria-controls': `${id}-medications`,
+          'aria-controls': `${id}-quick-picks ${id}-medications`,
           'aria-activedescendant': activeId,
         }}
       />
-      <Box data-menu-column sx={{ ...columnSx, mt: 1 }}>
-        <MenuHeading id={`${id}-medications-heading`}>Medications</MenuHeading>
-        <Box
-          component="ul"
-          id={`${id}-medications`}
-          role="listbox"
-          aria-labelledby={`${id}-medications-heading`}
-          sx={MENU_LIST_SX}
-        >
-          {medicationPicks.map((pick, row) => option(pick, row))}
-          {compoundPick &&
-            (medicationPicks.length ? (
-              option(compoundPick, medicationPicks.length)
-            ) : (
-              // In the listbox, so the link is one of its options.
-              <li role="presentation">
-                <MenuMessage>
-                  {searched ? 'Nothing found for this search criteria · ' : 'Type to search medications or '}
-                  {option(compoundPick, 0, true)}
-                </MenuMessage>
-              </li>
-            ))}
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, mt: 1 }}>
+        <Box data-menu-column sx={columnSx}>
+          <Box
+            component="ul"
+            id={`${id}-quick-picks`}
+            role="listbox"
+            aria-label="Prescription sets and quick picks"
+            sx={MENU_LIST_SX}
+          >
+            {group('Quick picks', listed.quickPicks, 0)}
+            {group('Prescription sets', listed.sets, listed.quickPicks.length)}
+          </Box>
+          {/* Before anything is typed, an empty list matched nothing. */}
+          {quickPickPicks.length === 0 && query.trim() && <MenuMessage>No quick picks match</MenuMessage>}
+          {listed.more && <MenuMessage>Type to search more</MenuMessage>}
         </Box>
-        {searching ? (
-          <MenuMessage>Searching medications…</MenuMessage>
-        ) : (
-          searched &&
-          isError && (
-            <Box sx={{ px: 2 }}>
-              <ReportSearchIssue />
-            </Box>
-          )
-        )}
+        <Box
+          data-menu-column
+          sx={{ ...columnSx, borderLeft: { sm: 1 }, borderTop: { xs: 1, sm: 0 }, borderColor: 'divider' }}
+        >
+          <MenuHeading id={`${id}-medications-heading`}>Medications</MenuHeading>
+          <Box
+            component="ul"
+            id={`${id}-medications`}
+            role="listbox"
+            aria-labelledby={`${id}-medications-heading`}
+            sx={MENU_LIST_SX}
+          >
+            {medicationPicks.map((pick, row) => option(pick, 0, row))}
+            {compoundPick &&
+              (medicationPicks.length ? (
+                option(compoundPick, 0, medicationPicks.length)
+              ) : (
+                // In the listbox, so the link is one of its options.
+                <li role="presentation">
+                  <MenuMessage>
+                    {searched ? 'Nothing found for this search criteria · ' : 'Type to search medications or '}
+                    {option(compoundPick, 0, 0, true)}
+                  </MenuMessage>
+                </li>
+              ))}
+          </Box>
+          {searching ? (
+            <MenuMessage>Searching medications…</MenuMessage>
+          ) : (
+            searched &&
+            isError && (
+              <Box sx={{ px: 2 }}>
+                <ReportSearchIssue />
+              </Box>
+            )
+          )}
+        </Box>
       </Box>
     </Box>
   );
 };
 
-/** The medication blank's popup, within the screen. */
+/** The medication blank's popup: twice the other blanks' width for the menu's two columns, within the screen. */
 const MEDICATION_MENU_PAPER_SX = {
-  width: 'min(400px, calc(100vw - 32px))',
-  maxWidth: 'min(400px, calc(100vw - 32px))',
+  width: 'min(680px, calc(100vw - 32px))',
+  maxWidth: 'min(680px, calc(100vw - 32px))',
   maxHeight: 'min(440px, calc(100dvh - 32px))',
 };
 
@@ -475,6 +590,7 @@ const CompoundIngredientSentence: FC<{
         title="Ingredient"
         // The search's own field says "Medication".
         hideTitle
+        // A quick pick's ingredient has its product without the search hit.
         value={drug?.name ?? ingredient.product?.description ?? ingredient.typed}
         need
         readOnly={readOnly}
@@ -566,6 +682,15 @@ interface PrescriptionSentencesProps {
   onChange: (next: PrescriptionLine) => void;
   /** Absent for the only line: there is always one prescription to fill. */
   onRemove?: () => void;
+  quickPicks: PrescriptionQuickPickData[];
+  onQuickPick: (quickPick: PrescriptionQuickPickData) => void;
+  /** The practice's prescription sets: the Active ones are listed after the quick picks in the medication menu.
+   * Inactive ones wait for review in Admin. */
+  sets?: PrescriptionSetQuickPickData[];
+  /** A set picked from the medication menu. */
+  onSet?: (set: PrescriptionSetQuickPickData) => void;
+  /** Admins save the line as a quick pick; absent for everyone else. */
+  onSaveQuickPick?: () => void;
   /** The chart's diagnoses, listed first in the line's diagnosis search. */
   visitDiagnoses: IcdSearchResponse['codes'];
   /** Shown once a send has been tried. */
@@ -573,7 +698,7 @@ interface PrescriptionSentencesProps {
   readOnly: boolean;
 }
 
-/** A compound's ingredient sentences and "+ ingredient". */
+/** A compound's ingredient sentences and "+ ingredient", as the order form and the quick picks admin show them. */
 export const CompoundIngredientSentences: FC<{
   compound: CompoundLine;
   onChange: (patch: Partial<CompoundLine>) => void;
@@ -619,6 +744,11 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
   index,
   onChange,
   onRemove,
+  quickPicks,
+  onQuickPick,
+  sets,
+  onSet,
+  onSaveQuickPick,
   visitDiagnoses,
   errors,
   readOnly,
@@ -629,11 +759,18 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
     if (compound) update({ compound: { ...compound, ...patch } });
   };
   const description = line.medication?.description;
+  const activeSets = useMemo(() => sets?.filter((set) => set.status === 'Active') ?? [], [sets]);
   const strength = pickedStrength(line);
   const doseUnit = prescriptionDoseUnit(line.medication);
   // The instructions blank is offered as a link, like "+ urgent", and stays once opened or written in.
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const instructionsShown = instructionsOpen || line.instructions !== '';
+  // On its own row under the line's last sentence, once the line has a medication or compound.
+  const saveButton = onSaveQuickPick && !readOnly && !isEmptyPrescriptionLine(line) && (
+    <Button size="small" startIcon={<SaveOutlined />} onClick={onSaveQuickPick} sx={{ alignSelf: 'flex-start' }}>
+      {SAVE_QUICK_PICK_LABEL}
+    </Button>
+  );
   const setSteps = (steps: PrescriptionStep[]): void => onChange(withDirections(line, { steps }));
 
   /** Shown while the step's dose is as a strength change re-measured it: an ⓘ with how far it lands from the mg. */
@@ -818,8 +955,18 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
               >
                 {(close) => (
                   <MedicationMenu
+                    quickPicks={quickPicks}
+                    sets={activeSets}
                     onDrug={(drug) => {
                       onChange(withDrug(line, drug));
+                      close();
+                    }}
+                    onQuickPick={(quickPick) => {
+                      onQuickPick(quickPick);
+                      close();
+                    }}
+                    onSet={(set) => {
+                      onSet?.(set);
                       close();
                     }}
                     onCompound={(start) => {
@@ -1028,6 +1175,8 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
             )}
           </>
         )}
+
+        {saveButton}
 
         {errors.length > 0 && (
           <FormHelperText error sx={{ mt: 0.5 }}>

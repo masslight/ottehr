@@ -24,6 +24,10 @@ interface QuickPickSaveDialogsProps<T extends { id?: string; name: string }> {
   onSave: (overwriteId?: string) => void;
   /** Used in the replace confirmation, e.g. "procedure" or "radiology order". */
   entityLabel: string;
+  /** The name field's hint. */
+  placeholder?: string;
+  /** Why the name can't be saved, under the name field. */
+  nameError?: string;
 }
 
 export const QuickPickSaveDialogs = <T extends { id?: string; name: string }>({
@@ -35,6 +39,8 @@ export const QuickPickSaveDialogs = <T extends { id?: string; name: string }>({
   onClose,
   onSave,
   entityLabel,
+  placeholder = 'Enter a name or select an existing quick pick',
+  nameError,
 }: QuickPickSaveDialogsProps<T>): ReactElement => {
   const [overwriteTarget, setOverwriteTarget] = useState<T | null>(null);
   // The pick chosen from the dropdown, so Replace targets it by id even when two picks share a name.
@@ -78,7 +84,9 @@ export const QuickPickSaveDialogs = <T extends { id?: string; name: string }>({
                 fullWidth
                 sx={{ mt: 1 }}
                 autoFocus
-                placeholder="Enter a name or select an existing quick pick"
+                placeholder={placeholder}
+                error={!!nameError}
+                helperText={nameError}
               />
             )}
           />
