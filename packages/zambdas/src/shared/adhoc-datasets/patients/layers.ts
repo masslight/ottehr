@@ -30,6 +30,7 @@ import {
 } from 'utils/lib/types/constants';
 import { PatientAccountAndCoverageResources } from 'utils/lib/types/data/account';
 import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
+import { DEFAULT_ELIGIBILITY_CONFIG } from 'utils/lib/utils/eligibility-config';
 import { PATIENT_CONTAINED_PHARMACY_ID } from '../../../ehr/shared/harvest';
 import { fetchScopedResources, presentFullName } from '../../adhoc-report';
 import { mapResourceToChartDataResponse } from '../../chart-data';
@@ -306,8 +307,10 @@ const demographicsLayer = definePatientLayer<null>({
   map: (_patientRef, patient) => {
     const details = composePatientDetailsData({ patient });
 
+    const pcpReference = patient.generalPractitioner?.[0]?.reference;
     const pcpPractitioner = patient.contained?.find(
-      (resource): resource is Practitioner => resource.resourceType === 'Practitioner' && resource.active === true
+      (resource): resource is Practitioner =>
+        resource.resourceType === 'Practitioner' && `#${resource.id}` === pcpReference && resource.active !== false
     );
 
     const pcp = composePrimaryCarePhysicianData({ physician: pcpPractitioner });
@@ -434,13 +437,16 @@ const insuranceLayer = definePatientLayer<Map<string, PatientAccountAndCoverageR
 interface EligibilityOut {
   latestCheckIds: Map<string, { primary?: string; secondary?: string }>;
   checks: Map<string, InsuranceCheckStatusWithDate>;
+  copayServiceTypeCode: string;
 }
 
 const eligibilityLayer = definePatientLayer<EligibilityOut>({
   id: 'eligibility',
   fetch: async (ctx) => {
     const latestCheckIds = new Map<string, { primary?: string; secondary?: string }>();
-    if (!ctx.refs.length) return { latestCheckIds, checks: new Map() };
+    if (!ctx.refs.length) {
+      return { latestCheckIds, checks: new Map(), copayServiceTypeCode: DEFAULT_ELIGIBILITY_CONFIG.primaryCode };
+    }
 
     const [accountsByPatient, eligibility] = await Promise.all([
       ctx.shared.accounts(),
@@ -462,12 +468,18 @@ const eligibilityLayer = definePatientLayer<EligibilityOut>({
       )
     );
 
-    return { latestCheckIds, checks };
+    return { latestCheckIds, checks, copayServiceTypeCode: eligibility.copayServiceTypeCode };
   },
-  map: (patientRef, _patient, { latestCheckIds, checks }) => {
+  map: (patientRef, _patient, { latestCheckIds, checks, copayServiceTypeCode }) => {
     const checkIds = latestCheckIds.get(patientRef);
-    const primaryCheck = eligibilityCheckFields(checkIds?.primary ? checks.get(checkIds.primary) : undefined);
-    const secondaryCheck = eligibilityCheckFields(checkIds?.secondary ? checks.get(checkIds.secondary) : undefined);
+    const primaryCheck = eligibilityCheckFields(
+      checkIds?.primary ? checks.get(checkIds.primary) : undefined,
+      copayServiceTypeCode
+    );
+    const secondaryCheck = eligibilityCheckFields(
+      checkIds?.secondary ? checks.get(checkIds.secondary) : undefined,
+      copayServiceTypeCode
+    );
 
     return {
       primaryEligibilityStatus: primaryCheck.status,

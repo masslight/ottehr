@@ -216,6 +216,8 @@ async function resendDocumentLink(
     requesterReference: task.requester?.reference,
     senderId: getOutboundDeliveryInput(task, OUTBOUND_DELIVERY_INPUT_CODES.senderId)?.valueString,
     parentAttemptId: task.id,
+    basedOnReference: task.basedOn?.[0]?.reference,
+    basedOnVersionId: getOutboundDeliveryInput(task, OUTBOUND_DELIVERY_INPUT_CODES.basedOnVersion)?.valueString,
   });
 }
 

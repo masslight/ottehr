@@ -1,0 +1,34 @@
+{
+  "id": "components/CommandPalette",
+  "status": "ok",
+  "title": "Command palette (search)",
+  "source": "apps/ehr/src/components/CommandPalette.tsx",
+  "base": "MUI Dialog",
+  "kind": "picker",
+  "where": "Global — navbar search icon or Cmd/Ctrl+K",
+  "notes": "Items come from the real CommandPaletteRegistrations hooks for a mock Administrator outside of a visit, so visit-specific quick picks are absent. The profile query is re-run once from the story so the mock practitioner phrases are listed.",
+  "shot": "components__CommandPalette.png",
+  "full": "components__CommandPalette.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 540,
+      "padding": "0px",
+      "radius": "8px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": null,
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": false,
+    "buttons": []
+  },
+  "unmatched": []
+}

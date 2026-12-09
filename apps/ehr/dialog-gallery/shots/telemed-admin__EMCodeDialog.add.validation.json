@@ -1,0 +1,75 @@
+{
+  "id": "telemed-admin/EMCodeDialog.add.validation",
+  "status": "ok",
+  "title": "Add E&M code — validation",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/EMCodeDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Admin → E&M Codes → Add",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "shot": "telemed-admin__EMCodeDialog.add.validation.png",
+  "full": "telemed-admin__EMCodeDialog.add.validation.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 320,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Add E&M code",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Save"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 511
+      }
+    ]
+  },
+  "unmatched": []
+}

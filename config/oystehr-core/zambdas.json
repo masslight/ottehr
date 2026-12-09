@@ -2788,6 +2788,20 @@
       "src": "src/ehr/progress-note-config/admin-update-progress-note-config/index",
       "zip": ".dist/zips/admin-update-progress-note-config.zip"
     },
+    "GET-ELIGIBILITY-CONFIG": {
+      "name": "get-eligibility-config",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/eligibility-config/get-eligibility-config/index",
+      "zip": ".dist/zips/get-eligibility-config.zip"
+    },
+    "ADMIN-UPDATE-ELIGIBILITY-CONFIG": {
+      "name": "admin-update-eligibility-config",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/eligibility-config/admin-update-eligibility-config/index",
+      "zip": ".dist/zips/admin-update-eligibility-config.zip"
+    },
     "GET-VITALS-ALERT-CONFIG": {
       "name": "get-vitals-alert-config",
       "type": "http_auth",

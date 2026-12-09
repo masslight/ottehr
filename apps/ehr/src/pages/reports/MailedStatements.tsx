@@ -19,19 +19,17 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import {
-  DataGridPro,
-  GridColDef,
-  GridFilterItem,
-  GridFilterOperator,
-  GridRenderCellParams,
-  GridToolbarContainer,
-  GridToolbarExport,
-} from '@mui/x-data-grid-pro';
 import { useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import {
+  DataTableCellParams,
+  DataTableColumn,
+  DataTableFilterItem,
+  DataTableFilterOperator,
+} from 'ui-components/lib/components/data-table/types';
 import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
 import { MailedStatementItem } from 'utils/lib/types/api/mailed-statements-report.types';
 import { getMailedStatementsReport } from '../../api/api';
@@ -53,8 +51,8 @@ function SingleDateFilterInput({
   item,
   applyValue,
 }: {
-  item: GridFilterItem;
-  applyValue: (value: GridFilterItem) => void;
+  item: DataTableFilterItem;
+  applyValue: (value: DataTableFilterItem) => void;
 }): React.ReactElement {
   return (
     <TextField
@@ -73,8 +71,8 @@ function DateRangeFilterInput({
   item,
   applyValue,
 }: {
-  item: GridFilterItem;
-  applyValue: (value: GridFilterItem) => void;
+  item: DataTableFilterItem;
+  applyValue: (value: DataTableFilterItem) => void;
 }): React.ReactElement {
   const [start, end] = Array.isArray(item.value) ? item.value : ['', ''];
   return (
@@ -99,11 +97,11 @@ function DateRangeFilterInput({
   );
 }
 
-const sentDateFilterOperators: GridFilterOperator[] = [
+const sentDateFilterOperators: DataTableFilterOperator[] = [
   {
     label: 'is',
     value: 'dateIs',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       if (!filterItem.value) return null;
       return (value: unknown) => {
         const iso = value as string;
@@ -112,12 +110,11 @@ const sentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: SingleDateFilterInput,
-    getValueAsString: (value: string) => value,
   },
   {
     label: 'is before',
     value: 'dateBefore',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       if (!filterItem.value) return null;
       return (value: unknown) => {
         const iso = value as string;
@@ -126,12 +123,11 @@ const sentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: SingleDateFilterInput,
-    getValueAsString: (value: string) => value,
   },
   {
     label: 'is after',
     value: 'dateAfter',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       if (!filterItem.value) return null;
       return (value: unknown) => {
         const iso = value as string;
@@ -140,12 +136,11 @@ const sentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: SingleDateFilterInput,
-    getValueAsString: (value: string) => value,
   },
   {
     label: 'is between',
     value: 'dateBetween',
-    getApplyFilterFn: (filterItem: GridFilterItem) => {
+    getApplyFilterFn: (filterItem: DataTableFilterItem) => {
       const [start, end] = Array.isArray(filterItem.value) ? filterItem.value : [null, null];
       if (!start || !end) return null;
       return (value: unknown) => {
@@ -156,8 +151,6 @@ const sentDateFilterOperators: GridFilterOperator[] = [
       };
     },
     InputComponent: DateRangeFilterInput,
-    getValueAsString: (value: [string, string]) =>
-      Array.isArray(value) ? `${value[0] ?? ''} – ${value[1] ?? ''}` : '',
   },
 ];
 
@@ -503,26 +496,14 @@ export default function MailedStatements(): React.ReactElement {
     setCustomEndDate(event.target.value);
   };
 
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport
-          csvOptions={{ fileName: 'mailed-statements-report' }}
-          printOptions={{ disableToolbarButton: true }}
-        />
-      </GridToolbarContainer>
-    );
-  };
-
-  const columns: GridColDef[] = useMemo(
+  const columns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'patientName',
         headerName: 'Patient',
         width: 200,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const patientId = params.row.patientId;
           if (!patientId) {
             return <Typography variant="body2">{params.value}</Typography>;
@@ -555,8 +536,7 @@ export default function MailedStatements(): React.ReactElement {
           const dt = DateTime.fromISO(value);
           return dt.isValid ? dt.toFormat('yyyy-MMM-dd') : value;
         },
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const val = params.value as string;
           if (!val) return '-';
           const dt = DateTime.fromISO(val);
@@ -585,8 +565,7 @@ export default function MailedStatements(): React.ReactElement {
           if (!value) return 'Unknown';
           return DateTime.fromISO(value).toFormat('yyyy-MMM-dd');
         },
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const iso = params.value as string;
           if (!iso) return 'Unknown';
           const dt = DateTime.fromISO(iso);
@@ -598,8 +577,7 @@ export default function MailedStatements(): React.ReactElement {
         headerName: 'Mail Status',
         width: 200,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const status = (params.value as string) || 'unknown';
           const displayStatus = formatDisplayName(status, MAIL_STATUS_DISPLAY);
           const letterId = params.row.vendorLetterId as string;
@@ -619,8 +597,7 @@ export default function MailedStatements(): React.ReactElement {
         headerName: 'Mail Class',
         width: 150,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const val = params.value as string;
           return formatDisplayName(val, MAILING_CLASS_DISPLAY);
         },
@@ -630,8 +607,7 @@ export default function MailedStatements(): React.ReactElement {
         headerName: 'Pages',
         width: 80,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const val = params.value as string;
           return val || '-';
         },
@@ -641,8 +617,7 @@ export default function MailedStatements(): React.ReactElement {
         headerName: 'Envelope',
         width: 130,
         sortable: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const val = params.value as string;
           const display = formatDisplayName(val, {});
           return (
@@ -659,8 +634,7 @@ export default function MailedStatements(): React.ReactElement {
         sortable: false,
         filterable: false,
         disableExport: true,
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const htmlContent = params.value as string;
           const description = params.row.description as string;
           if (!htmlContent) return null;
@@ -769,7 +743,8 @@ export default function MailedStatements(): React.ReactElement {
         </Box>
 
         <Paper sx={{ height: 600, width: '100%' }}>
-          <DataGridPro
+          <DataTable
+            columnMenu
             rows={statements}
             columns={columns}
             getRowId={(row) => row.communicationId}
@@ -783,16 +758,13 @@ export default function MailedStatements(): React.ReactElement {
               },
             }}
             pageSizeOptions={[10, 25, 50, 100]}
-            slots={{
-              toolbar: CustomToolbar,
-            }}
-            disableRowSelectionOnClick
+            toolbar={{ columns: true, filters: true, csvExport: { fileName: 'mailed-statements-report' } }}
             sx={{
-              '& .MuiDataGrid-cell': {
+              '& .DataTable-cell': {
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               },
-              '& .MuiDataGrid-columnHeaderTitle': {
+              '& .DataTable-columnHeaderTitle': {
                 fontWeight: 600,
               },
             }}

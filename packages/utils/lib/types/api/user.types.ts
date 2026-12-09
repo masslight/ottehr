@@ -144,3 +144,8 @@ export const AVAILABLE_EMPLOYEE_ROLES: {
     hint: `A customer support representative`,
   },
 ];
+
+export const getRoleLabel = (role: RoleType): string =>
+  AVAILABLE_EMPLOYEE_ROLES.find((entry) => entry.value === role)?.label ?? role;
+
+export const getRoleLabels = (roles: RoleType[]): string => roles.map(getRoleLabel).join(', ');

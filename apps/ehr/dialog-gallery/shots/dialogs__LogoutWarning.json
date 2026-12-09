@@ -1,0 +1,75 @@
+{
+  "id": "dialogs/LogoutWarning",
+  "status": "ok",
+  "title": "Session about to expire (inactivity logout warning)",
+  "source": "apps/ehr/src/components/dialogs/LogoutWarning.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "App-wide, shown after a period of inactivity",
+  "notes": "Live countdown; a long timeout (600s) is passed so the dialog does not end during capture, so the number shown is ~599.",
+  "shot": "dialogs__LogoutWarning.png",
+  "full": "dialogs__LogoutWarning.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 172,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Your session is about to expire",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "End Session",
+        "Continue Session"
+      ]
+    },
+    "variant": "alert",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "End Session",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Continue Session",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 270
+      }
+    ]
+  },
+  "unmatched": []
+}

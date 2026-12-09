@@ -1,6 +1,5 @@
 import { TabContext } from '@mui/lab';
 import { CssBaseline } from '@mui/material';
-import { LicenseInfo } from '@mui/x-license';
 import { SnackbarProvider } from 'notistack';
 import { lazy, ReactElement, Suspense, useState } from 'react';
 import { useIdleTimer } from 'react-idle-timer';
@@ -108,11 +107,6 @@ setupSentry({
 
 const InPersonRoutingLazy = lazy(() => import('./features/visits/in-person/routing/InPersonRouting'));
 
-const MUI_X_LICENSE_KEY = import.meta.env.VITE_APP_MUI_X_LICENSE_KEY;
-if (MUI_X_LICENSE_KEY != null) {
-  LicenseInfo.setLicenseKey(MUI_X_LICENSE_KEY);
-}
-
 export const showEnvironmentBanner = import.meta.env.VITE_APP_ENV !== 'production';
 
 function App(): ReactElement {
@@ -210,6 +204,7 @@ function App(): ReactElement {
             {currentUser?.hasRole(PRIMARY_EHR_STAFF_ROLES) && (
               <>
                 <Route path="/reports" element={<Reports />} />
+                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/incomplete-encounters" element={<IncompleteEncounters />} />
                 <Route path="/reports/complete-encounters" element={<CompleteEncounters />} />
                 <Route path="/reports/daily-payments" element={<DailyPayments />} />
@@ -222,7 +217,6 @@ function App(): ReactElement {
             )}
             {currentUser?.hasRole([RoleType.Administrator]) && (
               <>
-                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/ai-assisted-encounters" element={<AiAssistedEncounters />} />
                 <Route path="/reports/practice-kpis" element={<PracticeKpis />} />
                 <Route path="/reports/data-exports" element={<DataExports />} />

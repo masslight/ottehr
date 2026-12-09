@@ -1,0 +1,14 @@
+{
+  "id": "dialogs/PaymentDetailsDialog.externalRefund.validation",
+  "status": "error",
+  "title": "Record external refund (card)",
+  "source": "apps/ehr/src/components/dialogs/PaymentDetailsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Payment Details dialog → \"Record External Refund\"",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "error": "Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Record Refund)\nError: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Record Refund)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2635:5)\n    at PointerHost.move (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2735:65)\n    at pointerAction (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3152:33)\n    at Object.pointer$1 [as pointer] (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3120:9)",
+  "logs": [
+    "[gallery] story failed Error: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Record Refund)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2635:5)\n    at PointerHos"
+  ]
+}

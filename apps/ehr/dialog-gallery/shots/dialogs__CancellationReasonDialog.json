@@ -1,0 +1,75 @@
+{
+  "id": "dialogs/CancellationReasonDialog",
+  "status": "ok",
+  "title": "Cancel visit — patient's cancelation reason",
+  "source": "apps/ehr/src/components/dialogs/CancellationReasonDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit details page → \"Cancel visit\" button",
+  "notes": "Initial state: no reason selected yet.",
+  "shot": "dialogs__CancellationReasonDialog.png",
+  "full": "dialogs__CancellationReasonDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 224,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Patient's cancelation reason",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Keep",
+        "Cancel Visit"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Keep",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Cancel Visit",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 465
+      }
+    ]
+  },
+  "unmatched": []
+}

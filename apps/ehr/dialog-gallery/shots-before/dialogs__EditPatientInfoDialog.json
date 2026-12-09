@@ -1,0 +1,54 @@
+{
+  "id": "dialogs/EditPatientInfoDialog",
+  "status": "ok",
+  "title": "EditPatientInfoDialog (base wrapper)",
+  "source": "apps/ehr/src/components/dialogs/EditPatientInfoDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Shared wrapper (built on MUI Dialog + Paper); callers pass the title, the input element and the submit label",
+  "notes": "The `input` slot is filled with a single placeholder TextField; real callers pass their own inputs.",
+  "shot": "dialogs__EditPatientInfoDialog.png",
+  "full": "dialogs__EditPatientInfoDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 328,
+      "height": 265,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Dialog title",
+      "isDialogTitle": false,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(33, 105, 245)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 188
+      }
+    ]
+  },
+  "unmatched": []
+}

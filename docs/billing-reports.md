@@ -41,7 +41,7 @@ All definitions live in `packages/zambdas/src/billing/reports/definitions/`.
 - **Drilldown** (`select`): payer-row mode filters by payer reference id (`'none'` = ERAs with
   no payer reference) + check-date window; waterfall-cell mode filters by check month and trims
   each ERA to claims whose DOS lands in the service month.
-- **Page**: payer DataGrid (row click → ERA drawer) + waterfall matrix (cell click → same
+- **Page**: payer table (row click → ERA drawer) + waterfall matrix (cell click → same
   drawer scoped to the cell). Date presets re-key the cache; each preset is its own snapshot.
 
 ## patient-payments — Patient Payments Rollup
