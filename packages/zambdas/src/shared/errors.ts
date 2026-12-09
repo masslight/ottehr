@@ -72,8 +72,10 @@ export const isFhirNotFoundError = (error: unknown): boolean => {
 };
 
 export const isFhirVersionConflictError = (error: unknown): boolean => {
-  const candidate = error as { code?: unknown; statusCode?: unknown } | null;
-  return candidate?.code === 412 || candidate?.statusCode === 412;
+  const candidate = error as { code?: unknown; statusCode?: unknown; message?: unknown } | null;
+  if (candidate?.code === 412 || candidate?.statusCode === 412) return true;
+  // A failed If-Match inside a transaction can carry a body code such as 4120 instead of 412.
+  return typeof candidate?.message === 'string' && /^pre\s*-?\s*condition\s+failed/i.test(candidate.message);
 };
 
 // FHIR statuses whose OperationOutcome describes a problem with the submitted resources, which the

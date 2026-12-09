@@ -388,12 +388,15 @@ async function clearPendingRecordingMarker(
   oystehr: Oystehr,
   existingDocumentReference: DocumentReference
 ): Promise<void> {
-  await oystehr.fhir.update<DocumentReference>({
-    ...existingDocumentReference,
-    type: {
-      coding: [VISIT_CONSULT_NOTE_DOC_REF_CODING_CODE],
+  await oystehr.fhir.update<DocumentReference>(
+    {
+      ...existingDocumentReference,
+      type: {
+        coding: [VISIT_CONSULT_NOTE_DOC_REF_CODING_CODE],
+      },
     },
-  });
+    { optimisticLockingVersionId: existingDocumentReference.meta?.versionId }
+  );
 }
 
 const CHATBOT_TIMEOUT_MS = 10000;

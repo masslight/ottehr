@@ -79,18 +79,52 @@ describe('process-audio-recording', () => {
     expect(transcribeAndCreateResourcesFromZ3Audio).not.toHaveBeenCalled();
   });
 
-  it('returns 200 when another run saved the results first', async () => {
-    fhirGet.mockResolvedValue(recording('1'));
-    vi.mocked(transcribeAndCreateResourcesFromZ3Audio).mockRejectedValue({ code: 412, message: 'Precondition Failed' });
+  it.each([
+    ['a 412', { code: 412, message: 'Precondition Failed' }],
+    [
+      'a transaction precondition failure',
+      { code: 4120, message: 'Pre condition Failed! - PUT DocumentReference/doc-ref-1' },
+    ],
+    [
+      'a differently worded precondition failure',
+      { code: 4120, message: 'Precondition Failed! - PUT DocumentReference/doc-ref-1' },
+    ],
+  ])('returns 200 when another run saved the results first (%s)', async (_case, error) => {
+    fhirGet
+      .mockResolvedValueOnce(recording('1'))
+      .mockResolvedValueOnce(recording('2', VISIT_CONSULT_NOTE_DOC_REF_CODING_CODE));
+    vi.mocked(transcribeAndCreateResourcesFromZ3Audio).mockRejectedValue(error);
 
     const response = await run(recording('1'));
 
     expect(response).toMatchObject({ statusCode: 200, body: JSON.stringify('Already processed; skipped') });
   });
 
+  it('reports the version conflict, not the re-read, when the re-read fails', async () => {
+    const conflict = { code: 412, message: 'Precondition Failed' };
+    fhirGet.mockResolvedValueOnce(recording('1')).mockRejectedValueOnce(new Error('FHIR read timed out'));
+    vi.mocked(transcribeAndCreateResourcesFromZ3Audio).mockRejectedValue(conflict);
+
+    const response = await run(recording('1'));
+
+    expect(response.statusCode).not.toBe(200);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Error in handler'), conflict);
+  });
+
+  it('still fails on a version conflict when the recording is still pending', async () => {
+    fhirGet.mockResolvedValueOnce(recording('1')).mockResolvedValueOnce(recording('2'));
+    vi.mocked(transcribeAndCreateResourcesFromZ3Audio).mockRejectedValue({ code: 412, message: 'Precondition Failed' });
+
+    const response = await run(recording('1'));
+
+    expect(response.statusCode).not.toBe(200);
+    expect(response.body).not.toContain('Already processed');
+  });
+
   it.each([
     ['another status code', { code: 400, message: 'Bad Request' }],
     ['a message that only mentions 412', new Error('Vertex AI request failed: 412 upstream')],
+    ['a Z3 download refused with 412', new Error('Failed to download audio from Z3: 412 Precondition Failed')],
   ])('still fails on %s', async (_case, error) => {
     fhirGet.mockResolvedValue(recording('1'));
     vi.mocked(transcribeAndCreateResourcesFromZ3Audio).mockRejectedValue(error);
