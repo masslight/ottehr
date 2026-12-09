@@ -635,26 +635,10 @@ export const getUser = async (token: string): Promise<User> => {
 
 const ERX_API_URL = import.meta.env.VITE_APP_ERX_API_URL ?? 'https://erx-api.zapehr.com';
 
-/** The eRx service's messages Ottehr knows, in plain words for staff. */
-const ERX_SERVICE_MESSAGES: [RegExp, string][] = [
-  [/is not registered with Surescripts/i, 'You are not enrolled in Surescripts e-prescribing.'],
-  [/must have an NPI identifier/i, 'Your profile has no NPI. Ask an administrator to add it.'],
-  [/must have a first and last name/i, 'Your profile is missing a first or last name. Ask an administrator to add it.'],
-  [/^forbidden$/i, "You don't have permission to do this in e-prescribing."],
-  [/must have a location/i, 'This visit has no location. Add one to the visit and try again.'],
-  [/^Location not found/i, "This visit's location can't be found."],
-];
-
-/** A record id in a message staff can't act on. */
-const RECORD_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
-/** An eRx service error for staff: its message, in plain words where it's one Ottehr knows, else `fallback`, which also
- * stands in for any other message naming a record id. The HTTP status and the message go to the console. */
-const erxServiceError = (body: { message?: unknown } | undefined, status: number, fallback: string): Error => {
-  console.error(`eRx service error (${status}): ${body?.message ?? 'no message'}`);
-  const message = typeof body?.message === 'string' ? body.message : undefined;
-  const known = message && ERX_SERVICE_MESSAGES.find(([pattern]) => pattern.test(message));
-  return new Error(known ? known[1] : message && !RECORD_ID.test(message) ? message : fallback);
+/** The eRx service's error codes (zapehr's `ErrorCode`), in plain words for staff. */
+const ERX_ERROR_MESSAGES: Record<string, string> = {
+  '4051': 'Your profile has no NPI. Ask an administrator to add it.',
+  '4052': 'Your profile is missing a first or last name. Ask an administrator to add it.',
 };
 
 export const checkPractitionerEnrollment = async (
@@ -694,7 +678,13 @@ export const enrollPractitioner = async (
   });
   const body = await response.json().catch(() => undefined);
   if (!response.ok) {
-    throw erxServiceError(body, response.status, 'An error occurred while enrolling in Surescripts. Please try again.');
+    console.error(
+      `eRx enrollment error (${response.status}, ${body?.code ?? 'no code'}): ${body?.message ?? 'no message'}`
+    );
+    if (response.status === 403) throw new Error("You don't have permission to do this in e-prescribing.");
+    throw new Error(
+      ERX_ERROR_MESSAGES[String(body?.code)] ?? 'An error occurred while enrolling in Surescripts. Please try again.'
+    );
   }
   return body as CheckPractitionerEnrollmentOutput;
 };
