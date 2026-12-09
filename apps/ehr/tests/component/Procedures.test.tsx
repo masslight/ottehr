@@ -122,6 +122,7 @@ describe('Procedures - Delete Procedure Tests', () => {
 
     mockUseGetAppointmentAccessibility.mockReturnValue({
       isAppointmentReadOnly: false,
+      isVisitSignedLocked: false,
       isPractitionerLicensedInState: true,
       isEncounterAssignedToCurrentPractitioner: true,
       visitType: 'main',
@@ -171,6 +172,7 @@ describe('Procedures - Delete Procedure Tests', () => {
   it('does not show delete buttons when chart is read-only', () => {
     mockUseGetAppointmentAccessibility.mockReturnValue({
       isAppointmentReadOnly: true,
+      isVisitSignedLocked: true,
       isPractitionerLicensedInState: true,
       isEncounterAssignedToCurrentPractitioner: true,
       visitType: 'main',
@@ -384,6 +386,7 @@ describe('Procedures - Delete Procedure Tests', () => {
   it('disables Add button when chart is read-only', () => {
     mockUseGetAppointmentAccessibility.mockReturnValue({
       isAppointmentReadOnly: true,
+      isVisitSignedLocked: true,
       isPractitionerLicensedInState: true,
       isEncounterAssignedToCurrentPractitioner: true,
       visitType: 'main',

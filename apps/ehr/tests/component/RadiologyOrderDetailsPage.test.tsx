@@ -192,6 +192,7 @@ describe('RadiologyOrderDetailsPage - final report', () => {
 
     mockUseGetAppointmentAccessibility.mockReturnValue({
       isAppointmentReadOnly: false,
+      isVisitSignedLocked: false,
       isPractitionerLicensedInState: true,
       isEncounterAssignedToCurrentPractitioner: true,
       visitType: 'main',
@@ -332,6 +333,7 @@ describe('RadiologyOrderDetailsPage - final report', () => {
     it('disables the field and both buttons when the visit is read-only', () => {
       mockUseGetAppointmentAccessibility.mockReturnValue({
         isAppointmentReadOnly: true,
+        isVisitSignedLocked: true,
         isPractitionerLicensedInState: true,
         isEncounterAssignedToCurrentPractitioner: true,
         visitType: 'main',
@@ -402,6 +404,7 @@ describe('RadiologyOrderDetailsPage - final report', () => {
       it('is disabled when the visit is read-only', () => {
         mockUseGetAppointmentAccessibility.mockReturnValue({
           isAppointmentReadOnly: true,
+          isVisitSignedLocked: true,
           isPractitionerLicensedInState: true,
           isEncounterAssignedToCurrentPractitioner: true,
           visitType: 'main',
@@ -576,6 +579,7 @@ describe('RadiologyOrderDetailsPage - final report', () => {
     it('does not offer suggested reads while the visit is read-only', () => {
       mockUseGetAppointmentAccessibility.mockReturnValue({
         isAppointmentReadOnly: true,
+        isVisitSignedLocked: true,
         isPractitionerLicensedInState: true,
         isEncounterAssignedToCurrentPractitioner: true,
         visitType: 'main',
@@ -750,6 +754,7 @@ describe('RadiologyOrderDetailsPage - final report', () => {
       it('is not offered while the progress note is locked', () => {
         mockUseGetAppointmentAccessibility.mockReturnValue({
           isAppointmentReadOnly: true,
+          isVisitSignedLocked: true,
           isPractitionerLicensedInState: true,
           isEncounterAssignedToCurrentPractitioner: true,
           visitType: 'main',
@@ -1066,6 +1071,7 @@ describe('RadiologyOrderDetailsPage - final report', () => {
         it('does not offer the edit icon when the progress note is locked', () => {
           mockUseGetAppointmentAccessibility.mockReturnValue({
             isAppointmentReadOnly: true,
+            isVisitSignedLocked: true,
             isPractitionerLicensedInState: true,
             isEncounterAssignedToCurrentPractitioner: true,
             visitType: 'main',

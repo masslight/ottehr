@@ -49,6 +49,11 @@ describe('isAppointmentReadOnly for cancelled visits', () => {
       }).isAppointmentReadOnly
     ).toBe(true);
   });
+  it('does not report a cancelled visit without a provider as signed-locked', () => {
+    const result = getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('cancelled') });
+    expect(result.isAppointmentReadOnly).toBe(true);
+    expect(result.isVisitSignedLocked).toBe(false);
+  });
   it('is unaffected for non-cancelled visits without an attending provider', () => {
     expect(
       getAppointmentAccessibilityData({ encounter: withoutAttending, appointment: appt('arrived') })

@@ -3,7 +3,7 @@ import { EvolveUser } from 'src/hooks/useEvolveUser';
 import { EncounterVisitType, getEncounterVisitType } from 'utils/lib/fhir/encounter';
 import { allLicensesForPractitioner } from 'utils/lib/fhir/helpers';
 import { checkEncounterHasPractitioner } from 'utils/lib/fhir/patient';
-import { isVisitReadOnly } from 'utils/lib/fhir/visit-lock';
+import { isVisitChartLocked, isVisitReadOnly } from 'utils/lib/fhir/visit-lock';
 import { PractitionerLicense } from 'utils/lib/types/api/practitioner.types';
 import { StateType } from 'utils/lib/types/common';
 
@@ -23,6 +23,8 @@ export type GetAppointmentAccessibilityDataResult = {
   isPractitionerLicensedInState: boolean;
   isEncounterAssignedToCurrentPractitioner: boolean;
   isAppointmentReadOnly: boolean;
+  // Signed and locked only: unlike isAppointmentReadOnly, excludes cancelled/no-show visits without a provider.
+  isVisitSignedLocked: boolean;
   visitType: EncounterVisitType;
 };
 
@@ -50,6 +52,7 @@ export const getAppointmentAccessibilityData = ({
     isPractitionerLicensedInState,
     isEncounterAssignedToCurrentPractitioner,
     isAppointmentReadOnly: isVisitReadOnly(encounter, appointment, isAssignedProviderStale),
+    isVisitSignedLocked: isVisitChartLocked(encounter, appointment),
     visitType: getEncounterVisitType(encounter),
   };
 };

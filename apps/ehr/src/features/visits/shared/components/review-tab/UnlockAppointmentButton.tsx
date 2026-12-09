@@ -13,12 +13,12 @@ type UnlockAppointmentButtonProps = {
 
 export const UnlockAppointmentButton: FC<UnlockAppointmentButtonProps> = ({ onUnlocked }) => {
   const { appointment, encounter, appointmentRefetch } = useAppointmentData();
-  const { isAppointmentReadOnly, visitType } = useGetAppointmentAccessibility();
+  const { isVisitSignedLocked, visitType } = useGetAppointmentAccessibility();
   const apiClient = useOystehrAPIClient();
   const [isLoading, setIsLoading] = useState(false);
   const isFollowup = visitType === 'follow-up';
 
-  if (!isAppointmentReadOnly) {
+  if (!isVisitSignedLocked) {
     return null;
   }
 
