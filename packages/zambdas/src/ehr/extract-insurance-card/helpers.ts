@@ -9,6 +9,7 @@ import {
 import { invokeChatbotVertexAI } from '../../shared/ai';
 import {
   assertBooleanClassifier,
+  assertNonEmptyImage,
   buildExtractionExtension as buildGenericExtractionExtension,
   buildExtractionPatchOperation as buildGenericExtractionPatchOperation,
   extractFieldsWithAllNullFold,
@@ -175,6 +176,7 @@ export async function extractInsuranceCardFieldsFromImage(
     return { isInsuranceCard: false, fields: null, readable: null, unsupportedContentType: true };
   }
 
+  assertNonEmptyImage(bytes);
   const rawModelResponse = await invokeChatbotVertexAI(
     [{ text: EXTRACTION_PROMPT }, { inlineData: { mimeType, data: bytes.toString('base64') } }],
     secrets,
