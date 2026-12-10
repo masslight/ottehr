@@ -41,6 +41,7 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
   const user = useEvolveUser();
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   // Unticked: the provider ticks the call or text the note is about.
   const [done, setDone] = useState<Record<string, boolean>>({});
 
@@ -49,9 +50,11 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
   const visitLabel = isAddendum ? formatVisitLabel(target.visit.start) : '';
   const where = isAddendum ? `${target.patient.name} · Progress Note for ${visitLabel}` : target.patient.name;
   const stamp = `${DateTime.now().toFormat('MMM d, yyyy h:mm a')} · ${user?.userName ?? ''}`;
-  const canSave = !!text.trim() && !saving;
+  const textError = submitAttempted && !text.trim() ? 'This field is required' : undefined;
 
   const save = async (): Promise<void> => {
+    setSubmitAttempted(true);
+    if (!text.trim()) return;
     if (!oystehrZambda || !user) return;
     setSaving(true);
     try {
@@ -110,6 +113,9 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
           fullWidth
           value={text}
           onChange={(e) => setText(e.target.value)}
+          required
+          error={!!textError}
+          helperText={textError}
           inputProps={{ 'aria-label': title }}
         />
         {target.mode === 'free-form' &&
@@ -143,18 +149,14 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
         <Button onClick={onClose} sx={{ borderRadius: '18px', textTransform: 'none' }}>
           Cancel
         </Button>
-        <Tooltip {...DEFAULT_TOOLTIP_PROPS} title={text.trim() ? '' : 'Type a note first'}>
-          <span>
-            <Button
-              variant="contained"
-              disabled={!canSave}
-              onClick={() => void save()}
-              sx={{ borderRadius: '18px', textTransform: 'none', px: 2.75 }}
-            >
-              Save
-            </Button>
-          </span>
-        </Tooltip>
+        <Button
+          variant="contained"
+          disabled={saving}
+          onClick={() => void save()}
+          sx={{ borderRadius: '18px', textTransform: 'none', px: 2.75 }}
+        >
+          Save
+        </Button>
       </DialogActions>
     </Dialog>
   );
