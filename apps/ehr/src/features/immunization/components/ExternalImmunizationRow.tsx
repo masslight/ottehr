@@ -3,7 +3,7 @@ import { IconButton, Stack, TableCell, TableRow, Typography, useTheme } from '@m
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import React, { useState } from 'react';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { OrderStatusChip } from 'src/features/immunization/components/OrderStatusChip';
 import { useDeleteExternalImmunization } from 'src/features/visits/in-person/hooks/useImmunization';
@@ -78,19 +78,19 @@ export const ExternalImmunizationRow: React.FC<Props> = ({ record, deleteForPati
               >
                 <DeleteIcon sx={{ color: theme.palette.error.main }} />
               </IconButton>
-              <CustomDialog
+              <AppDialog
+                variant="destructive"
                 open={isDeleteDialogOpened}
-                handleClose={() => setIsDeleteDialogOpened(false)}
+                onClose={() => setIsDeleteDialogOpened(false)}
                 title="Delete external immunization"
-                description={`Are you sure you want to delete ${record.vaccineName}, administered externally (${
-                  record.dateGiven ? `given ${dateGivenLabel(record)}` : DATE_UNKNOWN_LABEL.toLowerCase()
-                }), from the immunization history?`}
-                closeButtonText="Cancel"
-                closeButton={false}
-                handleConfirm={handleConfirmDelete}
-                confirmText={isDeleting ? 'Deleting...' : 'Delete'}
-                confirmLoading={isDeleting}
-              />
+                primary={{ label: 'Delete Immunization', onClick: handleConfirmDelete, loading: isDeleting }}
+              >
+                <span data-testid={dataTestIds.dialog.message}>
+                  {`Are you sure you want to delete ${record.vaccineName}, administered externally (${
+                    record.dateGiven ? `given ${dateGivenLabel(record)}` : DATE_UNKNOWN_LABEL.toLowerCase()
+                  }), from the immunization history?`}
+                </span>
+              </AppDialog>
             </>
           )}
         </Stack>

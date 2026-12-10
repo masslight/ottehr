@@ -173,7 +173,7 @@ describe('Immunization history with doses administered externally', () => {
     );
     expect(deleteExternal).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Delete Immunization' }));
 
     await waitFor(() => expect(deleteExternal).toHaveBeenCalledTimes(1));
     expect(deleteExternal).toHaveBeenCalledWith({ immunizationId: 'imm-dtap', patientId: 'pat-1' });
@@ -204,7 +204,7 @@ describe('Immunization history with doses administered externally', () => {
     await user.click(
       within(externalRow('imm-dtap')).getByTestId(dataTestIds.immunizationPage.externalImmunizationDeleteButton)
     );
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete Immunization' }));
 
     await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledTimes(1));
     expect(enqueueSnackbar.mock.calls[0][1]).toEqual({ variant: 'error' });

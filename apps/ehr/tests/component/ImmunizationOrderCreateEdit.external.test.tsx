@@ -47,7 +47,7 @@ vi.mock('../../src/components/AccordionCard', () => ({
   AccordionCard: ({ children }: any) => <div>{children}</div>,
 }));
 vi.mock('../../src/components/BaseBreadcrumbs', () => ({ BaseBreadcrumbs: () => <div /> }));
-vi.mock('../../src/components/dialogs/CustomDialog', () => ({ CustomDialog: () => <div /> }));
+vi.mock('../../src/components/dialogs/AppDialog', () => ({ AppDialog: () => <div /> }));
 vi.mock('../../src/features/visits/in-person/components/medication-administration/PageHeader', () => ({
   PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
