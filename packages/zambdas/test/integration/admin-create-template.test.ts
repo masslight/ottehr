@@ -16,6 +16,7 @@ describe('admin-create-template integration — happy path', () => {
   let base: InsertFullAppointmentDataBaseResult;
   let cleanup: () => Promise<void>;
   let createdTemplateId: string | undefined;
+  let duplicateTemplateId: string | undefined;
 
   beforeAll(async () => {
     const setup = await setupIntegrationTest('admin-create-template.test.ts', M2MClientMockType.provider);
@@ -25,9 +26,10 @@ describe('admin-create-template integration — happy path', () => {
   }, 60_000);
 
   afterAll(async () => {
-    if (createdTemplateId) {
+    for (const templateId of [createdTemplateId, duplicateTemplateId]) {
+      if (!templateId) continue;
       try {
-        await oystehrZambdas.zambda.execute({ id: 'admin-delete-template', templateId: createdTemplateId });
+        await oystehrZambdas.zambda.execute({ id: 'admin-delete-template', templateId });
       } catch {
         // best-effort
       }
@@ -47,5 +49,25 @@ describe('admin-create-template integration — happy path', () => {
     expect(output.templateName).toBe(templateName);
     expect(typeof output.templateId).toBe('string');
     createdTemplateId = output.templateId;
+  });
+
+  // Regression for HOST-1262: creating a second template under a name already in use must be
+  // rejected, so apply-template never finds two templates with the same title.
+  it('rejects creating a second template with a name that already exists', async () => {
+    const templateName = `IT Dup ${randomUUID().slice(0, 8)}`;
+    const first = await oystehrZambdas.zambda.execute({
+      id: 'admin-create-template',
+      encounterId: base.encounter.id,
+      templateName,
+    });
+    duplicateTemplateId = (first.output as { templateId: string }).templateId;
+
+    await expect(
+      oystehrZambdas.zambda.execute({
+        id: 'admin-create-template',
+        encounterId: base.encounter.id,
+        templateName,
+      })
+    ).rejects.toThrow();
   });
 });

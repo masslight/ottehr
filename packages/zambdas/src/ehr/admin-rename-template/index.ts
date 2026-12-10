@@ -10,7 +10,7 @@ import { topLevelCatch } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
-import { verifyIsTemplate } from '../shared/template-helpers';
+import { assertTemplateNameAvailable, verifyIsTemplate } from '../shared/template-helpers';
 
 export const AdminRenameTemplateSchema = z.object({
   templateId: z.string().uuid(),
@@ -55,6 +55,11 @@ const performEffect = async (
   });
 
   verifyIsTemplate(templateList, templateId);
+
+  // Reject renaming onto a name another global template already uses, so apply-template never finds
+  // two templates with the same title (HOST-1262). Exclude this template so a case-only rename of
+  // its own title isn't blocked by matching itself.
+  await assertTemplateNameAvailable(oystehr, newName, { excludeTemplateId: templateId });
 
   templateList.title = newName;
 
