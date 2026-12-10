@@ -1,7 +1,19 @@
 import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
-import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, HumanName } from 'fhir/r4b';
+import {
+  Claim,
+  ClaimItem,
+  CodeableConcept,
+  Coverage,
+  FhirResource,
+  HumanName,
+  Location,
+  Organization,
+  Practitioner,
+} from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
+import { FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { getNPI } from 'utils/lib/fhir/helpers';
 import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
 import {
   CODE_SYSTEM_CLAIM_TYPE,
@@ -43,6 +55,7 @@ import {
   scanClaimIds,
   searchClaimsBySearchText,
   toServiceDay,
+  unionClaimsNewestFirst,
 } from './claim-search';
 import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
 import {
@@ -111,6 +124,10 @@ export interface ClaimPaymentAmountCondition extends ClaimComparisonCondition {
 export interface CompiledClaimFilters {
   // Stage 1: the search params (the sort first) every claim search with these filters starts from.
   searchParams: ClaimSearchParam[];
+  // Stage 1 too, for a condition one search can't express: each entry is a choice of param sets, one
+  // search per set, whose matches are merged (see claimSearchBranches). E.g. billing providers picked
+  // as both Practitioners and Organizations: separate params AND together, so they need a search each.
+  searchAlternatives: ClaimSearchParam[][][];
   // The Claim elements stages 2 and 3 read, beyond id and meta.
   elements: string[];
   // Stage 2.
@@ -262,6 +279,17 @@ const sourceReferenceOf: Record<ClaimSourceReferenceField, (claim: Claim) => str
   renderingProvider: claimRenderingProviderReference,
   facility: (claim) => claim.facility?.reference,
 };
+// The Claim search parameter each field's reference is searched by, and the types it may point at.
+const SOURCE_REFERENCE_SEARCH_PARAMS: Record<ClaimSourceReferenceField, string> = {
+  billingProvider: 'provider',
+  renderingProvider: 'care-team',
+  facility: 'facility',
+};
+const SOURCE_REFERENCE_TYPES: Record<ClaimSourceReferenceField, ('Practitioner' | 'Organization' | 'Location')[]> = {
+  billingProvider: ['Practitioner', 'Organization'],
+  renderingProvider: ['Practitioner', 'Organization'],
+  facility: ['Location'],
+};
 const SOURCE_REFERENCE_ELEMENTS: Record<ClaimSourceReferenceField, string> = {
   billingProvider: 'provider',
   renderingProvider: 'careTeam',
@@ -280,6 +308,7 @@ export async function compileClaimFilters({
 }): Promise<CompiledClaimFilters> {
   const compiled: CompiledClaimFilters = {
     searchParams: sort ? [{ name: '_sort', value: sort }] : [],
+    searchAlternatives: [],
     elements: [],
     claimMatchers: [],
     sourceReferenceConditions: [],
@@ -448,11 +477,15 @@ export async function compileClaimFilters({
       }
       case 'billingProvider':
       case 'renderingProvider':
-      case 'facility':
-        conditionIds(condition);
+      case 'facility': {
+        const ids = conditionIds(condition);
+        // Always checked in memory, by the working copy's source: an NPI may be shared (several sites
+        // billed under one NPI), so the narrowing below can only shrink the scan.
         elements.add(SOURCE_REFERENCE_ELEMENTS[field]);
         compiled.sourceReferenceConditions.push(condition as ClaimSourceReferenceCondition);
+        if (op === 'anyOf') await narrowBySourceNpi(field, ids);
         return;
+      }
       case 'insuranceType':
         elements.add('insurance');
         compiled.planTypeConditions.push(condition);
@@ -494,6 +527,45 @@ export async function compileClaimFilters({
         return;
       }
     }
+  }
+
+  // Narrows a provider or facility search to the claims whose copy carries a picked source's NPI
+  // (copies keep their source's identifiers). Skipped when a picked source has no NPI: narrowing by
+  // name instead could miss claims whose copy kept a name since changed.
+  async function narrowBySourceNpi(field: ClaimSourceReferenceField, ids: string[]): Promise<void> {
+    const sources = (
+      await Promise.all(
+        SOURCE_REFERENCE_TYPES[field].map((resourceType) =>
+          getAllFhirSearchPages<Practitioner | Organization | Location>(
+            {
+              resourceType,
+              params: [
+                { name: '_id', value: ids.join(',') },
+                { name: '_elements', value: 'id,identifier' },
+              ],
+            },
+            oystehr,
+            ids.length
+          )
+        )
+      )
+    ).flat();
+    const sourceById = new Map(sources.map((source) => [source.id, source]));
+    const npisByType = new Map<string, Set<string>>();
+    for (const id of ids) {
+      const source = sourceById.get(id);
+      const npi = source ? getNPI(source) : undefined;
+      if (!source || !npi) return;
+      npisByType.set(source.resourceType, (npisByType.get(source.resourceType) ?? new Set()).add(npi));
+    }
+    const alternatives = [...npisByType].map(([resourceType, npis]) => [
+      {
+        name: `${SOURCE_REFERENCE_SEARCH_PARAMS[field]}:${resourceType}.identifier`,
+        value: [...npis].map((npi) => `${FHIR_IDENTIFIER_NPI}|${npi}`).join(','),
+      },
+    ]);
+    if (alternatives.length === 1) compiled.searchParams.push(...alternatives[0]);
+    else if (alternatives.length > 1) compiled.searchAlternatives.push(alternatives);
   }
 
   function compileComparison(condition: ClaimComparisonCondition): void {
@@ -546,6 +618,7 @@ export async function compileClaimFilters({
 
 // Whether the filters need the matches scanned rather than paged by the server.
 export const hasInMemoryClaimFilters = (compiled: CompiledClaimFilters): boolean =>
+  compiled.searchAlternatives.length > 0 ||
   compiled.claimMatchers.length > 0 ||
   compiled.sourceReferenceConditions.length > 0 ||
   compiled.planTypeConditions.length > 0 ||
@@ -847,6 +920,16 @@ export async function applyInMemoryClaimFilters<T extends Claim>({
   return { claims: kept, incomplete };
 }
 
+// The searches stage 1 takes: one per combination of the search alternatives, each starting from the
+// common search params. Usually just the one.
+export const claimSearchBranches = (compiled: CompiledClaimFilters): ClaimSearchParam[][] =>
+  compiled.searchAlternatives.reduce<ClaimSearchParam[][]>(
+    (branches, alternatives) => branches.flatMap((branch) => alternatives.map((params) => [...branch, ...params])),
+    [compiled.searchParams]
+  );
+
+const SEARCH_BRANCH_CONCURRENCY = 2;
+
 /**
  * Every claim a claims list search matches, as the scan fields only (id, meta, plus what the
  * in-memory filters read, and dates and total when asked for) — for when the matches can't be paged
@@ -867,24 +950,35 @@ export async function scanMatchingClaims({
   withServiceDate?: boolean;
   withTotal?: boolean;
 }): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
-  const matched = params.searchText
-    ? await searchClaimsBySearchText({
-        oystehr,
-        searchText: params.searchText,
-        filterParams: compiled.searchParams,
-        withServiceDateElements: Boolean(withServiceDate),
-        withTotalElements: withTotal,
-        extraElements: compiled.elements,
-        patientNameOnly: params.patientNameOnly,
-      })
-    : await scanClaimIds({
-        oystehr,
-        params: compiled.searchParams,
-        maxMatches: CLAIM_SCAN_MATCH_LIMIT,
-        withServiceDate: Boolean(withServiceDate),
-        withTotal,
-        extraElements: compiled.elements,
-      });
+  const scanBranch = (filterParams: ClaimSearchParam[]): ReturnType<typeof scanClaimIds> =>
+    params.searchText
+      ? searchClaimsBySearchText({
+          oystehr,
+          searchText: params.searchText,
+          filterParams,
+          withServiceDateElements: Boolean(withServiceDate),
+          withTotalElements: withTotal,
+          extraElements: compiled.elements,
+          patientNameOnly: params.patientNameOnly,
+        })
+      : scanClaimIds({
+          oystehr,
+          params: filterParams,
+          maxMatches: CLAIM_SCAN_MATCH_LIMIT,
+          withServiceDate: Boolean(withServiceDate),
+          withTotal,
+          extraElements: compiled.elements,
+        });
+  const branches = claimSearchBranches(compiled);
+  const scans = await mapWithConcurrency(branches, SEARCH_BRANCH_CONCURRENCY, scanBranch);
+  // Each branch is capped on its own, so a truncated branch makes the whole result incomplete.
+  const matched =
+    scans.length === 1
+      ? scans[0]
+      : {
+          claims: unionClaimsNewestFirst(scans.flatMap((scan) => scan.claims)),
+          incomplete: scans.some((scan) => scan.incomplete),
+        };
   const filtered = await applyInMemoryClaimFilters({ oystehr, claims: matched.claims, compiled });
   return {
     claims: filtered.claims,

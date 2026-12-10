@@ -8,6 +8,7 @@ import {
 import {
   CLAIM_PICK_ONLY_FILTER_FIELDS,
   CLAIM_SINGLE_VALUED_FILTER_FIELDS,
+  claimFilterApplication,
   ClaimFilterConditionSchema,
   isClaimComparisonCondition,
   isClaimDateCondition,
@@ -192,5 +193,30 @@ describe('legacyClaimSearchParamsToConditions', () => {
       patientId: ['pt-1'],
       nonInsurancePayerId: ['nio-1'],
     }).forEach((condition) => expect(ClaimFilterConditionSchema.safeParse(condition).success).toBe(true));
+  });
+});
+
+describe('claimFilterApplication', () => {
+  it('reports filters FHIR searches outright', () => {
+    expect(claimFilterApplication({ field: 'tag', op: 'noneOf' })).toBe('search');
+    expect(claimFilterApplication({ field: 'createdDate', op: 'between' })).toBe('search');
+    expect(claimFilterApplication({ field: 'payer', op: 'anyOf' })).toBe('search');
+    expect(claimFilterApplication({ field: 'patient', op: 'anyOf' })).toBe('search');
+  });
+
+  it('reports provider and facility inclusion as narrowed, then checked in memory', () => {
+    ['billingProvider', 'renderingProvider', 'facility'].forEach((field) =>
+      expect(claimFilterApplication({ field, op: 'anyOf' } as Parameters<typeof claimFilterApplication>[0])).toBe(
+        'narrowed'
+      )
+    );
+  });
+
+  it('reports exclusions on references and fields FHIR cannot search as in memory', () => {
+    expect(claimFilterApplication({ field: 'payer', op: 'noneOf' })).toBe('memory');
+    expect(claimFilterApplication({ field: 'facility', op: 'noneOf' })).toBe('memory');
+    expect(claimFilterApplication({ field: 'serviceDate', op: 'on' })).toBe('memory');
+    expect(claimFilterApplication({ field: 'cptCode', op: 'anyOf' })).toBe('memory');
+    expect(claimFilterApplication({ field: 'claimBalance', op: 'gt' })).toBe('memory');
   });
 });

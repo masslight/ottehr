@@ -189,6 +189,42 @@ export const isClaimComparisonCondition = (condition: ClaimFilterCondition): con
 export const isClaimDateCondition = (condition: ClaimFilterCondition): condition is ClaimDateCondition =>
   DATE_FIELDS.has(condition.field);
 
+// How the claim search applies a condition, for telling users which filters can be trusted at any
+// claim volume:
+//   - 'search': the FHIR search applies it, so it never makes a result partial;
+//   - 'narrowed': the FHIR search narrows to likely matches (when it can), then it's checked in memory;
+//   - 'memory': checked in memory over the claims the searched conditions leave, of which the search
+//     reads at most CLAIM_SCAN_MATCH_LIMIT: when more match, the result is flagged incomplete.
+// The more searched conditions a filter set has, the fewer claims the in-memory ones run over.
+export const CLAIM_FILTER_APPLICATIONS = ['search', 'narrowed', 'memory'] as const;
+export type ClaimFilterApplication = (typeof CLAIM_FILTER_APPLICATIONS)[number];
+
+// Searched whatever the condition.
+const ALWAYS_SEARCHED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
+  'tag',
+  'status',
+  'arStage',
+  'claimType',
+  'service',
+  'nonInsuranceOrg',
+  'createdDate',
+]);
+// Searched when matching ("includes any of"); FHIR has no :not for references, so excluding is in memory.
+const SEARCHED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>(['payer', 'patient']);
+// Narrowed by the picked providers' or facility's NPI when including; excluding is in memory.
+const NARROWED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
+  'billingProvider',
+  'renderingProvider',
+  'facility',
+]);
+
+export function claimFilterApplication(condition: Pick<ClaimFilterCondition, 'field' | 'op'>): ClaimFilterApplication {
+  if (ALWAYS_SEARCHED_FIELDS.has(condition.field)) return 'search';
+  if (condition.op === 'anyOf' && SEARCHED_WHEN_INCLUDED_FIELDS.has(condition.field)) return 'search';
+  if (condition.op === 'anyOf' && NARROWED_WHEN_INCLUDED_FIELDS.has(condition.field)) return 'narrowed';
+  return 'memory';
+}
+
 // The flat claim search params the filter conditions replace. Every one translates to conditions
 // (see legacyClaimSearchParamsToConditions), so callers still sending them get the same claims.
 export interface LegacyClaimFilterParams {

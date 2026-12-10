@@ -1,5 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { Claim, ClaimItem, ClaimResponse, FhirResource, PaymentNotice } from 'fhir/r4b';
+import { FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
 import {
   CODE_SYSTEM_CLAIM_TYPE,
@@ -8,7 +9,14 @@ import {
   EXTENSION_CLAIM_INSURANCE_TYPE,
 } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
-import { ClaimFilterCondition } from 'utils/lib/types/data/billing/claim-filters.schemas';
+import {
+  CLAIM_COMPARISON_FILTER_FIELDS,
+  CLAIM_DATE_FILTER_FIELDS,
+  CLAIM_SELECTION_FILTER_FIELDS,
+  CLAIM_SINGLE_VALUED_FILTER_FIELDS,
+  claimFilterApplication,
+  ClaimFilterCondition,
+} from 'utils/lib/types/data/billing/claim-filters.schemas';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import {
   ClaimsListFilters,
@@ -25,10 +33,12 @@ import {
   applyInMemoryClaimFilters,
   CLAIM_PAYMENT_FILTER_LIMIT,
   claimMatchesCompiledFilters,
+  claimSearchBranches,
   compareNumber,
   compileClaimFilters,
   hasInMemoryClaimFilters,
   matchesSelection,
+  scanMatchingClaims,
 } from '../../../src/billing/claim-filters';
 import { EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER, SOURCE_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
 import { fetchWriteOffsByClaimIds } from '../../../src/billing/write-offs';
@@ -256,6 +266,172 @@ describe('a kept V1 view turned V2', () => {
   });
 });
 
+describe('compileClaimFilters: provider and facility narrowing', () => {
+  const npi = (value: string): { system: string; value: string }[] => [{ system: FHIR_IDENTIFIER_NPI, value }];
+  // Answers the reads of the picked sources: id -> resource.
+  const sourcesClient = (sources: FhirResource[]): { oystehr: Oystehr; search: ReturnType<typeof vi.fn> } => {
+    const search = vi.fn(async ({ resourceType }: { resourceType: string }) =>
+      bundleOf(sources.filter((source) => source.resourceType === resourceType))
+    );
+    return { oystehr: { fhir: { search } } as unknown as Oystehr, search };
+  };
+  const doc = (id: string, value?: string): FhirResource =>
+    ({ resourceType: 'Practitioner', id, ...(value ? { identifier: npi(value) } : {}) }) as FhirResource;
+  const org = (id: string, value: string): FhirResource =>
+    ({ resourceType: 'Organization', id, identifier: npi(value) }) as FhirResource;
+
+  it('narrows the search by the picked providers NPIs, and still checks the claims by source', async () => {
+    const { oystehr, search } = sourcesClient([doc('doc-1', '111'), doc('doc-2', '222')]);
+    const compiled = await compile(
+      [{ field: 'billingProvider', op: 'anyOf', values: [value('doc-1'), value('Practitioner/doc-2')] }],
+      oystehr
+    );
+
+    expect(paramsNamed(compiled.searchParams, 'provider:Practitioner.identifier')).toEqual([
+      `${FHIR_IDENTIFIER_NPI}|111,${FHIR_IDENTIFIER_NPI}|222`,
+    ]);
+    expect(compiled.sourceReferenceConditions).toHaveLength(1);
+    expect(search.mock.calls[0][0].params).toContainEqual({ name: '_elements', value: 'id,identifier' });
+  });
+
+  it('searches the rendering provider through the care team and the facility through its Location', async () => {
+    const location = { resourceType: 'Location', id: 'loc-1', identifier: npi('333') } as FhirResource;
+    const { oystehr } = sourcesClient([doc('doc-1', '111'), location]);
+    const { searchParams } = await compile(
+      [
+        { field: 'renderingProvider', op: 'anyOf', values: [value('doc-1')] },
+        { field: 'facility', op: 'anyOf', values: [value('loc-1')] },
+      ],
+      oystehr
+    );
+
+    expect(paramsNamed(searchParams, 'care-team:Practitioner.identifier')).toEqual([`${FHIR_IDENTIFIER_NPI}|111`]);
+    expect(paramsNamed(searchParams, 'facility:Location.identifier')).toEqual([`${FHIR_IDENTIFIER_NPI}|333`]);
+  });
+
+  it('splits providers picked as both Practitioners and Organizations into a search each', async () => {
+    const { oystehr } = sourcesClient([doc('doc-1', '111'), org('org-1', '999')]);
+    const compiled = await compile(
+      [{ field: 'billingProvider', op: 'anyOf', values: [value('doc-1'), value('org-1')] }],
+      oystehr
+    );
+
+    expect(paramsNamed(compiled.searchParams, 'provider:Practitioner.identifier')).toEqual([]);
+    const branches = claimSearchBranches(compiled);
+    expect(branches).toHaveLength(2);
+    expect(branches.map((branch) => branch.find((p) => p.name.startsWith('provider:'))?.name)).toEqual([
+      'provider:Practitioner.identifier',
+      'provider:Organization.identifier',
+    ]);
+    // Both branches keep the sort.
+    branches.forEach((branch) => expect(branch[0]).toEqual({ name: '_sort', value: '-_lastUpdated' }));
+  });
+
+  it("doesn't narrow when a picked source has no NPI, or when excluding", async () => {
+    const { oystehr } = sourcesClient([doc('doc-1', '111'), doc('doc-2')]);
+    const noNpi = await compile(
+      [{ field: 'billingProvider', op: 'anyOf', values: [value('doc-1'), value('doc-2')] }],
+      oystehr
+    );
+    const excluding = await compile([{ field: 'billingProvider', op: 'noneOf', values: [value('doc-1')] }], oystehr);
+
+    [noNpi, excluding].forEach((compiled) => {
+      expect(compiled.searchParams.some((p) => p.name.includes('.identifier'))).toBe(false);
+      expect(compiled.searchAlternatives).toEqual([]);
+      expect(compiled.sourceReferenceConditions).toHaveLength(1);
+    });
+  });
+
+  it('merges the claims each search finds, then keeps those whose copy came from a picked provider', async () => {
+    const copy = (resourceType: string, id: string, sourceId: string): FhirResource =>
+      ({
+        resourceType,
+        id,
+        extension: [{ url: SOURCE_IDENTIFIER_SYSTEM, valueReference: { reference: `${resourceType}/${sourceId}` } }],
+      }) as FhirResource;
+    const billedBy = (id: string, reference: string): Claim => claim(id, { provider: { reference } });
+    const search = vi.fn(
+      async ({ resourceType, params }: { resourceType: string; params: { name: string; value: string }[] }) => {
+        const elements = params.find((p) => p.name === '_elements')?.value;
+        const has = (name: string): boolean => params.some((p) => p.name === name);
+        if (resourceType === 'Claim') {
+          if (has('provider:Practitioner.identifier'))
+            return bundleOf([
+              billedBy('by-doc', 'Practitioner/doc-copy'),
+              billedBy('shared-npi', 'Practitioner/other-copy'),
+            ]);
+          if (has('provider:Organization.identifier')) return bundleOf([billedBy('by-org', 'Organization/org-copy')]);
+          return bundleOf([]);
+        }
+        if (elements === 'id,identifier')
+          return bundleOf(resourceType === 'Practitioner' ? [doc('doc-1', '111')] : [org('org-1', '999')]);
+        // The copies the claims point at.
+        return bundleOf(
+          resourceType === 'Practitioner'
+            ? [copy('Practitioner', 'doc-copy', 'doc-1'), copy('Practitioner', 'other-copy', 'doc-9')]
+            : [copy('Organization', 'org-copy', 'org-1')]
+        );
+      }
+    );
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
+    const compiled = await compile(
+      [{ field: 'billingProvider', op: 'anyOf', values: [value('doc-1'), value('org-1')] }],
+      oystehr
+    );
+
+    const { claims: kept, incomplete } = await scanMatchingClaims({ oystehr, params: {}, compiled });
+
+    const claimScans = search.mock.calls.filter(([arg]) => arg.resourceType === 'Claim');
+    expect(claimScans).toHaveLength(2);
+    // shared-npi carries doc-1's NPI but its copy came from another provider, so the check drops it.
+    expect(kept.map((c) => c.id).sort()).toEqual(['by-doc', 'by-org']);
+    expect(incomplete).toBe(false);
+  });
+});
+
+describe('claimFilterApplication agrees with the compiler', () => {
+  const npiSource = (resourceType: string): FhirResource =>
+    ({ resourceType, id: 'x', identifier: [{ system: FHIR_IDENTIFIER_NPI, value: '111' }] }) as FhirResource;
+  const search = vi.fn(async ({ resourceType }: { resourceType: string }) =>
+    bundleOf(['Practitioner', 'Location'].includes(resourceType) ? [npiSource(resourceType)] : [])
+  );
+  const oystehr = { fhir: { search } } as unknown as Oystehr;
+  const singleValued: ReadonlySet<string> = new Set(CLAIM_SINGLE_VALUED_FILTER_FIELDS);
+  const conditions: ClaimFilterCondition[] = [
+    ...CLAIM_SELECTION_FILTER_FIELDS.flatMap((field) =>
+      (singleValued.has(field) ? (['anyOf', 'noneOf'] as const) : (['anyOf', 'allOf', 'noneOf'] as const)).map(
+        (op) => ({ field, op, values: [value('x')] }) as ClaimFilterCondition
+      )
+    ),
+    ...CLAIM_COMPARISON_FILTER_FIELDS.map((field) => ({ field, op: 'gte', value: 1 }) as ClaimFilterCondition),
+    ...CLAIM_DATE_FILTER_FIELDS.flatMap((field) => [
+      { field, op: 'on', date: '2026-01-01' } as ClaimFilterCondition,
+      { field, op: 'between', from: '2026-01-01', to: '2026-01-31' } as ClaimFilterCondition,
+    ]),
+  ];
+
+  it.each(conditions.map((condition) => [`${condition.field} ${condition.op}`, condition] as const))(
+    '%s',
+    async (_, condition) => {
+      const compiled = await compileClaimFilters({ oystehr, params: { filters: [condition] } });
+      const narrowedBy = compiled.searchParams.some((p) => p.name.endsWith('.identifier'));
+      switch (claimFilterApplication(condition)) {
+        case 'search':
+          expect(hasInMemoryClaimFilters(compiled)).toBe(false);
+          break;
+        case 'narrowed':
+          expect(hasInMemoryClaimFilters(compiled)).toBe(true);
+          expect(narrowedBy).toBe(true);
+          break;
+        case 'memory':
+          expect(hasInMemoryClaimFilters(compiled)).toBe(true);
+          expect(narrowedBy).toBe(false);
+          break;
+      }
+    }
+  );
+});
+
 describe('compileClaimFilters: refused', () => {
   it.each(['payer', 'patient', 'arStage', 'claimType', 'service', 'facility', 'responsibleParty'] as const)(
     'refuses "includes all of" on single-valued %s, even past the schema',
@@ -448,6 +624,8 @@ describe('applyInMemoryClaimFilters', () => {
       oystehr
     );
     expect(compiled.elements.sort()).toEqual(['careTeam', 'facility']);
+    // Compiling read the picked providers for their NPIs; count only the in-memory stage's reads.
+    search.mockClear();
     const { claims: kept } = await applyInMemoryClaimFilters({ oystehr, claims, compiled });
 
     expect(kept.map((c) => c.id)).toEqual(['doc-2']);

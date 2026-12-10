@@ -243,7 +243,8 @@ const claimLastUpdated = (claim: Claim): number => {
   return Number.isNaN(parsed) ? 0 : parsed;
 };
 
-const unionClaimsNewestFirst = (claims: FhirResourceReturnValue<Claim>[]): FhirResourceReturnValue<Claim>[] =>
+// Merges claims several searches matched, each once, the most recently updated first.
+export const unionClaimsNewestFirst = (claims: FhirResourceReturnValue<Claim>[]): FhirResourceReturnValue<Claim>[] =>
   deduplicateUnbundledResources(claims).sort((a, b) => claimLastUpdated(b) - claimLastUpdated(a));
 
 export const CLAIM_SCAN_PAGE_SIZE = 1000;
