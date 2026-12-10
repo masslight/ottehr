@@ -24,18 +24,15 @@ export interface WorkingCopySourceIdentifierBackfillStats {
   examined: number;
   changed: number;
   alreadyIndexed: number;
-  // No source extension, or one still holding an unresolved urn:uuid: nothing to index.
   skippedWithoutSource: number;
   failed: number;
 }
 
-// The copy's source id, when its source extension names a resource that exists on its own.
 export function indexableSourceId(copy: IndexedCopy): string | undefined {
   const sourceId = copySourceId(copy);
   return sourceId && !sourceId.startsWith('urn:uuid:') ? sourceId : undefined;
 }
 
-// The identifiers the copy should have, or undefined when it already has exactly them.
 export function planSourceIdentifiers(copy: IndexedCopy, sourceId: string): Identifier[] | undefined {
   const current = (copy.identifier ?? []).filter(
     (identifier) => identifier.system === WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM
