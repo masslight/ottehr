@@ -2,11 +2,13 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Location, Schedule } from 'fhir/r4b';
 import { TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
 import { UpdateLocationParams } from 'utils/lib/types/api/locations';
 import { RoleType } from 'utils/lib/types/api/user.types';
-import { APIErrorCode, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
+import { APIErrorCode, INVALID_INPUT_ERROR, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { isFhirVersionConflictError } from '../../../shared/errors';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -86,36 +88,53 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     );
   }
 
+  const schedulesToSync = params.timezone
+    ? (
+        await getAllFhirSearchPages<Schedule>(
+          { resourceType: 'Schedule', params: [{ name: 'actor', value: `Location/${params.locationId}` }] },
+          oystehr
+        )
+      ).filter(
+        (schedule) =>
+          schedule.extension?.find((ext) => ext.url === TIMEZONE_EXTENSION_URL)?.valueString !== params.timezone
+      )
+    : [];
+
   let updated: Location;
 
   try {
-    updated = await oystehr.fhir.update<Location>(candidate);
-  } catch (error) {
-    console.error(`Failed to write Location ${params.locationId}:`, error);
-    throw error;
-  }
-
-  if (params.timezone) {
-    const timezone = params.timezone;
-
-    const schedules = await getAllFhirSearchPages<Schedule>(
-      { resourceType: 'Schedule', params: [{ name: 'actor', value: `Location/${params.locationId}` }] },
-      oystehr
-    );
-
-    for (const schedule of schedules) {
-      const current = schedule.extension?.find((ext) => ext.url === TIMEZONE_EXTENSION_URL)?.valueString;
-
-      if (current === timezone) continue;
-
-      await oystehr.fhir.update<Schedule>({
-        ...schedule,
-        extension: [
-          ...(schedule.extension ?? []).filter((ext) => ext.url !== TIMEZONE_EXTENSION_URL),
-          { url: TIMEZONE_EXTENSION_URL, valueString: timezone },
+    if (schedulesToSync.length === 0) {
+      updated = await oystehr.fhir.update<Location>(candidate);
+    } else {
+      const result = await oystehr.fhir.transaction<Location | Schedule>({
+        requests: [
+          { method: 'PUT', url: `/Location/${params.locationId}`, resource: candidate },
+          ...schedulesToSync.map((schedule) => ({
+            method: 'PUT' as const,
+            url: `/Schedule/${schedule.id}`,
+            resource: {
+              ...schedule,
+              extension: [
+                ...(schedule.extension ?? []).filter((ext) => ext.url !== TIMEZONE_EXTENSION_URL),
+                { url: TIMEZONE_EXTENSION_URL, valueString: params.timezone },
+              ],
+            },
+            ifMatch: makeOptimisticLockIfMatchHeader(schedule),
+          })),
         ],
       });
+      const savedLocation = result.entry?.find((entry) => entry.resource?.resourceType === 'Location')?.resource;
+      if (!savedLocation) throw new Error(`Transaction did not return Location ${params.locationId}`);
+      updated = savedLocation as Location;
     }
+  } catch (error) {
+    console.error(`Failed to write Location ${params.locationId}:`, error);
+
+    if (isFhirVersionConflictError(error)) {
+      throw INVALID_INPUT_ERROR('A schedule of this location was changed while saving. Reload the page and try again.');
+    }
+
+    throw error;
   }
 
   if (editsPaymentFields) {
