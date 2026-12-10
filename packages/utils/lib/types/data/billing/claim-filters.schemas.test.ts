@@ -6,6 +6,8 @@ import {
   SearchBillingClaimsInputV2Schema,
 } from './billing.schemas';
 import {
+  CLAIM_PICK_ONLY_FILTER_FIELDS,
+  CLAIM_SINGLE_VALUED_FILTER_FIELDS,
   ClaimFilterConditionSchema,
   isClaimComparisonCondition,
   isClaimDateCondition,
@@ -47,6 +49,33 @@ describe('ClaimFilterConditionSchema', () => {
     expect(
       ClaimFilterConditionSchema.safeParse({ field: 'serviceDate', op: 'between', date: '2026-01-01' }).success
     ).toBe(false);
+  });
+
+  it('refuses "includes all of" on a field a claim has one value for', () => {
+    CLAIM_SINGLE_VALUED_FILTER_FIELDS.forEach((field) => {
+      const values = [{ id: 'a', label: 'A' }];
+      expect(ClaimFilterConditionSchema.safeParse({ field, op: 'allOf', values }).success).toBe(false);
+      expect(ClaimFilterConditionSchema.safeParse({ field, op: 'anyOf', values }).success).toBe(true);
+      expect(ClaimFilterConditionSchema.safeParse({ field, op: 'noneOf', values }).success).toBe(true);
+    });
+    ['tag', 'status', 'cptCode', 'diagnosisCode', 'modifier', 'ndcCode', 'orderingProvider'].forEach((field) =>
+      expect(
+        ClaimFilterConditionSchema.safeParse({ field, op: 'allOf', values: [{ id: 'a', label: 'A' }] }).success
+      ).toBe(true)
+    );
+  });
+
+  it('refuses typed values where they must be chosen from the list', () => {
+    CLAIM_PICK_ONLY_FILTER_FIELDS.forEach((field) =>
+      expect(ClaimFilterConditionSchema.safeParse({ field, op: 'anyOf', values: [{ label: 'Smith' }] }).success).toBe(
+        false
+      )
+    );
+    ['patient', 'responsibleParty', 'tag', 'cptCode', 'diagnosisCode'].forEach((field) =>
+      expect(ClaimFilterConditionSchema.safeParse({ field, op: 'anyOf', values: [{ label: 'Smith' }] }).success).toBe(
+        true
+      )
+    );
   });
 
   it('tells the kinds apart by field', () => {
@@ -153,8 +182,15 @@ describe('legacyClaimSearchParamsToConditions', () => {
   });
 
   it('produces conditions the schema accepts', () => {
-    legacyClaimSearchParamsToConditions({ createdFrom: '2026-01-01', createdTo: '2026-01-31', tag: ['a'] }).forEach(
-      (condition) => expect(ClaimFilterConditionSchema.safeParse(condition).success).toBe(true)
-    );
+    legacyClaimSearchParamsToConditions({
+      createdFrom: '2026-01-01',
+      createdTo: '2026-01-31',
+      tag: ['a', 'b'],
+      tagMatch: 'all',
+      arStage: ['none'],
+      payerId: ['P1'],
+      patientId: ['pt-1'],
+      nonInsurancePayerId: ['nio-1'],
+    }).forEach((condition) => expect(ClaimFilterConditionSchema.safeParse(condition).success).toBe(true));
   });
 });

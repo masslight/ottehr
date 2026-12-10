@@ -495,14 +495,17 @@ describe('search-billing-claims V2 filters', () => {
     expect(response.total).toBe(1);
   });
 
-  it('refuses a filter it cannot apply yet rather than returning every claim', async () => {
+  it('refuses a condition the filter bar cannot offer, before searching', async () => {
     stubSearches([billedClaim('a', 10)]);
 
     await expect(
-      handler(makeInput({ filters: [{ field: 'responsibleParty', op: 'anyOf', values: [{ label: 'Self' }] }] }))
+      handler(makeInput({ filters: [{ field: 'payer', op: 'allOf', values: [{ id: 'P1', label: 'Payer' }] }] }))
+    ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining('allOf') });
+    await expect(
+      handler(makeInput({ filters: [{ field: 'facility', op: 'anyOf', values: [{ label: 'Main St' }] }] }))
     ).rejects.toMatchObject({
       code: APIErrorCode.INVALID_INPUT,
-      message: expect.stringContaining('Responsible Party'),
+      message: expect.stringContaining('chosen from the list'),
     });
     expect(claimSearches()).toHaveLength(0);
   });

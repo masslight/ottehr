@@ -1,5 +1,6 @@
 import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
-import { Claim, ClaimItem, CodeableConcept, FhirResource } from 'fhir/r4b';
+import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, HumanName } from 'fhir/r4b';
+import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
 import {
@@ -10,6 +11,7 @@ import {
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { SearchBillingClaimsInput, SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
 import {
+  CLAIM_SINGLE_VALUED_FILTER_FIELDS,
   ClaimAmountFilterField,
   ClaimComparisonCondition,
   ClaimComparisonFilterOp,
@@ -35,7 +37,8 @@ import {
 import {
   CLAIM_SERVICE_DATE_ELEMENTS,
   claimMatchesServiceDateRange,
-  fetchPrimaryPlanTypes,
+  COVERAGE_PLAN_TYPE_ELEMENTS,
+  fetchPrimaryCoverages,
   getClaimServiceDay,
   scanClaimIds,
   searchClaimsBySearchText,
@@ -114,7 +117,9 @@ export interface CompiledClaimFilters {
   claimMatchers: ClaimMatcher[];
   // Stage 3, cheapest first.
   sourceReferenceConditions: ClaimSourceReferenceCondition[];
+  // Both read the claim's primary coverage.
   planTypeConditions: ClaimSelectionCondition[];
+  responsiblePartyConditions: ClaimSelectionCondition[];
   paymentAmountConditions: ClaimPaymentAmountCondition[];
 }
 
@@ -208,14 +213,13 @@ const conditionCodes = (condition: ClaimSelectionCondition, normalize: (code: st
   ...new Set(condition.values.map((value) => normalize(value.id ?? value.label)).filter(Boolean)),
 ];
 
-// The ids an entity condition matches. Matching typed names isn't supported yet: the value must be
-// one picked from the list.
+// The ids an entity condition matches: its values must be chosen from the list (the schema refuses
+// typed ones; see CLAIM_PICK_ONLY_FILTER_FIELDS).
 const conditionIds = (condition: ClaimSelectionCondition): string[] => {
   const typed = condition.values.find((value) => !value.id);
   if (typed) {
     throw INVALID_INPUT_ERROR(
-      `Filtering ${FIELD_LABELS[condition.field]} by a typed name ("${typed.label}") is not supported yet; ` +
-        'choose one from the list'
+      `${FIELD_LABELS[condition.field]} must be chosen from the list, not typed ("${typed.label}")`
     );
   }
   return [...new Set(condition.values.map((value) => referenceId(value.id) as string))];
@@ -280,6 +284,7 @@ export async function compileClaimFilters({
     claimMatchers: [],
     sourceReferenceConditions: [],
     planTypeConditions: [],
+    responsiblePartyConditions: [],
     paymentAmountConditions: [],
   };
   const elements = new Set<string>();
@@ -304,10 +309,7 @@ export async function compileClaimFilters({
     const allStages: string[] = Object.values(AR_STAGE);
     const stages = codes.filter((code) => code !== AR_STAGE_NONE);
     const wantsNone = codes.includes(AR_STAGE_NONE);
-    if (op === 'allOf') {
-      // A claim has at most one stage, so each value is its own "any of" and they AND together.
-      codes.forEach((code) => pushArStageCondition('anyOf', [code]));
-    } else if (op === 'anyOf') {
+    if (op === 'anyOf') {
       if (wantsNone) {
         // "no AR stage" = no stage tag at all, which can't be ORed with a stage tag. A claim carries
         // at most one stage, so "none or any of the chosen stages" is "none of the other stages".
@@ -366,6 +368,10 @@ export async function compileClaimFilters({
 
   async function compileSelection(condition: ClaimSelectionCondition): Promise<void> {
     const { field, op } = condition;
+    // The schema refuses this; a caller that skipped it mustn't get the "any of" branches below.
+    if (op === 'allOf' && SINGLE_VALUED_FIELDS.has(field)) {
+      throw INVALID_INPUT_ERROR(`${FIELD_LABELS[field]} holds one value per claim, so it can't take "includes all of"`);
+    }
     switch (field) {
       case 'tag':
         return pushTagCondition(
@@ -405,7 +411,6 @@ export async function compileClaimFilters({
           ...new Set(await Promise.all(conditionIds(condition).map((id) => resolvePayerIssuerFilter(oystehr, id)))),
         ];
         if (op === 'anyOf') pushParam('insurer', issuers.join(','));
-        else if (op === 'allOf') issuers.forEach((issuer) => pushParam('insurer', issuer));
         else {
           // Not relying on insurer:not; the claim's insurer reference is the issuer filter value.
           elements.add('insurer');
@@ -434,9 +439,6 @@ export async function compileClaimFilters({
         if (op === 'anyOf') {
           if (ids.length) compiled.searchParams.push(patientSearchParam([...new Set(linked.flat())]));
           if (names.length) pushParam('patient.name', names.join(','));
-        } else if (op === 'allOf') {
-          linked.forEach((linkedIds) => compiled.searchParams.push(patientSearchParam(linkedIds)));
-          names.forEach((name) => pushParam('patient.name', name));
         } else {
           const excluded = new Set(linked.flat());
           elements.add('patient');
@@ -456,7 +458,10 @@ export async function compileClaimFilters({
         compiled.planTypeConditions.push(condition);
         return;
       case 'responsibleParty':
-        throw INVALID_INPUT_ERROR('Filtering by Responsible Party is not supported yet');
+        // The subscriber on the claim's primary coverage, read in stage 3.
+        elements.add('insurance');
+        compiled.responsiblePartyConditions.push(condition);
+        return;
       case 'diagnosisCode': {
         const wanted = conditionCodes(condition, normalizeDiagnosisCode);
         elements.add('diagnosis');
@@ -544,10 +549,13 @@ export const hasInMemoryClaimFilters = (compiled: CompiledClaimFilters): boolean
   compiled.claimMatchers.length > 0 ||
   compiled.sourceReferenceConditions.length > 0 ||
   compiled.planTypeConditions.length > 0 ||
+  compiled.responsiblePartyConditions.length > 0 ||
   compiled.paymentAmountConditions.length > 0;
 
 export const claimMatchesCompiledFilters = (claim: Claim, compiled: CompiledClaimFilters): boolean =>
   compiled.claimMatchers.every((matches) => matches(claim));
+
+const SINGLE_VALUED_FIELDS: ReadonlySet<string> = new Set(CLAIM_SINGLE_VALUED_FILTER_FIELDS);
 
 const SOURCE_REFERENCE_CHUNK_SIZE = 100;
 const SOURCE_REFERENCE_CONCURRENCY = 4;
@@ -647,6 +655,102 @@ async function fetchClaimPaymentAmounts(oystehr: Oystehr, claims: Claim[]): Prom
   );
 }
 
+// The Coverage elements the responsible party is read from: its subscriber, which may be contained.
+const RESPONSIBLE_PARTY_COVERAGE_ELEMENTS = ['subscriber', 'contained'];
+
+// A coverage's subscriber (the responsible party): who it is, and the words of their names.
+interface CoverageSubscriber {
+  // "Patient/abc" or "RelatedPerson/abc"; unset for a subscriber contained in the coverage.
+  reference?: string;
+  nameWords: string[];
+}
+
+const nameWordsOf = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+const humanNameWords = (names: HumanName[] | undefined): string[] =>
+  (names ?? []).flatMap((name) =>
+    [...(name.given ?? []), name.family ?? '', name.text ?? ''].flatMap((part) => nameWordsOf(part))
+  );
+
+// A picked value matches the subscriber by id; a typed one by name, case ignored, every typed word
+// starting a word of one of the subscriber's names ("jon al" matches "Alex Jones").
+export function subscriberMatches(
+  subscriber: CoverageSubscriber | undefined,
+  value: { id?: string; label: string }
+): boolean {
+  if (!subscriber) return false;
+  if (value.id) return !!subscriber.reference && referenceId(subscriber.reference) === referenceId(value.id);
+  const typed = nameWordsOf(value.label);
+  return typed.length > 0 && typed.every((word) => subscriber.nameWords.some((name) => name.startsWith(word)));
+}
+
+/**
+ * The subscriber of each coverage (which must carry subscriber and contained): the patient themself
+ * or a RelatedPerson, read for their names, or one contained in the coverage. A coverage whose
+ * subscriber can't be read is left out.
+ */
+export async function resolveCoverageSubscribers(
+  oystehr: Oystehr,
+  coverages: Coverage[]
+): Promise<Map<Coverage, CoverageSubscriber>> {
+  const idsByType = new Map<'Patient' | 'RelatedPerson', Set<string>>();
+  coverages.forEach((coverage) => {
+    const [type, id, ...rest] = (coverage.subscriber?.reference ?? '').split('/');
+    if ((type === 'Patient' || type === 'RelatedPerson') && id && rest.length === 0) {
+      idsByType.set(type, (idsByType.get(type) ?? new Set()).add(id));
+    }
+  });
+
+  const chunks: { type: 'Patient' | 'RelatedPerson'; ids: string[] }[] = [];
+  idsByType.forEach((ids, type) => {
+    const list = [...ids];
+    for (let start = 0; start < list.length; start += SOURCE_REFERENCE_CHUNK_SIZE) {
+      chunks.push({ type, ids: list.slice(start, start + SOURCE_REFERENCE_CHUNK_SIZE) });
+    }
+  });
+  const people = (
+    await mapWithConcurrency(chunks, SOURCE_REFERENCE_CONCURRENCY, ({ type, ids }) =>
+      getAllFhirSearchPages<FhirResource>(
+        {
+          resourceType: type,
+          params: [
+            { name: '_id', value: ids.join(',') },
+            { name: '_elements', value: 'id,name' },
+          ],
+        },
+        oystehr,
+        ids.length
+      )
+    )
+  ).flat();
+  const namesByReference = new Map(
+    people.map((person) => [
+      `${person.resourceType}/${person.id}`,
+      humanNameWords('name' in person ? (person.name as HumanName[] | undefined) : undefined),
+    ])
+  );
+
+  const subscribers = new Map<Coverage, CoverageSubscriber>();
+  coverages.forEach((coverage) => {
+    const reference = coverage.subscriber?.reference;
+    if (!reference) return;
+    if (reference.startsWith('#')) {
+      const contained = coverage.contained?.find((resource) => resource.id === reference.slice(1));
+      if (contained && 'name' in contained) {
+        subscribers.set(coverage, { nameWords: humanNameWords(contained.name as HumanName[] | undefined) });
+      }
+      return;
+    }
+    const nameWords = namesByReference.get(reference);
+    if (nameWords) subscribers.set(coverage, { reference, nameWords });
+  });
+  return subscribers;
+}
+
 /**
  * Applies the stage 2 matchers and the stage 3 lookups to scanned claims (which must carry
  * `compiled.elements`), keeping their order. `incomplete` reports claims left unchecked because the
@@ -682,16 +786,34 @@ export async function applyInMemoryClaimFilters<T extends Claim>({
     );
   }
 
-  if (kept.length && compiled.planTypeConditions.length) {
-    const planTypeByClaim = await fetchPrimaryPlanTypes({ oystehr, claims: kept });
+  if (kept.length && (compiled.planTypeConditions.length || compiled.responsiblePartyConditions.length)) {
+    const coverageByClaim = await fetchPrimaryCoverages({
+      oystehr,
+      claims: kept,
+      elements: [
+        ...(compiled.planTypeConditions.length ? COVERAGE_PLAN_TYPE_ELEMENTS : []),
+        ...(compiled.responsiblePartyConditions.length ? RESPONSIBLE_PARTY_COVERAGE_ELEMENTS : []),
+      ],
+    });
+    const subscribers = compiled.responsiblePartyConditions.length
+      ? await resolveCoverageSubscribers(oystehr, [...coverageByClaim.values()])
+      : new Map<Coverage, CoverageSubscriber>();
     kept = kept.filter((claim) => {
-      const planType = planTypeByClaim.get(claim);
-      return compiled.planTypeConditions.every((condition) =>
-        matchesSelection(
-          planType ? [planType] : [],
-          condition.op,
-          conditionCodes(condition, (code) => code.trim())
-        )
+      const coverage = coverageByClaim.get(claim);
+      const planType = coverage ? getCoveragePlanType(coverage) : undefined;
+      const subscriber = coverage ? subscribers.get(coverage) : undefined;
+      return (
+        compiled.planTypeConditions.every((condition) =>
+          matchesSelection(
+            planType ? [planType] : [],
+            condition.op,
+            conditionCodes(condition, (code) => code.trim())
+          )
+        ) &&
+        compiled.responsiblePartyConditions.every((condition) => {
+          const matched = condition.values.some((value) => subscriberMatches(subscriber, value));
+          return condition.op === 'noneOf' ? !matched : matched;
+        })
       );
     });
   }

@@ -173,15 +173,9 @@ describe('compileClaimFilters: conditions the server applies', () => {
     expect(paramsNamed(searchParams, '_tag')).toEqual([`${CLAIM_STATUS_TAG_SYSTEMS.arStage}|ottehr-no-claim-matches`]);
   });
 
-  it('pushes payer any/all of down as insurer params', async () => {
-    const { searchParams } = await compile([
-      { field: 'payer', op: 'anyOf', values: [value('P1'), value('P2')] },
-      { field: 'payer', op: 'allOf', values: [value('P3')] },
-    ]);
-    expect(paramsNamed(searchParams, 'insurer')).toEqual([
-      `${getPayerUrl('P1')},${getPayerUrl('P2')}`,
-      getPayerUrl('P3'),
-    ]);
+  it('pushes payer "any of" down as one insurer param', async () => {
+    const { searchParams } = await compile([{ field: 'payer', op: 'anyOf', values: [value('P1'), value('P2')] }]);
+    expect(paramsNamed(searchParams, 'insurer')).toEqual([`${getPayerUrl('P1')},${getPayerUrl('P2')}`]);
   });
 
   it('turns created dates into created params', async () => {
@@ -262,12 +256,15 @@ describe('a kept V1 view turned V2', () => {
   });
 });
 
-describe('compileClaimFilters: refused for now', () => {
-  it('refuses Responsible Party', async () => {
-    await expect(compile([{ field: 'responsibleParty', op: 'anyOf', values: [typed('Self')] }])).rejects.toMatchObject({
-      message: expect.stringContaining('Responsible Party'),
-    });
-  });
+describe('compileClaimFilters: refused', () => {
+  it.each(['payer', 'patient', 'arStage', 'claimType', 'service', 'facility', 'responsibleParty'] as const)(
+    'refuses "includes all of" on single-valued %s, even past the schema',
+    async (field) => {
+      await expect(compile([{ field, op: 'allOf', values: [value('a'), value('b')] }])).rejects.toMatchObject({
+        message: expect.stringContaining('includes all of'),
+      });
+    }
+  );
 
   it.each([
     'payer',
@@ -278,7 +275,7 @@ describe('compileClaimFilters: refused for now', () => {
     'orderingProvider',
   ] as const)('refuses a typed %s name rather than ignoring it', async (field) => {
     await expect(compile([{ field, op: 'anyOf', values: [typed('Smith')] }])).rejects.toMatchObject({
-      message: expect.stringContaining('typed name ("Smith")'),
+      message: expect.stringContaining('must be chosen from the list, not typed ("Smith")'),
     });
   });
 });
@@ -291,15 +288,6 @@ describe('compileClaimFilters: patient', () => {
     const compiled = await compile([{ field: 'patient', op: 'anyOf', values: [typed('Smith'), typed('Jones')] }]);
     expect(hasInMemoryClaimFilters(compiled)).toBe(false);
     expect(paramsNamed(compiled.searchParams, 'patient.name')).toEqual(['Smith,Jones']);
-  });
-
-  it('ANDs each value of "all of", picked or typed', async () => {
-    const { searchParams } = await compile(
-      [{ field: 'patient', op: 'allOf', values: [value('pt-1'), typed('Smith')] }],
-      personSearch()
-    );
-    expect(paramsNamed(searchParams, 'patient')).toEqual(['Patient/pt-1']);
-    expect(paramsNamed(searchParams, 'patient.name')).toEqual(['Smith']);
   });
 
   it('refuses typed names it cannot apply yet', async () => {
@@ -497,6 +485,102 @@ describe('applyInMemoryClaimFilters', () => {
     });
 
     expect(kept.map((c) => c.id)).toEqual(['ppo', 'self-pay']);
+  });
+
+  describe('responsible party', () => {
+    const insured = (id: string, coverage: string): Claim =>
+      claim(id, { insurance: [{ sequence: 1, focal: true, coverage: { reference: `Coverage/${coverage}` } }] });
+    const coverages = [
+      { resourceType: 'Coverage', id: 'cov-self', subscriber: { reference: 'Patient/pt-1' } },
+      { resourceType: 'Coverage', id: 'cov-mom', subscriber: { reference: 'RelatedPerson/rp-1' } },
+      {
+        resourceType: 'Coverage',
+        id: 'cov-contained',
+        subscriber: { reference: '#sub' },
+        contained: [{ resourceType: 'RelatedPerson', id: 'sub', name: [{ given: ['Kim'], family: 'Lee' }] }],
+      },
+    ] as FhirResource[];
+    const people: Record<string, FhirResource[]> = {
+      Patient: [{ resourceType: 'Patient', id: 'pt-1', name: [{ given: ['Alex'], family: 'Jones' }] }],
+      RelatedPerson: [
+        { resourceType: 'RelatedPerson', id: 'rp-1', name: [{ given: ['Maria', 'Ann'], family: 'Jones-Smith' }] },
+      ],
+    } as unknown as Record<string, FhirResource[]>;
+    const claims = [
+      insured('self', 'cov-self'),
+      insured('mom', 'cov-mom'),
+      insured('contained', 'cov-contained'),
+      claim('self-pay'),
+    ];
+    const run = async (
+      condition: ClaimFilterCondition
+    ): Promise<{ ids: string[]; search: ReturnType<typeof vi.fn> }> => {
+      const search = vi.fn(async ({ resourceType }: { resourceType: string }) =>
+        bundleOf(resourceType === 'Coverage' ? coverages : people[resourceType] ?? [])
+      );
+      const oystehr = { fhir: { search } } as unknown as Oystehr;
+      const compiled = await compile([condition], oystehr);
+      const { claims: kept } = await applyInMemoryClaimFilters({ oystehr, claims, compiled });
+      return { ids: kept.map((c) => c.id as string), search };
+    };
+
+    it("matches a typed name against the primary coverage's subscriber, word by word", async () => {
+      expect((await run({ field: 'responsibleParty', op: 'anyOf', values: [typed('jon')] })).ids).toEqual([
+        'self',
+        'mom',
+      ]);
+      expect((await run({ field: 'responsibleParty', op: 'anyOf', values: [typed('Smith, Mar')] })).ids).toEqual([
+        'mom',
+      ]);
+      expect((await run({ field: 'responsibleParty', op: 'anyOf', values: [typed('kim lee')] })).ids).toEqual([
+        'contained',
+      ]);
+    });
+
+    it('matches a picked subscriber by id, and keeps claims without one when excluding', async () => {
+      expect(
+        (await run({ field: 'responsibleParty', op: 'anyOf', values: [value('RelatedPerson/rp-1')] })).ids
+      ).toEqual(['mom']);
+      expect((await run({ field: 'responsibleParty', op: 'noneOf', values: [typed('jones')] })).ids).toEqual([
+        'contained',
+        'self-pay',
+      ]);
+    });
+
+    it('reads the coverage once for plan type and subscriber, and the subscribers by name only', async () => {
+      const search = vi.fn(async ({ resourceType }: { resourceType: string }) =>
+        bundleOf(resourceType === 'Coverage' ? coverages : people[resourceType] ?? [])
+      );
+      const oystehr = { fhir: { search } } as unknown as Oystehr;
+      const compiled = await compile(
+        [
+          { field: 'responsibleParty', op: 'anyOf', values: [typed('jones')] },
+          { field: 'insuranceType', op: 'noneOf', values: [value('MC')] },
+        ],
+        oystehr
+      );
+      await applyInMemoryClaimFilters({ oystehr, claims, compiled });
+
+      const calls = search.mock.calls.map(
+        ([arg]) => arg as { resourceType: string; params: { name: string; value: string }[] }
+      );
+      const coverageReads = calls.filter((call) => call.resourceType === 'Coverage');
+      expect(coverageReads).toHaveLength(1);
+      expect(coverageReads[0].params).toContainEqual({
+        name: '_elements',
+        value: 'id,type,extension,subscriber,contained',
+      });
+      expect(
+        calls
+          .filter((call) => call.resourceType !== 'Coverage')
+          .map((call) => call.resourceType)
+          .sort()
+      ).toEqual(['Patient', 'RelatedPerson']);
+      expect(calls.find((call) => call.resourceType === 'Patient')?.params).toContainEqual({
+        name: '_elements',
+        value: 'id,name',
+      });
+    });
   });
 
   it('filters by payment amounts once the cheaper filters are done', async () => {

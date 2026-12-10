@@ -408,17 +408,19 @@ export const primaryCoverageId = (claim: Pick<Claim, 'insurance'>): string | und
 };
 
 /**
- * The plan type of each claim's primary coverage, keyed by claim. Claim has no search parameter that
- * reaches its coverage, so this reads the coverages the claims point at (which must carry
- * Claim.insurance). A claim with no coverage (self-pay stub) or no plan type is left out.
+ * Each claim's primary coverage, keyed by claim, read with `elements` (id is always read). Claim has
+ * no search parameter that reaches its coverage, so this reads the coverages the claims point at
+ * (which must carry Claim.insurance). A claim with no coverage (self-pay stub) is left out.
  */
-export async function fetchPrimaryPlanTypes<T extends Pick<Claim, 'insurance'>>({
+export async function fetchPrimaryCoverages<T extends Pick<Claim, 'insurance'>>({
   oystehr,
   claims,
+  elements,
 }: {
   oystehr: Oystehr;
   claims: T[];
-}): Promise<Map<T, string>> {
+  elements: string[];
+}): Promise<Map<T, Coverage>> {
   const coverageIds = [...new Set(claims.map(primaryCoverageId).filter((id): id is string => !!id))];
   if (coverageIds.length === 0) return new Map();
 
@@ -426,9 +428,8 @@ export async function fetchPrimaryPlanTypes<T extends Pick<Claim, 'insurance'>>(
   for (let start = 0; start < coverageIds.length; start += PLAN_TYPE_COVERAGE_CHUNK_SIZE) {
     chunks.push(coverageIds.slice(start, start + PLAN_TYPE_COVERAGE_CHUNK_SIZE));
   }
-  // The plan type lives in an extension or a Coverage.type coding (see getCoveragePlanType), and an
-  // extension can't be searched, so read both and decide here. Page through each chunk: _count is
-  // only the page size asked for, so a server returning a smaller page would otherwise drop the rest.
+  // Page through each chunk: _count is only the page size asked for, so a server returning a smaller
+  // page would otherwise drop the rest.
   const coverages = (
     await mapWithConcurrency(chunks, PLAN_TYPE_COVERAGE_CONCURRENCY, (ids) =>
       getAllFhirSearchPages<Coverage>(
@@ -436,7 +437,7 @@ export async function fetchPrimaryPlanTypes<T extends Pick<Claim, 'insurance'>>(
           resourceType: 'Coverage',
           params: [
             { name: '_id', value: ids.join(',') },
-            { name: '_elements', value: 'id,type,extension' },
+            { name: '_elements', value: [...new Set(['id', ...elements])].join(',') },
           ],
         },
         oystehr,
@@ -445,15 +446,32 @@ export async function fetchPrimaryPlanTypes<T extends Pick<Claim, 'insurance'>>(
     )
   ).flat();
 
-  const planTypeByCoverageId = new Map<string, string>();
-  coverages.forEach((coverage) => {
-    const planType = getCoveragePlanType(coverage);
-    if (coverage.id && planType) planTypeByCoverageId.set(coverage.id, planType);
-  });
-  const planTypes = new Map<T, string>();
+  const coverageById = new Map(coverages.filter((c) => !!c.id).map((coverage) => [coverage.id as string, coverage]));
+  const byClaim = new Map<T, Coverage>();
   claims.forEach((claim) => {
     const id = primaryCoverageId(claim);
-    const planType = id ? planTypeByCoverageId.get(id) : undefined;
+    const coverage = id ? coverageById.get(id) : undefined;
+    if (coverage) byClaim.set(claim, coverage);
+  });
+  return byClaim;
+}
+
+// The Coverage elements getCoveragePlanType reads: the plan type lives in an extension or a
+// Coverage.type coding, and an extension can't be searched, so both are read and decided here.
+export const COVERAGE_PLAN_TYPE_ELEMENTS = ['type', 'extension'];
+
+// The plan type of each claim's primary coverage, keyed by claim; claims without one are left out.
+export async function fetchPrimaryPlanTypes<T extends Pick<Claim, 'insurance'>>({
+  oystehr,
+  claims,
+}: {
+  oystehr: Oystehr;
+  claims: T[];
+}): Promise<Map<T, string>> {
+  const coverages = await fetchPrimaryCoverages({ oystehr, claims, elements: COVERAGE_PLAN_TYPE_ELEMENTS });
+  const planTypes = new Map<T, string>();
+  coverages.forEach((coverage, claim) => {
+    const planType = getCoveragePlanType(coverage);
     if (planType) planTypes.set(claim, planType);
   });
   return planTypes;

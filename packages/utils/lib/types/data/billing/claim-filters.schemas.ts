@@ -69,11 +69,63 @@ export const ClaimFilterValueSchema = z.object({
   label: nonEmptyString,
 });
 
-export const ClaimSelectionConditionSchema = z.object({
-  field: z.enum(CLAIM_SELECTION_FILTER_FIELDS),
-  op: z.enum(CLAIM_SELECTION_FILTER_OPS),
-  values: z.array(ClaimFilterValueSchema).min(1),
-});
+// Fields a claim has at most one value for, so "includes all of" isn't offered: with two or more
+// values it could never match.
+export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
+  'payer',
+  'arStage',
+  'claimType',
+  'insuranceType',
+  'service',
+  'patient',
+  'nonInsuranceOrg',
+  'renderingProvider',
+  'billingProvider',
+  'facility',
+  'responsibleParty',
+] as const satisfies readonly ClaimSelectionFilterField[];
+
+// Fields whose values must be chosen from the list (they match by id); the rest also take typed text.
+// Patient is the exception among the entities: a typed patient name is matched (see the claim
+// search), for the claim match search in the ERA dialogs.
+export const CLAIM_PICK_ONLY_FILTER_FIELDS = [
+  'payer',
+  'nonInsuranceOrg',
+  'renderingProvider',
+  'billingProvider',
+  'orderingProvider',
+  'facility',
+] as const satisfies readonly ClaimSelectionFilterField[];
+
+const SINGLE_VALUED_FIELDS: ReadonlySet<string> = new Set(CLAIM_SINGLE_VALUED_FILTER_FIELDS);
+const PICK_ONLY_FIELDS: ReadonlySet<string> = new Set(CLAIM_PICK_ONLY_FILTER_FIELDS);
+
+export const ClaimSelectionConditionSchema = z
+  .object({
+    field: z.enum(CLAIM_SELECTION_FILTER_FIELDS),
+    op: z.enum(CLAIM_SELECTION_FILTER_OPS),
+    values: z.array(ClaimFilterValueSchema).min(1),
+  })
+  .superRefine((condition, ctx) => {
+    if (condition.op === 'allOf' && SINGLE_VALUED_FIELDS.has(condition.field)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `"${condition.field}" holds one value per claim, so it takes "anyOf" or "noneOf", not "allOf"`,
+        path: ['op'],
+      });
+    }
+    if (PICK_ONLY_FIELDS.has(condition.field)) {
+      condition.values.forEach((value, index) => {
+        if (!value.id) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `"${condition.field}" values must be chosen from the list (an id), not typed`,
+            path: ['values', index, 'id'],
+          });
+        }
+      });
+    }
+  });
 
 export const ClaimComparisonConditionSchema = z.object({
   field: z.enum(CLAIM_COMPARISON_FILTER_FIELDS),
