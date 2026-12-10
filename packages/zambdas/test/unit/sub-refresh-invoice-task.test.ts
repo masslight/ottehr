@@ -24,6 +24,7 @@ const mockClinicalClient = {
   },
 };
 const mockGetOrCreateCandidApiClient = vi.fn();
+const mockSendWarning = vi.fn();
 
 vi.mock('../../src/shared/auth', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
@@ -38,6 +39,14 @@ vi.mock('../../src/shared/helpers', async (importOriginal) => {
   return {
     ...actual,
     createClinicalOystehrClient: vi.fn(() => mockClinicalClient),
+  };
+});
+
+vi.mock('../../src/shared/errors', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    sendWarning: (...args: unknown[]) => mockSendWarning(...args),
   };
 });
 
@@ -120,6 +129,7 @@ const runHandler = (task: Task, stored: Task | Task[] = task): Promise<APIGatewa
     body: JSON.stringify(task),
     secrets: {
       PROJECT_ID: 'test-project',
+      ENVIRONMENT: 'test',
     },
   });
 };
@@ -355,9 +365,6 @@ describe('sub-refresh-invoice-task', () => {
         },
       },
     });
-    mockClinicalClient.fhir.search.mockResolvedValue({
-      unbundle: () => [],
-    });
 
     const untaggedTask = billingTask({
       meta: {},
@@ -367,7 +374,50 @@ describe('sub-refresh-invoice-task', () => {
 
     expect(mockGetOrCreateCandidApiClient).toHaveBeenCalled();
     expect(mockZambdaExecute).not.toHaveBeenCalled();
-    expect(JSON.parse(result.body).message).toContain('no Candid inventory record');
+    expect(JSON.parse(result.body).message).toContain('no Candid claim');
+    expect(mockSendWarning).toHaveBeenCalledWith(expect.stringContaining('no claim id'), 'test', { taskId: 'task-1' });
+  });
+
+  it('fails a Candid task whose claim Candid cannot itemize instead of keeping a stale amount', async () => {
+    const itemize = vi.fn().mockResolvedValue({ ok: false, error: {} });
+    mockGetOrCreateCandidApiClient.mockResolvedValue({ patientAr: { v1: { itemize } } });
+
+    const candidTask = billingTask({
+      meta: { versionId: '7' },
+      identifier: undefined,
+      input: [
+        {
+          type: { coding: [{ system: ottehrCodeSystemUrl('invoice-task-input'), code: 'claimId' }] },
+          valueString: 'candid-claim-1',
+        },
+      ],
+    });
+    const result = await runHandler(candidTask);
+
+    expect(JSON.parse(result.body).message).toContain('no Candid claim');
+    expect(patchedOperations()).toEqual([{ op: 'replace', path: '/status', value: 'failed' }]);
+  });
+
+  it('refreshes a Candid task from its stored claim id without listing the inventory', async () => {
+    const itemize = vi.fn().mockResolvedValue({ ok: true, body: { patientBalanceCents: 1234 } });
+    const listInventory = vi.fn();
+    mockGetOrCreateCandidApiClient.mockResolvedValue({ patientAr: { v1: { itemize, listInventory } } });
+
+    const candidTask = billingTask({
+      meta: { versionId: '7' },
+      identifier: undefined,
+      input: [
+        {
+          type: { coding: [{ system: ottehrCodeSystemUrl('invoice-task-input'), code: 'claimId' }] },
+          valueString: 'candid-claim-1',
+        },
+      ],
+    });
+    await runHandler(candidTask);
+
+    expect(itemize).toHaveBeenCalledWith('candid-claim-1');
+    expect(listInventory).not.toHaveBeenCalled();
+    expect(patchedInputEntry('amountCents')?.valueString).toBe('1234');
   });
 
   it('accepts a billing task whose dueDate is in the past', async () => {
