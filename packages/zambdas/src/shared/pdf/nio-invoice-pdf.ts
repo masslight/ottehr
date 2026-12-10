@@ -179,6 +179,8 @@ const drawLeft = (pdfClient: PdfClient, text: string, style: TextStyle, left: nu
   });
 };
 
+// Right-aligns one line. The left edge comes from the text width, so the text never wraps —
+// callers wrap text to their column first when it could be wider than the space available.
 const drawRight = (pdfClient: PdfClient, text: string, style: TextStyle, right: number): void => {
   const left = right - pdfClient.getTextDimensions(text, style).width;
   drawLeft(pdfClient, text, style, left, right + WRAP_SAFETY);
@@ -227,15 +229,19 @@ const drawHeader = (pdfClient: PdfClient, styles: PdfStyles, data: NioInvoicePdf
   const top = pdfClient.getY();
 
   drawLogo(pdfClient, logo, right, top);
-  pdfClient.setY(top - lineHeightOf(textStyles.issuerName));
-  drawLines(
-    pdfClient,
-    [
-      { text: data.issuer.name, style: textStyles.issuerName },
-      ...formatInvoiceAddressLines(data.issuer.address).map((text) => ({ text, style: textStyles.meta })),
-    ],
-    (text, style) => drawRight(pdfClient, text, style, right)
+  // Branding wraps to the right-hand column so a wide issuer name or address can't run into Bill To.
+  const brandingLines = [
+    { text: data.issuer.name, style: textStyles.issuerName },
+    ...formatInvoiceAddressLines(data.issuer.address).map((text) => ({ text, style: textStyles.meta })),
+  ].flatMap(({ text, style }) =>
+    // The split leaves a trailing space on each part, which would push right-aligned text off the edge.
+    splitLongStringToPageSize(text, style.font, style.fontSize, right - middle).map((part) => ({
+      text: part.trimEnd(),
+      style,
+    }))
   );
+  pdfClient.setY(top - lineHeightOf(brandingLines[0].style));
+  drawLines(pdfClient, brandingLines, (text, style) => drawRight(pdfClient, text, style, right));
   // A blank line between the address and the issue date.
   pdfClient.setY(pdfClient.getY() - 2 * lineHeightOf(textStyles.meta));
   drawRight(pdfClient, `Issued on ${formatDateForDisplay(data.issueDate)}`, textStyles.meta, right);
@@ -298,8 +304,8 @@ const drawClaimsTable = (pdfClient: PdfClient, styles: PdfStyles, lines: NioInvo
     pdfClient.getY() - height - breakLineHeight < bottomMargin;
 
   // A cell is a list of lines, each with its own style, so one cell can mix font sizes.
-  const drawRow = (cells: StyledLine[][], isHeader = false): void => {
-    const lineSets = cells.map((cell, column) =>
+  const wrapCells = (cells: StyledLine[][]): StyledLine[][] =>
+    cells.map((cell, column) =>
       cell.flatMap(({ text, style }) =>
         splitLongStringToPageSize(
           text,
@@ -309,8 +315,13 @@ const drawClaimsTable = (pdfClient: PdfClient, styles: PdfStyles, lines: NioInvo
         ).map((part) => ({ text: part, style }))
       )
     );
-    const cellHeights = lineSets.map((set) => set.reduce((sum, { style }) => sum + lineHeightFor(style), 0));
-    const height = Math.max(...cellHeights) + CELL_PADDING_Y * 2;
+  const rowHeightOf = (lineSets: StyledLine[][]): number =>
+    Math.max(...lineSets.map((set) => set.reduce((sum, { style }) => sum + lineHeightFor(style), 0))) +
+    CELL_PADDING_Y * 2;
+
+  const drawRow = (cells: StyledLine[][], isHeader = false): void => {
+    const lineSets = wrapCells(cells);
+    const height = rowHeightOf(lineSets);
     const breakLineHeight = Math.max(...lineSets.flat().map(({ style }) => lineHeightFor(style)));
 
     // drawTextSequential breaks the page itself once a baseline sits within one line of the margin
@@ -391,10 +402,19 @@ const drawClaimsTable = (pdfClient: PdfClient, styles: PdfStyles, lines: NioInvo
     );
     const detailsHeight = details.reduce((sum, { style }) => sum + lineHeightFor(style), 0) + CELL_PADDING_Y * 2;
     const ruleHeight = separate ? VISIT_GAP * 2 + VISIT_RULE_DROP : 0;
+    const rows = serviceRows(line);
+    const firstRowLines = wrapCells(rows[0]);
+    const firstRowHeight = rowHeightOf(firstRowLines);
 
-    // Keep the details block and the first service row starting together on one page. A fresh page
-    // skips the rule: nothing above it to separate from.
-    if (needsNewPage(detailsHeight + ruleHeight, Math.max(...details.map(({ style }) => lineHeightFor(style))))) {
+    // Keep the details block and the first service row starting together on one page: reserve the
+    // taller of the two so drawRow's own break can't strand the details behind the first row. A
+    // fresh page skips the rule: nothing above it to separate from.
+    if (
+      needsNewPage(
+        Math.max(detailsHeight, firstRowHeight) + ruleHeight,
+        Math.max(...[...details, ...firstRowLines.flat()].map(({ style }) => lineHeightFor(style)))
+      )
+    ) {
       pdfClient.addNewPage(PDF_CLIENT_STYLES.initialPage);
       drawHeaderRow();
     } else if (separate) {
@@ -420,7 +440,7 @@ const drawClaimsTable = (pdfClient: PdfClient, styles: PdfStyles, lines: NioInvo
 
     pdfClient.setY(groupTop);
     let brokePage = false;
-    serviceRows(line).forEach((row) => {
+    rows.forEach((row) => {
       const before = pdfClient.getY();
       drawRow(row);
       // After a page break Y jumps back up to the top of the new page.

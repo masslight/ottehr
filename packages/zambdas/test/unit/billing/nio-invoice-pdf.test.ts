@@ -8,6 +8,7 @@ import {
 } from '../../../src/shared/pdf/nio-invoice-pdf';
 
 const { drawnText } = vi.hoisted(() => ({ drawnText: [] as string[] }));
+const PAGE_BREAK = '--page-break--';
 
 vi.mock('../../../src/shared/pdf/pdf-utils', async (importActual) => {
   const actual = await importActual<typeof import('../../../src/shared/pdf/pdf-utils')>();
@@ -20,6 +21,10 @@ vi.mock('../../../src/shared/pdf/pdf-utils', async (importActual) => {
         drawStartXPosSpecifiedText: (...call: Parameters<typeof client.drawStartXPosSpecifiedText>) => {
           drawnText.push(call[0]);
           return client.drawStartXPosSpecifiedText(...call);
+        },
+        addNewPage: (...call: Parameters<typeof client.addNewPage>) => {
+          drawnText.push(PAGE_BREAK);
+          return client.addNewPage(...call);
         },
       };
     },
@@ -187,6 +192,48 @@ describe('renderNioInvoicePdf', () => {
     expect(text).toContain('Jordan Pruitt');
     expect(text.filter((value) => value === 'Visit total:')).toHaveLength(60);
     expect(text).toContain('Patient ID: PT-1001');
+  });
+
+  it('keeps the visit details on the same page as the first service row when the row is taller', async () => {
+    const filler = Array.from(
+      { length: 2 },
+      () => 'comprehensive preventive evaluation with extended counseling and coordination of care'
+    ).join(' ');
+    const { document, text } = await render(
+      data({
+        lines: Array.from({ length: 20 }, (_, index) =>
+          line({
+            claimId: `claim-${index}`,
+            patientName: `Patient ${index}`,
+            serviceLines: [
+              { description: `Visit-${index} ${filler}`, unitPriceCents: 18000, quantity: 1, totalCents: 18000 },
+            ],
+          })
+        ),
+      })
+    );
+
+    expect(document.getPageCount()).toBeGreaterThan(1);
+    for (let index = 0; index < 20; index++) {
+      const details = text.indexOf(`Patient ${index}`);
+      const firstServiceLine = text.findIndex(
+        (value) => value === `Visit-${index}` || value.startsWith(`Visit-${index} `)
+      );
+      expect(details).toBeGreaterThanOrEqual(0);
+      expect(firstServiceLine).toBeGreaterThanOrEqual(0);
+      expect(text.slice(Math.min(details, firstServiceLine), Math.max(details, firstServiceLine))).not.toContain(
+        PAGE_BREAK
+      );
+    }
+  });
+
+  it('wraps a wide issuer name and address into the right-hand column instead of across Bill To', async () => {
+    const name = 'Comprehensive Multispecialty Ambulatory Care Partners of Greater Central Texas and Hill Country';
+    const { text } = await render(data({ issuer: { name, address: data().issuer.address } }));
+
+    // The name is too wide for the branding column, so it must be drawn as several wrapped lines.
+    expect(text).not.toContain(name);
+    expect(text.join(' ')).toContain(name);
   });
 
   it('keeps patient details out of the logs', async () => {

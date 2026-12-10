@@ -36,9 +36,11 @@ const ISSUER_SOURCE_LABELS = {
   'billing-provider': 'billing provider',
 } as const;
 
-// Service lines for the invoice. The charge master supplies the CPT description and unit price when it has
-// an entry for the line's CPT code and modifiers, and the line total is quantity x unit price. Otherwise the
-// claim line's total is used and the unit price is that total divided by quantity.
+// Service lines for the invoice. Amounts come from the claim line itself — a biller may have
+// overridden the charge-master price, and the claim's balance was computed from these amounts — so
+// the line total is the claim line's total and the unit price is that total divided by quantity.
+// The charge master supplies only the CPT description when it has an entry for the line's CPT code
+// and modifiers; otherwise the claim line's own display is used.
 const serviceLinesFor = (claim: Claim, chargeMaster: ChargeItemDefinition | undefined): NioInvoicePdfServiceLine[] =>
   (claim.item ?? []).map((line) => {
     const cptValue = readServiceLineProperty(line, 'cptCode');
@@ -46,23 +48,12 @@ const serviceLinesFor = (claim: Claim, chargeMaster: ChargeItemDefinition | unde
     const modifiers = readServiceLineProperty(line, 'modifiers');
     const modifierList = Array.isArray(modifiers) ? modifiers : [];
     let entry = cptCode && chargeMaster ? getChargeMasterEntry(chargeMaster, cptCode, modifierList) : undefined;
-    if (cptCode && chargeMaster && entry?.price == null && modifierList.length) {
+    if (cptCode && chargeMaster && !entry?.description && modifierList.length) {
       // Retry without modifiers, as the rules engine does.
       entry = getChargeMasterEntry(chargeMaster, cptCode, []);
     }
-    const price = entry?.price;
-    const chargeMasterPrice = price != null && Number.isFinite(price) && price >= 0 ? price : undefined;
     const claimDisplay = line.productOrService?.coding?.[0]?.display ?? line.productOrService?.coding?.[0]?.code;
     const quantity = line.quantity?.value && line.quantity.value > 0 ? line.quantity.value : 1;
-    if (chargeMasterPrice != null) {
-      const unitPriceCents = Math.round(chargeMasterPrice * 100);
-      return {
-        description: entry?.description || claimDisplay || '',
-        unitPriceCents,
-        quantity,
-        totalCents: Math.round(unitPriceCents * quantity),
-      };
-    }
     const totalCents = Math.round((line.net?.value ?? 0) * 100);
     return {
       description: entry?.description || claimDisplay || '',
@@ -205,7 +196,7 @@ export async function assembleNioInvoice({
       serviceDate: item.serviceDate,
       facilityName: item.facility,
       serviceLines,
-      // The claim total is the sum of the priced service lines.
+      // The claim total is the sum of its service lines, which carry the claim's own amounts.
       billedCents: serviceLines.length
         ? serviceLines.reduce((sum, serviceLine) => sum + serviceLine.totalCents, 0)
         : Math.round(item.billed * 100),

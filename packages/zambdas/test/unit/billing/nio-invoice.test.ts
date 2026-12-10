@@ -259,7 +259,7 @@ describe('assembleNioInvoice', () => {
     mockFetchActiveClaimInvoices.mockResolvedValue([]);
   });
 
-  it('takes service-line descriptions and prices from the non-insurance charge master', async () => {
+  it('takes service-line descriptions from the charge master and amounts from the claim', async () => {
     const claim = makeClaim({ id: 'claim-1' });
     const oystehr = setup({
       claims: [claim],
@@ -268,14 +268,17 @@ describe('assembleNioInvoice', () => {
 
     const { pdf } = await assemble(oystehr, ['claim-1']);
 
+    // The claim's own amounts drive the money, even when the charge master prices the code
+    // differently: a biller may have overridden the charge-master price, and the claim's balance was
+    // computed from the claim's amounts.
     expect(pdf.lines[0].serviceLines).toEqual([
-      { description: 'Established visit (CM)', unitPriceCents: 15000, quantity: 1, totalCents: 15000 },
+      { description: 'Established visit (CM)', unitPriceCents: 18000, quantity: 1, totalCents: 18000 },
     ]);
-    // The claim's own total still drives the amounts billed.
-    expect(pdf.lines[0].billedCents).toBe(15000);
+    expect(pdf.lines[0].billedCents).toBe(18000);
+    expect(pdf.lines[0].amountCents).toBe(18000);
   });
 
-  it('multiplies the charge master price by quantity and divides the claim total for unpriced lines', async () => {
+  it("divides each claim line's total by its quantity for the unit price", async () => {
     const claim = {
       ...makeClaim({ id: 'claim-1' }),
       item: [
@@ -297,7 +300,7 @@ describe('assembleNioInvoice', () => {
     expect(pdf.lines[0].billedCents).toBe(39000);
   });
 
-  it('prices modifier-specific entries, retries without modifiers, and falls back to the claim line', async () => {
+  it('describes with modifier-specific entries, retries without modifiers, and falls back to the claim line', async () => {
     const claim = {
       ...makeClaim({ id: 'claim-1' }),
       item: [
@@ -319,8 +322,8 @@ describe('assembleNioInvoice', () => {
     const { pdf } = await assemble(oystehr, ['claim-1']);
 
     expect(pdf.lines[0].serviceLines).toEqual([
-      { description: 'Established visit with procedure (CM)', unitPriceCents: 12000, quantity: 1, totalCents: 12000 },
-      { description: 'Established visit (CM)', unitPriceCents: 15000, quantity: 1, totalCents: 15000 },
+      { description: 'Established visit with procedure (CM)', unitPriceCents: 18000, quantity: 1, totalCents: 18000 },
+      { description: 'Established visit (CM)', unitPriceCents: 18000, quantity: 1, totalCents: 18000 },
       { description: 'Strep test', unitPriceCents: 3500, quantity: 1, totalCents: 3500 },
     ]);
   });
