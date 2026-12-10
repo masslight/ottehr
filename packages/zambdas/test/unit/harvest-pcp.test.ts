@@ -1,7 +1,6 @@
 import { Patient, Practitioner, Questionnaire, QuestionnaireResponseItem } from 'fhir/r4b';
 import { mapQuestionnaireAndValueSetsToItemsList } from 'utils/lib/helpers/paperwork/paperwork';
 import { recursiveGroupTransform } from 'utils/lib/helpers/paperwork/validation';
-import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork';
 import { PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
 import { describe, expect, it } from 'vitest';
 import { createMasterRecordPatchOperations, getPCPPatchOps } from '../../src/ehr/shared/harvest';
@@ -233,12 +232,32 @@ describe('getPCPPatchOps PCP states', () => {
 });
 
 describe('patient paperwork "I do not have a Primary Care Physician"', () => {
-  const questionnaire = IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE();
   const pageLinkId = 'primary-care-physician-page';
+  // Inline questionnaire so this describe is not sensitive to per-project questionnaire overlays.
+  // The structure must reflect the in-person intake PCP page: pcp-none as a boolean checkbox, with
+  // enableWhen conditions on each detail field so they are filtered out when pcp-none is true.
+  const questionnaire: Questionnaire = {
+    resourceType: 'Questionnaire',
+    status: 'active',
+    item: [
+      {
+        linkId: pageLinkId,
+        type: 'group',
+        item: [
+          { linkId: 'pcp-none', type: 'boolean' },
+          ...(['pcp-first', 'pcp-last', 'pcp-practice', 'pcp-address', 'pcp-number'] as const).map((linkId) => ({
+            linkId,
+            type: 'string' as const,
+            enableWhen: [{ question: 'pcp-none', operator: '!=' as const, answerBoolean: true }],
+          })),
+        ],
+      },
+    ],
+  };
   const pageItems = mapQuestionnaireAndValueSetsToItemsList(questionnaire.item ?? [], []).find(
     (page) => page.linkId === pageLinkId
   )?.item;
-  if (!pageItems) throw new Error(`expected the ${pageLinkId} page in the intake paperwork`);
+  if (!pageItems) throw new Error(`expected the ${pageLinkId} page`);
 
   const harvestPage = (submitted: QuestionnaireResponseItem[], patient: Patient): ReturnType<typeof getPCPPatchOps> =>
     createMasterRecordPatchOperations(
