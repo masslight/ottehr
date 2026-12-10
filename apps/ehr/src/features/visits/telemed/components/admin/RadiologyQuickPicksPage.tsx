@@ -2,12 +2,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import {
   Box,
-  Button,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Paper,
   Table,
@@ -23,7 +18,8 @@ import {
 import { enqueueSnackbar } from 'notistack';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { confirmDestructive } from 'src/components/dialogs/confirmDialog';
 import { RadiologyQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import {
   useRadiologyQuickPicksQuery,
@@ -35,12 +31,14 @@ const RadiologyQuickPicksPage: React.FC = () => {
   const navigate = useNavigate();
   const [renameTarget, setRenameTarget] = useState<RadiologyQuickPickData | null>(null);
   const [renameName, setRenameName] = useState('');
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
 
   const { data: quickPicks = [], isLoading } = useRadiologyQuickPicksQuery();
   const renameMutation = useRenameRadiologyQuickPickMutation();
   const removeMutation = useRemoveRadiologyQuickPickMutation();
 
   const handleRename = (): void => {
+    setRenameSubmitted(true);
     if (!renameTarget || !renameName.trim()) return;
     renameMutation.mutate(
       { quickPick: renameTarget, newName: renameName.trim() },
@@ -57,8 +55,14 @@ const RadiologyQuickPicksPage: React.FC = () => {
     );
   };
 
-  const handleDelete = (qp: RadiologyQuickPickData): void => {
+  const handleDelete = async (qp: RadiologyQuickPickData): Promise<void> => {
     if (!qp.id) return;
+    const confirmed = await confirmDestructive({
+      title: 'Delete quick pick?',
+      body: `“${qp.name}” will be removed from the quick picks.`,
+      confirmLabel: 'Delete Quick Pick',
+    });
+    if (!confirmed) return;
     removeMutation.mutate(qp.id, {
       onSuccess: () => enqueueSnackbar('Quick pick deleted', { variant: 'success' }),
       onError: (error) => {
@@ -119,25 +123,17 @@ const RadiologyQuickPicksPage: React.FC = () => {
                         onClick={() => {
                           setRenameTarget(qp);
                           setRenameName(qp.name);
+                          setRenameSubmitted(false);
                         }}
                       >
                         <EditIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <ConfirmationDialog
-                      title="Delete Quick Pick"
-                      description={`Delete quick pick "${qp.name}"?`}
-                      response={() => handleDelete(qp)}
-                      actionButtons={{ proceed: { text: 'Delete', color: 'error' }, back: { text: 'Cancel' } }}
-                    >
-                      {(showDialog) => (
-                        <Tooltip title="Delete">
-                          <IconButton size="small" color="error" onClick={showDialog}>
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                    </ConfirmationDialog>
+                    <Tooltip title="Delete">
+                      <IconButton size="small" color="error" onClick={() => void handleDelete(qp)}>
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
                   </TableCell>
                 </TableRow>
               ))}
@@ -146,27 +142,30 @@ const RadiologyQuickPicksPage: React.FC = () => {
         </TableContainer>
       )}
 
-      <Dialog open={!!renameTarget} onClose={() => setRenameTarget(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>Rename Quick Pick</DialogTitle>
-        <DialogContent>
-          <TextField
-            label="Name"
-            fullWidth
-            sx={{ mt: 1 }}
-            value={renameName}
-            onChange={(e) => setRenameName(e.target.value)}
-            autoFocus
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setRenameTarget(null)} disabled={renameMutation.isPending}>
-            Cancel
-          </Button>
-          <Button variant="contained" disabled={!renameName.trim() || renameMutation.isPending} onClick={handleRename}>
-            {renameMutation.isPending ? <CircularProgress size={20} /> : 'Rename'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="form"
+        size="s"
+        open={!!renameTarget}
+        onClose={() => setRenameTarget(null)}
+        title="Rename quick pick"
+        primary={{
+          label: 'Rename',
+          onClick: handleRename,
+          loading: renameMutation.isPending,
+        }}
+        dismiss={{}}
+      >
+        <TextField
+          label="Name"
+          fullWidth
+          sx={{ mt: 1 }}
+          value={renameName}
+          onChange={(e) => setRenameName(e.target.value)}
+          autoFocus
+          error={renameSubmitted && !renameName.trim()}
+          helperText={renameSubmitted && !renameName.trim() ? 'Name is required' : undefined}
+        />
+      </AppDialog>
     </Box>
   );
 };

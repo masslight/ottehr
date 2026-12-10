@@ -39,9 +39,10 @@ test.describe('Custom Folders Admin E2E', () => {
 
     await admin.openCreateDialog();
     await admin.fillFolderName(FOLDER_NAME);
-    // Inline validation surfaces duplicate before the user can submit.
+    // Inline validation surfaces the duplicate; Create stays enabled but does not submit it.
     await expect(admin.validationMessage(/already exists/i)).toBeVisible(DEFAULT_TIMEOUT);
-    await expect(admin.createButton()).toBeDisabled();
+    await admin.createButton().click();
+    await expect(admin.validationMessage(/already exists/i)).toBeVisible(DEFAULT_TIMEOUT);
 
     await admin.cancelDialog();
   });

@@ -18,7 +18,7 @@ import {
 import { enqueueSnackbar } from 'notistack';
 import { BaseSyntheticEvent, FC, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useFormContext, useWatch } from 'react-hook-form';
-import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
+import { confirmDestructive } from 'src/components/dialogs/confirmDialog';
 import { FormTextField } from 'src/components/form/FormTextField';
 import { PhoneInput } from 'src/components/input/PhoneInput';
 import { RoundedButton } from 'src/components/RoundedButton';
@@ -34,6 +34,7 @@ import {
   PACKET_DOCUMENT_LABELS,
   PACKET_DOCUMENT_ORDER,
   PACKET_DOCUMENT_UNAVAILABLE_REASONS,
+  PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
 } from 'utils/lib/types/api/document-packet.types';
 import {
   isReferralEditable,
@@ -46,16 +47,20 @@ import {
   REFERRAL_STATUS_LABELS,
   REFERRAL_URGENCIES,
   REFERRAL_URGENCY_LABELS,
+  ReferralDiagnosis,
   ReferralDTO,
   ReferralEarlierDocument,
 } from 'utils/lib/types/api/referrals/referrals.types';
 import { AddressBookContact } from 'utils/lib/types/data/address-book';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { CloseReferralDialog } from './CloseReferralDialog';
+import { ReferralDiagnosesField } from './ReferralDiagnosesField';
 import { ReferralDocumentsPickerDialog } from './ReferralDocumentsPickerDialog';
 import {
-  faxBlockedReason,
+  deliveryStatusTexts,
+  PriorAuthorizationAnswer,
   ReferralFormValues,
+  sendBlockedReason,
   specialtyTag,
   toReferralFormValues,
   toSaveReferralInput,
@@ -65,6 +70,12 @@ import { usePrintReferralForm } from './usePrintReferralForm';
 
 const SAVE_ERROR = 'Failed to save the referral. Please try again.';
 const RECIPIENT_ERROR = 'Pick a directory contact or add a new one, or clear the field so the patient chooses.';
+
+const PRIOR_AUTHORIZATION_OPTIONS: { value: PriorAuthorizationAnswer; label: string }[] = [
+  { value: '', label: 'Not specified' },
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+];
 
 const requiredText =
   (message: string) =>
@@ -81,6 +92,7 @@ interface ReferralFormProps {
   encounterId?: string;
   appointmentId?: string;
   referral?: ReferralDTO;
+  diagnosisQuickPicks?: ReferralDiagnosis[];
   onSaved?: (referral: ReferralDTO) => void;
   onDiscard?: () => void;
   /** Open the parent's fax dialog for this referral; the parent owns the fax so it outlives this form. */
@@ -123,6 +135,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   encounterId,
   appointmentId,
   referral,
+  diagnosisQuickPicks,
   specialtyOptions,
   onSaved,
   onDiscard,
@@ -153,11 +166,14 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const recipientName = useWatch({ control, name: 'recipientName' });
   const recipientContactId = useWatch({ control, name: 'recipientContactId' });
   const recipientFax = useWatch({ control, name: 'recipientFax' });
+  const recipientEmail = useWatch({ control, name: 'recipientEmail' });
   const earlierDocuments = useWatch({ control, name: 'earlierDocuments' });
+  const includeDocuments = useWatch({ control, name: 'includeDocuments' });
 
   const contactFields = useContactFields({
     organizationName: 'recipientName',
     fax: 'recipientFax',
+    email: 'recipientEmail',
     phone: 'recipientPhone',
   });
   const handleSelect = (contact: AddressBookContact): void => {
@@ -172,6 +188,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     if (recipientContactId && recipientName !== pickedName.current) {
       setValue('recipientContactId', '');
       setValue('recipientFax', '');
+      setValue('recipientEmail', '');
       setValue('recipientPhone', '');
     }
   }, [recipientName, recipientContactId, setValue]);
@@ -182,25 +199,31 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const disabled = !editable || busy;
   const hasRecipient = !!recipientContactId;
   const hasVisit = !!(encounterId ?? referral?.encounterId);
-  const canFax = hasRecipient && !!recipientFax.trim();
+  const sendBlocked = sendBlockedReason(hasRecipient ? { fax: recipientFax, email: recipientEmail } : undefined);
+  const canSend = !sendBlocked;
   const visitAppointmentId = appointmentId ?? referral?.appointmentId;
   const specialtySelectOptions = getSpecialtyTransferSelectOptions(specialtyOptions);
 
-  const { data: packetPreview } = useDocumentPacketPreview(
+  const asksAvailability = hasVisit && editable && !!visitAppointmentId;
+  const { data: packetPreview, isPending: availabilityPending } = useDocumentPacketPreview(
     visitAppointmentId ? { appointmentId: visitAppointmentId } : undefined,
     hasVisit && editable
   );
+  const availabilityLoading = asksAvailability && availabilityPending;
+  const cannotSave = busy || availabilityLoading;
+  const sendsDischargeSummary = includeDocuments.includes('discharge-summary');
   const unavailableDocuments = useMemo(
     () =>
       new Map(
         (packetPreview?.documents ?? []).flatMap((document) => {
           const kind = PACKET_DOCUMENT_ORDER.find((item) => item === document.kind);
-          return kind && !document.available && !document.title
+          const inSummary = document.unavailableReason === PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON;
+          return kind && !document.available && !document.title && (!inSummary || sendsDischargeSummary)
             ? [[kind, document.unavailableReason || PACKET_DOCUMENT_UNAVAILABLE_REASONS[kind]] as const]
             : [];
         })
       ),
-    [packetPreview?.documents]
+    [packetPreview?.documents, sendsDischargeSummary]
   );
 
   const save = async (values: ReferralFormValues): Promise<ReferralDTO | undefined> => {
@@ -245,7 +268,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     });
   };
 
-  const onSendFaxNow = handleSubmit(async (values) => {
+  const onSendNow = handleSubmit(async (values) => {
     const saved = await save(values);
     if (!saved) return;
     onSaved?.(saved);
@@ -277,13 +300,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
     if (savedId) void printReferralForm(savedId);
   };
 
-  const lastFaxText = referral?.lastFax
-    ? referral.lastFax.status === 'failed'
-      ? 'Fax failed, see Fax Logs'
-      : referral.lastFax.status === 'sent'
-      ? `Fax sent ${referral.lastFax.sentAt ? formatDateForDisplay(referral.lastFax.sentAt) : ''}`.trim()
-      : 'Fax pending'
-    : undefined;
+  const deliveryTexts = referral ? deliveryStatusTexts(referral) : [];
 
   return (
     <>
@@ -364,9 +381,25 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
           rules={{ validate: requiredText('Reason for referral is required') }}
           variant="outlined"
           size="small"
+          multiline
+          minRows={2}
           label="Reason for referral"
           disabled={disabled}
           inputProps={{ 'data-testid': dataTestIds.referrals.reason }}
+        />
+
+        <Controller
+          name="diagnoses"
+          control={control}
+          render={({ field: { value, onChange } }) => (
+            <ReferralDiagnosesField
+              value={value}
+              onChange={onChange}
+              quickPicks={diagnosisQuickPicks}
+              disabled={disabled}
+              dataTestId={dataTestIds.referrals.diagnoses}
+            />
+          )}
         />
 
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -424,6 +457,24 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
               ))}
             </FormTextField>
           </Box>
+          <Box sx={{ minWidth: 220 }}>
+            <FormTextField
+              name="priorAuthorizationNeeded"
+              control={control}
+              select
+              variant="outlined"
+              size="small"
+              label="Prior authorization needed"
+              disabled={disabled}
+              data-testid={dataTestIds.referrals.priorAuthorizationNeeded}
+            >
+              {PRIOR_AUTHORIZATION_OPTIONS.map(({ value, label }) => (
+                <MenuItem key={label} value={value}>
+                  {label}
+                </MenuItem>
+              ))}
+            </FormTextField>
+          </Box>
           {hasRecipient && (
             <Controller
               name="responseRequested"
@@ -451,37 +502,46 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
             <Controller
               name="includeDocuments"
               control={control}
-              render={({ field: { value, onChange } }) => (
-                <>
-                  {PACKET_DOCUMENT_ORDER.map((kind) => {
-                    const unavailableReason = unavailableDocuments.get(kind);
-                    const unavailable = unavailableDocuments.has(kind);
-                    return (
-                      <Tooltip key={kind} title={unavailableReason ?? ''}>
-                        <span>
-                          <FormControlLabel
-                            label={PACKET_DOCUMENT_LABELS[kind]}
-                            control={
-                              <Checkbox
-                                checked={value.includes(kind) && !unavailable}
-                                disabled={disabled || unavailable}
-                                onChange={(event) =>
-                                  onChange(
-                                    event.target.checked
-                                      ? PACKET_DOCUMENT_ORDER.filter((item) => item === kind || value.includes(item))
-                                      : value.filter((item) => item !== kind)
-                                  )
-                                }
-                                data-testid={dataTestIds.referrals.includeDocument(kind)}
-                              />
-                            }
-                          />
-                        </span>
-                      </Tooltip>
-                    );
-                  })}
-                </>
-              )}
+              render={({ field: { value, onChange } }) =>
+                availabilityLoading ? (
+                  <Skeleton
+                    variant="rounded"
+                    height={42}
+                    sx={{ flex: 1, maxWidth: 760 }}
+                    data-testid={dataTestIds.referrals.includeDocumentsLoading}
+                  />
+                ) : (
+                  <>
+                    {PACKET_DOCUMENT_ORDER.map((kind) => {
+                      const unavailableReason = unavailableDocuments.get(kind);
+                      const unavailable = unavailableDocuments.has(kind);
+                      return (
+                        <Tooltip key={kind} title={unavailableReason ?? ''}>
+                          <span>
+                            <FormControlLabel
+                              label={PACKET_DOCUMENT_LABELS[kind]}
+                              control={
+                                <Checkbox
+                                  checked={value.includes(kind) && !unavailable}
+                                  disabled={disabled || unavailable}
+                                  onChange={(event) =>
+                                    onChange(
+                                      event.target.checked
+                                        ? PACKET_DOCUMENT_ORDER.filter((item) => item === kind || value.includes(item))
+                                        : value.filter((item) => item !== kind)
+                                    )
+                                  }
+                                  data-testid={dataTestIds.referrals.includeDocument(kind)}
+                                />
+                              }
+                            />
+                          </span>
+                        </Tooltip>
+                      );
+                    })}
+                  </>
+                )
+              }
             />
           </Box>
         )}
@@ -554,11 +614,11 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                 Created {formatDateForDisplay(referral.createdAt)} by {referral.referringProvider.name}
               </Typography>
             )}
-            {lastFaxText && (
-              <Typography variant="body2" color="text.secondary">
-                {lastFaxText}
+            {deliveryTexts.map((text) => (
+              <Typography key={text} variant="body2" color="text.secondary">
+                {text}
               </Typography>
-            )}
+            ))}
             {referral?.givenToPatientAt && (
               <Typography variant="body2" color="text.secondary">
                 Given to patient {formatDateForDisplay(referral.givenToPatientAt)}
@@ -586,23 +646,30 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
               >
                 Close
               </RoundedButton>
-              <ConfirmationDialog
-                title="Cancel this referral?"
-                description="The referral is taken off the list and nothing is sent."
-                response={onCancelReferral}
-                actionButtons={{ proceed: { text: 'Cancel referral', color: 'error', loading: busy } }}
+              <RoundedButton
+                color="error"
+                disabled={busy}
+                onClick={() => {
+                  void confirmDestructive({
+                    title: 'Cancel this referral?',
+                    body: 'The referral is taken off the list and nothing is sent.',
+                    confirmLabel: 'Cancel Referral',
+                    // "Cancel" beside "Cancel Referral" would read as the same action.
+                    cancelLabel: 'Keep Referral',
+                  }).then(async (confirmed) => {
+                    if (!confirmed) return;
+                    try {
+                      await onCancelReferral();
+                    } catch (error: unknown) {
+                      console.error(error);
+                      enqueueSnackbar('Failed to cancel the referral. Please try again.', { variant: 'error' });
+                    }
+                  });
+                }}
+                data-testid={dataTestIds.referrals.cancelButton}
               >
-                {(showDialog) => (
-                  <RoundedButton
-                    color="error"
-                    disabled={busy}
-                    onClick={showDialog}
-                    data-testid={dataTestIds.referrals.cancelButton}
-                  >
-                    Cancel
-                  </RoundedButton>
-                )}
-              </ConfirmationDialog>
+                Cancel
+              </RoundedButton>
             </>
           )}
           {!editable && savedId ? (
@@ -616,35 +683,39 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                   Discard
                 </RoundedButton>
               )}
-              <RoundedButton disabled={busy} onClick={onPreview} data-testid={dataTestIds.referrals.previewButton}>
+              <RoundedButton
+                disabled={cannotSave}
+                onClick={onPreview}
+                data-testid={dataTestIds.referrals.previewButton}
+              >
                 Preview form
               </RoundedButton>
               <RoundedButton
                 loading={saveMutation.isPending}
-                disabled={busy}
+                disabled={cannotSave}
                 onClick={onSave}
                 data-testid={dataTestIds.referrals.saveButton}
               >
                 Save
               </RoundedButton>
               <ButtonGroup variant="contained" sx={{ boxShadow: 'none' }}>
-                <Tooltip title={faxBlockedReason(hasRecipient, recipientFax)}>
+                <Tooltip title={sendBlocked}>
                   <span>
                     <Button
                       variant="contained"
-                      disabled={busy || !canFax}
-                      onClick={onSendFaxNow}
+                      disabled={cannotSave || !canSend}
+                      onClick={onSendNow}
                       data-testid={dataTestIds.referrals.sendFaxButton}
                       sx={{ borderRadius: '100px', textTransform: 'none' }}
                     >
-                      Fax
+                      Send
                     </Button>
                   </span>
                 </Tooltip>
                 <Button
                   variant="contained"
                   size="small"
-                  disabled={busy}
+                  disabled={cannotSave}
                   onClick={(event) => setSendMenuAnchor(event.currentTarget)}
                   data-testid={dataTestIds.referrals.sendMenuButton}
                   sx={{ borderRadius: '100px' }}
@@ -663,7 +734,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
                   Add to discharge paperwork
                 </MenuItem>
               </Menu>
-              {savedId && !canFax && (
+              {savedId && !canSend && (
                 <Link
                   component="button"
                   type="button"

@@ -8,6 +8,7 @@ import {
   makeOutboundDeliveryOutput,
 } from 'utils/lib/fhir/outbound-delivery';
 import { PROJECT_WEBSITE } from 'utils/lib/ottehr-config/branding';
+import { OutboundDeliveryAttemptData } from 'utils/lib/types/api/action-logs.types';
 import { DOCUMENT_LINK_AUDIENCE } from 'utils/lib/types/api/document-link.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockSecrets, createMockZambdaInput } from './validate-request-parameters/helpers';
@@ -50,7 +51,7 @@ const secrets = {
 };
 const secretKey = new TextEncoder().encode(secrets.DOCUMENT_LINK_SECRET);
 
-const emailAttempt = (over: Partial<Task> = {}): Task => ({
+const emailAttempt = (over: Partial<Task> = {}, data: Partial<OutboundDeliveryAttemptData> = {}): Task => ({
   ...makeOutboundDeliveryAttempt({
     channel: 'email',
     patientId: 'patient-1',
@@ -64,6 +65,7 @@ const emailAttempt = (over: Partial<Task> = {}): Task => ({
     senderOrganizationReference: 'Organization/org-1',
     senderId: 'user-1',
     senderDisplay: 'Sam Stone',
+    ...data,
   }),
   id: 'attempt-1',
   status: 'completed',
@@ -209,6 +211,26 @@ describe('open-document-link', () => {
     // Nothing about the document is handed out on an expired link.
     expect(mockFhirGet).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'DocumentReference' }));
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps a re-sent referral link on its referral, at the version first sent', async () => {
+    mockFhirGet.mockImplementation(async ({ resourceType }: { resourceType: string }) => {
+      if (resourceType === 'Task') {
+        return emailAttempt({}, { basedOnReference: 'ServiceRequest/referral-1', basedOnVersionId: '3' });
+      }
+      throw new Error(`unexpected get ${resourceType}`);
+    });
+
+    const output = await call(await expiredToken());
+
+    expect(output).toEqual({ status: 'expired', resent: true });
+    expect(mockSendDocumentLinkEmailAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentAttemptId: 'attempt-1',
+        basedOnReference: 'ServiceRequest/referral-1',
+        basedOnVersionId: '3',
+      })
+    );
   });
 
   it('records who opened the link when the gateway forwards the caller', async () => {

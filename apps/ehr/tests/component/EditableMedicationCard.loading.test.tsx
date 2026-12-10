@@ -81,14 +81,6 @@ vi.mock('../../src/features/admin/inventory/inventory.queries', () => ({
   useInventoryLotsOnHand: () => ({ data: undefined }),
 }));
 
-vi.mock('../../src/components/dialogs/DeleteDialog', () => ({
-  default: () => <div />,
-}));
-
-vi.mock('../../src/features/visits/in-person/components/InPersonModal', () => ({
-  InPersonModal: () => <div />,
-}));
-
 vi.mock('../../src/features/visits/in-person/components/medication-administration/InteractionAlertsDialog', () => ({
   InteractionAlertsDialog: () => <div />,
 }));
@@ -330,7 +322,7 @@ describe('EditableMedicationCard', () => {
       await user.click(screen.getByRole('button', { name: 'Save as quick pick' }));
 
       const nameInput = await screen.findByRole('combobox', { name: 'Quick Pick Name' });
-      expect(screen.getByText('Add to Quick Picks')).toBeInTheDocument();
+      expect(screen.getByText('Add to quick picks')).toBeInTheDocument();
       expect(screen.queryByText('Or overwrite an existing quick pick:')).not.toBeInTheDocument();
 
       await user.click(nameInput);

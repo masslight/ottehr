@@ -1,0 +1,75 @@
+{
+  "id": "features-a/useDeleteCommonLabOrderDialog",
+  "status": "ok",
+  "title": "Delete lab order",
+  "source": "apps/ehr/src/features/common/useDeleteCommonLabOrderDialog.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "External labs / in-house labs order tables → delete (trash) icon on an order row",
+  "notes": "The hook is called from a minimal host (its real callers are the lab-order list hooks); the dialog JSX is the hook’s own. Default locale strings, order in a not-yet-sent state (no extra \"already sent\" warning).",
+  "shot": "features-a__useDeleteCommonLabOrderDialog.png",
+  "full": "features-a__useDeleteCommonLabOrderDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 332,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete Lab Order",
+      "isDialogTitle": true,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "space-between",
+      "padding": "8px 24px 16px",
+      "labels": [
+        "Keep",
+        "Delete Order"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Keep",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "50px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 34
+      },
+      {
+        "label": "Delete Order",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "50px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 449
+      }
+    ]
+  },
+  "unmatched": []
+}

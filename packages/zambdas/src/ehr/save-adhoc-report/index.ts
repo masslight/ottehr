@@ -21,7 +21,7 @@ const ZAMBDA_NAME = 'save-adhoc-report';
 let m2mToken: string;
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  const { reportId, definition, secrets } = validateRequestParameters(input);
+  const { reportId, definition, roles, secrets } = validateRequestParameters(input);
 
   await requireUserWithRole(getUserToken(input), secrets, AD_HOC_REPORT_EDIT_ROLES);
 
@@ -35,7 +35,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     throw FHIR_RESOURCE_NOT_FOUND('Basic');
   }
 
-  const resource = makeSavedAdHocReportBasic(definition);
+  const resource = makeSavedAdHocReportBasic(definition, roles);
   const saved = reportId
     ? await oystehr.fhir.update<Basic>({ ...resource, id: reportId })
     : await oystehr.fhir.create<Basic>(resource);

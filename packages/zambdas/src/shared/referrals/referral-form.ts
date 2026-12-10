@@ -17,7 +17,7 @@ import { createReferralFormPDF } from '../pdf/referral-form-pdf';
 import { mapReferralRecipient, withReferralFax } from './recipient';
 import { findReferralDocuments } from './referral-documents';
 
-export const REFERRAL_FORM_TEMPLATE_VERSION = 1;
+export const REFERRAL_FORM_TEMPLATE_VERSION = 2;
 
 export interface ReferralFormDocument {
   documentReference: DocumentReference;

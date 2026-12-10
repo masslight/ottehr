@@ -27,6 +27,7 @@ export const INVOICE_HOSTED_URL_EXTENSION_URL = 'https://fhir.ottehr.com/billing
 export const INVOICE_UNCOLLECTIBLE_EXTENSION_URL = 'https://fhir.ottehr.com/billing/invoice-uncollectible';
 export const INVOICE_NUMBER_IDENTIFIER_SYSTEM = 'https://fhir.ottehr.com/billing/invoice-number';
 export const BILLING_INVOICE_IDEMPOTENCY_KEY_SYSTEM = ottehrIdentifierSystem('billing-invoice-idempotency-key');
+export const BILLING_INVOICE_STATEMENT_TASK_IDENTIFIER_SYSTEM = ottehrIdentifierSystem('billing-invoice-statement');
 export const INVOICE_PAYMENT_EXTENSION_URL = 'https://fhir.ottehr.com/billing/invoice-payment';
 export const INVOICE_PAYMENT_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/invoice-payment-id';
 // On the contained PaymentReconciliation of an invoice payment, for every payment method.

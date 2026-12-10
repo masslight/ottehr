@@ -31,24 +31,30 @@ describe('InviteParticipant blank text', () => {
     inviteParticipant.mockReset();
   });
 
-  it.each(['First Name', 'Last Name', 'Phone'])(
-    'keeps Send Invite disabled for a whitespace-only %s',
-    async (blank) => {
-      const user = userEvent.setup();
-      renderDialog();
+  it.each([
+    ['First Name', 'First name is required'],
+    ['Last Name', 'Last name is required'],
+    ['Phone', 'Phone is required'],
+  ])('rejects a whitespace-only %s on submit without inviting', async (blank, message) => {
+    const user = userEvent.setup();
+    renderDialog();
 
-      await fill(user, {
-        'First Name': 'Jane',
-        'Last Name': 'Doe',
-        Phone: '2025550143',
-        Email: 'jane@example.com',
-        [blank]: '',
-      });
-      await user.type(screen.getByLabelText(new RegExp(`^${blank}`)), '   ');
+    await fill(user, {
+      'First Name': 'Jane',
+      'Last Name': 'Doe',
+      Phone: '2025550143',
+      Email: 'jane@example.com',
+      [blank]: '',
+    });
+    await user.type(screen.getByLabelText(new RegExp(`^${blank}`)), '   ');
 
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Send Invite' })).toBeDisabled());
-    }
-  );
+    const send = screen.getByRole('button', { name: 'Send Invite' });
+    expect(send).toBeEnabled();
+    await user.click(send);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(inviteParticipant).not.toHaveBeenCalled();
+  });
 
   it('enables Send Invite when every field has text', async () => {
     const user = userEvent.setup();

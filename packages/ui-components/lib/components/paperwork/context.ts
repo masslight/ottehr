@@ -39,6 +39,7 @@ export interface PaperworkComponentHelpers {
   getInsuranceCardSuggestions:
     | ((input: CardSuggestionsInput) => Promise<GetInsuranceCardSuggestionsResponse>)
     | undefined;
+  clearInsuranceCardSuggestions?: (input: Pick<CardSuggestionsInput, 'appointmentID' | 'cardSlot'>) => void;
   /** FileInput (photo ID front) */
   getPhotoIdSuggestions: ((input: CardSuggestionsInput) => Promise<GetPhotoIdSuggestionsResponse>) | undefined;
   /** AiInterview */

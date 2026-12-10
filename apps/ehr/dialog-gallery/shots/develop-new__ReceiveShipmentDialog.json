@@ -1,0 +1,75 @@
+{
+  "id": "develop-new/ReceiveShipmentDialog",
+  "status": "ok",
+  "title": "Receive a shipment into inventory",
+  "source": "apps/ehr/src/features/admin/inventory/ReceiveShipmentDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Admin → Inventory → \"Receive Shipment\"; also Admin → In-house medications → medication → \"Receive Shipment\"",
+  "notes": "Opened via its `open` prop. NDC, manufacturer and vendor prefilled from a mocked last-received lot; the FDA NDC lookup is mocked as a match.",
+  "shot": "develop-new__ReceiveShipmentDialog.png",
+  "full": "develop-new__ReceiveShipmentDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 530,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Receive shipment",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Receive Vials"
+      ]
+    },
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Receive Vials",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 756
+      }
+    ]
+  },
+  "unmatched": []
+}

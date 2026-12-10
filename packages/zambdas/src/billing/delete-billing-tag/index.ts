@@ -7,7 +7,7 @@ import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
-import { countClaimsByTag, createBillingClient, isSystemTag, TAG_CODE_SYSTEM } from '../shared';
+import { countTagUsage, createBillingClient, isSystemTag, TAG_CODE_SYSTEM } from '../shared';
 
 export type DeleteBillingTagParams = ValidatedZambdaInput<typeof DeleteBillingTagInputSchema>;
 
@@ -39,12 +39,12 @@ export async function performEffect(oystehr: Oystehr, params: DeleteBillingTagPa
 
   const tagName = tag.code?.text ?? '';
   if (tagName) {
-    const usage = (await countClaimsByTag(oystehr, [tagName])).get(tagName);
+    const usage = (await countTagUsage(oystehr, [tagName])).get(tagName);
     if (usage === undefined) {
       throw INVALID_INPUT_ERROR('Unable to verify tag usage — FHIR server did not return a total count');
     }
     if (usage > 0) {
-      throw INVALID_INPUT_ERROR('Cannot delete tag — it is associated with one or more claims');
+      throw INVALID_INPUT_ERROR('Cannot delete tag — it is associated with one or more claims or ERAs');
     }
   }
 

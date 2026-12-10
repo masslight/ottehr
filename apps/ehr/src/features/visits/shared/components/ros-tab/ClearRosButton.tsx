@@ -19,6 +19,7 @@ export const ClearRosButton: FC = () => {
   return (
     <ClearChartSectionButton
       label="Clear ROS"
+      dialogTitle="Clear ROS"
       sectionName="Review of Systems"
       disabled={selected.length === 0 || isLoading || isSelectionPending}
       dataTestId={dataTestIds.reviewOfSystemsPage.clearRosButton}

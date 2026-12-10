@@ -1,0 +1,16 @@
+{
+  "id": "visits-b/ApplyTemplate.create.validation",
+  "status": "error",
+  "title": "Save note as template (name missing)",
+  "source": "apps/ehr/src/features/visits/shared/components/templates/ApplyTemplate.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit → template picker (\"Select condition\") → \"+ Add or Update Template From Note\" (admins only)",
+  "route": "/in-person/appt-1/review-and-sign",
+  "routePath": "/in-person/:id/*",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "error": "Unable to find an element with the text: Save note as template. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  >\n    <div\n      class=\"MuiBox-root css-19midj6\"\n    >\n      <div\n        class=\"MuiAutocomplete-root MuiAutocomplete-hasPopupIcon css-13agolj-MuiAutocomplete-root\"\n      >\n        <div\n          class=\"MuiFormControl-root MuiFormControl-fullWidth MuiTextField-root css-cmpglg-MuiFormControl-root-MuiTextField-root\"\n        >\n          <label\n            class=\"MuiFormLabel-root MuiInputLabel-root MuiInputLabel-formControl MuiInputLabel-animated MuiInputLabel-outlined MuiFormLabel-colorPrimary MuiInputLabel-root MuiInputLabel-formControl MuiInputLabel-animated MuiInputLabel-outlined css-5cyu1o-MuiFormLabel-root-MuiInputLabel-root\"\n            data-shrink=\"false\"\n            for=\"template-select\"\n            id=\"template-select-label\"\n          >\n            Select condition\n          </label>\n          <div\n            class=\"MuiInputBase-root MuiOutlinedInput-root MuiInputBase-colorPrimary MuiInputBase-fullWidth MuiInputBase-formControl MuiInputBase-adornedEnd MuiAutocomplete-inputRoot css-1eqlwdt-MuiInputBase-root-MuiOutlinedInput-root\"\n          >\n            <input\n              aria-autocomplete=\"list\"\n              aria-expanded=\"false\"\n           ",
+  "logs": [
+    "[gallery] story failed TestingLibraryElementError: Unable to find an element with the text: Save note as template. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  >\n    <div\n      cl"
+  ]
+}

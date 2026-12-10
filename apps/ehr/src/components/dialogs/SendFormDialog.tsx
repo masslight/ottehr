@@ -3,12 +3,7 @@ import SendIcon from '@mui/icons-material/Send';
 import {
   Autocomplete,
   Box,
-  Button,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   MenuItem,
   TextField,
@@ -18,6 +13,7 @@ import {
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo, useState } from 'react';
 import { sendPatientForm } from 'src/api/api';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { usePracticeManagedQuestionnaires } from 'src/features/visits/telemed/hooks/usePracticeManagedQuestionnaires';
 import { useApiClients } from 'src/hooks/useAppClients';
 import {
@@ -55,6 +51,7 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
   const [selectedId, setSelectedId] = useState('');
   const [questionnaireResponseId, setQuestionnaireResponseId] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const { active, isLoading: loading, error: loadError } = usePracticeManagedQuestionnaires();
   const [formType, setFormType] = useState<FormPlacement>(placement);
@@ -73,6 +70,7 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
   }, [formUrl]);
 
   const handleSend = useCallback(async () => {
+    setSubmitted(true);
     if (!oystehrZambda || !selectedId) return;
 
     setSending(true);
@@ -98,108 +96,125 @@ export const SendFormDialog: FC<SendFormDialogProps> = ({
     setSelectedId('');
     setQuestionnaireResponseId(undefined);
     setFormType(placement);
+    setSubmitted(false);
   };
 
+  const formMissing = submitted && !selectedId;
+  // Nothing can be chosen while the forms are loading or after they failed to load.
+  const formsUnavailable = loading || Boolean(loadError);
+
   return (
-    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{onFillOut ? 'Add Form' : 'Send Form to Patient'}</DialogTitle>
-      <DialogContent>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {onFillOut
-            ? 'Select a form to fill out now, or to send to the patient via SMS.'
-            : 'Select a form to send to the patient via SMS.'}
-        </Typography>
-        <TextField
-          select
-          size="small"
-          fullWidth
-          label="Form type"
-          value={formType}
-          onChange={(e) => {
-            setFormType(e.target.value as FormPlacement);
-            setSelectedId('');
-          }}
-          disabled={sending}
-          sx={{ mb: 2 }}
-        >
-          {FORM_PLACEMENTS.map((value) => (
-            <MenuItem key={value} value={value}>
-              {FORM_PLACEMENT_LABELS[value]}
-            </MenuItem>
-          ))}
-        </TextField>
-        {loading ? (
-          <CircularProgress size={24} />
-        ) : loadError ? (
-          <Typography color="error">Could not load forms. Close and reopen to retry.</Typography>
-        ) : questionnaires.length === 0 ? (
+    <AppDialog
+      variant="form"
+      size="s"
+      open={open}
+      onClose={handleClose}
+      title={onFillOut ? 'Add form' : 'Send form to patient'}
+      busy={sending}
+      {...(questionnaireResponseId
+        ? { dismiss: { label: 'Close' } }
+        : {
+            actions: onFillOut
+              ? [
+                  {
+                    label: 'Fill Out Now',
+                    onClick: () => {
+                      setSubmitted(true);
+                      if (!selectedId) return;
+                      onFillOut(selectedId, formType);
+                      handleClose();
+                    },
+                    disabled: formsUnavailable,
+                  },
+                ]
+              : undefined,
+            primary: {
+              label: 'Send via SMS',
+              onClick: handleSend,
+              loading: sending,
+              disabled: formsUnavailable,
+              startIcon: <SendIcon />,
+            },
+          })}
+    >
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        {onFillOut
+          ? 'Select a form to fill out now, or to send to the patient via SMS.'
+          : 'Select a form to send to the patient via SMS.'}
+      </Typography>
+      <TextField
+        select
+        size="small"
+        fullWidth
+        label="Form type"
+        value={formType}
+        onChange={(e) => {
+          setFormType(e.target.value as FormPlacement);
+          setSelectedId('');
+        }}
+        disabled={sending}
+        sx={{ mb: 2 }}
+      >
+        {FORM_PLACEMENTS.map((value) => (
+          <MenuItem key={value} value={value}>
+            {FORM_PLACEMENT_LABELS[value]}
+          </MenuItem>
+        ))}
+      </TextField>
+      {loading ? (
+        <CircularProgress size={24} />
+      ) : loadError ? (
+        <Typography color="error">Could not load forms. Close and reopen to retry.</Typography>
+      ) : questionnaires.length === 0 ? (
+        <>
           <Typography color="text.secondary">No forms of this type yet.</Typography>
-        ) : (
-          <>
-            <Autocomplete
-              size="small"
-              options={questionnaires}
-              getOptionLabel={(opt) => opt.title}
-              isOptionEqualToValue={(opt, val) => opt.id === val.id}
-              value={questionnaires.find((q) => q.id === selectedId) || null}
-              onChange={(_, value) => setSelectedId(value?.id || '')}
-              disabled={sending}
-              autoHighlight
-              renderInput={(params) => <TextField {...params} label="Form" placeholder="Type to filter…" />}
-            />
-            {formUrl && (
-              <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
-                <TextField
-                  size="small"
-                  fullWidth
-                  value={formUrl}
-                  InputProps={{
-                    readOnly: true,
-                    sx: { fontSize: 12, fontFamily: 'monospace' },
-                  }}
-                />
-                <Tooltip title="Copy URL">
-                  <IconButton size="small" onClick={handleCopyUrl}>
-                    <ContentCopyIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-              </Box>
+          {formMissing && (
+            <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+              Select a form
+            </Typography>
+          )}
+        </>
+      ) : (
+        <>
+          <Autocomplete
+            size="small"
+            options={questionnaires}
+            getOptionLabel={(opt) => opt.title}
+            isOptionEqualToValue={(opt, val) => opt.id === val.id}
+            value={questionnaires.find((q) => q.id === selectedId) || null}
+            onChange={(_, value) => setSelectedId(value?.id || '')}
+            disabled={sending}
+            autoHighlight
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Form"
+                placeholder="Type to filter…"
+                error={formMissing}
+                helperText={formMissing ? 'Select a form' : undefined}
+              />
             )}
-          </>
-        )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        {questionnaireResponseId ? (
-          <Button onClick={handleClose}>Close</Button>
-        ) : (
-          <Box>
-            <Button onClick={handleClose} disabled={sending}>
-              Cancel
-            </Button>
-            {onFillOut && (
-              <Button
-                variant="outlined"
-                onClick={() => {
-                  onFillOut(selectedId, formType);
-                  handleClose();
+          />
+          {formUrl && (
+            <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+              <TextField
+                size="small"
+                fullWidth
+                value={formUrl}
+                InputProps={{
+                  readOnly: true,
+                  sx: { fontSize: 12, fontFamily: 'monospace' },
                 }}
-                disabled={!selectedId || sending || loading}
-                sx={{ mr: 1 }}
-              >
-                Fill out now
-              </Button>
-            )}
-            <Button
-              variant="contained"
-              onClick={handleSend}
-              disabled={!selectedId || sending || loading}
-              startIcon={sending ? <CircularProgress size={16} /> : <SendIcon />}
-            >
-              Send via SMS
-            </Button>
-          </Box>
-        )}
-      </DialogActions>
-    </Dialog>
+              />
+              <Tooltip title="Copy URL">
+                <IconButton size="small" onClick={handleCopyUrl}>
+                  <ContentCopyIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          )}
+        </>
+      )}
+    </AppDialog>
   );
 };

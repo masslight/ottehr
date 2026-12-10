@@ -39,9 +39,9 @@ import { otherColors } from 'utils/lib/theme/billing-palette';
 import { formatNdcForDisplay, X12_ADJUSTMENT_GROUP_CODE } from 'utils/lib/types/data/billing/billing.constants';
 import { ClaimDetailResponse, ClaimRemit, ClaimRemitAdjustment } from 'utils/lib/types/data/billing/billing.types';
 import { carcDescription, PATIENT_RESP_CARC, X12_ADJUSTMENT_GROUP_LABELS } from 'utils/lib/types/data/billing/carc';
+import { adjustmentCode, isAdverseRemitStatus } from 'utils/lib/types/data/billing/era';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { formatPatientResp } from '../../constants/claimStatus';
-import { adjustmentCode, isAdverseRemitStatus } from '../../constants/era';
 import {
   adjustmentColumn,
   claimPayerNames,

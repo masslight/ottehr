@@ -1,0 +1,57 @@
+{
+  "id": "develop-new-b/SupportChatModal.complete",
+  "status": "ok",
+  "title": "Support chat — complete the request",
+  "source": "apps/ehr/src/features/support-chat/components/SupportChatModal.tsx",
+  "base": "MUI Dialog",
+  "kind": "other",
+  "where": "Tasks → a patient request task → Complete",
+  "notes": "Kept as is: the same chat window, deliberately not migrated to AppDialog (same component on both sides), in completing mode (optional closing message to the patient). Conversation is mocked.",
+  "shot": "develop-new-b__SupportChatModal.complete.png",
+  "full": "develop-new-b__SupportChatModal.complete.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 718,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Complete the requestPrescription Refill — Maya Thompson",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "20px 24px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Complete",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 739
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,9 @@ vi.mock('src/features/visits/telemed/components/admin/admin.queries', () => ({
 }));
 
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
+
+const confirmDestructive = vi.hoisted(() => vi.fn());
+vi.mock('src/components/dialogs/confirmDialog', () => ({ confirmDestructive }));
 
 import {
   useImmunizationQuickPicksQuery,
@@ -56,17 +59,17 @@ describe('Immunization quick picks admin', () => {
     const confirm = vi.spyOn(window, 'confirm');
     renderPage();
 
+    confirmDestructive.mockResolvedValue(false);
     fireEvent.click(screen.getByTitle('Remove'));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Remove Quick Pick')).toBeInTheDocument();
-    expect(within(dialog).getByText('Remove quick pick "Dtap"?')).toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(confirmDestructive).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Remove quick pick?', body: expect.stringContaining('Dtap') })
+      )
+    );
     expect(removeMutate).not.toHaveBeenCalled();
 
+    confirmDestructive.mockResolvedValue(true);
     fireEvent.click(screen.getByTitle('Remove'));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(removeMutate).toHaveBeenCalledWith('qp-dtap', expect.any(Object)));
     expect(removeMutate).toHaveBeenCalledTimes(1);
     expect(confirm).not.toHaveBeenCalled();

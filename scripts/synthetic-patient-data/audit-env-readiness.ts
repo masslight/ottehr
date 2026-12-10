@@ -8,21 +8,20 @@
 //   npx env-cmd -f packages/zambdas/.env/demo.json npx tsx \
 //     scripts/synthetic-patient-data/audit-env-readiness.ts [--env demo]
 
+import { IN_PERSON_LOCATIONS } from './population/archetypes';
 import { arg } from './shared/cli';
-import { createOystehrFromEnv, need, searchAllPages } from './shared/oystehr-client';
+import { findClinicalLocationByName } from './shared/locations';
+import { createOystehrFromEnv, need } from './shared/oystehr-client';
+import { findGlobalTemplateLists } from './shared/templates';
 
 const ENV = arg('--env', 'demo');
 
-const TEMPLATE_CODE_SYSTEMS = [
-  'https://fhir.ottehr.com/CodeSystem/global-template-in-person',
-  'https://fhir.ottehr.com/CodeSystem/global-template-telemed',
-];
 const MED_NAME_SYSTEM = 'virtual-medication-identifier-name-system';
 const IN_HOUSE_LAB_TAG = 'in-house-lab-test-definition';
 
 // What the archetypes reference (from examples/*.json).
 const REQUIRED = {
-  locations: ['Los Angeles', 'New York'],
+  locations: IN_PERSON_LOCATIONS,
   templates: [
     'AOM Right',
     'Abdominal pain (focus on constipation)',
@@ -79,28 +78,26 @@ function report(label: string, want: string[], have: string[]): { ok: number; mi
       .filter((r: any) => r.resourceType === rt) as any[];
 
   // Locations + Schedules
-  const locs = await search('Location', []);
-  const locResult = report('In-person Locations', REQUIRED.locations, locs.map((l: any) => l.name).filter(Boolean));
+  const locs = await Promise.all(REQUIRED.locations.map((ln) => findClinicalLocationByName(o, ln)));
+  const locResult = report(
+    'In-person Locations',
+    REQUIRED.locations,
+    locs.flatMap((l) => (l?.name ? [l.name] : []))
+  );
   let schedOk = true;
-  for (const ln of REQUIRED.locations) {
-    const loc = locs.find((l: any) => l.name === ln);
+  for (const loc of locs) {
     if (loc?.id) {
       const sched = await search('Schedule', [{ name: 'actor', value: `Location/${loc.id}` }]);
       if (!sched.length) {
-        console.log(`     ⚠️  Location "${ln}" has no Schedule — slot booking will fail.`);
+        console.log(`     ⚠️  Location "${loc.name}" has no Schedule — slot booking will fail.`);
         schedOk = false;
       }
     }
   }
   if (schedOk && !locResult.missing.length) console.log('     Schedules: present for both.');
 
-  // Templates — paginate ALL Lists (a common type) and filter by the global-template
-  // code system (not _tag, and not the 300-cap, which both under-count).
-  const allLists = await searchAllPages<any>(o, 'List', []);
-  const tmplTitles = allLists
-    .filter((l: any) => (l.code?.coding ?? []).some((c: any) => TEMPLATE_CODE_SYSTEMS.includes(c.system)))
-    .map((l: any) => l.title);
-  report('Progress-note templates', REQUIRED.templates, tmplTitles.filter(Boolean));
+  const tmplTitles = (await findGlobalTemplateLists(o)).flatMap((l) => (l.title ? [l.title] : []));
+  report('Progress-note templates', REQUIRED.templates, tmplTitles);
 
   // In-house labs
   const labs = await search('ActivityDefinition', [{ name: '_tag', value: IN_HOUSE_LAB_TAG }]);

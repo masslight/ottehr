@@ -1,0 +1,79 @@
+{
+  "id": "visits-b/ScribeRecommendationsPanel.replan",
+  "status": "ok",
+  "title": "AutoChart: replace the suggestions? (plan note again)",
+  "source": "apps/ehr/src/features/visits/shared/components/scribe-recommendations/ScribeRecommendationsPanel.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "Visit → AutoChart panel → \"Plan note\" when a plan is already showing",
+  "route": "/in-person/appt-1/review-and-sign",
+  "routePath": "/in-person/:id/*",
+  "notes": "Scribe store seeded to the \"plan ready\" phase with a narrative (no model call is made); the dialog is opened by clicking the real \"Plan note\" button. The panel behind it shows an empty plan.",
+  "shot": "visits-b__ScribeRecommendationsPanel.replan.png",
+  "full": "visits-b__ScribeRecommendationsPanel.replan.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Replace the suggestions?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Replace"
+      ]
+    },
+    "variant": "confirm",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Replace",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 334
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-vitals/execute"
+  ]
+}

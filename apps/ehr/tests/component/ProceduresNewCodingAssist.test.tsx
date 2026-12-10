@@ -2,7 +2,7 @@ vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehr: und
 vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: undefined }) }));
 vi.mock('@mui/x-date-pickers/AdapterLuxon', () => ({ AdapterLuxon: class AdapterLuxon {} }));
 
-vi.mock('@mui/x-date-pickers-pro', () => ({
+vi.mock('@mui/x-date-pickers', () => ({
   LocalizationProvider: ({ children }: { children: React.ReactNode }) => children,
   TimePicker: ({
     label,

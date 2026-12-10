@@ -1,0 +1,79 @@
+{
+  "id": "dialogs/EditPatientDialog",
+  "status": "ok",
+  "title": "Edit patient information",
+  "source": "apps/ehr/src/components/dialogs/EditPatientDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "In-person / telemed chart → patient information card → edit (pencil)",
+  "route": "/in-person/appt-1/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "Patient comes from a mocked FHIR appointment search; opened via a stand-in button after the patient loads (the real trigger lives in the patient info card). The form is taller than the window, so the dialog scrolls internally; the capture shows the top of the form.",
+  "shot": "dialogs__EditPatientDialog.png",
+  "full": "dialogs__EditPatientDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 836,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Edit patient information",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Save"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 511
+      }
+    ]
+  },
+  "unmatched": [
+    "GET https://mock.invalid/project/user/me"
+  ]
+}

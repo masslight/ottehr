@@ -34,6 +34,7 @@ import { AccountSettingsDialog } from 'src/components/dialogs/AccountSettingsDia
 import { PatientInHouseLabsTab } from 'src/components/PatientInHouseLabsTab';
 import { PatientRadiologyTab } from 'src/components/PatientRadiologyTab';
 import { PatientChatButton } from 'src/features/chat/PatientChatButton';
+import { PatientFlowsheets } from 'src/features/flowsheets/components/PatientFlowsheets';
 import { MedicalRecordDateRangeDialog } from 'src/features/medical-record-export/components/MedicalRecordDateRangeDialog';
 import { PatientNotesButton } from 'src/features/patient-notes/components/PatientNotesButton';
 import { PatientReferralsTab } from 'src/features/referrals/PatientReferralsTab';
@@ -96,6 +97,7 @@ export default function PatientPage(): JSX.Element {
     ...(FEATURE_FLAGS.LAB_ORDERS_ENABLED ? ['labs'] : []),
     ...(FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? ['in-house-labs'] : []),
     ...(FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['radiology'] : []),
+    'flowsheets',
     'referrals',
   ];
   const isVisibleTab = (value: unknown): value is string => typeof value === 'string' && visibleTabs.includes(value);
@@ -501,7 +503,7 @@ export default function PatientPage(): JSX.Element {
 
           <SendDocumentsDialog
             controller={sendDocumentsController}
-            title={sendDocumentsDialog === 'medical-record' ? 'Send Medical Record' : 'Send Patient Docs'}
+            title={sendDocumentsDialog === 'medical-record' ? 'Send medical record' : 'Send patient docs'}
             visits={sendDocumentsDialog === 'patient-docs' ? sendableVisits : undefined}
           />
 
@@ -622,6 +624,14 @@ export default function PatientPage(): JSX.Element {
                       />
                     )}
                     <Tab
+                      value="flowsheets"
+                      label={
+                        <Typography sx={{ textTransform: 'none', fontWeight: 500, fontSize: '14px' }}>
+                          Flowsheets
+                        </Typography>
+                      }
+                    />
+                    <Tab
                       value="referrals"
                       label={
                         <Typography sx={{ textTransform: 'none', fontWeight: 500, fontSize: '14px' }}>
@@ -659,6 +669,9 @@ export default function PatientPage(): JSX.Element {
                     <PatientRadiologyTab patientId={id || ''} />
                   </TabPanel>
                 )}
+                <TabPanel value="flowsheets" sx={{ p: 0 }}>
+                  <PatientFlowsheets patientId={id || ''} />
+                </TabPanel>
                 <TabPanel value="referrals" sx={{ p: 0 }}>
                   <PatientReferralsTab patientId={id || ''} />
                 </TabPanel>

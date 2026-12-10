@@ -20,6 +20,8 @@ import {
   ValueSet,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { LOINC_SYSTEM } from 'utils/lib/fhir/vitals';
+import { hasQuantityRange } from 'utils/lib/helpers/in-house-labs';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_CPT_MODIFIER, EXTENSION_URL_CPT_MODIFIER } from 'utils/lib/helpers/rcm/constants';
 import {
   DEFAULT_OBSERVATION_DEFINITION_CODING,
@@ -571,15 +573,16 @@ const makeQuantitativeDetails = (item: QuantityComponent): ObservationDefinition
   };
 };
 
-const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval => {
+const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval | undefined => {
   if (!item.normalRange) {
     throw new Error(`Cannot make QualifiedInterval for ${JSON.stringify(item)}`);
   }
+  if (!hasQuantityRange(item.normalRange)) return undefined;
   return {
     category: 'reference',
     range: {
-      low: item.normalRange.low !== undefined ? { value: item.normalRange.low } : undefined,
-      high: item.normalRange.high !== undefined ? { value: item.normalRange.high } : undefined,
+      low: { value: item.normalRange.low },
+      high: { value: item.normalRange.high },
     },
   };
 };
@@ -694,16 +697,28 @@ const getUnitForCodeableConceptType = (item: CodeableConceptComponent): Codeable
   return makeUnitCoding(item.unit);
 };
 
+const makeLoincCodings = (loincCodes: string[] | undefined): Coding[] =>
+  (loincCodes ?? []).map((code) => ({ system: LOINC_SYSTEM, code }));
+
+// a result carries the test's in-house and CPT codes plus its own LOINC codes, never the test-level LOINC
+export const makeInHouseObservationCode = (
+  testCode: CodeableConcept,
+  obsDef: ObservationDefinition
+): CodeableConcept => ({
+  ...testCode,
+  coding: [
+    ...(testCode.coding ?? []).filter((coding) => coding.system !== LOINC_SYSTEM),
+    ...(obsDef.code?.coding ?? []).filter((coding) => coding.system === LOINC_SYSTEM),
+  ],
+});
+
 const getComponentObservationDefinition = (
   item: TestItemComponent
 ): { obsDef: ObservationDefinition; contained: (ValueSet | ObservationDefinition)[] } => {
-  const { componentName, loincCode } = item;
+  const { componentName } = item;
 
-  const observationDefCodeCoding = loincCode
-    ? loincCode.map((loincCode) => {
-        return { system: 'http://loinc.org', code: loincCode } as Coding;
-      })
-    : [DEFAULT_OBSERVATION_DEFINITION_CODING];
+  const observationDefCodeCoding = makeLoincCodings(item.loincCode);
+  if (!observationDefCodeCoding.length) observationDefCodeCoding.push(DEFAULT_OBSERVATION_DEFINITION_CODING);
 
   const obsDef: ObservationDefinition = {
     // changing these ids will create a backwards compatibility issue for the results page
@@ -778,7 +793,8 @@ const getComponentObservationDefinition = (
 
     const quantitativeDetails = makeQuantitativeDetails(item);
     if (quantitativeDetails) obsDef.quantitativeDetails = quantitativeDetails;
-    obsDef.qualifiedInterval = [makeQualifiedInterval(item)];
+    const qualifiedInterval = makeQualifiedInterval(item);
+    if (qualifiedInterval) obsDef.qualifiedInterval = [qualifiedInterval];
     obsDef.extension = makeObsDefExtension(item);
     contained.push(obsDef);
   } else if (item.dataType === 'string') {
@@ -821,7 +837,7 @@ function getObservationRequirement(item: AdminInHouseLabItemDefinition): {
   };
 }
 
-function getParticipant(
+export function getParticipant(
   methods: AdminInHouseLabItemDefinition['methods'],
   device: AdminInHouseLabItemDefinition['device']
 ): ActivityDefinition['participant'] {
@@ -959,11 +975,7 @@ export function convertAdminInHouseLabItemDefinitionToActivityDefinition(
             ...(cptCode.modifier ? { extension: [makeCptModifierExtension(cptCode.modifier)] } : {}),
           };
         }),
-        ...(testConfig.loincCode
-          ? testConfig.loincCode.map((loinc): Coding => {
-              return { system: 'http://loinc.org', code: loinc };
-            })
-          : []),
+        ...makeLoincCodings(testConfig.loincCode),
       ],
     },
     title: testConfig.name,
@@ -1025,7 +1037,7 @@ export function parseActivityDefinitionToAdminInHouseLabItemDef(ad: ActivityDefi
 
 function parseLoincCodes(resource: ActivityDefinition | ObservationDefinition): string[] | undefined {
   return resource.code?.coding
-    ?.filter((c) => c.system === 'http://loinc.org')
+    ?.filter((c) => c.system === LOINC_SYSTEM)
     .map((c) => c.code)
     .filter((elm) => elm !== undefined);
 }
@@ -1288,7 +1300,7 @@ function parseQuantityComponent(base: BaseComponent, obsDef: ObservationDefiniti
   );
 
   const unit = unitCoding?.code ?? '';
-  if (low === undefined || high === undefined)
+  if ((low === undefined) !== (high === undefined))
     throw new Error(
       `Unable to parse quantity component for obs def ${obsDef.id}, this was the internal ${JSON.stringify(
         interval
@@ -1303,8 +1315,8 @@ function parseQuantityComponent(base: BaseComponent, obsDef: ObservationDefiniti
     ...base,
     dataType: 'Quantity',
     normalRange: {
-      low,
-      high,
+      ...(low !== undefined ? { low } : {}),
+      ...(high !== undefined ? { high } : {}),
       ...(precision !== undefined ? { precision } : {}),
       unit,
     },

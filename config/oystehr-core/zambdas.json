@@ -383,6 +383,20 @@
       "src": "src/ehr/get-chat-data/index",
       "zip": ".dist/zips/get-chat-data.zip"
     },
+    "SEND-CHAT-MESSAGE": {
+      "name": "send-chat-message",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/send-chat-message/index",
+      "zip": ".dist/zips/send-chat-message.zip"
+    },
+    "MARK-CHAT-MESSAGES-READ": {
+      "name": "mark-chat-messages-read",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/mark-chat-messages-read/index",
+      "zip": ".dist/zips/mark-chat-messages-read.zip"
+    },
     "GET-EMPLOYEES": {
       "name": "get-employees",
       "type": "http_auth",
@@ -1734,6 +1748,13 @@
       "src": "src/ehr/get-practitioner-names/index",
       "zip": ".dist/zips/get-practitioner-names.zip"
     },
+    "GET-ENCOUNTER-BILLING-SUMMARIES": {
+      "name": "get-encounter-billing-summaries",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/get-encounter-billing-summaries/index",
+      "zip": ".dist/zips/get-encounter-billing-summaries.zip"
+    },
     "PATIENT-PAYMENTS-INITIATE-PAYMENT": {
       "name": "patient-payments-terminal-initiate-payment",
       "type": "http_auth",
@@ -1775,6 +1796,13 @@
       "runtime": "nodejs22.x",
       "src": "src/ehr/chart-data/vitals/get-for-list-of-encounters/index",
       "zip": ".dist/zips/get-vitals-for-list-of-encounters.zip"
+    },
+    "GET-FLOWSHEET": {
+      "name": "get-flowsheet",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/get-flowsheet/index",
+      "zip": ".dist/zips/get-flowsheet.zip"
     },
     "CREATE-UPDATE-IMMUNIZATION_ORDER": {
       "name": "create-update-immunization-order",
@@ -2040,6 +2068,13 @@
       "src": "src/ehr/send-billing-outreach-notification/index",
       "zip": ".dist/zips/send-billing-outreach-notification.zip"
     },
+    "GET-BILLING-PATIENT-MESSAGES": {
+      "name": "get-billing-patient-messages",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/get-billing-patient-messages/index",
+      "zip": ".dist/zips/get-billing-patient-messages.zip"
+    },
     "EXPORT-INVOICES": {
       "name": "export-invoices",
       "type": "http_auth",
@@ -2198,6 +2233,13 @@
       "runtime": "nodejs22.x",
       "src": "src/ehr/create-patient/index",
       "zip": ".dist/zips/create-patient.zip"
+    },
+    "CHECK-DUPLICATE-PATIENTS": {
+      "name": "check-duplicate-patients",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/check-duplicate-patients/index",
+      "zip": ".dist/zips/check-duplicate-patients.zip"
     },
     "CREATE-FEE-SCHEDULE": {
       "name": "create-fee-schedule",
@@ -2759,6 +2801,20 @@
       "runtime": "nodejs22.x",
       "src": "src/ehr/progress-note-config/admin-update-progress-note-config/index",
       "zip": ".dist/zips/admin-update-progress-note-config.zip"
+    },
+    "GET-ELIGIBILITY-CONFIG": {
+      "name": "get-eligibility-config",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/eligibility-config/get-eligibility-config/index",
+      "zip": ".dist/zips/get-eligibility-config.zip"
+    },
+    "ADMIN-UPDATE-ELIGIBILITY-CONFIG": {
+      "name": "admin-update-eligibility-config",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/eligibility-config/admin-update-eligibility-config/index",
+      "zip": ".dist/zips/admin-update-eligibility-config.zip"
     },
     "GET-VITALS-ALERT-CONFIG": {
       "name": "get-vitals-alert-config",

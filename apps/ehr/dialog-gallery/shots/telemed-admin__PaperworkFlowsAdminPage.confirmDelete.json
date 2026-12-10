@@ -1,0 +1,75 @@
+{
+  "id": "telemed-admin/PaperworkFlowsAdminPage.confirmDelete",
+  "status": "ok",
+  "title": "Delete paperwork flow",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/paperwork-flows/PaperworkFlowsAdminPage.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Paperwork Flows → delete icon on a row",
+  "notes": "Replaces a native window.confirm(), so there is no \"before\" screenshot.",
+  "shot": "telemed-admin__PaperworkFlowsAdminPage.confirmDelete.png",
+  "full": "telemed-admin__PaperworkFlowsAdminPage.confirmDelete.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete paperwork flow?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Delete Flow"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Delete Flow",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 309
+      }
+    ]
+  },
+  "unmatched": []
+}

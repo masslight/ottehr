@@ -30,7 +30,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 import { deleteInboundFax, fileInboundFax } from 'src/api/api';
-import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { EmployeeSelectInput } from 'src/components/input/EmployeeSelectInput';
 import { SelectInput } from 'src/components/input/SelectInput';
 import { NO_RECIPIENT_LABEL } from 'src/features/referrals/referralForm.helpers';
@@ -87,6 +87,7 @@ export const InboundFaxMatch: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isFiling, setIsFiling] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [error, setError] = useState<string>();
   // Set when the fax is already filed or its task completed: show the PDF read-only with this notice,
   // no match form.
@@ -630,29 +631,33 @@ export const InboundFaxMatch: React.FC = () => {
                         </Typography>
                       )}
                       <Stack direction="row" spacing={2} justifyContent="flex-end">
-                        <ConfirmationDialog
+                        <Button
+                          loading={isDeleting}
+                          variant="outlined"
+                          color="error"
+                          onClick={() => setDeleteDialogOpen(true)}
+                          sx={{ borderRadius: '50px', textTransform: 'none', px: 4 }}
+                        >
+                          Delete
+                        </Button>
+                        <AppDialog
+                          variant="destructive"
+                          open={deleteDialogOpen}
+                          onClose={() => setDeleteDialogOpen(false)}
                           title="Delete inbound fax?"
-                          description={`This will permanently delete the ${pageCount || '?'}-page fax received from ${
-                            senderFaxNumber || 'unknown'
-                          } on ${receivedDate ? formatDate(receivedDate) : 'an unknown date'}. This cannot be undone.`}
-                          response={handleDelete}
-                          actionButtons={{
-                            proceed: { text: 'Delete', color: 'error', loading: isDeleting },
-                            back: { text: 'Cancel' },
+                          primary={{
+                            label: 'Delete Fax',
+                            loading: isDeleting,
+                            onClick: async () => {
+                              await handleDelete();
+                              setDeleteDialogOpen(false);
+                            },
                           }}
                         >
-                          {(showDialog) => (
-                            <Button
-                              loading={isDeleting}
-                              variant="outlined"
-                              color="error"
-                              onClick={showDialog}
-                              sx={{ borderRadius: '50px', textTransform: 'none', px: 4 }}
-                            >
-                              Delete
-                            </Button>
-                          )}
-                        </ConfirmationDialog>
+                          {`This will permanently delete the ${pageCount || '?'}-page fax received from ${
+                            senderFaxNumber || 'unknown'
+                          } on ${receivedDate ? formatDate(receivedDate) : 'an unknown date'}. This cannot be undone.`}
+                        </AppDialog>
                         <Button
                           loading={isFiling}
                           variant="contained"

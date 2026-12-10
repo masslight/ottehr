@@ -128,7 +128,7 @@ const createTask = async (): Promise<Record<string, unknown>> => {
   await choose(/^Category/, 'Other');
   await userEvent.type(screen.getByRole('textbox', { name: /^Title/ }), 'Call back');
   await userEvent.click(screen.getByRole('button', { name: 'pick location' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Create new task' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Create New Task' }));
   expect(createManualTask).toHaveBeenCalledTimes(1);
   return createManualTask.mock.calls[0][0];
 };

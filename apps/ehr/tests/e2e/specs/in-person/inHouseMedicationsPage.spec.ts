@@ -131,9 +131,9 @@
 // const PATIENT_REFUSED = 'Patient refused';
 // const PARTLY_ADMINISTERED = 'Partly Administered';
 // const NOT_ADMINISTERED = 'Not Administered';
-// const MEDICATION_ADMINISTERED_TITLE = 'Medication Administered';
-// const MEDICATION_PARTLY_ADMINISTERED_TITLE = 'Medication Partly Administered';
-// const MEDICATION_NOT_ADMINISTERED_TITLE = 'Medication Not Administered';
+// const MEDICATION_ADMINISTERED_TITLE = 'Medication administered';
+// const MEDICATION_PARTLY_ADMINISTERED_TITLE = 'Medication partly administered';
+// const MEDICATION_NOT_ADMINISTERED_TITLE = 'Medication not administered';
 
 // test.describe.configure({ mode: 'serial' });
 // let page: Page;
@@ -305,7 +305,7 @@
 //   await test.step('Delete the order', async () => {
 //     const inHouseMedicationsPage = await medicationsPage.sideMenu().clickInHouseMedications();
 //     const deleteDialog = await inHouseMedicationsPage.clickDeleteButton(NEW_MEDICATION);
-//     await deleteDialog.verifyTitle('Delete Medication');
+//     await deleteDialog.verifyTitle('Delete medication');
 //     await deleteDialog.verifyMessage('Are you sure you want to delete the medication ' + '"' + NEW_MEDICATION + '"?');
 //     await deleteDialog.clickProceedButton();
 
@@ -328,7 +328,7 @@
 //   await createOrderForAdministration(MEDICATION_FOR_ADMINISTERED, page);
 
 //   const administrationConfirmationDialog = await medicationsPage.medicationDetails().clickAdministeredButton();
-//   await administrationConfirmationDialog.verifyTitle('Medication Administered');
+//   await administrationConfirmationDialog.verifyTitle('Medication administered');
 //   await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
 
 //   await administrationConfirmationDialog.verifyMedication({
@@ -386,7 +386,7 @@
 //   await createOrderForAdministration(MEDICATION_FOR_PARTLY_ADMINISTERED, page);
 
 //   const administrationConfirmationDialog = await medicationsPage.medicationDetails().clickPartlyAdministeredButton();
-//   await administrationConfirmationDialog.verifyTitle('Medication Partly Administered');
+//   await administrationConfirmationDialog.verifyTitle('Medication partly administered');
 //   await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
 
 //   await administrationConfirmationDialog.verifyMedication({
@@ -446,7 +446,7 @@
 //   await createOrderForAdministration(MEDICATION_FOR_NOT_ADMINISTERED, page);
 
 //   const administrationConfirmationDialog = await medicationsPage.medicationDetails().clickNotAdministeredButton();
-//   await administrationConfirmationDialog.verifyTitle('Medication Not Administered');
+//   await administrationConfirmationDialog.verifyTitle('Medication not administered');
 //   await administrationConfirmationDialog.verifyPatientName(resourceHandler.patient);
 
 //   await administrationConfirmationDialog.verifyMedication({
