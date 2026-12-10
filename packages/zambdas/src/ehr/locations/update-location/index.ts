@@ -104,11 +104,18 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   try {
     if (schedulesToSync.length === 0) {
-      updated = await oystehr.fhir.update<Location>(candidate);
+      updated = await oystehr.fhir.update<Location>(candidate, {
+        optimisticLockingVersionId: location.meta?.versionId,
+      });
     } else {
       const result = await oystehr.fhir.transaction<Location | Schedule>({
         requests: [
-          { method: 'PUT', url: `/Location/${params.locationId}`, resource: candidate },
+          {
+            method: 'PUT',
+            url: `/Location/${params.locationId}`,
+            resource: candidate,
+            ifMatch: makeOptimisticLockIfMatchHeader(location),
+          },
           ...schedulesToSync.map((schedule) => ({
             method: 'PUT' as const,
             url: `/Schedule/${schedule.id}`,
@@ -131,7 +138,9 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     console.error(`Failed to write Location ${params.locationId}:`, error);
 
     if (isFhirVersionConflictError(error)) {
-      throw INVALID_INPUT_ERROR('A schedule of this location was changed while saving. Reload the page and try again.');
+      throw INVALID_INPUT_ERROR(
+        'This location or its schedule was changed while saving. Reload the page and try again.'
+      );
     }
 
     throw error;
