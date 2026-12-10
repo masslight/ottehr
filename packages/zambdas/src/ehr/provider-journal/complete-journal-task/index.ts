@@ -57,7 +57,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   // The Tasks page shows Complete only to the task's assignee.
   const callerId = getIdFromReference(user.profile, 'Practitioner');
   if (!callerId || taskOwnerId(task) !== callerId) {
-    throw INVALID_INPUT_ERROR("Only the task's assignee can mark it done");
+    throw INVALID_INPUT_ERROR("Only the task's assignee can complete it");
   }
 
   try {
@@ -67,7 +67,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     );
   } catch (error) {
     if ((error as { code?: number })?.code === 412) {
-      throw CONCURRENT_UPDATE_WITH_MESSAGE('The task was changed by someone else. Reload the journal and try again.');
+      throw CONCURRENT_UPDATE_WITH_MESSAGE('This task was changed by someone else. Refresh the page and try again.');
     }
     if (isForbidden(error)) throw NOT_AUTHORIZED;
     throw error;

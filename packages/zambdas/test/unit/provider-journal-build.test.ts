@@ -671,7 +671,7 @@ describe('buildJournal: task ownership and placement', () => {
     );
     expect(erx.patient).toBeUndefined();
     expect(erx.items[0]).toEqual(
-      expect.objectContaining({ kind: 'erx', label: 'Check eRx notifications', when: 'first notified' })
+      expect.objectContaining({ kind: 'erx', label: 'Check eRX notifications', when: 'first notified' })
     );
   });
 

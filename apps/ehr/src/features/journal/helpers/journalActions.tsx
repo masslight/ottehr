@@ -95,7 +95,7 @@ export const SIDE_BUTTON_ORDER: JournalActionKey[] = [
 
 export const NO_PROGRESS_NOTE_REASON = 'No Progress Note yet';
 export const NOT_A_PROVIDER_REASON = 'Only a provider can take over a visit';
-export const ALREADY_PROVIDER_REASON = "You're already the provider";
+export const ALREADY_PROVIDER_REASON = 'You are already the provider for this chart.';
 
 export const buildJournalActions = (
   ref: JournalRowRef,
@@ -214,9 +214,9 @@ export const buildJournalActions = (
   if (chartVisit) {
     actions.push({
       key: 'rx',
-      label: 'Prescription',
-      tooltip: 'Prescription',
-      icon: sidebarMenuIcons.Prescription,
+      label: 'eRX',
+      tooltip: 'eRX',
+      icon: sidebarMenuIcons['eRX'],
       href: erxUrl(chartVisit),
     });
   }

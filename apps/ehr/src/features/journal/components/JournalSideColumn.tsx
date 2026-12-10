@@ -12,6 +12,7 @@ import {
   JournalRow,
   JournalVisit,
 } from 'utils/lib/types/api/provider-journal.types';
+import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
   countTodayVisits,
@@ -240,10 +241,13 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
     </Box>
   );
 
-  // An item with no patient (an unmatched fax, eRx notifications): the to-do and an Open button.
+  // An item with no patient (an unmatched fax, eRx notifications): the to-do and an Open button
+  // (Match for an unmatched fax, as on the Tasks page).
   if (!patient) {
     const item = row.items[0];
     if (!item) return <Panel>Select a row</Panel>;
+    const buttonLabel =
+      item.kind === 'fax' && item.code === FAX_TASK.code.matchInboundFax && item.communicationId ? 'Match' : 'Open';
     return (
       <Panel>
         <Typography component="h3" sx={{ fontSize: 18, fontWeight: 600, color: 'primary.dark' }}>
@@ -257,7 +261,13 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
         >
           <SideButton
             primary
-            action={{ key: 'record', label: 'Open', tooltip: 'Open', icon: null, href: journalItemLink(item) }}
+            action={{
+              key: 'record',
+              label: buttonLabel,
+              tooltip: buttonLabel,
+              icon: null,
+              href: journalItemLink(item),
+            }}
           />
         </Box>
       </Panel>

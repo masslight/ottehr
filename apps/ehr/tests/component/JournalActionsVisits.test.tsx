@@ -57,7 +57,7 @@ describe('Make me provider and open note', () => {
     const ref = rowRef('td', { patient, visit: mine, visits: [mine], items: [] });
     const own = { ...withTakeOver, myPractitionerId: 'prac-me' };
     expect(byKey(buildJournalActions(ref, 'provider', own), 'progress')?.menu?.[0].disabledReason).toBe(
-      "You're already the provider"
+      'You are already the provider for this chart.'
     );
     const other = { ...withTakeOver, myPractitionerId: 'prac-other' };
     expect(byKey(buildJournalActions(ref, 'provider', other), 'progress')?.menu?.[0].disabledReason).toBeUndefined();
@@ -79,13 +79,13 @@ describe('Make me provider and open note', () => {
   });
 });
 
-describe('Prescription', () => {
+describe('eRX', () => {
   it('opens the eRX page of the visit Progress Note opens, in-person and virtual alike (one chart serves both)', () => {
     const older = visit('old', { start: '2026-11-17T14:00:00Z', status: 'completed' });
     const today = visit('today');
     const rx = byKey(actions('td', { patient, visit: today, visits: [today, older], items: [todo('enc-old')] }), 'rx');
     expect(rx?.href).toBe('/in-person/appt-today/erx');
-    expect(rx?.tooltip).toBe('Prescription');
+    expect(rx?.tooltip).toBe('eRX');
     expect(rx?.disabledReason).toBeUndefined();
     const virtual = visit('tm', { isTelemed: true, status: 'completed' });
     const list = actions('rc', { patient, visits: [virtual], items: [todo('enc-tm')] });

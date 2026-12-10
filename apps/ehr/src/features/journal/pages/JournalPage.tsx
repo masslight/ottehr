@@ -51,7 +51,7 @@ const COLUMN_GAP_PX = 16;
 const TWO_COLUMN_QUERY = `@container (min-width: ${MAIN_MIN_WIDTH + COLUMN_GAP_PX + SIDE_MIN_WIDTH}px)`;
 
 const META_SX = { color: JOURNAL_COLORS.text2, fontSize: '13px' };
-const NOT_ASSIGNED_REASON = 'Not assigned to you. Assign it to yourself on the Tasks page first.';
+const NOT_ASSIGNED_REASON = 'Not assigned to you. Use Assign me on the Tasks page first.';
 /** Recent rows drawn before "+ N more": drawing hundreds at once freezes the page for seconds. */
 const RECENT_FIRST_ROWS = 50;
 const MORE_SX = {
@@ -319,7 +319,7 @@ export const JournalPage = (): ReactElement => {
   } else if (!data || !refs) {
     content = (
       <Typography color="error" sx={{ p: 2 }}>
-        {ownerId ? 'Could not load the journal' : 'No providers or clinicians found'}
+        {ownerId ? 'Could not load the journal. Reload the page to try again.' : 'No providers or clinicians found'}
       </Typography>
     );
   } else {
@@ -338,7 +338,7 @@ export const JournalPage = (): ReactElement => {
       <>
         {nothingMatches && (
           <Box sx={{ color: JOURNAL_COLORS.text2, fontSize: '13.5px', textAlign: 'center', padding: '28px 8px' }}>
-            No match on this journal ·{' '}
+            No matches on this journal ·{' '}
             <Link href={patientsSearchUrl(query)} target="_blank" rel="noopener" sx={{ fontWeight: 500 }}>
               Search all patients
             </Link>
@@ -370,7 +370,7 @@ export const JournalPage = (): ReactElement => {
                   sx={{ ...MORE_SX, border: 0, background: 'none', font: 'inherit' }}
                 >
                   {showMore
-                    ? 'Show fewer'
+                    ? 'Show less'
                     : `+ ${refs.tdd.length} ${refs.td.length ? 'more ' : ''}${
                         refs.tdd.length === 1 ? 'patient' : 'patients'
                       } seen today, nothing to do`}
@@ -390,7 +390,7 @@ export const JournalPage = (): ReactElement => {
                 sx={{ ...MORE_SX, border: 0, background: 'none', font: 'inherit' }}
               >
                 {showAllRecent
-                  ? 'Show fewer'
+                  ? 'Show less'
                   : `+ ${rc.length - RECENT_FIRST_ROWS} more ${
                       rc.length - RECENT_FIRST_ROWS === 1 ? 'patient' : 'patients'
                     } with to-dos`}

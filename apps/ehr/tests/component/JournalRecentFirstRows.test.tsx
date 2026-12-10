@@ -91,7 +91,7 @@ describe('a long Recent list', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '+ 3 more patients with to-dos' }));
     expect(rows()).toBe(53);
-    await userEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show less' }));
     expect(rows()).toBe(50);
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search patients' }), 'number53');

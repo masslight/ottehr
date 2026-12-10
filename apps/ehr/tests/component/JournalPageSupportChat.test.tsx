@@ -120,7 +120,7 @@ describe('JournalPage load error', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('Reply to patient message')).toBeTruthy();
-    expect(screen.queryByText('Could not load the journal')).toBeNull();
+    expect(screen.queryByText('Could not load the journal. Reload the page to try again.')).toBeNull();
     unmount();
 
     data = undefined;
@@ -129,7 +129,7 @@ describe('JournalPage load error', () => {
         <JournalPage />
       </MemoryRouter>
     );
-    expect(screen.getByText('Could not load the journal')).toBeTruthy();
+    expect(screen.getByText('Could not load the journal. Reload the page to try again.')).toBeTruthy();
     isError = false;
   });
 });

@@ -335,13 +335,15 @@ export function taskToJournalItem(
     };
   }
   if (category === FAX_TASK.category) {
+    const faxCode = getCoding(task.code, FAX_TASK.system)?.code;
     return {
       ...base,
       kind: 'fax',
-      label: task.description ?? 'Review fax',
+      // Tasks page wording (useTasks fhirTaskToTask): 'Inbound fax' for an unmatched fax, 'Review fax' for a review fax.
+      label: task.description || (faxCode === FAX_TASK.code.matchInboundFax ? 'Inbound fax' : 'Review fax'),
       when: 'received',
       since: getTaskInputValue(task, FAX_TASK.input.receivedDate) ?? task.authoredOn ?? '',
-      code: getCoding(task.code, FAX_TASK.system)?.code,
+      code: faxCode,
       folderId: getTaskInputValue(task, FAX_TASK.input.folderId),
       communicationId: getTaskInputValue(task, FAX_TASK.input.communicationId),
     };
@@ -350,7 +352,7 @@ export function taskToJournalItem(
     return {
       ...base,
       kind: 'erx',
-      label: 'Check eRx notifications',
+      label: 'Check eRX notifications',
       when: 'first notified',
       since: task.authoredOn ?? '',
     };

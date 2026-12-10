@@ -81,7 +81,7 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
             await completeJournalTask(oystehrZambda, { taskId: task.taskId });
           } catch (error) {
             console.error(error);
-            enqueueSnackbar(`Note saved, but '${task.title ?? task.label}' could not be marked done`, {
+            enqueueSnackbar(`Note saved, but '${task.title ?? task.label}' couldn't be completed`, {
               variant: 'error',
             });
           }
@@ -91,7 +91,12 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
       onClose();
     } catch (error) {
       console.error(error);
-      enqueueSnackbar(`Could not save the ${title}`, { variant: 'error' });
+      enqueueSnackbar(
+        target.mode === 'addendum'
+          ? 'Error during addendum saving. Please try again.'
+          : "Couldn't save the note. Please try again.",
+        { variant: 'error' }
+      );
     } finally {
       setSaving(false);
     }
@@ -116,6 +121,7 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
           required
           error={!!textError}
           helperText={textError}
+          placeholder={target.mode === 'addendum' ? 'Enter addendum...' : 'Enter free form note here...'}
           inputProps={{ 'aria-label': title }}
         />
         {target.mode === 'free-form' &&

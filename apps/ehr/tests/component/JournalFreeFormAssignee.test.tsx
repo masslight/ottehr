@@ -114,7 +114,7 @@ describe('Free Form "Mark … done"', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
     await userEvent.hover(screen.getByText("Mark 'Call about refill' done"));
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'Not assigned to you. Assign it to yourself on the Tasks page first.'
+      'Not assigned to you. Use Assign me on the Tasks page first.'
     );
   });
 

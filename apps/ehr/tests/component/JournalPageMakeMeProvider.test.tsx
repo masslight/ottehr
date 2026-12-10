@@ -92,7 +92,7 @@ describe('JournalPage Make me provider', () => {
     const item = await openMenu('Xavier Benvisit');
     expect(item).toHaveAttribute('aria-disabled', 'true');
     await userEvent.hover(item.parentElement!);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent("You're already the provider");
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('You are already the provider for this chart.');
   });
 
   it("enables it on a colleague's visit", async () => {
