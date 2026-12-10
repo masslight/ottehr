@@ -565,6 +565,33 @@ describe('update-billing-claim removing the primary coverage', () => {
     expect(claimWrite.insurance).toEqual([{ sequence: 1, focal: true, coverage: { reference: 'Coverage/cov-2' } }]);
     expect(claimWrite.insurer).toEqual(promoted);
   });
+
+  it('records no insurer for a promoted coverage that has no payor', async () => {
+    const { oystehr } = prepClient([{ ...coverage, id: 'cov-2', payor: [] }]);
+
+    const insurers = await resolvePromotableInsurers(oystehr, twoCoverageClaim, 'cov-1');
+
+    expect(insurers.size).toBe(0);
+  });
+
+  it('clears Claim.insurer, rather than keeping the removed payer, when the promoted coverage has no payor', async () => {
+    const transaction = vi.fn().mockResolvedValue({ entry: [] });
+    const oystehr = { fhir: { search: vi.fn(), transaction } } as unknown as Oystehr;
+
+    await performEffect(
+      oystehr,
+      {
+        ...removePrimary,
+        claim: { ...twoCoverageClaim, insurer: { reference: getPayerUrl('OLD'), display: 'Removed Payer' } },
+        promotableInsurers: new Map(),
+      },
+      agent
+    );
+
+    const claimWrite = writtenResources(transaction).find((r) => r.resourceType === 'Claim') as Claim;
+    expect(claimWrite.insurance).toEqual([{ sequence: 1, focal: true, coverage: { reference: 'Coverage/cov-2' } }]);
+    expect(claimWrite.insurer).toBeUndefined();
+  });
 });
 
 describe('update-billing-claim concurrent edits', () => {

@@ -138,7 +138,8 @@ export async function prepareClaimUpdate(
 
 // Removing the focal coverage promotes the next one, and Claim.insurer must follow it. The promoted
 // coverage's insurer is read here, before the effect starts writing, so a failed lookup cannot leave
-// behind the working copies the same request creates.
+// behind the working copies the same request creates. A promoted coverage without a payor gets no
+// entry, and the effect then clears Claim.insurer.
 export async function resolvePromotableInsurers(
   oystehr: Oystehr,
   claim: Claim,
@@ -394,9 +395,11 @@ async function attachClaimResources(
       }
       claim.insurance = newInsurance;
       if (focalRemoved) {
-        // Claim.insurer names the focal payer: follow the coverage promoted to primary.
+        // Claim.insurer names the focal payer: follow the coverage promoted to primary. A promoted
+        // coverage with no payor has no insurer to name, so the removed payer must not linger.
         const promotedInsurer = insurerByCoverageRef.get(newInsurance[0].coverage.reference ?? '');
         if (promotedInsurer) claim.insurer = promotedInsurer;
+        else delete claim.insurer;
       }
     }
   }

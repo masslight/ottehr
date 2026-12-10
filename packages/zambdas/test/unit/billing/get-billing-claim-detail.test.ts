@@ -842,52 +842,6 @@ describe('get-billing-claim-detail performEffect: custom insurance organization 
     expect(response.payerName).toBe('Acme Custom Insurance');
     expect(response.payerId).toBe('OTR-ACME');
   });
-
-  it("names the primary payer from the claim's focal coverage, not a stale Claim.insurer", async () => {
-    const coveragePayerOrg = {
-      ...customPayerOrg,
-      id: 'coverage-payer',
-      name: 'Claim Coverage Insurance',
-      identifier: [{ system: CUSTOM_INSURANCE_ORG_ID_SYSTEM, value: 'OTR-COV' }],
-    } as Organization;
-    (fetchClaimGraph as Mock).mockResolvedValue({
-      claim: claimWithCustomInsurer,
-      patient,
-      billingProvider: undefined,
-      serviceFacility: undefined,
-      renderingProvider: undefined,
-      orderingProviders: [],
-      coverages: [
-        {
-          resourceType: 'Coverage',
-          id: 'cov-1',
-          status: 'active',
-          payor: [{ reference: 'Organization/coverage-payer' }],
-        },
-      ],
-      subscribers: [],
-      documentReferences: [],
-    });
-    (resolvePayersByRef as Mock).mockResolvedValue(
-      new Map([
-        [`Organization/${PAYER_ORG_ID}`, customPayerOrg],
-        ['Organization/coverage-payer', coveragePayerOrg],
-      ])
-    );
-
-    const response = await performEffect(
-      makeBillingClient([]),
-      {} as unknown as Oystehr,
-      {
-        claimId: 'claim-1',
-        secrets: {},
-      } as never
-    );
-
-    expect(response.coverageFhirId).toBe('cov-1');
-    expect(response.payerName).toBe('Claim Coverage Insurance');
-    expect(response.payerId).toBe('OTR-COV');
-  });
 });
 
 describe('get-billing-claim-detail performEffect: patient identifiers', () => {

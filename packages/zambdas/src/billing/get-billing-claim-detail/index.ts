@@ -173,12 +173,8 @@ export async function performEffect(
   const writeOffs: ClaimWriteOff[] = writeOffResources.map<ClaimWriteOff>(writeOffFromPaymentNotice);
 
   // Resolve primary, secondary, remit, and insurance payment payers from the Oystehr payer list
-  // The primary payer is the focal coverage's payor, like the other slots, so every payer this
-  // endpoint reports comes from the claim's own coverages; Claim.insurer is only the fallback for a
-  // claim whose focal coverage carries no payor.
-  const primaryPayerRef = coverage?.payor?.[0]?.reference ?? claim.insurer?.reference;
   const payersByRef = await resolvePayersByRef(oystehr, [
-    primaryPayerRef,
+    claim.insurer?.reference,
     secondaryCoverage?.payor?.[0]?.reference,
     tertiaryCoverage?.payor?.[0]?.reference,
     quaternaryCoverage?.payor?.[0]?.reference,
@@ -187,7 +183,7 @@ export async function performEffect(
       (paymentReconciliation) => paymentReconciliation.paymentIssuer?.reference
     ),
   ]);
-  const insurer = primaryPayerRef ? payersByRef.get(primaryPayerRef) : undefined;
+  const insurer = claim.insurer?.reference ? payersByRef.get(claim.insurer.reference) : undefined;
   const payerClaimControlNumber = getPayerClaimControlNumber(claim, 'primary');
   const secondaryInsurer = secondaryCoverage?.payor?.[0]?.reference
     ? payersByRef.get(secondaryCoverage.payor[0].reference)
