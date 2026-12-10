@@ -14,13 +14,13 @@ import {
 } from 'utils/lib/types/api/provider-journal.types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
+  countTodayVisits,
   formatAge,
   formatSeenAgo,
   inProgressLabel,
   isFlaggedReason,
   isInProgress,
   isReadyInToday,
-  isToday,
   itemVisit,
   itemVisits,
   JOURNAL_COLORS,
@@ -282,7 +282,9 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
   const ownItems = row.items.filter((item) => !item.assignedTo);
   const othersItems = row.items.filter((item) => item.assignedTo);
 
-  let meta: string | undefined;
+  // Every Today row (in room, ready, with to-dos, nothing to do) names a second visit today.
+  const todayVisits = section === 'td' || section === 'tdd' ? countTodayVisits(row, now) : 0;
+  let meta: string | undefined = todayVisits > 1 ? `${todayVisits} visits today` : undefined;
   let body: ReactNode;
   if (section === 'np') {
     meta = 'No recent visit';
@@ -321,8 +323,6 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
     (section === 'td' && (isInProgress(row, kind) || isReadyInToday(selected)))
   ) {
     const visit = row.visit;
-    const todayVisits = row.visits.filter((v) => isToday(v.start, now)).length;
-    if (section === 'td' && todayVisits > 1) meta = `${todayVisits} visits today`;
     body = (
       <>
         {visit && visitLine(visit)}
@@ -348,10 +348,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
   } else {
     // Grouped by visit, newest first; to-dos not from a visit (a text) sit on their own at the top.
     const visits = itemVisits({ ...row, items: ownItems });
-    if (section === 'td') {
-      const todayVisits = row.visits.filter((v) => isToday(v.start, now)).length;
-      if (todayVisits > 1) meta = `${todayVisits} visits today`;
-    } else if (row.lastSeen) {
+    if (section !== 'td' && row.lastSeen) {
       meta = `Seen ${formatSeenAgo(row.lastSeen, now)} ago`;
     }
     body = (

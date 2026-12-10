@@ -95,6 +95,10 @@ export const formatSeenAgo = (iso: string, now: DateTime = DateTime.now()): stri
 export const isToday = (iso: string, now: DateTime = DateTime.now()): boolean =>
   DateTime.fromISO(iso).hasSame(now, 'day');
 
+/** The patient's visits today on this journal, leaving out cancelled and no-show ones. */
+export const countTodayVisits = (row: JournalRow, now: DateTime = DateTime.now()): number =>
+  row.visits.filter((v) => isToday(v.start, now) && v.status !== 'cancelled' && v.status !== 'no show').length;
+
 /** "Today 2:30 PM" or "Nov 3 10:20 AM", in the browser's timezone. */
 export const formatVisitLabel = (iso: string, now: DateTime = DateTime.now()): string => {
   const dt = DateTime.fromISO(iso);
