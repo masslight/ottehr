@@ -1,59 +1,60 @@
+import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Communication, Device, Patient, Practitioner, RelatedPerson } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { getMessageFromComm, getMessageHasBeenRead } from 'utils/lib/fhir/chat';
 import { getFirstName, getFullestAvailableName, getLastName } from 'utils/lib/fhir/patient';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
-import { Secrets } from 'utils/lib/secrets';
-import { GetConversationInput } from 'utils/lib/types/api/get-conversation.types';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import {
+  GET_CONVERSATION_DEFAULT_PAGE_SIZE,
+  GetConversationInputSchema,
+  GetConversationPage,
+  GetConversationZambdaOutput,
+  isGetConversationPageRequest,
+} from 'utils/lib/types/api/get-conversation.types';
+import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { getSmsCommunications } from '../../shared/sms-conversation';
+import { getSmsCommunications, getSmsCommunicationsPage, SmsCommunications } from '../../shared/sms-conversation';
 import { ZambdaInput } from '../../shared/types/common';
+import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 
-export interface GetConversationInputValidated extends GetConversationInput {
-  secrets: Secrets;
-}
+type GetConversationParams = ValidatedZambdaInput<typeof GetConversationInputSchema>;
 
-interface ProtoConversationItem {
-  id: string;
-  sender: string;
-  sentWhen: string;
-  content: string;
-  isRead: boolean;
-  isFromPatient: boolean;
-}
-
-interface ConversationItem {
-  id: string;
-  sender: string;
-  sentDay: string;
-  sentTime: string;
-  content: string;
-  isRead: boolean;
-  isFromPatient: boolean;
-}
-
-let oystehrToken: string;
+let m2mToken: string;
 
 export const index = wrapHandler('get-conversation', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  console.group('validateRequestParameters');
-  const validatedParameters = validateRequestParameters(input);
-  const { patientId, timezone, secrets } = validatedParameters;
-  console.groupEnd();
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
+  const params = validateWithSchema(GetConversationInputSchema, input);
+
+  m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, params.secrets);
+
+  return { statusCode: 200, body: JSON.stringify(await performEffect(oystehr, params)) };
+});
+
+export const performEffect = async (
+  oystehr: Oystehr,
+  params: GetConversationParams
+): Promise<GetConversationZambdaOutput | GetConversationPage> => {
+  const { patientId, timezone, before, after, limit = GET_CONVERSATION_DEFAULT_PAGE_SIZE } = params;
+
+  if (!isGetConversationPageRequest(params)) {
+    const messages = toConversationMessages(await getSmsCommunications(patientId, oystehr), timezone);
+    console.log('messages to return: ', messages.length);
+    return messages;
   }
 
-  const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
+  const page = await getSmsCommunicationsPage(patientId, oystehr, after ? { after } : { before, limit });
+  const messages = toConversationMessages(page, timezone);
+  console.log('messages to return: ', messages.length, page.nextCursor ? 'with older messages' : '');
+  return { messages, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
+};
 
-  const { sentMessages, receivedMessages, senders } = await getSmsCommunications(patientId, oystehr);
-
-  console.time('structure_conversation_data');
+const toConversationMessages = (
+  { sentMessages, receivedMessages, senders }: SmsCommunications,
+  timezone: string
+): ConversationMessage[] => {
   const rpMap: Record<string, RelatedPerson> = {};
   const senderMap: Record<string, Device | Practitioner> = {};
   const patientMap: Record<string, Patient> = {};
@@ -71,96 +72,28 @@ export const index = wrapHandler('get-conversation', async (input: ZambdaInput):
     }
   });
 
-  console.log('sent messages found: ', sentMessages.length);
-  console.log('received messages found: ', receivedMessages.length);
-
-  const sentItems: ProtoConversationItem[] = sentMessages.map((comm) => ({
-    id: comm.id ?? '',
-    content: getMessageFromComm(comm),
-    isRead: true,
-    sentWhen: comm.sent ?? '',
-    sender: getSenderNameFromComm(comm, senderMap),
-    isFromPatient: false,
-  }));
-
-  const receivedItems: ProtoConversationItem[] = receivedMessages.map((comm) => ({
-    id: comm.id ?? '',
-    content: getMessageFromComm(comm),
-    isRead: getMessageHasBeenRead(comm),
-    sentWhen: comm.sent ?? '',
-    sender: getPatientSenderNameFromComm(comm, rpMap, patientMap),
-    isFromPatient: true,
-  }));
-
-  const allMessages: ConversationItem[] = [...sentItems, ...receivedItems]
-    .sort((m1, m2) => {
-      const time1 = DateTime.fromISO(m1.sentWhen);
-      const time2 = DateTime.fromISO(m2.sentWhen);
-
-      if (time1.equals(time2)) {
-        return 0;
-      }
-      return time1 < time2 ? -1 : 1;
-    })
-    .map((message) => {
-      const { id, sentWhen, content, isRead, sender, isFromPatient } = message;
-      const dateTime = DateTime.fromISO(sentWhen).setZone(timezone);
-      const sentDay = dateTime.toLocaleString(
-        { day: 'numeric', month: 'numeric', year: '2-digit' },
-        { locale: 'en-us' }
-      );
-      const sentTime = dateTime.toLocaleString({ timeStyle: 'short' }, { locale: 'en-us' });
-
-      return {
-        id,
-        content,
-        isRead,
-        sender,
-        sentDay,
-        sentTime,
-        isFromPatient,
-      };
-    });
-  console.time('structure_conversation_data');
-
-  console.log('messages to return: ', allMessages.length);
-
-  return {
-    statusCode: 200,
-    body: JSON.stringify(allMessages),
+  const toMessage = (comm: Communication, isFromPatient: boolean): ConversationMessage => {
+    const sentAt = comm.sent ?? '';
+    const dateTime = DateTime.fromISO(sentAt).setZone(timezone);
+    return {
+      id: comm.id ?? '',
+      content: getMessageFromComm(comm),
+      isRead: isFromPatient ? getMessageHasBeenRead(comm) : true,
+      sender: isFromPatient
+        ? getPatientSenderNameFromComm(comm, rpMap, patientMap)
+        : getSenderNameFromComm(comm, senderMap),
+      sentAt,
+      sentDay: dateTime.toLocaleString({ day: 'numeric', month: 'numeric', year: '2-digit' }, { locale: 'en-us' }),
+      sentTime: dateTime.toLocaleString({ timeStyle: 'short' }, { locale: 'en-us' }),
+      isFromPatient,
+    };
   };
-});
 
-function validateRequestParameters(input: ZambdaInput): GetConversationInputValidated {
-  if (!input.body) {
-    throw new Error('No request body provided');
-  }
-
-  const { patientId, timezone } = JSON.parse(input.body);
-
-  if (!patientId) {
-    throw new Error('Field "patientId" is required');
-  }
-
-  if (!timezone) {
-    throw new Error('Field "timezone" is required');
-  }
-
-  const now = DateTime.now().setZone(timezone);
-  if (!now.isValid) {
-    throw new Error(`Field "timezone" is invalid ${now.invalidExplanation ?? ''}`);
-  }
-
-  if (!input.secrets) {
-    throw new Error('No secrets provided');
-  }
-
-  return {
-    patientId,
-    timezone,
-    secrets: input.secrets,
-  };
-}
+  return [
+    ...sentMessages.map((comm) => toMessage(comm, false)),
+    ...receivedMessages.map((comm) => toMessage(comm, true)),
+  ].sort((m1, m2) => new Date(m1.sentAt).getTime() - new Date(m2.sentAt).getTime());
+};
 
 const getPatientSenderNameFromComm = (
   communication: Communication,

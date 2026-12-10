@@ -1,7 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Coding, Communication, RelatedPerson } from 'fhir/r4b';
-import { getMessageHasBeenRead, makeMessageReadStatusTag } from 'utils/lib/fhir/chat';
+import { getMessageHasBeenRead, makeMessageReadStatusTag, ZAP_SMS_MEDIUM_CODE } from 'utils/lib/fhir/chat';
 import {
   isVersionConflictError,
   makeOptimisticLockIfMatchHeader,
@@ -12,6 +12,7 @@ import {
   MarkChatMessagesReadInputSchema,
   MarkChatMessagesReadResponse,
 } from 'utils/lib/types/api/chat-messaging.types';
+import { PATIENT_MESSAGE_CODE, PATIENT_MESSAGE_SYSTEM } from 'utils/lib/types/api/messaging.types';
 import { APIError, PRECONDITION_FAILED } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -49,7 +50,7 @@ export const performEffect = async (
   params: MarkChatMessagesReadParams,
   timeRead: string = new Date().toISOString()
 ): Promise<MarkChatMessagesReadResponse> => {
-  const { patientId, messageIds } = params;
+  const { patientId, messageIds = [], sentUpTo } = params;
 
   const relatedPersonRefs = (
     await oystehr.fhir.search<RelatedPerson>({
@@ -66,26 +67,47 @@ export const performEffect = async (
   // A conflict means another reader tagged one of these messages first. Re-reading on retry skips the
   // messages that are now read and tags the rest, since ChatModal doesn't retry a failed mark.
   const markedCount = await withVersionConflictRetries(() =>
-    tagUnreadMessages(oystehr, relatedPersonRefs, messageIds, tag)
+    tagUnreadMessages(oystehr, relatedPersonRefs, { messageIds, sentUpTo }, tag)
   );
   return { markedCount };
 };
 
+const MAX_UNREAD_TO_MARK = 1000;
+
 const tagUnreadMessages = async (
   oystehr: Oystehr,
   relatedPersonRefs: string[],
-  messageIds: string[],
+  { messageIds, sentUpTo }: { messageIds: string[]; sentUpTo?: string },
   tag: Coding
 ): Promise<number> => {
-  const communications = (
-    await oystehr.fhir.search<Communication>({
-      resourceType: 'Communication',
-      params: [
-        { name: '_id', value: messageIds.join(',') },
-        { name: '_count', value: String(messageIds.length) },
-      ],
-    })
-  ).unbundle();
+  const [named, unreadUpTo] = await Promise.all([
+    messageIds.length > 0
+      ? oystehr.fhir.search<Communication>({
+          resourceType: 'Communication',
+          params: [
+            { name: '_id', value: messageIds.join(',') },
+            { name: '_count', value: String(messageIds.length) },
+          ],
+        })
+      : undefined,
+    sentUpTo
+      ? oystehr.fhir.search<Communication>({
+          resourceType: 'Communication',
+          params: [
+            { name: 'sender', value: relatedPersonRefs.join(',') },
+            { name: 'medium', value: ZAP_SMS_MEDIUM_CODE },
+            { name: '_tag:not', value: `${PATIENT_MESSAGE_SYSTEM}|${PATIENT_MESSAGE_CODE}` },
+            { name: 'sent', value: `le${new Date(sentUpTo).toISOString()}` },
+            { name: '_count', value: String(MAX_UNREAD_TO_MARK) },
+          ],
+        })
+      : undefined,
+  ]);
+  const byId = new Map<string, Communication>();
+  [...(named?.unbundle() ?? []), ...(unreadUpTo?.unbundle() ?? [])].forEach((comm) => {
+    if (comm.id) byId.set(comm.id, comm);
+  });
+  const communications = Array.from(byId.values());
 
   const toTag = communications.filter(
     (comm) =>

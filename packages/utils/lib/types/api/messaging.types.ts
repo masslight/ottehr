@@ -10,6 +10,7 @@ export interface EvolvePatientMessageStatus extends Coding {
 export interface ConversationMessage {
   id: string; // represents the id of the underlying Communication resource
   sender: string;
+  sentAt: string;
   sentDay: string;
   sentTime: string;
   content: string;
