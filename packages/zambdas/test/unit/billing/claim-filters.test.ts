@@ -374,12 +374,10 @@ describe('compileClaimFilters: provider and facility narrowing', () => {
       }
     );
     const oystehr = { fhir: { search } } as unknown as Oystehr;
-    const compiled = await compile(
-      [{ field: 'billingProvider', op: 'anyOf', values: [value('doc-1'), value('org-1')] }],
-      oystehr
-    );
-
-    const { claims: kept, incomplete } = await scanMatchingClaims({ oystehr, params: {}, compiled });
+    const { claims: kept, incomplete } = await scanMatchingClaims({
+      oystehr,
+      params: { filters: [{ field: 'billingProvider', op: 'anyOf', values: [value('doc-1'), value('org-1')] }] },
+    });
 
     const claimScans = search.mock.calls.filter(([arg]) => arg.resourceType === 'Claim');
     expect(claimScans).toHaveLength(2);

@@ -9,11 +9,13 @@ import {
   Location,
   Organization,
   Practitioner,
+  Resource,
 } from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getNPI } from 'utils/lib/fhir/helpers';
+import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
 import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
 import {
   CODE_SYSTEM_CLAIM_TYPE,
@@ -21,7 +23,11 @@ import {
   CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM,
 } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
-import { SearchBillingClaimsInput, SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
+import {
+  ClaimSort,
+  SearchBillingClaimsInput,
+  SearchBillingClaimsInputV2,
+} from 'utils/lib/types/data/billing/billing.schemas';
 import {
   CLAIM_SINGLE_VALUED_FILTER_FIELDS,
   ClaimAmountFilterField,
@@ -38,7 +44,7 @@ import {
 } from 'utils/lib/types/data/billing/claim-filters.schemas';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
-import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { CLAIM_SEARCH_TOO_BROAD_ERROR, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { mapWithConcurrency } from '../shared/concurrency';
 import {
   fetchClaimResponsesByClaimIds,
@@ -47,13 +53,16 @@ import {
   summarizeClaimPayments,
 } from './claim-amounts';
 import {
+  CLAIM_LIST_PARAMS,
   CLAIM_SERVICE_DATE_ELEMENTS,
   claimMatchesServiceDateRange,
   COVERAGE_PLAN_TYPE_ELEMENTS,
+  fetchClaimsPageByIds,
   fetchPrimaryCoverages,
   getClaimServiceDay,
   scanClaimIds,
   searchClaimsBySearchText,
+  sortScannedClaims,
   toServiceDay,
   unionClaimsNewestFirst,
 } from './claim-search';
@@ -930,6 +939,30 @@ export const claimSearchBranches = (compiled: CompiledClaimFilters): ClaimSearch
 
 const SEARCH_BRANCH_CONCURRENCY = 2;
 
+// What a claims list search takes: the filters, plus a search text (patientNameOnly is V1's: V2
+// searches a patient name with a patient filter instead) and a sort.
+export type ClaimSearchInput = ClaimFilterInput & {
+  searchText?: string;
+  patientNameOnly?: boolean;
+  sort?: ClaimSort;
+};
+
+interface ClaimSearchOptions {
+  oystehr: Oystehr;
+  params: ClaimSearchInput;
+  // Pages by a sort an edit can't shift mid-walk, for a caller walking every match rather than
+  // showing the newest. The search text clauses still keep the list's order, as they truncate at a
+  // match limit and should keep the newest.
+  stableOrder?: boolean;
+}
+
+const compileClaimSearch = ({ oystehr, params, stableOrder }: ClaimSearchOptions): Promise<CompiledClaimFilters> =>
+  compileClaimFilters({
+    oystehr,
+    params,
+    ...(stableOrder && { sort: params.searchText ? undefined : '_id' }),
+  });
+
 /**
  * Every claim a claims list search matches, as the scan fields only (id, meta, plus what the
  * in-memory filters read, and dates and total when asked for) — for when the matches can't be paged
@@ -937,6 +970,147 @@ const SEARCH_BRANCH_CONCURRENCY = 2;
  * all matches. Bounded by the scan limits, so `incomplete` reports whether claims were left out.
  */
 export async function scanMatchingClaims({
+  withServiceDate,
+  withTotal,
+  ...options
+}: ClaimSearchOptions & {
+  withServiceDate?: boolean;
+  withTotal?: boolean;
+}): Promise<ScannedClaims> {
+  const compiled = await compileClaimSearch(options);
+  return scanCompiledClaims({ oystehr: options.oystehr, params: options.params, compiled, withServiceDate, withTotal });
+}
+
+interface ScannedClaims {
+  claims: FhirResourceReturnValue<Claim>[];
+  incomplete: boolean;
+}
+
+export interface ClaimSearchPage {
+  // The page's claims, with the resources the claims list reads (CLAIM_LIST_PARAMS) alongside.
+  claims: FhirResourceReturnValue<Claim>[];
+  includedResources: Resource[];
+  // How many claims match in all, and whether the scan limits left some out.
+  total: number;
+  incomplete: boolean;
+}
+
+interface ClaimSearch {
+  page: (offset: number, count: number) => Promise<ClaimSearchPage>;
+}
+
+/**
+ * One page of a claims list search, hydrated for the claims list. A response too large for the FHIR
+ * server while reading the page is refused as too broad a search (a failure while resolving the
+ * filters is not: it isn't the page's).
+ */
+export async function searchClaims({
+  offset,
+  count,
+  ...options
+}: Omit<ClaimSearchOptions, 'stableOrder'> & { offset: number; count: number }): Promise<ClaimSearchPage> {
+  const search = await openClaimSearch(options);
+  try {
+    return await search.page(offset, count);
+  } catch (error) {
+    if (isResponseSizeExceededError(error)) {
+      console.error('Claim search exceeded the FHIR response size limit:', error);
+      throw CLAIM_SEARCH_TOO_BROAD_ERROR;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Every page of a claims list search, in an order an edit can't shift mid-walk, for a caller reading
+ * all the matches (the CSV export). When the matches have to be scanned, they're scanned once and the
+ * pages cut from the scan; otherwise each page is one server search. Stops at the last page, or at an
+ * empty one (claims deleted mid-walk).
+ */
+export async function* walkClaims({
+  pageSize,
+  ...options
+}: Omit<ClaimSearchOptions, 'stableOrder'> & { pageSize: number }): AsyncGenerator<ClaimSearchPage> {
+  const search = await openClaimSearch({ ...options, stableOrder: true });
+  let offset = 0;
+  for (;;) {
+    const page = await search.page(offset, pageSize);
+    if (page.claims.length === 0) return;
+    yield page;
+    offset += page.claims.length;
+    if (offset >= page.total) return;
+  }
+}
+
+// Compiles a claims list search and reads it a page at a time. When the server can page the matches,
+// each page is one search; otherwise (a search text, an in-memory filter, or a sort with no search
+// parameter) the matches are scanned once, on the first page asked for, sorted and paged in memory,
+// and only the page asked for is hydrated.
+async function openClaimSearch(options: ClaimSearchOptions): Promise<ClaimSearch> {
+  const { oystehr, params } = options;
+  const compiled = await compileClaimSearch(options);
+
+  // A search text can't be paginated by the server: FHIR ANDs separate search parameters and only
+  // ORs within one, so searching several fields at once means several searches whose union only
+  // exists here (_filter would express it as one paginated search, but Oystehr discards _filter).
+  // Neither can the in-memory filters nor either sort field (service date, billed).
+  if (params.searchText || hasInMemoryClaimFilters(compiled) || params.sort) {
+    let scan: Promise<ScannedClaims> | undefined;
+    const scanSorted = async (): Promise<ScannedClaims> => {
+      const matched = await scanCompiledClaims({
+        oystehr,
+        params,
+        compiled,
+        // A sort reads the dates or the total; the in-memory filters ask for their own elements.
+        withServiceDate: params.sort?.field === 'serviceDate',
+        withTotal: params.sort?.field === 'billed',
+      });
+      // A search text's union comes back newest first whatever the requested order, so re-sort it.
+      return params.sort ? { ...matched, claims: sortScannedClaims(matched.claims, params.sort) } : matched;
+    };
+    return {
+      page: async (offset, count) => {
+        scan ??= scanSorted();
+        const { claims: matching, incomplete } = await scan;
+        const page = await fetchClaimsPageByIds({
+          oystehr,
+          claimIds: matching.slice(offset, offset + count).map((claim) => claim.id),
+        });
+        return { ...page, total: matching.length, incomplete };
+      },
+    };
+  }
+
+  return {
+    page: async (offset, count) => {
+      const bundle = await oystehr.fhir.search<Claim>({
+        resourceType: 'Claim',
+        params: [
+          ...CLAIM_LIST_PARAMS,
+          ...compiled.searchParams,
+          { name: '_count', value: String(count) },
+          { name: '_offset', value: String(offset) },
+          { name: '_total', value: 'accurate' },
+        ],
+      });
+      const entries = bundle.entry ?? [];
+      return {
+        claims: entries
+          .filter((entry) => entry.search?.mode !== 'include')
+          .map((entry) => entry.resource)
+          .filter(
+            (resource): resource is FhirResourceReturnValue<Claim> =>
+              resource?.resourceType === 'Claim' && !!resource.id
+          ),
+        includedResources: entries.map((entry) => entry.resource).filter(Boolean) as Resource[],
+        total: bundle.total ?? 0,
+        incomplete: false,
+      };
+    },
+  };
+}
+
+async function scanCompiledClaims({
   oystehr,
   params,
   compiled,
@@ -944,12 +1118,11 @@ export async function scanMatchingClaims({
   withTotal,
 }: {
   oystehr: Oystehr;
-  // patientNameOnly is V1's: V2 searches a patient name with a patient filter instead.
-  params: { searchText?: string; patientNameOnly?: boolean };
+  params: ClaimSearchInput;
   compiled: CompiledClaimFilters;
   withServiceDate?: boolean;
   withTotal?: boolean;
-}): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
+}): Promise<ScannedClaims> {
   const scanBranch = (filterParams: ClaimSearchParam[]): ReturnType<typeof scanClaimIds> =>
     params.searchText
       ? searchClaimsBySearchText({

@@ -1,5 +1,5 @@
-import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
-import { Claim, Resource, Task, TaskOutput } from 'fhir/r4b';
+import Oystehr from '@oystehr/sdk';
+import { Task, TaskOutput } from 'fhir/r4b';
 import { BUCKET_NAMES } from 'utils/lib/fhir/constants';
 import { toCsv } from 'utils/lib/helpers/csv';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
@@ -11,8 +11,8 @@ import {
 import { ExportBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { CLAIMS_LIST_COLUMN_IDS, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
 import { claimExportHeaders, claimExportRow } from '../../../billing/claim-export-csv';
-import { compileClaimFilters, hasInMemoryClaimFilters, scanMatchingClaims } from '../../../billing/claim-filters';
-import { CLAIM_LIST_PARAMS, enrichAndMapClaims, fetchClaimsPageByIds } from '../../../billing/claim-search';
+import { walkClaims } from '../../../billing/claim-filters';
+import { enrichAndMapClaims } from '../../../billing/claim-search';
 import { createBillingClient } from '../../../billing/shared';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { truncateForLog } from '../../../shared/logging';
@@ -94,105 +94,37 @@ async function buildRows(
   filters: Omit<ExportBillingClaimsInput, 'columns'>,
   columns: readonly ClaimsListColumnId[]
 ): Promise<ClaimExportRows> {
-  const compiled = await compileClaimFilters({
-    oystehr,
-    params: filters,
-    // Only the offset-paged branch below needs a sort an edit can't shift mid-export. The search
-    // text clauses truncate at a match limit, so they keep the list's order to take the newest.
-    sort: filters.searchText ? undefined : '_id',
-  });
-
   const rows: string[][] = [];
   const exported = new Set<string>();
+  let walked = 0;
+  let total = 0;
+  let incomplete = false;
+  for await (const page of walkClaims({ oystehr, params: filters, pageSize: EXPORT_PAGE_SIZE })) {
+    walked += page.claims.length;
+    total = page.total;
+    incomplete = page.incomplete;
 
-  const addPage = async (claims: FhirResourceReturnValue<Claim>[], includedResources: Resource[]): Promise<void> => {
-    const fresh = claims.filter((claim) => !exported.has(claim.id));
-    if (fresh.length === 0) return;
+    // A claim an offset page repeats (one edited mid-export) is exported once.
+    const fresh = page.claims.filter((claim) => !exported.has(claim.id));
     fresh.forEach((claim) => exported.add(claim.id));
-    const items = await enrichAndMapClaims({
-      oystehr,
-      claims: fresh,
-      includedResources,
-    });
-    rows.push(...items.map((item) => claimExportRow(item, columns)));
-  };
-
-  const truncated = (): ClaimExportRows => {
-    console.warn(`Export hit the ${EXPORT_CLAIMS_MATCH_LIMIT} row limit, so the CSV is partial`);
-    return {
-      rows: rows.slice(0, EXPORT_CLAIMS_MATCH_LIMIT),
-      incomplete: true,
-    };
-  };
-
-  // A search text or an in-memory filter can't be paged by the server, so scan for the matching ids
-  // (as the claims list does) and hydrate them a page at a time.
-  if (filters.searchText || hasInMemoryClaimFilters(compiled)) {
-    const matched = await scanMatchingClaims({ oystehr, params: filters, compiled });
-    const matching = matched.claims;
-    const claimIds = matching.map((claim) => claim.id);
-    const withinLimit = claimIds.slice(0, EXPORT_CLAIMS_MATCH_LIMIT);
-
-    for (let start = 0; start < withinLimit.length; start += EXPORT_PAGE_SIZE) {
-      const page = await fetchClaimsPageByIds({
+    if (fresh.length) {
+      const items = await enrichAndMapClaims({
         oystehr,
-        claimIds: withinLimit.slice(start, start + EXPORT_PAGE_SIZE),
+        claims: fresh,
+        includedResources: page.includedResources,
       });
-      await addPage(page.claims, page.includedResources);
+      rows.push(...items.map((item) => claimExportRow(item, columns)));
     }
 
-    if (withinLimit.length < claimIds.length) return truncated();
-
-    return {
-      rows,
-      incomplete: matched.incomplete,
-    };
+    // Paging on past the limit would run the lambda out of time and leave the Task stuck in-progress.
+    if (rows.length >= EXPORT_CLAIMS_MATCH_LIMIT) break;
   }
 
-  let offset = 0;
-  let total = 0;
-  do {
-    const bundle = await oystehr.fhir.search<Claim>({
-      resourceType: 'Claim',
-      params: [
-        ...CLAIM_LIST_PARAMS,
-        ...compiled.searchParams,
-        {
-          name: '_count',
-          value: String(EXPORT_PAGE_SIZE),
-        },
-        {
-          name: '_offset',
-          value: String(offset),
-        },
-        {
-          name: '_total',
-          value: 'accurate',
-        },
-      ],
-    });
-    total = bundle.total ?? 0;
-
-    const entries = bundle.entry ?? [];
-    const includedResources = entries.map((entry) => entry.resource).filter(Boolean) as Resource[];
-    const claims = entries
-      .filter((entry) => entry.search?.mode !== 'include')
-      .map((entry) => entry.resource)
-      .filter(
-        (resource): resource is FhirResourceReturnValue<Claim> => resource?.resourceType === 'Claim' && !!resource.id
-      );
-    if (claims.length === 0) break;
-
-    await addPage(claims, includedResources);
-    offset += claims.length;
-
-    if (rows.length >= EXPORT_CLAIMS_MATCH_LIMIT) return truncated();
-  } while (offset < total);
-
-  return {
-    rows,
-    incomplete: false,
-  };
+  if (rows.length > EXPORT_CLAIMS_MATCH_LIMIT || (rows.length === EXPORT_CLAIMS_MATCH_LIMIT && walked < total)) {
+    console.warn(`Export hit the ${EXPORT_CLAIMS_MATCH_LIMIT} row limit, so the CSV is partial`);
+    return { rows: rows.slice(0, EXPORT_CLAIMS_MATCH_LIMIT), incomplete: true };
+  }
+  return { rows, incomplete };
 }
 
 const taskOutput = (code: string, valueString: string): TaskOutput => ({
