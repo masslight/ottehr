@@ -68,12 +68,10 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
           encounterId: target.visit.encounterId,
         };
         await apiClient?.saveChartData?.({ encounterId: target.visit.encounterId, notes: [note] });
-        enqueueSnackbar(`Addendum added to the Progress Note for ${target.patient.name}'s visit (${visitLabel})`, {
-          variant: 'success',
-        });
+        enqueueSnackbar('Addendum saved', { variant: 'success' });
       } else {
         await saveFreeFormEncounter(oystehrZambda, { patientId: target.patient.patientId, note: text.trim() });
-        enqueueSnackbar(`Free Form saved to ${target.patient.name}'s chart`, { variant: 'success' });
+        enqueueSnackbar('Note saved', { variant: 'success' });
         // The note is saved at this point; a task that could not be marked done gets its own message.
         for (const { task, disabledReason } of target.markDoneTasks) {
           if (disabledReason || !done[task.id] || !task.taskId) continue;
@@ -136,7 +134,7 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
                     onChange={(e) => setDone({ ...done, [task.id]: e.target.checked })}
                   />
                 }
-                label={`Mark '${task.title ?? task.label}' done`}
+                label={`Complete '${task.title ?? task.label}'`}
               />
             );
             // A disabled checkbox gets no pointer events; its wrapper does, so its hover says why.

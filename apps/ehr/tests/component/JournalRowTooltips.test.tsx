@@ -39,8 +39,8 @@ const renderRow = (rowHandlers = handlers): void => {
 describe('journal row icon hover popups', () => {
   it('show the name of the icon under the pointer, and move with it', async () => {
     renderRow();
-    await userEvent.hover(screen.getByRole('button', { name: 'Add a Free Form' }));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Add a Free Form');
+    await userEvent.hover(screen.getByRole('button', { name: 'Add Free Form note' }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Add Free Form note');
     await userEvent.hover(screen.getByRole('link', { name: 'Patient Record' }));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Patient Record');
     await userEvent.unhover(screen.getByRole('link', { name: 'Patient Record' }).parentElement!);
@@ -58,10 +58,10 @@ describe('journal row icon hover popups', () => {
   it('show on keyboard focus, and a click on an icon still works the first time', async () => {
     const opened: string[] = [];
     renderRow({ ...handlers, onNote: () => opened.push('note') });
-    const note = screen.getByRole('button', { name: 'Add a Free Form' });
+    const note = screen.getByRole('button', { name: 'Add Free Form note' });
     await act(async () => note.focus());
     expect(document.activeElement).toBe(note);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Add a Free Form');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Add Free Form note');
     await userEvent.click(note);
     expect(opened).toEqual(['note']);
   });

@@ -37,7 +37,7 @@ describe('useJournalOwners', () => {
     expect(result.current.owners.map((o) => o.practitionerId)).toEqual(['ana', 'cal']);
   });
 
-  it('offers "Make me provider" by the rule of "Assign Current Chart to Me": an active Provider, not Customer Support', () => {
+  it('offers "Assign Chart to Me" by the rule of "Assign Current Chart to Me": an active Provider, not Customer Support', () => {
     state.me = state.all[0];
     expect(renderHook(() => useJournalOwners()).result.current.iAmProvider).toBe(true);
     state.me = state.all[1];

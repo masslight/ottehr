@@ -28,9 +28,9 @@ describe('journal labels use Ottehr names', () => {
     expect(byKey('record')).toMatchObject({ label: 'Patient Record', tooltip: 'Patient Record' });
     expect(byKey('progress')).toMatchObject({ label: 'Progress Note', tooltip: 'Progress Note' });
     expect(byKey('details')).toMatchObject({ label: 'Visit Details', tooltip: 'Visit Details' });
-    expect(byKey('note')).toMatchObject({ label: 'Free Form', tooltip: 'Add a Free Form' });
+    expect(byKey('note')).toMatchObject({ label: 'Free Form', tooltip: 'Add Free Form note' });
     expect(byKey('addendum')).toMatchObject({
-      tooltip: 'Add an addendum to the Progress Note',
+      tooltip: 'Add Addendum',
       disabledReason: 'No Progress Note yet',
     });
   });

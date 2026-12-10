@@ -85,10 +85,10 @@ describe('Free Form "Mark … done"', () => {
         <JournalPage />
       </MemoryRouter>
     );
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
-    expect(screen.getByLabelText<HTMLInputElement>("Mark 'Call about culture results' done").disabled).toBe(false);
-    const other = screen.getByLabelText<HTMLInputElement>("Mark 'Call about x-ray' done");
-    const none = screen.getByLabelText<HTMLInputElement>("Mark 'Call about refill' done");
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form note' })[0]);
+    expect(screen.getByLabelText<HTMLInputElement>("Complete 'Call about culture results'").disabled).toBe(false);
+    const other = screen.getByLabelText<HTMLInputElement>("Complete 'Call about x-ray'");
+    const none = screen.getByLabelText<HTMLInputElement>("Complete 'Call about refill'");
     expect(other.disabled).toBe(true);
     expect(none.disabled).toBe(true);
     expect(other.checked).toBe(false);
@@ -100,8 +100,8 @@ describe('Free Form "Mark … done"', () => {
         <JournalPage />
       </MemoryRouter>
     );
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
-    await userEvent.hover(screen.getByText("Mark 'Call about x-ray' done"));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form note' })[0]);
+    await userEvent.hover(screen.getByText("Complete 'Call about x-ray'"));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Assigned to Joe Lin');
   });
 
@@ -111,8 +111,8 @@ describe('Free Form "Mark … done"', () => {
         <JournalPage />
       </MemoryRouter>
     );
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
-    await userEvent.hover(screen.getByText("Mark 'Call about refill' done"));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form note' })[0]);
+    await userEvent.hover(screen.getByText("Complete 'Call about refill'"));
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Not assigned to you. Use Assign me on the Tasks page first.'
     );
@@ -124,9 +124,9 @@ describe('Free Form "Mark … done"', () => {
         <JournalPage />
       </MemoryRouter>
     );
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add a Free Form' })[0]);
-    const text = screen.getByLabelText<HTMLInputElement>("Mark 'Text message from Ida Notied' done");
-    const call = screen.getByLabelText<HTMLInputElement>("Mark 'Call about culture results' done");
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form note' })[0]);
+    const text = screen.getByLabelText<HTMLInputElement>("Complete 'Text message from Ida Notied'");
+    const call = screen.getByLabelText<HTMLInputElement>("Complete 'Call about culture results'");
     expect(text.checked).toBe(false);
     expect(call.checked).toBe(false);
   });

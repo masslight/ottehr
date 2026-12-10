@@ -120,7 +120,7 @@ export interface JournalVisit {
   hasProgressNote: boolean;
   /** The encounter's Location, trimmed to what quick texts use: name, phone, review link. */
   location?: Location;
-  /** The visit's "Pr:" Practitioner id, so Make me provider hides for the provider who already holds it. */
+  /** The visit's "Pr:" Practitioner id, so Assign Chart to Me hides for the provider who already holds it. */
   attenderId?: string;
 }
 
@@ -143,7 +143,7 @@ export interface JournalPatient {
 }
 
 export interface JournalRow {
-  /** Missing only for items with no patient (unmatched fax, eRx notifications) in "Not tied to a recent visit". */
+  /** Missing only for items with no patient (unmatched fax, eRx notifications) in "Not Tied to a Recent Visit". */
   patient?: JournalPatient;
   /** This journal's visits for the patient, newest first: the past week's, plus the 90-day window's on a row with a to-do. */
   visits: JournalVisit[];

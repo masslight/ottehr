@@ -98,7 +98,7 @@ describe('OTR-3941 review answers', () => {
         tooltip: 'Progress Note',
         icon: null,
         href: '/in-person/appt-1/review-and-sign',
-        menu: [{ label: 'Make me provider and open note', onClick }],
+        menu: [{ label: 'Assign Chart to Me and open note', onClick }],
       },
     ]);
     expect(screen.getByRole('link', { name: 'Progress Note' })).toHaveAttribute(
@@ -106,7 +106,7 @@ describe('OTR-3941 review answers', () => {
       '/in-person/appt-1/review-and-sign'
     );
     await userEvent.click(screen.getByRole('button', { name: 'Progress Note options' }));
-    await userEvent.click(within(screen.getByRole('menu')).getByText('Make me provider and open note'));
+    await userEvent.click(within(screen.getByRole('menu')).getByText('Assign Chart to Me and open note'));
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });

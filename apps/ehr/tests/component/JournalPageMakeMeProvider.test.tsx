@@ -75,10 +75,10 @@ vi.mock('../../src/layout/PageContainer', () => ({
 const openMenu = async (patientName: string): Promise<HTMLElement> => {
   await userEvent.click(screen.getAllByText(patientName)[0]);
   await userEvent.click(screen.getByRole('button', { name: 'Progress Note options' }));
-  return screen.getByRole('menuitem', { name: 'Make me provider and open note' });
+  return screen.getByRole('menuitem', { name: 'Assign Chart to Me and open note' });
 };
 
-describe('JournalPage Make me provider', () => {
+describe('JournalPage Assign Chart to Me', () => {
   beforeEach(() => {
     me.iAmProvider = true;
   });

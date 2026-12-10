@@ -398,7 +398,7 @@ export const JournalPage = (): ReactElement => {
             )}
           </Section>
         )}
-        {np.length > 0 && <Section title="Not tied to a recent visit">{np.map(renderRow)}</Section>}
+        {np.length > 0 && <Section title="Not Tied to a Recent Visit">{np.map(renderRow)}</Section>}
         {refs.pa.length > 0 && (!q || pa.length > 0) && (
           <Section>
             {!q && (

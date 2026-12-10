@@ -61,9 +61,9 @@ export interface JournalActionHandlers {
   onSelect: (key: string) => void;
   /** Set only when the signed-in user is looking at a colleague's journal. */
   onMakeMeProvider?: (visit: JournalVisit) => void;
-  /** Make me provider is disabled for someone who can't be a provider, as in the command palette. */
+  /** Assign Chart to Me is disabled for someone who can't be a provider, as in the command palette. */
   iAmProvider?: boolean;
-  /** The signed-in user: Make me provider is disabled on visits they already hold. */
+  /** The signed-in user: Assign Chart to Me is disabled on visits they already hold. */
   myPractitionerId?: string;
 }
 
@@ -128,7 +128,7 @@ export const buildJournalActions = (
           kind === 'provider' && handlers.onMakeMeProvider
             ? [
                 {
-                  label: 'Make me provider and open note',
+                  label: 'Assign Chart to Me and open note',
                   onClick: () => handlers.onMakeMeProvider?.(chartVisit),
                   disabledReason: !handlers.iAmProvider
                     ? NOT_A_PROVIDER_REASON
@@ -182,7 +182,7 @@ export const buildJournalActions = (
     {
       key: 'note',
       label: 'Free Form',
-      tooltip: 'Add a Free Form',
+      tooltip: 'Add Free Form note',
       icon: <EditIcon />,
       onClick: () => handlers.onNote(row),
     }
@@ -198,7 +198,7 @@ export const buildJournalActions = (
     actions.push({
       key: 'addendum',
       label: 'Addendum',
-      tooltip: 'Add an addendum to the Progress Note',
+      tooltip: 'Add Addendum',
       icon: <PostAddIcon />,
       disabledReason: anyNote ? undefined : NO_PROGRESS_NOTE_REASON,
       onClick: target ? () => handlers.onAddendum(row, target) : () => handlers.onSelect(ref.key),
@@ -207,7 +207,7 @@ export const buildJournalActions = (
   actions.push({
     key: 'followup',
     label: 'Follow-up',
-    tooltip: 'Add a follow-up',
+    tooltip: 'Add Follow-up Visit',
     icon: <EventRepeatIcon />,
     href: followUpUrl(patient.patientId, chartVisit?.encounterId),
   });

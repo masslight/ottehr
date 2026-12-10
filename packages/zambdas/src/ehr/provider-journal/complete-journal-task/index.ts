@@ -25,7 +25,7 @@ const ZAMBDA_NAME = 'complete-journal-task';
 const isForbidden = (error: unknown): boolean => [401, 403].includes((error as { code?: number })?.code ?? 0);
 
 /**
- * Completes an open Patient Follow-up or text task from the journal's Free form note dialog ("Mark '…' done"), with
+ * Completes an open Patient Follow-up or text task from the journal's Free form note dialog ("Complete '…'"), with
  * the same access as the Tasks page's Complete: an EHR staff role whose own access policy can update the task, and
  * only the task's assignee.
  */

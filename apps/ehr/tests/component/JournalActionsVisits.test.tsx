@@ -30,7 +30,7 @@ const actions = (
 const byKey = (list: JournalAction[], key: string): JournalAction | undefined => list.find((a) => a.key === key);
 const patient = { patientId: 'pat-cal', name: 'Cal Room', phones: [] };
 
-describe('Make me provider and open note', () => {
+describe('Assign Chart to Me and open note', () => {
   const withTakeOver = { ...handlers, onMakeMeProvider: vi.fn(), iAmProvider: true };
   const progress = (status: JournalVisit['status'], kind: 'provider' | 'clinician' = 'provider'): JournalAction => {
     const v = visit('v', { status });
@@ -45,7 +45,7 @@ describe('Make me provider and open note', () => {
     for (const status of ['ready for provider', 'provider', 'discharged', 'completed', 'cancelled'] as const) {
       const action = progress(status);
       expect(action.href).toBe('/in-person/appt-v/review-and-sign');
-      expect(action.menu?.map((m) => m.label)).toEqual(['Make me provider and open note']);
+      expect(action.menu?.map((m) => m.label)).toEqual(['Assign Chart to Me and open note']);
       expect(action.menu?.[0].disabledReason).toBeUndefined();
     }
     progress('provider').menu?.[0].onClick();
@@ -93,7 +93,7 @@ describe('eRX', () => {
     expect(byKey(list, 'progress')?.href).toBe('/in-person/appt-tm/review-and-sign');
   });
 
-  it('is left off a row with no visit (Not tied to a recent visit)', () => {
+  it('is left off a row with no visit (Not Tied to a Recent Visit)', () => {
     expect(byKey(actions('np', { patient, visits: [], items: [todo('enc-x')] }), 'rx')).toBeUndefined();
   });
 });

@@ -611,7 +611,7 @@ describe('buildJournal: task ownership and placement', () => {
     ]);
   });
 
-  it('places an owned task by visit, then patient row, then "Not tied to a recent visit" with the patient name', () => {
+  it('places an owned task by visit, then patient row, then "Not Tied to a Recent Visit" with the patient name', () => {
     const other = visit({
       id: 'elsewhere',
       patientId: 'pat-helen',
@@ -675,7 +675,7 @@ describe('buildJournal: task ownership and placement', () => {
     );
   });
 
-  it('gives each patient one "Not tied to a recent visit" row; to-dos without a patient stay one row each', () => {
+  it('gives each patient one "Not Tied to a Recent Visit" row; to-dos without a patient stay one row each', () => {
     const forHelen = (id: string, assignedAt: string): Task =>
       boardTask({
         id,
