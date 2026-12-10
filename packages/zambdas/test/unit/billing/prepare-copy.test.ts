@@ -3,6 +3,7 @@ import {
   Coverage,
   DomainResource,
   Extension,
+  Identifier,
   Location,
   Organization,
   Patient,
@@ -22,20 +23,32 @@ import {
   prepareWorkingCopy,
   SOURCE_FRIENDLY_PATIENT_ID_EXTENSION,
   SOURCE_IDENTIFIER_SYSTEM,
+  WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM,
+  workingCopySourceIdentifier,
 } from '../../../src/billing/shared';
 
 const ORIGINAL_ID = '11111111-1111-4111-8111-111111111111';
 
 const extensionsOf = (r: DomainResource): Extension[] => r.extension ?? [];
 
-// Everything prepareWorkingCopy is allowed to change: id, meta, identifier.
+// Everything prepareWorkingCopy is allowed to change: id, meta, extension, and the source id identifier.
 const withoutCopyFields = (r: Resource): Record<string, unknown> => {
   const clone = structuredClone(r) as unknown as Record<string, unknown>;
   delete clone.id;
   delete clone.meta;
   delete clone.extension;
+  const identifiers = ((clone.identifier as Identifier[] | undefined) ?? []).filter(
+    (identifier) => identifier.system !== WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM
+  );
+  if (identifiers.length) clone.identifier = identifiers;
+  else delete clone.identifier;
   return clone;
 };
+
+const sourceIdIdentifiersOf = (r: Resource): Identifier[] =>
+  ((r as { identifier?: Identifier[] }).identifier ?? []).filter(
+    (identifier) => identifier.system === WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM
+  );
 
 const cases: { resourceType: string; resource: CopyableBillingResource }[] = [
   {
@@ -221,6 +234,57 @@ describe('prepareWorkingCopy', () => {
       expect(prepareWorkingCopy(patient, ORIGINAL_ID).meta?.tag).not.toContainEqual({ system: 'old', code: 'x' });
     });
   });
+});
+
+// The providers and facility a claim points at carry their source's id as a searchable identifier.
+describe('working copy source id identifier', () => {
+  const npi = { system: 'http://hl7.org/fhir/sid/us-npi', value: '1234567893' };
+  const indexedCases: CopyableBillingResource[] = [
+    { resourceType: 'Practitioner', id: ORIGINAL_ID, identifier: [{ ...npi }] } as Practitioner,
+    { resourceType: 'Organization', id: ORIGINAL_ID, identifier: [{ ...npi }] } as Organization,
+    { resourceType: 'Location', id: ORIGINAL_ID, identifier: [{ ...npi }] } as Location,
+  ];
+
+  it.each(indexedCases)('is added to a $resourceType copy, keeping its other identifiers', (resource) => {
+    const copy = prepareWorkingCopy<typeof resource>(resource, ORIGINAL_ID) as Practitioner;
+    expect(copy.identifier).toEqual([npi, workingCopySourceIdentifier(ORIGINAL_ID)]);
+  });
+
+  it('creates the identifier list when the original has none', () => {
+    const location: Location = { resourceType: 'Location', id: ORIGINAL_ID, name: 'Clinic A' };
+    expect(prepareWorkingCopy<typeof location>(location, ORIGINAL_ID).identifier).toEqual([
+      workingCopySourceIdentifier(ORIGINAL_ID),
+    ]);
+  });
+
+  it("replaces the one a copy of a copy inherits with its own original's id", () => {
+    const copy: Practitioner = {
+      resourceType: 'Practitioner',
+      id: 'copy-1',
+      identifier: [{ ...npi }, workingCopySourceIdentifier(ORIGINAL_ID)],
+    };
+    expect(sourceIdIdentifiersOf(prepareWorkingCopy<typeof copy>(copy, 'copy-1'))).toEqual([
+      workingCopySourceIdentifier('copy-1'),
+    ]);
+  });
+
+  it('is left out for an original created in the same transaction (urn:uuid)', () => {
+    const organization: Organization = { resourceType: 'Organization', name: 'Acme' };
+    const copy = prepareWorkingCopy<typeof organization>(organization, 'urn:uuid:new-org');
+    expect(copy.identifier).toBeUndefined();
+  });
+
+  it('is left out when there is no original id', () => {
+    const practitioner: Practitioner = { resourceType: 'Practitioner', identifier: [{ ...npi }] };
+    expect(prepareWorkingCopy<typeof practitioner>(practitioner).identifier).toEqual([npi]);
+  });
+
+  it.each(cases.filter(({ resourceType }) => !['Practitioner', 'Organization', 'Location'].includes(resourceType)))(
+    'is not added to a $resourceType copy',
+    ({ resource }) => {
+      expect(sourceIdIdentifiersOf(prepareWorkingCopy<typeof resource>(resource, ORIGINAL_ID))).toEqual([]);
+    }
+  );
 });
 
 describe('prepareCopy', () => {

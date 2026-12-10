@@ -325,6 +325,11 @@ const CLINICAL_ID_SCAN_PAGE_SIZE = 200;
 export const MAX_COPY_CHAIN_HOPS = 10;
 
 export const SOURCE_IDENTIFIER_SYSTEM = 'https://fhir.ottehr.com/billing/source-resource';
+// The id of the resource a provider or facility working copy was made from, as an identifier: the
+// source extension says the same, but only an identifier can be searched, e.g. claims by a picked
+// provider with `provider:Practitioner.identifier`. Not SOURCE_IDENTIFIER_SYSTEM, which on a billing
+// Patient names the clinical Patient rather than the one it was copied from.
+export const WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM = 'https://fhir.ottehr.com/billing/working-copy-source';
 export const SOURCE_FRIENDLY_PATIENT_ID_EXTENSION =
   'https://extensions.fhir.ottehr.com/billing/source-friendly-patient-id';
 export const SOURCE_FRIENDLY_PATIENT_ID_SYSTEM = 'https://fhir.ottehr.com/billing/source-friendly-patient-id';
@@ -557,6 +562,29 @@ export function copySourceId(resource?: DomainResource): string | undefined {
   const ref = copySourceRef(resource);
   if (!ref) return undefined;
   return ref.includes('/') ? ref.slice(ref.lastIndexOf('/') + 1) : ref;
+}
+
+export function workingCopySourceIdentifier(sourceId: string): Identifier {
+  return { system: WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM, value: sourceId };
+}
+
+// The copies that carry WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM: the providers and facility a claim
+// points at.
+const SOURCE_ID_INDEXED_COPY_TYPES: ReadonlySet<string> = new Set(['Practitioner', 'Organization', 'Location']);
+
+export function isSourceIdIndexedCopyType(resourceType: string): boolean {
+  return SOURCE_ID_INDEXED_COPY_TYPES.has(resourceType);
+}
+
+// The resource's identifiers with the source id one set to `sourceId`, or dropped when it is unset.
+export function withWorkingCopySourceIdentifier(
+  identifiers: Identifier[] | undefined,
+  sourceId: string | undefined
+): Identifier[] {
+  return [
+    ...(identifiers ?? []).filter((identifier) => identifier.system !== WORKING_COPY_SOURCE_IDENTIFIER_SYSTEM),
+    ...(sourceId ? [workingCopySourceIdentifier(sourceId)] : []),
+  ];
 }
 
 export function clinicalFriendlyIdOfCopy(patient: Patient): string | undefined {
@@ -1556,6 +1584,15 @@ export function prepareCopy<T extends CopyableBillingResource>(resource: CRT<T>,
         ]
       : []),
   ];
+  if (isSourceIdIndexedCopyType(copy.resourceType)) {
+    // A copy of a copy inherits its original's source identifier, so replace it. A urn:uuid original
+    // is only created in the same transaction, which resolves references but not identifier values.
+    const indexed = copy as Practitioner | Organization | Location;
+    const sourceId = originalId && !originalId.startsWith('urn:uuid:') ? originalId : undefined;
+    const identifiers = withWorkingCopySourceIdentifier(indexed.identifier, sourceId);
+    if (identifiers.length) indexed.identifier = identifiers;
+    else delete indexed.identifier;
+  }
   return copy;
 }
 
