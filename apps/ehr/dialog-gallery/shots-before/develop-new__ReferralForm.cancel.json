@@ -1,0 +1,75 @@
+{
+  "id": "develop-new/ReferralForm.cancel",
+  "status": "ok",
+  "title": "Cancel a referral",
+  "source": "apps/ehr/src/features/referrals/ReferralForm.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Visit → Plan → Referrals card → saved, unsent referral → \"Cancel\"",
+  "notes": "The real referral form for a saved, not-yet-sent referral; the prompt is opened from its own Cancel button. Develop renders it with ConfirmationDialog, this branch with confirmDestructive (ConfirmDialogHost).",
+  "shot": "develop-new__ReferralForm.cancel.png",
+  "full": "develop-new__ReferralForm.cancel.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 171,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Cancel this referral?",
+      "isDialogTitle": true,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px 8px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 16px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "24px",
+      "labels": [
+        "Cancel referral",
+        "Back"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel referral",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 183
+      },
+      {
+        "label": "Back",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 343
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -1,0 +1,85 @@
+{
+  "id": "telemed-admin/InsuranceQuickPickPage.add",
+  "status": "ok",
+  "title": "Add insurance quick pick",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/InsuranceQuickPickPage.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Admin → Quick Picks → Insurance tab → Add button",
+  "shot": "telemed-admin__InsuranceQuickPickPage.add.png",
+  "full": "telemed-admin__InsuranceQuickPickPage.add.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 562,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Add quick pick",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Add"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Add Metadata",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 26,
+        "x": 455
+      },
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Add",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 512
+      }
+    ]
+  },
+  "unmatched": []
+}

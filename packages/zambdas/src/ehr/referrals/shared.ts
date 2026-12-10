@@ -11,18 +11,20 @@ import {
   Task,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { TASK_CATEGORY_IDENTIFIER } from 'utils/lib/fhir/constants';
+import { OUTBOUND_DELIVERY_INPUT_CODES, TASK_CATEGORY_IDENTIFIER } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
 import {
   getOutboundDeliveryAttemptStatus,
   getOutboundDeliveryChannel,
+  getOutboundDeliveryInput,
   getOutboundDeliveryRecipientSnapshot,
 } from 'utils/lib/fhir/outbound-delivery';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   getReferralDetails,
+  getReferralDiagnoses,
   getReferralEarlierDocumentIds,
   getReferralNotesToRecipient,
   getReferralReason,
@@ -33,10 +35,12 @@ import {
   isReferralServiceRequest,
   REFERRAL_FORM_DOC_REF_DOCTYPE,
 } from 'utils/lib/fhir/referral';
+import { ActionLogChannel } from 'utils/lib/types/api/action-logs.types';
 import {
   isReferralOpen,
   REFERRAL_DEFAULTS,
   REFERRAL_TASK,
+  ReferralDeliveryAttempt,
   ReferralDTO,
   ReferralEarlierDocument,
   ReferralRecipient,
@@ -111,7 +115,8 @@ export interface ReferralDTOContext {
   formDocumentReference?: DocumentReference;
   responseDocumentReferences?: DocumentReference[];
   earlierDocuments?: ReferralEarlierDocument[];
-  lastFax?: ReferralDTO['lastFax'];
+  lastFax?: ReferralDeliveryAttempt;
+  lastEmail?: ReferralDeliveryAttempt;
 }
 
 export const toReferralDTO = (serviceRequest: ServiceRequest, context: ReferralDTOContext): ReferralDTO => {
@@ -130,9 +135,11 @@ export const toReferralDTO = (serviceRequest: ServiceRequest, context: ReferralD
     specialty: getReferralSpecialty(serviceRequest),
     recipient,
     reason: getReferralReason(serviceRequest),
+    diagnoses: getReferralDiagnoses(serviceRequest),
     urgency: getReferralUrgency(serviceRequest),
     whatIsAsked: details?.whatIsAsked ?? REFERRAL_DEFAULTS.whatIsAsked,
     whoSchedules: details?.whoSchedules ?? REFERRAL_DEFAULTS.whoSchedules,
+    priorAuthorizationNeeded: details?.priorAuthorizationNeeded,
     responseRequested: details?.responseRequested ?? REFERRAL_DEFAULTS.responseRequested,
     includeDocuments: details?.includeDocuments ?? [],
     earlierDocuments: context.earlierDocuments ?? [],
@@ -158,13 +165,31 @@ export const toReferralDTO = (serviceRequest: ServiceRequest, context: ReferralD
       .map((docRef) => docRef.id)
       .filter((id): id is string => !!id),
     lastFax: context.lastFax,
+    lastEmail: context.lastEmail,
   };
 };
 
-const latestFaxAttempt = async (
+const toDeliveryAttempt = (task: Task, communication: Communication | undefined): ReferralDeliveryAttempt => {
+  const senderName = getOutboundDeliveryInput(task, OUTBOUND_DELIVERY_INPUT_CODES.senderDisplay)?.valueString;
+  return {
+    attemptId: task.id ?? '',
+    status: getOutboundDeliveryAttemptStatus(task, communication),
+    sentAt: task.executionPeriod?.start ?? task.authoredOn,
+    sentBy: senderName
+      ? { id: getIdFromReference(task.requester?.reference, 'Practitioner'), name: senderName }
+      : undefined,
+  };
+};
+
+const latestDeliveryAttempts = async (
   oystehr: Oystehr,
-  attemptsByReferral: Map<string, Task[]>
-): Promise<Map<string, ReferralDTO['lastFax']>> => {
+  tasks: Task[],
+  channel: ActionLogChannel
+): Promise<Map<string, ReferralDeliveryAttempt>> => {
+  const attemptsByReferral = groupBy(
+    tasks.filter((task) => getOutboundDeliveryChannel(task) === channel),
+    basedOnReferralId
+  );
   const latest = new Map(
     [...attemptsByReferral].map(([referralId, attempts]) => [referralId, [...attempts].sort(newestFirst)[0]])
   );
@@ -180,14 +205,7 @@ const latestFaxAttempt = async (
   return new Map(
     [...latest].map(([referralId, task]) => [
       referralId,
-      {
-        attemptId: task.id ?? '',
-        status: getOutboundDeliveryAttemptStatus(
-          task,
-          communications.get(getOutboundDeliveryRecipientSnapshot(task).communicationId ?? '')
-        ),
-        sentAt: task.executionPeriod?.start ?? task.authoredOn,
-      },
+      toDeliveryAttempt(task, communications.get(getOutboundDeliveryRecipientSnapshot(task).communicationId ?? '')),
     ])
   );
 };
@@ -275,11 +293,10 @@ export const buildReferralDTOs = async (
   ]);
 
   const referralTasks = groupBy(tasks.filter(isReferralTask), basedOnReferralId);
-  const faxAttempts = groupBy(
-    tasks.filter((task) => getOutboundDeliveryChannel(task) === 'fax'),
-    basedOnReferralId
-  );
-  const lastFaxes = await latestFaxAttempt(oystehr, faxAttempts);
+  const [lastFaxes, lastEmails] = await Promise.all([
+    latestDeliveryAttempts(oystehr, tasks, 'fax'),
+    latestDeliveryAttempts(oystehr, tasks, 'email'),
+  ]);
   const formsByReferral = groupBy(docRefs.filter(isReferralForm), relatedReferralId);
   const responsesByReferral = groupBy(
     docRefs.filter((docRef) => !isReferralForm(docRef)),
@@ -311,6 +328,7 @@ export const buildReferralDTOs = async (
         responseDocumentReferences: [...(responsesByReferral.get(id) ?? [])].sort(oldestFirst),
         earlierDocuments: earlierDocuments.get(id),
         lastFax: lastFaxes.get(id),
+        lastEmail: lastEmails.get(id),
       });
     })
   );

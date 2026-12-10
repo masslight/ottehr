@@ -10,11 +10,11 @@ import {
   MEDICATION_TYPE_SYSTEM,
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import {

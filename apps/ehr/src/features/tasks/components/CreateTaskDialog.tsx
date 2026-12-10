@@ -1,14 +1,15 @@
 import { Stack } from '@mui/material';
+import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useMatch, useParams } from 'react-router-dom';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { EmployeeSelectInput } from 'src/components/input/EmployeeSelectInput';
 import { LocationSelectInput } from 'src/components/input/LocationSelectInput';
 import { PatientSelectInput } from 'src/components/input/PatientSelectInput';
 import { SelectInput } from 'src/components/input/SelectInput';
 import { TextInput } from 'src/components/input/TextInput';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
-import { InPersonModal } from 'src/features/visits/in-person/components/InPersonModal';
 import { useCreateManualTask } from 'src/features/visits/in-person/hooks/useTasks';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
@@ -22,6 +23,7 @@ import {
   TASK_PROGRESS_NOTE_SECTIONS,
 } from 'utils/lib/types/data/tasks/progress-note-sections';
 import { MANUAL_TASK } from 'utils/lib/types/data/tasks/types';
+import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
 import { useGetPatientVisitHistory } from '../../../hooks/useGetPatientVisitHistory';
 import {
   getPatientLabel,
@@ -84,18 +86,23 @@ export const CreateTaskDialog: React.FC<Props> = ({
 
   const { mutateAsync: createManualTask } = useCreateManualTask();
   const handleConfirm = async (): Promise<void> => {
-    await createManualTask({
-      category: formValue.category,
-      appointmentId: formValue.appointment,
-      orderId: formValue.order,
-      progressNoteSection: formValue.progressNoteSection,
-      encounterId: encounterId || undefined,
-      taskTitle: formValue.taskTitle,
-      taskDetails: formValue.taskDetails,
-      assignee: formValue.assignee,
-      location: formValue.location,
-      patient: formValue.patient,
-    });
+    try {
+      await createManualTask({
+        category: formValue.category,
+        appointmentId: formValue.appointment,
+        orderId: formValue.order,
+        progressNoteSection: formValue.progressNoteSection,
+        encounterId: encounterId || undefined,
+        taskTitle: formValue.taskTitle,
+        taskDetails: formValue.taskDetails,
+        assignee: formValue.assignee,
+        location: formValue.location,
+        patient: formValue.patient,
+      });
+      handleClose();
+    } catch {
+      enqueueSnackbar('An error occurred. Please try again.', { variant: 'error' });
+    }
   };
 
   const { data: visitHistory, isLoading: appointmentsLoading } = useGetPatientVisitHistory(formValue.patient?.id);
@@ -301,69 +308,75 @@ export const CreateTaskDialog: React.FC<Props> = ({
   const selectedVisitLocationLoading = !!selectedVisitId && locationVisitId !== selectedVisitId;
 
   return (
-    <InPersonModal
-      color="primary.main"
-      icon={null}
-      showEntityPreview={false}
+    <AppDialog
+      variant="form"
+      size="s"
       open={open}
-      handleClose={handleClose}
-      handleConfirm={handleConfirm}
-      disabled={!formValue.category || !formValue.taskTitle?.trim() || selectedVisitLocationLoading}
-      description={''}
-      title={'New Task'}
-      confirmText={'Create new task'}
-      closeButtonText="Cancel"
-      ContentComponent={
-        <FormProvider {...methods}>
-          <Stack minWidth="500px" spacing={1} paddingTop="8px">
-            <PatientSelectInput name="patient" label="Patient" />
-            <SelectInput
-              name="appointment"
-              label="Visit"
-              options={appointmentsLoading ? [] : appointmentOptions.map((appointment) => appointment.id)}
-              getOptionLabel={(option) => appointmentOptions.find((opt) => opt.id === option)?.label ?? option}
-              loading={appointmentsLoading}
-              disabled={!formValue.patient}
+      onClose={handleClose}
+      title="New task"
+      primary={{
+        label: 'Create New Task',
+        // Category and Title are required: `handleSubmit` marks the empty ones instead of creating.
+        onClick: methods.handleSubmit(handleConfirm),
+        // Only while the chosen visit's location is still being filled in: nothing to fix in the dialog then.
+        disabled: selectedVisitLocationLoading,
+      }}
+    >
+      <FormProvider {...methods}>
+        <Stack spacing={1} paddingTop="8px">
+          <PatientSelectInput name="patient" label="Patient" />
+          <SelectInput
+            name="appointment"
+            label="Visit"
+            options={appointmentsLoading ? [] : appointmentOptions.map((appointment) => appointment.id)}
+            getOptionLabel={(option) => appointmentOptions.find((opt) => opt.id === option)?.label ?? option}
+            loading={appointmentsLoading}
+            disabled={!formValue.patient}
+          />
+          <SelectInput
+            name="category"
+            label="Category"
+            options={Object.values(MANUAL_TASK.category).filter(
+              (category) => category !== MANUAL_TASK.category.dme || FEATURE_FLAGS.DME_ORDERS_ENABLED
+            )}
+            getOptionLabel={(option) => TASK_CATEGORY_LABEL[option]}
+            onOptionSelected={() => methods.setValue('order', null)}
+            required
+          />
+          <SelectInput
+            name="order"
+            label="Order"
+            options={orderOptions.map((order) => order.id)}
+            getOptionLabel={(option) => orderOptions.find((opt) => opt.id === option)?.label ?? ''}
+            loading={ordersLoading}
+            disabled={!formValue.appointment || !formValue.category}
+          />
+          <SelectInput
+            name="progressNoteSection"
+            label="Progress Note section"
+            options={sectionOptions}
+            getOptionLabel={(option) => TASK_PROGRESS_NOTE_SECTIONS[option]}
+            disabled={!canLinkSection}
+          />
+          <TextInput
+            name="taskTitle"
+            label="Title"
+            required
+            // A title of only spaces is as good as none.
+            validate={(value) => Boolean(value?.trim()) || REQUIRED_FIELD_ERROR_MESSAGE}
+          />
+          <TextInput name="taskDetails" label="Task details" />
+          <Stack direction="row" spacing={1}>
+            <EmployeeSelectInput name="assignee" label="Assign task to" />
+            <LocationSelectInput
+              name="location"
+              label="Location"
+              type="in-person"
+              disabled={selectedVisitLocationLoading}
             />
-            <SelectInput
-              name="category"
-              label="Category"
-              options={Object.values(MANUAL_TASK.category).filter(
-                (category) => category !== MANUAL_TASK.category.dme || FEATURE_FLAGS.DME_ORDERS_ENABLED
-              )}
-              getOptionLabel={(option) => TASK_CATEGORY_LABEL[option]}
-              onOptionSelected={() => methods.setValue('order', null)}
-              required
-            />
-            <SelectInput
-              name="order"
-              label="Order"
-              options={orderOptions.map((order) => order.id)}
-              getOptionLabel={(option) => orderOptions.find((opt) => opt.id === option)?.label ?? ''}
-              loading={ordersLoading}
-              disabled={!formValue.appointment || !formValue.category}
-            />
-            <SelectInput
-              name="progressNoteSection"
-              label="Progress Note section"
-              options={sectionOptions}
-              getOptionLabel={(option) => TASK_PROGRESS_NOTE_SECTIONS[option]}
-              disabled={!canLinkSection}
-            />
-            <TextInput name="taskTitle" label="Title" required />
-            <TextInput name="taskDetails" label="Task details" />
-            <Stack direction="row" spacing={1}>
-              <EmployeeSelectInput name="assignee" label="Assign task to" />
-              <LocationSelectInput
-                name="location"
-                label="Location"
-                type="in-person"
-                disabled={selectedVisitLocationLoading}
-              />
-            </Stack>
           </Stack>
-        </FormProvider>
-      }
-    />
+        </Stack>
+      </FormProvider>
+    </AppDialog>
   );
 };

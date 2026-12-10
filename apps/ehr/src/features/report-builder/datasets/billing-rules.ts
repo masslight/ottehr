@@ -20,14 +20,19 @@ const DESCRIPTION =
   'enabled, the claim fields its conditions test (incl. service-line conditions) and what it does. Who created ' +
   'or changed a rule is not recorded.';
 
-async function fetchAdHocBillingRules({ oystehrZambda, queryClient, dateRange }: FetchContext): Promise<AdHocRow[]> {
+async function fetchAdHocBillingRules({
+  oystehrZambda,
+  queryClient,
+  dateRange,
+  savedReportId,
+}: FetchContext): Promise<AdHocRow[]> {
   const result = await queryClient.fetchQuery({
     // Rules ignore the date range, so a range change reuses the cached rows.
     queryKey: ['adhoc-billing-rules'],
     queryFn: () =>
       runAdHocReport<AdHocBillingRulesOutput>(
         oystehrZambda,
-        { datasetId: BILLING_RULES_DATASET_ID, dateRange, options: {} },
+        { datasetId: BILLING_RULES_DATASET_ID, dateRange, options: {}, savedReportId },
         ADHOC_BILLING_DATASET_ZAMBDA_ID
       ),
     staleTime: ADHOC_QUERY_STALE_MS,

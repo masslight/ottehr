@@ -2,7 +2,7 @@ import { enqueueSnackbar } from 'notistack';
 import { FC, useRef, useState } from 'react';
 import { revokeActionLog } from 'src/api/api';
 import { ActionLogEntry } from 'utils/lib/types/api/action-logs.types';
-import { ConfirmationDialog } from '../../components/ConfirmationDialog';
+import { AppDialog } from '../../components/dialogs/AppDialog';
 import { RoundedButton } from '../../components/RoundedButton';
 import { useApiClients } from '../../hooks/useAppClients';
 
@@ -14,6 +14,7 @@ interface RevokeActionButtonProps {
 /** Kills an emailed document link, for a send that went to the wrong address or should no longer be open. */
 export const RevokeActionButton: FC<RevokeActionButtonProps> = ({ log, onRevoked }) => {
   const { oystehrZambda } = useApiClients();
+  const [open, setOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const isPendingRef = useRef(false);
 
@@ -35,21 +36,33 @@ export const RevokeActionButton: FC<RevokeActionButtonProps> = ({ log, onRevoked
   };
 
   return (
-    <ConfirmationDialog
-      title="Revoke link"
-      description={`The link emailed to ${log.recipientAddress} will stop opening, and an expired link will no longer re-send.`}
-      response={handleRevoke}
-      actionButtons={{
-        proceed: { text: 'Revoke', color: 'error', disabled: isPending, loading: isPending },
-        back: { text: 'Cancel' },
-        reverse: true,
-      }}
-    >
-      {(showDialog) => (
-        <RoundedButton variant="outlined" color="error" onClick={showDialog} disabled={isPending} loading={isPending}>
-          Revoke
-        </RoundedButton>
-      )}
-    </ConfirmationDialog>
+    <>
+      <RoundedButton
+        variant="outlined"
+        color="error"
+        onClick={() => setOpen(true)}
+        disabled={isPending}
+        loading={isPending}
+      >
+        Revoke
+      </RoundedButton>
+      <AppDialog
+        variant="destructive"
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Revoke link?"
+        primary={{
+          label: 'Revoke Link',
+          // handleRevoke reports its own errors and never rejects, so the dialog closes either way.
+          onClick: async () => {
+            await handleRevoke();
+            setOpen(false);
+          },
+          loading: isPending,
+        }}
+      >
+        {`The link emailed to ${log.recipientAddress} will stop opening, and an expired link will no longer re-send.`}
+      </AppDialog>
+    </>
   );
 };

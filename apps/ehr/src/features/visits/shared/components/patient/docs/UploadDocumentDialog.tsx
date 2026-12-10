@@ -1,18 +1,8 @@
 import UploadFileIcon from '@mui/icons-material/UploadFile';
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  Stack,
-  styled,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Button, MenuItem, Stack, styled, TextField, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { ChangeEvent, FC, useEffect, useMemo, useRef, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { ScannerModal } from 'src/components/ScannerModal';
 import {
   parsePatientDocsFolders,
@@ -75,6 +65,8 @@ export const UploadDocumentDialog: FC<UploadDocumentDialogProps> = ({
   const [folderId, setFolderId] = useState(defaultFolderId ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  // Set by a primary click with something missing; cleared whenever the dialog opens.
+  const [showErrors, setShowErrors] = useState(false);
 
   // Reset only on opening, so a later defaultFolderId change doesn't wipe the form.
   const wasOpen = useRef(open);
@@ -82,6 +74,7 @@ export const UploadDocumentDialog: FC<UploadDocumentDialogProps> = ({
     if (open && !wasOpen.current) {
       setFolderId(defaultFolderId ?? '');
       setFile(null);
+      setShowErrors(false);
     }
     wasOpen.current = open;
   }, [open, defaultFolderId]);
@@ -107,6 +100,20 @@ export const UploadDocumentDialog: FC<UploadDocumentDialogProps> = ({
     folders.find((f) => f.id === folderId) ??
     (syntheticInternalName ? folders.find((f) => f.internalName === syntheticInternalName) : undefined);
   const fileNameError = file ? validateFileName(file.name) : undefined;
+  const folderMissing = showErrors && !folder;
+  const fileMissing = showErrors && mode === 'upload' && !file;
+
+  const handlePrimary = (): Promise<void> | void => {
+    if (!folder || (mode === 'upload' && (!file || fileNameError))) {
+      setShowErrors(true);
+      return;
+    }
+    if (mode === 'scan') {
+      setIsScannerOpen(true);
+      return;
+    }
+    if (file) return upload(file);
+  };
 
   const upload = async (docFile: File): Promise<void> => {
     if (!folder) return;
@@ -146,68 +153,73 @@ export const UploadDocumentDialog: FC<UploadDocumentDialogProps> = ({
 
   return (
     <>
-      <Dialog open={open && !isScannerOpen} onClose={isUploading ? undefined : onClose} maxWidth="xs" fullWidth>
-        <DialogTitle>{mode === 'scan' ? 'Scan Document' : 'Upload Document'}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField
-              select
-              size="small"
-              label="Folder"
-              value={folder?.id ?? ''}
-              onChange={(e) => setFolderId(e.target.value)}
-              disabled={isUploading || isLoadingFolders}
-              error={foldersFailed}
-              helperText={isLoadingFolders ? 'Loading folders…' : foldersFailed ? 'Could not load folders' : undefined}
-            >
-              {folders.map((f) => (
-                <MenuItem key={f.id} value={f.id}>
-                  {f.folderName}
-                </MenuItem>
-              ))}
-            </TextField>
-            {mode === 'upload' && (
-              <Stack spacing={0.5}>
-                <Button
-                  component="label"
-                  variant="outlined"
-                  startIcon={<UploadFileIcon fontSize="small" />}
-                  disabled={isUploading}
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  Choose file
-                  <FileAttachmentHiddenInput type="file" capture="environment" onChange={handleFileChange} />
-                </Button>
-                {file && <Typography variant="body2">{file.name}</Typography>}
-                {fileNameError && (
-                  <Typography variant="body2" color="error">
-                    {fileNameError}
-                  </Typography>
-                )}
-              </Stack>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={isUploading}>
-            Cancel
-          </Button>
-          {mode === 'upload' ? (
-            <Button
-              variant="contained"
-              loading={isUploading}
-              disabled={!folder || !file || Boolean(fileNameError)}
-              onClick={() => file && void upload(file)}
-            >
-              Upload
-            </Button>
-          ) : (
-            <Button variant="contained" loading={isUploading} disabled={!folder} onClick={() => setIsScannerOpen(true)}>
-              Scan
-            </Button>
+      <AppDialog
+        variant="form"
+        size="xs"
+        open={open && !isScannerOpen}
+        onClose={onClose}
+        title={mode === 'scan' ? 'Scan document' : 'Upload document'}
+        busy={isUploading}
+        primary={{
+          label: mode === 'scan' ? 'Scan' : 'Upload',
+          onClick: handlePrimary,
+          loading: isUploading,
+          // Folders that are still loading or failed to load are nothing the user can fix here.
+          disabled: isLoadingFolders || foldersFailed,
+        }}
+      >
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField
+            select
+            size="small"
+            label="Folder"
+            value={folder?.id ?? ''}
+            onChange={(e) => setFolderId(e.target.value)}
+            disabled={isUploading || isLoadingFolders}
+            error={foldersFailed || folderMissing}
+            helperText={
+              isLoadingFolders
+                ? 'Loading folders…'
+                : foldersFailed
+                ? 'Could not load folders'
+                : folderMissing
+                ? 'Folder is required'
+                : undefined
+            }
+          >
+            {folders.map((f) => (
+              <MenuItem key={f.id} value={f.id}>
+                {f.folderName}
+              </MenuItem>
+            ))}
+          </TextField>
+          {mode === 'upload' && (
+            <Stack spacing={0.5}>
+              <Button
+                component="label"
+                variant="outlined"
+                startIcon={<UploadFileIcon fontSize="small" />}
+                disabled={isUploading}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                Choose file
+                <FileAttachmentHiddenInput type="file" capture="environment" onChange={handleFileChange} />
+              </Button>
+              {file && <Typography variant="body2">{file.name}</Typography>}
+              {fileMissing && (
+                <Typography variant="body2" color="error">
+                  Choose a file to upload
+                </Typography>
+              )}
+              {fileNameError && (
+                <Typography variant="body2" color="error">
+                  {fileNameError}
+                </Typography>
+              )}
+            </Stack>
           )}
-        </DialogActions>
-      </Dialog>
+        </Stack>
+      </AppDialog>
       <ScannerModal
         open={isScannerOpen}
         onClose={() => setIsScannerOpen(false)}

@@ -22,6 +22,20 @@ vi.mock('notistack', () => ({
   enqueueSnackbar: (...args: unknown[]) => enqueueSnackbar(...args),
 }));
 
+const flags = vi.hoisted(() => ({ sendgridEnabled: false }));
+vi.mock('src/constants/feature-flags', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('src/constants/feature-flags')>();
+  return {
+    ...actual,
+    FEATURE_FLAGS: {
+      ...actual.FEATURE_FLAGS,
+      get SENDGRID_ENABLED() {
+        return flags.sendgridEnabled;
+      },
+    },
+  };
+});
+
 let signing = {
   completed: false,
   permissionMessages: [] as string[],
@@ -73,7 +87,7 @@ let visitReferrals: {
   status: string;
   urgency: string;
   givenToPatientAt?: string;
-  recipient?: { name: string; fax?: string };
+  recipient?: { name: string; fax?: string; email?: string };
 }[] = [];
 const NOW = '2026-11-02T12:00:00.000Z';
 const getReferralPdf = vi.fn().mockResolvedValue({ presignedURL: 'https://example.test/referral' });
@@ -107,6 +121,7 @@ const confirmButton = (): HTMLElement => screen.getByTestId(dataTestIds.discharg
 describe('DischargeDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    flags.sendgridEnabled = false;
     signing = {
       completed: false,
       permissionMessages: [],
@@ -499,7 +514,7 @@ describe('DischargeDialog', () => {
     await user.click(confirmButton());
     await waitFor(() => expect(handleDischarge).toHaveBeenCalledTimes(1));
 
-    expect(screen.queryByTestId(dataTestIds.dialog.closeButton)).not.toBeInTheDocument();
+    expect(screen.getByTestId(dataTestIds.dialog.closeButton)).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     await user.keyboard('{Escape}');
     expect(onClose).not.toHaveBeenCalled();
@@ -704,6 +719,62 @@ describe('DischargeDialog', () => {
 
     await user.hover(sendFax.parentElement!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Pick a recipient with a fax number to send by fax.');
+  });
+
+  it('offers Send for an unsent referral whose recipient has an email and no fax number', () => {
+    flags.sendgridEnabled = true;
+    visitReferrals = [
+      {
+        id: 'referral-1',
+        specialty: 'ENT',
+        status: 'not-sent',
+        urgency: 'routine',
+        recipient: { name: 'ENT Clinic', email: 'referrals@ent.example' },
+      },
+    ];
+    render(<DischargeDialog {...baseProps} />);
+
+    const send = screen.getByTestId(dataTestIds.referrals.dischargeSendFax('referral-1'));
+    expect(send).toBeEnabled();
+    expect(send).toHaveTextContent(/^Send$/);
+    expect(screen.queryByRole('button', { name: 'print the form' })).toBeNull();
+  });
+
+  it('keeps Send off for a recipient with only an email while email sending is off, offering the printed form', () => {
+    visitReferrals = [
+      {
+        id: 'referral-1',
+        specialty: 'ENT',
+        status: 'not-sent',
+        urgency: 'routine',
+        recipient: { name: 'ENT Clinic', email: 'referrals@ent.example' },
+      },
+    ];
+    render(<DischargeDialog {...baseProps} />);
+
+    expect(screen.getByTestId(dataTestIds.referrals.dischargeSendFax('referral-1'))).toBeDisabled();
+    expect(screen.getByTestId(dataTestIds.referrals.dischargeSection)).toHaveTextContent(
+      'No fax on file: print the form'
+    );
+  });
+
+  it('says a recipient with neither has no fax or email on file when email sending is on', async () => {
+    flags.sendgridEnabled = true;
+    const user = userEvent.setup();
+    visitReferrals = [
+      { id: 'referral-1', specialty: 'ENT', status: 'not-sent', urgency: 'routine', recipient: { name: 'ENT Clinic' } },
+    ];
+    render(<DischargeDialog {...baseProps} />);
+
+    expect(screen.getByTestId(dataTestIds.referrals.dischargeSection)).toHaveTextContent(
+      'No fax or email on file: print the form'
+    );
+    const send = screen.getByTestId(dataTestIds.referrals.dischargeSendFax('referral-1'));
+    expect(send).toBeDisabled();
+    await user.hover(send.parentElement!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'No fax number or email. Enter a fax number in the Fax field, or add a fax number or email to the contact in the Directory for future referrals.'
+    );
   });
 
   it('does not offer to print the form of a referral that was given to the patient but then cancelled', () => {

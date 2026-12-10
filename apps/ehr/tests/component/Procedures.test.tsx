@@ -198,7 +198,7 @@ describe('Procedures - Delete Procedure Tests', () => {
 
     // Check that confirmation dialog appears
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Delete Procedure' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Delete procedure' })).toBeInTheDocument();
     });
     expect(screen.getByText(/Are you sure you want to delete this procedure/i)).toBeInTheDocument();
   });
@@ -217,7 +217,7 @@ describe('Procedures - Delete Procedure Tests', () => {
 
     // Wait for dialog to appear and confirm deletion
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Delete Procedure' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Delete procedure' })).toBeInTheDocument();
     });
 
     const deleteConfirmButton = screen.getByRole('button', { name: 'Delete Procedure' });
@@ -262,7 +262,7 @@ describe('Procedures - Delete Procedure Tests', () => {
 
     // Wait for dialog and confirm deletion
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Delete Procedure' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Delete procedure' })).toBeInTheDocument();
     });
 
     const deleteConfirmButton = screen.getByRole('button', { name: 'Delete Procedure' });
@@ -287,15 +287,15 @@ describe('Procedures - Delete Procedure Tests', () => {
 
     // Wait for dialog and click Keep button
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Delete Procedure' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Delete procedure' })).toBeInTheDocument();
     });
 
-    const keepButton = screen.getByText('Keep');
+    const keepButton = screen.getByRole('button', { name: 'Cancel' });
     await user.click(keepButton);
 
     // Verify dialog is closed
     await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: 'Delete Procedure' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Delete procedure' })).not.toBeInTheDocument();
     });
 
     // Verify API was not called

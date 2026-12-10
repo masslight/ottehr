@@ -4,10 +4,6 @@ import SearchIcon from '@mui/icons-material/Search';
 import {
   Box,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   Link,
   Paper,
@@ -24,8 +20,8 @@ import {
 import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
-import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
-import { RoundedButton } from 'src/components/RoundedButton';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { confirmDestructive } from 'src/components/dialogs/confirmDialog';
 import { DmeQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { useDmeQuickPicksQuery, useRemoveDmeQuickPickMutation, useRenameDmeQuickPickMutation } from './admin.queries';
 
@@ -88,8 +84,14 @@ export default function DmeQuickPicksPage(): ReactElement {
     );
   };
 
-  const handleDelete = (qp: DmeQuickPickData): void => {
+  const handleDelete = async (qp: DmeQuickPickData): Promise<void> => {
     if (!qp.id) return;
+    const confirmed = await confirmDestructive({
+      title: 'Remove quick pick?',
+      body: `“${qp.name}” will be removed from the quick picks.`,
+      confirmLabel: 'Remove Quick Pick',
+    });
+    if (!confirmed) return;
     removeMutation.mutate(qp.id, {
       onSuccess: () => enqueueSnackbar('Quick pick removed successfully', { variant: 'success' }),
       onError: (error) => {
@@ -172,24 +174,15 @@ export default function DmeQuickPicksPage(): ReactElement {
                   >
                     <EditIcon fontSize="small" />
                   </IconButton>
-                  <ConfirmationDialog
-                    title="Remove Quick Pick"
-                    description={`Remove quick pick "${qp.name}"?`}
-                    response={() => handleDelete(qp)}
-                    actionButtons={{ proceed: { text: 'Remove', color: 'error' }, back: { text: 'Cancel' } }}
+                  <IconButton
+                    size="small"
+                    onClick={() => void handleDelete(qp)}
+                    title="Remove"
+                    aria-label={`Remove ${qp.name}`}
+                    sx={{ color: theme.palette.error.main }}
                   >
-                    {(showDialog) => (
-                      <IconButton
-                        size="small"
-                        onClick={showDialog}
-                        title="Remove"
-                        aria-label={`Remove ${qp.name}`}
-                        sx={{ color: theme.palette.error.main }}
-                      >
-                        <DeleteOutlineIcon fontSize="small" />
-                      </IconButton>
-                    )}
-                  </ConfirmationDialog>
+                    <DeleteOutlineIcon fontSize="small" />
+                  </IconButton>
                 </TableCell>
               </TableRow>
             ))}
@@ -222,27 +215,24 @@ export default function DmeQuickPicksPage(): ReactElement {
 
       {renderList()}
 
-      <Dialog open={!!renamingQuickPick} onClose={() => setRenamingQuickPick(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>Rename Quick Pick</DialogTitle>
-        <DialogContent>
-          <TextField
-            label="Name"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            fullWidth
-            sx={{ mt: 1 }}
-            autoFocus
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <RoundedButton onClick={() => setRenamingQuickPick(null)} disabled={renameMutation.isPending}>
-            Cancel
-          </RoundedButton>
-          <RoundedButton variant="contained" onClick={handleRename} disabled={renameMutation.isPending}>
-            {renameMutation.isPending ? <CircularProgress size={20} /> : 'Rename'}
-          </RoundedButton>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="form"
+        size="s"
+        open={!!renamingQuickPick}
+        onClose={() => setRenamingQuickPick(null)}
+        title="Rename quick pick"
+        primary={{ label: 'Rename', onClick: handleRename, loading: renameMutation.isPending }}
+        dismiss={{}}
+      >
+        <TextField
+          label="Name"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          fullWidth
+          sx={{ mt: 1 }}
+          autoFocus
+        />
+      </AppDialog>
     </Box>
   );
 }

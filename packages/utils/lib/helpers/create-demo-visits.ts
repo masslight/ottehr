@@ -628,7 +628,7 @@ const generateRandomPatientInfo = async (
       : now;
   const createSlotInput: CreateSlotParams = {
     scheduleId: matchingSchedule.id,
-    startISO: serviceMode === ServiceMode['in-person'] ? nextInPersonSlot.toISO() : now.toISO(),
+    startISO: serviceMode === ServiceMode['in-person'] ? nextInPersonSlot.toISO() ?? '' : now.toISO(),
     lengthInMinutes: 15,
     serviceModality: serviceMode,
     walkin: serviceMode === ServiceMode.virtual ? true : false,
