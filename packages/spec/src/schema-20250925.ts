@@ -320,6 +320,19 @@ export class Schema20250925 implements Schema<Spec20250925> {
     const roleResources: { resource: { oystehr_role: { [key: string]: any } } } = {
       resource: { oystehr_role: {} },
     };
+    // Oystehr refuses to delete a role a zambda still runs under. Terraform destroys a resource that has left the
+    // config before it updates the resources that referenced it, unless the one it destroys was
+    // create_before_destroy when it was last applied, which Terraform keeps in state. With it, a zambda is taken
+    // off its role first, so the role and the reference to it can be removed in one apply.
+    const executionRoles = new Set(
+      Object.values(this.resources.zambdas).flatMap((zambda) =>
+        typeof zambda.executionRoleId === 'string'
+          ? [...zambda.executionRoleId.matchAll(REF_REGEX)]
+              .filter(([, resourceType]) => resourceType === 'roles')
+              .map(([, , resourceName]) => resourceName)
+          : []
+      )
+    );
     for (const [roleName, role] of Object.entries(this.resources.roles)) {
       roleResources.resource.oystehr_role[roleName] = {
         name: this.getValue(role.name, this.resources),
@@ -327,6 +340,7 @@ export class Schema20250925 implements Schema<Spec20250925> {
         access_policy: {
           rule: JSON.parse(this.getValue(JSON.stringify(role.accessPolicy), this.resources)),
         },
+        ...(executionRoles.has(roleName) && { lifecycle: { create_before_destroy: true } }),
       };
     }
     if (Object.keys(roleResources.resource.oystehr_role).length) {

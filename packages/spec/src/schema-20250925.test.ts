@@ -455,18 +455,23 @@ describe('Schema20250925 generate()', () => {
   });
 
   describe('zambda execution roles', () => {
-    const generateZambda = async (zambda: Record<string, unknown>): Promise<any> => {
+    const generate = async (zambda: Record<string, unknown>): Promise<{ zambda: any; roles: Record<string, any> }> => {
       const spec = {
         'schema-version': '2025-09-25',
-        roles: { MY_ROLE: { name: 'My Role', accessPolicy: [] } },
+        roles: {
+          MY_ROLE: { name: 'My Role', accessPolicy: [] },
+          STAFF_ROLE: { name: 'Staff', accessPolicy: [] },
+        },
         zambdas: {
           'MY-ZAMBDA': { name: 'my-zambda', type: 'http_auth', runtime: 'nodejs22.x', zip: 'my-zambda.zip', ...zambda },
         },
       };
       await new Schema20250925([{ path: 'zambdas.json', spec }], {}, tmpDir, '/zambdas').generate();
       const zambdas = JSON.parse(await fs.readFile(path.join(tmpDir, 'zambdas.tf.json'), 'utf8'));
-      return zambdas.resource.oystehr_zambda['MY-ZAMBDA'];
+      const roles = JSON.parse(await fs.readFile(path.join(tmpDir, 'roles.tf.json'), 'utf8'));
+      return { zambda: zambdas.resource.oystehr_zambda['MY-ZAMBDA'], roles: roles.resource.oystehr_role };
     };
+    const generateZambda = async (zambda: Record<string, unknown>): Promise<any> => (await generate(zambda)).zambda;
 
     it('gives the zambda the role its executionRoleId references', async () => {
       const zambda = await generateZambda({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
@@ -479,6 +484,20 @@ describe('Schema20250925 generate()', () => {
       const zambda = await generateZambda({});
 
       expect(zambda).not.toHaveProperty('execution_role_id');
+    });
+
+    // Without it Terraform deletes a removed role before it takes the zambda off the role, and Oystehr refuses.
+    it('makes a role a zambda runs under create_before_destroy, so both can be removed in one apply', async () => {
+      const { roles } = await generate({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
+
+      expect(roles.MY_ROLE.lifecycle).toEqual({ create_before_destroy: true });
+      expect(roles.STAFF_ROLE).not.toHaveProperty('lifecycle');
+    });
+
+    it('leaves roles as they were when no zambda runs under one', async () => {
+      const { roles } = await generate({});
+
+      expect(roles.MY_ROLE).not.toHaveProperty('lifecycle');
     });
   });
 
