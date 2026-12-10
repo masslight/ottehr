@@ -6,7 +6,6 @@ import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
-import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
 import { QuickTextQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { getConversationPage, getQuickTextQuickPicks, sendChatMessage } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
@@ -19,8 +18,8 @@ export const CHAT_PAGE_SIZE = 30;
 export const CHAT_POLL_INTERVAL_MS = 7_000;
 
 export interface ChatConversation {
-  messages: ConversationMessage[];
-  setMessages: Dispatch<SetStateAction<ConversationMessage[]>>;
+  messages: MessageModel[];
+  setMessages: Dispatch<SetStateAction<MessageModel[]>>;
   isInitialLoading: boolean;
   hasOlder: boolean;
   isLoadingOlder: boolean;
@@ -30,7 +29,7 @@ export interface ChatConversation {
 
 export const useChatConversation = (patientId: string, timezone: string, enabled: boolean): ChatConversation => {
   const { oystehrZambda } = useApiClients();
-  const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [messages, setMessages] = useState<MessageModel[]>([]);
   const [nextCursor, setNextCursor] = useState<string | undefined>();
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
@@ -138,11 +137,11 @@ export const useSendMessagesMutation = (
           variant: 'warning',
         });
       }
-      const communicationId = results.find((result) => result.communicationId)?.communicationId;
-      if (!communicationId) {
-        return pendingMessage;
+      const sendIds = results.flatMap((result) => (result.communicationId ? [result.communicationId] : []));
+      if (sendIds.length === 0) {
+        return { ...pendingMessage, sendIds };
       }
-      return { ...pendingMessage, resolvedId: communicationId, id: communicationId };
+      return { ...pendingMessage, resolvedId: sendIds[0], id: sendIds[0], sendIds };
     },
 
     onSuccess,

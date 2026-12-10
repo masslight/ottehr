@@ -1,9 +1,8 @@
-import Oystehr, { Bundle } from '@oystehr/sdk';
+import Oystehr from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
 import { Context } from 'aws-lambda';
 import {
   Appointment,
-  Communication,
   DocumentReference,
   Encounter,
   HealthcareService,
@@ -17,7 +16,7 @@ import {
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { appointmentAttendanceTypeAppointment, appointmentTypeForAppointment } from 'utils/lib/fhir/appointments';
-import { chunkThings, getChatContainsUnreadMessages, ZAP_SMS_MEDIUM_CODE } from 'utils/lib/fhir/chat';
+import { chunkThings } from 'utils/lib/fhir/chat';
 import { ROOM_EXTENSION_URL, SERVICE_CATEGORY_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
 import { getCoding } from 'utils/lib/fhir/helpers';
@@ -46,6 +45,7 @@ import { isTruthy } from 'utils/lib/types/utils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { buildSmsRecipients, isUserRelatedPerson } from '../../shared/chat-recipients';
+import { getPatientIdsWithUnreadMessages } from '../../shared/chat-unread';
 import { deadlineFromContext } from '../../shared/concurrency';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { getPaperworkCompleteness } from '../../shared/paperwork-completeness';
@@ -317,9 +317,6 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
   const apptRefToEncounterMap: Record<string, Encounter> = {};
   const encounterRefToQRMap: Record<string, QuestionnaireResponse> = {};
   const patientRefToQRMap: Record<string, QuestionnaireResponse> = {};
-  const rpToCommMap: Record<string, Communication[]> = {};
-  const rpPhoneNumbers = new Set<string>();
-  const phoneNumberToRpMap: Record<string, Set<string>> = {};
   const rpToPhoneNumbersMap: Record<string, Set<string>> = {};
   const rpIdToResourceMap: Record<string, RelatedPerson> = {};
   const practitionerIdToResourceMap: Record<string, Practitioner> = {};
@@ -382,8 +379,6 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
 
       const pn = getSMSNumberForIndividual(rp);
       if (pn) {
-        rpPhoneNumbers.add(pn);
-        (phoneNumberToRpMap[pn] ??= new Set<string>()).add(rpRef);
         (rpToPhoneNumbersMap[rpRef] ??= new Set<string>()).add(pn);
       }
     } else if (resource.resourceType === 'Practitioner' && resource.id) {
@@ -403,8 +398,6 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
 
         if (!rpRef?.startsWith('RelatedPerson/')) return;
 
-        rpPhoneNumbers.add(phone);
-        (phoneNumberToRpMap[phone] ??= new Set<string>()).add(rpRef);
         (rpToPhoneNumbersMap[rpRef] ??= new Set<string>()).add(phone);
       });
     }
@@ -459,6 +452,11 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
           ],
         })
       : Promise.resolve(undefined);
+
+  const unreadPatientIdsPromise = getPatientIdsWithUnreadMessages(
+    oystehr,
+    patientIds.map((ref) => ref.replace('Patient/', ''))
+  );
 
   const docRefPromise =
     patientIds.length > 0
@@ -517,36 +515,19 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
         })
       : Promise.resolve(undefined);
 
-  const searchCommunications = (phoneNumbers: string[]): Promise<Bundle<Communication | RelatedPerson> | undefined> =>
-    phoneNumbers.length > 0
-      ? oystehr.fhir.search<Communication | RelatedPerson>({
-          resourceType: 'Communication',
-          params: [
-            { name: 'medium', value: `${ZAP_SMS_MEDIUM_CODE}` },
-            { name: 'sender:RelatedPerson.telecom', value: phoneNumbers.join(',') },
-            { name: '_include', value: 'Communication:sender' },
-          ],
-        })
-      : Promise.resolve(undefined);
-
-  // Snapshot the numbers the main search already gave us; the speculative Communication search uses
-  // exactly these, so the fallback's contribution can be diffed against it below.
-  const phonesBeforeFallback = new Set(rpPhoneNumbers);
-  const communicationsPromise = searchCommunications(Array.from(phonesBeforeFallback));
-
   const [
     relatedPersonFallbackBundle,
     docRefBundle,
     participantsBundle,
     parentEncountersBundle,
-    speculativeCommunicationBundle,
+    unreadPatientIds,
     ...encounterSignaturesBundle
   ] = await Promise.all([
     relatedPersonFallbackPromise,
     docRefPromise,
     participantsPromise,
     parentEncountersPromise,
-    communicationsPromise,
+    unreadPatientIdsPromise,
     ...provenancePromises,
   ]);
 
@@ -564,30 +545,13 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
 
     const pn = getSMSNumberForIndividual(rp);
     if (pn) {
-      rpPhoneNumbers.add(pn);
-      (phoneNumberToRpMap[pn] ??= new Set<string>()).add(rpRef);
       (rpToPhoneNumbersMap[rpRef] ??= new Set<string>()).add(pn);
     }
   };
 
   relatedPersonFallbackBundle?.unbundle().forEach(registerRelatedPerson);
 
-  // Only the numbers the fallback added need a follow-up search; normally there are none and this
-  // resolves without a round trip.
-  const phonesMissedBySpeculativeSearch = Array.from(rpPhoneNumbers).filter(
-    (phone) => !phonesBeforeFallback.has(phone)
-  );
-  const supplementalCommunicationBundle = await searchCommunications(phonesMissedBySpeculativeSearch);
-
   const allDocRefs: DocumentReference[] = docRefBundle?.unbundle() ?? [];
-  const communications: (Communication | RelatedPerson)[] | undefined =
-    speculativeCommunicationBundle || supplementalCommunicationBundle
-      ? mergeResources([
-          ...(speculativeCommunicationBundle?.unbundle() ?? []),
-          ...(supplementalCommunicationBundle?.unbundle() ?? []),
-        ])
-      : undefined;
-
   const practitioners = participantsBundle?.unbundle() as Practitioner[];
   practitioners?.forEach((pr) => {
     practitionerIdToResourceMap[`Practitioner/${pr.id}`] = pr;
@@ -605,44 +569,6 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
 
   endPhase('related');
 
-  // because the related person tied to the user's account has been excluded from the graph of persons
-  // connected to patient resources, while the Zap sms creates communications with sender reference based on
-  // the user's profile-linked resource, it is necessary to do this cross-referencing to map from the sender resource
-  // on sms Communication resources to the related person list associated with each patient
-  // this cuts around 3 seconds off the execution time for this zambda, or more when there are no results
-  if (communications && communications.length > 0) {
-    const commSenders: RelatedPerson[] = communications.filter(
-      (resource) => resource.resourceType === 'RelatedPerson'
-    ) as RelatedPerson[];
-    commSenders.forEach((rp) => {
-      if (!rp.id) return;
-      if (!isUserRelatedPerson(rp)) return;
-      const rpRef = `RelatedPerson/${rp.id}`;
-      rpIdToResourceMap[rpRef] = rp;
-      const pn = getSMSNumberForIndividual(rp);
-      if (pn) {
-        rpPhoneNumbers.add(pn);
-        (phoneNumberToRpMap[pn] ??= new Set<string>()).add(rpRef);
-        (rpToPhoneNumbersMap[rpRef] ??= new Set<string>()).add(pn);
-      }
-    });
-    const comms: Communication[] = communications.filter(
-      (resource) => resource.resourceType === 'Communication'
-    ) as Communication[];
-
-    comms.forEach((comm) => {
-      const rpRef = comm.sender?.reference;
-      if (!rpRef) return;
-      const senderResource = rpIdToResourceMap[rpRef];
-      if (!senderResource) return;
-      const smsNumber = getSMSNumberForIndividual(senderResource);
-      if (!smsNumber) return;
-      phoneNumberToRpMap[smsNumber]?.forEach((rp) => {
-        (rpToCommMap[rp] ??= []).push(comm);
-      });
-    });
-  }
-
   // makeAppointmentInformation reads timezoneMap, so the prefetch started before the appointment
   // search has to be settled by now.
   await timezonesResolved;
@@ -655,7 +581,7 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
       allDocRefs,
       apptRefToEncounterMap,
       patientIdMap,
-      rpToCommMap,
+      unreadPatientIds,
       rpToPhoneNumbersMap,
       practitionerIdToResourceMap,
       healthcareServiceIdToResourceMap,
@@ -749,7 +675,7 @@ interface AppointmentInformationInputs {
   encounterRefToQRMap: Record<string, QuestionnaireResponse>;
   patientRefToQRMap: Record<string, QuestionnaireResponse>;
   patientToRPMap: Record<string, RelatedPerson[]>;
-  rpToCommMap: Record<string, Communication[]>;
+  unreadPatientIds: Set<string>;
   rpToPhoneNumbersMap: Record<string, Set<string>>;
   practitionerIdToResourceMap: Record<string, Practitioner>;
   healthcareServiceIdToResourceMap: Record<string, HealthcareService>;
@@ -772,7 +698,7 @@ const makeAppointmentInformation = (
     apptRefToEncounterMap,
     encounterRefToQRMap,
     allDocRefs,
-    rpToCommMap,
+    unreadPatientIds,
     practitionerIdToResourceMap,
     next,
     patientToRPMap,
@@ -807,11 +733,8 @@ const makeAppointmentInformation = (
       // A patient with no RelatedPerson holding an SMS number simply has no smsModel. That is ordinary data, not an
       // error, so it is neither logged nor reported: on a polled board it would repeat for every such row every tick.
       if (recipients.length > 0) {
-        const allCommunications = recipients.flatMap((recipient) => {
-          return rpToCommMap[recipient.recipientResourceUri] ?? [];
-        });
         smsModel = {
-          hasUnreadMessages: getChatContainsUnreadMessages(allCommunications),
+          hasUnreadMessages: patientId !== undefined && unreadPatientIds.has(patientId),
           recipients,
         };
       }

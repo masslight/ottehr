@@ -113,7 +113,7 @@ describe('get-conversation', () => {
     ]);
   });
 
-  it('returns one page with a cursor when asked for one', async () => {
+  it('returns one page with a cursor when asked for one, leaving the oldest timestamp of a full search to the next page', async () => {
     search.mockImplementation(async ({ resourceType, params }) => {
       if (resourceType === 'RelatedPerson') {
         return { unbundle: () => [{ resourceType, id: 'rp-1' }] };
@@ -137,8 +137,8 @@ describe('get-conversation', () => {
     });
 
     const page = JSON.parse(result.body);
-    expect(page.messages.map((m: { id: string }) => m.id)).toEqual(['received-1', 'received-2']);
-    expect(page.nextCursor).toBe('2026-01-01T16:30:00.000Z');
+    expect(page.messages.map((m: { id: string }) => m.id)).toEqual(['received-2']);
+    expect(page.nextCursor).toBe('2026-01-02T16:30:00.000Z');
   });
 
   it('rejects "before" and "after" together', async () => {

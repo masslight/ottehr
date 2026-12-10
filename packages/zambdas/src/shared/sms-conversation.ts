@@ -189,6 +189,14 @@ const uniqueSenders = (senders: SmsSender[]): SmsSender[] => {
 
 const toIso = (ms: number): string => new Date(ms).toISOString();
 
+const uniqueById = (comms: Communication[]): Communication[] =>
+  Array.from(new Map(comms.map((comm) => [comm.id, comm])).values());
+
+interface Candidate {
+  comm: Communication;
+  isSent: boolean;
+}
+
 export const getSmsCommunicationsPage = async (
   patientId: string,
   oystehr: Oystehr,
@@ -238,14 +246,31 @@ export const getSmsCommunicationsPage = async (
   const floor = floors.length > 0 ? Math.max(...floors) : undefined;
 
   const isBefore = (comm: Communication): boolean => beforeMs === undefined || sentMs(comm) < beforeMs;
-  const candidates = [
-    ...sendsOf(sent)
-      .filter(isBefore)
-      .map((comm) => ({ comm, isSent: true })),
-    ...received.streams.flat().map((comm) => ({ comm, isSent: false })),
-  ]
-    .filter(({ comm }) => floor === undefined || sentMs(comm) >= floor)
-    .sort((a, b) => sentMs(b.comm) - sentMs(a.comm));
+  const candidatesOf = (sentComms: Communication[], receivedComms: Communication[]): Candidate[] =>
+    [
+      ...dedupeCommunications(sentComms, DUPLICATE_SEND_GAP_MS, 'latest')
+        .filter(isBefore)
+        .map((comm) => ({ comm, isSent: true })),
+      ...receivedComms.map((comm) => ({ comm, isSent: false })),
+    ].sort((a, b) => sentMs(b.comm) - sentMs(a.comm));
+
+  let candidates = candidatesOf(sent.streams.flat(), received.streams.flat()).filter(
+    ({ comm }) => floor === undefined || sentMs(comm) > floor
+  );
+  const senders = [...sent.included, ...received.included];
+
+  if (floor !== undefined && candidates.length === 0) {
+    const atFloor = [`ge${toIso(floor)}`, `le${toIso(floor)}`];
+    const [sentAtFloor, receivedAtFloor] = await Promise.all([
+      searchSms(oystehr, 'sent', relatedPersonRefs, MAX_MESSAGE_COUNT, atFloor),
+      searchSms(oystehr, 'received', relatedPersonRefs, MAX_MESSAGE_COUNT, atFloor),
+    ]);
+    senders.push(...sentAtFloor.included, ...receivedAtFloor.included);
+    candidates = candidatesOf(
+      uniqueById([...sent.streams.flat(), ...sentAtFloor.streams.flat()]),
+      uniqueById([...received.streams.flat(), ...receivedAtFloor.streams.flat()])
+    ).filter(({ comm }) => sentMs(comm) >= floor);
+  }
 
   let keep = Math.min(limit, candidates.length);
   while (keep > 0 && keep < candidates.length && sentMs(candidates[keep].comm) === sentMs(candidates[keep - 1].comm)) {
@@ -261,7 +286,7 @@ export const getSmsCommunicationsPage = async (
   return {
     sentMessages: kept.filter(({ isSent }) => isSent).map(({ comm }) => comm),
     receivedMessages: kept.filter(({ isSent }) => !isSent).map(({ comm }) => comm),
-    senders: uniqueSenders([...sent.included, ...received.included]),
+    senders: uniqueSenders(senders),
     ...(nextCursor ? { nextCursor } : {}),
   };
 };

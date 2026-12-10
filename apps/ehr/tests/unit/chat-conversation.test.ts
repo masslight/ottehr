@@ -6,6 +6,7 @@ import {
   mergeConversationMessages,
   newestSentAt,
   pollAfter,
+  readCutoff,
 } from '../../src/features/chat/conversation';
 
 const message = (id: string, sentAt: string, overrides: Partial<ConversationMessage> = {}): ConversationMessage => ({
@@ -50,5 +51,25 @@ describe('chat conversation helpers', () => {
     ];
 
     expect(markReadUpTo(messages, '2026-01-01T10:00:00.000Z').map((m) => m.isRead)).toEqual([true, false]);
+  });
+
+  it('replaces a send kept after its poll failed with the copy the server shows, whichever recipient it went to', () => {
+    const kept = { ...message('copy-1', '2026-01-01T10:00:05.000Z'), sendIds: ['copy-1', 'copy-2'] };
+    const polled = [message('copy-2', '2026-01-01T10:00:00.300Z')];
+
+    const merged = mergeConversationMessages([kept], polled);
+
+    expect(merged.map((m) => m.id)).toEqual(['copy-2']);
+    expect(merged[0].sendIds).toBeUndefined();
+  });
+
+  it('reads up to the newest message shown, whoever sent it, but not past a send the server has not shown yet', () => {
+    const shown = [
+      message('patient', '2026-01-01T09:00:00.000Z', { isRead: false, isFromPatient: true }),
+      message('staff', '2026-01-01T10:00:00.000Z'),
+      { ...message('local-send', '2026-01-01T11:00:00.000Z'), sendIds: ['local-send'] },
+    ];
+
+    expect(readCutoff(shown)).toBe('2026-01-01T10:00:00.000Z');
   });
 });

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 
-import { performEffect } from '../../src/ehr/mark-chat-messages-read';
+import { performEffect, UNREAD_BATCH_SIZE } from '../../src/ehr/mark-chat-messages-read';
 
 const PATIENT_ID = '0f6c1d8e-3a2b-4c5d-9e8f-7a6b5c4d3e2f';
 const MESSAGE_1 = '11111111-1111-4111-8111-111111111111';
@@ -226,6 +226,32 @@ describe('mark-chat-messages-read', () => {
       [`/Communication/${MESSAGE_1}`, `W/"v-${MESSAGE_1}"`],
       [`/Communication/${MESSAGE_2}`, `W/"v-${MESSAGE_2}"`],
     ]);
+  });
+
+  it('keeps tagging in batches until no unread message up to the cutoff is left', async () => {
+    const unread = Array.from({ length: UNREAD_BATCH_SIZE + 3 }, (_, i) =>
+      comm(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, 'RelatedPerson/rp1')
+    );
+    const tagged = new Set<string>();
+    search.mockImplementation(async ({ resourceType }: { resourceType: string }) => ({
+      unbundle: () =>
+        resourceType === 'RelatedPerson'
+          ? [rp('rp1')]
+          : unread.filter((c) => !tagged.has(c.id!)).slice(0, UNREAD_BATCH_SIZE),
+    }));
+    transaction.mockImplementation(async ({ requests }: { requests: { url: string }[] }) => {
+      requests.forEach(({ url }) => tagged.add(url.replace('/Communication/', '')));
+      return respondWith()({ requests });
+    });
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      sentUpTo: '2026-12-01T10:00:00.000Z',
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: UNREAD_BATCH_SIZE + 3 });
+    expect(transaction.mock.calls.map(([{ requests }]) => requests.length)).toEqual([UNREAD_BATCH_SIZE, 3]);
   });
 
   it('tags a message named by id and found by time once', async () => {

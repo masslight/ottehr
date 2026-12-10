@@ -42,7 +42,7 @@ import {
   useQuickTextsQuery,
   useSendMessagesMutation,
 } from './chat.queries';
-import { markReadUpTo, newestSentAt } from './conversation';
+import { markReadUpTo, readCutoff, ShownMessage } from './conversation';
 
 const MESSAGE_CONTAINER_ID = 'message-container';
 const SCROLL_EDGE_PX = 40;
@@ -60,7 +60,7 @@ function scrollToBottomOfChat(): void {
   }, 0);
 }
 
-export interface MessageModel extends ConversationMessage {
+export interface MessageModel extends ShownMessage {
   resolvedId?: string | undefined;
 }
 
@@ -177,7 +177,10 @@ const ChatModal = memo(
 
     const messages: MessageModel[] = useMemo(() => {
       const pending =
-        pendingMessageSend && !conversationMessages.some((m) => m.id === pendingMessageSend.resolvedId)
+        pendingMessageSend &&
+        !conversationMessages.some((m) =>
+          (pendingMessageSend.sendIds ?? [pendingMessageSend.resolvedId]).includes(m.id)
+        )
           ? [pendingMessageSend]
           : [];
       return [...conversationMessages, ...pending];
@@ -191,7 +194,7 @@ const ChatModal = memo(
 
     const markAllRead = async (): Promise<void> => {
       const hasUnreadShown = conversationMessages.some((m) => !m.isRead && m.isFromPatient);
-      const sentUpTo = newestSentAt(conversationMessages.filter((m) => m.isFromPatient));
+      const sentUpTo = readCutoff(conversationMessages);
       if (currentUser && oystehrZambda && sentUpTo && (hasUnreadShown || model?.hasUnreadMessages)) {
         onMarkAllRead();
         try {

@@ -84,7 +84,10 @@ const fakeServer = (sentComms: Communication[], receivedComms: Communication[]):
         .filter((comm) =>
           filters.every(({ op, at }) => {
             const t = new Date(comm.sent!).getTime();
-            return op === 'lt' ? t < at : op === 'le' ? t <= at : t > at;
+            if (op === 'lt') return t < at;
+            if (op === 'le') return t <= at;
+            if (op === 'ge') return t >= at;
+            return t > at;
           })
         )
         .sort((a, b) => new Date(b.sent!).getTime() - new Date(a.sent!).getTime())
@@ -181,6 +184,31 @@ describe('getSmsCommunicationsPage', () => {
 
     expect(idsOf(page).sort()).toEqual(['in-2', 'out-1-copy']);
     expect(page.nextCursor).toBeUndefined();
+  });
+
+  it('does not skip a message that shares its timestamp with the last one a full page could hold', async () => {
+    const newer = Array.from({ length: 29 }, (_, i) => patientSms(`in-${i + 1}`, at(i + 1)));
+    const tied = [patientSms('tied-a', at(0)), patientSms('tied-b', at(0))];
+    fakeServer([], [...newer, ...tied]);
+
+    const first = await getSmsCommunicationsPage(PATIENT_ID, oystehr, { limit: 30 });
+    const second = await getSmsCommunicationsPage(PATIENT_ID, oystehr, { before: first.nextCursor, limit: 30 });
+
+    expect(idsOf(first)).toHaveLength(29);
+    expect(idsOf(second).sort()).toEqual(['tied-a', 'tied-b']);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
+  it('returns every message of a timestamp that fills the page, so the cursor can move past it', async () => {
+    const tied = ['a', 'b', 'c'].map((id) => patientSms(`tied-${id}`, at(5)));
+    fakeServer([], [...tied, patientSms('older', at(1))]);
+
+    const first = await getSmsCommunicationsPage(PATIENT_ID, oystehr, { limit: 2 });
+    const second = await getSmsCommunicationsPage(PATIENT_ID, oystehr, { before: first.nextCursor, limit: 2 });
+
+    expect(idsOf(first).sort()).toEqual(['tied-a', 'tied-b', 'tied-c']);
+    expect(first.nextCursor).toBe(at(5));
+    expect(idsOf(second)).toEqual(['older']);
   });
 
   it('polls only what was sent after the given time, not the later copy of a send already shown', async () => {
