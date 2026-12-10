@@ -29,11 +29,12 @@ jobs:
           exit 1
 
       - name: Fetch CI script
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git init -q ci-script
-          git -C ci-script remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -C ci-script fetch -q --depth 1 --filter=blob:none origin "$GITHUB_SHA"
-          git -C ci-script checkout -q FETCH_HEAD -- .github/scripts/downstream-ci.mjs
+          mkdir -p ci-script/.github/scripts
+          gh api "repos/${GITHUB_REPOSITORY}/contents/.github/scripts/downstream-ci.mjs?ref=${GITHUB_SHA}" \
+            -H "Accept: application/vnd.github.raw" > ci-script/.github/scripts/downstream-ci.mjs
           node --version
 
       - name: Dispatch downstream lint and build
