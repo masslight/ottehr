@@ -1,5 +1,7 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Location } from 'fhir/r4b';
+import { Location, Schedule } from 'fhir/r4b';
+import { TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { UpdateLocationParams } from 'utils/lib/types/api/locations';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import { APIErrorCode, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
@@ -85,11 +87,35 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
 
   let updated: Location;
+
   try {
     updated = await oystehr.fhir.update<Location>(candidate);
   } catch (error) {
     console.error(`Failed to write Location ${params.locationId}:`, error);
     throw error;
+  }
+
+  if (params.timezone) {
+    const timezone = params.timezone;
+
+    const schedules = await getAllFhirSearchPages<Schedule>(
+      { resourceType: 'Schedule', params: [{ name: 'actor', value: `Location/${params.locationId}` }] },
+      oystehr
+    );
+
+    for (const schedule of schedules) {
+      const current = schedule.extension?.find((ext) => ext.url === TIMEZONE_EXTENSION_URL)?.valueString;
+
+      if (current === timezone) continue;
+
+      await oystehr.fhir.update<Schedule>({
+        ...schedule,
+        extension: [
+          ...(schedule.extension ?? []).filter((ext) => ext.url !== TIMEZONE_EXTENSION_URL),
+          { url: TIMEZONE_EXTENSION_URL, valueString: timezone },
+        ],
+      });
+    }
   }
 
   if (editsPaymentFields) {
