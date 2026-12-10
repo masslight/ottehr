@@ -42,7 +42,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const getLabelConfig = async (): Promise<VisitLabelConfig | ExternalLabsLabelConfig> => {
     if (type === 'visit') {
       const { encounterId } = validatedRequestParams;
-      return getVisitLabelConfig(oystehr, encounterId);
+      return (await getVisitLabelConfig(oystehr, encounterId)).labelConfig;
     } else {
       const { serviceRequestId, userTimezone } = validatedRequestParams;
       return getExternalLabLabelConfig(oystehr, serviceRequestId, userTimezone);

@@ -19,7 +19,10 @@ import { LABEL_PRINTING_ERROR } from 'utils/lib/types/errors';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { VisitLabelConfig } from '../../shared/pdf/visit-label-pdf';
 
-export const getVisitLabelConfig = async (oystehr: Oystehr, encounterId: string): Promise<VisitLabelConfig> => {
+export const getVisitLabelConfig = async (
+  oystehr: Oystehr,
+  encounterId: string
+): Promise<{ labelConfig: VisitLabelConfig; patientId: string }> => {
   const resources = (
     await oystehr.fhir.search<Encounter | Patient | Appointment | Slot | Schedule>({
       resourceType: 'Encounter',
@@ -83,7 +86,7 @@ export const getVisitLabelConfig = async (oystehr: Oystehr, encounterId: string)
     type: 'visit',
   };
 
-  return labelConfig;
+  return { labelConfig, patientId: patient.id! };
 };
 
 export const getExternalLabLabelConfig = async (
