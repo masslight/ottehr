@@ -1187,6 +1187,9 @@ describe('Hours sentences', () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
     expect(screen.getByText('Not working')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Not working (empty)' })).toBeNull();
+    // An empty day gets a whole day, 8:30 AM to 5:00 PM.
+    await userEvent.click(screen.getByRole('button', { name: '+ hours (empty)' }));
+    expect(onChange).toHaveBeenLastCalledWith([{ start: 510, end: 1020 }]);
   });
 
   it('shows the hours as plain text when disabled', () => {

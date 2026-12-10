@@ -13,10 +13,11 @@ import { STEP } from '../scheduleModel';
 
 const DAY = 24 * 60;
 
-/** A new stretch after the last one (or 8:30–10:30 on an empty day). */
+/** A new 2-hour stretch an hour after the last one, or a whole day (8:30–5:00) on an empty day. */
 export const nextRange = (ranges: MinuteRange[]): MinuteRange => {
   const last = ranges[ranges.length - 1];
-  const start = last ? Math.min(last.end + 60, 22 * 60) : 8 * 60 + 30;
+  if (!last) return { start: 8 * 60 + 30, end: 17 * 60 };
+  const start = Math.min(last.end + 60, 22 * 60);
   return { start, end: Math.min(start + 120, DAY) };
 };
 
