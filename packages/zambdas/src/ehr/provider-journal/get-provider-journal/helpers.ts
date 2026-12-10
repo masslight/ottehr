@@ -559,13 +559,16 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
         .filter((entry) => entry.status === v.journal.status && !entry.period.end)
         .at(-1)?.period.start ?? v.journal.start;
     // Ready for this person's next step: intake as the "In:", the visit as the "Pr:". Someone who did the intake
-    // themselves is already with the patient, so their Ready for provider is in Today, not Coming Up.
+    // themselves is already with the patient, so their Ready for provider is in Today, not Coming Up. A virtual
+    // visit is ready for the provider in the waiting room only when someone else is its "In:"; when they are both,
+    // it follows the in-person steps (Arrived next up, Ready for intake), as the tracking board does.
     const readyForIntake = todays.find((v) => v.isAdmitter && statusIs(v, clinician.ready));
     const readyForProvider = todays.find(
       (v) =>
         v.isAttender &&
         !(v.isAdmitter && statusIs(v, provider.ready)) &&
-        (statusIs(v, provider.ready) || (v.journal.isTelemed && !!provider.virtualReady?.includes(v.journal.status)))
+        (statusIs(v, provider.ready) ||
+          (v.journal.isTelemed && !v.isAdmitter && !!provider.virtualReady?.includes(v.journal.status)))
     );
     const ready = readyForIntake ?? readyForProvider;
     // "In intake, next up" waits for someone else's intake; "Arrived, next up" for this person's.

@@ -1251,15 +1251,51 @@ describe('buildJournal: a provider who is also the "In:" (decision 11-22)', () =
     expect(journal.today).toEqual([]);
   });
 
-  it('keeps Start Provider on a virtual waiting room visit when they are also the "Pr:"', () => {
-    const journal = buildJournal(
+  it('follows the in-person steps on a virtual visit when they are also the "Pr:" (r15 question 1)', () => {
+    const both = { telemed: true, admitter: { id: ME }, attender: { id: ME } };
+    const arrived = buildJournal(withVisits([kelly({ ...both, appointmentStatus: 'arrived' })], PATIENTS));
+    expect(arrived.comingUp[0]).toMatchObject({ role: 'clinician', lookahead: true, visit: { status: 'arrived' } });
+    expect(arrived.comingUp[0].waitingSince).toBeUndefined();
+
+    const ready = buildJournal(withVisits([kelly({ ...both, readySince: '2026-11-07T19:32:00.000Z' })], PATIENTS));
+    expect(ready.comingUp[0]).toMatchObject({ role: 'clinician', visit: { status: 'ready' } });
+    expect(ready.comingUp[0].lookahead).toBeUndefined();
+
+    const readyForProvider = buildJournal(
       withVisits(
-        [kelly({ telemed: true, appointmentStatus: 'arrived', admitter: { id: ME }, attender: { id: ME } })],
+        [
+          kelly({
+            ...both,
+            appointmentStatus: 'fulfilled',
+            encounterStatus: 'in-progress',
+            admitter: { id: ME, start: '2026-11-07T19:35:00.000Z', end: '2026-11-07T19:41:00.000Z' },
+            readyForProviderSince: '2026-11-07T19:41:00.000Z',
+          }),
+        ],
         PATIENTS
       )
     );
-    expect(journal.comingUp[0]).toMatchObject({ role: 'provider', visit: { status: 'arrived' } });
-    expect(journal.comingUp[0].lookahead).toBeUndefined();
+    expect(readyForProvider.comingUp).toEqual([]);
+    expect(readyForProvider.today[0]).toMatchObject({
+      role: 'provider',
+      waitingSince: '2026-11-07T19:41:00.000Z',
+      visit: { status: 'ready for provider', isTelemed: true },
+    });
+  });
+
+  it('keeps Start Provider on a virtual waiting room visit when they are only the "Pr:"', () => {
+    (
+      [
+        ['arrived', 'arrived'],
+        ['checked-in', 'ready'],
+      ] as const
+    ).forEach(([appointmentStatus, status]) => {
+      const journal = buildJournal(
+        withVisits([kelly({ telemed: true, appointmentStatus, attender: { id: ME } })], PATIENTS)
+      );
+      expect(journal.comingUp[0]).toMatchObject({ role: 'provider', visit: { status } });
+      expect(journal.comingUp[0].lookahead).toBeUndefined();
+    });
   });
 
   it('marks an "In:" only visit with the provider as not in the room', () => {
