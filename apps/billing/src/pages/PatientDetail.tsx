@@ -12,9 +12,9 @@ import {
   Tab,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { commaFormattedName } from 'utils/lib/fhir/billing';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
@@ -31,7 +31,7 @@ import { formatCurrency } from 'utils/lib/utils/convert';
 import { deleteBillingCoverage, getPatientCoverages, updateBillingCoverage, updateBillingPatient } from '../api/api';
 import { AddCoverageDialog } from '../components/AddCoverageDialog';
 import { AddressFields } from '../components/AddressFields';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { EditableSection } from '../components/claim/EditableSection';
 import { CoverageFields } from '../components/CoverageFields';
 import { DemographicFields } from '../components/DemographicFields';
@@ -58,13 +58,12 @@ const PLAN_TYPE_OPTIONS = VALUE_SETS.insuranceTypeOptions;
 const planTypeLabel = (candidCode: string): string =>
   PLAN_TYPE_OPTIONS.find((option) => option.candidCode === candidCode)?.label ?? '';
 
-const claimColumns: GridColDef[] = [
+const claimColumns: DataTableColumn[] = [
   { field: 'serviceDate', headerName: 'Date of Service', width: 130 },
   {
     field: 'status',
     headerName: 'Status',
     width: 130,
-    display: 'flex',
     renderCell: ({ value }) => {
       const color = CLAIM_STATUS_COLORS[value as string] ?? 'default';
       return (
@@ -227,17 +226,13 @@ export default function PatientDetail(): ReactElement {
           </TabPanel>
 
           <TabPanel value="claims" sx={{ px: 0, pt: 2 }}>
-            <DataGridPro
+            <BillingDataTable
               rows={patient.claims}
               columns={claimColumns}
               onRowClick={(params) => navigate(`/claims/${params.id}`)}
-              disableRowSelectionOnClick
-              disableColumnMenu
               autoHeight
               pageSizeOptions={[25, 50]}
               initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-              slots={dataGridSlots()}
-              sx={{ ...dataGridSx }}
             />
           </TabPanel>
 

@@ -6,11 +6,6 @@ import {
   Button,
   Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   IconButton,
   Table,
   TableBody,
@@ -27,6 +22,7 @@ import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, ReactNode, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { deleteTemplate, listTemplates, renameTemplate } from 'src/api/api';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { QUERY_STALE_TIME } from 'src/constants';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { GLOBAL_TEMPLATES_URL } from 'src/features/admin/adminRoutes';
@@ -42,6 +38,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
   const [selectedTemplate, setSelectedTemplate] = useState<TemplateInfo | null>(null);
   const [newName, setNewName] = useState('');
   const [isRenaming, setIsRenaming] = useState(false);
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [isScanning, setIsScanning] = useState(false);
@@ -117,6 +114,7 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
   const handleOpenRenameDialog = (template: TemplateInfo): void => {
     setSelectedTemplate(template);
     setNewName(template.title);
+    setRenameSubmitted(false);
     setRenameDialogOpen(true);
   };
 
@@ -129,8 +127,11 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
   const handleRename = async (): Promise<void> => {
     if (!oystehrZambda) throw new Error('oystehrZambda was null');
     if (!selectedTemplate) throw new Error('selectedTemplate was undefined');
-    if (!newName.trim()) {
-      enqueueSnackbar('Template name is required', { variant: 'warning' });
+    setRenameSubmitted(true);
+    if (!newName.trim()) return;
+    // Nothing changed: close without sending a request.
+    if (newName.trim() === selectedTemplate.title) {
+      handleCloseRenameDialog();
       return;
     }
 
@@ -308,52 +309,43 @@ export default function GlobalTemplatesAdminPage(): ReactElement {
       )}
 
       {/* Rename Dialog */}
-      <Dialog open={renameDialogOpen} onClose={handleCloseRenameDialog} disableScrollLock maxWidth="sm" fullWidth>
-        <DialogTitle>Rename Template</DialogTitle>
-        <DialogContent>
-          <TextField
-            autoFocus
-            margin="dense"
-            label="New template name"
-            fullWidth
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            disabled={isRenaming}
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={handleCloseRenameDialog} disabled={isRenaming}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleRename}
-            loading={isRenaming}
-            disabled={!newName.trim() || newName.trim() === selectedTemplate?.title}
-          >
-            Rename
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="form"
+        size="s"
+        open={renameDialogOpen}
+        onClose={handleCloseRenameDialog}
+        title="Rename template"
+        primary={{
+          label: 'Rename',
+          onClick: handleRename,
+          loading: isRenaming,
+        }}
+        dismiss={{}}
+      >
+        <TextField
+          autoFocus
+          margin="dense"
+          label="New template name"
+          fullWidth
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          disabled={isRenaming}
+          error={renameSubmitted && !newName.trim()}
+          helperText={renameSubmitted && !newName.trim() ? 'Template name is required' : undefined}
+        />
+      </AppDialog>
 
       {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onClose={handleCloseDeleteDialog} disableScrollLock>
-        <DialogTitle>Delete Template</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            Are you sure you want to delete the template <strong>{selectedTemplate?.title}</strong>? This action cannot
-            be undone.
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={handleCloseDeleteDialog} disabled={isDeleting}>
-            Cancel
-          </Button>
-          <Button variant="contained" color="error" onClick={handleDelete} loading={isDeleting}>
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="destructive"
+        open={deleteDialogOpen}
+        onClose={handleCloseDeleteDialog}
+        title="Delete template"
+        primary={{ label: 'Delete Template', onClick: handleDelete, loading: isDeleting }}
+      >
+        Are you sure you want to delete the template <strong>{selectedTemplate?.title}</strong>? This action cannot be
+        undone.
+      </AppDialog>
     </Box>
   );
 }

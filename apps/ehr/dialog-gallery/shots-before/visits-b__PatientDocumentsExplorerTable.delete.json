@@ -1,0 +1,75 @@
+{
+  "id": "visits-b/PatientDocumentsExplorerTable.delete",
+  "status": "ok",
+  "title": "Delete document",
+  "source": "apps/ehr/src/features/visits/shared/components/patient/docs/PatientDocumentsExplorerTable.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Patient → Documents → document row → ⋮ menu → Delete document",
+  "notes": "Table rendered with two mock documents; dialog opened from the first row’s real menu.",
+  "shot": "visits-b__PatientDocumentsExplorerTable.delete.png",
+  "full": "visits-b__PatientDocumentsExplorerTable.delete.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 516,
+      "height": 208,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete Document",
+      "isDialogTitle": true,
+      "fontSize": "20px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 16px",
+      "labels": [
+        "Cancel",
+        "Delete"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 32
+      },
+      {
+        "label": "Delete",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 396
+      }
+    ]
+  },
+  "unmatched": []
+}

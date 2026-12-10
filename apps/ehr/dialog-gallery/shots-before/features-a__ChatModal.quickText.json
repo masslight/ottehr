@@ -1,0 +1,45 @@
+{
+  "id": "features-a/ChatModal.quickText",
+  "status": "ok",
+  "title": "Quick text picker (patient chat)",
+  "source": "apps/ehr/src/features/chat/ChatModal.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Patient chat modal → \"Quick text\"",
+  "notes": "Opens stacked on top of the chat modal, as in the product. Quick texts are mocked.",
+  "shot": "features-a__ChatModal.quickText.png",
+  "full": "features-a__ChatModal.quickText.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 600,
+      "height": 550,
+      "padding": "0px",
+      "radius": "8px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Quick Text",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "24px 24px 8px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 24px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}

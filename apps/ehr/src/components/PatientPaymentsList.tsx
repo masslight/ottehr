@@ -33,12 +33,14 @@ import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { FC, Fragment, ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
+import { CopaySummary } from 'src/features/visits/shared/components/patient/CopaySummary';
 import { STATUS_TO_STYLE_MAP } from 'src/features/visits/shared/components/patient/InsuranceContainer';
 import { getEligibilityCheckDetailsForCoverage } from 'src/features/visits/shared/components/patient/InsuranceSection';
 import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useOystehrAPIClient } from 'src/features/visits/shared/hooks/useOystehrAPIClient';
 import { structureQuestionnaireResponse } from 'src/helpers/qr-structure';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { useResolvedEligibilityConfig } from 'src/hooks/useEligibilityConfig';
 import { useEncounterReceipt, useGetEncounter } from 'src/hooks/useEncounter';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { useGetPatientAccount } from 'src/hooks/useGetPatient';
@@ -72,6 +74,7 @@ import { OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
 import { findQuestionnaireItemByLinkId } from 'utils/lib/types/data/paperwork/findQuestionnaireItemByLinkId';
 import { mapEligibilityCheckResultToSimpleStatus } from 'utils/lib/types/data/telemed/eligibility.types';
 import { APIError, APIErrorCode, isApiError } from 'utils/lib/types/errors';
+import { getBenefitServiceTypeLabel } from 'utils/lib/utils/eligibility-config';
 import { sendReceiptByEmail } from '../api/api';
 import PaymentDetailsDialog from './dialogs/PaymentDetailsDialog';
 import PaymentDialog from './dialogs/PaymentDialog';
@@ -707,7 +710,11 @@ export default function PatientPaymentList({
     ? mapEligibilityCheckResultToSimpleStatus(coverageCheck).status
     : undefined;
 
-  const { copayAmount, remainingDeductibleAmount } = getCopayAndRemainingDeductible(coverageCheck);
+  const eligibilityConfig = useResolvedEligibilityConfig();
+  const { copayAmount, remainingDeductibleAmount } = getCopayAndRemainingDeductible(
+    coverageCheck,
+    eligibilityConfig?.primaryCode
+  );
 
   const serviceCategory = getCoding(appointment?.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.code;
 
@@ -725,7 +732,7 @@ export default function PatientPaymentList({
     const deductibleRemaining = remainingDeductibleAmount?.amountInUSD ?? 0;
     const hasEligibilityData = !!copayAmount || !!remainingDeductibleAmount;
 
-    if (!hasEligibilityData) return null;
+    if (!eligibilityConfig || !hasEligibilityData) return null;
 
     if (hasCptCodes && lineItemsTotal > 0) {
       // Post-service: estimate patient responsibility from services, copay, and deductible
@@ -756,7 +763,7 @@ export default function PatientPaymentList({
     }
 
     return null;
-  }, [copayAmount, remainingDeductibleAmount, hasCptCodes, lineItemsTotal, totalPaid]);
+  }, [eligibilityConfig, copayAmount, remainingDeductibleAmount, hasCptCodes, lineItemsTotal, totalPaid]);
 
   return (
     <Paper
@@ -1080,14 +1087,11 @@ export default function PatientPaymentList({
                       </Box>
                     )}
                     {formattedCopayAmount && copayAmount?.periodDescription && (
-                      <Box sx={{ minWidth: 100 }}>
-                        <Typography variant="caption" color="text.secondary">
-                          Copay
-                        </Typography>
-                        <Typography variant="body2" fontWeight={600}>
-                          {`${formattedCopayAmount} / ${copayAmount.periodDescription}`}
-                        </Typography>
-                      </Box>
+                      <CopaySummary
+                        amount={formattedCopayAmount}
+                        periodDescription={copayAmount.periodDescription}
+                        serviceTypeDescription={getBenefitServiceTypeLabel(copayAmount)}
+                      />
                     )}
                     {formattedRemainingDeductibleAmount && (
                       <Box sx={{ minWidth: 100 }}>

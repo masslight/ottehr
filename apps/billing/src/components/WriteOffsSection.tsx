@@ -39,6 +39,7 @@ import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, FormProvider, useForm } from 'react-hook-form';
 import { AddClaimWriteOffInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { ClaimDetailResponse, ClaimWriteOff } from 'utils/lib/types/data/billing/billing.types';
+import { AR_STAGE } from 'utils/lib/types/data/billing/claim-status';
 import { NonPatientWriteOffReasons, PatientWriteOffReasons } from 'utils/lib/types/data/billing/write-off-reasons';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { AMOUNT_TOO_SMALL_MESSAGE, REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
@@ -51,6 +52,12 @@ import { DateInput } from './DateInput';
 import { DeleteDialog } from './DeleteDialog';
 import { ReadOnlySection, thSx } from './ReadOnlySection';
 
+interface PayerOption {
+  id: string;
+  name: string;
+  label: string;
+}
+
 interface WriteOffForm {
   amount: string;
   party: string;
@@ -58,6 +65,28 @@ interface WriteOffForm {
   date: string;
   reason: string;
   note: string;
+}
+
+const EMPTY_WRITE_OFF_FORM: WriteOffForm = {
+  amount: '',
+  party: '',
+  payer: '',
+  date: '',
+  reason: '',
+  note: '',
+};
+
+export function writeOffPartyForArStage(arStage: string | undefined): string {
+  switch (arStage) {
+    case AR_STAGE.insurancePayer:
+      return 'insurance';
+    case AR_STAGE.patient:
+      return 'patient';
+    case AR_STAGE.nonInsurancePayer:
+      return 'nio';
+    default:
+      return '';
+  }
 }
 
 export function WriteOffsSection({
@@ -72,8 +101,11 @@ export function WriteOffsSection({
   tertiaryPayerId,
   quaternaryPayerName,
   quaternaryPayerId,
+  nonInsurancePayerName,
+  nonInsurancePayerFhirId,
+  arStage,
   refetchClaim,
-}: { claimId: string; refetchClaim: () => Promise<void> } & Pick<
+}: { claimId: string; arStage?: string; refetchClaim: () => Promise<void> } & Pick<
   ClaimDetailResponse,
   | 'writeOffs'
   | 'balance'
@@ -85,6 +117,8 @@ export function WriteOffsSection({
   | 'tertiaryPayerId'
   | 'quaternaryPayerName'
   | 'quaternaryPayerId'
+  | 'nonInsurancePayerName'
+  | 'nonInsurancePayerFhirId'
 >): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -93,23 +127,58 @@ export function WriteOffsSection({
   const [menu, setMenu] = useState<{ anchor: HTMLElement; row: ClaimWriteOff } | null>(null);
   const [voiding, setVoiding] = useState<ClaimWriteOff | null>(null);
   const methods = useForm<WriteOffForm>({
-    defaultValues: {
-      amount: '',
-      party: '',
-      payer: '',
-      date: '',
-      reason: '',
-      note: '',
-    },
+    defaultValues: EMPTY_WRITE_OFF_FORM,
   });
   const { control, handleSubmit, reset, setValue, watch } = methods;
   const amount = watch('amount');
   const party = watch('party');
+  const insurancePayerOptions = useMemo<PayerOption[]>(
+    () =>
+      [
+        { id: payerId, name: payerName, rank: 'Primary' },
+        { id: secondaryPayerId, name: secondaryPayerName, rank: 'Secondary' },
+        { id: tertiaryPayerId, name: tertiaryPayerName, rank: 'Tertiary' },
+        { id: quaternaryPayerId, name: quaternaryPayerName, rank: 'Quaternary' },
+      ]
+        .filter((option) => !!option.id)
+        .map(({ id, name, rank }) => ({ id: id!, name: name || id!, label: `${rank} \u2014 ${name}` })),
+    [
+      payerId,
+      payerName,
+      secondaryPayerId,
+      secondaryPayerName,
+      tertiaryPayerId,
+      tertiaryPayerName,
+      quaternaryPayerId,
+      quaternaryPayerName,
+    ]
+  );
+  const nioPayerOptions = useMemo<PayerOption[]>(
+    () =>
+      nonInsurancePayerFhirId
+        ? [
+            {
+              id: nonInsurancePayerFhirId,
+              name: nonInsurancePayerName || nonInsurancePayerFhirId,
+              label: nonInsurancePayerName || nonInsurancePayerFhirId,
+            },
+          ]
+        : [],
+    [nonInsurancePayerFhirId, nonInsurancePayerName]
+  );
+  const payerOptions = party === 'insurance' ? insurancePayerOptions : party === 'nio' ? nioPayerOptions : [];
+  const payerFieldLabel = party === 'nio' ? 'Non-Insurance Payer' : 'Insurance';
+  const payerRequired = party === 'insurance' || (party === 'nio' && nioPayerOptions.length > 0);
   useEffect(() => {
-    if (party !== 'insurance') {
-      setValue('payer', '');
-    }
-  }, [party, setValue]);
+    // The claim has one non-insurance payer at most, so it is chosen for the user.
+    setValue('payer', party === 'nio' ? nioPayerOptions[0]?.id ?? '' : '');
+  }, [party, nioPayerOptions, setValue]);
+  const payerDisplayName = (writeOff: ClaimWriteOff): string => {
+    if (!writeOff.payer) return '-';
+    const options = writeOff.party === 'nio' ? nioPayerOptions : insurancePayerOptions;
+    const match = options.find((option) => option.id === writeOff.payer);
+    return match?.name ?? writeOff.payer;
+  };
   const reasonOptions = useMemo(() => {
     return party === 'patient' ? PatientWriteOffReasons : NonPatientWriteOffReasons;
   }, [party]);
@@ -159,7 +228,14 @@ export function WriteOffsSection({
           variant="contained"
           startIcon={<AddIcon fontSize="small" />}
           onClick={() => {
-            reset();
+            const defaultParty = writeOffPartyForArStage(arStage);
+            reset({
+              ...EMPTY_WRITE_OFF_FORM,
+              amount: balance > 0 ? balance.toFixed(2) : '',
+              party: defaultParty,
+              // reset keeps an unchanged party, so the payer effect may not run again
+              payer: defaultParty === 'nio' ? nioPayerOptions[0]?.id ?? '' : '',
+            });
             setAddModalOpen(true);
           }}
         >
@@ -190,7 +266,7 @@ export function WriteOffsSection({
                   <TableRow key={writeOff.id}>
                     <TableCell sx={tcSx(writeOff)}>{formatDate(writeOff.date) || '-'}</TableCell>
                     <TableCell sx={tcSx(writeOff)}>{PartyOptions[writeOff.party] || '-'}</TableCell>
-                    <TableCell sx={tcSx(writeOff)}>{writeOff.payer || '-'}</TableCell>
+                    <TableCell sx={tcSx(writeOff)}>{payerDisplayName(writeOff)}</TableCell>
                     <TableCell sx={tcSx(writeOff)}>
                       {writeOff.reason
                         ? writeOff.party === 'patient'
@@ -318,52 +394,33 @@ export function WriteOffsSection({
                 <Controller
                   name="payer"
                   control={control}
-                  rules={{ required: party === 'insurance' ? REQUIRED_FIELD_ERROR_MESSAGE : undefined }}
+                  rules={{ required: payerRequired ? REQUIRED_FIELD_ERROR_MESSAGE : undefined }}
                   render={({ field, fieldState: { error: fieldError } }) => (
                     <FormControl size="small" fullWidth>
-                      <InputLabel id="payer-select-label" error={!!fieldError} disabled={party !== 'insurance'}>
-                        Insurance
+                      <InputLabel id="payer-select-label" error={!!fieldError} disabled={payerOptions.length === 0}>
+                        {payerRequired ? `${payerFieldLabel} *` : payerFieldLabel}
                       </InputLabel>
                       <Select
-                        label="Insurance"
+                        label={payerRequired ? `${payerFieldLabel} *` : payerFieldLabel}
                         labelId="payer-select-label"
                         size="small"
-                        disabled={party !== 'insurance'}
+                        disabled={payerOptions.length === 0}
                         fullWidth
                         value={field.value}
                         onChange={(e) => field.onChange(e.target.value)}
                         error={!!fieldError}
                       >
-                        {payerId ? (
-                          <MenuItem key={payerId} value={payerId}>
-                            Primary &mdash; {payerName}
+                        {payerOptions.map((option) => (
+                          <MenuItem key={option.id} value={option.id}>
+                            {option.label}
                           </MenuItem>
-                        ) : (
-                          <></>
-                        )}
-                        {secondaryPayerId ? (
-                          <MenuItem key={secondaryPayerId} value={secondaryPayerId}>
-                            Secondary &mdash; {secondaryPayerName}
-                          </MenuItem>
-                        ) : (
-                          <></>
-                        )}
-                        {tertiaryPayerId ? (
-                          <MenuItem key={tertiaryPayerId} value={tertiaryPayerId}>
-                            Tertiary &mdash; {tertiaryPayerName}
-                          </MenuItem>
-                        ) : (
-                          <></>
-                        )}
-                        {quaternaryPayerId ? (
-                          <MenuItem key={quaternaryPayerId} value={quaternaryPayerId}>
-                            Quaternary &mdash; {quaternaryPayerName}
-                          </MenuItem>
-                        ) : (
-                          <></>
-                        )}
+                        ))}
                       </Select>
-                      {fieldError && <FormHelperText error>{fieldError.message}</FormHelperText>}
+                      {fieldError ? (
+                        <FormHelperText error>{fieldError.message}</FormHelperText>
+                      ) : party === 'nio' && nioPayerOptions.length === 0 ? (
+                        <FormHelperText>This claim has no non-insurance payer</FormHelperText>
+                      ) : null}
                     </FormControl>
                   )}
                 />

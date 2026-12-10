@@ -1,0 +1,78 @@
+{
+  "id": "components/PatientEncountersGrid.deleteFreeForm",
+  "status": "ok",
+  "title": "Delete free-form note",
+  "source": "apps/ehr/src/components/PatientEncountersGrid.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Patient record → Visits grid → free-form note row → delete icon",
+  "route": "/patient/8a1f3c52-6d0e-4b7a-9c11-2f5e7d8a9b01",
+  "routePath": "/patient/:id",
+  "shot": "components__PatientEncountersGrid.deleteFreeForm.png",
+  "full": "components__PatientEncountersGrid.deleteFreeForm.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete free form",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Delete Free Form"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Delete Free Form",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 273
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/admin-list-service-categories/execute"
+  ]
+}

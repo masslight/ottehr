@@ -57,6 +57,16 @@ import {
 import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
 import {
+  MarkChatMessagesReadInput,
+  MarkChatMessagesReadResponse,
+  SendChatMessageInput,
+  SendChatMessageResponse,
+} from 'utils/lib/types/api/chat-messaging.types';
+import {
+  CheckDuplicatePatientsInput,
+  CheckDuplicatePatientsResponse,
+} from 'utils/lib/types/api/check-duplicate-patients.types';
+import {
   CreateEmCodeInput,
   DeleteEmCodeInput,
   EmCodeOutput,
@@ -65,6 +75,7 @@ import {
 import {
   AdjustMedicationInventoryInput,
   AdjustMedicationInventoryResponse,
+  CreateCatalogVaccineInput,
   CreateInHouseMedicationInput,
   GetMedicationInventoryInput,
   GetMedicationInventoryResponse,
@@ -104,11 +115,16 @@ import {
   UpdateDmeOrderResponse,
 } from 'utils/lib/types/api/dme.types';
 import {
+  GetEligibilityConfigOutput,
+  UpdateEligibilityConfigInput,
+} from 'utils/lib/types/api/eligibility-config/eligibility-config.types';
+import {
   GetEmployeeChatsResponse,
   OpenEmployeeChatInput,
   OpenEmployeeChatResponse,
 } from 'utils/lib/types/api/employee-chat.types';
 import { ExtractCardInput, ExtractCardResponse } from 'utils/lib/types/api/extract-card.types';
+import { GetFlowsheetInput, GetFlowsheetOutput } from 'utils/lib/types/api/flowsheets.types';
 import {
   DeleteFreeFormEncounterInput,
   DeleteFreeFormEncounterOutput,
@@ -487,6 +503,7 @@ const VISITS_OVERVIEW_REPORT_ZAMBDA_ID = 'visits-overview-report';
 const RECENT_PATIENTS_REPORT_ZAMBDA_ID = 'recent-patients-report';
 const CREATE_APPOINTMENT_ZAMBDA_ID = 'create-appointment';
 const CREATE_PATIENT_ZAMBDA_ID = 'create-patient';
+const CHECK_DUPLICATE_PATIENTS_ZAMBDA_ID = 'check-duplicate-patients';
 const CANCEL_TELEMED_APPOINTMENT_ZAMBDA_ID = 'telemed-cancel-appointment';
 const INVITE_PARTICIPANT_ZAMBDA_ID = 'video-chat-invites-create';
 const CREATE_USER_ZAMBDA_ID = 'create-user';
@@ -1023,6 +1040,22 @@ export const createAppointment = async (
   }
 };
 
+export const checkDuplicatePatients = async (
+  oystehr: Oystehr,
+  parameters: CheckDuplicatePatientsInput
+): Promise<CheckDuplicatePatientsResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: CHECK_DUPLICATE_PATIENTS_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
 export const createPatient = async (
   oystehr: Oystehr,
   parameters: CreatePatientInput
@@ -1278,6 +1311,38 @@ export const getChatData = async (oystehr: Oystehr, parameters: GetChatDataInput
   try {
     const response = await oystehr.zambda.execute({
       id: 'get-chat-data',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const sendChatMessage = async (
+  oystehr: Oystehr,
+  parameters: SendChatMessageInput
+): Promise<SendChatMessageResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'send-chat-message',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const markChatMessagesRead = async (
+  oystehr: Oystehr,
+  parameters: MarkChatMessagesReadInput
+): Promise<MarkChatMessagesReadResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'mark-chat-messages-read',
       ...parameters,
     });
     return chooseJson(response);
@@ -2071,7 +2136,7 @@ export const deleteInHouseLabOrder = async (
 
 export const createInHouseMedication = async (
   oystehr: Oystehr,
-  parameters: CreateInHouseMedicationInput
+  parameters: CreateInHouseMedicationInput | CreateCatalogVaccineInput
 ): Promise<Medication> => {
   try {
     if (CREATE_IN_HOUSE_MEDICATION == null) {
@@ -2084,7 +2149,7 @@ export const createInHouseMedication = async (
     return chooseJson(response);
   } catch (error: unknown) {
     console.log(error);
-    throw error;
+    throw apiErrorToThrow(error);
   }
 };
 
@@ -3099,6 +3164,28 @@ export const adminUpdateProgressNoteConfig = async (
       id: 'admin-update-progress-note-config',
       ...parameters,
     });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getEligibilityConfig = async (oystehr: Oystehr): Promise<GetEligibilityConfigOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-eligibility-config' });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const adminUpdateEligibilityConfig = async (
+  oystehr: Oystehr,
+  parameters: UpdateEligibilityConfigInput
+): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({ id: 'admin-update-eligibility-config', ...parameters });
   } catch (error: unknown) {
     console.log(error);
     throw apiErrorToThrow(error);
@@ -4292,6 +4379,16 @@ export const deleteNote = async (oystehr: Oystehr, parameters: DeleteNoteInput):
 export const markTaskNotesRead = async (oystehr: Oystehr, parameters: MarkTaskNotesReadInput): Promise<void> => {
   try {
     await oystehr.zambda.execute({ id: 'mark-task-notes-read', ...parameters });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getFlowsheet = async (oystehr: Oystehr, parameters: GetFlowsheetInput): Promise<GetFlowsheetOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-flowsheet', ...parameters });
+    return chooseJson(response);
   } catch (error: unknown) {
     console.log(error);
     throw apiErrorToThrow(error);

@@ -8,10 +8,6 @@ import {
   Button,
   Checkbox,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   List,
   ListItemButton,
@@ -33,6 +29,7 @@ import { useQuery, useQueryClient, UseQueryResult } from '@tanstack/react-query'
 import { ChargeItemDefinition, Location } from 'fhir/r4b';
 import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useMemo } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useApiClients } from 'src/hooks/useAppClients';
 import {
   useCmAssociatePayerMutation,
@@ -100,6 +97,7 @@ export default function LocationAssociations({
   const [searchText, setSearchText] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [selectedLocations, setSelectedLocations] = React.useState<Location[]>([]);
+  const [associateSubmitted, setAssociateSubmitted] = React.useState(false);
   const [dialogSearch, setDialogSearch] = React.useState('');
 
   const queryClient = useQueryClient();
@@ -169,6 +167,7 @@ export default function LocationAssociations({
   };
 
   const handleAssociate = async (): Promise<void> => {
+    setAssociateSubmitted(true);
     if (!feeSchedule?.id || selectedLocations.length === 0) return;
     try {
       for (const loc of selectedLocations) {
@@ -239,7 +238,10 @@ export default function LocationAssociations({
             variant="contained"
             startIcon={<AddIcon />}
             sx={{ textTransform: 'none', whiteSpace: 'nowrap', borderRadius: 28 }}
-            onClick={() => setDialogOpen(true)}
+            onClick={() => {
+              setAssociateSubmitted(false);
+              setDialogOpen(true);
+            }}
           >
             Add location
           </Button>
@@ -312,15 +314,27 @@ export default function LocationAssociations({
         </TableContainer>
       </Paper>
 
-      <Dialog
+      <AppDialog
+        variant="form"
+        size="m"
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        maxWidth="sm"
-        fullWidth
-        PaperProps={{ sx: { height: '70vh' } }}
+        title="Associate locations"
+        primary={{
+          label: `Associate${selectedLocations.length > 0 ? ` (${selectedLocations.length})` : ''}`,
+          onClick: handleAssociate,
+          loading: associating,
+        }}
+        dismiss={{
+          onClick: () => {
+            setDialogOpen(false);
+            setSelectedLocations([]);
+            setDialogSearch('');
+          },
+        }}
       >
-        <DialogTitle>Associate Locations</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', pb: 0 }}>
+        {/* AppDialog has no fixed-height option; this keeps the old 70vh dialog with the list scrolling inside. */}
+        <Box sx={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', height: 'calc(70vh - 152px)' }}>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             Select locations to associate with this {entityLabel}.
             {selectedLocations.length > 0 && <strong> ({selectedLocations.length} selected)</strong>}
@@ -374,30 +388,13 @@ export default function LocationAssociations({
               })}
             </List>
           )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button
-            onClick={() => {
-              setDialogOpen(false);
-              setSelectedLocations([]);
-              setDialogSearch('');
-            }}
-            sx={{ textTransform: 'none' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleAssociate}
-            disabled={selectedLocations.length === 0 || associating}
-            sx={{ textTransform: 'none' }}
-          >
-            {associating
-              ? 'Associating...'
-              : `Associate${selectedLocations.length > 0 ? ` (${selectedLocations.length})` : ''}`}
-          </Button>
-        </DialogActions>
-      </Dialog>
+          {associateSubmitted && selectedLocations.length === 0 && (
+            <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+              Select at least one location
+            </Typography>
+          )}
+        </Box>
+      </AppDialog>
     </>
   );
 }

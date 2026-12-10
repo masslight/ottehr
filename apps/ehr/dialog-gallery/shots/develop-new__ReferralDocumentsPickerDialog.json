@@ -1,0 +1,75 @@
+{
+  "id": "develop-new/ReferralDocumentsPickerDialog",
+  "status": "ok",
+  "title": "Add documents to a referral (pick from earlier visits)",
+  "source": "apps/ehr/src/features/referrals/ReferralDocumentsPickerDialog.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Visit → Plan → Referrals card → referral form → \"+ Add from earlier visits\"",
+  "notes": "Mounted directly for a visit's referral that already holds one earlier document (ticked). Patient folders, documents and visit history are mocked at the FHIR / zambda level; the current visit's own note is left out by the picker.",
+  "shot": "develop-new__ReferralDocumentsPickerDialog.png",
+  "full": "develop-new__ReferralDocumentsPickerDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 1200,
+      "height": 567,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "1200px",
+      "muiMaxWidth": "Lg",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Add documents to referral",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Add Documents"
+      ]
+    },
+    "variant": "form",
+    "size": "l",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Add Documents",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 1036
+      }
+    ]
+  },
+  "unmatched": []
+}

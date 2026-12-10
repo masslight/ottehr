@@ -1,9 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { PacketDocumentAvailability } from 'utils/lib/types/api/document-packet.types';
+import {
+  PACKET_DOCUMENT_ORDER,
+  PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
+  PacketDocumentAvailability,
+} from 'utils/lib/types/api/document-packet.types';
 import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,9 +25,11 @@ const referrals: ReferralDTO[] = vi.hoisted(() => [
       fax: '+12125554321',
     },
     reason: 'Distal radius fracture, closed; evaluate for reduction vs cast',
+    diagnoses: [{ code: 'S52.501A', display: 'Unspecified fracture of the lower end of right radius' }],
     urgency: 'urgent',
     whatIsAsked: 'evaluate-and-treat',
     whoSchedules: 'patient',
+    priorAuthorizationNeeded: true,
     responseRequested: true,
     includeDocuments: ['progress-note', 'lab-results', 'radiology-results'],
     earlierDocuments: [
@@ -47,6 +53,7 @@ const referrals: ReferralDTO[] = vi.hoisted(() => [
     encounterId: 'encounter-1',
     specialty: 'ENT',
     reason: 'Recurrent otitis media',
+    diagnoses: [],
     urgency: 'routine',
     whatIsAsked: 'evaluate-and-treat',
     whoSchedules: 'patient',
@@ -70,14 +77,42 @@ const faxOpen = vi.hoisted(() => vi.fn());
 const accessibility = vi.hoisted(() => ({ isAppointmentReadOnly: false }));
 const packetPreview = vi.hoisted(() => ({
   current: undefined as { documents: PacketDocumentAvailability[] } | undefined,
+  loading: false,
   calls: [] as { input: unknown; enabled: boolean }[],
 }));
 const progressNoteConfig = vi.hoisted(() => ({
   current: { data: undefined as { specialtyTransferOptions: string[] } | undefined, isLoading: false },
 }));
 const enqueueSnackbar = vi.hoisted(() => vi.fn());
+const chart = vi.hoisted(() => ({
+  diagnosis: [] as { code: string; display: string; isPrimary: boolean; resourceId?: string }[],
+}));
+const icdSearch = vi.hoisted(() => ({ codes: [] as { code: string; display: string }[] }));
+const flags = vi.hoisted(() => ({ sendgridEnabled: false }));
 
+vi.mock('src/constants/feature-flags', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('src/constants/feature-flags')>();
+  return {
+    ...actual,
+    FEATURE_FLAGS: {
+      ...actual.FEATURE_FLAGS,
+      get SENDGRID_ENABLED() {
+        return flags.sendgridEnabled;
+      },
+    },
+  };
+});
 vi.mock('src/features/referrals/referrals.api', () => api);
+vi.mock('src/features/visits/shared/hooks/useChartData', () => ({
+  useChartData: () => ({ chartData: { diagnosis: chart.diagnosis } }),
+}));
+vi.mock('src/features/visits/shared/stores/appointment/appointment.queries', () => ({
+  useICD10SearchNew: ({ search }: { search: string }) => ({
+    data: search ? { codes: icdSearch.codes } : undefined,
+    isFetching: false,
+    isPlaceholderData: false,
+  }),
+}));
 vi.mock('src/features/address-book/addressBook.api', () => ({
   searchAddressBook: vi.fn().mockResolvedValue({ contacts: [] }),
   createAddressBookContact: vi.fn(),
@@ -90,7 +125,8 @@ vi.mock('src/hooks/useProgressNoteConfig', () => ({ useProgressNoteConfig: () =>
 vi.mock('src/features/send-documents/hooks/useDocumentPacketPreview', () => ({
   useDocumentPacketPreview: (input: unknown, enabled: boolean) => {
     packetPreview.calls.push({ input, enabled });
-    return { data: enabled ? packetPreview.current : undefined };
+    const runs = enabled && !!input;
+    return { data: runs ? packetPreview.current : undefined, isPending: !runs || packetPreview.loading };
   },
 }));
 vi.mock('src/features/send-documents/hooks/useSendDocuments', () => ({
@@ -108,16 +144,22 @@ vi.mock('src/features/visits/shared/stores/appointment/appointment.store', () =>
   }),
 }));
 
+import { searchAddressBook } from 'src/features/address-book/addressBook.api';
 import { PatientReferralsTab } from '../../src/features/referrals/PatientReferralsTab';
 import { ReferralsCard } from '../../src/features/referrals/ReferralsCard';
+
+const scrollIntoView = vi.fn();
+Element.prototype.scrollIntoView = scrollIntoView;
 
 const faxInput = (form: HTMLElement): HTMLInputElement =>
   within(form).getByTestId(dataTestIds.referrals.recipientFax).querySelector('input')!;
 
-const renderCard = (): void => {
+const renderCard = (url = '/in-person/appointment-1/plan'): void => {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ReferralsCard />
+      <MemoryRouter initialEntries={[url]}>
+        <ReferralsCard />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 };
@@ -125,10 +167,12 @@ const renderCard = (): void => {
 describe('ReferralsCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    flags.sendgridEnabled = false;
     accessibility.isAppointmentReadOnly = false;
     packetPreview.current = undefined;
     packetPreview.calls = [];
     progressNoteConfig.current = { data: undefined, isLoading: false };
+    chart.diagnosis = [];
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
       referral: { ...referrals[1], id: '33333333-3333-4333-8333-333333333333', reason: input.reason },
@@ -150,7 +194,68 @@ describe('ReferralsCard', () => {
     expect(api.listReferrals).toHaveBeenCalledWith(expect.anything(), { encounterId: 'encounter-1' });
   });
 
-  it('expands a referral into its form, offering the fax when the recipient has a fax number', async () => {
+  it("puts a new referral's form above the referrals already made", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    const firstRow = await screen.findByTestId(dataTestIds.referrals.row(referrals[0].id));
+    await user.click(screen.getByTestId(dataTestIds.referrals.addButton));
+
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(form.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens the referral the link names, alone, and scrolls to it', async () => {
+    renderCard(`/in-person/appointment-1/plan?referralId=${referrals[1].id}`);
+
+    const linked = await screen.findByTestId(dataTestIds.referrals.row(referrals[1].id));
+    expect(within(linked).getByTestId(dataTestIds.referrals.form)).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId(dataTestIds.referrals.row(referrals[0].id))).queryByTestId(dataTestIds.referrals.form)
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(scrollIntoView.mock.contexts[0]).toBe(linked);
+  });
+
+  it('reopens the linked referral when its link is followed again, but not when the list refreshes', async () => {
+    const link = `/in-person/appointment-1/plan?referralId=${referrals[1].id}`;
+    const FollowLink = (): JSX.Element => {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(link)}>Follow the link again</button>;
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[link]}>
+          <ReferralsCard />
+          <FollowLink />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const toggle = await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[1].id));
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    api.listReferrals.mockResolvedValue({
+      referrals: referrals.map((referral) =>
+        referral.id === referrals[1].id ? { ...referral, status: 'sent' } : referral
+      ),
+    });
+    await act(() => client.invalidateQueries());
+    const row = screen.getByTestId(dataTestIds.referrals.row(referrals[1].id));
+    expect(await within(row).findByText('SENT')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Follow the link again' }));
+
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it('expands a referral into its form, offering Send when the recipient has a fax number', async () => {
     const user = userEvent.setup();
     renderCard();
 
@@ -161,6 +266,7 @@ describe('ReferralsCard', () => {
     );
     expect(within(form).getByTestId(dataTestIds.referrals.reason)).toHaveValue(referrals[0].reason);
     expect(within(form).getByTestId(dataTestIds.referrals.sendFaxButton)).toBeEnabled();
+    expect(within(form).getByTestId(dataTestIds.referrals.sendFaxButton)).toHaveTextContent(/^Send$/);
     expect(within(form).getByTestId(dataTestIds.referrals.sendMenuButton)).toBeEnabled();
     expect(within(form).getByTestId(dataTestIds.referrals.responseRequested).querySelector('input')).toBeChecked();
     expect(form).toHaveTextContent('Created 11/01/2026 by Jordan Rivera, MD');
@@ -222,7 +328,35 @@ describe('ReferralsCard', () => {
     expect(form).toHaveTextContent('Closed 11/20/2026 by Jordan Rivera, MD: Patient seen');
   });
 
-  it('disables Send fax as soon as the Fax field is emptied', async () => {
+  it('says when and by whom the referral was faxed and emailed', async () => {
+    const sent: ReferralDTO = {
+      ...referrals[0],
+      status: 'sent',
+      lastFax: {
+        attemptId: 'fax-1',
+        status: 'sent',
+        sentAt: '2026-11-02T15:00:00.000Z',
+        sentBy: { id: 'p2', name: 'Sam Staff, RN' },
+      },
+      lastEmail: {
+        attemptId: 'email-1',
+        status: 'sent',
+        sentAt: '2026-11-03T15:00:00.000Z',
+        sentBy: { id: 'p1', name: 'Jordan Rivera, MD' },
+      },
+    };
+    api.listReferrals.mockResolvedValue({ referrals: [sent] });
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(sent.id)));
+
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(form).toHaveTextContent('Fax sent 11/02/2026 by Sam Staff, RN');
+    expect(form).toHaveTextContent('Email sent 11/03/2026 by Jordan Rivera, MD');
+  });
+
+  it('disables Send as soon as the Fax field is emptied', async () => {
     const user = userEvent.setup();
     renderCard();
 
@@ -238,7 +372,7 @@ describe('ReferralsCard', () => {
     expect(within(form).getByTestId(dataTestIds.referrals.sendFaxButton)).toBeDisabled();
   });
 
-  it('hides "Response requested" and disables Send fax when there is no recipient', async () => {
+  it('hides "Response requested" and disables Send when there is no recipient', async () => {
     const user = userEvent.setup();
     renderCard();
 
@@ -253,7 +387,7 @@ describe('ReferralsCard', () => {
     expect(await screen.findByTestId(dataTestIds.referrals.givenToPatientButton)).not.toHaveAttribute('aria-disabled');
   });
 
-  it('sends the fax from the main part of the split button', async () => {
+  it('opens the send dialog from the main part of the split button', async () => {
     const user = userEvent.setup();
     renderCard();
 
@@ -300,7 +434,57 @@ describe('ReferralsCard', () => {
     expect(api.updateReferralStatus.mock.calls[0][1]).toMatchObject({ action: 'given-to-patient' });
   });
 
-  it('saves a fax typed for a recipient without one and offers Send fax once it is there', async () => {
+  it('offers Send to a recipient with an email and no fax number, opening the send dialog', async () => {
+    flags.sendgridEnabled = true;
+    const user = userEvent.setup();
+    const { fax: _fax, ...recipientWithoutFax } = referrals[0].recipient!;
+    const recipient = { ...recipientWithoutFax, email: 'referrals@riverside.example' };
+    api.listReferrals.mockResolvedValue({ referrals: [{ ...referrals[0], recipient }] });
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(within(form).queryByTestId(dataTestIds.referrals.printLink)).toBeNull();
+    await user.click(within(form).getByTestId(dataTestIds.referrals.sendFaxButton));
+
+    await waitFor(() => expect(faxOpen).toHaveBeenCalledTimes(1));
+    expect(api.saveReferral).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Send off for a recipient with only an email while email sending is off', async () => {
+    const user = userEvent.setup();
+    const { fax: _fax, ...recipientWithoutFax } = referrals[0].recipient!;
+    const recipient = { ...recipientWithoutFax, email: 'referrals@riverside.example' };
+    api.listReferrals.mockResolvedValue({ referrals: [{ ...referrals[0], recipient }] });
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(within(form).getByTestId(dataTestIds.referrals.sendFaxButton)).toBeDisabled();
+    expect(within(form).getByTestId(dataTestIds.referrals.printLink)).toBeInTheDocument();
+  });
+
+  it('offers Send once a directory contact with an email and no fax number is picked', async () => {
+    flags.sendgridEnabled = true;
+    vi.mocked(searchAddressBook).mockResolvedValueOnce({
+      contacts: [
+        { id: 'c-email', organizationName: 'Lakeside Dermatology', email: 'referrals@lakeside.example', tags: [] },
+      ],
+    });
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(within(form).getByTestId(dataTestIds.referrals.sendFaxButton)).toBeDisabled();
+
+    await user.click(within(form).getByTestId(dataTestIds.referrals.recipient).querySelector('input')!);
+    await user.click(await screen.findByRole('option', { name: /Lakeside Dermatology/ }));
+
+    expect(within(form).getByTestId(dataTestIds.referrals.sendFaxButton)).toBeEnabled();
+  });
+
+  it('saves a fax typed for a recipient without one and offers Send once it is there', async () => {
     const user = userEvent.setup();
     const { fax: _fax, ...recipientWithoutFax } = referrals[0].recipient!;
     api.listReferrals.mockResolvedValue({ referrals: [{ ...referrals[0], recipient: recipientWithoutFax }] });
@@ -326,7 +510,7 @@ describe('ReferralsCard', () => {
     });
   });
 
-  it('clearing the recipient drops its fax and disables Send fax', async () => {
+  it('clearing the recipient drops its fax and disables Send', async () => {
     const user = userEvent.setup();
     renderCard();
 
@@ -382,15 +566,83 @@ describe('ReferralsCard', () => {
       specialty: 'ENT',
       recipientContactId: undefined,
       reason: 'Recurrent otitis media',
+      diagnoses: [],
       urgency: 'routine',
       whatIsAsked: 'evaluate-and-treat',
       whoSchedules: 'patient',
+      priorAuthorizationNeeded: undefined,
       responseRequested: false,
       includeDocuments: ['progress-note', 'lab-results', 'radiology-results'],
       earlierDocumentIds: [],
       notesToRecipient: undefined,
     });
     await waitFor(() => expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull());
+  });
+
+  it("saves the prior authorization answer and a diagnosis picked from the visit's charted diagnoses", async () => {
+    chart.diagnosis = [
+      { code: 'H66.93', display: 'Otitis media, unspecified, bilateral', isPrimary: true, resourceId: 'cond-1' },
+      { code: 'R50.9', display: 'Fever, unspecified', isPrimary: false, resourceId: 'cond-2' },
+    ];
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.specialty)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'ENT' }));
+    await user.type(within(form).getByTestId(dataTestIds.referrals.reason), 'Recurrent otitis media');
+    await user.click(
+      within(within(form).getByTestId(dataTestIds.referrals.priorAuthorizationNeeded)).getByRole('combobox')
+    );
+    await user.click(await screen.findByRole('option', { name: 'Yes' }));
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.diagnoses)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'H66.93 Otitis media, unspecified, bilateral' }));
+    await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+    await waitFor(() => expect(api.saveReferral).toHaveBeenCalledTimes(1));
+    const input = api.saveReferral.mock.calls[0][1];
+    expect(input.priorAuthorizationNeeded).toBe(true);
+    expect(input.diagnoses).toEqual([{ code: 'H66.93', display: 'Otitis media, unspecified, bilateral' }]);
+  });
+
+  it("shows a referral's diagnoses and prior authorization answer, and saves them cleared", async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    const diagnoses = within(form).getByTestId(dataTestIds.referrals.diagnoses);
+    const priorAuthorization = within(form).getByTestId(dataTestIds.referrals.priorAuthorizationNeeded);
+    expect(diagnoses).toHaveTextContent('S52.501A Unspecified fracture of the lower end of right radius');
+    expect(priorAuthorization).toHaveTextContent('Yes');
+
+    await user.click(within(diagnoses).getByTestId('CancelIcon'));
+    await user.click(within(priorAuthorization).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'Not specified' }));
+    await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+    await waitFor(() => expect(api.saveReferral).toHaveBeenCalledTimes(1));
+    const input = api.saveReferral.mock.calls[0][1];
+    expect(input.diagnoses).toEqual([]);
+    expect(input.priorAuthorizationNeeded).toBeUndefined();
+  });
+
+  it('keeps the diagnoses and prior authorization answer of a referral with a filed response read-only', async () => {
+    api.listReferrals.mockResolvedValue({
+      referrals: [{ ...referrals[0], status: 'response-received', responseDocumentReferenceIds: ['d1'] }],
+    });
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+
+    expect(within(within(form).getByTestId(dataTestIds.referrals.diagnoses)).getByRole('combobox')).toBeDisabled();
+    expect(within(within(form).getByTestId(dataTestIds.referrals.diagnoses)).queryByTestId('CancelIcon')).toBeNull();
+    expect(
+      within(within(form).getByTestId(dataTestIds.referrals.priorAuthorizationNeeded)).getByRole('combobox')
+    ).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('shows earlier-visit documents as chips dated by their visit, and saves without a removed one', async () => {
@@ -498,6 +750,7 @@ describe('ReferralsCard: documents this visit does not have', () => {
     vi.clearAllMocks();
     accessibility.isAppointmentReadOnly = false;
     packetPreview.calls = [];
+    packetPreview.loading = false;
     progressNoteConfig.current = { data: undefined, isLoading: false };
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
@@ -568,7 +821,79 @@ describe('ReferralsCard: documents this visit does not have', () => {
     expect(api.saveReferral.mock.calls[0][1].includeDocuments).toEqual(['progress-note']);
   });
 
-  it('keeps the chosen kinds as they are until availability has loaded', async () => {
+  describe('patient education the discharge summary contains', () => {
+    const educationInSummary: PacketDocumentAvailability[] = [
+      ...noLabsOrImaging.filter((document) => document.kind !== 'patient-education'),
+      {
+        kind: 'patient-education',
+        available: false,
+        count: 1,
+        unavailableReason: PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
+      },
+    ];
+
+    it('can be sent on its own while the discharge summary is unticked', async () => {
+      packetPreview.current = { documents: educationInSummary };
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await addReferral(user);
+      expect(includeBox(form, 'discharge-summary')).not.toBeChecked();
+      await user.click(includeBox(form, 'patient-education'));
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+      await waitFor(() => expect(api.saveReferral).toHaveBeenCalledTimes(1));
+      expect(api.saveReferral.mock.calls[0][1].includeDocuments).toEqual(['progress-note', 'patient-education']);
+    });
+
+    it('is held as included once the discharge summary is ticked, saying why on hover', async () => {
+      packetPreview.current = { documents: educationInSummary };
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await addReferral(user);
+      await user.click(includeBox(form, 'discharge-summary'));
+
+      expect(includeBox(form, 'patient-education')).toBeDisabled();
+      await user.hover(within(form).getByText('Patient Education'));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON
+      );
+    });
+  });
+
+  it('offers the visit documents, and saving, only once their availability has loaded', async () => {
+    packetPreview.current = undefined;
+    packetPreview.loading = true;
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    expect(within(form).getByTestId(dataTestIds.referrals.includeDocumentsLoading)).toBeInTheDocument();
+    PACKET_DOCUMENT_ORDER.forEach((kind) =>
+      expect(within(form).queryByTestId(dataTestIds.referrals.includeDocument(kind))).not.toBeInTheDocument()
+    );
+    [
+      dataTestIds.referrals.saveButton,
+      dataTestIds.referrals.previewButton,
+      dataTestIds.referrals.sendMenuButton,
+    ].forEach((action) => expect(within(form).getByTestId(action)).toBeDisabled());
+
+    packetPreview.current = { documents: noLabsOrImaging };
+    packetPreview.loading = false;
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.specialty)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'ENT' }));
+
+    expect(within(form).queryByTestId(dataTestIds.referrals.includeDocumentsLoading)).not.toBeInTheDocument();
+    expect(includeBox(form, 'progress-note')).toBeChecked();
+    expect(includeBox(form, 'progress-note')).toBeEnabled();
+    expect(includeBox(form, 'lab-results')).toBeDisabled();
+    expect(includeBox(form, 'lab-results')).not.toBeChecked();
+    expect(within(form).getByTestId(dataTestIds.referrals.saveButton)).toBeEnabled();
+  });
+
+  it('keeps the chosen kinds as they are when availability cannot be loaded', async () => {
     packetPreview.current = undefined;
     const user = userEvent.setup();
     renderCard();
@@ -744,7 +1069,10 @@ describe('ReferralsCard: closing a referral', () => {
     await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
     await user.click(screen.getByTestId(dataTestIds.referrals.closeButton));
     const dialog = await screen.findByTestId(dataTestIds.referrals.closeDialog);
-    expect(within(dialog).getByTestId(dataTestIds.dialog.proceedButton)).toBeDisabled();
+    // Close Referral stays enabled; without a reason it says what is missing instead of closing.
+    await user.click(within(dialog).getByTestId(dataTestIds.dialog.proceedButton));
+    expect(await within(dialog).findByText('Select a reason')).toBeInTheDocument();
+    expect(api.updateReferralStatus).not.toHaveBeenCalled();
 
     await user.click(within(within(dialog).getByTestId(dataTestIds.referrals.closeReason)).getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: 'Patient seen' }));
@@ -768,6 +1096,7 @@ describe('PatientReferralsTab', () => {
     packetPreview.current = undefined;
     packetPreview.calls = [];
     progressNoteConfig.current = { data: undefined, isLoading: false };
+    icdSearch.codes = [];
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
       referral: { ...referrals[0], reason: input.reason },
@@ -817,6 +1146,22 @@ describe('PatientReferralsTab', () => {
     expect(screen.getByTestId(dataTestIds.referrals.addButton)).toBeEnabled();
   });
 
+  it("links a referral's visit to that visit's Plan tab, with the referral open", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <PatientReferralsTab patientId="patient-1" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const row = await screen.findByTestId(dataTestIds.referrals.row(referrals[0].id));
+    expect(within(row).getByRole('link', { name: 'Visit' })).toHaveAttribute(
+      'href',
+      `/in-person/appointment-1/plan?referralId=${referrals[0].id}`
+    );
+  });
+
   it('adds a referral without a visit from the patient record', async () => {
     const user = userEvent.setup();
     render(
@@ -833,6 +1178,37 @@ describe('PatientReferralsTab', () => {
     expect(screen.getByText('No visit: created from the patient record')).toBeInTheDocument();
     expect(form).not.toHaveTextContent('This visit');
     expect(packetPreview.calls.every((call) => !call.enabled)).toBe(true);
+  });
+
+  it('finds a diagnosis by ICD-10 search, with no visit diagnoses to offer', async () => {
+    icdSearch.codes = [{ code: 'M17.11', display: 'Unilateral primary osteoarthritis, right knee' }];
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <PatientReferralsTab patientId="patient-1" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const diagnoses = within(screen.getByTestId(dataTestIds.referrals.form)).getByTestId(
+      dataTestIds.referrals.diagnoses
+    );
+    const search = within(diagnoses).getByRole('combobox');
+    await user.click(search);
+    expect(await screen.findByText('Start typing to load results')).toBeInTheDocument();
+
+    await user.type(search, 'knee');
+    await user.click(
+      await screen.findByRole(
+        'option',
+        { name: 'M17.11 Unilateral primary osteoarthritis, right knee' },
+        { timeout: 3000 }
+      )
+    );
+
+    expect(diagnoses).toHaveTextContent('M17.11 Unilateral primary osteoarthritis, right knee');
   });
 
   it('opens and closes a referral from the keyboard with its Expand button, which says whether it is open', async () => {

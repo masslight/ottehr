@@ -1,15 +1,15 @@
 import { Add as AddIcon, ArrowBack as ArrowBackIcon, Search as SearchIcon } from '@mui/icons-material';
 import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, TextField, Typography } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DataTableColumn, DataTablePaginationModel } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import {
   NIO_COVERAGE_CATEGORY_LABELS,
   NonInsuranceOrganizationItem,
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { deleteBillingNonInsuranceOrg, searchBillingNonInsuranceOrgs } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { NonInsuranceOrgDetailSection } from '../components/nio/NonInsuranceOrgDetailSection';
 import { NonInsuranceOrgDialog } from '../components/nio/NonInsuranceOrgDialog';
 import { formatNioAddress } from '../constants/nonInsuranceOrg';
@@ -31,7 +31,7 @@ function toRow(item: NonInsuranceOrganizationItem): NioRow {
   };
 }
 
-const columns: GridColDef[] = [
+const columns: DataTableColumn[] = [
   {
     field: 'name',
     headerName: 'Name',
@@ -65,13 +65,13 @@ export function NonInsuranceOrganizationsList(): ReactElement {
   const [totalRows, setTotalRows] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
+  const [paginationModel, setPaginationModel] = useState<DataTablePaginationModel>({ page: 0, pageSize: 25 });
   const [searchName, setSearchName] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const { debounce } = useDebounce();
 
   const fetchOrganizations = useCallback(
-    async (pagination: GridPaginationModel, name?: string): Promise<void> => {
+    async (pagination: DataTablePaginationModel, name?: string): Promise<void> => {
       if (!oystehrZambda) return;
       setLoading(true);
       setError(null);
@@ -113,7 +113,7 @@ export function NonInsuranceOrganizationsList(): ReactElement {
     }, 'search');
   };
 
-  const handlePaginationChange = (model: GridPaginationModel): void => {
+  const handlePaginationChange = (model: DataTablePaginationModel): void => {
     setPaginationModel(model);
     void fetchOrganizations(model, searchName || undefined);
   };
@@ -152,7 +152,7 @@ export function NonInsuranceOrganizationsList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={rows}
         columns={columns}
         loading={loading}
@@ -162,12 +162,7 @@ export function NonInsuranceOrganizationsList(): ReactElement {
         onPaginationModelChange={handlePaginationChange}
         pageSizeOptions={[25, 50, 100]}
         onRowClick={(params) => navigate(`/non-insurance-organizations/${params.id}`)}
-        disableRowSelectionOnClick
-        disableColumnMenu
-        slots={dataGridSlots()}
-        pagination={true}
         sx={{
-          ...dataGridSx,
           height: 'calc(100vh - 310px)',
         }}
       />

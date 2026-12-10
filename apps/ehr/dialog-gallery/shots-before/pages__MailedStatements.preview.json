@@ -1,0 +1,46 @@
+{
+  "id": "pages/MailedStatements.preview",
+  "status": "ok",
+  "title": "Mailed statement preview",
+  "source": "apps/ehr/src/pages/reports/MailedStatements.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Reports → Mailed Statements → \"Preview\" button in a statement row",
+  "route": "/reports/mailed-statements",
+  "notes": "Statement HTML shown in the iframe is a short mocked document (real statements are generated server-side). The dialog content has minHeight 800, so it is taller than the 900px capture viewport and scrolls. The MUI X \"Missing license key\" watermark of the data grid behind the dialog is hidden by a story-level style (the gallery has no license key).",
+  "shot": "pages__MailedStatements.preview.png",
+  "full": "pages__MailedStatements.preview.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 836,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Statement Preview",
+      "isDialogTitle": true,
+      "fontSize": "32px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 8px 16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}

@@ -1,0 +1,77 @@
+{
+  "id": "visits-a/ProfilePhotoImagePicker.cropping",
+  "status": "ok",
+  "title": "Patient profile photo — cropping a newly picked photo",
+  "source": "apps/ehr/src/features/visits/shared/components/ProfilePhotoImagePicker.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit header → click the patient avatar → choose a photo file",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "A canvas-generated placeholder image is uploaded through the real file input to reach the cropping step.",
+  "shot": "visits-a__ProfilePhotoImagePicker.cropping.png",
+  "full": "visits-a__ProfilePhotoImagePicker.cropping.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 572,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Please crop the image",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Save"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 511
+      }
+    ]
+  },
+  "unmatched": []
+}

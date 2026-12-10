@@ -1,0 +1,113 @@
+{
+  "id": "pages/VisitDetailsPage.consentReminder",
+  "status": "ok",
+  "title": "Consent not signed — reminder before saving patient record",
+  "source": "apps/ehr/src/pages/VisitDetailsPage.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "Visit details page → \"About this patient\" → any Save / Save All while consent is neither signed nor attested",
+  "route": "/visit/appointment-1",
+  "routePath": "/visit/:id",
+  "notes": "Whole visit page rendered from mocked zambdas (visit in \"arrived\" status, patient account with no coverages, consent not attested, one standalone custom form); requests with no mock answer empty. A middle name is typed into \"Patient summary\" and that section's Save is clicked to raise the reminder.",
+  "shot": "pages__VisitDetailsPage.consentReminder.png",
+  "full": "pages__VisitDetailsPage.consentReminder.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 230,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Reminder: consent not signed",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Save"
+      ]
+    },
+    "variant": "confirm",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 355
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-insurance-override-list/execute",
+    "POST https://mock.invalid/zambda/zambda/get-charge-master-entry/execute",
+    "POST https://mock.invalid/fhir/Appointment/_search",
+    "POST https://mock.invalid/zambda/zambda/practice-managed-questionnaire-list/execute",
+    "POST https://mock.invalid/zambda/zambda/get-employees/execute",
+    "GET https://mock.invalid/fhir/Encounter/encounter-1",
+    "GET https://mock.invalid/fhir/Practitioner/practitioner-1",
+    "POST https://mock.invalid/zambda/zambda/get-patient-notes-count/execute",
+    "POST https://mock.invalid/zambda/zambda/payment-methods-list/execute",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/zambda/zambda/get-charge-master-entry/execute",
+    "POST https://mock.invalid/zambda/zambda/get-visit-note/execute",
+    "POST https://mock.invalid/fhir/List/_search",
+    "POST https://mock.invalid/fhir/List/_search",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/zambda/zambda/get-patient-balances/execute",
+    "POST https://mock.invalid/fhir/Encounter/_search",
+    "POST https://mock.invalid/zambda/zambda/list-billing-patient-payments/execute",
+    "POST https://mock.invalid/fhir/",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "PATCH https://mock.invalid/fhir/Practitioner/practitioner-1",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/zambda/zambda/get-all-insurance-payers/execute",
+    "POST https://mock.invalid/zambda/zambda/search-address-book/execute",
+    "POST https://mock.invalid/zambda/zambda/get-answer-options/execute",
+    "POST https://mock.invalid/zambda/zambda/search-address-book/execute"
+  ]
+}

@@ -19,12 +19,12 @@ import {
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
   VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
 import { CvxVaccine } from 'utils/lib/types/data/immunization/vaccine-codes';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 
 export const CONTAINED_MEDICATION_ID = 'medication';
@@ -168,11 +168,27 @@ export function makeVaccineMedication(vaccine: CvxVaccine): Medication {
   };
 }
 
+/** A list vaccine's own CVX code, or the one recorded on an order placed before the CVX list. */
+export function getOrderVaccineCvx(medication: Medication): string | undefined {
+  const vaccineId = medication.extension?.find((e) => e.url === IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL)
+    ?.valueString;
+  const listedVaccine = findCvxVaccine(vaccineId);
+  if (listedVaccine) return listedVaccine.cvx;
+  for (const extension of medication.extension ?? []) {
+    if (extension.url !== VACCINE_ADMINISTRATION_CODES_EXTENSION_URL) continue;
+    const recorded = getCoding(extension.valueCodeableConcept, CVX_CODE_SYSTEM_URL)?.code;
+    if (recorded) return recorded;
+  }
+  return undefined;
+}
+
 export function updateVaccineMedicationDetails(
   medication: Medication,
   administrationDetails: InputImmunizationOrderAdministrationDetails
 ): void {
-  const { lot, expDate, mvx, cvx, ndc, cptCodes, visGivenDate } = administrationDetails;
+  const { lot, expDate, mvx, ndc, cptCodes, visGivenDate } = administrationDetails;
+  // read before the codes are rewritten: an order placed before the vaccine list keeps its recorded code
+  const cvx = getOrderVaccineCvx(medication);
   medication.batch = lot || expDate ? { lotNumber: lot || undefined, expirationDate: expDate || undefined } : undefined;
   medication.extension = (medication.extension ?? []).filter(
     (ext) =>
@@ -244,7 +260,7 @@ export function validateAdministrationDetailsValues(
       throw INVALID_INPUT_ERROR(`Invalid ${label}, "${value}" is not a valid date`);
     }
   }
-  for (const field of ['mvx', 'cvx', 'ndc'] as const) {
+  for (const field of ['mvx', 'ndc'] as const) {
     const value = administrationDetails[field];
     if (value) administrationDetails[field] = sanitizeStringForFhirCode(value) || undefined;
   }

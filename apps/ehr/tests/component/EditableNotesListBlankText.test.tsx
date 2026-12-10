@@ -101,10 +101,12 @@ describe('EditNoteModal - blank note', () => {
     return onEdit;
   };
 
-  it.each([' ', '\n \n'])('disables Save when the note is edited to %j', (text) => {
-    renderModal();
+  it.each([' ', '\n \n'])('does not save a note edited to %j and says a note is required', async (text) => {
+    const onEdit = renderModal();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Note is required')).toBeInTheDocument();
+    expect(onEdit).not.toHaveBeenCalled();
   });
 
   it('saves an edited note with surrounding spaces exactly as typed', async () => {

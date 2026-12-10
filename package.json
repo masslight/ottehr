@@ -1,6 +1,6 @@
 {
   "name": "ottehr",
-  "version": "1.48.9",
+  "version": "1.49.7",
   "private": true,
   "packageManager": "npm@10.9.3",
   "engines": {
@@ -169,6 +169,8 @@
     "@sendgrid/mail": "^8.1.6",
     "@sentry/react": "^7.80.1",
     "@tanstack/react-query": "^5.83.0",
+    "@tanstack/react-table": "^9.3.1",
+    "@tanstack/react-virtual": "^3.14.31",
     "@tiptap/extension-mention": "^3.32.0",
     "@tiptap/extension-placeholder": "^3.32.0",
     "@tiptap/extension-task-item": "^3.32.0",

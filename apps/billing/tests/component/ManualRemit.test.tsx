@@ -109,6 +109,7 @@ const savedRemit = (): EraDetailResponse => ({
   x12: '',
   claims: [],
   attachments: [],
+  tags: [],
   manualEntry: {
     enteredBy: 'rzinger@masslight.com',
     enteredAt: '2026-09-13T15:00:00Z',

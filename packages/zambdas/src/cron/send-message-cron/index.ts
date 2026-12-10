@@ -24,6 +24,7 @@ import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { getNameForOwner } from '../../ehr/schedules/shared';
 import {
   getEmailClient,
+  isUndeliverableSmsRecipientError,
   makeAddressUrl,
   makeCancelVisitUrl,
   makeModifyVisitUrl,
@@ -243,7 +244,11 @@ async function sendAutomatedText(
     await sendSmsToRelatedPersons({ relatedPersons, message, oystehr, env: ENVIRONMENT });
   } catch (error) {
     console.log('error trying to send message: ', error, JSON.stringify(error));
-    await sendErrors(error, ENVIRONMENT);
+    // sendSmsToRelatedPersons already reported an undeliverable recipient number as a warning; don't also
+    // escalate it as an error here.
+    if (!isUndeliverableSmsRecipientError(error)) {
+      await sendErrors(error, ENVIRONMENT);
+    }
   }
 }
 

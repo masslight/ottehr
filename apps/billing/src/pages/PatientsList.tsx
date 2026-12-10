@@ -1,14 +1,14 @@
 import { Add as AddIcon, Clear as ClearIcon, Search as SearchIcon } from '@mui/icons-material';
 import { Alert, Box, Button, InputAdornment, TextField, Typography } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { SearchBillingPatientsInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { searchBillingPatients } from '../api/api';
 import { AddPatientDialog } from '../components/AddPatientDialog';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { DateInput } from '../components/DateInput';
 import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
@@ -23,7 +23,7 @@ interface PatientRow {
   clinicalFriendlyId: string;
 }
 
-const columns: GridColDef[] = [
+const columns: DataTableColumn[] = [
   { field: 'name', headerName: 'Patient Name', flex: 1, minWidth: 180 },
   { field: 'dob', headerName: 'Date of Birth', width: 120 },
   { field: 'gender', headerName: 'Gender', width: 90 },
@@ -209,7 +209,7 @@ export default function PatientsList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={patients}
         columns={columns}
         loading={loading}
@@ -221,12 +221,8 @@ export default function PatientsList(): ReactElement {
           void fetchPatients(currentFilters(), model.page, model.pageSize);
         }}
         onRowClick={(params) => navigate(`/patients/${params.id}`)}
-        disableRowSelectionOnClick
-        disableColumnMenu
         pageSizeOptions={[25, 50, 100]}
-        slots={dataGridSlots()}
-        pagination={true}
-        sx={{ ...dataGridSx, height: 'calc(100vh - 310px)' }}
+        sx={{ height: 'calc(100vh - 310px)' }}
       />
 
       <AddPatientDialog

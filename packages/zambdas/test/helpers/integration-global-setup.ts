@@ -9,6 +9,7 @@ import type { TestProject } from 'vitest/node';
 import billingZambdasSpec from '../../../../config/billing-app-core/zambdas.json';
 import { INVOICE_NUMBER_COUNTER_KEY, setInvoiceNumberCounterKey } from '../../src/billing/invoice-number';
 import app, { localServerZambdaApiUrl, routeZambdaCallsToLocalServer } from '../../src/local-server/index';
+import { SKIP_APPOINTMENT_PREPROCESSING_ENV } from '../../src/shared/appointment/preprocessing';
 import { FHIR_COUNTER_CODE_SYSTEM } from '../../src/shared/fhir-counter';
 import { getAuth0Token } from '../../src/shared/getAuth0Token';
 import { SECRETS } from '../data/secrets';
@@ -227,6 +228,9 @@ function installAdvaPacsFetchMock(): () => void {
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const restoreFetch = installAdvaPacsFetchMock();
+  // The local server runs zambdas in this process; keep create-appointment from triggering the
+  // prefilling subscription deployed in the shared test project.
+  process.env[SKIP_APPOINTMENT_PREPROCESSING_ENV] = 'true';
   const port = await new Promise<number>((resolve, reject) => {
     const listener = app.listen(0, () => {
       const address = listener.address();
