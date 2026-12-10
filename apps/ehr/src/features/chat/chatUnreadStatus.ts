@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { GetChatUnreadStatusResponse } from 'utils/lib/types/api/chat-data.types';
 
 export const CHAT_UNREAD_STATUS_QUERY_KEY = 'chat-unread-status';
+export const CHAT_UNREAD_STATUS_POLL_MS = 10_000;
 
 export const chatUnreadStatusQueryKey = (patientId: string): [string, string] => [
   CHAT_UNREAD_STATUS_QUERY_KEY,

@@ -3,13 +3,12 @@ import { Patient } from 'fhir/r4b';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { getChatData, getChatUnreadStatus } from 'src/api/api';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { TRACKING_BOARD_REFRESH_MS } from 'src/hooks/useGetTrackingBoard';
 import { getFirstName, getLastName } from 'utils/lib/fhir/patient';
 import { AppointmentMessaging } from 'utils/lib/types/api/messaging.types';
 import { PATIENT_CHAT_DATA_QUERY_KEY, QuickTextsContext } from './chat.queries';
 import { ChatIconButton } from './ChatIconButton';
 import ChatModal from './ChatModal';
-import { chatUnreadStatusQueryKey } from './chatUnreadStatus';
+import { CHAT_UNREAD_STATUS_POLL_MS, chatUnreadStatusQueryKey } from './chatUnreadStatus';
 import { useChatReadCallbacks } from './chatUnreadStatus.queries';
 
 const VITE_APP_PATIENT_APP_URL = import.meta.env.VITE_APP_PATIENT_APP_URL;
@@ -54,7 +53,7 @@ export function PatientChatButton({
     queryKey: chatUnreadStatusQueryKey(patientId ?? ''),
     queryFn: () => getChatUnreadStatus(oystehrZambda!, { patientId: patientId! }),
     enabled: Boolean(oystehrZambda && patientId),
-    refetchInterval: TRACKING_BOARD_REFRESH_MS,
+    refetchInterval: CHAT_UNREAD_STATUS_POLL_MS,
     refetchIntervalInBackground: false,
   });
   const hasUnread = unreadStatus?.hasUnreadMessages ?? chatData?.hasUnreadMessages ?? false;
