@@ -3,7 +3,16 @@ import { mapQuestionnaireAndValueSetsToItemsList } from 'utils/lib/helpers/paper
 import { recursiveGroupTransform } from 'utils/lib/helpers/paperwork/validation';
 import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork';
 import { PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The overlay can replace IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE with a version that lacks
+// recently-added fields (e.g. pcp-none). Pin to the committed fixture so this describe block
+// stays overlay-independent.
+vi.mock('utils/lib/ottehr-config/intake-paperwork', async (importOriginal) => {
+  const original = await importOriginal<typeof import('utils/lib/ottehr-config/intake-paperwork')>();
+  const fixture = (await import('../data/intake-paperwork-questionnaire.json')) as unknown as Questionnaire;
+  return { ...original, IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE: () => fixture };
+});
 import { createMasterRecordPatchOperations, getPCPPatchOps } from '../../src/ehr/shared/harvest';
 
 const patientWithPcp = (): Patient => ({
