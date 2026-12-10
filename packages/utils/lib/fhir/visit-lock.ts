@@ -9,19 +9,22 @@ export const isVisitChartLocked = (encounter: Encounter | undefined, appointment
   return appointment ? isAppointmentLocked(appointment) : false;
 };
 
-// Cancelled and no-show are read off the visit status, so this follows whatever getInPersonVisitStatus counts as
-// such (it looks at both the Appointment and the Encounter) rather than re-deriving it here.
+export const isCancelledOrNoShowVisit = (
+  encounter: Encounter | undefined,
+  appointment: Appointment | undefined
+): boolean => {
+  if (!encounter || !appointment) return false;
+  const status = getInPersonVisitStatus(appointment, encounter);
+  return status === 'cancelled' || status === 'no show';
+};
+
 export const isCancelledOrNoShowVisitWithoutAttending = (
   encounter: Encounter | undefined,
   appointment: Appointment | undefined,
   isProviderStale = false
-): boolean => {
-  if (!encounter || !appointment) return false;
-  const status = getInPersonVisitStatus(appointment, encounter);
-  return (
-    (status === 'cancelled' || status === 'no show') && (!getAttendingPractitionerId(encounter) || isProviderStale)
-  );
-};
+): boolean =>
+  isCancelledOrNoShowVisit(encounter, appointment) &&
+  (!encounter || !getAttendingPractitionerId(encounter) || isProviderStale);
 
 export const isVisitReadOnly = (
   encounter: Encounter | undefined,

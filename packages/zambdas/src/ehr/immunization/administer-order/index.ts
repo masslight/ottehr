@@ -19,6 +19,7 @@ import {
   mapOrderStatusToFhir,
 } from 'utils/lib/fhir/medication-administration';
 import { getFullName } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   MEDICATION_ADMINISTRATION_REASON_CODE,
@@ -37,6 +38,7 @@ import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../.
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../easy-chart-shared/visit-lock';
 import {
   CONTAINED_EMERGENCY_CONTACT_ID,
   CONTAINED_MANUFACTURER_ORG_ID,
@@ -80,6 +82,8 @@ export async function administerImmunizationOrder(
     resourceType: 'MedicationAdministration',
     id: orderId,
   });
+  const storedEncounterId = getIdFromReference(medicationAdministration.context?.reference);
+  if (storedEncounterId) await assertVisitAllowsOrders(oystehr, storedEncounterId, ZAMBDA_NAME);
 
   const allowedStatuses = ['in-progress', 'completed', 'on-hold', 'not-done'];
   if (!allowedStatuses.includes(medicationAdministration.status)) {

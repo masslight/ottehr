@@ -12,7 +12,6 @@ export type GetAppointmentAccessibilityDataProps = {
   encounter: Encounter;
   appointment?: Appointment;
   user?: EvolveUser;
-  // The assigned provider is no longer selectable; for cancelled visits that counts as unassigned.
   isAssignedProviderStale?: boolean;
 };
 
@@ -23,7 +22,6 @@ export type GetAppointmentAccessibilityDataResult = {
   isPractitionerLicensedInState: boolean;
   isEncounterAssignedToCurrentPractitioner: boolean;
   isAppointmentReadOnly: boolean;
-  // Signed and locked only: unlike isAppointmentReadOnly, excludes cancelled/no-show visits without a provider.
   isVisitSignedLocked: boolean;
   visitType: EncounterVisitType;
 };

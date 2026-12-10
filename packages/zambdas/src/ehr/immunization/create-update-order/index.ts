@@ -4,6 +4,7 @@ import { Encounter, MedicationAdministration } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { createReference } from 'utils/lib/fhir/helpers';
 import { mapFhirToOrderStatus } from 'utils/lib/fhir/medication-administration';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   PRACTITIONER_ORDERED_MEDICATION_CODE,
@@ -107,6 +108,8 @@ export async function updateImmunizationOrder(
     resourceType: 'MedicationAdministration',
     id: orderId!,
   });
+  const storedEncounterId = getIdFromReference(medicationAdministration.context?.reference);
+  if (storedEncounterId) await assertVisitAllowsOrders(oystehr, storedEncounterId, ZAMBDA_NAME);
   // administered orders are edited through administer-immunization-order, which keeps statements and CPT lines in sync
   if (administrationDetails && medicationAdministration.status !== 'in-progress') {
     const currentStatus = mapFhirToOrderStatus(medicationAdministration);

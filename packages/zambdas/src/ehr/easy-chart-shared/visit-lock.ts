@@ -3,9 +3,13 @@
 
 import Oystehr from '@oystehr/sdk';
 import { Appointment, Encounter } from 'fhir/r4b';
-import { EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
+import { CANCELLED_VISIT_NO_PROVIDER_MESSAGE, EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
 import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
-import { isCancelledOrNoShowVisitWithoutAttending, isVisitChartLocked } from 'utils/lib/fhir/visit-lock';
+import {
+  isCancelledOrNoShowVisit,
+  isCancelledOrNoShowVisitWithoutAttending,
+  isVisitChartLocked,
+} from 'utils/lib/fhir/visit-lock';
 import { canBeAssignedAsProvider } from 'utils/lib/types/api/get-employees/get-employees.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { getPractitionerRoles } from '../../shared/auth';
@@ -38,14 +42,6 @@ export async function isVisitLocked(oystehr: Oystehr, encounterId: string): Prom
   return isVisitChartLocked(encounter, appointment);
 }
 
-const CANCELLED_VISIT_NO_PROVIDER_MESSAGE =
-  'This visit is cancelled or a no-show and has no attending provider, so it cannot be changed';
-
-/**
- * Whether the visit's attending provider (the Attender) can no longer be assigned as one: deactivated, or no longer
- * holding the Provider role. Same role check as assertAssignedProviderCanSign. A Practitioner with no resolvable user
- * (e.g. an M2M client's profile) is not stale: block on a known-bad role, never on an unresolved identity.
- */
 async function isAttendingProviderStale(oystehr: Oystehr, encounter: Encounter): Promise<boolean> {
   const attendingPractitionerId = getAttendingPractitionerId(encounter);
   if (!attendingPractitionerId) return false;
@@ -53,19 +49,13 @@ async function isAttendingProviderStale(oystehr: Oystehr, encounter: Encounter):
   return !!roles && !canBeAssignedAsProvider({ roles });
 }
 
-/**
- * Refuses work on a cancelled or no-show visit that has no usable attending provider: none assigned, or the one
- * assigned is stale. This mirrors the EHR's read-only rule. The roles lookup only happens for such inactive visits.
- */
 async function assertNotInactiveWithoutProvider(
   oystehr: Oystehr,
   encounter: Encounter,
   appointment: Appointment | undefined,
   zambdaName: string
 ): Promise<void> {
-  // With isProviderStale forced on, the predicate is true exactly for an inactive visit, so it gates the lookup.
-  const isInactiveVisit = isCancelledOrNoShowVisitWithoutAttending(encounter, appointment, true);
-  if (!isInactiveVisit) return;
+  if (!isCancelledOrNoShowVisit(encounter, appointment)) return;
   const isStale = await isAttendingProviderStale(oystehr, encounter);
   if (isCancelledOrNoShowVisitWithoutAttending(encounter, appointment, isStale)) {
     console.log(`[${zambdaName}] refused: the visit is cancelled or no-show and has no usable attending provider`);
@@ -73,7 +63,6 @@ async function assertNotInactiveWithoutProvider(
   }
 }
 
-/** Refuses an order on a cancelled or no-show visit without a usable attending provider. Signed visits are not checked. */
 export async function assertVisitAllowsOrders(
   oystehr: Oystehr,
   encounterId: string,
@@ -83,10 +72,6 @@ export async function assertVisitAllowsOrders(
   await assertNotInactiveWithoutProvider(oystehr, encounter, appointment, zambdaName);
 }
 
-/**
- * Refuses the request when the visit is read-only in the EHR: signed and locked, or cancelled/no-show without a
- * usable attending provider. The two keep separate errors. Applies to every caller, the service client included.
- */
 export async function assertVisitIsEditable(oystehr: Oystehr, encounterId: string, zambdaName: string): Promise<void> {
   const { encounter, appointment } = await fetchVisit(oystehr, encounterId);
   if (isVisitChartLocked(encounter, appointment)) {

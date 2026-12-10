@@ -66,7 +66,6 @@ describe('assertVisitIsEditable', () => {
 
 describe('assertVisitAllowsOrders', () => {
   const attender = PRACTITIONER_CODINGS.Attender[0];
-  // A cancelled visit's encounter is not in progress; getInPersonVisitStatus treats an in-progress one as active.
   const inactiveEncounter = (): Encounter => ({ ...encounter(), status: 'planned' });
   const withAttending = (): Encounter => ({
     ...inactiveEncounter(),
@@ -74,7 +73,6 @@ describe('assertVisitAllowsOrders', () => {
   });
   const apptWithStatus = (status: Appointment['status']): Appointment => ({ ...appointment(false), status });
 
-  // roles: undefined = no Oystehr user owns the Practitioner (unresolved identity)
   const client = (resources: (Encounter | Appointment)[], roles?: string[]): { oystehr: Oystehr; listV2: any } => {
     const listV2 = vi.fn(async () => ({ data: roles ? [{ id: 'u1' }] : [] }));
     const oystehr = {

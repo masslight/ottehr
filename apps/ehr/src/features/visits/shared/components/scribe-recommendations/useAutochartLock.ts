@@ -1,4 +1,4 @@
-import { EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
+import { CANCELLED_VISIT_NO_PROVIDER_MESSAGE, EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
 import { useScribeRecommendationsStore } from './scribeRecommendations.store';
@@ -12,7 +12,11 @@ const READ_ONLY_SAVE_MESSAGE = 'update disabled in read only mode';
 /** True for an error that means the visit is locked, from an Easy Chart endpoint or from the save mutation. */
 export const isVisitLockedError = (error: unknown): boolean => {
   const message = getApiError({ error, defaultError: '' });
-  return message === EASY_CHART_VISIT_LOCKED_MESSAGE || message === READ_ONLY_SAVE_MESSAGE;
+  return (
+    message === EASY_CHART_VISIT_LOCKED_MESSAGE ||
+    message === CANCELLED_VISIT_NO_PROVIDER_MESSAGE ||
+    message === READ_ONLY_SAVE_MESSAGE
+  );
 };
 
 /**

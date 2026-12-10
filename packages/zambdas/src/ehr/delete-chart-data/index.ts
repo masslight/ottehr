@@ -48,6 +48,7 @@ import { parseCreatedResourcesBundle } from '../../shared/resources.helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { deleteZ3Object } from '../../shared/z3Utils';
+import { assertVisitAllowsOrders } from '../easy-chart-shared/visit-lock';
 import { deleteResourceRequest } from './helpers';
 import { validateRequestParameters } from './validateRequestParameters';
 
@@ -103,6 +104,8 @@ export const index = wrapHandler('delete-chart-data', async (input: ZambdaInput)
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
 
     const oystehr = createClinicalOystehrClient(m2mToken, secrets);
+
+    await assertVisitAllowsOrders(oystehr, encounterId, 'delete-chart-data');
 
     // 0. get encounter
     console.log(`Getting encounter ${encounterId}`);

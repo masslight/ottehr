@@ -36,7 +36,6 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-  // Resolved from the stored visit, not the client-supplied Encounter, so a stale assignment can't pass.
   if (encounter.id) await assertVisitAllowsOrders(oystehr, encounter.id, ZAMBDA_NAME);
 
   const userToken = input.headers.Authorization.replace('Bearer ', '');

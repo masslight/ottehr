@@ -37,10 +37,6 @@ export const useAssignedProvider = (): AssignedProvider => {
   return resolveAssignedProvider(encounter, employees);
 };
 
-/**
- * Same resolution as `useAssignedProvider`, for an encounter other than the selected one (for example
- * the command palette's target encounter).
- */
 export const useAssignedProviderForEncounter = (encounter: Encounter | undefined): AssignedProvider => {
   const { data: employees } = useGetEmployeesWithDetails();
   return resolveAssignedProvider(encounter, employees);
