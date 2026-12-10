@@ -20,6 +20,7 @@ async function fetchAdHocReferrals({
   queryClient,
   dateRange,
   options,
+  savedReportId,
 }: FetchContext): Promise<AdHocRow[]> {
   const opts = options ?? {};
 
@@ -30,6 +31,7 @@ async function fetchAdHocReferrals({
         datasetId: 'referrals',
         dateRange,
         options: opts,
+        savedReportId,
       }),
     staleTime: ADHOC_QUERY_STALE_MS,
   });

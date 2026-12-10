@@ -1,0 +1,49 @@
+{
+  "id": "visits-a/InteractionAlertsDialog.readonly",
+  "status": "ok",
+  "title": "Medication interaction alerts (read-only)",
+  "source": "apps/ehr/src/features/visits/in-person/components/medication-administration/InteractionAlertsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "In-person visit → In-house medication dispense / completed order → click the interactions warning",
+  "notes": "Same dialog with readonly=true: override reasons are shown as text and there is no Continue button.",
+  "shot": "visits-a__InteractionAlertsDialog.readonly.png",
+  "full": "visits-a__InteractionAlertsDialog.readonly.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 1200,
+      "height": 725,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "1200px",
+      "muiMaxWidth": "Lg",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": null,
+    "content": {
+      "padding": "8px 24px 24px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 24
+      }
+    ]
+  },
+  "unmatched": []
+}

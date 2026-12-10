@@ -1,10 +1,12 @@
 import { DocumentReference, Reference, ServiceRequest } from 'fhir/r4b';
 import { docRefIsLabGeneratedResult, docRefIsOttehrGeneratedResultAndCurrent } from '../helpers/labs/helpers';
+import { CODE_SYSTEM_ICD_10 } from '../helpers/rcm/constants';
 import { PacketDocumentKind } from '../types/api/document-packet.types';
 import {
   ReferralActor,
   ReferralAsk,
   ReferralCloseReason,
+  ReferralDiagnosis,
   ReferralScheduler,
   ReferralStatus,
   ReferralUrgency,
@@ -20,9 +22,10 @@ import { getIdFromReference } from './reference';
  *
  * ServiceRequest tagged `order-type-tag|referral` (the same tag system radiology orders use), `intent` order,
  * `code` SNOMED "Patient referral", `performerType.text` the specialty, `performer[0]` the address-book
- * Organization (absent when the patient will choose), `priority` the urgency, `reasonCode[0].text` the
- * reason, `note[0].text` the notes to the recipient, `requester` the referring provider, `subject` and
- * `encounter` the patient and visit. The Ottehr-only fields live in one JSON extension (`ReferralDetails`),
+ * Organization (absent when the patient will choose), `priority` the urgency, `reasonCode` the reason (the
+ * text of its one uncoded entry) followed by the diagnoses (one ICD-10-coded entry each), `note[0].text` the
+ * notes to the recipient, `requester` the referring provider, `subject` and `encounter` the patient and
+ * visit. The Ottehr-only fields, prior authorization among them, live in one JSON extension (`ReferralDetails`),
  * following `readExtensionJson` / `withExtensionJson`. `ServiceRequest.status` mirrors the referral status
  * so plain FHIR searches for active/completed requests still make sense.
  *
@@ -74,6 +77,7 @@ export interface ReferralDetails {
   status: ReferralStatus;
   whatIsAsked: ReferralAsk;
   whoSchedules: ReferralScheduler;
+  priorAuthorizationNeeded?: boolean;
   responseRequested: boolean;
   includeDocuments: PacketDocumentKind[];
   recipientFax?: string;
@@ -105,7 +109,13 @@ export const isReferralServiceRequest = (serviceRequest: ServiceRequest): boolea
 
 export const getReferralSpecialty = (serviceRequest: ServiceRequest): string =>
   serviceRequest.performerType?.text ?? '';
-export const getReferralReason = (serviceRequest: ServiceRequest): string => serviceRequest.reasonCode?.[0]?.text ?? '';
+export const getReferralReason = (serviceRequest: ServiceRequest): string =>
+  serviceRequest.reasonCode?.find((reason) => !reason.coding?.length)?.text ?? '';
+export const getReferralDiagnoses = (serviceRequest: ServiceRequest): ReferralDiagnosis[] =>
+  (serviceRequest.reasonCode ?? []).flatMap((reason) => {
+    const coding = reason.coding?.find((item) => item.system === CODE_SYSTEM_ICD_10 && item.code);
+    return coding?.code ? [{ code: coding.code, display: coding.display ?? '' }] : [];
+  });
 export const getReferralUrgency = (serviceRequest: ServiceRequest): ReferralUrgency =>
   serviceRequest.priority === 'urgent' || serviceRequest.priority === 'asap' ? serviceRequest.priority : 'routine';
 export const getReferralNotesToRecipient = (serviceRequest: ServiceRequest): string | undefined =>
@@ -137,6 +147,7 @@ export const makeReferralServiceRequest = (
     status: existingDetails?.status ?? 'not-sent',
     whatIsAsked: input.whatIsAsked,
     whoSchedules: input.whoSchedules,
+    priorAuthorizationNeeded: input.priorAuthorizationNeeded,
     responseRequested: input.responseRequested && !!input.recipientContactId,
     includeDocuments: options.encounterId ? input.includeDocuments : [],
     recipientFax: input.recipientContactId && input.recipientFax ? input.recipientFax : undefined,
@@ -160,7 +171,12 @@ export const makeReferralServiceRequest = (
     ...(options.encounterId ? { encounter: { reference: `Encounter/${options.encounterId}` } } : {}),
     requester: existing?.requester ?? options.requester,
     authoredOn: existing?.authoredOn ?? options.now,
-    reasonCode: [{ text: input.reason }],
+    reasonCode: [
+      { text: input.reason },
+      ...(input.diagnoses ?? []).map(({ code, display }) => ({
+        coding: [{ system: CODE_SYSTEM_ICD_10, code, display: display || undefined }],
+      })),
+    ],
     ...(input.recipientContactId
       ? {
           performer: [

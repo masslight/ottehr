@@ -1,0 +1,14 @@
+{
+  "id": "features-a/PatientEducationAdminPage.deletePdf",
+  "status": "error",
+  "title": "Delete approved patient education PDF",
+  "source": "apps/ehr/src/features/admin/patient-education/PatientEducationAdminPage.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Patient Education → row \"Remove\" (trash) icon",
+  "notes": "New dialog: it replaces a native window.confirm, so there is no \"before\" screenshot. Opened through confirmDestructive() from the real admin page.",
+  "error": "Unable to find an element with the text: Delete approved PDF?. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiBox-root css-0\"\n    >\n      <p\n        class=\"MuiTypography-root MuiTypography-body2 css-10mhh71-MuiTypography-root\"\n      >\n        Approved PDFs are automatically used during charting whenever a patient's diagnosis matches one of the ICD codes listed below.\n      </p>\n      <div\n        class=\"MuiTableContainer-root css-70zvr5-MuiTableContainer-root\"\n      >\n        <table\n          class=\"MuiTable-root css-d7zmti-MuiTable-root\"\n        >\n          <thead\n            class=\"MuiTableHead-root css-1a7iywq-MuiTableHead-root\"\n          >\n            <tr\n              class=\"MuiTableRow-root MuiTableRow-head css-1kd2yuo-MuiTableRow-root\"\n            >\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-sizeMedium css-k1zpl5-MuiTableCell-root\"\n                scope=\"col\"\n              >\n                Title\n              </th>\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-sizeMedium css-k1zpl5-MuiTableCell-root\"\n                scope=\"col\"\n              >\n                Language\n              </th>\n              <th\n                class=\"MuiTableCell-root MuiTableCell-h",
+  "logs": [
+    "[gallery] story failed TestingLibraryElementError: Unable to find an element with the text: Delete approved PDF?. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiBox-root css-0\"\n"
+  ]
+}

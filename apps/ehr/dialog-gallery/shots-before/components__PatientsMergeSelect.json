@@ -1,0 +1,75 @@
+{
+  "id": "components/PatientsMergeSelect",
+  "status": "ok",
+  "title": "Merge patients — select duplicates",
+  "source": "apps/ehr/src/components/patients-merge/PatientsMergeSelect.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Patient record → merge patients, step 1 (component is not currently mounted by any page)",
+  "shot": "components__PatientsMergeSelect.png",
+  "full": "components__PatientsMergeSelect.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 1200,
+      "height": 419,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "1200px",
+      "muiMaxWidth": "Lg",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Merge Patients",
+      "isDialogTitle": false,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 24
+      },
+      {
+        "label": "Mark all as not duplicates",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 840
+      },
+      {
+        "label": "Continue",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 1070
+      }
+    ]
+  },
+  "unmatched": []
+}

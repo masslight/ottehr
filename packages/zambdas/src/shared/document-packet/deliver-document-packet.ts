@@ -173,6 +173,8 @@ const sendPacketToRecipient = async (args: {
     packetPageCount: uploaded.pageCount,
     packetParts: args.partTitles,
     senderId: args.senderUserId,
+    basedOnReference: plan.basedOnReference,
+    basedOnVersionId: plan.basedOnVersionId,
   };
 
   if (isEmailRecipient(recipient)) {
@@ -193,8 +195,6 @@ const sendPacketToRecipient = async (args: {
       faxNumber: recipient.faxNumber,
       media: uploaded.pdfInfo.uploadURL,
       userPractitioner: senderPractitioner,
-      basedOnReference: plan.basedOnReference,
-      basedOnVersionId: plan.basedOnVersionId,
     },
     oystehr
   );

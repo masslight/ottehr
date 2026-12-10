@@ -1,0 +1,15 @@
+{
+  "id": "features-a/SendFaxDialog.patientDocs.validation",
+  "status": "error",
+  "title": "Send documents (patient docs, validation error)",
+  "source": "apps/ehr/src/features/send-documents/ui/SendDocumentsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Patient page → \"Send Patient Docs\"",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "error": "Unable to find role=\"button\" and name \"Send Documents\"\n\nIgnored nodes: comments, script, style\n<body\n  style=\"overflow: hidden;\"\n>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  />\n  \n    \n  \n  \n\n\n  <div\n    class=\"MuiDialog-root MuiModal-root css-1424xw8-MuiModal-root-MuiDialog-root\"\n    data-testid=\"send-documents-dialog\"\n    role=\"presentation\"\n  >\n    <div\n      aria-hidden=\"true\"\n      class=\"MuiBackdrop-root MuiModal-backdrop MuiDialog-backdrop css-1cennmq-MuiBackdrop-root-MuiDialog-backdrop\"\n      style=\"opacity: 1; transition: opacity 225ms cubic-bezier(0.4, 0, 0.2, 1);\"\n    />\n    <div\n      data-testid=\"sentinelStart\"\n      tabindex=\"0\"\n    />\n    <div\n      class=\"MuiDialog-container MuiDialog-scrollPaper css-19do60a-MuiDialog-container\"\n      role=\"presentation\"\n      style=\"opacity: 1; transition: opacity 225ms cubic-bezier(0.4, 0, 0.2, 1);\"\n      tabindex=\"-1\"\n    >\n      <div\n        aria-labelledby=\":r1:\"\n        aria-modal=\"true\"\n        class=\"MuiPaper-root MuiPaper-elevation MuiPaper-rounded MuiPaper-elevation24 MuiDialog-paper MuiDialog-paperScrollPaper MuiDialog-paperWidthSm MuiDialog-paperFullWidth css-1h0fh2j-MuiPaper-root-MuiDialog-paper\"\n        data-mui-focusable=\"\"\n        role=\"dialog\"\n        style=\"--Paper-shadow: 0px 11px 15px -7px rgba(0,0,0,0.2),0px 24px 38px 3px rgba(0,0,0,0.14),0px 9px 46px 8px rgba(0,0,0,0.12);\"\n        tabindex=\"-1\"\n      >\n        <h2\n          class=\"MuiTypography-root MuiTypography-h6 MuiDialogTitle-root css-1u7l",
+  "logs": [
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-document-packet-preview/execute",
+    "[gallery] story failed TestingLibraryElementError: Unable to find role=\"button\" and name \"Send Documents\"\n\nIgnored nodes: comments, script, style\n<body\n  style=\"overflow: hidden;\"\n>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  />\n  \n    \n  \n  \n\n\n  <div\n    class=\"MuiDialog-root MuiModal-root css-1424xw8-MuiModal-root-MuiDialog-root\"\n    data-testid=\"send-documents-dialog\"\n    role=\"presen"
+  ]
+}

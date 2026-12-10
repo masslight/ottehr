@@ -1,0 +1,76 @@
+{
+  "id": "visits-a/MedicationActions",
+  "status": "ok",
+  "title": "Delete medication (MAR row)",
+  "source": "apps/ehr/src/features/visits/in-person/components/medication-administration/mar/MedicationActions.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "In-person visit → In-house Medications → MAR table → delete icon on a medication row",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "shot": "visits-a__MedicationActions.png",
+  "full": "visits-a__MedicationActions.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 210,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete Medication",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(211, 47, 47)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "start",
+      "padding": "8px 16px",
+      "labels": [
+        "Delete",
+        "Cancel"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Delete",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 148
+      }
+    ]
+  },
+  "unmatched": []
+}

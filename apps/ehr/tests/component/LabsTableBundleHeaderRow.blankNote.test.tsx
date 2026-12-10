@@ -38,7 +38,7 @@ const typeNoteAndSave = async (note: string): Promise<void> => {
   await user.click(screen.getByRole('button', { name: /add order level note/i }));
   const dialog = screen.getByRole('dialog');
   await user.type(within(dialog).getByRole('textbox'), note);
-  await user.click(within(dialog).getByRole('button', { name: 'Save note' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Save Note' }));
 };
 
 describe('LabsTableBundleHeaderRow add order level note', () => {

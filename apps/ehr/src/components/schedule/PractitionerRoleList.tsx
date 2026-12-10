@@ -4,11 +4,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   IconButton,
   Paper,
   Switch,
@@ -32,6 +27,7 @@ import {
   setPractitionerRoleActive,
   updatePractitionerRole,
 } from 'src/api/api';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { SCHEDULE_DISPLAY_NAME_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getPractitionerRoleAllCategories } from 'utils/lib/fhir/healthcareService';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
@@ -72,6 +68,8 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
   // muddles the role's identity, so a different config means a new schedule.
   const [renameRow, setRenameRow] = useState<ScheduleRow | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  // Set by the first Save attempt; the name's error shows only from then on.
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
 
   const listQueryKey = ['practitioner-role-list', practitionerId];
 
@@ -280,6 +278,13 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
     }
   };
 
+  const renameNameMissing = !renameValue.trim();
+  const submitRename = (): void => {
+    setRenameSubmitted(true);
+    if (renameNameMissing || renameRole.isPending) return;
+    if (renameRow?.role.id) renameRole.mutate({ roleId: renameRow.role.id, displayName: renameValue.trim() });
+  };
+
   if (isLoading || !data) {
     return (
       <Paper sx={{ padding: 3, marginTop: 3 }}>
@@ -361,6 +366,7 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
                         onClick={() => {
                           setRenameRow(row);
                           setRenameValue(row.displayLabel);
+                          setRenameSubmitted(false);
                         }}
                       >
                         <DriveFileRenameOutlineIcon fontSize="small" />
@@ -395,68 +401,50 @@ export default function PractitionerRoleList({ practitionerId }: PractitionerRol
         </Table>
       )}
 
-      <Dialog open={!!renameRow} onClose={() => !renameRole.isPending && setRenameRow(null)} fullWidth maxWidth="xs">
-        <DialogTitle>Rename schedule</DialogTitle>
-        <DialogContent>
-          <TextField
-            autoFocus
-            fullWidth
-            label="Name"
-            value={renameValue}
-            onChange={(e) => setRenameValue(e.target.value)}
-            sx={{ mt: 1 }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && renameValue.trim() && renameRow?.role.id) {
-                renameRole.mutate({ roleId: renameRow.role.id, displayName: renameValue.trim() });
-              }
-            }}
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setRenameRow(null)} disabled={renameRole.isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            disabled={renameRole.isPending || !renameValue.trim()}
-            onClick={() =>
-              renameRow?.role.id && renameRole.mutate({ roleId: renameRow.role.id, displayName: renameValue.trim() })
-            }
-          >
-            Save
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="form"
+        size="s"
+        open={!!renameRow}
+        onClose={() => setRenameRow(null)}
+        title="Rename schedule"
+        primary={{ label: 'Save', loading: renameRole.isPending, onClick: submitRename }}
+      >
+        <TextField
+          autoFocus
+          fullWidth
+          label="Name"
+          value={renameValue}
+          onChange={(e) => setRenameValue(e.target.value)}
+          error={renameSubmitted && renameNameMissing}
+          helperText={renameSubmitted && renameNameMissing ? 'Name is required' : undefined}
+          sx={{ mt: 1 }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') submitRename();
+          }}
+        />
+      </AppDialog>
 
-      <Dialog open={!!pendingDeactivate} onClose={() => !setActive.isPending && setPendingDeactivate(null)}>
-        <DialogTitle>Deactivate schedule?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            This will deactivate{' '}
-            <strong>
-              {pendingDeactivate?.location?.name || 'this schedule'}
-              {pendingDeactivate?.categoryLabels.length ? ` (${pendingDeactivate.categoryLabels.join(', ')})` : ''}
-            </strong>
-            . Past appointments and encounters that referenced this schedule are preserved; it just stops appearing as a
-            bookable option going forward. You can switch it back on at any time.
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPendingDeactivate(null)} disabled={setActive.isPending}>
-            Cancel
-          </Button>
-          <Button
-            color="error"
-            variant="contained"
-            disabled={setActive.isPending}
-            onClick={() =>
-              pendingDeactivate?.role.id && setActive.mutate({ roleId: pendingDeactivate.role.id, active: false })
-            }
-          >
-            Deactivate
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="destructive"
+        open={!!pendingDeactivate}
+        onClose={() => setPendingDeactivate(null)}
+        title="Deactivate schedule?"
+        primary={{
+          label: 'Deactivate Schedule',
+          loading: setActive.isPending,
+          onClick: () => {
+            if (pendingDeactivate?.role.id) setActive.mutate({ roleId: pendingDeactivate.role.id, active: false });
+          },
+        }}
+      >
+        This will deactivate{' '}
+        <strong>
+          {pendingDeactivate?.location?.name || 'this schedule'}
+          {pendingDeactivate?.categoryLabels.length ? ` (${pendingDeactivate.categoryLabels.join(', ')})` : ''}
+        </strong>
+        . Past appointments and encounters that referenced this schedule are preserved; it just stops appearing as a
+        bookable option going forward. You can switch it back on at any time.
+      </AppDialog>
     </Paper>
   );
 }

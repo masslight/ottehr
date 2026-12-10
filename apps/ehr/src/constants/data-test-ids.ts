@@ -902,6 +902,8 @@ export const dataTestIds = {
     orderVaccineButton: 'order-vaccine-button',
     associatedDx: 'order-vaccine-associated-dx',
     manufacturer: 'order-vaccine-manufacturer',
+    administrationToggle: 'order-vaccine-administration-toggle',
+    administrationSummary: 'order-vaccine-administration-summary',
   },
 
   immunizationPage: {
@@ -928,13 +930,10 @@ export const dataTestIds = {
   vaccineDetailsPage: {
     lotNumber: 'lot-number',
     expiredDate: 'expired-date',
-    mvxCode: 'mvx-code',
-    cvxCode: 'cvx-code',
     cptCode: 'cpt-code',
     ndcCode: 'ndc-code',
     administeredDate: 'administered-date',
     administeredTime: 'administered-time',
-    visCheckbox: 'vis-checkbox',
     visGivenDate: 'vis-given-date',
     emergencyContact: 'vaccine-emergency-contact',
     administeredButton: 'administered-button',
@@ -997,6 +996,8 @@ export const dataTestIds = {
     ndcField: 'receive-shipment-ndc-field',
     lotNumberField: 'receive-shipment-lot-number-field',
     quantityField: 'receive-shipment-quantity-field',
+    fundingSourceSelect: 'receive-shipment-funding-source-select',
+    manufacturerSelect: 'receive-shipment-manufacturer-select',
     receiveButton: 'receive-shipment-receive-button',
   },
 
@@ -1149,9 +1150,11 @@ export const dataTestIds = {
     recipient: 'referral-recipient',
     recipientFax: 'referral-recipient-fax',
     reason: 'referral-reason',
+    diagnoses: 'referral-diagnoses',
     urgency: 'referral-urgency',
     whatIsAsked: 'referral-what-is-asked',
     whoSchedules: 'referral-who-schedules',
+    priorAuthorizationNeeded: 'referral-prior-authorization-needed',
     responseRequested: 'referral-response-requested',
     includeDocument: (kind: string) => `referral-include-${kind}`,
     includeDocumentsLoading: 'referral-include-documents-loading',

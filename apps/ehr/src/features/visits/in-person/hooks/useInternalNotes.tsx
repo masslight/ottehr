@@ -1,7 +1,7 @@
-import CloseIcon from '@mui/icons-material/Close';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
-import { Box, Dialog, DialogContent, DialogTitle, IconButton, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import React from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { NOTE_TYPE } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GenericNoteList } from '../../shared/components/generic-notes-list/GenericNoteList';
 import { GenericNotesConfig } from '../../shared/components/generic-notes-list/types';
@@ -32,28 +32,18 @@ interface InternalNotesModalProps {
 
 const InternalNotesModal: React.FC<InternalNotesModalProps> = ({ open, onClose }) => {
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg">
-      <DialogTitle>
-        <Box px={3} display="flex" alignItems="center" justifyContent="space-between">
-          <Typography variant="h4" component="div">
-            Internal Notes
-          </Typography>
-          <IconButton sx={{ color: 'grey.500' }} edge="end" color="inherit" onClick={onClose} aria-label="close">
-            <CloseIcon />
-          </IconButton>
-        </Box>
-        <Box px={3} display="flex" alignItems="center">
-          <VisibilityOffIcon color="primary" />
-          <Typography variant="body2" color="textSecondary" sx={{ ml: 1 }}>
-            Not visible to the patient
-          </Typography>
-        </Box>
-      </DialogTitle>
-
-      <DialogContent sx={{ mt: -3 }}>
+    <AppDialog variant="form" size="m" open={open} onClose={onClose} title="Internal notes">
+      <Box display="flex" alignItems="center">
+        <VisibilityOffIcon color="primary" />
+        <Typography variant="body2" color="textSecondary" sx={{ ml: 1 }}>
+          Not visible to the patient
+        </Typography>
+      </Box>
+      {/* The notes list brings its own top margin. */}
+      <Box sx={{ mt: -3 }}>
         <InternalNotes />
-      </DialogContent>
-    </Dialog>
+      </Box>
+    </AppDialog>
   );
 };
 
@@ -63,15 +53,15 @@ const internalNotesConfig: GenericNotesConfig = {
   },
   locales: {
     entityLabel: 'internal note',
-    editModalTitle: 'Edit Internal Note',
+    editModalTitle: 'Edit internal note',
     editModalPlaceholder: 'Internal Note',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Saving Internal Note...' : 'Save Internal Note'),
     getMoreButtonText: (isMoreEntitiesShown: boolean) => (isMoreEntitiesShown ? 'See less' : 'See more'),
     getDeleteModalTitle: (entityLabel: string) => `Delete ${entityLabel}`,
     getDeleteModalContent: (entityLabel: string) => `Are you sure you want to permanently delete this ${entityLabel}?`,
-    getKeepButtonText: () => 'Keep',
-    getDeleteButtonText: (isDeleting: boolean) => (isDeleting ? 'Deleting...' : 'Delete'),
-    getLeaveButtonText: () => 'Leave',
+    getKeepButtonText: () => 'Cancel',
+    getDeleteButtonText: (isDeleting: boolean) => (isDeleting ? 'Deleting...' : 'Delete Note'),
+    getLeaveButtonText: () => 'Cancel',
     getSaveButtonText: (isSaving: boolean) => (isSaving ? 'Saving...' : 'Save'),
     getErrorMessage: (action: string, entityLabel: string) =>
       `Error during ${entityLabel} ${action}. Please try again.`,

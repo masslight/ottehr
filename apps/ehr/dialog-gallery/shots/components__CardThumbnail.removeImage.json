@@ -1,0 +1,75 @@
+{
+  "id": "components/CardThumbnail.removeImage",
+  "status": "ok",
+  "title": "Remove card image",
+  "source": "apps/ehr/src/components/CardThumbnail.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Visit details → insurance / ID card thumbnail → enlarge → delete icon in the floating preview",
+  "notes": "Card images are inline SVG placeholders. The non-modal FloatingCardPreview the dialog is opened from stays visible behind it, as in the app.",
+  "shot": "components__CardThumbnail.removeImage.png",
+  "full": "components__CardThumbnail.removeImage.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 172,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Remove card image",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Remove Image"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Remove Image",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 289
+      }
+    ]
+  },
+  "unmatched": []
+}
