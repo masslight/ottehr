@@ -40,6 +40,12 @@ vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.f
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
 vi.mock('../../../src/shared/chart-data', () => ({ chartDataResourceHasMetaTagByCode: vi.fn() }));
+// Isolate from per-instance feature-flag overlay: customOrganizationsEnabled must be false or
+// shouldUseCandid() throws when BILLING_INTEGRATION=candid (which these tests assert).
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
+  const original = await importOriginal<{ FEATURE_FLAGS_CONFIG: Record<string, unknown> }>();
+  return { ...original, FEATURE_FLAGS_CONFIG: { ...original.FEATURE_FLAGS_CONFIG, customOrganizationsEnabled: false } };
+});
 
 // ── Imports ────────────────────────────────────────────────────────────────────
 

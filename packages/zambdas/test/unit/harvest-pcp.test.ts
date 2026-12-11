@@ -3,8 +3,15 @@ import { mapQuestionnaireAndValueSetsToItemsList } from 'utils/lib/helpers/paper
 import { recursiveGroupTransform } from 'utils/lib/helpers/paperwork/validation';
 import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork';
 import { PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createMasterRecordPatchOperations, getPCPPatchOps } from '../../src/ehr/shared/harvest';
+
+// Use test-data JSON so this test is isolated from per-instance overlay values on
+// utils/lib/ottehr-config/intake-paperwork/index.ts (which is a skip-worktree overlay file).
+vi.mock('utils/lib/ottehr-config/intake-paperwork', async () => {
+  const q = await import('../../test/data/intake-paperwork-questionnaire.json');
+  return { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE: () => q.default };
+});
 
 const patientWithPcp = (): Patient => ({
   resourceType: 'Patient',
