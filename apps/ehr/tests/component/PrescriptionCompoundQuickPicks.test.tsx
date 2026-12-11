@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { CompoundInput } from 'utils/lib/types/api/order-prescription.types';
@@ -16,6 +16,7 @@ import {
 } from '../../src/features/visits/in-person/components/erx/prescriptionLines';
 import { PrescriptionSentences } from '../../src/features/visits/in-person/components/erx/PrescriptionSentences';
 import { withListedQuickPick } from '../../src/features/visits/in-person/components/erx/prescriptionSuggestions';
+import { VisitWeight } from '../../src/features/visits/in-person/components/erx/useVisitWeight';
 
 vi.mock('../../src/features/visits/shared/hooks/useErxSearch', () => ({
   useSearchMedications: () => ({ data: [], isFetching: false, isError: false }),
@@ -50,6 +51,15 @@ const PAIN_CREAM_PICK: PrescriptionQuickPickData = {
   patientInstructions: 'Apply to the affected area three times daily.',
   noteToPharmacy: 'Dispense in a pump',
 };
+const OMEPRAZOLE: CompoundInput = {
+  description: 'Omeprazole suspension',
+  dosageForm: 'Suspension',
+  ingredients: [
+    { description: 'Omeprazole', typedNotControlled: true, strength: { value: 2, unit: 'mg/mL' } },
+    { description: 'Sodium bicarbonate 8.4%', typedNotControlled: true, base: true },
+  ],
+};
+const WEIGHT: VisitWeight = { kg: 20, takenAt: '2026-10-28T14:00:00Z', thisVisit: true };
 const CONTEXT = {
   patientId: 'patient-1',
   practitionerId: 'practitioner-1',
@@ -73,6 +83,7 @@ const Harness = ({
   onSaveQuickPick?: () => void;
 }): JSX.Element => {
   const [line, setLine] = useState(initial);
+  const [weightText, setWeightText] = useState<string>();
   latest = line;
   return (
     <PrescriptionSentences
@@ -81,9 +92,13 @@ const Harness = ({
       onChange={setLine}
       quickPicks={quickPicks}
       // As the order form does it.
-      onQuickPick={(quickPick) => setLine((current) => withListedQuickPick(current, quickPick))}
+      onQuickPick={(quickPick) => setLine((current) => withListedQuickPick(current, quickPick, WEIGHT.kg))}
       onSaveQuickPick={onSaveQuickPick}
       visitDiagnoses={[]}
+      weightKg={WEIGHT.kg}
+      weight={WEIGHT}
+      weightText={weightText}
+      onWeightText={setWeightText}
       errors={[]}
       readOnly={false}
     />
@@ -176,6 +191,52 @@ describe('Compound quick picks', () => {
     expect(quickPickProductMissing({ ...line, compound: { ...line.compound!, dosageForm: '' } })).toBe(
       'Pick the dosage form'
     );
+  });
+});
+
+describe('Dose calculator for a compound', () => {
+  const openCalculator = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+    await user.click(screen.getByRole('button', { name: 'Dose calculator' }));
+    return screen.getByRole('dialog', { name: 'Dose calculator' });
+  };
+  const dose = async (user: ReturnType<typeof userEvent.setup>, rate: string): Promise<void> => {
+    const calculator = await openCalculator(user);
+    await user.click(within(calculator).getByRole('button', { name: 'per day or per dose: day' }));
+    await user.click(screen.getByRole('option', { name: 'dose' }));
+    await user.type(within(calculator).getByRole('spinbutton', { name: 'rate' }), rate);
+    await user.click(within(calculator).getByRole('button', { name: /^frequency/ }));
+    await user.click(screen.getByRole('option', { name: 'twice daily' }));
+    await user.click(within(calculator).getByRole('button', { name: 'Use this dose' }));
+  };
+
+  it('doses by its one mg/mL ingredient, writing the calculator’s sentence before what else is in the directions', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={compoundLine(OMEPRAZOLE)} />);
+    const calculator = await openCalculator(user);
+    expect(within(calculator).getByRole('spinbutton', { name: 'concentration' })).toHaveValue(2);
+    await user.keyboard('{Escape}');
+
+    // 20 kg × 1 mg/kg = 20 mg = 10 mL of 2 mg/mL.
+    await dose(user, '1');
+    const directions = screen.getByRole('textbox', { name: 'directions' });
+    expect(directions).toHaveValue('Take 10 mL twice daily.');
+    await user.click(directions);
+    await user.paste(' Shake well.');
+    // Dosed again: the new sentence replaces the old, and what was typed after it stays.
+    await dose(user, '0.5');
+    expect(directions).toHaveValue('Take 5 mL twice daily. Shake well.');
+    // Only the directions change: the compound and its dispense blanks stay as they were.
+    expect(latest).toMatchObject({ medication: null, quantityValue: '', dosing: undefined });
+    expect(latest?.compound?.name).toBe('Omeprazole suspension');
+  });
+
+  it('is not offered without a mg/mL ingredient, or with more than one', () => {
+    const { unmount } = render(<Harness initial={compoundLine(PAIN_CREAM)} />);
+    expect(screen.queryByRole('button', { name: 'Dose calculator' })).not.toBeInTheDocument();
+    unmount();
+    const [omeprazole, base] = OMEPRAZOLE.ingredients;
+    render(<Harness initial={compoundLine({ ...OMEPRAZOLE, ingredients: [omeprazole, omeprazole, base] })} />);
+    expect(screen.queryByRole('button', { name: 'Dose calculator' })).not.toBeInTheDocument();
   });
 });
 

@@ -14,6 +14,7 @@ import {
   PrescriptionSentences,
   SAVE_QUICK_PICK_LABEL,
 } from '../../src/features/visits/in-person/components/erx/PrescriptionSentences';
+import { VisitWeight } from '../../src/features/visits/in-person/components/erx/useVisitWeight';
 import { detailed } from './helpers/erxProducts';
 
 /** One drug in every form, as the terminology search returns it. */
@@ -49,10 +50,12 @@ const Harness = ({
   initial,
   onRemove,
   onSaveQuickPick,
+  weight,
 }: {
   initial: PrescriptionLine;
   onRemove?: () => void;
   onSaveQuickPick?: () => void;
+  weight?: VisitWeight;
 }): JSX.Element => {
   const [line, setLine] = useState(initial);
   return (
@@ -65,6 +68,7 @@ const Harness = ({
       onQuickPick={() => undefined}
       onSaveQuickPick={onSaveQuickPick}
       visitDiagnoses={[]}
+      weight={weight}
       errors={[]}
       readOnly={false}
     />
@@ -379,6 +383,34 @@ describe('PrescriptionSentences: opening the line', () => {
 });
 
 describe('PrescriptionSentences: the dose', () => {
+  it('is a normal blank with a calculator icon starting its sentence, which opens the calculator under the line only when clicked', async () => {
+    const user = userEvent.setup();
+    const weight: VisitWeight = { kg: 28.12, takenAt: '2026-10-08T14:00:00Z', thisVisit: true };
+    render(<Harness initial={emptyPrescriptionLine()} weight={weight} />);
+    await pickAmoxicillin(user);
+    const dose = screen.getByRole('spinbutton', { name: 'dose' });
+    const icon = screen.getByRole('button', { name: 'Dose calculator' });
+    // Before "Take", the sentence's first thing.
+    expect(dose.compareDocumentPosition(icon) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(icon.parentElement?.firstElementChild).toBe(icon);
+    await user.type(dose, '1');
+    expect(screen.queryByRole('dialog', { name: 'Dose calculator' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'frequency (empty)' }));
+    await user.click(screen.getByRole('option', { name: 'twice daily' }));
+
+    await user.click(icon);
+    const calculator = screen.getByRole('dialog', { name: 'Dose calculator' });
+    expect(within(calculator).getByRole('button', { name: 'frequency: twice daily' })).toBeInTheDocument();
+    await user.click(within(calculator).getByRole('button', { name: 'per day or per dose: day' }));
+    await user.click(screen.getByRole('option', { name: 'dose' }));
+    await user.type(within(calculator).getByRole('spinbutton', { name: 'rate' }), '25');
+    expect(within(calculator).getByTestId('dose-sentence')).toHaveTextContent('Take 3 capsules by mouth twice daily.');
+    await user.click(within(calculator).getByRole('button', { name: 'Use this dose' }));
+    expect(screen.queryByRole('dialog', { name: 'Dose calculator' })).not.toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'dose' })).toHaveValue(3);
+    expect(screen.getByRole('textbox', { name: 'directions' })).toHaveValue('Take 3 capsules by mouth twice daily.');
+  });
+
   it('keeps the nearest measurable dose on a new strength, with how far it is off behind the ⓘ', async () => {
     const user = userEvent.setup();
     render(<Harness initial={emptyPrescriptionLine()} />);

@@ -78,6 +78,9 @@ const emptySx = (theme: Theme, need: boolean): Record<string, unknown> => ({
   backgroundColor: 'transparent',
 });
 
+/** The orange outline of a blank a warning points at (an eRx dose over its maximum). */
+const warnSx = (theme: Theme): Record<string, unknown> => ({ outline: `2px solid ${theme.palette.warning.main}` });
+
 const ghostSx = (theme: Theme): Record<string, unknown> => ({
   color: theme.palette.text.secondary,
   // "+ details" and friends never break between the "+" and the word.
@@ -115,6 +118,8 @@ interface BlankButtonProps {
   hint?: string;
   expanded?: boolean;
   popupId?: string;
+  /** Outlined in orange while a warning points at it. */
+  warn?: boolean;
   /** Marks the blank invalid for assistive tech; `describedBy` points at the error text. */
   invalid?: boolean;
   describedBy?: string;
@@ -132,6 +137,7 @@ export const BlankButton: FC<BlankButtonProps> = ({
   hint,
   expanded,
   popupId,
+  warn,
   invalid,
   describedBy,
 }) => {
@@ -151,6 +157,7 @@ export const BlankButton: FC<BlankButtonProps> = ({
       aria-describedby={describedBy}
       data-testid={dataTestId}
       data-needed={!value && need ? true : undefined}
+      data-warn={warn || undefined}
       onClick={(event: MouseEvent<HTMLElement>) => onClick(event.currentTarget)}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -168,6 +175,7 @@ export const BlankButton: FC<BlankButtonProps> = ({
         boxDecorationBreak: 'clone',
         WebkitBoxDecorationBreak: 'clone',
         ...(value ? filledSx(theme) : ghost ? ghostSx(theme) : emptySx(theme, need ?? false)),
+        ...(warn ? warnSx(theme) : {}),
         '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
       })}
     >
@@ -223,11 +231,25 @@ const navigateChoices = (event: KeyboardEvent<HTMLElement>): void => {
 
 const POPOVER_MODIFIERS = [{ name: 'preventOverflow', options: { padding: 8 } }];
 
-/** Non-modal on purpose: a modal popover's backdrop swallowed the first click on Save / Clear Form /
- * another blank. Here the click away closes the popover and still reaches its target. */
-export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx, children, onClose, ...blank }) => {
-  const popupId = useId();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+/** The open popovers, innermost last: Escape closes only the innermost. */
+const openPoppers: object[] = [];
+
+interface BlankPopperProps {
+  anchor: HTMLElement;
+  id: string;
+  title: string;
+  /** Escape (focus back on the anchor) or a click away (focus stays where it went). */
+  onClose: (restoreFocus?: boolean) => void;
+  /** Hides the small heading; the title still names the dialog. */
+  hideTitle?: boolean;
+  paperSx?: SxProps<Theme>;
+  children: ReactNode;
+}
+
+/** The popover under a blank (or any anchor in a sentence). Non-modal on purpose: a modal popover's backdrop
+ * swallowed the first click on Save / Clear Form / another blank. Here the click away closes the popover and still
+ * reaches its target. */
+export const BlankPopper: FC<BlankPopperProps> = ({ anchor, id, title, onClose, hideTitle, paperSx, children }) => {
   // Focus moves into the paper only after Popper has placed it: focusing earlier opens an autocomplete
   // list (openOnFocus) while the paper still sits at the top-left corner, and that list stays there.
   const paperEl = useRef<HTMLDivElement | null>(null);
@@ -239,6 +261,73 @@ export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx,
   const popperOptions = useMemo(() => ({ onFirstUpdate: onPlaced }), [onPlaced]);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  useEffect(() => {
+    // Document-level, capture phase (as MUI's modal did): one Escape closes the popover wherever focus
+    // is, even when an autocomplete list inside it is open; only the innermost one when they nest (a pick-list
+    // inside the dose calculator).
+    const token = {};
+    openPoppers.push(token);
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === 'Escape' && openPoppers[openPoppers.length - 1] === token) {
+        event.stopPropagation();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      openPoppers.splice(openPoppers.indexOf(token), 1);
+    };
+  }, []);
+  return (
+    <Popper
+      open
+      anchorEl={anchor}
+      placement="bottom-start"
+      sx={{ zIndex: (theme) => theme.zIndex.modal }}
+      modifiers={POPOVER_MODIFIERS}
+      popperOptions={popperOptions}
+    >
+      <ClickAwayListener
+        mouseEvent="onMouseDown"
+        touchEvent="onTouchStart"
+        onClickAway={(event) => {
+          if (!anchor.contains(event.target as Node)) onClose(false);
+        }}
+      >
+        <Paper
+          ref={paperEl}
+          id={id}
+          role="dialog"
+          aria-label={title}
+          onKeyDown={navigateChoices}
+          elevation={8}
+          data-testid={dataTestIds.documentProcedurePage.blankPopover}
+          sx={[
+            {
+              width: 'max-content',
+              minWidth: 'min(280px, calc(100vw - 32px))',
+              maxWidth: 'min(400px, calc(100vw - 32px))',
+              maxHeight: 'min(360px, calc(100dvh - 32px))',
+              overflow: 'auto',
+              p: 1,
+            },
+            ...(Array.isArray(paperSx) ? paperSx : [paperSx]),
+          ]}
+        >
+          {!hideTitle && <Typography sx={{ fontSize: '12px', fontWeight: 700, px: 1, py: 0.5 }}>{title}</Typography>}
+          {children}
+        </Paper>
+      </ClickAwayListener>
+    </Popper>
+  );
+};
+
+export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx, children, onClose, ...blank }) => {
+  const popupId = useId();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const close = useCallback(
     (restoreFocus = true): void => {
       if (restoreFocus) anchor?.focus();
@@ -247,19 +336,6 @@ export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx,
     },
     [anchor]
   );
-  useEffect(() => {
-    if (!anchor) return;
-    // Document-level, capture phase (as MUI's modal did): one Escape closes the popover wherever focus
-    // is, even when an autocomplete list inside it is open.
-    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        close();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [anchor, close]);
   return (
     <>
       <BlankButton
@@ -269,50 +345,16 @@ export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx,
         popupId={popupId}
       />
       {anchor && (
-        <Popper
-          open
-          anchorEl={anchor}
-          placement="bottom-start"
-          sx={{ zIndex: (theme) => theme.zIndex.modal }}
-          modifiers={POPOVER_MODIFIERS}
-          popperOptions={popperOptions}
+        <BlankPopper
+          anchor={anchor}
+          id={popupId}
+          title={title ?? blank.label}
+          onClose={close}
+          hideTitle={hideTitle}
+          paperSx={paperSx}
         >
-          <ClickAwayListener
-            mouseEvent="onMouseDown"
-            touchEvent="onTouchStart"
-            onClickAway={(event) => {
-              if (!anchor.contains(event.target as Node)) close(false);
-            }}
-          >
-            <Paper
-              ref={paperEl}
-              id={popupId}
-              role="dialog"
-              aria-label={title ?? blank.label}
-              onKeyDown={navigateChoices}
-              elevation={8}
-              data-testid={dataTestIds.documentProcedurePage.blankPopover}
-              sx={[
-                {
-                  width: 'max-content',
-                  minWidth: 'min(280px, calc(100vw - 32px))',
-                  maxWidth: 'min(400px, calc(100vw - 32px))',
-                  maxHeight: 'min(360px, calc(100dvh - 32px))',
-                  overflow: 'auto',
-                  p: 1,
-                },
-                ...(Array.isArray(paperSx) ? paperSx : [paperSx]),
-              ]}
-            >
-              {!hideTitle && (
-                <Typography sx={{ fontSize: '12px', fontWeight: 700, px: 1, py: 0.5 }}>
-                  {title ?? blank.label}
-                </Typography>
-              )}
-              {children(close)}
-            </Paper>
-          </ClickAwayListener>
-        </Popper>
+          {children(close)}
+        </BlankPopper>
       )}
     </>
   );
@@ -362,6 +404,7 @@ interface SelectBlankProps {
   helperText?: string;
   /** Shows the picked option as the list does, not lower-cased for running prose (a field of its own, not a sentence). */
   verbatim?: boolean;
+  warn?: boolean;
 }
 
 export const SelectBlank: FC<SelectBlankProps> = ({
@@ -379,6 +422,7 @@ export const SelectBlank: FC<SelectBlankProps> = ({
   otherValue,
   onOtherChange,
   verbatim,
+  warn,
 }) => {
   const [filter, setFilter] = useState('');
   const all = withSavedValues(options, value === undefined ? [] : [value]);
@@ -401,6 +445,7 @@ export const SelectBlank: FC<SelectBlankProps> = ({
       dataTestId={dataTestId}
       onClose={() => setFilter('')}
       hint={helperText}
+      warn={warn}
     >
       {(close) => (
         <>
@@ -604,9 +649,11 @@ interface TextBlankProps {
   /** A number with more decimal places than this isn't taken: typing the extra digit does nothing. */
   maxDecimals?: number;
   width?: string;
-  /** Free text that wraps onto more lines and grows as it is typed (text only). */
+  /** Free text that wraps onto more lines and grows as it's typed, like the HPI box (text only). */
   multiline?: boolean;
   dataTestId?: string;
+  /** Outlined in orange while a warning points at it. */
+  warn?: boolean;
   invalid?: boolean;
   describedBy?: string;
 }
@@ -627,6 +674,7 @@ export const TextBlank: FC<TextBlankProps> = ({
   width,
   multiline,
   dataTestId,
+  warn,
   invalid,
   describedBy,
 }) => {
@@ -650,6 +698,7 @@ export const TextBlank: FC<TextBlankProps> = ({
         'aria-describedby': describedBy,
         'data-testid': dataTestId,
         'data-needed': !text && need ? true : undefined,
+        'data-warn': warn || undefined,
         title: placeholder === label ? undefined : label,
         // Chrome's form-history dropdown would look like an app popover inside a sentence.
         autoComplete: 'off',
@@ -666,8 +715,10 @@ export const TextBlank: FC<TextBlankProps> = ({
             ...(inline['& input'] as Record<string, unknown>),
             ...(text ? { ...filledSx(theme), padding: '1px 2px' } : {}),
             ...(kind === 'number' ? numberInputSx : {}),
+            ...(warn ? warnSx(theme) : {}),
           },
-          // The textarea takes the input's look, its first line on the sentence's baseline.
+          // A growing blank renders a textarea; it takes the same look, and its first line sits on the sentence's
+          // baseline like the other blanks.
           ...(grows
             ? {
                 '& textarea': {
@@ -870,7 +921,15 @@ function attachPunctuation(children: ReactNode): ReactNode[] {
 
 export const Sentence: FC<SentenceProps> = ({ children, onRemove, removeLabel, dataTestId }) => (
   <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }} data-testid={dataTestId}>
-    <Typography component="div" sx={{ ...SENTENCE_SX, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+    <Typography
+      component="div"
+      sx={{
+        ...SENTENCE_SX,
+        flex: 1,
+        minWidth: 0,
+        overflowWrap: 'anywhere',
+      }}
+    >
       {attachPunctuation(children)}
     </Typography>
     {onRemove && (

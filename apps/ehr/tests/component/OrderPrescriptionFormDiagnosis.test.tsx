@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { PrescriptionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrderPrescriptionForm } from '../../src/features/visits/in-person/components/erx/OrderPrescriptionForm';
 import { detailed } from './helpers/erxProducts';
@@ -12,9 +13,17 @@ const PHARMACY = {
   phone: '5125559999',
   address: '123 Main St, Washington, DC 20001',
 };
-const AMOXICILLIN = {
-  name: 'Amoxicillin',
-  strengths: [detailed({ strength: '400 mg/5ml Susp', ndcs: ['00093416173'] })],
+const AMOX_STREP: PrescriptionQuickPickData = {
+  id: 'qp-strep',
+  name: 'Amox strep',
+  ...detailed({ ndc: '00093416173', description: 'Amoxicillin 400 mg/5ml Susp' }),
+  medicationDescription: 'Amoxicillin 400 mg/5ml Susp',
+  quantityValue: 100,
+  quantityUnit: 'Milliliter',
+  daysSupply: 10,
+  numberOfRefills: 0,
+  patientInstructions: 'Take 5 mL by mouth twice daily for 10 days.',
+  diagnosis: STREP,
 };
 
 const mocks = vi.hoisted(() => ({
@@ -28,9 +37,14 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
+vi.mock('src/api/api', () => ({ createPrescriptionQuickPick: vi.fn() }));
 vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: undefined }) }));
 vi.mock('src/hooks/useEvolveUser', () => ({
   default: () => ({ profileResource: { id: 'practitioner-1' }, hasRole: () => false }),
+}));
+vi.mock('src/hooks/useMergedQuickPicks', () => ({
+  useMergedPrescriptionQuickPicks: () => ({ quickPicks: [AMOX_STREP], refetch: vi.fn() }),
+  useMergedPrescriptionSetQuickPicks: () => ({ quickPicks: [] }),
 }));
 vi.mock('../../src/features/visits/shared/hooks/useChartData', () => ({
   useChartData: () => ({
@@ -50,11 +64,7 @@ vi.mock('../../src/features/visits/shared/hooks/useErxPharmacies', () => ({
   usePharmaciesByNcpdpId: () => [],
 }));
 vi.mock('../../src/features/visits/shared/hooks/useErxSearch', () => ({
-  useSearchMedications: (query: string) => ({
-    data: query.trim().length < 2 ? [] : [AMOXICILLIN],
-    isFetching: false,
-    isError: false,
-  }),
+  useSearchMedications: () => ({ data: [], isFetching: false, isError: false }),
 }));
 vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility', () => ({
   useGetAppointmentAccessibility: () => ({ isAppointmentReadOnly: false }),
@@ -83,38 +93,25 @@ vi.mock('../../src/features/visits/in-person/components/erx/useVisitWeight', () 
   useErxSendDataFailed: () => undefined,
   useVisitVitalsLoad: () => undefined,
 }));
-// The ICD-10 search has "strep" typed, and finds strep throat.
 vi.mock('../../src/features/admin/patient-education/useIcd10SearchInput', () => ({
-  useIcd10SearchInput: () => ({
-    inputValue: 'strep',
-    setInputValue: () => undefined,
-    options: [STREP],
-    isFetching: false,
-  }),
+  useIcd10SearchInput: () => ({ inputValue: '', setInputValue: () => undefined, options: [], isFetching: false }),
 }));
 
-/** Fills one line, amoxicillin for strep throat, and sends it. */
-const sendPrescription = async (): Promise<void> => {
+const sendQuickPick = async (
+  beforeSend?: (user: ReturnType<typeof userEvent.setup>) => Promise<void>
+): Promise<void> => {
   const user = userEvent.setup();
   render(<OrderPrescriptionForm />);
   await user.click(screen.getByRole('button', { name: /^medication/ }));
-  await user.type(screen.getByRole('combobox', { name: 'Medication' }), 'amox');
   await user.click(
-    await within(screen.getByRole('listbox', { name: 'Medications' })).findByRole('option', { name: 'Amoxicillin' })
+    within(screen.getByRole('listbox', { name: 'Prescription sets and quick picks' })).getByText('Amox strep')
   );
-  await user.click(screen.getByRole('button', { name: 'strength (empty)' }));
-  await user.click(screen.getByRole('option', { name: '400 mg/5ml Susp' }));
-  await user.click(screen.getByRole('button', { name: 'add diagnosis (empty)' }));
-  await user.click(screen.getByRole('option', { name: `${STREP.code} - ${STREP.display}` }));
-  await user.type(screen.getByRole('spinbutton', { name: 'dose' }), '5');
-  await user.click(screen.getByRole('button', { name: 'frequency (empty)' }));
-  await user.click(screen.getByRole('option', { name: 'twice daily' }));
-  await user.type(screen.getByRole('spinbutton', { name: 'duration' }), '10');
+  await beforeSend?.(user);
   await user.click(screen.getByRole('button', { name: 'Send Prescription' }));
   await waitFor(() => expect(mocks.orderPrescription).toHaveBeenCalledTimes(1));
 };
 
-describe('Order prescription form: the prescription’s diagnosis', () => {
+describe('Order prescription form: a quick pick’s diagnosis', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.chartDiagnoses = [];
@@ -125,7 +122,7 @@ describe('Order prescription form: the prescription’s diagnosis', () => {
   });
 
   it('goes with the prescription and is added to a visit without it, as its primary diagnosis', async () => {
-    await sendPrescription();
+    await sendQuickPick();
     expect(mocks.orderPrescription.mock.calls[0][0]).toMatchObject({
       diagnosisCode: STREP.code,
       diagnosisDescription: STREP.display,
@@ -136,14 +133,14 @@ describe('Order prescription form: the prescription’s diagnosis', () => {
 
   it('is added after the visit’s own diagnoses, not as the primary one', async () => {
     mocks.chartDiagnoses = [{ code: 'R50.9', display: 'Fever, unspecified', isPrimary: true }];
-    await sendPrescription();
+    await sendQuickPick();
     await waitFor(() => expect(mocks.saveChartData).toHaveBeenCalledTimes(1));
     expect(mocks.saveChartData).toHaveBeenCalledWith({ diagnosis: [{ ...STREP, isPrimary: false }] });
   });
 
   it('is not added again when the visit already has it', async () => {
     mocks.chartDiagnoses = [{ ...STREP, isPrimary: true }];
-    await sendPrescription();
+    await sendQuickPick();
     await waitFor(() => expect(mocks.orderPrescription).toHaveBeenCalledTimes(1));
     expect(mocks.saveChartData).not.toHaveBeenCalled();
   });
@@ -159,7 +156,7 @@ describe('Order prescription form: height and weight', () => {
   });
 
   it('go with the order from the vitals, each with the date measured, and no written date', async () => {
-    await sendPrescription();
+    await sendQuickPick();
     expect(mocks.orderPrescription.mock.calls[0][0].vitals).toEqual({
       height: { value: 131.5, unit: 'cm', measuredDate: '2026-10-08' },
       weight: { value: 28.12, unit: 'kg', measuredDate: '2026-10-08' },
@@ -169,16 +166,43 @@ describe('Order prescription form: height and weight', () => {
 
   it('send only the one the vitals have', async () => {
     mocks.height = undefined;
-    await sendPrescription();
+    await sendQuickPick();
     expect(mocks.orderPrescription.mock.calls[0][0].vitals).toEqual({
       weight: { value: 28.12, unit: 'kg', measuredDate: '2026-10-08' },
+    });
+  });
+
+  // Decision 7: a weight typed in the dose calculator only works out the dose; the vitals' goes out.
+  const typeWeight = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
+    await user.click(screen.getByRole('button', { name: 'Dose calculator' }));
+    const weight = within(screen.getByRole('dialog', { name: 'Dose calculator' })).getByRole('spinbutton', {
+      name: 'weight',
+    });
+    await user.clear(weight);
+    await user.type(weight, '30');
+    await user.keyboard('{Escape}');
+  };
+
+  it('send the vitals’ weight, not one typed in the dose calculator', async () => {
+    await sendQuickPick(typeWeight);
+    expect(mocks.orderPrescription.mock.calls[0][0].vitals).toEqual({
+      height: { value: 131.5, unit: 'cm', measuredDate: '2026-10-08' },
+      weight: { value: 28.12, unit: 'kg', measuredDate: '2026-10-08' },
+    });
+  });
+
+  it('send no weight when only the dose calculator has one', async () => {
+    mocks.weight = undefined;
+    await sendQuickPick(typeWeight);
+    expect(mocks.orderPrescription.mock.calls[0][0].vitals).toEqual({
+      height: { value: 131.5, unit: 'cm', measuredDate: '2026-10-08' },
     });
   });
 
   it('are left out when the vitals have none', async () => {
     mocks.weight = undefined;
     mocks.height = undefined;
-    await sendPrescription();
+    await sendQuickPick();
     expect(mocks.orderPrescription.mock.calls[0][0]).not.toHaveProperty('vitals');
   });
 });
@@ -192,13 +216,13 @@ describe('Order prescription form: allergies', () => {
 
   it('go with the order', async () => {
     mocks.allergies = [{ name: 'Penicillins', adverseEvent: 'Allergy to substance', source: 'Clinician' }];
-    await sendPrescription();
+    await sendQuickPick();
     expect(mocks.orderPrescription.mock.calls[0][0].allergies).toEqual(mocks.allergies);
     mocks.allergies = undefined;
   });
 
   it('are left out when the patient has none', async () => {
-    await sendPrescription();
+    await sendQuickPick();
     expect(mocks.orderPrescription.mock.calls[0][0]).not.toHaveProperty('allergies');
   });
 });

@@ -1,6 +1,8 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { ActivityDefinition } from 'fhir/r4b';
+import { DOSE_BASES, measureOf } from 'utils/lib/helpers/medications/plain-dose';
+import { prescriptionFrequency } from 'utils/lib/helpers/medications/prescription-suggestions';
 import { isRepairDepthSelection, REPAIR_DEPTH_OPTIONS } from 'utils/lib/procedure-coding/format';
 import { isStructuredFacts, StructuredFacts } from 'utils/lib/procedure-coding/structured-fields';
 import { isPlausibleLengthCm, MAX_PLAUSIBLE_LENGTH_CM } from 'utils/lib/procedure-coding/validation';
@@ -11,7 +13,10 @@ import {
   COMPOUND_STRENGTH_UNITS,
   QUANTITY_UNITS,
 } from 'utils/lib/types/api/order-prescription.types';
-import { PRESCRIPTION_SET_STATUSES } from 'utils/lib/types/api/quick-picks.types';
+import {
+  PRESCRIPTION_ADDITIONAL_INSTRUCTIONS_MAX,
+  PRESCRIPTION_SET_STATUSES,
+} from 'utils/lib/types/api/quick-picks.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken, getUserToken, requireAdminTierUser } from '../../shared/auth';
@@ -82,7 +87,40 @@ const procedureQuickPickSchema = z
   })
   .passthrough();
 
-// Where the pick is from, shown as a link: https only, so a saved link never opens anything else.
+// The calculator's settings, so the pick can be re-dosed by weight; a per-day rate and a per-day maximum need a count
+// of doses a day: a scheduled frequency's, or an older quick pick's own doses a day (no longer saved).
+const prescriptionDosingSchema = z
+  .object({
+    rate: z.number().positive(),
+    basis: z.enum(DOSE_BASES),
+    dosesPerDay: z.number().positive().optional(),
+    frequency: z
+      .string()
+      .refine(
+        (frequency) => prescriptionFrequency(frequency) !== undefined,
+        'must be one of the order form frequencies'
+      )
+      .optional(),
+    durationDays: z.number().int().min(1).max(999).optional(),
+    maxPerDoseMg: z.number().positive().optional(),
+    maxPerDayMg: z.number().positive().optional(),
+  })
+  .refine(
+    (dosing) =>
+      dosing.basis !== 'mg/kg/day' ||
+      dosing.dosesPerDay !== undefined ||
+      prescriptionFrequency(dosing.frequency)?.dosesPerDay !== undefined,
+    { message: 'a mg/kg/day rate needs a frequency with a count of doses a day', path: ['frequency'] }
+  )
+  .refine(
+    (dosing) =>
+      dosing.maxPerDayMg === undefined ||
+      dosing.dosesPerDay !== undefined ||
+      prescriptionFrequency(dosing.frequency)?.dosesPerDay !== undefined,
+    { message: 'maxPerDayMg needs dosesPerDay or a frequency with a count of doses a day', path: ['maxPerDayMg'] }
+  );
+
+// Where the pick's dosing is from, shown as a link: https only, so a saved link never opens anything else.
 const prescriptionSourceSchema = z.object({
   label: z.string().trim().min(1).max(200),
   url: z
@@ -152,6 +190,8 @@ const prescriptionQuickPickSchema = z
     patientInstructions: z.string().max(1000).optional(),
     noteToPharmacy: z.string().max(210).optional(),
     diagnosis: z.object({ code: z.string().min(1), display: z.string() }).optional(),
+    dosing: prescriptionDosingSchema.optional(),
+    additionalInstructions: z.string().max(PRESCRIPTION_ADDITIONAL_INSTRUCTIONS_MAX).optional(),
     source: prescriptionSourceSchema.optional(),
     compound: compoundSchema.optional(),
   })
@@ -159,8 +199,8 @@ const prescriptionQuickPickSchema = z
   // A quick pick orders either a product or a compound.
   .superRefine((pick, ctx) => {
     if (pick.compound) {
-      // A product's fields: its NDC, description and substitution.
-      for (const field of ['ndc', 'medicationDescription', 'substitutionAllowed'] as const) {
+      // A product's fields: its NDC and description, its calculator settings and substitution.
+      for (const field of ['ndc', 'medicationDescription', 'dosing', 'substitutionAllowed'] as const) {
         if (pick[field] !== undefined)
           ctx.addIssue({ code: 'custom', path: [field], message: 'is not for a compound quick pick' });
       }
@@ -169,9 +209,14 @@ const prescriptionQuickPickSchema = z
     for (const field of ['ndc', 'medicationDescription'] as const) {
       if (!pick[field]) ctx.addIssue({ code: 'custom', path: [field], message: 'is required' });
     }
+    // The order form's calculator doses liquids, tablets and capsules only, by the dose form saved with the pick (the
+    // medication search's; one saved before it has none to tell by).
+    if (pick.dosing && pick.doseForm && !measureOf(pick)) {
+      ctx.addIssue({ code: 'custom', path: ['dosing'], message: 'is for liquids, tablets and capsules only' });
+    }
   });
 
-// A set is its prescription quick picks in order.
+// A set is its prescription quick picks in order; their dosing stays on them.
 export const prescriptionSetQuickPickSchema = z
   .object({
     status: z.enum(PRESCRIPTION_SET_STATUSES),

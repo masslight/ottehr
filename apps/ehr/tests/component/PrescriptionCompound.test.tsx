@@ -28,9 +28,14 @@ const LIDOCAINE = { name: 'Lidocaine', strengths: [{ strength: '4% Cream', ndcs:
 const mocks = vi.hoisted(() => ({ orderPrescription: vi.fn() }));
 
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
+vi.mock('src/api/api', () => ({ createPrescriptionQuickPick: vi.fn() }));
 vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: undefined }) }));
 vi.mock('src/hooks/useEvolveUser', () => ({
   default: () => ({ profileResource: { id: 'practitioner-1' }, hasRole: () => false }),
+}));
+vi.mock('src/hooks/useMergedQuickPicks', () => ({
+  useMergedPrescriptionQuickPicks: () => ({ quickPicks: [], refetch: vi.fn() }),
+  useMergedPrescriptionSetQuickPicks: () => ({ quickPicks: [] }),
 }));
 vi.mock('../../src/features/visits/shared/hooks/useChartData', () => ({
   useChartData: () => ({ chartData: { diagnosis: [] }, setPartialChartData: vi.fn() }),

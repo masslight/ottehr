@@ -1,16 +1,24 @@
 import { measureOf } from 'utils/lib/helpers/medications/plain-dose';
+import { PrescriptionOrderMetadataSchema } from 'utils/lib/types/api/erx.types';
 import { MedicationIngredient, MedicationStrength } from 'utils/lib/types/api/erx-search.types';
 import { CompoundIngredientInput, CompoundInput, QuantityUnit } from 'utils/lib/types/api/order-prescription.types';
 import { PrescriptionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { describe, expect, it } from 'vitest';
 import {
   applyPrescriptionQuickPick,
+  compoundCalculatorProduct,
+  compoundIngredientText,
+  compoundLineOf,
   compoundOrderIngredients,
+  compoundToOrder,
   CONTROLLED_DRUG_ERROR,
   controlledDrugErrors,
-  emptyCompoundIngredient,
   emptyPrescriptionLine,
+  ingredientText,
   lineMissingDoseUnit,
+  maximumOriginText,
+  maximumWarnings,
+  mgPerMeasure,
   pickedStrength,
   prescriptionAllergies,
   PrescriptionLine,
@@ -20,9 +28,12 @@ import {
   prescriptionLineToQuickPick,
   productDetailsOf,
   productOf,
+  quickPickDosingText,
   scheduleLabel,
   sentSigInWords,
+  withCalculatorDosing,
   withCompound,
+  withCompoundDose,
   withDirections,
   withDrug,
   withNewKeys,
@@ -399,7 +410,7 @@ describe('a controlled drug', () => {
   it('is not controlled with schedule 0 or no schedule, as before', () => {
     expect(prescriptionLineErrors(onStrength(1))).toEqual([]);
     expect(prescriptionLineErrors(onStrength(2))).toEqual([]);
-    // A line with no search hit has no schedule: nothing is made up for it.
+    // A quick pick or a reorder carries no search hit, so no schedule: nothing is made up for it.
     expect(prescriptionLineErrors(complete())).toEqual([]);
   });
 
@@ -435,7 +446,7 @@ describe('a controlled drug', () => {
       CONTROLLED_DRUG_ERROR,
     ]);
     const set = { id: 'set-1', name: 'ADHD', memberIds: ['qp-1'], status: 'Active' as const };
-    const { lines } = withPrescriptionSet(emptyPrescriptionLine(), set, [quickPick]);
+    const { lines } = withPrescriptionSet(emptyPrescriptionLine(), set, [quickPick], undefined);
     expect(lines.map(controlledDrugErrors)).toEqual([[CONTROLLED_DRUG_ERROR]]);
   });
 
@@ -566,6 +577,70 @@ describe('combination products', () => {
     const next = withProduct(line, AUGMENTIN, AUGMENTIN.strengths[1]);
     expect(next.dose).toBe('');
     expect(next.doseNotes).toEqual([undefined]);
+  });
+
+  it('checks no maximum until the calculator doses by one ingredient, then checks that one’s', () => {
+    const line: PrescriptionLine = {
+      ...withProduct(emptyPrescriptionLine(), AUGMENTIN, AUGMENTIN.strengths[0]),
+      dose: '20',
+      frequency: 'twice daily',
+      maximum: { maxPerDoseMg: 500, from: 'calculator' },
+    };
+    expect(maximumWarnings(line)).toEqual([]);
+    // 20 mL × 80 mg/mL amoxicillin = 1,600 mg; 20 mL × 11.4 mg/mL clavulanate = 228 mg.
+    expect(maximumWarnings({ ...line, doseBy: 'amoxicillin' })).toEqual([
+      { blank: 'dose', text: '1,600 mg per dose is above the 500 mg maximum.' },
+    ]);
+    expect(maximumWarnings({ ...line, doseBy: 'clavulanate' })).toEqual([]);
+  });
+
+  it('names each ingredient by its mg per measure, and has no mg of its own', () => {
+    const product = withProduct(emptyPrescriptionLine(), AUGMENTIN, AUGMENTIN.strengths[0]).medication;
+    expect(product?.ingredients?.map((ingredient) => ingredientText(product, ingredient))).toEqual([
+      'amoxicillin 80 mg/mL',
+      'clavulanate 11.4 mg/mL',
+    ]);
+    expect(mgPerMeasure(product)).toBeUndefined();
+  });
+});
+
+describe('mgPerMeasure', () => {
+  const product = (ndc: string): (typeof ERX_PRODUCT_DETAILS)[string] => ERX_PRODUCT_DETAILS[ndc];
+
+  it('reads mg per mL of a liquid and per tablet or capsule from the one ingredient', () => {
+    expect(mgPerMeasure(product('00093416173'))).toBe(80);
+    expect(mgPerMeasure(product('00093310701'))).toBe(250);
+    expect(mgPerMeasure(product('00093226401'))).toBe(875);
+    expect(
+      mgPerMeasure({
+        doseForm: 'Oral Tablet',
+        ingredients: [{ ...product('00093226401').ingredients![0], unit: 'GM', amount: 1 }],
+      })
+    ).toBe(1000);
+    expect(
+      mgPerMeasure({
+        doseForm: 'Oral Suspension',
+        ingredients: [{ name: 'x', amount: 400, unit: 'MCG', per: 5, perUnit: 'ML' }],
+      })
+    ).toBe(0.08);
+  });
+
+  it('has none for a form the calculator doesn’t measure, a unit that isn’t mg, or no details', () => {
+    expect(mgPerMeasure(product('00054074287'))).toBeUndefined();
+    expect(mgPerMeasure(product('00093101042'))).toBeUndefined();
+    expect(
+      mgPerMeasure({
+        doseForm: 'Oral Suspension',
+        ingredients: [{ name: 'x', amount: 1, unit: 'UNT', per: 1, perUnit: 'ML' }],
+      })
+    ).toBeUndefined();
+    expect(
+      mgPerMeasure({
+        doseForm: 'Oral Tablet',
+        ingredients: [{ name: 'x', amount: 1, unit: 'MG', per: 1, perUnit: 'ML' }],
+      })
+    ).toBeUndefined();
+    expect(mgPerMeasure({ ndc: '00093416173', description: 'Amoxicillin 400 mg/5ml Susp' } as never)).toBeUndefined();
   });
 });
 
@@ -998,13 +1073,19 @@ describe('prescriptionLineToOrder', () => {
       'Take 1 and a half tablets, then half tablet'
     );
     expect(typedUnicode.patientInstructions).toBe('Take 1½ tablets, then ½ tablet');
-    // Edited after the blanks wrote them, the same.
+    // Edited after the blanks wrote them, and a quick pick's directions, the same.
     const edited = { ...line, patientInstructions: `${line.patientInstructions} With food.` };
     expect(prescriptionLineToOrder(edited, context).patientInstructions).toBe(
       'Take half tablet by mouth twice daily for 10 days. With food.'
     );
-    const typedThreeQuarters = { ...line, patientInstructions: 'Take ¾ tablet daily' };
-    expect(prescriptionLineToOrder(typedThreeQuarters, context).patientInstructions).toBe('Take 3/4 tablet daily');
+    const picked = applyPrescriptionQuickPick(line, {
+      id: 'qp',
+      name: 'Pen VK',
+      patientInstructions: 'Take ¾ tablet daily',
+    });
+    expect(
+      prescriptionLineToOrder({ ...picked, quantityUnit: 'Tablet', quantityValue: '20' }, context).patientInstructions
+    ).toBe('Take 3/4 tablet daily');
   });
 
   // Review D4-1 and D4-5: a half in any case, "1/2 tab", and a range with "-", "to" or "or", each half in words.
@@ -1178,7 +1259,44 @@ describe('prescription quick picks', () => {
   });
 });
 
-describe('product changes', () => {
+describe('withSuggestion', () => {
+  const fields = {
+    dose: '',
+    route: 'by mouth' as const,
+    frequency: 'twice daily',
+    durationDays: '10',
+    steps: [],
+    instructions: '',
+    quantityValue: '',
+    quantityUnit: '' as const,
+    daysSupply: '10',
+    numberOfRefills: '0',
+    patientInstructions: 'Take by mouth twice daily for 10 days.',
+  };
+  const liquid = withProduct(emptyPrescriptionLine(), AMOXICILLIN, AMOXICILLIN.strengths[3]);
+
+  it('fills the blanks as generated and keeps the unit when the suggestion has none', () => {
+    const line = withSuggestion(liquid, { ...fields, dose: '4.5' });
+    expect(line).toMatchObject({
+      ...fields,
+      dose: '4.5',
+      quantityUnit: 'Milliliter',
+      generated: { patientInstructions: fields.patientInstructions, quantityValue: '', daysSupply: '10' },
+    });
+    // The calculator then writes the dose into the blank, and the directions follow.
+    expect(withDirections(line, { dose: '5.75' }).patientInstructions).toBe(
+      'Take 5.75 mL by mouth twice daily for 10 days.'
+    );
+  });
+
+  it('leaves the line’s diagnosis', () => {
+    const fever = { code: 'R50.9', display: 'Fever, unspecified' };
+    expect(withSuggestion({ ...liquid, diagnosis: fever }, fields).diagnosis).toEqual(fever);
+    expect(withSuggestion(liquid, fields).diagnosis).toBeNull();
+  });
+});
+
+describe('product changes and suggestions', () => {
   it('picking another drug after a quick pick clears the quick pick’s quantity, days supply, refills and note', () => {
     const applied = applyPrescriptionQuickPick(emptyPrescriptionLine(), {
       id: 'qp-1',
@@ -1215,6 +1333,224 @@ describe('product changes', () => {
   it('does not require a route, which the order does not send', () => {
     expect(prescriptionLineErrors({ ...complete(), route: '' })).toEqual([]);
   });
+
+  it('a suggestion keeps the provider’s refills', () => {
+    const line = withProduct(
+      { ...emptyPrescriptionLine(), numberOfRefills: '2' },
+      AMOXICILLIN,
+      AMOXICILLIN.strengths[3]
+    );
+    const suggested = withSuggestion(line, {
+      dose: '4.5',
+      route: 'by mouth',
+      frequency: 'twice daily',
+      durationDays: '10',
+      steps: [],
+      instructions: '',
+      quantityValue: '',
+      quantityUnit: '',
+      daysSupply: '10',
+      numberOfRefills: '0',
+      patientInstructions: 'Take 4.5 mL by mouth twice daily for 10 days.',
+    });
+    expect(suggested.numberOfRefills).toBe('2');
+  });
+});
+
+describe('withCalculatorDosing', () => {
+  // Nothing typed into the directions or dispense blanks, so they follow.
+  const dosed: PrescriptionLine = {
+    ...complete(),
+    patientInstructions: '',
+    quantityValue: '',
+    daysSupply: '',
+    dose: '3',
+    frequency: 'twice daily',
+    dosing: { rate: 25, basis: 'mg/kg/dose' },
+  };
+  /** A blank changed on the line, as the dose and frequency blanks do it. */
+  const changed = (line: PrescriptionLine, patch: Partial<PrescriptionLine>, kg?: number): PrescriptionLine =>
+    withDirections(withCalculatorDosing(line, patch, kg), patch);
+  // 400 mg/5 mL = 80 mg/mL; 20 kg × 80 mg/kg/day ÷ 2 = 800 mg = 10 mL.
+  const perDay: PrescriptionLine = {
+    ...complete(),
+    patientInstructions: '',
+    quantityValue: '',
+    daysSupply: '',
+    medication: detailed({ ndc: '00093416173', description: 'Amoxicillin 400 mg/5ml Susp' }),
+    quantityUnit: 'Milliliter',
+    dose: '10',
+    frequency: 'twice daily',
+    durationDays: '10',
+    dosing: { rate: 80, basis: 'mg/kg/day' },
+  };
+
+  it('keeps the settings while the dose and the doses a day stay the calculator’s', () => {
+    expect(withCalculatorDosing(dosed, { durationDays: '10' }, 20)).toBe(dosed);
+    expect(withCalculatorDosing(dosed, { frequency: 'every 12 hours' }, 20)).toBe(dosed);
+    expect(withCalculatorDosing(dosed, { dose: '3' }, 20)).toBe(dosed);
+    // A frequency with no doses a day says nothing new to work from.
+    expect(withCalculatorDosing(dosed, { frequency: 'as needed' }, 20)).toBe(dosed);
+  });
+
+  it('drops them for a typed dose', () => {
+    expect(withCalculatorDosing(dosed, { dose: '4' }, 20).dosing).toBeUndefined();
+  });
+
+  it('mg/kg/dose: keeps the rate and the per-dose amount for a frequency of other doses a day; a quick pick saves it', () => {
+    const next = changed(dosed, { frequency: 'three times daily' }, 20);
+    expect(next).toMatchObject({
+      dose: '3',
+      frequency: 'three times daily',
+      dosing: { rate: 25, basis: 'mg/kg/dose' },
+      patientInstructions: 'Take 3 capsules by mouth three times daily.',
+    });
+    expect(next.doseNotes).toBeUndefined();
+    expect(prescriptionLineToQuickPick(next, 'Dosed').dosing).toEqual({
+      rate: 25,
+      basis: 'mg/kg/dose',
+      frequency: 'three times daily',
+    });
+  });
+
+  it('mg/kg/day: works the per-dose amount out again for the new doses a day, with the working behind the ⓘ', () => {
+    const next = changed(perDay, { frequency: 'three times daily' }, 20);
+    expect(next).toMatchObject({
+      dose: '6.5',
+      frequency: 'three times daily',
+      dosing: { rate: 80, basis: 'mg/kg/day' },
+      patientInstructions: 'Take 6.5 mL by mouth three times daily for 10 days.',
+      quantityValue: '195',
+    });
+    expect(next.doseNotes).toEqual([
+      {
+        dose: '6.5',
+        working: '20 kg × 80 mg/kg/day ÷ 3 = 533.33 mg',
+        text: '6.5 mL = 520 mg, 13.3 mg (2%) under 533.33 mg',
+      },
+    ]);
+    expect(prescriptionLineToQuickPick(next, 'Per day').dosing).toEqual({
+      rate: 80,
+      basis: 'mg/kg/day',
+      frequency: 'three times daily',
+      durationDays: 10,
+    });
+    // Back to twice daily: 10 mL again, measured exactly, so no rounding note.
+    expect(changed(next, { frequency: 'twice daily' }, 20)).toMatchObject({
+      dose: '10',
+      doseNotes: [{ dose: '10', working: '20 kg × 80 mg/kg/day ÷ 2 = 800 mg → 10 mL = 800 mg', text: '' }],
+    });
+  });
+
+  // Review D6: a single dose is the whole day's: 20 kg × 80 mg/kg/day ÷ 1 = 1,600 mg = 20 mL, once.
+  it('mg/kg/day: a single dose is the day’s amount, read "once" and dispensed once', () => {
+    const next = changed(perDay, { frequency: 'once' }, 20);
+    expect(next).toMatchObject({
+      dose: '20',
+      frequency: 'once',
+      patientInstructions: 'Take 20 mL by mouth once.',
+      quantityValue: '20',
+      daysSupply: '1',
+    });
+    expect(next.doseNotes?.[0]?.working).toBe('20 kg × 80 mg/kg/day ÷ 1 = 1600 mg → 20 mL = 1600 mg');
+  });
+
+  it('mg/kg/day: keeps to the maximum, measuring down, and leaves the dose blank without a weight', () => {
+    const capped = { ...perDay, dosing: { ...perDay.dosing!, maxPerDoseMg: 500 } };
+    const next = changed(capped, { frequency: 'three times daily' }, 20);
+    expect(next.dose).toBe('6');
+    expect(next.doseNotes?.[0]?.working).toBe('20 kg × 80 mg/kg/day ÷ 3 = 533.33 mg → capped at 500 mg per dose');
+    expect(next.dosing).toEqual({ rate: 80, basis: 'mg/kg/day', maxPerDoseMg: 500 });
+    const noWeight = changed(perDay, { frequency: 'three times daily' });
+    expect(noWeight).toMatchObject({ dose: '', dosing: { rate: 80, basis: 'mg/kg/day' } });
+  });
+
+  it('mg/kg/day: measures to 0.1 mL under 1 mL, as the calculator starts', () => {
+    // Famotidine 40 mg/5 mL (8 mg/mL), 1 mg/kg/day for 3 kg ÷ 2 = 1.5 mg = 0.19 mL.
+    const famotidine: PrescriptionLine = {
+      ...perDay,
+      medication: {
+        ndc: '00000000040',
+        description: 'Famotidine 40 mg/5ml Susp',
+        doseForm: 'Oral Suspension',
+        ingredients: [{ name: 'famotidine', amount: 8, unit: 'MG', per: 1, perUnit: 'ML' }],
+      },
+      dose: '0.4',
+      frequency: 'once daily',
+      dosing: { rate: 1, basis: 'mg/kg/day' },
+    };
+    expect(changed(famotidine, { frequency: 'twice daily' }, 3).dose).toBe('0.2');
+  });
+
+  it('drops them on a new product and saves none for a course', () => {
+    expect(withDrug(dosed, { name: 'Cefdinir', strengths: [] }).dosing).toBeUndefined();
+    const course = { ...dosed, steps: [{ dose: '1', frequency: 'once daily', durationDays: '2' }] };
+    expect(prescriptionLineToQuickPick(course, 'Course')).not.toHaveProperty('dosing');
+    expect(prescriptionLineToQuickPick(dosed, 'Dosed').dosing).toEqual({ ...dosed.dosing, frequency: 'twice daily' });
+  });
+});
+
+describe('maximumWarnings', () => {
+  const liquid = (patch: Partial<PrescriptionLine>): PrescriptionLine => ({
+    ...emptyPrescriptionLine(),
+    medication: detailed({ ndc: '00093416173', description: 'Amoxicillin 400 mg/5ml Susp' }),
+    maximum: { maxPerDoseMg: 500, maxPerDayMg: 1000, from: 'calculator' },
+    ...patch,
+  });
+
+  it('warns per dose and per day from the dose in mg and the frequency’s doses a day', () => {
+    expect(maximumWarnings(liquid({ dose: '10', frequency: 'twice daily' }))).toEqual([
+      { blank: 'dose', text: '800 mg per dose is above the 500 mg maximum.' },
+      { blank: 'frequency', text: '1,600 mg a day is above the 1,000 mg a day maximum.' },
+    ]);
+    // At the maximum is not above it.
+    expect(maximumWarnings(liquid({ dose: '6.25', frequency: 'twice daily' }))).toEqual([]);
+    // An as-needed frequency with a count still counts its doses.
+    expect(maximumWarnings(liquid({ dose: '6', frequency: 'every 6 hours as needed' }))).toEqual([
+      { blank: 'frequency', text: '1,920 mg a day is above the 1,000 mg a day maximum.' },
+    ]);
+  });
+
+  // Review D2-3: every other day, a day's amount is the one dose given that day.
+  it('takes every other day’s dose as its day’s amount', () => {
+    expect(
+      maximumWarnings(
+        liquid({ dose: '10', frequency: 'every other day', maximum: { maxPerDayMg: 600, from: 'calculator' } })
+      )
+    ).toEqual([{ blank: 'frequency', text: '800 mg a day is above the 600 mg a day maximum.' }]);
+  });
+
+  it('has nothing to say without a maximum, a dose, a count of doses, or a form measured in mg', () => {
+    expect(maximumWarnings(liquid({ dose: '10', maximum: undefined }))).toEqual([]);
+    expect(maximumWarnings(liquid({ dose: '' }))).toEqual([]);
+    expect(maximumWarnings(liquid({ dose: '6', frequency: 'as needed' }))).toEqual([]);
+    expect(
+      maximumWarnings(
+        liquid({ dose: '20', medication: detailed({ ndc: '00054074287', description: 'Albuterol 90 mcg/puff MDI' }) })
+      )
+    ).toEqual([]);
+  });
+
+  it('goes with a new drug or strength', () => {
+    const line = withProduct(emptyPrescriptionLine(), AMOXICILLIN, AMOXICILLIN.strengths[0]);
+    const maxed = { ...line, maximum: { maxPerDoseMg: 500, from: 'calculator' as const } };
+    expect(withProduct(maxed, AMOXICILLIN, AMOXICILLIN.strengths[1]).maximum).toBeUndefined();
+    expect(withDrug(maxed, AMOXICILLIN).maximum).toBeUndefined();
+    // The same strength again keeps it.
+    expect(withProduct(maxed, AMOXICILLIN, AMOXICILLIN.strengths[0]).maximum).toEqual(maxed.maximum);
+  });
+
+  it('outlives a dose typed over the calculator’s, which drops the settings', () => {
+    const line = {
+      ...emptyPrescriptionLine(),
+      dose: '6',
+      dosing: { rate: 25, basis: 'mg/kg/dose' as const, maxPerDoseMg: 500 },
+      maximum: { maxPerDoseMg: 500, from: 'calculator' as const },
+    };
+    const typed = withCalculatorDosing(line, { dose: '10' }, 28.12);
+    expect(typed.dosing).toBeUndefined();
+    expect(typed.maximum).toEqual(line.maximum);
+  });
 });
 
 // Review R6b: drops are a liquid, but counted in drops: never read as mL, as puffs aren't.
@@ -1225,13 +1561,42 @@ describe('drops: counted in drops, never as mL', () => {
   });
   const DROPS = ['Ophthalmic Solution', 'Ophthalmic Suspension', 'Otic Solution', 'Otic Suspension', 'Nasal Solution'];
 
-  it('has no measure for drops; oral liquids are still measured in mL', () => {
+  it('has no measure or mg per measure for drops; oral liquids are still measured in mL', () => {
     for (const doseForm of DROPS) {
       expect(measureOf(inMgPerMl(doseForm))).toBeUndefined();
+      expect(mgPerMeasure(inMgPerMl(doseForm))).toBeUndefined();
     }
     for (const doseForm of ['Oral Solution', 'Oral Suspension', 'Powder for Oral Suspension']) {
       expect(measureOf(inMgPerMl(doseForm))).toBe('mL');
+      expect(mgPerMeasure(inMgPerMl(doseForm))).toBe(0.25);
     }
+  });
+
+  it('warns of no maximum for a dose in drops', () => {
+    const line = {
+      ...emptyPrescriptionLine(),
+      medication: { ndc: '1', description: 'Ketotifen 0.25 mg/ml Ophth Soln', ...inMgPerMl('Ophthalmic Solution') },
+      dose: '2',
+      frequency: 'twice daily',
+      maximum: { maxPerDoseMg: 0.1, maxPerDayMg: 0.2, from: 'calculator' as const },
+    };
+    expect(maximumWarnings(line)).toEqual([]);
+  });
+
+  it('works out no dose in mL for drops on a new frequency, as for puffs', () => {
+    const line: PrescriptionLine = {
+      ...emptyPrescriptionLine(),
+      medication: { ndc: '1', description: 'Ketotifen 0.25 mg/ml Ophth Soln', ...inMgPerMl('Ophthalmic Solution') },
+      dose: '2',
+      frequency: 'twice daily',
+      dosing: { rate: 0.02, basis: 'mg/kg/day' },
+    };
+    const puffs: PrescriptionLine = {
+      ...line,
+      medication: detailed({ ndc: '00054074287', description: 'Albuterol 90 mcg/puff MDI' }),
+    };
+    expect(withCalculatorDosing(puffs, { frequency: 'three times daily' }, 20).dose).toBe('');
+    expect(withCalculatorDosing(line, { frequency: 'three times daily' }, 20).dose).toBe('');
   });
 });
 
@@ -1267,6 +1632,58 @@ describe('lineMissingDoseUnit', () => {
 });
 
 describe('compound helpers', () => {
+  // Test codes are made up.
+  const CREAM: CompoundInput = {
+    description: 'Ketoprofen cream',
+    ingredients: [
+      { description: 'Ketoprofen Powder', ndc: '00000000001', rxcui: '1001', strength: { value: 10, unit: '%' } },
+      { description: 'Omeprazole', typedNotControlled: true, strength: { value: 2.5, unit: 'mg/mL' } },
+      { description: 'Gabapentin Powder', ndc: '00000000002', amount: { value: 1, unit: 'Gram' } },
+      { description: 'Cream base', typedNotControlled: true, base: true },
+    ],
+  };
+
+  it('turns a saved or sent compound into the line’s rows and back unchanged', () => {
+    expect(compoundToOrder(compoundLineOf(CREAM))).toEqual(CREAM);
+  });
+
+  it('reads each ingredient with its strength, amount or base', () => {
+    expect(CREAM.ingredients.map(compoundIngredientText)).toEqual([
+      'Ketoprofen Powder 10%',
+      'Omeprazole 2.5 mg/mL',
+      'Gabapentin Powder 1 gram',
+      'Cream base base',
+    ]);
+    expect(compoundIngredientText({ description: 'Lidocaine' })).toBe('Lidocaine');
+  });
+
+  it('doses a compound as a liquid of its one mg/mL ingredient, and none with no or several', () => {
+    const line = compoundLineOf(CREAM);
+    expect(compoundCalculatorProduct(line)).toEqual({
+      ndc: '',
+      description: 'Ketoprofen cream',
+      doseForm: 'Oral Solution',
+      ingredients: [{ name: 'Omeprazole', amount: 2.5, unit: 'MG', per: 1, perUnit: 'ML' }],
+    });
+    expect(mgPerMeasure(compoundCalculatorProduct(line))).toBe(2.5);
+    const [first, mgPerMl] = line.ingredients;
+    expect(compoundCalculatorProduct({ ...line, ingredients: [first] })).toBeUndefined();
+    expect(compoundCalculatorProduct({ ...line, ingredients: [mgPerMl, { ...mgPerMl, key: -1 }] })).toBeUndefined();
+  });
+
+  it('puts the calculator’s sentence first in the directions, replacing its last one and keeping the rest', () => {
+    const line = { ...withCompound(emptyPrescriptionLine(), {}), compound: compoundLineOf(CREAM) };
+    const dosed = (sentence: string): PrescriptionLine => ({
+      ...line,
+      generated: { ...line.generated, patientInstructions: sentence },
+    });
+    const once = withCompoundDose({ ...line, patientInstructions: 'Shake well.' }, dosed('Take 5 mL twice daily.'));
+    expect(once.patientInstructions).toBe('Take 5 mL twice daily. Shake well.');
+    const twice = withCompoundDose(once, dosed('Take 4 mL twice daily.'));
+    expect(twice.patientInstructions).toBe('Take 4 mL twice daily. Shake well.');
+    expect(twice.compound).toBe(line.compound);
+  });
+
   it('goes back to an empty prescription keeping the refills, note, diagnosis and urgent flag', () => {
     const line = {
       ...withCompound(emptyPrescriptionLine(), {}),
@@ -1323,6 +1740,22 @@ describe('a product and a compound on one line', () => {
     );
     expect(order).toMatchObject({ ndc: '00093310701' });
     expect(order).not.toHaveProperty('compound');
+  });
+});
+
+// Review #5: an empty or zero mg/mL concentration is nothing to dose by.
+describe('the compound calculator’s concentration', () => {
+  const withMgPerMl = (value: string): ReturnType<typeof compoundLineOf> => {
+    const line = compoundLineOf({
+      description: 'Omeprazole suspension',
+      ingredients: [{ description: 'Omeprazole', typedNotControlled: true, strength: { value: 2, unit: 'mg/mL' } }],
+    });
+    return { ...line, ingredients: [{ ...line.ingredients[0], value }] };
+  };
+
+  it('is offered only for a positive number', () => {
+    for (const value of ['', '0', '-1', 'abc']) expect(compoundCalculatorProduct(withMgPerMl(value))).toBeUndefined();
+    expect(compoundCalculatorProduct(withMgPerMl('2'))?.ingredients?.[0].amount).toBe(2);
   });
 });
 
@@ -1595,14 +2028,15 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
     encounterId: 'encounter-1',
     pharmacy: PHARMACY,
   };
-  // The blanks wrote the directions.
+  const dosing = { rate: 25, basis: 'mg/kg/dose' as const, maxPerDoseMg: 500 };
+  // The blanks wrote the directions, with the calculator's dose and a note after the sentence.
   const written = withDirections(
-    { ...complete(), patientInstructions: '' },
-    { dose: '1', frequency: 'twice daily', durationDays: '10', steps: [] }
+    { ...complete(), patientInstructions: '', dosing, maximum: { maxPerDoseMg: 500, from: 'calculator' } },
+    { dose: '1', frequency: 'twice daily', durationDays: '10', steps: [], additionalInstructions: 'Take with food.' }
   );
 
   it('sends the blanks, with the product details they were read with, while the directions are theirs', () => {
-    expect(written.patientInstructions).toBe('Take 1 capsule by mouth twice daily for 10 days.');
+    expect(written.patientInstructions).toBe('Take 1 capsule by mouth twice daily for 10 days. Take with food.');
     expect(prescriptionLineToOrder(written, context).metadata).toEqual({
       version: 1,
       product: ERX_PRODUCT_DETAILS['00093310901'],
@@ -1610,6 +2044,8 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
       dose: '1',
       frequency: 'twice daily',
       durationDays: '10',
+      additionalInstructions: 'Take with food.',
+      dosing,
     });
     const tapered = withDirections(written, { steps: [{ dose: '0.5', frequency: 'once daily', durationDays: '3' }] });
     expect(prescriptionLineToOrder(tapered, context).metadata?.steps).toEqual([
@@ -1617,16 +2053,29 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
     ]);
   });
 
-  it('sends them for directions typed over the blanks, and none for typed ones or a compound', () => {
+  it('sends them for directions typed over the blanks, and none for a quick pick’s written ones or a compound', () => {
     const typed = { ...written, patientInstructions: `${written.patientInstructions} Finish the course.` };
     expect(prescriptionLineToOrder(typed, context).metadata).toEqual(prescriptionLineMetadata(written));
-    const typedOnly = { ...complete(), patientInstructions: 'Take 1 daily' };
-    expect(prescriptionLineToOrder(typedOnly, context)).not.toHaveProperty('metadata');
+    const picked = applyPrescriptionQuickPick(written, { id: 'qp', name: 'Amox', patientInstructions: 'Take 1 daily' });
+    expect(prescriptionLineToOrder({ ...picked, quantityUnit: 'Capsule' }, context)).not.toHaveProperty('metadata');
+    const compound = applyPrescriptionQuickPick(emptyPrescriptionLine(), {
+      id: 'qp-cream',
+      name: 'Pain cream',
+      compound: {
+        description: 'Ketoprofen cream',
+        dosageForm: 'Cream',
+        ingredients: [{ description: 'Ketoprofen Powder', ndc: '00000000001', strength: { value: 10, unit: '%' } }],
+      },
+      quantityValue: 60,
+      quantityUnit: 'Gram',
+      patientInstructions: 'Apply twice daily.',
+    });
+    expect(prescriptionLineToOrder(compound, context)).not.toHaveProperty('metadata');
   });
 
   it('fills the blanks back, writing the directions again so they follow the blanks from there', () => {
     const metadata = prescriptionLineMetadata(written);
-    // As a reorder starts: the stored order's product, quantity and sig, without blanks.
+    // As a re-fill starts: the stored order's product, quantity and sig, without blanks.
     const stored: PrescriptionLine = {
       ...emptyPrescriptionLine(),
       medication: { ndc: '00093310901', description: 'Amoxicillin 500 MG Oral Capsule', ...metadata.product },
@@ -1634,7 +2083,7 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
       quantityUnit: 'Capsule',
       daysSupply: '10',
       numberOfRefills: '1',
-      patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days.',
+      patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days. Take with food.',
     };
     const refilled = withPrescriptionMetadata(stored, metadata);
     expect(refilled).toMatchObject({
@@ -1642,10 +2091,13 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
       dose: '1',
       frequency: 'twice daily',
       durationDays: '10',
-      patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days.',
+      additionalInstructions: 'Take with food.',
+      patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days. Take with food.',
       quantityValue: '20',
       daysSupply: '10',
       numberOfRefills: '1',
+      dosing,
+      maximum: { maxPerDoseMg: 500, from: 'calculator' },
     });
     // Sent again, the same blanks go with it.
     expect(prescriptionLineToOrder(refilled, context).metadata).toEqual(metadata);
@@ -1653,62 +2105,100 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
     const tablet = detailed({ ndc: '00093117401', description: 'Penicillin V Potassium 500 MG Oral Tablet' });
     const halfRefilled = withPrescriptionMetadata(
       { ...stored, medication: tablet, patientInstructions: 'Take 1/2 tablet by mouth twice daily for 10 days.' },
-      { ...metadata, product: undefined, dose: '0.5' }
+      { ...metadata, product: undefined, dose: '0.5', additionalInstructions: undefined }
     );
     expect(halfRefilled.patientInstructions).toBe('Take half tablet by mouth twice daily for 10 days.');
-    // A changed blank rewrites the directions and the quantity.
+    // A changed blank rewrites the directions and the quantity, as after a suggestion.
     const changed = withDirections(refilled, { dose: '2' });
-    expect(changed.patientInstructions).toBe('Take 2 capsules by mouth twice daily for 10 days.');
+    expect(changed.patientInstructions).toBe('Take 2 capsules by mouth twice daily for 10 days. Take with food.');
     expect(changed.quantityValue).toBe('40');
   });
-});
 
-describe('withSuggestion', () => {
-  const fields = {
-    dose: '',
-    route: 'by mouth' as const,
-    frequency: 'twice daily',
-    durationDays: '10',
-    steps: [],
-    instructions: '',
-    quantityValue: '',
-    quantityUnit: '' as const,
-    daysSupply: '10',
-    numberOfRefills: '0',
-    patientInstructions: 'Take by mouth twice daily for 10 days.',
-  };
-  const liquid = withProduct(emptyPrescriptionLine(), AMOXICILLIN, AMOXICILLIN.strengths[3]);
-
-  it('fills the blanks as generated and keeps the unit when the suggestion has none', () => {
-    const line = withSuggestion(liquid, { ...fields, dose: '4.5' });
-    expect(line).toMatchObject({
-      ...fields,
-      dose: '4.5',
-      quantityUnit: 'Milliliter',
-      generated: { patientInstructions: fields.patientInstructions, quantityValue: '', daysSupply: '10' },
-    });
-    expect(withDirections(line, { dose: '5.75' }).patientInstructions).toBe(
-      'Take 5.75 mL by mouth twice daily for 10 days.'
+  // Decision 213: a quick pick's dosing, reordered, still says it's the quick pick's, by name only.
+  it('keeps the quick pick a maximum came from', () => {
+    const picked = {
+      ...written,
+      maximum: {
+        maxPerDoseMg: 500,
+        from: { quickPick: 'Augmentin ES AOM', source: { label: 'AAP', url: 'https://example.org' } },
+      },
+    };
+    const metadata = prescriptionLineMetadata(picked);
+    expect(PrescriptionOrderMetadataSchema.parse(metadata)).toEqual(metadata);
+    const reordered = withPrescriptionMetadata(
+      { ...emptyPrescriptionLine(), medication: written.medication },
+      metadata
     );
+    expect(reordered.maximum).toEqual({ maxPerDoseMg: 500, from: { quickPick: 'Augmentin ES AOM' } });
+    expect(maximumOriginText(reordered.maximum!.from)).toBe('From the quick pick: Augmentin ES AOM');
+    expect(quickPickDosingText(prescriptionLineToQuickPick(reordered, 'Again').dosing!, reordered)).toMatch(
+      /\(from the quick pick\)$/
+    );
+    expect(prescriptionLineMetadata(written)).not.toHaveProperty('dosingQuickPick');
   });
 
-  it('leaves the line’s diagnosis', () => {
-    const fever = { code: 'R50.9', display: 'Fever, unspecified' };
-    expect(withSuggestion({ ...liquid, diagnosis: fever }, fields).diagnosis).toEqual(fever);
-    expect(withSuggestion(liquid, fields).diagnosis).toBeNull();
+  // Decision 227: a quick pick's dosing with no maximum keeps its quick pick's name too.
+  it('keeps the quick pick a dosing with no maximum came from', () => {
+    const picked: PrescriptionLine = {
+      ...written,
+      dosing: { rate: 45, basis: 'mg/kg/day' },
+      maximum: undefined,
+      doseNotes: [{ dose: '1', text: '', working: '18 kg × 45 mg/kg/day', quickPick: { name: 'Amox AOM' } }],
+    };
+    const metadata = prescriptionLineMetadata(picked);
+    expect(metadata.dosingQuickPick).toBe('Amox AOM');
+    const reordered = withPrescriptionMetadata(
+      { ...emptyPrescriptionLine(), medication: written.medication },
+      metadata
+    );
+    expect(reordered.maximum).toBeUndefined();
+    expect(quickPickDosingText(prescriptionLineToQuickPick(reordered, 'Again').dosing!, reordered)).toBe(
+      'Saved by weight: 45 mg/kg per day, twice daily, 10 days (from the quick pick)'
+    );
+    // Sent again, it still says so.
+    expect(prescriptionLineMetadata(reordered).dosingQuickPick).toBe('Amox AOM');
+    // The calculator's own dose is the calculator's.
+    const calculated: PrescriptionLine = { ...picked, doseNotes: [{ dose: '1', text: '', working: '18 kg' }] };
+    expect(prescriptionLineMetadata(calculated)).not.toHaveProperty('dosingQuickPick');
+  });
+
+  // Decision 236: a reordered quick pick's dosing, dosed again for another frequency, is still the quick pick's.
+  it('keeps the quick pick a reordered dosing came from when its frequency changes', () => {
+    const suspension = detailed({ ndc: '00093416173', description: 'Amoxicillin 400 mg/5ml Susp' });
+    const picked: PrescriptionLine = {
+      ...written,
+      medication: suspension,
+      quantityUnit: 'Milliliter',
+      dose: '10',
+      dosing: { rate: 80, basis: 'mg/kg/day' },
+      maximum: undefined,
+      doseNotes: [{ dose: '10', text: '', working: '20 kg × 80 mg/kg/day', quickPick: { name: 'Amox AOM' } }],
+    };
+    const reordered = withPrescriptionMetadata(
+      { ...emptyPrescriptionLine(), medication: suspension },
+      prescriptionLineMetadata(picked)
+    );
+    const patch = { frequency: 'three times daily' };
+    const refrequenced = withDirections(withCalculatorDosing(reordered, patch, 20), patch);
+    expect(refrequenced.dose).not.toBe('10');
+    expect(quickPickDosingText(prescriptionLineToQuickPick(refrequenced, 'Again').dosing!, refrequenced)).toMatch(
+      /\(from the quick pick\)$/
+    );
+    expect(prescriptionLineMetadata(refrequenced).dosingQuickPick).toBe('Amox AOM');
   });
 });
 
+// A saved form's lines come back with the keys of the page that saved them (requirement 53b).
 describe('withNewKeys', () => {
   it("gives a saved line and its compound's ingredients keys no line added after them will share", () => {
-    const compound = {
-      name: 'Magic mouthwash',
-      dosageForm: 'Suspension' as const,
+    const compound = compoundLineOf({
+      description: 'Magic mouthwash',
+      dosageForm: 'Suspension',
       ingredients: [
-        { ...emptyCompoundIngredient(), typed: 'Lidocaine' },
-        { ...emptyCompoundIngredient(), typed: 'Diphenhydramine' },
+        { description: 'Lidocaine', amount: 10, unit: 'Milliliter' },
+        { description: 'Diphenhydramine', amount: 10, unit: 'Milliliter' },
       ],
-    };
+    } as unknown as CompoundInput);
     const saved = { ...emptyPrescriptionLine(), key: 1_000_000, compound };
     const loaded = withNewKeys(saved);
     const added = emptyPrescriptionLine();
