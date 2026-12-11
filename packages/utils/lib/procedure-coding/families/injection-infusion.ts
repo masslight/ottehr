@@ -803,15 +803,16 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
     return checklist;
   },
 
-  // Only an old Fluid note's own times make a row: the page's anesthesia answer alone is not an administration.
-  readLegacyFacts: (input: LegacyProcedureFields) =>
-    input.infusionStartTime || input.infusionStopTime
-      ? {
-          administrations: [
-            { start: input.infusionStartTime, stop: input.infusionStopTime, drug: input.medicationUsed },
-          ],
-        }
-      : {},
+  // The form opens with one row. Only an old Fluid note's own times carry its drug: the page's anesthesia answer alone is not one.
+  readLegacyFacts: (input: LegacyProcedureFields) => ({
+    administrations: [
+      {
+        start: input.infusionStartTime,
+        stop: input.infusionStopTime,
+        drug: input.infusionStartTime || input.infusionStopTime ? input.medicationUsed : undefined,
+      },
+    ],
+  }),
 };
 
 /** The IM note keeps its 4049 form: administrations only, with the shared Side of body. */

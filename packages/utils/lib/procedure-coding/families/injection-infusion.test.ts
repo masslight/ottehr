@@ -250,6 +250,11 @@ describe('IV Therapy Or IV Catheter form', () => {
     expect(suggestedCodes(withAnesthesia).map((line) => line.code)).toEqual(['36000']);
   });
 
+  it('opens a new note with one empty administration row, so its blanks show', () => {
+    expect(rowsOf({})).toHaveLength(1);
+    expect(rowsOf({})[0].drug).toBeUndefined();
+  });
+
   it('opens an old Removal note with its answers and still suggests no code', () => {
     const saved = { insertionTime: '10:05', gauge: '20G', attempts: 2, removalTime: '11:10', fluidStart: '10:10' };
     const result = evaluate(saved, 'Intravenous (IV) Catheter Removal');
