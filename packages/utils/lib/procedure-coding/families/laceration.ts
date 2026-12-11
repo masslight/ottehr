@@ -3,10 +3,18 @@
  * https://www.acep.org/administration/reimbursement/reimbursement-faqs/wound-repair
  * Exact complete descriptor/band verification requires the licensed CPT codebook.
  */
-import { buildEvaluation, coder, CPT_MODIFIERS, missing, MueAdjudication, noCode } from '../cpt';
+import { buildEvaluation, candidate, CPT_MODIFIERS, missing, MueAdjudication, noCode } from '../cpt';
 import { LACERATION_PTP_EDITS } from '../medicare-ptp';
-import { CodeSuggestion, LegacyProcedureFields, ProcedureFamilyModel } from '../model.types';
+import {
+  CodeCandidateSet,
+  CodeSuggestion,
+  ENTRY_SCOPE,
+  LegacyProcedureFields,
+  NOTHING_TO_CITE,
+  ProcedureFamilyModel,
+} from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
+import { CODING_SOURCES } from '../sources';
 import {
   CodingField,
   readNumber,
@@ -291,6 +299,72 @@ interface Group {
   wounds: StructuredRow[];
 }
 
+// ACEP §§4–5: a complex repair needs the intermediate components plus one of these findings.
+const COMPLEX_FINDING_KEYS = [
+  'exposedStructure',
+  'edgeDebridement',
+  'extensiveUndermining',
+  'freeMargin',
+  'retentionSutures',
+] as const;
+
+/** "A, B and C" in the labels printed on the form. */
+function complexFindingLabels(wound: StructuredRow): string {
+  const labels = woundFields
+    .filter((field) => COMPLEX_FINDING_KEYS.includes(field.key as (typeof COMPLEX_FINDING_KEYS)[number]))
+    .filter((field) => wound[field.key])
+    .map((field) => field.label);
+  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels.join('');
+}
+
+// NCCI III: the repair isn't coded with a deliberately developed tissue transfer for the same wound.
+const TISSUE_TRANSFER_CODES: CodeCandidateSet = {
+  summary:
+    "The repair isn't coded with a tissue transfer for the same wound. Site and defect size (sq cm) pick the code.",
+  source: CODING_SOURCES.NcciChapter3,
+  candidates: [
+    candidate('14000', 'Adjacent tissue transfer, trunk, 10 sq cm or less', 'Trunk: defect 10 sq cm or less'),
+    candidate('14001', 'Adjacent tissue transfer, trunk, 10.1 to 30 sq cm', 'Trunk: defect 10.1 to 30 sq cm'),
+    candidate(
+      '14020',
+      'Adjacent tissue transfer, scalp, arms or legs, 10 sq cm or less',
+      'Scalp, arms or legs: defect 10 sq cm or less'
+    ),
+    candidate(
+      '14021',
+      'Adjacent tissue transfer, scalp, arms or legs, 10.1 to 30 sq cm',
+      'Scalp, arms or legs: defect 10.1 to 30 sq cm'
+    ),
+    candidate(
+      '14040',
+      'Adjacent tissue transfer, face, neck, genitalia, hands or feet, 10 sq cm or less',
+      'Forehead, cheeks, chin, mouth, neck, armpits, genitalia, hands or feet: defect 10 sq cm or less'
+    ),
+    candidate(
+      '14041',
+      'Adjacent tissue transfer, face, neck, genitalia, hands or feet, 10.1 to 30 sq cm',
+      'Forehead, cheeks, chin, mouth, neck, armpits, genitalia, hands or feet: defect 10.1 to 30 sq cm'
+    ),
+    candidate(
+      '14060',
+      'Adjacent tissue transfer, eyelids, nose, ears or lips, 10 sq cm or less',
+      'Eyelids, nose, ears or lips: defect 10 sq cm or less'
+    ),
+    candidate(
+      '14061',
+      'Adjacent tissue transfer, eyelids, nose, ears or lips, 10.1 to 30 sq cm',
+      'Eyelids, nose, ears or lips: defect 10.1 to 30 sq cm'
+    ),
+    candidate('14301', 'Adjacent tissue transfer, any area, 30.1 to 60 sq cm', 'Any area: defect 30.1 to 60 sq cm'),
+    candidate(
+      '14302',
+      'Adjacent tissue transfer, any area, each additional 30 sq cm',
+      'Any area: each additional 30 sq cm',
+      '14301'
+    ),
+  ],
+};
+
 export const lacerationFamily: ProcedureFamilyModel<LacerationCode> = {
   codePairEdits: LACERATION_PTP_EDITS,
   capturesSite: true,
@@ -306,6 +380,7 @@ export const lacerationFamily: ProcedureFamilyModel<LacerationCode> = {
     if (!wounds.length) return missing('Wounds');
 
     const groups = new Map<string, Group>();
+    let tissueTransfer = false;
 
     const add = (wound: StructuredRow, level: RepairComplexity, lengthTenthsCm: number): void => {
       const group = groupFor(String(wound.site), level);
@@ -327,7 +402,11 @@ export const lacerationFamily: ProcedureFamilyModel<LacerationCode> = {
       if (unanswered.length) return missing(...unanswered.map(inWound));
 
       // NCCI distinguishes deliberately developed tissue transfer from incidental Z-plasty-shaped closure.
-      if (wound.plannedTransfer) return coder('Use reconstructive tissue-transfer codes.');
+      // Each wound is coded on its own: this wound gets the Possible codes list, the others keep their codes.
+      if (wound.plannedTransfer) {
+        tissueTransfer = true;
+        continue;
+      }
 
       if (wound.surgicalIncision || !isCodedClosure(wound)) continue;
 
@@ -343,15 +422,25 @@ export const lacerationFamily: ProcedureFamilyModel<LacerationCode> = {
       // ACEP §§4–5: complex repair requires intermediate components plus a qualifying complex finding.
       const intermediate = wound.closure === LACERATION_CLOSURE.Layered || wound.contaminated;
 
-      const complexFinding =
-        wound.exposedStructure ||
-        wound.edgeDebridement ||
-        wound.extensiveUndermining ||
-        wound.freeMargin ||
-        wound.retentionSutures;
+      const complexFinding = COMPLEX_FINDING_KEYS.some((key) => wound[key]);
 
+      // A complex finding with a simple repair stops every wound's code until the repair type is checked.
       if (complexFinding && !intermediate)
-        return coder('Review closure depth alongside the documented complex findings.');
+        return buildEvaluation({
+          findings: [
+            {
+              level: 'required',
+              scope: ENTRY_SCOPE,
+              evidence: NOTHING_TO_CITE,
+              message: inWound(
+                `Complex repair needs a layered repair or a contaminated wound, plus a complex finding. You documented ${complexFindingLabels(
+                  wound
+                )} with a simple repair. Check the repair type.`
+              ),
+              source: CODING_SOURCES.AcepWoundRepairFaq,
+            },
+          ],
+        });
 
       let level = RepairComplexity.Simple;
 
@@ -431,7 +520,10 @@ export const lacerationFamily: ProcedureFamilyModel<LacerationCode> = {
       }
     }
 
-    if (!lines.length) return noCode('No separate repair code for the documented closure.');
+    const possible = tissueTransfer ? TISSUE_TRANSFER_CODES : undefined;
+
+    if (!lines.length)
+      return possible ? buildEvaluation({ possible }) : noCode('No separate repair code for the documented closure.');
 
     // Only wounds that actually produced a repair line decide the payer alternative. Wounds skipped
     // above (left open, strips only, surgical incision, small benign excision) carry no repair code,
@@ -455,6 +547,7 @@ export const lacerationFamily: ProcedureFamilyModel<LacerationCode> = {
       return buildEvaluation({
         suggestions: lines,
         findings: [],
+        possible,
         payerNotes: [
           'Adhesive-only closure: choose ordinary repair coding or Medicare G0168 as appropriate, not both.',
         ],
@@ -464,6 +557,7 @@ export const lacerationFamily: ProcedureFamilyModel<LacerationCode> = {
     return buildEvaluation({
       suggestions: lines,
       findings: [],
+      possible,
       payerNotes: codedWounds.some((wound) => wound.closure === LACERATION_CLOSURE.AdhesiveOnly)
         ? [
             'For separate adhesive-only and sutured or stapled wounds, these repair codes show the standard option. Medicare may require G0168 for the adhesive-only wound and repair coding based only on the sutured or stapled wounds; review the separate sites before choosing codes.',

@@ -1,8 +1,10 @@
 import {
   CodeAssessmentKind,
+  CodeCandidateSet,
   CodeOutcomeKind,
   codeScope,
   CodeSuggestion,
+  CodingSource,
   ComponentCodeNotice,
   CptCodeRef,
   ENTRY_SCOPE,
@@ -10,6 +12,7 @@ import {
   Finding,
   NOTHING_TO_CITE,
   ProcedureFactsInput,
+  requiredBaseCodes,
 } from './model.types';
 
 /** Standard CPT modifiers; each family decides when a modifier applies. */
@@ -45,6 +48,8 @@ interface EvaluationContent {
   suggestions?: CodeSuggestion[];
   findings?: Finding[];
   payerNotes?: string[];
+  possible?: CodeCandidateSet;
+  alsoPossible?: CodeCandidateSet;
 }
 
 /** Combine identical billing lines, preserving separate modifiers and payer alternatives. */
@@ -52,6 +57,8 @@ export function buildEvaluation({
   suggestions = [],
   findings = [],
   payerNotes = [],
+  possible,
+  alsoPossible,
 }: EvaluationContent = {}): FamilyEvaluation {
   const combined = new Map<string, CodeSuggestion>();
   for (const line of suggestions) {
@@ -69,11 +76,21 @@ export function buildEvaluation({
     );
   }
   return {
-    outcome: { kind: CodeOutcomeKind.Suggestions, suggestions: [...combined.values()] },
+    outcome: {
+      kind: CodeOutcomeKind.Suggestions,
+      suggestions: [...combined.values()],
+      ...(possible ? { possible } : {}),
+      ...(alsoPossible ? { alsoPossible } : {}),
+    },
     findings,
     payerNotes,
     codeAssessments: {},
   };
+}
+
+/** One "Possible codes" entry: the code with the "use when" group and its own part, added as 1 unit, no modifier. */
+export function candidate(code: string, display: string, useWhen: string, requiresCode?: string): CodeSuggestion {
+  return { code, display, justification: useWhen, units: 1, modifiers: [], ...(requiresCode ? { requiresCode } : {}) };
 }
 
 export function missing(...fields: string[]): FamilyEvaluation {
@@ -102,15 +119,37 @@ export function coder(reason: string): FamilyEvaluation {
   });
 }
 
-export function noCode(reason: string): FamilyEvaluation {
+export function noCode(reason: string, source?: CodingSource): FamilyEvaluation {
   return buildEvaluation({
     suggestions: [],
-    findings: [{ level: 'bestPractice', scope: ENTRY_SCOPE, message: reason, evidence: NOTHING_TO_CITE }],
+    findings: [
+      {
+        level: 'bestPractice',
+        scope: ENTRY_SCOPE,
+        message: reason,
+        evidence: NOTHING_TO_CITE,
+        ...(source ? { source } : {}),
+      },
+    ],
   });
 }
 
 export function suggestedCodes(evaluation: FamilyEvaluation): CodeSuggestion[] {
   return evaluation.outcome.kind === CodeOutcomeKind.Suggestions ? evaluation.outcome.suggestions : [];
+}
+
+/** The lines a billed code is checked against: the suggested codes and their "Also possible" alternates. */
+function checkedLines(evaluation: FamilyEvaluation): CodeSuggestion[] {
+  return evaluation.outcome.kind === CodeOutcomeKind.Suggestions
+    ? [...evaluation.outcome.suggestions, ...(evaluation.outcome.alsoPossible?.candidates ?? [])]
+    : [];
+}
+
+/** Codes in a "Possible codes" list: no answer on the form picks between them, so a billed one is not assessed. */
+function listedCodes(evaluation: FamilyEvaluation): string[] {
+  return evaluation.outcome.kind === CodeOutcomeKind.Suggestions
+    ? (evaluation.outcome.possible?.candidates ?? []).map((line) => line.code)
+    : [];
 }
 
 /** Billing format only. The caller decides whether this procedure supports a side modifier. */
@@ -142,7 +181,7 @@ function unsupportedReason(
   selectedUnits: number,
   componentCodeNotices: readonly ComponentCodeNotice[]
 ): string {
-  const lines = suggestedCodes(suggestion);
+  const lines = checkedLines(suggestion);
 
   const component = componentCodeNotices.find(
     (notice) => notice.selected.includes(code) && lines.some((item) => item.code === notice.global)
@@ -188,7 +227,7 @@ export function defendAgainst(
 
   const expected = new Map<string, number>();
 
-  for (const line of suggestedCodes(suggestion)) {
+  for (const line of checkedLines(suggestion)) {
     const key = lineKey(line.code, line.modifiers ?? []);
     expected.set(key, Math.max(expected.get(key) ?? 0, line.units ?? 1));
   }
@@ -206,11 +245,12 @@ export function defendAgainst(
   const unresolved = suggestion.findings.some(
     (f) => f.scope.kind === 'entry' && (f.level === 'determines' || f.level === 'required')
   );
+  const listed = listedCodes(suggestion);
 
   for (const line of input.cptCodes ?? []) {
     let kind = CodeAssessmentKind.NotAssessed;
 
-    if (inventory.includes(line.code) && !unresolved) {
+    if (inventory.includes(line.code) && !unresolved && !listed.includes(line.code)) {
       const key = lineKey(
         line.code,
         (line.modifier ?? []).map((m) => m.code)
@@ -238,10 +278,12 @@ export function defendAgainst(
   }
 
   for (const line of suggestedCodes(suggestion)) {
+    const baseCodes = requiredBaseCodes(line);
+
     if (
-      line.requiresCode &&
+      baseCodes.length &&
       (input.cptCodes ?? []).some((selected) => selected.code === line.code) &&
-      !(input.cptCodes ?? []).some((selected) => selected.code === line.requiresCode)
+      !(input.cptCodes ?? []).some((selected) => baseCodes.includes(selected.code))
     ) {
       evaluation.codeAssessments[line.code] = { kind: CodeAssessmentKind.Unsupported };
       evaluation.findings.push({

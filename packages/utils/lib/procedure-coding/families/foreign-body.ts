@@ -6,7 +6,7 @@
  * https://www.cms.gov/files/document/08-chapter8-ncci-medicare-policy-manual-2026-final.pdf
  * https://www.aao.org/practice-management/news-detail/office-visit-with-corneal-foreign-body-removal
  */
-import { buildEvaluation, coder, lateralityModifiers, missing, MueAdjudication, noCode } from '../cpt';
+import { buildEvaluation, candidate, lateralityModifiers, missing, MueAdjudication, noCode } from '../cpt';
 import { FOREIGN_BODY_PTP_EDITS } from '../medicare-ptp';
 import { LegacyProcedureFields, ProcedureFamilyModel } from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
@@ -121,7 +121,26 @@ export const foreignBodyFamily: ProcedureFamilyModel<ForeignBodyCode> = {
   suggest: (facts) => {
     if (!facts.site) return missing('Foreign body location');
     if (facts.site === FOREIGN_BODY_SITE.DeeperTissue)
-      return coder('Removal from deeper tissues uses a different code family.');
+      return buildEvaluation({
+        possible: {
+          summary: 'Foreign bodies in deeper tissue are coded by body area and depth.',
+          candidates: [
+            candidate('20520', 'Removal from muscle or tendon sheath, simple', 'In muscle or tendon sheath: simple'),
+            candidate(
+              '20525',
+              'Removal from muscle or tendon sheath, deep or complicated',
+              'In muscle or tendon sheath: deep or complicated'
+            ),
+            candidate('23333', 'Deep removal, shoulder', 'Deep: shoulder'),
+            candidate('24201', 'Deep removal, upper arm or elbow', 'Deep: upper arm or elbow'),
+            candidate('25248', 'Deep removal, forearm or wrist', 'Deep: forearm or wrist'),
+            candidate('27087', 'Deep removal, pelvis or hip', 'Deep: pelvis or hip'),
+            candidate('27372', 'Deep removal, thigh or knee', 'Deep: thigh or knee'),
+            candidate('28192', 'Removal from foot, deep', 'Foot: deep'),
+            candidate('28193', 'Removal from foot, complicated', 'Foot: complicated'),
+          ],
+        },
+      });
 
     let cpt: ForeignBodyCode;
 
