@@ -1,13 +1,14 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { enqueueSnackbar } from 'notistack';
+import { PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { ErxSavedForm, erxSavedFormIsEmpty, ErxSavedFormResponse } from 'utils/lib/types/api/erx.types';
+import { ErxDirectoryPharmacy } from 'utils/lib/types/api/erx-search.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrderPrescriptionForm } from '../../src/features/visits/in-person/components/erx/OrderPrescriptionForm';
-import {
-  emptyPrescriptionLine,
-  PrescriptionLine,
-} from '../../src/features/visits/in-person/components/erx/prescriptionLines';
+import { PrescriptionLine } from '../../src/features/visits/in-person/components/erx/prescriptionLines';
+import { refillLine } from '../../src/features/visits/in-person/components/erx/refillRequest';
+import { reorderPrescription } from '../../src/features/visits/in-person/components/erx/reorderPrescription.store';
 
 const PREFERRED = {
   ncpdpId: '0002026',
@@ -17,18 +18,24 @@ const PREFERRED = {
   address: '123 Main St, Washington, DC 20001',
 };
 const PICKED = { ...PREFERRED, ncpdpId: '0000031', name: 'Sample Pharmacy Two' };
-// A finished line, as the form keeps it.
-const finishedLine = (description: string, ndc: string): PrescriptionLine => ({
-  ...emptyPrescriptionLine(),
-  medication: { ndc, description } as PrescriptionLine['medication'],
-  patientInstructions: 'Take 5 mL by mouth twice daily for 10 days.',
-  quantityValue: '100',
-  quantityUnit: 'Milliliter',
-  daysSupply: '10',
+const sentPrescription = (name: string, ndc: string): PrescribedMedicationDTO => ({
+  name,
+  status: 'active',
+  instructions: 'Take 5 mL by mouth twice daily for 10 days.',
+  order: {
+    patientId: 'patient-1',
+    ndc,
+    medicationDescription: name,
+    quantityValue: 100,
+    quantityUnit: 'Milliliter',
+    daysSupply: 10,
+    numberOfRefills: 0,
+    substitutionAllowed: true,
+  },
 });
 // Two finished lines, as a medical assistant saved them.
-const AMOXICILLIN = finishedLine('Amoxicillin 400 mg/5ml Susp', '00093416173');
-const CEPHALEXIN = finishedLine('Cephalexin 250 mg/5ml Susp', '00093406373');
+const AMOXICILLIN = refillLine(sentPrescription('Amoxicillin 400 mg/5ml Susp', '00093416173'));
+const CEPHALEXIN = refillLine(sentPrescription('Cephalexin 250 mg/5ml Susp', '00093406373'));
 const savedWith = (
   lines: PrescriptionLine[],
   pharmacy: typeof PICKED | null = PICKED
@@ -40,22 +47,30 @@ const savedWith = (
 
 const mocks = vi.hoisted(() => ({
   orderPrescription: vi.fn(),
+  directoryRow: undefined as ErxDirectoryPharmacy | undefined,
   roles: [] as string[],
   loading: false,
   failed: undefined as string | undefined,
   vitalsLoad: undefined as 'loading' | 'failed' | undefined,
   readOnly: false,
   preferred: undefined as typeof PREFERRED | undefined,
+  refetchQuickPicks: vi.fn(),
+  refetchSets: vi.fn(),
   drugs: [] as unknown[],
 }));
 
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
+vi.mock('src/api/api', () => ({ createPrescriptionQuickPick: vi.fn() }));
 vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: undefined }) }));
 vi.mock('src/hooks/useEvolveUser', () => ({
   default: () => ({
     profileResource: { id: 'practitioner-1' },
     hasRole: (roles: string[]) => roles.some((role) => mocks.roles.includes(role)),
   }),
+}));
+vi.mock('src/hooks/useMergedQuickPicks', () => ({
+  useMergedPrescriptionQuickPicks: () => ({ quickPicks: [], refetch: mocks.refetchQuickPicks }),
+  useMergedPrescriptionSetQuickPicks: () => ({ quickPicks: [], refetch: mocks.refetchSets }),
 }));
 vi.mock('../../src/features/visits/shared/hooks/useChartData', () => ({
   useChartData: () => ({
@@ -69,9 +84,11 @@ vi.mock('../../src/features/visits/shared/hooks/useChartSection', () => ({
     refetch: vi.fn(),
   }),
 }));
-// The saved pharmacy matches the directory.
+// The saved pharmacy matches the directory; the original's NCPDP ID finds its row, or none when it's gone.
 vi.mock('../../src/features/visits/shared/hooks/useErxPharmacies', () => ({
   usePreferredPharmacy: () => ({ data: mocks.preferred }),
+  usePharmaciesByNcpdpId: (ncpdpIds: string[]) =>
+    ncpdpIds.map((ncpdpId) => ({ ncpdpId, row: mocks.directoryRow, status: 'success' })),
 }));
 vi.mock('../../src/features/visits/shared/hooks/useErxSearch', () => ({
   useSearchMedications: () => ({ data: mocks.drugs, isFetching: false, isError: false }),
@@ -239,6 +256,18 @@ describe('Order prescription form: saving for the provider', () => {
     await waitFor(() => expect(onSaveForm).toHaveBeenCalledTimes(1));
     expect(mocks.orderPrescription).toHaveBeenCalledTimes(2);
     expect(savedForm()).toEqual({ pharmacy: null, lines: [] });
+  });
+
+  it('keeps a saved line that left the form unsent, after Clear Form and another line sent', async () => {
+    const user = userEvent.setup();
+    render(<OrderPrescriptionForm saved={savedWith([AMOXICILLIN])} onSaveForm={onSaveForm} />);
+    await user.click(screen.getByRole('button', { name: 'Clear Form' }));
+    act(() =>
+      reorderPrescription({ ...sentPrescription('Cephalexin 250 mg/5ml Susp', '00093406373'), pharmacyId: '1' })
+    );
+    await user.click(await screen.findByRole('button', { name: 'Send Prescription' }));
+    await waitFor(() => expect(onSaveForm).toHaveBeenCalledTimes(1));
+    expect(savedForm()).toMatchObject({ lines: [{ medication: { description: 'Amoxicillin 400 mg/5ml Susp' } }] });
   });
 
   it('leaves the saved form alone when nothing was sent', async () => {

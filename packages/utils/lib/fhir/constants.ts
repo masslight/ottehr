@@ -1248,7 +1248,18 @@ export const PREFERRED_PHARMACY_PLACES_ID_URL = ottehrExtensionUrl('pharmacy-pla
 export const PREFERRED_PHARMACY_ERX_ID_FOR_SYNC_URL =
   'https://extensions.fhir.oystehr.com/patient/erx-preferred-pharmacy-id';
 
+// The pharmacy eRx v4 sent a prescription to: one extension with `id`, `npi`, `name` and `phone` (valueString) inside
+export const PRESCRIPTION_ERX_PHARMACY_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy';
+// Older flat extensions, still read as a fallback
 export const PRESCRIPTION_ERX_PHARMACY_ID_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy-id';
+export const PRESCRIPTION_ERX_PHARMACY_NAME_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy-name';
+// The order's `metadata` (the directions blanks, `PrescriptionOrderMetadata`) as the eRx service keeps it: JSON in valueString
+export const PRESCRIPTION_ERX_METADATA_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-metadata';
+// The code system of the eRx service's prescription events (Provenance.activity)
+export const ERX_EVENT_CODE_SYSTEM = 'https://terminology.fhir.oystehr.com/CodeSystem/erx-event';
+// Requested from the eRx service: a cancel reply event's Provenance carries the reply's details in this extension,
+// with `note`, `denialReason` (valueString), `denialReasonCode` (valueCoding) and `priorDispensing` (valueBoolean)
+export const ERX_CANCEL_RESPONSE_EXTENSION_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-cancel-response';
 
 export const ENCOUNTER_PAYMENT_VARIANT_EXTENSION_URL = ottehrExtensionUrl('payment-variant');
 

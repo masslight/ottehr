@@ -166,7 +166,12 @@ import {
   MailedStatementsReportZambdaOutput,
   SyncMailedStatementStatusesOutput,
 } from 'utils/lib/types/api/mailed-statements-report.types';
-import { OrderPrescriptionInput, OrderPrescriptionOutput } from 'utils/lib/types/api/order-prescription.types';
+import {
+  CancelPrescriptionInput,
+  CancelPrescriptionOutput,
+  OrderPrescriptionInput,
+  OrderPrescriptionOutput,
+} from 'utils/lib/types/api/order-prescription.types';
 import {
   GetPatientLoginPhoneNumbersInput,
   GetPatientLoginPhoneNumbersOutput,
@@ -657,8 +662,10 @@ const ERX_SERVICE_MESSAGES: [RegExp, string][] = [
   [/is not registered with Surescripts/i, 'You are not enrolled in Surescripts e-prescribing.'],
   [/must have an NPI identifier/i, 'Your profile has no NPI. Ask an administrator to add it.'],
   [/must have a first and last name/i, 'Your profile is missing a first or last name. Ask an administrator to add it.'],
+  [/must have a status of active/i, 'This prescription is no longer active.'],
   [/^forbidden$/i, "You don't have permission to do this in e-prescribing."],
   [/must have a location/i, 'This visit has no location. Add one to the visit and try again.'],
+  [/^MedicationRequest not found/i, "This prescription can't be found."],
   [/^Location not found/i, "This visit's location can't be found."],
 ];
 
@@ -692,6 +699,26 @@ export const orderPrescription = async (
     throw erxServiceError(body, response.status, "The prescription couldn't be sent. Please try again.");
   }
   return body as OrderPrescriptionOutput;
+};
+
+export const cancelPrescription = async (
+  token: string,
+  parameters: CancelPrescriptionInput
+): Promise<CancelPrescriptionOutput> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${ERX_API_URL}/v4/cancel-prescription`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+    body: JSON.stringify(parameters),
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw erxServiceError(body, response.status, "The cancellation couldn't be sent. Please try again.");
+  }
+  return body as CancelPrescriptionOutput;
 };
 
 export const checkPractitionerEnrollment = async (

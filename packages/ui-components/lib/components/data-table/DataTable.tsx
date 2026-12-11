@@ -1,4 +1,8 @@
-import { MoreVert as ColumnMenuIcon } from '@mui/icons-material';
+import {
+  KeyboardArrowDown as DetailPanelCollapseIcon,
+  KeyboardArrowRight as DetailPanelExpandIcon,
+  MoreVert as ColumnMenuIcon,
+} from '@mui/icons-material';
 import {
   Checkbox,
   CircularProgress,
@@ -38,6 +42,7 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -51,7 +56,7 @@ import { DataTableFilterPanel, nextItemId } from './DataTableFilterPanel';
 import { DataTableRoot } from './DataTableRoot';
 import { DataTableToolbar } from './DataTableToolbar';
 import { filterOperatorsFor, itemsByField, predicatesFor, RowPredicate } from './filterOperators';
-import { CHECKBOX_COLUMN_WIDTH, scaleForDensity, trackFor } from './layout';
+import { CHECKBOX_COLUMN_WIDTH, DETAIL_TOGGLE_COLUMN_WIDTH, scaleForDensity, trackFor } from './layout';
 import { comparatorFor } from './sorting';
 import {
   DataTableApi,
@@ -172,6 +177,7 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
     disableColumnResize = false,
     onRowClick,
     getRowClassName,
+    getDetailPanelContent,
     initialState,
     toolbar,
     footerActions,
@@ -228,6 +234,13 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
     EMPTY_ROWS,
     props.onRowSelectionModelChange as ((model: readonly DataTableRowId[]) => void) | undefined
   );
+  const [expandedIds, setExpandedIds] = useModel<readonly DataTableRowId[]>(
+    props.detailPanelExpandedRowIds,
+    EMPTY_ROWS,
+    props.onDetailPanelExpandedRowIdsChange as ((ids: readonly DataTableRowId[]) => void) | undefined
+  );
+  const expandedKeys = useMemo(() => new Set(expandedIds.map(String)), [expandedIds]);
+  const detailPanels = Boolean(getDetailPanelContent);
   const [density, setDensity] = useState<DataTableDensity>(props.density ?? initialState?.density ?? 'standard');
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -404,17 +417,21 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
     ...table.getEndVisibleLeafColumns(),
   ];
   const tracks = visibleColumns.map((column) => trackFor(columnByField.get(column.id)!, columnWidths[column.id]));
+  // the caret column, then the checkboxes, lead every row
+  const toggleWidth = detailPanels ? DETAIL_TOGGLE_COLUMN_WIDTH : 0;
   const checkboxWidth = checkboxSelection ? CHECKBOX_COLUMN_WIDTH : 0;
-  const minWidth = checkboxWidth + tracks.reduce((sum, track) => sum + track.minWidth, 0);
+  const leadingWidth = toggleWidth + checkboxWidth;
+  const minWidth = leadingWidth + tracks.reduce((sum, track) => sum + track.minWidth, 0);
   // each column's track can be overridden by a variable while its edge is being dragged
   const template = [
+    ...(detailPanels ? [`${DETAIL_TOGGLE_COLUMN_WIDTH}px`] : []),
     ...(checkboxSelection ? [`${CHECKBOX_COLUMN_WIDTH}px`] : []),
     ...tracks.map((track, index) => `var(--DataTable-column-${index}, ${track.template})`),
   ].join(' ');
 
   // where each pinned column sticks: after the pinned columns before it, or before the ones after
   const pinnedStyles = new Map<string, CSSProperties>();
-  let pinnedLeftOffset = checkboxWidth;
+  let pinnedLeftOffset = leadingWidth;
   visibleColumns.forEach((column, index) => {
     if (column.getIsPinned() !== 'start') return;
     pinnedStyles.set(column.id, { left: pinnedLeftOffset });
@@ -439,7 +456,8 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
   // ---- virtual scrolling
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const virtualized = !autoHeight && rowHeight !== 'auto' && bodyRows.length > VIRTUALIZE_ABOVE;
+  // an open detail panel makes its row's height unknown ahead of time, so tables with panels draw every row
+  const virtualized = !autoHeight && rowHeight !== 'auto' && !detailPanels && bodyRows.length > VIRTUALIZE_ABOVE;
   const virtualizer = useVirtualizer({
     count: virtualized ? bodyRows.length : 0,
     getScrollElement: () => scrollerRef.current,
@@ -564,11 +582,16 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
   const handleRowKeyDown = (event: KeyboardEvent<HTMLElement>, row: R): void => {
     // keys pressed on a link or button inside the row are that control's own
     if (event.target !== event.currentTarget) return;
+    // a row's neighbours are rows, never the detail panel open between them
+    const rowsInBody = Array.from(event.currentTarget.parentElement?.children ?? []).filter((element) =>
+      element.classList.contains(classes.row)
+    );
+    const at = rowsInBody.indexOf(event.currentTarget);
     const neighbour: Record<string, Element | null | undefined> = {
-      ArrowDown: event.currentTarget.nextElementSibling,
-      ArrowUp: event.currentTarget.previousElementSibling,
-      Home: event.currentTarget.parentElement?.firstElementChild,
-      End: event.currentTarget.parentElement?.lastElementChild,
+      ArrowDown: rowsInBody[at + 1],
+      ArrowUp: at > 0 ? rowsInBody[at - 1] : undefined,
+      Home: rowsInBody[0],
+      End: rowsInBody[rowsInBody.length - 1],
     };
     if (event.key in neighbour) {
       event.preventDefault();
@@ -610,6 +633,15 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
       toolbar.csvExport ||
       toolbar.actions);
 
+  const columnCount = visibleColumns.length + (checkboxSelection ? 1 : 0) + (detailPanels ? 1 : 0);
+  const detailPanelIdPrefix = useId();
+  const toggleExpanded = (row: R): void => {
+    const id = rowIdOf(row);
+    setExpandedIds(
+      expandedKeys.has(String(id)) ? expandedIds.filter((open) => String(open) !== String(id)) : [...expandedIds, id]
+    );
+  };
+
   let overlay: ReactNode = null;
   if (loading) overlay = <CircularProgress size={32} aria-label="Loading" />;
   else if (rows.length === 0) overlay = <Typography color="text.secondary">{noRowsLabel ?? 'No rows'}</Typography>;
@@ -643,11 +675,23 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
             className={classes.table}
             aria-label={props['aria-label']}
             aria-rowcount={total + 1}
-            aria-colcount={visibleColumns.length + (checkboxSelection ? 1 : 0)}
+            aria-colcount={columnCount}
             aria-busy={loading}
           >
             <thead role="rowgroup" className={classes.columnHeaders}>
               <tr role="row">
+                {detailPanels && (
+                  <th
+                    role="columnheader"
+                    aria-label="Details"
+                    className={classNames(
+                      classes.columnHeader,
+                      classes.cellDetailToggle,
+                      hasPinnedLeft && classes.cellPinnedLeft
+                    )}
+                    style={hasPinnedLeft ? { left: 0 } : undefined}
+                  />
+                )}
                 {checkboxSelection && (
                   <th
                     role="columnheader"
@@ -656,7 +700,7 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       classes.cellCheckbox,
                       hasPinnedLeft && classes.cellPinnedLeft
                     )}
-                    style={hasPinnedLeft ? { left: 0 } : undefined}
+                    style={hasPinnedLeft ? { left: toggleWidth } : undefined}
                   >
                     <Checkbox
                       size="small"
@@ -706,6 +750,8 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       key={tableColumn.id}
                       role="columnheader"
                       data-field={tableColumn.id}
+                      // a header drawn by `renderHeader` is still named by its `headerName`
+                      aria-label={column.renderHeader ? column.headerName : undefined}
                       aria-sort={sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined}
                       className={classNames(
                         classes.columnHeader,
@@ -797,7 +843,11 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
               {renderedRows.map((tableRow) => {
                 const row = tableRow.original as R;
                 const selected = checkboxSelection && tableRow.getIsSelected();
-                return (
+                const detailContent = getDetailPanelContent?.(paramsOf(row));
+                const hasDetail = detailContent !== undefined && detailContent !== null && detailContent !== false;
+                const expanded = hasDetail && expandedKeys.has(tableRow.id);
+                const detailPanelId = `${detailPanelIdPrefix}-detail-${tableRow.id}`;
+                return [
                   <tr
                     key={tableRow.id}
                     role="row"
@@ -808,6 +858,7 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                       classes.row,
                       onRowClick && classes.rowClickable,
                       selected && classes.rowSelected,
+                      expanded && classes.rowExpanded,
                       getRowClassName?.(paramsOf(row))
                     )}
                     tabIndex={onRowClick ? (tableRow.id === tabStopRowId ? 0 : -1) : undefined}
@@ -819,6 +870,35 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                     onClick={onRowClick ? (event) => onRowClick(paramsOf(row), event) : undefined}
                     onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
                   >
+                    {detailPanels && (
+                      <td
+                        role="cell"
+                        className={classNames(
+                          classes.cell,
+                          classes.cellDetailToggle,
+                          hasPinnedLeft && classes.cellPinnedLeft
+                        )}
+                        style={hasPinnedLeft ? { left: 0 } : undefined}
+                        // opening the panel is not clicking the row
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {hasDetail && (
+                          <IconButton
+                            size="small"
+                            aria-label="Details"
+                            aria-expanded={expanded}
+                            aria-controls={expanded ? detailPanelId : undefined}
+                            onClick={() => toggleExpanded(row)}
+                          >
+                            {expanded ? (
+                              <DetailPanelCollapseIcon fontSize="small" />
+                            ) : (
+                              <DetailPanelExpandIcon fontSize="small" />
+                            )}
+                          </IconButton>
+                        )}
+                      </td>
+                    )}
                     {checkboxSelection && (
                       <td
                         role="cell"
@@ -827,7 +907,7 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                           classes.cellCheckbox,
                           hasPinnedLeft && classes.cellPinnedLeft
                         )}
-                        style={hasPinnedLeft ? { left: 0 } : undefined}
+                        style={hasPinnedLeft ? { left: toggleWidth } : undefined}
                         // ticking a row is not opening it
                         onClick={(event) => event.stopPropagation()}
                       >
@@ -858,8 +938,13 @@ export function DataTable<R = any>(props: DataTableProps<R>): ReactElement {
                         </td>
                       );
                     })}
-                  </tr>
-                );
+                  </tr>,
+                  expanded && (
+                    <tr key={`${tableRow.id}-detail`} id={detailPanelId} className={classes.detailPanel}>
+                      <td colSpan={columnCount}>{detailContent}</td>
+                    </tr>
+                  ),
+                ];
               })}
             </tbody>
           </table>

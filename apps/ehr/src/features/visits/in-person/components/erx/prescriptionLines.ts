@@ -12,6 +12,7 @@ import {
   prescriptionRoute,
   PrescriptionStep,
   sentenceSteps,
+  SuggestedPrescriptionFields,
 } from 'utils/lib/helpers/medications/prescription-suggestions';
 import { AllergyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { PrescriptionOrderMetadata } from 'utils/lib/types/api/erx.types';
@@ -131,6 +132,15 @@ export const unitLabel = (unit: QuantityUnit, quantity: string): string =>
     ? `${unit}es`
     : `${unit}s`;
 
+export const isQuantityUnit = (unit: string | undefined): unit is QuantityUnit =>
+  QUANTITY_UNITS.includes(unit as QuantityUnit);
+
+/** "30 tablets", "0.27 milliliters"; a unit that isn't an NCPDP term as it came. */
+export const quantityText = (value: number | undefined, unit: string | undefined): string | undefined =>
+  value === undefined
+    ? undefined
+    : `${value} ${isQuantityUnit(unit) ? unitLabel(unit, String(value)).toLowerCase() : unit ?? ''}`.trim();
+
 /** A dose with no unit to write it in (a product whose dose form the search didn't give, a cream): the directions
  * the blanks write read "Take 5 by mouth…". Not once the provider has typed directions of their own. */
 export const lineMissingDoseUnit = (line: PrescriptionLine): boolean =>
@@ -155,8 +165,18 @@ export const compoundIngredientText = ({ description, amount, strength, base }: 
     .filter(Boolean)
     .join(' ');
 
-/** The compound's rows for one saved: a product ingredient as picked (without its search hit), a typed one as
- * typed. */
+/** A sent compound's dosage form and each ingredient's amount: "Cream · Ketoprofen Powder 6 grams · Lidocaine 600
+ * milligrams". */
+export const compoundDetailsText = ({
+  dosageForm,
+  ingredients,
+}: {
+  dosageForm?: string;
+  ingredients: CompoundIngredientInput[];
+}): string => [dosageForm, ...ingredients.map(compoundIngredientText)].filter(Boolean).join(' · ');
+
+/** The compound's rows for one sent or saved: a product ingredient as picked (without its search hit), a typed one
+ * as typed. */
 export const compoundLineOf = ({ description, dosageForm, ingredients }: CompoundInput): CompoundLine => ({
   name: description,
   dosageForm: dosageForm ?? '',
@@ -250,7 +270,8 @@ export const CONTROLLED_DRUG_ERROR =
   'Controlled drug: prescribe it on the eRX page until this page supports controlled drugs';
 
 /** Federal rules (21 CFR 1311) let a controlled drug be e-prescribed only with EPCS, which this page doesn't have
- * yet: the line's product, or a compound ingredient's, at a schedule from 1 to 5 from the search. */
+ * yet: the line's product, or a compound ingredient's, at a schedule from 1 to 5 from the search. A quick pick keeps
+ * its product's schedule (one saved before it has none); a reorder's product has none, and counts as not controlled. */
 export const controlledDrugErrors = (line: PrescriptionLine): string[] => {
   const products = line.compound
     ? line.compound.ingredients.map((ingredient) => ingredient.product)
@@ -464,6 +485,22 @@ export const withProduct = (
   );
 };
 
+/** A suggestion fills the line as the blanks would have, so changing a blank afterwards rewrites it: its steps
+ * and instructions replace any there were. The line keeps its diagnosis. */
+export const withSuggestion = (line: PrescriptionLine, fields: SuggestedPrescriptionFields): PrescriptionLine => ({
+  ...line,
+  ...NO_DIRECTIONS,
+  ...fields,
+  quantityUnit: fields.quantityUnit || line.quantityUnit,
+  // Refills are the provider's: a suggestion has none of its own.
+  numberOfRefills: line.numberOfRefills,
+  generated: {
+    patientInstructions: fields.patientInstructions,
+    quantityValue: fields.quantityValue,
+    daysSupply: fields.daysSupply,
+  },
+});
+
 /** Whether the blanks wrote the directions and they're still as written, not typed over. */
 export const directionsFromBlanks = (line: PrescriptionLine): boolean =>
   line.generated.patientInstructions !== '' && line.patientInstructions === line.generated.patientInstructions;
@@ -471,8 +508,8 @@ export const directionsFromBlanks = (line: PrescriptionLine): boolean =>
 /** Whether the blanks were filled in, whether or not the directions were typed over afterwards. */
 export const hasDirectionsBlanks = (line: PrescriptionLine): boolean => line.generated.patientInstructions !== '';
 
-/** The blanks behind the line's directions, as the order keeps them on the prescription for a re-fill. The caller
- * sends them while `hasDirectionsBlanks`. */
+/** The blanks behind the line's directions, as the order keeps them on the prescription for a re-fill
+ * (`withPrescriptionMetadata` is the way back). The caller sends them while `hasDirectionsBlanks`. */
 export const prescriptionLineMetadata = (line: PrescriptionLine): PrescriptionOrderMetadata => ({
   version: 1,
   // The schedule only blocks the line here; the prescription doesn't keep it.
@@ -484,6 +521,38 @@ export const prescriptionLineMetadata = (line: PrescriptionLine): PrescriptionOr
   ...(line.steps.length ? { steps: line.steps } : {}),
   ...(line.instructions ? { instructions: line.instructions } : {}),
 });
+
+/** The line with the blanks a sent prescription was written from (`prescriptionLineMetadata`), filled as a suggestion
+ * fills them. The Directions box keeps the line's directions as sent: when the blanks write them, it follows the blanks
+ * from here; when they were typed over, it stays typed over. The quantity, unit, days supply and refills stay the
+ * line's. */
+export const withPrescriptionMetadata = (
+  line: PrescriptionLine,
+  metadata: PrescriptionOrderMetadata
+): PrescriptionLine => {
+  const directions: Required<PrescriptionDirections> = {
+    route: metadata.route,
+    dose: metadata.dose,
+    frequency: metadata.frequency,
+    durationDays: metadata.durationDays,
+    steps: metadata.steps ?? [],
+    instructions: metadata.instructions ?? '',
+  };
+  const written = prescriptionDirectionsText(line.medication, directions);
+  const sent = line.patientInstructions.trim();
+  return {
+    ...withSuggestion(line, {
+      ...directions,
+      quantityValue: line.quantityValue,
+      quantityUnit: line.quantityUnit,
+      daysSupply: line.daysSupply,
+      numberOfRefills: line.numberOfRefills,
+      patientInstructions: written,
+    }),
+    // Sent with a half in words (or "1/2" before that), as the blanks write it on screen too.
+    patientInstructions: !sent || asciiFractions(written).trim() === sentSigInWords(sent) ? written : sent,
+  };
+};
 
 /** An amount in the instructions: a number, or a number word one to ten or "half", then a dose word ("10 mL daily",
  * "one teaspoon"). A time, a volume of water or a number of days isn't one ("every 6 hours", "mix in 8 oz of water",

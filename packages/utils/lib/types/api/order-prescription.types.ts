@@ -154,7 +154,7 @@ export interface PrescriptionVitals {
   weight?: { value: number; unit: 'kg'; measuredDate: string };
 }
 
-/** One of the patient's allergies sent with an order; an empty list would say
+/** One of the patient's allergies sent with an order or a cancel; an empty list would say
  * NoKnownAllergies. A code goes with its qualifier: Ottehr sends neither. */
 export interface PrescriptionAllergy {
   name: string;
@@ -211,6 +211,34 @@ export interface OrderCompoundPrescriptionInput extends OrderPrescriptionCommonI
 export type OrderPrescriptionInput = OrderProductPrescriptionInput | OrderCompoundPrescriptionInput;
 
 export interface OrderPrescriptionOutput {
+  medicationRequestId: string;
+  messageId: string;
+  status: { code?: string; description?: string };
+}
+
+// The cancellation reasons the cancel prescription endpoint accepts
+export const CANCEL_PRESCRIPTION_REASONS = [
+  'Allergic reaction',
+  'Prescription/Therapy change',
+  'Prescription/Therapy completed',
+  'Duplicate order (different pharmacy)',
+  'Duplicate order (same pharmacy)',
+  'Sent in error',
+  'Interaction, intolerance, or contraindication',
+  'Patient request',
+  'Transition of care has occurred',
+] as const;
+
+export type CancelPrescriptionReason = (typeof CANCEL_PRESCRIPTION_REASONS)[number];
+
+export interface CancelPrescriptionInput {
+  medicationRequestId: string;
+  practitionerId: string;
+  reason: CancelPrescriptionReason;
+  allergies?: PrescriptionAllergy[];
+}
+
+export interface CancelPrescriptionOutput {
   medicationRequestId: string;
   messageId: string;
   status: { code?: string; description?: string };

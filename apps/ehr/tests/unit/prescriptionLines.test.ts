@@ -27,7 +27,9 @@ import {
   withDrug,
   withNewKeys,
   withoutCompound,
+  withPrescriptionMetadata,
   withProduct,
+  withSuggestion,
 } from '../../src/features/visits/in-person/components/erx/prescriptionLines';
 import { withPrescriptionSet } from '../../src/features/visits/in-person/components/erx/prescriptionSuggestions';
 import {
@@ -1620,6 +1622,80 @@ describe('the blanks kept on the prescription for a re-fill (metadata)', () => {
     expect(prescriptionLineToOrder(typed, context).metadata).toEqual(prescriptionLineMetadata(written));
     const typedOnly = { ...complete(), patientInstructions: 'Take 1 daily' };
     expect(prescriptionLineToOrder(typedOnly, context)).not.toHaveProperty('metadata');
+  });
+
+  it('fills the blanks back, writing the directions again so they follow the blanks from there', () => {
+    const metadata = prescriptionLineMetadata(written);
+    // As a reorder starts: the stored order's product, quantity and sig, without blanks.
+    const stored: PrescriptionLine = {
+      ...emptyPrescriptionLine(),
+      medication: { ndc: '00093310901', description: 'Amoxicillin 500 MG Oral Capsule', ...metadata.product },
+      quantityValue: '20',
+      quantityUnit: 'Capsule',
+      daysSupply: '10',
+      numberOfRefills: '1',
+      patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days.',
+    };
+    const refilled = withPrescriptionMetadata(stored, metadata);
+    expect(refilled).toMatchObject({
+      route: 'by mouth',
+      dose: '1',
+      frequency: 'twice daily',
+      durationDays: '10',
+      patientInstructions: 'Take 1 capsule by mouth twice daily for 10 days.',
+      quantityValue: '20',
+      daysSupply: '10',
+      numberOfRefills: '1',
+    });
+    // Sent again, the same blanks go with it.
+    expect(prescriptionLineToOrder(refilled, context).metadata).toEqual(metadata);
+    // A half sent before it went in words ("1/2 tablet") still reads as the blanks' directions.
+    const tablet = detailed({ ndc: '00093117401', description: 'Penicillin V Potassium 500 MG Oral Tablet' });
+    const halfRefilled = withPrescriptionMetadata(
+      { ...stored, medication: tablet, patientInstructions: 'Take 1/2 tablet by mouth twice daily for 10 days.' },
+      { ...metadata, product: undefined, dose: '0.5' }
+    );
+    expect(halfRefilled.patientInstructions).toBe('Take half tablet by mouth twice daily for 10 days.');
+    // A changed blank rewrites the directions and the quantity.
+    const changed = withDirections(refilled, { dose: '2' });
+    expect(changed.patientInstructions).toBe('Take 2 capsules by mouth twice daily for 10 days.');
+    expect(changed.quantityValue).toBe('40');
+  });
+});
+
+describe('withSuggestion', () => {
+  const fields = {
+    dose: '',
+    route: 'by mouth' as const,
+    frequency: 'twice daily',
+    durationDays: '10',
+    steps: [],
+    instructions: '',
+    quantityValue: '',
+    quantityUnit: '' as const,
+    daysSupply: '10',
+    numberOfRefills: '0',
+    patientInstructions: 'Take by mouth twice daily for 10 days.',
+  };
+  const liquid = withProduct(emptyPrescriptionLine(), AMOXICILLIN, AMOXICILLIN.strengths[3]);
+
+  it('fills the blanks as generated and keeps the unit when the suggestion has none', () => {
+    const line = withSuggestion(liquid, { ...fields, dose: '4.5' });
+    expect(line).toMatchObject({
+      ...fields,
+      dose: '4.5',
+      quantityUnit: 'Milliliter',
+      generated: { patientInstructions: fields.patientInstructions, quantityValue: '', daysSupply: '10' },
+    });
+    expect(withDirections(line, { dose: '5.75' }).patientInstructions).toBe(
+      'Take 5.75 mL by mouth twice daily for 10 days.'
+    );
+  });
+
+  it('leaves the line’s diagnosis', () => {
+    const fever = { code: 'R50.9', display: 'Fever, unspecified' };
+    expect(withSuggestion({ ...liquid, diagnosis: fever }, fields).diagnosis).toEqual(fever);
+    expect(withSuggestion(liquid, fields).diagnosis).toBeNull();
   });
 });
 

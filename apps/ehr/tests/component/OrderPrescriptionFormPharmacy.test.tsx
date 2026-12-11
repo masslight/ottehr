@@ -67,6 +67,7 @@ vi.mock('../../src/features/visits/shared/hooks/useChartSection', () => ({
 }));
 vi.mock('../../src/features/visits/shared/hooks/useErxPharmacies', () => ({
   usePreferredPharmacy: () => ({ data: mocks.preferred }),
+  usePharmaciesByNcpdpId: () => [],
 }));
 // The picker has its own tests; here it hands back a pharmacy.
 vi.mock('../../src/features/visits/in-person/components/erx/PharmacySearch', () => ({
