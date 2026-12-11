@@ -9,7 +9,12 @@ export const usePharmacyDirectory = (query: ErxDirectoryQuery | undefined): UseQ
   const token = useAuthToken();
   return useQuery({
     queryKey: ['erx-pharmacy-directory', query],
-    queryFn: async () => (await searchPharmacyDirectory(token!, query!)).filter(canBePrescribedTo),
+    queryFn: async () => {
+      if (!token || !query) {
+        throw new Error('API client not available');
+      }
+      return (await searchPharmacyDirectory(token, query)).filter(canBePrescribedTo);
+    },
     enabled: Boolean(token) && Boolean(query),
   });
 };
@@ -20,7 +25,12 @@ export const usePharmaciesByNcpdpId = (ncpdpIds: string[]): ErxPharmacy[] => {
   const results = useQueries({
     queries: ncpdpIds.map((ncpdpId) => ({
       queryKey: ['erx-pharmacy-by-ncpdp-id', ncpdpId],
-      queryFn: async () => (await searchPharmacyDirectory(token!, { ncpdpId })).find(canBePrescribedTo) ?? null,
+      queryFn: async () => {
+        if (!token) {
+          throw new Error('API client not available');
+        }
+        return (await searchPharmacyDirectory(token, { ncpdpId })).find(canBePrescribedTo) ?? null;
+      },
       enabled: Boolean(token),
       staleTime: Infinity,
     })),
