@@ -24,6 +24,7 @@ import { CommandPaletteCreateTask } from './components/CommandPaletteCreateTask'
 import { CommandPalettePhraseDialog } from './components/CommandPalettePhraseDialog';
 import { CommandPaletteRegistrations } from './components/CommandPaletteRegistrations';
 import { CommandPaletteUploadDocument } from './components/CommandPaletteUploadDocument';
+import { ConfirmDialogHost } from './components/dialogs/ConfirmDialogHost';
 import LogoutWarning from './components/dialogs/LogoutWarning';
 import { LoadingScreen } from './components/LoadingScreen';
 import Navbar from './components/navigation/Navbar';
@@ -43,6 +44,7 @@ import {
 import { AdminLayout } from './features/admin/AdminSidebar';
 import { EmployeeChatDrawer } from './features/employee-chat/EmployeeChatDrawer';
 import { EmployeeChatManager } from './features/employee-chat/EmployeeChatManager';
+import { UnsolicitedResultsInbox } from './features/external-labs/pages/UnsolicitedResultsInbox';
 import { UnsolicitedResultsMatch } from './features/external-labs/pages/UnsolicitedResultsMatch';
 import { UnsolicitedResultsReview } from './features/external-labs/pages/UnsolicitedResultsReview';
 import { FormTemplateDetailPage } from './features/form-templates/FormTemplateDetailPage';
@@ -154,6 +156,7 @@ function App(): ReactElement {
         onContinue={handleContinue}
         timeoutInSeconds={timeLeft}
       />
+      <ConfirmDialogHost />
       {showEnvironmentBanner && (
         <>
           <Banner
@@ -202,6 +205,7 @@ function App(): ReactElement {
             {currentUser?.hasRole(PRIMARY_EHR_STAFF_ROLES) && (
               <>
                 <Route path="/reports" element={<Reports />} />
+                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/incomplete-encounters" element={<IncompleteEncounters />} />
                 <Route path="/reports/complete-encounters" element={<CompleteEncounters />} />
                 <Route path="/reports/daily-payments" element={<DailyPayments />} />
@@ -214,7 +218,6 @@ function App(): ReactElement {
             )}
             {currentUser?.hasRole([RoleType.Administrator]) && (
               <>
-                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/ai-assisted-encounters" element={<AiAssistedEncounters />} />
                 <Route path="/reports/practice-kpis" element={<PracticeKpis />} />
                 <Route path="/reports/data-exports" element={<DataExports />} />
@@ -335,6 +338,9 @@ function App(): ReactElement {
 
                 <Route path="/inbound-fax/:communicationId/match" element={<InboundFaxMatch />} />
 
+                {FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED && (
+                  <Route path="/unsolicited-results" element={<UnsolicitedResultsInbox />} />
+                )}
                 <Route path="/unsolicited-results/:diagnosticReportId/match" element={<UnsolicitedResultsMatch />} />
                 <Route path="/unsolicited-results/:diagnosticReportId/review" element={<UnsolicitedResultsReview />} />
 

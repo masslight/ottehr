@@ -119,18 +119,21 @@ describe('EditFormResponseDialog', () => {
     expect(await screen.findByDisplayValue('Acme Corp')).toBeEnabled();
   });
 
-  // Save staying disabled until something has been edited is what keeps a reviewer who opened the
-  // dialog to look at the answers from flipping the response's status to 'amended'. Any input that
-  // normalizes its value on mount would flip the form dirty before the user touches it and break it.
-  it('enables Save only once an answer has been edited', async () => {
-    renderDialog(singlePageForm());
+  // Save is never disabled. What keeps a reviewer who opened the dialog to look at the answers from
+  // flipping the response's status to 'amended' is that Save on an untouched form only closes it. Any
+  // input that normalizes its value on mount would flip the form dirty before the user touches it
+  // and break that.
+  it('closes without saving when Save is clicked on an untouched form', async () => {
+    const { onClose, onSaved } = renderDialog(singlePageForm());
 
-    const input = await screen.findByDisplayValue('Acme Corp');
-    expect(saveButton()).toBeDisabled();
+    await screen.findByDisplayValue('Acme Corp');
+    expect(saveButton()).toBeEnabled();
 
-    await userEvent.type(input, '!');
+    await userEvent.click(saveButton());
 
-    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(updateVisitForm).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   // Enter in a text field submits the surrounding form, so an untouched dialog would otherwise fire

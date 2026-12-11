@@ -11,6 +11,7 @@ export const ClearExamButton: FC = () => {
   return (
     <ClearChartSectionButton
       label="Clear Exam"
+      dialogTitle="Clear exam"
       sectionName="Exam"
       disabled={!hasClearableExamData(observations) || isLoading}
       dataTestId={dataTestIds.examPage.clearExamButton}

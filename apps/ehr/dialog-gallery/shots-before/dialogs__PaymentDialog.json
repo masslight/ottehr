@@ -1,0 +1,86 @@
+{
+  "id": "dialogs/PaymentDialog",
+  "status": "ok",
+  "title": "Take payment",
+  "source": "apps/ehr/src/components/dialogs/PaymentDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Patient payments list / patient balances → \"Add Payment\"",
+  "notes": "Default \"Card\" method with two mocked saved cards (primary preselected). Stripe.js cannot load in the sandbox, so the \"Add new card\" Stripe Elements form (only shown when no card is on file or \"Add new card\" is picked) and the \"Card Reader\" terminal variant are not shown.",
+  "shot": "dialogs__PaymentDialog.png",
+  "full": "dialogs__PaymentDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 700,
+      "height": 499,
+      "padding": "8px",
+      "radius": "4px",
+      "maxWidth": "none",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Payment",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "space-between",
+      "padding": "8px",
+      "labels": [
+        "Cancel",
+        "Process Payment"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Add card",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 0,
+        "x": -370
+      },
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Process Payment",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 534
+      }
+    ]
+  },
+  "unmatched": []
+}

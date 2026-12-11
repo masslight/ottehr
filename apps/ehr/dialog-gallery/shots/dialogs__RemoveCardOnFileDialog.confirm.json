@@ -1,0 +1,75 @@
+{
+  "id": "dialogs/RemoveCardOnFileDialog.confirm",
+  "status": "ok",
+  "title": "Confirm card removal (step 2)",
+  "source": "apps/ehr/src/components/dialogs/RemoveCardOnFileDialog.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Card on File dialog → \"Remove Card on File\"",
+  "notes": "Same Dialog element as step 1, after clicking \"Remove Card on File\".",
+  "shot": "dialogs__RemoveCardOnFileDialog.confirm.png",
+  "full": "dialogs__RemoveCardOnFileDialog.confirm.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Confirm card removal",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Back",
+        "Remove Card"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Back",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Remove Card",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 299
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -3,6 +3,7 @@ import {
   Clear as ClearIcon,
   KeyboardArrowDown as KeyboardArrowDownIcon,
   Search as SearchIcon,
+  ViewColumnOutlined as ViewColumnOutlinedIcon,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -52,7 +53,6 @@ import {
 import {
   ALL_CLAIM_STATUS_OPTIONS_2,
   ALL_CLAIM_STATUS_OPTIONS_BY_GROUP,
-  CLAIM_STATUS_FIELDS,
   CLAIM_STATUS_FIELDS_BY_KEY,
   CLAIM_STATUS_GROUPS,
   ClaimStatusFieldKey,
@@ -62,10 +62,20 @@ import {
   isInvoiceableClaimStatus,
 } from 'utils/lib/types/data/billing/claim-status';
 import {
+  CLAIMS_LIST_COLUMNS,
+  ClaimsListColumnId,
+  ClaimsListColumnVisibility,
+  isClaimsListColumnVisible,
+  isSortFieldShown,
+  normalizeClaimsListColumnVisibility,
+} from 'utils/lib/types/data/billing/claims-list-columns';
+import {
   ClaimsListFilters,
   ClaimsListLayout,
+  ClaimsListLayoutSchema,
   ClaimsListViewConfig,
   normalizeClaimsListFilters,
+  shownClaimsListColumnIds,
 } from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { NonInsuranceOrganizationItem } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { MAX_RUN_RULES_ENGINE_CLAIMS } from 'utils/lib/types/data/billing/rules-engine.schemas';
@@ -90,6 +100,7 @@ import {
   EMPTY_SERVICE_LINE_FILTER,
   hasServiceLineFilterValue,
 } from '../components/ClaimServiceLineFilter';
+import { ClaimsListColumnsDialog } from '../components/ClaimsListColumnsDialog';
 import { ClaimStatusValueChip } from '../components/ClaimStatusValueChip';
 import { ClaimTagFilter } from '../components/ClaimTagFilter';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -232,7 +243,8 @@ function loadStoredClaimsListFilters(): StoredClaimsListFilters | null {
     const parsed = JSON.parse(raw) as Partial<Record<keyof StoredClaimsListFilters, unknown>> | null;
     // Filters saved before they became lists (single values) have the wrong shape — ignore them.
     if (!parsed || STORED_LIST_FILTER_KEYS.some((key) => !Array.isArray(parsed[key]))) return null;
-    return parsed as StoredClaimsListFilters;
+    const layout = ClaimsListLayoutSchema.safeParse(parsed.layout ?? {});
+    return { ...(parsed as StoredClaimsListFilters), layout: layout.success ? layout.data : undefined };
   } catch {
     return null;
   }
@@ -317,53 +329,63 @@ const toNioOption = ({ id, name }: { id: string; name: string }): NonInsuranceOr
 const patientIds = (patients: BillingPatientOption[]): string[] =>
   patients.map((p) => p.id).filter((id): id is string => !!id);
 
-const currencyCol = (field: string, headerName: string, width: number): DataTableColumn => ({
-  field,
-  headerName,
+// How the table shows each claims list column. Which columns there are, their labels, and their
+// default order and visibility come from the shared column list (claims-list-columns.ts), which the
+// claims export writes from too.
+type ColumnDisplay = Omit<DataTableColumn, 'field' | 'headerName'>;
+
+const currencyCol = (width: number): ColumnDisplay => ({
   width,
   align: 'right',
   headerAlign: 'right',
   valueFormatter: (value: number) => formatCurrency(value),
 });
 
-const statusColumns: DataTableColumn[] = CLAIM_STATUS_FIELDS.map((field) => ({
-  field: field.key,
-  headerName: field.label,
-  width: field.key === 'arStage' ? 170 : 160,
-  sortable: false,
-  valueGetter: (_value, row: BillingClaimItem) => row.statuses?.[field.key] ?? '',
-  renderCell: ({ value }) => <ClaimStatusValueChip field={field} code={value as string} />,
-}));
+const statusCol = (key: ClaimStatusFieldKey): ColumnDisplay => {
+  const field = CLAIM_STATUS_FIELDS_BY_KEY[key];
+  return {
+    width: key === 'arStage' ? 170 : 160,
+    valueGetter: (_value, row: BillingClaimItem) => row.statuses?.[key] ?? '',
+    renderCell: ({ value }) => <ClaimStatusValueChip field={field} code={value as string} />,
+  };
+};
 
-const allColumns: DataTableColumn[] = [
-  { field: 'patientName', headerName: 'Patient Name', flex: 1, minWidth: 150 },
-  { field: 'serviceDate', headerName: 'Service Date', width: 120 },
-  { field: 'payerName', headerName: 'Payer Name', flex: 1, minWidth: 160 },
-  { field: 'payerId', headerName: 'Payer ID', width: 100 },
-  { field: 'nonInsurancePayerName', headerName: 'Non-insurance Organization', width: 200 },
-  ...statusColumns,
-  {
-    field: 'type',
-    headerName: 'Claim Type',
+const COLUMN_DISPLAY: Record<ClaimsListColumnId, ColumnDisplay> = {
+  claimId: { width: 300, valueGetter: (_value, row: BillingClaimItem) => row.id },
+  patientName: { flex: 1, minWidth: 150 },
+  patientDob: { width: 120 },
+  serviceDate: { width: 120 },
+  payerName: { flex: 1, minWidth: 160 },
+  payerId: { width: 100 },
+  nonInsurancePayerName: { width: 200 },
+  memberId: { width: 140 },
+  arStage: statusCol('arStage'),
+  insuranceArStatus: statusCol('insuranceArStatus'),
+  insurancePaidStatus: statusCol('insurancePaidStatus'),
+  adjudicationStatus: statusCol('adjudicationStatus'),
+  patientArStatus: statusCol('patientArStatus'),
+  patientPaidStatus: statusCol('patientPaidStatus'),
+  nonInsuranceArStatus: statusCol('nonInsuranceArStatus'),
+  nonInsurancePaidStatus: statusCol('nonInsurancePaidStatus'),
+  type: {
     minWidth: 130,
     valueFormatter: (value: string) => formatAntCaseString(value),
   },
-  {
-    field: 'service',
-    headerName: 'Service',
+  service: {
     minWidth: 130,
     valueFormatter: (value: string) => formatAntCaseString(value),
   },
-  currencyCol('billed', 'Billed', 100),
-  currencyCol('allowed', 'Allowed', 100),
-  currencyCol('insurancePaid', 'Insurance Paid', 120),
-  {
-    ...currencyCol('patientResp', 'Patient Resp', 110),
+  billed: currencyCol(100),
+  allowed: currencyCol(100),
+  insurancePaid: currencyCol(120),
+  patientResp: {
+    ...currencyCol(110),
     valueFormatter: (value: number | null) => formatPatientResp(value),
   },
-  currencyCol('patientPaid', 'Patient Paid', 110),
-  {
-    ...currencyCol('claimBalance', 'Claim Balance', 120),
+  patientPaid: currencyCol(110),
+  writeOffsTotal: currencyCol(110),
+  claimBalance: {
+    ...currencyCol(120),
     renderCell: ({ value, row }) => {
       const hint = provisionalBalanceHint(row as BillingClaimItem);
       return (
@@ -374,15 +396,28 @@ const allColumns: DataTableColumn[] = [
       );
     },
   },
-  { field: 'facility', headerName: 'Facility', width: 140 },
-  { field: 'renderingProvider', headerName: 'Provider', width: 140 },
-  { field: 'responsibleParty', headerName: 'Responsible Party', width: 140 },
-];
+  adjudicated: {
+    width: 120,
+    valueFormatter: (value: boolean) => (value ? 'Yes' : 'No'),
+  },
+  facility: { width: 140 },
+  renderingProvider: { width: 140 },
+  responsibleParty: { width: 140 },
+  tags: {
+    minWidth: 160,
+    valueFormatter: (value: string[] | undefined) => (value ?? []).join(', '),
+  },
+};
 
 // Only the columns the claim search can sort by are sortable.
-const columns = allColumns.map(
-  (col): DataTableColumn =>
-    ({ ...col, sortable: (CLAIM_SORT_FIELDS as readonly string[]).includes(col.field) }) as DataTableColumn
+const columns = CLAIMS_LIST_COLUMNS.map(
+  (column): DataTableColumn => ({
+    ...COLUMN_DISPLAY[column.id],
+    field: column.id,
+    headerName: column.label,
+    hideable: !column.alwaysVisible,
+    sortable: (CLAIM_SORT_FIELDS as readonly string[]).includes(column.id),
+  })
 );
 
 const toSortModel = (sort: ClaimSort | undefined): DataTableSortModel =>
@@ -438,8 +473,9 @@ interface ClaimsListViewProps {
   onStateChange?: (state: ClaimsListViewState) => void;
 }
 
-// The claims list: filters, a sortable grid with movable columns, and the bulk claim actions. It
-// starts from the filters and layout it's given and reports changes to them, so a page can keep them.
+// The claims list: filters, a sortable grid whose columns can be moved and chosen, and the bulk claim
+// actions. It starts from the filters and layout it's given and reports changes to them, so a page
+// can keep them.
 export function ClaimsListView({
   title,
   actions,
@@ -461,7 +497,13 @@ export function ClaimsListView({
     initialPaginationModel ?? { page: 0, pageSize: 25 }
   );
   const [columnOrder, setColumnOrder] = useState<string[] | undefined>(initialLayout?.columnOrder);
-  const [sort, setSort] = useState<ClaimSort | undefined>(initialLayout?.sort);
+  const [columnVisibility, setColumnVisibility] = useState<ClaimsListColumnVisibility>(() =>
+    normalizeClaimsListColumnVisibility(initialLayout?.columnVisibility)
+  );
+  const [columnsDialogOpen, setColumnsDialogOpen] = useState(false);
+  const [sort, setSort] = useState<ClaimSort | undefined>(() =>
+    initialLayout?.sort && isSortFieldShown(initialLayout.sort.field, columnVisibility) ? initialLayout.sort : undefined
+  );
   // fetchClaims reads the sort from here, so a sort change can search before its state settles.
   const sortRef = useRef(sort);
 
@@ -692,21 +734,47 @@ export function ClaimsListView({
     ]
   );
 
+  const layout = useMemo(
+    (): ClaimsListLayout => ({
+      ...(columnOrder ? { columnOrder } : {}),
+      ...(Object.keys(columnVisibility).length ? { columnVisibility } : {}),
+      ...(sort ? { sort } : {}),
+    }),
+    [columnOrder, columnVisibility, sort]
+  );
+
+  const columnVisibilityModel = useMemo(
+    () =>
+      Object.fromEntries(
+        CLAIMS_LIST_COLUMNS.map((column) => [column.id, isClaimsListColumnVisible(column, columnVisibility)])
+      ),
+    [columnVisibility]
+  );
+
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
   useEffect(() => {
     onStateChangeRef.current?.({
       filters: viewFilters,
-      layout: { ...(columnOrder ? { columnOrder } : {}), ...(sort ? { sort } : {}) },
+      layout,
       paginationModel,
     });
-  }, [viewFilters, columnOrder, sort, paginationModel]);
+  }, [viewFilters, layout, paginationModel]);
 
   const handleSortModelChange = (model: DataTableSortModel): void => {
     const next = fromSortModel(model);
     sortRef.current = next;
     setSort(next);
     applyFilters();
+  };
+
+  const handleColumnsApply = (next: ClaimsListColumnVisibility): void => {
+    const visibility = normalizeClaimsListColumnVisibility(next);
+    setColumnsDialogOpen(false);
+    setColumnVisibility(visibility);
+    if (sort && !isSortFieldShown(sort.field, visibility)) {
+      handleSortModelChange([]);
+    }
   };
 
   const applyFilters = useCallback(
@@ -833,7 +901,11 @@ export function ClaimsListView({
     if (!oystehrZambda) return;
     setExporting(true);
     try {
-      const { taskId } = await exportBillingClaims(oystehrZambda, toSearchParams(currentFilters()));
+      const { taskId } = await exportBillingClaims(oystehrZambda, {
+        ...toSearchParams(currentFilters()),
+        // The export writes the columns on screen, in their on-screen order.
+        columns: shownClaimsListColumnIds(layout),
+      });
       const result = await pollExportTask({
         checkStatus: () => getBillingClaimsExportStatus(oystehrZambda, { taskId }),
       });
@@ -864,7 +936,7 @@ export function ClaimsListView({
     } finally {
       setExporting(false);
     }
-  }, [oystehrZambda, currentFilters]);
+  }, [oystehrZambda, currentFilters, layout]);
 
   return (
     <Box sx={{ p: 0 }}>
@@ -1207,6 +1279,16 @@ export function ClaimsListView({
         ) : (
           <></>
         )}
+
+        <Button
+          variant="outlined"
+          startIcon={<ViewColumnOutlinedIcon />}
+          onClick={() => setColumnsDialogOpen(true)}
+          // As tall as the filter fields beside it.
+          sx={{ ml: 'auto', height: 40 }}
+        >
+          Columns
+        </Button>
       </Box>
 
       {error && (
@@ -1241,6 +1323,7 @@ export function ClaimsListView({
         columnReordering
         columnOrder={columnOrder}
         onColumnOrderChange={setColumnOrder}
+        columnVisibilityModel={columnVisibilityModel}
         loading={loading}
         rowCount={totalRows}
         paginationMode="server"
@@ -1257,6 +1340,14 @@ export function ClaimsListView({
         exporting={exporting}
         sx={{ height: 'calc(100vh - 310px)' }}
       />
+
+      {columnsDialogOpen && (
+        <ClaimsListColumnsDialog
+          visibility={columnVisibility}
+          onApply={handleColumnsApply}
+          onClose={() => setColumnsDialogOpen(false)}
+        />
+      )}
 
       {/* Run Rules Modal */}
       <ConfirmDialog

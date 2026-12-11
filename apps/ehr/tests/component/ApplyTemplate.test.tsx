@@ -342,7 +342,7 @@ describe('ApplyTemplate', () => {
     await user.click(screen.getByText('+ Add or Update Template From Note'));
 
     await waitFor(() => {
-      expect(screen.getByText('Save Note As Template')).toBeInTheDocument();
+      expect(screen.getByText('Save note as template')).toBeInTheDocument();
     });
   });
 
@@ -445,7 +445,7 @@ describe('ApplyTemplate', () => {
 
     // Should show overwrite confirmation
     await waitFor(() => {
-      expect(screen.getByText('Update Existing Template?')).toBeInTheDocument();
+      expect(screen.getByText('Update existing template?')).toBeInTheDocument();
       expect(screen.getByText(/already exists/)).toBeInTheDocument();
     });
   });
@@ -478,7 +478,7 @@ describe('ApplyTemplate', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Update Existing Template?')).toBeInTheDocument();
+      expect(screen.getByText('Update existing template?')).toBeInTheDocument();
     });
 
     // Confirm the overwrite by clicking Replace
@@ -520,7 +520,7 @@ describe('ApplyTemplate', () => {
     await user.click(screen.getByText('Sore Throat'));
 
     await waitFor(() => {
-      expect(screen.getByText('Apply Template: Sore Throat')).toBeInTheDocument();
+      expect(screen.getByText('Apply template: Sore Throat')).toBeInTheDocument();
       expect(screen.getByText(/Review what will be applied/)).toBeInTheDocument();
     });
 
@@ -777,8 +777,13 @@ describe('ApplyTemplate', () => {
     const hpiCard = await screen.findByTestId('template-section-hpi');
     await user.click(within(hpiCard).getByRole('button', { name: 'Skip' }));
 
+    // Apply stays enabled; clicking it with nothing to apply says so instead of applying.
     const applyButton = screen.getByRole('button', { name: 'Apply Template' });
-    expect(applyButton).toBeDisabled();
+    expect(applyButton).toBeEnabled();
+    expect(screen.queryByTestId('template-apply-error')).toBeNull();
+    await user.click(applyButton);
+    expect(screen.getByTestId('template-apply-error')).toHaveTextContent('Select at least one section to apply');
+    expect(mockApplyTemplate).not.toHaveBeenCalled();
   });
 
   it('should render the external lab plans with apply controls, hide Overwrite, and mark missing tests', async () => {
@@ -863,8 +868,12 @@ describe('ApplyTemplate', () => {
     await user.click(await screen.findByText('Sore Throat'));
 
     const labCard = await screen.findByTestId('template-section-externalLabs');
+    // Without a payment method, Apply reports what is missing instead of applying.
     const applyButton = screen.getByRole('button', { name: 'Apply Template' });
-    expect(applyButton).toBeDisabled();
+    expect(applyButton).toBeEnabled();
+    await user.click(applyButton);
+    expect(screen.getByTestId('template-apply-error')).toHaveTextContent(/Select a payment method for external labs/);
+    expect(mockApplyTemplate).not.toHaveBeenCalled();
 
     // The header summary flags the missing requirement while collapsed.
     expect(within(labCard).getByTestId('template-section-externalLabs-header')).toHaveTextContent(
@@ -877,7 +886,7 @@ describe('ApplyTemplate', () => {
     await user.click(within(paymentSelect).getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: 'Self Pay' }));
 
-    expect(applyButton).toBeEnabled();
+    expect(screen.queryByTestId('template-apply-error')).toBeNull();
     await user.click(applyButton);
 
     await waitFor(() => {
@@ -936,7 +945,9 @@ describe('ApplyTemplate', () => {
     await user.click(await screen.findByText('Sore Throat'));
 
     const labCard = await screen.findByTestId('template-section-externalLabs');
-    expect(screen.getByRole('button', { name: 'Apply Template' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Apply Template' }));
+    expect(screen.getByTestId('template-apply-error')).toHaveTextContent(/could not be loaded/);
+    expect(mockApplyTemplate).not.toHaveBeenCalled();
     // The header summary flags the problem; expanding shows the explanation.
     expect(within(labCard).getByTestId('template-section-externalLabs-header')).toHaveTextContent(
       /payment options unavailable/i
@@ -945,7 +956,9 @@ describe('ApplyTemplate', () => {
     expect(await within(labCard).findByTestId('template-external-labs-resources-error')).toBeInTheDocument();
 
     await user.click(within(labCard).getByRole('button', { name: 'Skip' }));
-    expect(screen.getByRole('button', { name: 'Apply Template' })).toBeEnabled();
+    expect(screen.queryByTestId('template-apply-error')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Apply Template' }));
+    await waitFor(() => expect(mockApplyTemplate).toHaveBeenCalled());
   });
 
   it('should warn without blocking Apply when the visit office is not configured for external labs', async () => {

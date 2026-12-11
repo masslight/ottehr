@@ -8,13 +8,15 @@ import {
   QuestionnaireResponseItem,
   Reference,
 } from 'fhir/r4b';
+import _ from 'lodash';
 import { enqueueSnackbar } from 'notistack';
 import { FC, ReactElement, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import { updatePatientVisitDetails } from 'src/api/api';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { PatientMergedBanner } from 'src/components/PatientMergedBanner';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import { AboutPatientContainer } from 'src/features/visits/shared/components/patient/AboutPatientContainer';
 import { ActionBar } from 'src/features/visits/shared/components/patient/ActionBar';
 import { AttorneyInformationContainer } from 'src/features/visits/shared/components/patient/AttorneyInformationContainer';
@@ -75,6 +77,9 @@ const ANSWER_TYPES: ('String' | 'Boolean' | 'Reference' | 'Attachment')[] = [
 ];
 
 const questionnaire = PATIENT_RECORD_QUESTIONNAIRE();
+const PCP_FIELD_KEYS = Object.values(PATIENT_RECORD_CONFIG.FormFields.primaryCarePhysician.items).map(
+  (item) => item.key
+);
 
 const getAnyAnswer = (item: QuestionnaireResponseItem): any | undefined => {
   for (let i = 0; i < ANSWER_TYPES.length; i++) {
@@ -554,6 +559,10 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
       }
     }
 
+    if (!PCP_FIELD_KEYS.some((key) => dirtyFields[key])) {
+      qrValues = _.omit(qrValues, PCP_FIELD_KEYS);
+    }
+
     // Pass dirtyFields to track explicitly cleared fields
     const qr = pruneEmptySections(structureQuestionnaireResponse(questionnaire, qrValues, patient.id, dirtyFields));
     if (appointmentContext?.encounterId) {
@@ -734,15 +743,17 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
               backButtonHidden={renderBackButton === false}
             />
           </Box>
-          <CustomDialog
+          <AppDialog
+            variant="destructive"
             open={openConfirmationDialog}
-            handleClose={handleCloseConfirmationDialog}
-            title="Discard Changes?"
-            description="You have unsaved changes. Are you sure you want to discard them and go back?"
-            closeButtonText="Cancel"
-            handleConfirm={handleDiscardChanges}
-            confirmText="Discard Changes"
-          />
+            onClose={handleCloseConfirmationDialog}
+            title="Discard changes?"
+            primary={{ label: 'Discard Changes', onClick: handleDiscardChanges }}
+          >
+            <span data-testid={dataTestIds.dialog.message}>
+              You have unsaved changes. Are you sure you want to discard them and go back?
+            </span>
+          </AppDialog>
         </FormProvider>
       </SaveConfirmationProvider>
     </div>

@@ -1,0 +1,88 @@
+{
+  "id": "visits-a/EditableMedicationCard.confirmNot",
+  "status": "ok",
+  "title": "Medication Not Administered (confirm + reason)",
+  "source": "apps/ehr/src/features/visits/in-person/components/medication-administration/medication-editable-card/EditableMedicationCard.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "In-person visit → In-house Medications → open a pending order (dispense form) → Not Administered",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "Reason select left empty, as when the dialog opens.",
+  "shot": "visits-a__EditableMedicationCard.confirmNot.png",
+  "full": "visits-a__EditableMedicationCard.confirmNot.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 343,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Medication Not Administered",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(33, 105, 245)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "start",
+      "padding": "8px 16px",
+      "labels": [
+        "Mark as Not Administered",
+        "Cancel"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Mark as Not Administered",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 252
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-visit-note/execute",
+    "POST https://mock.invalid/zambda/zambda/get-medication-inventory/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute"
+  ]
+}

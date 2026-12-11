@@ -1,0 +1,14 @@
+{
+  "id": "dialogs/CancellationReasonDialog.validation",
+  "status": "error",
+  "title": "Cancel visit — patient's cancelation reason",
+  "source": "apps/ehr/src/components/dialogs/CancellationReasonDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit details page → \"Cancel visit\" button",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "error": "Unable to find an accessible element with the role \"button\" and name \"Cancel Visit\"\n\nHere are the accessible roles:\n\n  presentation:\n\n  Name \"\":\n  <div\n    class=\"MuiDialog-root MuiModal-root css-14ex600-MuiModal-root-MuiDialog-root\"\n    role=\"presentation\"\n  />\n\n  Name \"\":\n  <div\n    class=\"MuiDialog-container MuiDialog-scrollPaper css-19do60a-MuiDialog-container\"\n    role=\"presentation\"\n    style=\"opacity: 1; transition: opacity 225ms cubic-bezier(0.4, 0, 0.2, 1);\"\n    tabindex=\"-1\"\n  />\n\n  --------------------------------------------------\n  dialog:\n\n  Name \"Patient's cancelation reason\":\n  <div\n    aria-labelledby=\":r1:\"\n    aria-modal=\"true\"\n    class=\"MuiPaper-root MuiPaper-elevation MuiPaper-rounded MuiPaper-elevation24 MuiDialog-paper MuiDialog-paperScrollPaper MuiDialog-paperWidthSm css-15qw31-MuiPaper-root-MuiDialog-paper\"\n    data-mui-focusable=\"\"\n    role=\"dialog\"\n    style=\"--Paper-shadow: 0px 11px 15px -7px rgba(0,0,0,0.2),0px 24px 38px 3px rgba(0,0,0,0.14),0px 9px 46px 8px rgba(0,0,0,0.12);\"\n    tabindex=\"-1\"\n  />\n\n  --------------------------------------------------\n  heading:\n\n  Name \"Patient's cancelation reason\":\n  <h2\n    class=\"MuiTypography-root MuiTypography-h4 MuiDialogTitle-root css-xrol4v-MuiTypography-root-MuiDialogTitle-root\"\n    id=\":r1:\"\n  />\n\n  --------------------------------------------------\n  combobox:\n\n  Name \"Cancelation reason\":\n  <div\n    aria-expanded=\"false\"\n    aria-haspopup=\"listbox\"\n    aria-labelledby=\"select-label select\"\n    aria",
+  "logs": [
+    "[gallery] story failed TestingLibraryElementError: Unable to find an accessible element with the role \"button\" and name \"Cancel Visit\"\n\nHere are the accessible roles:\n\n  presentation:\n\n  Name \"\":\n  <div\n    class=\"MuiDialog-root MuiModal-root css-14ex600-MuiModal-root-MuiDialog-root\"\n    role=\"presentation\"\n  />\n\n  Name \"\":\n  <div\n    class=\"MuiDialog-container MuiDialog-scrollPaper css-19do60a-Mu"
+  ]
+}

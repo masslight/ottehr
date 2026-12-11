@@ -1,0 +1,77 @@
+{
+  "id": "visits-b/ReviewAndSignButton",
+  "status": "ok",
+  "title": "Review and sign visit note",
+  "source": "apps/ehr/src/features/visits/shared/components/review-tab/ReviewAndSignButton.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "Visit → Review & Sign tab → \"Review & Sign\" button",
+  "route": "/in-person/appt-1/review-and-sign",
+  "routePath": "/in-person/:id/*",
+  "notes": "Mock discharged in-person visit with a complete chart so the button is enabled. The \"Require Supervisor approval\" checkbox only renders when the supervisor-approval feature flag is on and the signed-in provider is not a physician.",
+  "shot": "visits-b__ReviewAndSignButton.png",
+  "full": "visits-b__ReviewAndSignButton.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 238,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Review and Sign Lucas Alvarez",
+      "isDialogTitle": true,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px 8px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 16px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "24px",
+      "labels": [
+        "Sign",
+        "Cancel"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Sign",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 346
+      },
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 240
+      }
+    ]
+  },
+  "unmatched": []
+}

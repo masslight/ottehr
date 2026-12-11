@@ -7,6 +7,7 @@ import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { VERTEX_AI_MODEL } from 'utils/lib/types/api/ai-models.constants';
 import { DocumentType, InsuranceCardExtraction } from 'utils/lib/types/data/documents';
+import { isApiError } from 'utils/lib/types/errors';
 import { getAuth0Token } from '../../shared/getAuth0Token';
 import { topLevelCatch } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
@@ -98,7 +99,9 @@ export async function runInsuranceCardExtraction(
     }));
   } catch (error) {
     console.error(`[${ZAMBDA_NAME}] failed to fetch card image for DocumentReference/${docRefId}:`, error);
-    captureException(error);
+    if (!isApiError(error)) {
+      captureException(error);
+    }
     throw error;
   }
 
@@ -113,7 +116,9 @@ export async function runInsuranceCardExtraction(
     // Malformed JSON after the helper's own retries is a transient model-quality failure —
     // re-throw so a caller that retries on error gets another attempt.
     console.error(`[${ZAMBDA_NAME}] failed to parse model response for DocumentReference/${docRefId}`);
-    captureException(error);
+    if (!isApiError(error)) {
+      captureException(error);
+    }
     throw error;
   }
 

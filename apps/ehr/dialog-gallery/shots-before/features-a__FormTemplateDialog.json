@@ -1,0 +1,75 @@
+{
+  "id": "features-a/FormTemplateDialog",
+  "status": "ok",
+  "title": "New form template (upload PDF)",
+  "source": "apps/ehr/src/features/form-templates/FormTemplateDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Admin → Form Templates → \"New template\"",
+  "notes": "Title and description typed in; no PDF chosen (file input cannot be driven from the story).",
+  "shot": "features-a__FormTemplateDialog.png",
+  "full": "features-a__FormTemplateDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 424,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "New Form Template",
+      "isDialogTitle": true,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgba(0, 0, 0, 0.87)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 16px",
+      "labels": [
+        "Cancel",
+        "Upload"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 361
+      },
+      {
+        "label": "Upload",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 38,
+        "x": 459
+      }
+    ]
+  },
+  "unmatched": []
+}

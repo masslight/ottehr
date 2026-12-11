@@ -1,0 +1,77 @@
+{
+  "id": "features-a/AddressBookDialog.delete",
+  "status": "ok",
+  "title": "Delete address book contact",
+  "source": "apps/ehr/src/features/address-book/AddressBookDialog.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Address book admin page → edit contact → \"Delete\"",
+  "notes": "Opens stacked on top of the edit-contact dialog, as in the product.",
+  "shot": "features-a__AddressBookDialog.delete.png",
+  "full": "features-a__AddressBookDialog.delete.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 194,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete this contact?",
+      "isDialogTitle": true,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px 8px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 16px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "24px",
+      "labels": [
+        "Delete",
+        "Back"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Delete",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 239
+      },
+      {
+        "label": "Back",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 36,
+        "x": 343
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-progress-note-config/execute"
+  ]
+}

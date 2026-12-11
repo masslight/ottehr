@@ -15,7 +15,7 @@ const addendumNotesConfig: GenericNotesConfig = {
   locales: {
     ...defaultNoteLocales,
     entityLabel: 'addendum',
-    editModalTitle: 'Edit Addendum',
+    editModalTitle: 'Edit addendum',
     editModalPlaceholder: 'Addendum',
     getAddButtonText: (isSaving: boolean) => (isSaving ? 'Adding...' : 'Add'),
   },

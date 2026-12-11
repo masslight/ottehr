@@ -22,13 +22,15 @@ import { DateTime } from 'luxon';
 import { ReactElement, useEffect, useState } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { useGetAllLocations } from 'src/features/notifications/notifications.queries';
-import { ListMedicationInventoryInput } from 'utils/lib/types/api/config/in-house-medications';
+import { CatalogMedicationType, ListMedicationInventoryInput } from 'utils/lib/types/api/config/in-house-medications';
 import { AllLocationsDrugRows, LocationDrugRows } from './DrugRows';
 import { storedLocationId, useToggleSet } from './inventory.helpers';
 import { useMedicationInventory } from './inventory.queries';
 
 const ALL_LOCATIONS = '';
 const NUM_LOADING_ROWS = 3;
+
+type TypeFilter = 'all' | CatalogMedicationType;
 
 const digitsOnly = (value: string): string => value.replace(/\D/g, '');
 
@@ -69,6 +71,7 @@ const InventoryAdminPage = (): ReactElement => {
   const locationsQuery = useGetAllLocations({ inPersonOnly: true });
   const locations = locationsQuery.data ?? [];
   const [locationId, setLocationId] = useState<string | undefined>(undefined);
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [nameSearch, setNameSearch] = useState('');
   const [ndcSearch, setNdcSearch] = useState('');
   const [lotSearch, setLotSearch] = useState('');
@@ -91,6 +94,7 @@ const InventoryAdminPage = (): ReactElement => {
 
   const lotSearched = ndcSearch.trim() !== '' || lotSearch.trim() !== '';
   const drugs = (data?.drugs ?? [])
+    .filter((drug) => typeFilter === 'all' || drug.type === typeFilter)
     .filter((drug) => drug.name.toLowerCase().includes(nameSearch.trim().toLowerCase()))
     .map((drug) =>
       lotSearched
@@ -116,7 +120,7 @@ const InventoryAdminPage = (): ReactElement => {
 
   return (
     <Box>
-      <Grid container sx={{ mb: 2 }}>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
         <Grid item xs={12} md={5}>
           <FormControl size="small" fullWidth required>
             <InputLabel id="inventory-location-label" shrink>
@@ -139,6 +143,22 @@ const InventoryAdminPage = (): ReactElement => {
                   {location.name}
                 </MenuItem>
               ))}
+            </Select>
+          </FormControl>
+        </Grid>
+        <Grid item xs={12} md={3}>
+          <FormControl size="small" fullWidth>
+            <InputLabel id="inventory-type-label">Type</InputLabel>
+            <Select
+              labelId="inventory-type-label"
+              label="Type"
+              sx={{ backgroundColor: 'background.paper' }}
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+            >
+              <MenuItem value="all">All types</MenuItem>
+              <MenuItem value="medication">Medications</MenuItem>
+              <MenuItem value="vaccine">Vaccines</MenuItem>
             </Select>
           </FormControl>
         </Grid>
@@ -231,7 +251,7 @@ const InventoryAdminPage = (): ReactElement => {
         </TableContainer>
       )}
       <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-        Only medications set up for inventory appear here.
+        Only medications and vaccines set up for inventory appear here.
       </Typography>
     </Box>
   );

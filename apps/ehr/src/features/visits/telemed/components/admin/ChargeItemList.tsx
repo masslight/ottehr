@@ -5,10 +5,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormControlLabel,
   GridLegacy as Grid,
   Skeleton,
@@ -28,6 +24,7 @@ import { ChargeItemDefinition } from 'fhir/r4b';
 import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { AdminHeaderActionSlot } from 'src/features/admin/AdminPageHeader';
 import { CHARGE_MASTERS_URL, FEE_SCHEDULES_URL } from 'src/features/admin/adminRoutes';
 import {
@@ -55,6 +52,7 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
   const [showInactive, setShowInactive] = React.useState(false);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [newFeeSchedule, setNewFeeSchedule] = React.useState({ name: '', effectiveDate: '' });
+  const [createSubmitted, setCreateSubmitted] = React.useState(false);
   const createFeeScheduleMutation = useCreateFeeScheduleMutation();
   const createChargeMasterMutation = useCreateChargeMasterMutation();
   const createMutation = isChargeMaster ? createChargeMasterMutation : createFeeScheduleMutation;
@@ -83,6 +81,7 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
 
   const handleOpenDialog = (): void => {
     setNewFeeSchedule({ name: '', effectiveDate: '' });
+    setCreateSubmitted(false);
     setDialogOpen(true);
   };
 
@@ -91,6 +90,8 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
   };
 
   const handleCreate = async (): Promise<void> => {
+    setCreateSubmitted(true);
+    if (!newFeeSchedule.name || !newFeeSchedule.effectiveDate) return;
     try {
       await createMutation.mutateAsync({ ...newFeeSchedule, description: '' });
       enqueueSnackbar(`${label} created successfully`, { variant: 'success' });
@@ -99,12 +100,6 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
     } catch {
       enqueueSnackbar(`Failed to create ${label.toLowerCase()}`, { variant: 'error' });
     }
-  };
-
-  const buttonSx = {
-    fontWeight: 500,
-    textTransform: 'none',
-    borderRadius: 6,
   };
 
   return (
@@ -298,18 +293,20 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
         </Table>
       </TableContainer>
 
-      <Dialog
+      <AppDialog
+        variant="form"
+        size="s"
         open={dialogOpen}
         onClose={handleCloseDialog}
-        disableScrollLock
-        maxWidth="sm"
-        fullWidth
-        sx={{ '.MuiPaper-root': { padding: 2 } }}
+        title={`Create ${label.toLowerCase()}`}
+        primary={{
+          label: 'Create',
+          onClick: handleCreate,
+          loading: createMutation.isPending,
+        }}
+        dismiss={{}}
       >
-        <DialogTitle variant="h4" color="primary.dark">
-          Create {label}
-        </DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <TextField
             label="Name"
             value={newFeeSchedule.name}
@@ -317,6 +314,8 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
             fullWidth
             required
             margin="dense"
+            error={createSubmitted && !newFeeSchedule.name}
+            helperText={createSubmitted && !newFeeSchedule.name ? 'Name is required' : undefined}
           />
           <TextField
             label="Effective Date"
@@ -326,23 +325,12 @@ export default function FeeSchedule({ mode = 'fee-schedule' }: FeeScheduleProps)
             fullWidth
             required
             margin="dense"
+            error={createSubmitted && !newFeeSchedule.effectiveDate}
+            helperText={createSubmitted && !newFeeSchedule.effectiveDate ? 'Effective date is required' : undefined}
             InputLabelProps={{ shrink: true }}
           />
-        </DialogContent>
-        <DialogActions>
-          <Button variant="outlined" onClick={handleCloseDialog} sx={buttonSx}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleCreate}
-            sx={buttonSx}
-            disabled={!newFeeSchedule.name || !newFeeSchedule.effectiveDate || createMutation.isPending}
-          >
-            Create
-          </Button>
-        </DialogActions>
-      </Dialog>
+        </Box>
+      </AppDialog>
     </Box>
   );
 }

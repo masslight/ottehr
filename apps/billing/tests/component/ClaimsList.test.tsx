@@ -5,6 +5,8 @@ import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
 import { AR_STAGE, emptyClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
+import { CLAIMS_LIST_COLUMNS_BY_ID, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
+import { shownClaimsListColumnIds } from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ClaimsList from '../../src/pages/ClaimsList';
 import { findRowCheckboxFor, rowCheckboxFor, sortButton } from './dataTableQueries';
@@ -506,7 +508,13 @@ describe('ClaimsList — export', () => {
 
     await clickExport();
 
-    await waitFor(() => expect(exportBillingClaimsMock).toHaveBeenCalledWith({}, { searchText: 'Smith' }));
+    // It writes the columns on screen: here, the default ones.
+    await waitFor(() =>
+      expect(exportBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        { searchText: 'Smith', columns: shownClaimsListColumnIds({}) }
+      )
+    );
     expect(exportBillingClaimsMock.mock.calls[0][1]).not.toHaveProperty('offset');
     expect(exportBillingClaimsMock.mock.calls[0][1]).not.toHaveProperty('pageSize');
 
@@ -817,6 +825,158 @@ describe('ClaimsList — persisted filters', () => {
       // from the selected option never get written.
       expect(stored.selectedPatients).toEqual([{ id: 'patient-1', name: 'Jones, Alex' }]);
     });
+  });
+});
+
+describe('ClaimsList — columns', () => {
+  const storedView = (layout: object): string =>
+    JSON.stringify({
+      searchText: '',
+      arStageFilter: [],
+      statusFilter: [],
+      tagFilter: [],
+      createdFrom: '',
+      createdTo: '',
+      serviceDateFrom: '',
+      serviceDateTo: '',
+      selectedPayers: [],
+      selectedPatients: [],
+      typeFilter: [],
+      selectedServices: [],
+      paginationModel: { page: 0, pageSize: 25 },
+      layout,
+    });
+
+  // the column headers' labels, left to right, without the row-selection column's empty header
+  const headers = (): string[] =>
+    screen
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent ?? '')
+      .filter(Boolean);
+
+  const openColumns = async (): Promise<HTMLElement> => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Columns' }));
+    return screen.findByRole('dialog', { name: 'Columns' });
+  };
+
+  const storedLayout = (): unknown => JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}').layout;
+
+  beforeEach(() => {
+    searchBillingClaimsMock.mockReset();
+    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
+    exportBillingClaimsMock.mockReset();
+    pollExportTaskMock.mockReset();
+    enqueueSnackbarMock.mockReset();
+  });
+
+  it('shows the columns chosen in the dialog, and keeps the choice for the session', async () => {
+    renderList();
+    expect(await screen.findByRole('columnheader', { name: 'Payer ID' })).toBeInTheDocument();
+    expect(headers()).not.toContain('Claim ID');
+
+    const dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Claim ID' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+    expect(headers()).toContain('Claim ID');
+    expect(headers()).not.toContain('Payer ID');
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { claimId: true, payerId: false } }));
+  });
+
+  it('leaves the columns alone when the dialog is cancelled, and starts over the next time', async () => {
+    renderList();
+
+    let dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+    expect(headers()).toContain('Payer ID');
+    dialog = await openColumns();
+    expect(within(dialog).getByRole('checkbox', { name: 'Payer ID' })).toBeChecked();
+  });
+
+  it('restores the columns chosen earlier in the session, and exports exactly the columns on screen', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ columnOrder: ['billed', 'patientName'], columnVisibility: { claimId: true, payerId: false } })
+    );
+    exportBillingClaimsMock.mockResolvedValue({ taskId: 'task-1' });
+    pollExportTaskMock.mockResolvedValue({ status: 'failed', error: 'Export failed' });
+    renderList();
+
+    await waitFor(() => expect(headers().slice(0, 3)).toEqual(['Billed', 'Patient Name', 'Claim ID']));
+    expect(headers()).not.toContain('Payer ID');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+
+    await waitFor(() => expect(exportBillingClaimsMock).toHaveBeenCalled());
+    const columns: ClaimsListColumnId[] = exportBillingClaimsMock.mock.calls[0][1].columns;
+    expect(columns.map((id) => CLAIMS_LIST_COLUMNS_BY_ID[id].label)).toEqual(headers());
+  });
+
+  it('stops sorting by a column once the list no longer shows it', async () => {
+    sessionStorage.setItem(FILTERS_STORAGE_KEY, storedView({ sort: { field: 'billed', direction: 'desc' } }));
+    renderList();
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ sort: { field: 'billed', direction: 'desc' } })
+      )
+    );
+    const searches = searchBillingClaimsMock.mock.calls.length;
+
+    let dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    // Hiding a column the list isn't sorted by keeps the sort, and doesn't search again.
+    await waitFor(() => expect(storedLayout()).toEqual(expect.objectContaining({ sort: expect.anything() })));
+    expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches);
+
+    dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Billed' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches + 1));
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('sort');
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).toMatchObject({ offset: 0 });
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { payerId: false, billed: false } }));
+  });
+
+  it('starts unsorted when the kept layout sorts by a column it hides', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ columnVisibility: { billed: false }, sort: { field: 'billed', direction: 'desc' } })
+    );
+    renderList();
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
+    expect(searchBillingClaimsMock.mock.calls.every((call) => !('sort' in call[1]))).toBe(true);
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { billed: false } }));
+  });
+
+  it('falls back to the default layout when the kept one does not read back, keeping the filters', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        ...JSON.parse(storedView({ columnVisibility: { claimId: 'yes' }, sort: { field: 'patientName' } })),
+        searchText: 'Smith',
+      })
+    );
+    renderList();
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ searchText: 'Smith' }))
+    );
+    expect(headers()).not.toContain('Claim ID');
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('sort');
+
+    // Applying the columns with no usable sort doesn't break the list.
+    const dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
   });
 });
 

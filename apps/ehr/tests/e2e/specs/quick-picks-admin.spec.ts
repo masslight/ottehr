@@ -84,7 +84,7 @@ test('Allergies tab shows add functionality', async ({ page }) => {
 
   await test.step('Clicking Add opens dialog with form fields', async () => {
     await page.getByRole('button', { name: /add/i }).click();
-    await expect(page.getByText('Add Quick Pick')).toBeVisible(DEFAULT_TIMEOUT);
+    await expect(page.getByText('Add quick pick')).toBeVisible(DEFAULT_TIMEOUT);
 
     // The dialog should contain form content and Cancel/Add buttons
     await expect(page.getByRole('button', { name: /cancel/i })).toBeVisible(DEFAULT_TIMEOUT);
@@ -92,7 +92,7 @@ test('Allergies tab shows add functionality', async ({ page }) => {
 
   await test.step('Dialog can be closed with Cancel', async () => {
     await page.getByRole('button', { name: /cancel/i }).click();
-    await expect(page.getByText('Add Quick Pick')).not.toBeVisible(DEFAULT_TIMEOUT);
+    await expect(page.getByText('Add quick pick')).not.toBeVisible(DEFAULT_TIMEOUT);
   });
 });
 

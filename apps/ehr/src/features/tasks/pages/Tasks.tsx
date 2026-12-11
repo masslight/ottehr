@@ -17,7 +17,7 @@ import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useEffect, useMemo, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { GenericToolTip } from 'src/components/GenericToolTip';
 import { EmployeeSelectInput } from 'src/components/input/EmployeeSelectInput';
 import { LocationSelectInput } from 'src/components/input/LocationSelectInput';
@@ -121,6 +121,38 @@ const persistFilters = (values: Record<string, unknown>): URLSearchParams => {
   return queryParams;
 };
 
+// A completed fax can no longer be filed or deleted, so completing an unfiled one is confirmed first.
+const CompleteUnfiledFaxButton: React.FC<{ complete: () => Promise<void>; loading: boolean }> = ({
+  complete,
+  loading,
+}) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <RoundedButton variant="contained" onClick={() => setOpen(true)} loading={loading}>
+        Complete
+      </RoundedButton>
+      <AppDialog
+        variant="confirm"
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Complete without filing?"
+        primary={{
+          label: 'Complete',
+          loading,
+          onClick: async () => {
+            await complete();
+            setOpen(false);
+          },
+        }}
+      >
+        This fax hasn't been filed to a patient's chart. Once the task is completed, the fax can no longer be filed or
+        deleted.
+      </AppDialog>
+    </>
+  );
+};
+
 export const Tasks: React.FC = () => {
   const navigate = useNavigate();
   const { mutateAsync: completeTask, isPending: isCompleting, variables: completingTask } = useCompleteTask();
@@ -145,23 +177,8 @@ export const Tasks: React.FC = () => {
         }
       };
 
-      // A completed fax can no longer be filed or deleted, so completing an unfiled one is confirmed first.
       if (task.category === FAX_TASK.category && task.action?.name !== VIEW_FAX) {
-        return (
-          <ConfirmationDialog
-            key={task.id}
-            title="Complete without filing?"
-            description="This fax hasn't been filed to a patient's chart. Once the task is completed, the fax can no longer be filed or deleted."
-            response={complete}
-            actionButtons={{ proceed: { text: 'Complete', loading: isCompletingTask }, back: { text: 'Cancel' } }}
-          >
-            {(showDialog) => (
-              <RoundedButton variant="contained" onClick={showDialog} loading={isCompletingTask}>
-                Complete
-              </RoundedButton>
-            )}
-          </ConfirmationDialog>
-        );
+        return <CompleteUnfiledFaxButton key={task.id} complete={complete} loading={isCompletingTask} />;
       }
       return (
         <RoundedButton variant="contained" onClick={complete} loading={isCompletingTask}>
