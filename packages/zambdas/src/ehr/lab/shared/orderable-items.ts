@@ -1,6 +1,7 @@
-import { OYSTEHR_LAB_ORDERABLE_ITEM_SEARCH_API } from 'utils/lib/types/data/labs/labs.constants';
+import Oystehr, { LabOrderableItemListParams, LabOrderableItemListResponse } from '@oystehr/sdk';
 import { OrderableItemSearchResult } from 'utils/lib/types/data/labs/labs.types';
 import { EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
+import { wasRefused, watchResponseStatus } from '../../../shared/response-status';
 
 export type OrderableItemSearch =
   | { textSearch: string }
@@ -18,49 +19,47 @@ export const getOrderableItems = async (
   search: OrderableItemSearch,
   m2mToken: string
 ): Promise<OrderableItemSearchResult[]> => {
-  const labIds = labGuids.join(',');
+  // The callers hold a token, not a client. The Labs API is the same for every project, at the SDK's own URL.
+  const responses = watchResponseStatus();
+  const { lab } = new Oystehr({ accessToken: m2mToken, fetch: responses.fetch });
   let cursor = '';
   let totalReturn = 0;
   const items: OrderableItemSearchResult[] = [];
 
-  const searchParams = [`labIds=${labIds}`];
+  const searchParams: LabOrderableItemListParams = { labIds: labGuids.join(','), limit: 100 };
 
   // an empty textSearch means every item at the given labs (e.g. the search was only a lab name)
-  if ('textSearch' in search && search.textSearch) {
-    searchParams.push(`itemNames=${encodeURIComponent(search.textSearch)}`);
-  }
+  if ('textSearch' in search && search.textSearch) searchParams.itemNames = search.textSearch;
 
-  if ('itemCodes' in search) searchParams.push(`itemCodes=${search.itemCodes.join(',')}`);
+  if ('itemCodes' in search) searchParams.itemCodes = search.itemCodes.join(',');
 
-  console.log('searchParams before join', searchParams);
+  console.log('orderable item search params', searchParams);
 
   do {
-    const url = `${OYSTEHR_LAB_ORDERABLE_ITEM_SEARCH_API}?${searchParams.join('&')}&limit=100&cursor=${cursor}`;
-    console.log('check me!', url);
-    const orderableItemsSearch = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${m2mToken}`,
-      },
-    });
+    let response: LabOrderableItemListResponse;
+    try {
+      response = await lab.orderableItemList({ ...searchParams, ...(cursor && { cursor }) });
+    } catch (error) {
+      const status = responses.status();
+      // A request the Labs API never answered is not a lab error, as it was not when this was a fetch.
+      if (!wasRefused(status)) throw error;
+      throw EXTERNAL_LAB_ERROR(`Failed to fetch orderable items: ${status}`);
+    }
 
-    if (!orderableItemsSearch.ok)
-      throw EXTERNAL_LAB_ERROR(`Failed to fetch orderable items: ${orderableItemsSearch.status}`);
+    console.log(`orderable item search for search term "${JSON.stringify(search)}"`);
 
-    console.log(`orderable item search for search term "${search}"`);
-    const response = await orderableItemsSearch.json();
-
-    let orderableItemRes = response.orderableItems;
+    let orderableItemRes: unknown = response?.orderableItems;
     if (!Array.isArray(orderableItemRes)) {
       console.error(
         `orderableItemRes was not an array. It was: ${JSON.stringify(orderableItemRes)}. Returning no orderable items`
       );
       orderableItemRes = [];
     }
-    const itemsToBeReturned = orderableItemRes.length;
+    const found = orderableItemRes as OrderableItemSearchResult[];
+    const itemsToBeReturned = found.length;
     console.log('This is orderableItemRes len', itemsToBeReturned);
 
-    items.push(...(orderableItemRes as OrderableItemSearchResult[]));
+    items.push(...found);
     cursor = response?.metadata?.nextCursor || '';
     totalReturn += itemsToBeReturned;
     console.log('totalReturn:', totalReturn);

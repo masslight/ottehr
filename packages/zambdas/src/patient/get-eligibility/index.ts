@@ -1,6 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, CoverageEligibilityRequest } from 'fhir/r4b';
+import { Appointment, CoverageEligibilityRequest, CoverageEligibilityResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
@@ -12,6 +12,7 @@ import { FHIR_RESOURCE_NOT_FOUND, NO_READ_ACCESS_TO_PATIENT_ERROR } from 'utils/
 import { getUser, userHasAccessToPatient } from '../../shared/auth';
 import { getAuth0Token } from '../../shared/getAuth0Token';
 import { lambdaResponse } from '../../shared/lambda';
+import { wasRefused, watchResponseStatus } from '../../shared/response-status';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import {
@@ -19,6 +20,7 @@ import {
   getPayorRef,
   makeCoverageEligibilityRequest,
   parseEligibilityCheckResponsePromiseResult,
+  performEligibilityCheck,
 } from './helpers';
 import { prevalidationHandler } from './prevalidation-handler';
 import { complexInsuranceValidation, validateRequestParameters } from './validation';
@@ -50,7 +52,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
   }
 
   console.group('createOystehrClient');
-  const apiUrl = getSecret(SecretsKeys.PROJECT_API, secrets);
   const oystehr = createOystehrClient(
     oystehrToken,
     getSecret(SecretsKeys.FHIR_API, secrets),
@@ -73,7 +74,7 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
   if (complexInput.type === 'prevalidation') {
     console.log('prevalidation path...');
     const result = await prevalidationHandler(
-      { ...complexInput, apiUrl, accessToken: oystehrToken, secrets: secrets },
+      { ...complexInput, accessToken: oystehrToken, secrets: secrets },
       oystehr
     );
     console.log('prevalidation primary', JSON.stringify(result.primary));
@@ -118,8 +119,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
     const coverageEligibilityRequest = await oystehr.fhir.create<CoverageEligibilityRequest>(CER);
 
-    const projectApiURL = getSecret(SecretsKeys.PROJECT_API, secrets);
-
     let tagProps: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'> | undefined;
     if (appointment && appointmentId) {
       tagProps = {
@@ -133,7 +132,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
     const eligibilityCheckResult = await performEligibilityCheckAndReturnStatus(
       coverageEligibilityRequest.id,
-      projectApiURL,
       tagProps
     );
 
@@ -150,27 +148,28 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
 const performEligibilityCheckAndReturnStatus = async (
   coverageEligibilityRequestId: string | undefined,
-  projectApiURL: string,
   tagProps?: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'>
 ): Promise<InsuranceCheckStatusWithDate> => {
   console.log('coverageEligibilityRequestId', coverageEligibilityRequestId);
-  console.log('projectApiURL', projectApiURL, coverageEligibilityRequestId);
-  const response = await fetch(`${projectApiURL}/rcm/eligibility-check`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      Authorization: `Bearer ${oystehrToken}`,
-    },
-    body: JSON.stringify({
-      eligibilityRequestId: coverageEligibilityRequestId,
-    }),
+  const notChecked = (): InsuranceCheckStatusWithDate => ({
+    status: InsuranceEligibilityCheckStatus.eligibilityNotChecked,
+    dateISO: new Date().toISOString(),
   });
+  if (!coverageEligibilityRequestId) {
+    // There is no request to check. One sent without its id could only be refused.
+    console.error('eligibility check service failure reason: the CoverageEligibilityRequest has no id');
+    return notChecked();
+  }
 
-  const now = new Date().toISOString();
-
-  if (!response.ok) {
-    console.error('eligibility check service failure reason: ', JSON.stringify(await response.json(), null, 2));
-    return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
+  const responses = watchResponseStatus();
+  let response: CoverageEligibilityResponse;
+  try {
+    response = await performEligibilityCheck(coverageEligibilityRequestId, oystehrToken, responses.fetch);
+  } catch (error) {
+    // A check that was never answered fails the request; one the service refused is a check not made.
+    if (!wasRefused(responses.status())) throw error;
+    console.error('eligibility check service failure reason: ', JSON.stringify(error, null, 2));
+    return notChecked();
   }
   return checkEligibility({ eligibilityCheckResponse: response, tagProps });
 };
@@ -179,12 +178,10 @@ const checkEligibility = async ({
   eligibilityCheckResponse,
   tagProps,
 }: {
-  eligibilityCheckResponse: Response;
+  eligibilityCheckResponse: CoverageEligibilityResponse;
   tagProps?: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'>;
 }): Promise<InsuranceCheckStatusWithDate> => {
-  const res = await parseEligibilityCheckResponsePromiseResult(
-    await Promise.resolve({ status: 'fulfilled', value: eligibilityCheckResponse } as PromiseFulfilledResult<Response>)
-  );
+  const res = parseEligibilityCheckResponsePromiseResult({ status: 'fulfilled', value: eligibilityCheckResponse });
   if (res.status === InsuranceEligibilityCheckStatus.eligibilityConfirmed) {
     return res;
   }

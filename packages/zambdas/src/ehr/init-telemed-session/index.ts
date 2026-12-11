@@ -1,7 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter } from 'fhir/r4b';
-import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { Secrets } from 'utils/lib/secrets';
 import { InitTelemedSessionResponse } from 'utils/lib/types/api/init-telemed-session/init-telemed-session.types';
 import { MeetingData } from 'utils/lib/types/data/telemed/join-call.types';
 import { z } from 'zod';
@@ -39,8 +39,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     throw new Error(`Appointment ${appointmentId} doesn't have virtual video encounter`);
   }
   console.log(`Creating video room`);
-  const encounterResource = await createVideoRoom(appointment, videoEncounter, oystehr, secrets);
+  const encounterResource = await createVideoRoom(appointment, videoEncounter, oystehr, m2mToken, secrets);
   console.log(`Encounter for video room id: ${encounterResource.id}`);
+  if (!encounterResource.id) {
+    throw new Error(`Video room encounter of appointment ${appointmentId} has no id`);
+  }
 
   console.log(`Getting video room token`);
   const userToken: string = input.headers.Authorization.replace('Bearer ', '');
@@ -49,7 +52,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   const output: InitTelemedSessionResponse = {
     meetingData,
-    encounterId: encounterResource.id!,
+    encounterId: encounterResource.id,
   };
   return {
     body: JSON.stringify(output),
@@ -92,26 +95,18 @@ async function getAppointmentWithEncounters({
 
 const execJoinVideoRoomRequest = async (
   secrets: Secrets | null,
-  encounterId: Encounter['id'],
+  encounterId: string,
   userToken: string
 ): Promise<MeetingData> => {
   /** HINT: for this request to work - user should have the role with access policy rules as described in
    * https://docs.oystehr.com/reference/get_telemed-token
    * Also user should be listed in Encounter.participants prop or other-participants extension
    * */
-  const response = await fetch(
-    `${getSecret(SecretsKeys.PROJECT_API, secrets)}/telemed/v2/meeting/${encounterId}/join`,
-    {
-      headers: {
-        Authorization: `Bearer ${userToken}`,
-      },
-      method: 'GET',
-    }
-  );
-  if (!response.ok) {
-    throw new Error(`Getting telemed token call failed: ${response.statusText}`);
+  // The caller joins as themselves, so the request is made with their token, not the zambda's.
+  const callerClient = createClinicalOystehrClient(userToken, secrets);
+  try {
+    return (await callerClient.telemed.joinMeeting({ encounterId })) as MeetingData;
+  } catch (error) {
+    throw new Error(`Getting telemed token call failed: ${error instanceof Error ? error.message : error}`);
   }
-
-  const responseData = (await response.json()) as MeetingData;
-  return responseData;
 };
