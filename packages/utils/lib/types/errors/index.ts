@@ -96,6 +96,7 @@ export enum APIErrorCode {
   EHR_PAYMENT_RESERVATION_NOT_FOUND = 4508,
   BILLING_INVOICE_CONFLICT = 4509,
   TERMINAL_READER_BUSY = 4510,
+  CLAIM_VERSION_CONFLICT = 4511,
 
   // 50xx
   MISCONFIGURED_ENVIRONMENT = 5000,
@@ -527,6 +528,12 @@ export const MANUAL_ERA_VERSION_CONFLICT_ERROR: APIError = {
   code: APIErrorCode.MANUAL_ERA_VERSION_CONFLICT,
   statusCode: 409,
   message: 'This remit was changed by someone else since you opened it. Reload the page to see the latest version.',
+};
+// Raised when a claim is saved while someone else changed it after this request read it.
+export const CLAIM_VERSION_CONFLICT_ERROR: APIError = {
+  code: APIErrorCode.CLAIM_VERSION_CONFLICT,
+  statusCode: 409,
+  message: 'This claim was changed by someone else while saving. Reload the page and try again.',
 };
 // Raised when an ERA changes while it is being voided.
 export const ERA_VOID_CONFLICT_ERROR: APIError = {

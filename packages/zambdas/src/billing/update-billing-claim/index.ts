@@ -10,10 +10,16 @@ import {
   Patient,
   Practitioner,
   ProvenanceAgent,
+  Reference,
   RelatedPerson,
 } from 'fhir/r4b';
 import { applyClaimNonInsurancePayerTag, claimNonInsurancePayerExtension } from 'utils/lib/fhir/billing';
-import { codeableConcept, setNpi } from 'utils/lib/fhir/helpers';
+import {
+  codeableConcept,
+  isVersionConflictError,
+  makeOptimisticLockIfMatchHeader,
+  setNpi,
+} from 'utils/lib/fhir/helpers';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   CLAIM_ACCIDENT_STATE_EXTENSION_URL,
@@ -36,7 +42,7 @@ import {
   UpdateBillingResourceInputSchema,
 } from 'utils/lib/types/data/billing/billing.schemas';
 import { CLAIM_NON_INSURANCE_PAYER_EXTENSION_URL } from 'utils/lib/types/data/billing/non-insurance-org.types';
-import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { CLAIM_VERSION_CONFLICT_ERROR, FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { fhirValidationErrorToApiError } from '../../shared/errors';
 import { removeExtension, updateExtension } from '../../shared/helpers';
@@ -66,6 +72,7 @@ import {
   EXTENSION_CLAIM_PATIENT_DISCHARGE_STATUS,
   EXTENSION_CLAIM_POINT_OF_ORIGIN_CODE,
   fetchById,
+  findById,
   getClaimTypeCoding,
   payerDisplay,
   prepareWorkingCopy,
@@ -94,18 +101,72 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   let response: Awaited<ReturnType<typeof performEffect>>;
   try {
-    response = await performEffect(oystehr, params, agent);
+    const prepared = params.resourceType === 'Claim' ? await prepareClaimUpdate(oystehr, params) : {};
+    response = await performEffect(oystehr, { ...params, ...prepared }, agent);
   } catch (error) {
     throw fhirValidationErrorToApiError(error) ?? error;
   }
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
+// The insurer (payer reference + display) of each claim coverage, keyed by `Coverage/{id}`.
+type InsurerByCoverageRef = Map<string, Reference>;
+
+// What a Claim update reads before it starts writing (see prepareClaimUpdate).
+interface PreparedClaimUpdate {
+  // The claim as read; the update is applied to it and written only if it is still this version.
+  claim?: Claim;
+  // Lets the effect re-point Claim.insurer without reading anything.
+  promotableInsurers?: InsurerByCoverageRef;
+}
+
+type UpdateBillingClaimEffectInput = UpdateBillingClaimParams & PreparedClaimUpdate;
+
+// Reads the claim once, plus what the effect would otherwise look up between its writes. The effect
+// updates this same read and writes it with If-Match, so a concurrent edit made at any point after it
+// fails the write instead of being overwritten.
+export async function prepareClaimUpdate(
+  oystehr: Oystehr,
+  params: Extract<UpdateBillingClaimParams, { resourceType: 'Claim' }>
+): Promise<Required<PreparedClaimUpdate>> {
+  const claim = await fetchById<Claim>(oystehr, 'Claim', params.resourceId);
+  const promotableInsurers = params.fields.removeCoverage
+    ? await resolvePromotableInsurers(oystehr, claim, params.fields.removeCoverage)
+    : new Map();
+  return { claim, promotableInsurers };
+}
+
+// Removing the focal coverage promotes the next one, and Claim.insurer must follow it. The promoted
+// coverage's insurer is read here, before the effect starts writing, so a failed lookup cannot leave
+// behind the working copies the same request creates. A promoted coverage without a payor gets no
+// entry, and the effect then clears Claim.insurer.
+export async function resolvePromotableInsurers(
+  oystehr: Oystehr,
+  claim: Claim,
+  removeCoverage: string
+): Promise<InsurerByCoverageRef> {
+  const removedRef = `Coverage/${removeCoverage}`;
+  const insurance = [...(claim.insurance ?? [])].sort((a, b) => a.sequence - b.sequence);
+  if (!insurance.find((entry) => entry.coverage.reference === removedRef)?.focal) return new Map();
+  const promotedRef = insurance
+    .map((entry) => entry.coverage.reference)
+    .find((ref): ref is string => !!ref?.startsWith('Coverage/') && ref !== removedRef);
+  if (!promotedRef) return new Map();
+  const promoted = await findById<Coverage>(oystehr, 'Coverage', promotedRef.slice('Coverage/'.length));
+  // The reference comes from the stored claim, not the caller: a missing coverage is broken data, so it
+  // fails as an internal error (reported to Sentry) rather than a not-found answer to the caller.
+  if (!promoted) throw new Error(`Claim/${claim.id} references ${promotedRef}, which does not exist`);
+  const payerRef = promoted.payor?.[0]?.reference;
+  if (!payerRef) return new Map();
+  const display = payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef));
+  return new Map([[promotedRef, { reference: payerRef, display }]]);
+}
+
 // Only fields present in the request are touched. Each branch snapshots the resource before mutating
 // so the change can be recorded as a Provenance written in the same transaction as the update.
 export async function performEffect(
   oystehr: Oystehr,
-  params: UpdateBillingClaimParams,
+  params: UpdateBillingClaimEffectInput,
   agent: ProvenanceAgent
 ): Promise<{ id: string | undefined }> {
   const claimReference = `Claim/${params.claimId}`;
@@ -235,16 +296,20 @@ async function saveCoverageSubscriber(input: {
 // Working copy of the chosen original + claim reference, same wiring as create-billing-claim.
 async function attachClaimResources(
   oystehr: Oystehr,
-  params: Extract<UpdateBillingClaimParams, { resourceType: 'Claim' }>,
+  params: Extract<UpdateBillingClaimEffectInput, { resourceType: 'Claim' }>,
   agent: ProvenanceAgent
 ): Promise<{ id: string | undefined }> {
-  const claim = await fetchById<Claim>(oystehr, 'Claim', params.resourceId);
+  const claim = params.claim
+    ? structuredClone(params.claim)
+    : await fetchById<Claim>(oystehr, 'Claim', params.resourceId);
   const before = structuredClone(claim);
   const { fields } = params;
   const claimReference = `Claim/${params.resourceId}`;
   // Side-effect writes (e.g. re-pointing the attached coverage's payer) and their Provenances commit
   // in the same transaction as the claim update.
   const extraRequests: BatchInputRequest<FhirResource>[] = [];
+  // Insurers a removal may promote: the prepared one plus any coverage this request attaches.
+  const insurerByCoverageRef: InsurerByCoverageRef = new Map(params.promotableInsurers);
 
   if (fields.type) {
     claim.type = { coding: [getClaimTypeCoding(fields.type)] };
@@ -301,6 +366,7 @@ async function attachClaimResources(
     const created = await oystehr.fhir.create(copy);
     const payerRef = created.payor?.[0]?.reference;
     const display = payerRef ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef)) : undefined;
+    if (payerRef) insurerByCoverageRef.set(`Coverage/${created.id}`, { reference: payerRef, display });
     attachCoverageToClaim({
       claim,
       coverageReference: `Coverage/${created.id}`,
@@ -323,10 +389,18 @@ async function attachClaimResources(
         ins.sequence = ind + 1;
         return ins;
       });
-      if (!newInsurance.some((ins) => ins.focal)) {
+      const focalRemoved = !newInsurance.some((ins) => ins.focal);
+      if (focalRemoved) {
         newInsurance[0].focal = true;
       }
       claim.insurance = newInsurance;
+      if (focalRemoved) {
+        // Claim.insurer names the focal payer: follow the coverage promoted to primary. A promoted
+        // coverage with no payor has no insurer to name, so the removed payer must not linger.
+        const promotedInsurer = insurerByCoverageRef.get(newInsurance[0].coverage.reference ?? '');
+        if (promotedInsurer) claim.insurer = promotedInsurer;
+        else delete claim.insurer;
+      }
     }
   }
 
@@ -523,13 +597,19 @@ async function attachClaimResources(
     }
   }
 
-  return commitClaimResourceChange(oystehr, {
-    resource: claim,
-    before,
-    agent,
-    claimReference,
-    postRequests: extraRequests,
-  });
+  try {
+    return await commitClaimResourceChange(oystehr, {
+      resource: claim,
+      before,
+      agent,
+      claimReference,
+      postRequests: extraRequests,
+      ifMatch: makeOptimisticLockIfMatchHeader(before),
+    });
+  } catch (error) {
+    if (isVersionConflictError(error)) throw CLAIM_VERSION_CONFLICT_ERROR;
+    throw error;
+  }
 }
 
 async function createCopy(
