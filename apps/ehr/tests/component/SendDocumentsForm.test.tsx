@@ -2,12 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  GetDocumentPacketPreviewOutput,
   PacketDocumentAvailability,
   RECIPIENT_CREDENTIAL_NEEDS_NAME_MESSAGE,
 } from 'utils/lib/types/api/document-packet.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { UseSendDocumentsResult } from '../../src/features/send-documents/hooks/useSendDocuments';
 import { SendDocumentsFormValues } from '../../src/features/send-documents/model/types';
-import { SendDocumentsForm } from '../../src/features/send-documents/ui/SendDocumentsForm';
+import { SendDocumentsDialog } from '../../src/features/send-documents/ui/SendDocumentsDialog';
 
 const flags = vi.hoisted(() => ({ sendgridEnabled: true }));
 
@@ -55,20 +57,27 @@ const documents: PacketDocumentAvailability[] = [
   { kind: 'patient-education', available: false },
 ];
 
+// The Send Documents button belongs to the dialog's footer, so the form is rendered inside its dialog.
 const renderForm = (
   preview?: { documents: PacketDocumentAvailability[]; hasSavedPcp: boolean },
   senderFaxNumber?: string,
-  onSubmit: (values: SendDocumentsFormValues) => void = vi.fn()
+  onSubmit: (values: SendDocumentsFormValues) => void = vi.fn(),
+  isSending = false
 ): void => {
+  const controller: UseSendDocumentsResult = {
+    isOpen: true,
+    open: vi.fn(),
+    close: vi.fn(),
+    isLoadingPreview: false,
+    previewError: false,
+    preview: preview as GetDocumentPacketPreviewOutput | undefined,
+    senderFaxNumber,
+    isSending,
+    send: async (values) => onSubmit(values),
+  };
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <SendDocumentsForm
-        preview={preview}
-        senderFaxNumber={senderFaxNumber}
-        isSending={false}
-        onSubmit={onSubmit}
-        onCancel={vi.fn()}
-      />
+      <SendDocumentsDialog controller={controller} />
     </QueryClientProvider>
   );
 };
@@ -111,11 +120,7 @@ describe('SendDocumentsForm credential', () => {
   it('does not send a credential without a recipient name', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SendDocumentsForm isSending={false} onSubmit={onSubmit} onCancel={vi.fn()} />
-      </QueryClientProvider>
-    );
+    renderForm(undefined, undefined, onSubmit);
 
     await user.type(screen.getByLabelText(/Recipient Fax/), '2125550000');
     await user.type(screen.getByLabelText('Credential'), 'MD');
@@ -227,7 +232,7 @@ describe('SendDocumentsForm delivery channel', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Email' }));
     await user.type(screen.getByLabelText(/Recipient Email/), 'Olivia@Example.com');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Send Documents' }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0].recipients[0]).toMatchObject({
@@ -237,16 +242,52 @@ describe('SendDocumentsForm delivery channel', () => {
     });
   });
 
-  it('keeps Send disabled until the email address is valid', async () => {
+  it('leaves Send Documents enabled and asks for a valid email address instead of sending', async () => {
     const user = userEvent.setup();
-    renderForm();
+    const onSubmit = vi.fn();
+    renderForm(undefined, undefined, onSubmit);
 
     await user.click(screen.getByRole('radio', { name: 'Email' }));
     await user.type(screen.getByLabelText(/Recipient Email/), 'not-an-email');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    const send = screen.getByRole('button', { name: 'Send Documents' });
+    expect(send).toBeEnabled();
+
+    await user.click(send);
+    expect(await screen.findByText('Enter a valid email address')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
 
     await user.clear(screen.getByLabelText(/Recipient Email/));
     await user.type(screen.getByLabelText(/Recipient Email/), 'olivia@example.com');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    await user.click(send);
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('SendDocumentsDialog validation', () => {
+  it('leaves Send Documents enabled and asks for the fax number instead of sending without one', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderForm(undefined, undefined, onSubmit);
+
+    const send = screen.getByRole('button', { name: 'Send Documents' });
+    expect(send).toBeEnabled();
+    expect(screen.queryByText('This field is required')).toBeNull();
+
+    await user.click(send);
+
+    expect(await screen.findByText('This field is required')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Recipient Fax/), '2125550000');
+    await user.click(send);
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps Send Documents disabled while the documents are being sent, but the dialog closable', () => {
+    renderForm(undefined, undefined, vi.fn(), true);
+
+    expect(screen.getByRole('button', { name: 'Send Documents' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
 });

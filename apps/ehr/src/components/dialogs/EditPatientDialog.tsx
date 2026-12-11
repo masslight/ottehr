@@ -1,14 +1,7 @@
-import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import {
   Autocomplete,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormControl,
   GridLegacy as Grid,
-  IconButton,
   // MenuItem,
   // Select,
   TextField,
@@ -26,7 +19,7 @@ import { standardizePhoneNumber } from 'utils/lib/helpers/helpers';
 import { AllStatesToVirtualLocationLabels } from 'utils/lib/types/common';
 import { EMAIL_REGEX, ZIP_REGEX } from '../../constants';
 import DateSearch from '../DateSearch';
-import { RoundedButton } from '../RoundedButton';
+import { AppDialog } from './AppDialog';
 
 interface EditPatientDialogProps {
   modalOpen: boolean;
@@ -196,12 +189,16 @@ const isValidPhoneNumber = (phoneNumber: string): boolean => {
   return phoneNumber.length === 10;
 };
 
+// The stored value is either the digits just typed or the formatted number loaded from the record.
+const hasTenDigits = (phoneNumber: string): boolean => isValidPhoneNumber(phoneNumber.replace(/\D/g, ''));
+
 const isValidEmail = (email: string): boolean => {
   return EMAIL_REGEX.test(email);
 };
 
+// The ZIP input hands back bare digits, so nine of them are a ZIP+4 without its dash.
 const isValidZipCode = (zipCode: string): boolean => {
-  return ZIP_REGEX.test(zipCode);
+  return ZIP_REGEX.test(zipCode) || /^\d{9}$/.test(zipCode);
 };
 
 const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): ReactElement => {
@@ -214,6 +211,7 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
     resetField,
     setValue,
     getValues,
+    clearErrors,
   } = useForm<FormInputs>();
   const [error, setError] = useState(false);
   const { patient, appointmentSetState: setState } = useAppointmentData();
@@ -265,6 +263,11 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
     setValue('zipCode', zipCode);
   }, [patient, setValue]);
 
+  // A reopened dialog starts without the errors of the last attempt.
+  useEffect(() => {
+    if (!modalOpen) clearErrors();
+  }, [modalOpen, clearErrors]);
+
   // const suffixOptions = ['II', 'III', 'IV', 'Jr', 'Sr'];
   const editPatient = useEditPatientInformationMutation();
 
@@ -295,369 +298,373 @@ const EditPatientDialog = ({ modalOpen, onClose }: EditPatientDialogProps): Reac
   );
 
   return (
-    <Dialog
+    <AppDialog
+      variant="form"
+      size="s"
       open={modalOpen}
       onClose={onClose}
-      fullWidth
-      disableScrollLock
-      sx={{ '.MuiPaper-root': { padding: 1, width: '512px', height: '800px', maxWidth: 'initial' } }}
+      title="Edit patient information"
+      // Each field's rules report what is missing or invalid, under the field.
+      onSubmit={(e) => void handleSubmit(onSubmit)(e)}
+      primary={{ label: 'Save', loading: isSavingData }}
     >
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <DialogTitle
-          variant="h4"
-          color="primary.dark"
-          sx={{ width: '100%', py: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}
-        >
-          Edit Patient Information
-          <IconButton onClick={onClose} aria-label="close" sx={{ mr: -3, mt: -3 }}>
-            <CloseOutlinedIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent sx={{ overflow: 'auto' }}>
-          <FormControl fullWidth required sx={{ mt: 1 }}>
-            <TextField
-              {...register('firstName', { validate: (value) => !!value?.trim() })}
-              id="first-name"
-              label="First Name"
-              variant="outlined"
-              fullWidth
-              error={!!formState.errors.firstName}
+      <FormControl fullWidth required sx={{ mt: 1 }}>
+        <TextField
+          {...register('firstName', {
+            validate: (value) => !!value?.trim() || 'First name is required',
+          })}
+          id="first-name"
+          label="First Name"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.firstName}
+          helperText={formState.errors.firstName?.message}
+          required
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }}>
+        <TextField
+          {...register('middleName')}
+          id="middle-name"
+          label="Middle Name"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.middleName}
+        />
+      </FormControl>
+      <FormControl fullWidth required sx={{ mt: 2 }}>
+        <TextField
+          {...register('lastName', {
+            validate: (value) => !!value?.trim() || 'Last name is required',
+          })}
+          id="last-name"
+          label="Last Name"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.lastName}
+          helperText={formState.errors.lastName?.message}
+          required
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }}>
+        <TextField
+          {...register('preferredName')}
+          id="preferred-name"
+          label="Preferred name"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.preferredName}
+        />
+      </FormControl>
+      {/* <FormControl fullWidth sx={{ mt: 2 }}>
+        <Controller
+          name={'suffix'}
+          control={control}
+          render={({ field: { value } }) => (
+            <>
+              <InputLabel>Suffix</InputLabel>
+              <Select
+                value={value}
+                label="Suffix"
+                variant="outlined"
+                fullWidth
+                error={!!formState.errors.suffix}
+                defaultValue=""
+                onChange={(event) => {
+                  const selectedSuffix = event.target.value;
+                  const valueToSet = selectedSuffix && selectedSuffix.length > 0 ? selectedSuffix : '';
+                  resetField('suffix');
+                  setValue('suffix', valueToSet);
+                }}
+              >
+                <MenuItem value="">
+                  <em>None</em>
+                </MenuItem>
+                {suffixOptions.map((suffix, index) => (
+                  <MenuItem key={index} value={suffix}>
+                    {suffix}
+                  </MenuItem>
+                ))}
+              </Select>
+            </>
+          )}
+        />
+      </FormControl> */}
+      <FormControl fullWidth required sx={{ mt: 2 }}>
+        <Controller
+          name={'dateOfBirth'}
+          control={control}
+          rules={{
+            validate: (value) => (!value ? 'Date of birth is required' : value.isValid || 'Date of birth is not valid'),
+          }}
+          render={({ field: { value } }) => (
+            <DateSearch
+              date={value || null}
+              setDate={(date) => setValue('dateOfBirth', date)}
+              setIsValidDate={(valid) => {
+                if (valid) {
+                  const val = getValues('dateOfBirth');
+                  resetField('dateOfBirth');
+                  setValue('dateOfBirth', val);
+                } else {
+                  setFormError('dateOfBirth', { message: 'Date of birth is not valid' });
+                }
+              }}
+              defaultValue={null}
+              label="Date of birth"
+              error={!!formState.errors.dateOfBirth}
+              helperText={formState.errors.dateOfBirth?.message}
               required
-            />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }}>
-            <TextField
-              {...register('middleName')}
-              id="middle-name"
-              label="Middle Name"
+            ></DateSearch>
+          )}
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }} required>
+        <Controller
+          name={'primaryPhoneNumber'}
+          control={control}
+          rules={{
+            validate: (value) =>
+              !value ? 'Primary phone is required' : hasTenDigits(value) || phoneNumberErrorMessage,
+          }}
+          render={({ field: { value } }) => (
+            <PatternFormat
+              customInput={TextField}
+              value={value}
+              format="(###) ###-####"
+              mask=" "
+              label="Primary phone"
               variant="outlined"
-              fullWidth
-              error={!!formState.errors.middleName}
-            />
-          </FormControl>
-          <FormControl fullWidth required sx={{ mt: 2 }}>
-            <TextField
-              {...register('lastName', { validate: (value) => !!value?.trim() })}
-              id="last-name"
-              label="Last Name"
-              variant="outlined"
-              fullWidth
-              error={!!formState.errors.lastName}
+              placeholder="(XXX) XXX-XXXX"
               required
-            />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }}>
-            <TextField
-              {...register('preferredName')}
-              id="preferred-name"
-              label="Preferred name"
-              variant="outlined"
               fullWidth
-              error={!!formState.errors.preferredName}
+              error={!!formState.errors.primaryPhoneNumber}
+              helperText={formState.errors.primaryPhoneNumber?.message ?? ''}
+              onValueChange={(values, sourceInfo) => {
+                if (sourceInfo.source === 'event') {
+                  const enteredPhoneNumber = values.value;
+                  const isNoValueSet = !enteredPhoneNumber || enteredPhoneNumber.length === 0;
+                  if (isNoValueSet || isValidPhoneNumber(enteredPhoneNumber)) {
+                    resetField('primaryPhoneNumber');
+                    setValue('primaryPhoneNumber', enteredPhoneNumber);
+                  } else {
+                    setFormError('primaryPhoneNumber', { message: phoneNumberErrorMessage });
+                  }
+                }
+              }}
             />
-          </FormControl>
-          {/* <FormControl fullWidth sx={{ mt: 2 }}>
-            <Controller
-              name={'suffix'}
-              control={control}
-              render={({ field: { value } }) => (
-                <>
-                  <InputLabel>Suffix</InputLabel>
-                  <Select
-                    value={value}
-                    label="Suffix"
-                    variant="outlined"
-                    fullWidth
-                    error={!!formState.errors.suffix}
-                    defaultValue=""
-                    onChange={(event) => {
-                      const selectedSuffix = event.target.value;
-                      const valueToSet = selectedSuffix && selectedSuffix.length > 0 ? selectedSuffix : '';
-                      resetField('suffix');
-                      setValue('suffix', valueToSet);
-                    }}
-                  >
-                    <MenuItem value="">
-                      <em>None</em>
-                    </MenuItem>
-                    {suffixOptions.map((suffix, index) => (
-                      <MenuItem key={index} value={suffix}>
-                        {suffix}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </>
-              )}
-            />
-          </FormControl> */}
-          <FormControl fullWidth required sx={{ mt: 2 }}>
-            <Controller
-              name={'dateOfBirth'}
-              control={control}
-              render={({ field: { value } }) => (
-                <DateSearch
-                  date={value || null}
-                  setDate={(date) => setValue('dateOfBirth', date)}
-                  setIsValidDate={(valid) => {
-                    if (valid) {
-                      const val = getValues('dateOfBirth');
-                      resetField('dateOfBirth');
-                      setValue('dateOfBirth', val);
-                    } else {
-                      setFormError('dateOfBirth', { message: 'Date of birth is not valid' });
-                    }
-                  }}
-                  defaultValue={null}
-                  label="Date of birth"
-                  required
-                ></DateSearch>
-              )}
-            />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }} required>
-            <Controller
-              name={'primaryPhoneNumber'}
-              control={control}
-              render={({ field: { value } }) => (
-                <PatternFormat
-                  customInput={TextField}
-                  value={value}
-                  format="(###) ###-####"
-                  mask=" "
-                  label="Primary phone"
-                  variant="outlined"
-                  placeholder="(XXX) XXX-XXXX"
-                  required
-                  fullWidth
-                  error={!!formState.errors.primaryPhoneNumber}
-                  helperText={formState.errors.primaryPhoneNumber ? phoneNumberErrorMessage : ''}
-                  onValueChange={(values, sourceInfo) => {
-                    if (sourceInfo.source === 'event') {
-                      const enteredPhoneNumber = values.value;
-                      const isNoValueSet = !enteredPhoneNumber || enteredPhoneNumber.length === 0;
-                      if (isNoValueSet || isValidPhoneNumber(enteredPhoneNumber)) {
-                        resetField('primaryPhoneNumber');
-                        setValue('primaryPhoneNumber', enteredPhoneNumber);
-                      } else {
-                        setFormError('primaryPhoneNumber', { message: phoneNumberErrorMessage });
-                      }
-                    }
-                  }}
-                />
-              )}
-            />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }}>
-            <Controller
-              name={'secondaryPhoneNumber'}
-              control={control}
-              render={({ field: { value } }) => (
-                <PatternFormat
-                  customInput={TextField}
-                  value={value}
-                  format="(###) ###-####"
-                  mask=" "
-                  label="Secondary phone"
-                  variant="outlined"
-                  placeholder="(XXX) XXX-XXXX"
-                  fullWidth
-                  error={!!formState.errors.secondaryPhoneNumber}
-                  helperText={formState.errors.secondaryPhoneNumber ? phoneNumberErrorMessage : ''}
-                  onValueChange={(values, sourceInfo) => {
-                    if (sourceInfo.source === 'event') {
-                      const enteredPhoneNumber = values.value;
-                      const isNoValueSet = !enteredPhoneNumber || enteredPhoneNumber.length === 0;
-                      if (isNoValueSet || isValidPhoneNumber(enteredPhoneNumber)) {
-                        resetField('secondaryPhoneNumber');
-                        setValue('secondaryPhoneNumber', enteredPhoneNumber);
-                      } else {
-                        setFormError('secondaryPhoneNumber', { message: phoneNumberErrorMessage });
-                      }
-                    }
-                  }}
-                />
-              )}
-            />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }} required>
-            <Controller
-              name={'primaryEmail'}
-              control={control}
-              render={({ field: { value } }) => (
-                <TextField
-                  label="Primary email"
-                  value={value}
-                  variant="outlined"
-                  error={!!formState.errors.primaryEmail}
-                  helperText={formState.errors.primaryEmail ? emailErrorMessage : ''}
-                  type="email"
-                  fullWidth
-                  required
-                  onChange={(event) => {
-                    const enteredEmail = event.target.value;
-                    const isValueEntered = enteredEmail && enteredEmail.length !== 0;
-                    resetField('primaryEmail');
-                    setValue('primaryEmail', enteredEmail);
-                    if (isValueEntered && !isValidEmail(enteredEmail)) {
-                      setFormError('primaryEmail', { message: emailErrorMessage });
-                    }
-                  }}
-                />
-              )}
-            />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }}>
-            <Controller
-              name={'secondaryEmail'}
-              control={control}
-              render={({ field: { value } }) => (
-                <TextField
-                  label="Secondary email"
-                  value={value}
-                  variant="outlined"
-                  error={!!formState.errors.secondaryEmail}
-                  helperText={formState.errors.secondaryEmail ? emailErrorMessage : ''}
-                  type="email"
-                  fullWidth
-                  onChange={(event) => {
-                    const enteredEmail = event.target.value;
-                    const isValueEntered = enteredEmail && enteredEmail.length !== 0;
-                    resetField('secondaryEmail');
-                    setValue('secondaryEmail', enteredEmail);
-                    if (isValueEntered && !isValidEmail(enteredEmail)) {
-                      setFormError('secondaryEmail', { message: emailErrorMessage });
-                    }
-                  }}
-                />
-              )}
-            />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }} required>
-            <TextField
-              {...register('addressLineOne')}
-              id="address-one"
-              label="Address"
+          )}
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }}>
+        <Controller
+          name={'secondaryPhoneNumber'}
+          control={control}
+          rules={{ validate: (value) => !value || hasTenDigits(value) || phoneNumberErrorMessage }}
+          render={({ field: { value } }) => (
+            <PatternFormat
+              customInput={TextField}
+              value={value}
+              format="(###) ###-####"
+              mask=" "
+              label="Secondary phone"
               variant="outlined"
+              placeholder="(XXX) XXX-XXXX"
+              fullWidth
+              error={!!formState.errors.secondaryPhoneNumber}
+              helperText={formState.errors.secondaryPhoneNumber ? phoneNumberErrorMessage : ''}
+              onValueChange={(values, sourceInfo) => {
+                if (sourceInfo.source === 'event') {
+                  const enteredPhoneNumber = values.value;
+                  const isNoValueSet = !enteredPhoneNumber || enteredPhoneNumber.length === 0;
+                  if (isNoValueSet || isValidPhoneNumber(enteredPhoneNumber)) {
+                    resetField('secondaryPhoneNumber');
+                    setValue('secondaryPhoneNumber', enteredPhoneNumber);
+                  } else {
+                    setFormError('secondaryPhoneNumber', { message: phoneNumberErrorMessage });
+                  }
+                }
+              }}
+            />
+          )}
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }} required>
+        <Controller
+          name={'primaryEmail'}
+          control={control}
+          rules={{
+            validate: (value) => (!value ? 'Primary email is required' : isValidEmail(value) || emailErrorMessage),
+          }}
+          render={({ field: { value } }) => (
+            <TextField
+              label="Primary email"
+              value={value}
+              variant="outlined"
+              error={!!formState.errors.primaryEmail}
+              helperText={formState.errors.primaryEmail?.message ?? ''}
+              type="email"
               fullWidth
               required
-              error={!!formState.errors.addressLineOne}
+              onChange={(event) => {
+                const enteredEmail = event.target.value;
+                const isValueEntered = enteredEmail && enteredEmail.length !== 0;
+                resetField('primaryEmail');
+                setValue('primaryEmail', enteredEmail);
+                if (isValueEntered && !isValidEmail(enteredEmail)) {
+                  setFormError('primaryEmail', { message: emailErrorMessage });
+                }
+              }}
             />
-          </FormControl>
-          <FormControl fullWidth sx={{ mt: 2 }}>
+          )}
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }}>
+        <Controller
+          name={'secondaryEmail'}
+          control={control}
+          rules={{ validate: (value) => !value || isValidEmail(value) || emailErrorMessage }}
+          render={({ field: { value } }) => (
             <TextField
-              {...register('addressLineTwo')}
-              id="address-two"
-              label="Address 2"
+              label="Secondary email"
+              value={value}
+              variant="outlined"
+              error={!!formState.errors.secondaryEmail}
+              helperText={formState.errors.secondaryEmail ? emailErrorMessage : ''}
+              type="email"
+              fullWidth
+              onChange={(event) => {
+                const enteredEmail = event.target.value;
+                const isValueEntered = enteredEmail && enteredEmail.length !== 0;
+                resetField('secondaryEmail');
+                setValue('secondaryEmail', enteredEmail);
+                if (isValueEntered && !isValidEmail(enteredEmail)) {
+                  setFormError('secondaryEmail', { message: emailErrorMessage });
+                }
+              }}
+            />
+          )}
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }} required>
+        <TextField
+          {...register('addressLineOne', { required: 'Address is required' })}
+          id="address-one"
+          label="Address"
+          variant="outlined"
+          fullWidth
+          required
+          error={!!formState.errors.addressLineOne}
+          helperText={formState.errors.addressLineOne?.message}
+        />
+      </FormControl>
+      <FormControl fullWidth sx={{ mt: 2 }}>
+        <TextField
+          {...register('addressLineTwo')}
+          id="address-two"
+          label="Address 2"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.addressLineTwo}
+        />
+      </FormControl>
+      <Grid container spacing={2} sx={{ mt: 1 }}>
+        <Grid item xs={12} sm={4} md={4}>
+          <FormControl fullWidth required>
+            <TextField
+              {...register('city', { required: 'City is required' })}
+              id="city"
+              label="City"
               variant="outlined"
               fullWidth
-              error={!!formState.errors.addressLineTwo}
+              required
+              error={!!formState.errors.city}
+              helperText={formState.errors.city?.message}
             />
           </FormControl>
-          <Grid container spacing={2} sx={{ mt: 1 }}>
-            <Grid item xs={12} sm={4} md={4}>
-              <FormControl fullWidth required>
-                <TextField
-                  {...register('city')}
-                  id="city"
-                  label="City"
-                  variant="outlined"
+        </Grid>
+        <Grid item xs={12} sm={4} md={4}>
+          <FormControl fullWidth required>
+            <Controller
+              name={'state'}
+              control={control}
+              rules={{ required: 'State is required' }}
+              render={({ field: { value } }) => (
+                <Autocomplete
+                  value={value}
+                  onChange={(event, selectedState) => {
+                    setValue('state', selectedState ? selectedState : undefined, { shouldValidate: true });
+                  }}
+                  getOptionLabel={(state) => state || 'Unknown'}
+                  isOptionEqualToValue={(option, tempValue) => option === tempValue}
+                  options={statesDropdownOptions}
+                  renderOption={(props, option) => {
+                    return (
+                      <li {...props} key={option}>
+                        {option}
+                      </li>
+                    );
+                  }}
                   fullWidth
-                  required
-                  error={!!formState.errors.city}
-                />
-              </FormControl>
-            </Grid>
-            <Grid item xs={12} sm={4} md={4}>
-              <FormControl fullWidth required>
-                <Controller
-                  name={'state'}
-                  control={control}
-                  render={({ field: { value } }) => (
-                    <Autocomplete
-                      value={value}
-                      onChange={(event, selectedState) => {
-                        setValue('state', selectedState ? selectedState : undefined);
-                      }}
-                      getOptionLabel={(state) => state || 'Unknown'}
-                      isOptionEqualToValue={(option, tempValue) => option === tempValue}
-                      options={statesDropdownOptions}
-                      renderOption={(props, option) => {
-                        return (
-                          <li {...props} key={option}>
-                            {option}
-                          </li>
-                        );
-                      }}
-                      fullWidth
-                      disableClearable={true}
-                      renderInput={(params) => <TextField name="state" {...params} label="State" required />}
-                    />
-                  )}
-                />
-              </FormControl>
-            </Grid>
-            <Grid item xs={12} sm={4} md={4}>
-              <FormControl fullWidth required>
-                <Controller
-                  name="zipCode"
-                  control={control}
-                  render={({ field: { value, onChange } }) => (
-                    <PatternFormat
-                      customInput={TextField}
-                      label="ZIP"
-                      value={value || ''}
-                      format="#####-####"
-                      placeholder="#####-####"
-                      variant="outlined"
-                      fullWidth
+                  disableClearable={true}
+                  renderInput={(params) => (
+                    <TextField
+                      name="state"
+                      {...params}
+                      label="State"
                       required
-                      error={!!formState.errors.zipCode}
-                      helperText={formState.errors.zipCode ? zipCodeErrorMessage : ''}
-                      onValueChange={(values, sourceInfo) => {
-                        if (sourceInfo.source === 'event') {
-                          const digits = values.value;
-
-                          onChange(digits); // let RHF update normally
-
-                          if (!isValidZipCode(digits)) {
-                            setFormError('zipCode', { message: zipCodeErrorMessage });
-                          }
-                        }
-                      }}
+                      error={!!formState.errors.state}
+                      helperText={formState.errors.state?.message}
                     />
                   )}
                 />
-              </FormControl>
-            </Grid>
-          </Grid>
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: 'space-between', marginLeft: 1 }}>
-          <RoundedButton
-            sx={{ fontWeight: 500, textTransform: 'none', borderRadius: 6, ml: 1, mb: 1 }}
-            onClick={onClose}
-            color="primary"
-          >
-            Cancel
-          </RoundedButton>
-          <Button
-            loading={isSavingData}
-            type="submit"
-            variant="contained"
-            color="primary"
-            size="medium"
-            sx={{ fontWeight: 500, textTransform: 'none', borderRadius: 6, mr: 2, mb: 1, px: 4 }}
-            disabled={!formState.isValid}
-          >
-            Save
-          </Button>
-        </DialogActions>
-        {error && (
-          <Typography color="error" variant="body2" my={1} mx={2}>
-            There was an error editing this patient, please try again.
-          </Typography>
-        )}
-      </form>
-    </Dialog>
+              )}
+            />
+          </FormControl>
+        </Grid>
+        <Grid item xs={12} sm={4} md={4}>
+          <FormControl fullWidth required>
+            <Controller
+              name="zipCode"
+              control={control}
+              rules={{
+                validate: (value) => (!value ? 'ZIP Code is required' : isValidZipCode(value) || zipCodeErrorMessage),
+              }}
+              render={({ field: { value, onChange } }) => (
+                <PatternFormat
+                  customInput={TextField}
+                  label="ZIP"
+                  value={value || ''}
+                  format="#####-####"
+                  placeholder="#####-####"
+                  variant="outlined"
+                  fullWidth
+                  required
+                  error={!!formState.errors.zipCode}
+                  helperText={formState.errors.zipCode?.message ?? ''}
+                  onValueChange={(values, sourceInfo) => {
+                    if (sourceInfo.source === 'event') {
+                      const digits = values.value;
+
+                      onChange(digits); // let RHF update normally
+
+                      if (!isValidZipCode(digits)) {
+                        setFormError('zipCode', { message: zipCodeErrorMessage });
+                      }
+                    }
+                  }}
+                />
+              )}
+            />
+          </FormControl>
+        </Grid>
+      </Grid>
+      {error && (
+        <Typography color="error" variant="body2" mt={2}>
+          There was an error editing this patient, please try again.
+        </Typography>
+      )}
+    </AppDialog>
   );
 };
 

@@ -1,4 +1,3 @@
-import CloseIcon from '@mui/icons-material/Close';
 import CropIcon from '@mui/icons-material/Crop';
 import DeleteIcon from '@mui/icons-material/Delete';
 import FlipIcon from '@mui/icons-material/Flip';
@@ -13,9 +12,6 @@ import {
   Button,
   Checkbox,
   CircularProgress,
-  Dialog,
-  DialogContent,
-  DialogTitle,
   FormControl,
   FormControlLabel,
   IconButton,
@@ -29,6 +25,8 @@ import {
 } from '@mui/material';
 import { DateTime } from 'luxon';
 import { FC, useEffect, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { confirmDestructive } from 'src/components/dialogs/confirmDialog';
 import { useDynamsoftScanner } from '../hooks/useDynamsoftScanner';
 
 export type ScannerOutputFormat = 'pdf' | 'png';
@@ -94,6 +92,9 @@ export const ScannerModal: FC<ScannerModalProps> = ({
   // Loading state for save operation
   const [isSaving, setIsSaving] = useState(false);
 
+  // Set by the first Save attempt; "nothing scanned yet" shows only from then on.
+  const [saveAttempted, setSaveAttempted] = useState(false);
+
   // Initialize scanner when modal opens
   useEffect(() => {
     if (open && !isInitialized) {
@@ -112,6 +113,7 @@ export const ScannerModal: FC<ScannerModalProps> = ({
       // Reset fileName with new timestamp when modal opens
       const timestamp = DateTime.now().toFormat('yyyyLLdd-HHmmss');
       setFileName(`scan-${timestamp}`);
+      setSaveAttempted(false);
     } else {
       // Cleanup and destroy Dynamsoft object when modal closes
       cleanup();
@@ -129,14 +131,10 @@ export const ScannerModal: FC<ScannerModalProps> = ({
   };
 
   const handleSaveAndClose = async (): Promise<void> => {
-    if (imageCount === 0) {
-      onClose();
-      return;
-    }
-
-    // Validate fileName
-    if (fileNameError) {
-      console.error(fileNameError);
+    setSaveAttempted(true);
+    // Nothing scanned, or an invalid file name: both are shown in the body (under the Scan button and
+    // on the File Name field).
+    if (imageCount === 0 || fileNameError) {
       return;
     }
 
@@ -182,14 +180,16 @@ export const ScannerModal: FC<ScannerModalProps> = ({
     }
   };
 
-  const handleCancel = (): void => {
+  const handleCancel = async (): Promise<void> => {
     // If there are scanned images, confirm before closing
     if (imageCount > 0) {
-      const confirmed = window.confirm(
-        `You have ${imageCount} scanned ${
-          imageCount === 1 ? 'image' : 'images'
-        }. Are you sure you want to close without saving?`
-      );
+      const confirmed = await confirmDestructive({
+        title: 'Close without saving?',
+        body: `You have ${imageCount} scanned ${imageCount === 1 ? 'image' : 'images'}. ${
+          imageCount === 1 ? 'It' : 'They'
+        } will be discarded.`,
+        confirmLabel: 'Discard and Close',
+      });
       if (!confirmed) {
         return;
       }
@@ -199,325 +199,311 @@ export const ScannerModal: FC<ScannerModalProps> = ({
   };
 
   return (
-    <Dialog open={open} onClose={handleCancel} maxWidth="lg" fullWidth>
-      <DialogTitle variant="h5" color="primary.dark">
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <ScannerIcon />
-            Scan Document
-          </Box>
-          <IconButton onClick={handleCancel} size="small" edge="end">
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        </Box>
-      </DialogTitle>
-      <DialogContent sx={{ pt: 3 }}>
-        <Stack spacing={3}>
-          {error && (
-            <Alert severity="error" onClose={() => {}}>
-              {error}
-            </Alert>
-          )}
+    <AppDialog
+      variant="form"
+      size="l"
+      open={open}
+      onClose={() => void handleCancel()}
+      title="Scan document"
+      primary={{
+        label: imageCount > 0 ? `Save (${imageCount})` : 'Save',
+        onClick: () => void handleSaveAndClose(),
+        loading: isSaving,
+        // A scan in progress is the only thing that still disables Save.
+        disabled: isScanning,
+      }}
+    >
+      <Stack spacing={3}>
+        {error && (
+          <Alert severity="error" onClose={() => {}}>
+            {error}
+          </Alert>
+        )}
 
-          {/* Main Content: Settings and Viewer Side by Side - Always render viewer container for Dynamsoft */}
-          <Box
-            sx={{
-              display: 'flex',
-              gap: 3,
-              flexDirection: { xs: 'column', md: 'row' },
-            }}
-          >
-            {/* Left Column: Scanner Settings and Controls */}
-            <Box sx={{ flex: '0 0 300px', display: 'flex', flexDirection: 'column', gap: 3 }}>
-              {/* Scanner Selection */}
-              <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
-                  Scanner Settings
-                </Typography>
-                <Stack spacing={2}>
-                  <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-end' }}>
-                    <FormControl fullWidth>
-                      <InputLabel>Scanner</InputLabel>
-                      <Select
-                        value={currentScanner || ''}
-                        onChange={(e) => setCurrentScanner(e.target.value)}
-                        label="Scanner"
-                        disabled={isScanning}
-                        endAdornment={
-                          isRefreshingScanners ? (
-                            <CircularProgress
-                              size={20}
-                              sx={{ position: 'absolute', right: 32, pointerEvents: 'none' }}
-                            />
-                          ) : null
-                        }
-                      >
-                        {scanners.length === 0 ? (
-                          <MenuItem value="">No scanners found</MenuItem>
-                        ) : (
-                          scanners.map((scanner) => (
-                            <MenuItem key={scanner.displayName} value={scanner.displayName}>
-                              {scanner.displayName}
-                            </MenuItem>
-                          ))
-                        )}
-                      </Select>
-                    </FormControl>
-                    <Tooltip title="Refresh scanner list">
-                      <IconButton
-                        onClick={() => void refreshScanners()}
-                        disabled={isScanning || isRefreshingScanners}
-                        size="large"
-                        sx={{ mb: 0.5 }}
-                      >
-                        <RefreshIcon />
-                      </IconButton>
-                    </Tooltip>
-                  </Box>
-
+        {/* Main Content: Settings and Viewer Side by Side - Always render viewer container for Dynamsoft */}
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 3,
+            flexDirection: { xs: 'column', md: 'row' },
+          }}
+        >
+          {/* Left Column: Scanner Settings and Controls */}
+          <Box sx={{ flex: '0 0 300px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {/* Scanner Selection */}
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
+                Scanner Settings
+              </Typography>
+              <Stack spacing={2}>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-end' }}>
                   <FormControl fullWidth>
-                    <InputLabel>Color Mode</InputLabel>
+                    <InputLabel>Scanner</InputLabel>
                     <Select
-                      value={pixelType}
-                      onChange={(e) => setPixelType(Number(e.target.value))}
-                      label="Color Mode"
+                      value={currentScanner || ''}
+                      onChange={(e) => setCurrentScanner(e.target.value)}
+                      label="Scanner"
                       disabled={isScanning}
+                      endAdornment={
+                        isRefreshingScanners ? (
+                          <CircularProgress size={20} sx={{ position: 'absolute', right: 32, pointerEvents: 'none' }} />
+                        ) : null
+                      }
                     >
-                      <MenuItem value={0}>Black & White</MenuItem>
-                      <MenuItem value={1}>Grayscale</MenuItem>
-                      <MenuItem value={2}>Color</MenuItem>
+                      {scanners.length === 0 ? (
+                        <MenuItem value="">No scanners found</MenuItem>
+                      ) : (
+                        scanners.map((scanner) => (
+                          <MenuItem key={scanner.displayName} value={scanner.displayName}>
+                            {scanner.displayName}
+                          </MenuItem>
+                        ))
+                      )}
                     </Select>
                   </FormControl>
-
-                  <FormControl fullWidth>
-                    <InputLabel>Resolution</InputLabel>
-                    <Select
-                      value={resolution}
-                      onChange={(e) => setResolution(Number(e.target.value))}
-                      label="Resolution"
-                      disabled={isScanning}
+                  <Tooltip title="Refresh scanner list">
+                    <IconButton
+                      onClick={() => void refreshScanners()}
+                      disabled={isScanning || isRefreshingScanners}
+                      size="large"
+                      sx={{ mb: 0.5 }}
                     >
-                      <MenuItem value={100}>100 DPI</MenuItem>
-                      <MenuItem value={200}>200 DPI</MenuItem>
-                      <MenuItem value={300}>300 DPI</MenuItem>
-                      <MenuItem value={600}>600 DPI</MenuItem>
-                    </Select>
-                  </FormControl>
-                </Stack>
-              </Box>
-
-              {/* Scanner Options */}
-              <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
-                  Options
-                </Typography>
-                <Stack spacing={1}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox checked={showUI} onChange={(e) => setShowUI(e.target.checked)} disabled={isScanning} />
-                    }
-                    label="Show Scanner UI"
-                  />
-                  <FormControlLabel
-                    control={
-                      <Checkbox checked={useADF} onChange={(e) => setUseADF(e.target.checked)} disabled={isScanning} />
-                    }
-                    label="Use Document Feeder"
-                  />
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={useDuplex}
-                        onChange={(e) => setUseDuplex(e.target.checked)}
-                        disabled={isScanning}
-                      />
-                    }
-                    label="Duplex (Both Sides)"
-                  />
-                </Stack>
-              </Box>
-
-              {/* File Name */}
-              <Box>
-                <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
-                  File Name
-                </Typography>
-                <TextField
-                  fullWidth
-                  value={fileName}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFileName(e.target.value)}
-                  placeholder="Enter file name"
-                  required
-                  error={Boolean(fileNameError)}
-                  helperText={fileNameError ?? 'Do not include .pdf extension'}
-                  disabled={isScanning}
-                />
-              </Box>
-
-              {/* Scan Button */}
-              <Button
-                variant="contained"
-                onClick={handleScan}
-                disabled={!currentScanner || isScanning || scanners.length === 0}
-                startIcon={isScanning ? <CircularProgress size={20} /> : <ScannerIcon />}
-                fullWidth
-                size="large"
-              >
-                {isScanning ? 'Scanning...' : 'Scan Document'}
-              </Button>
-            </Box>
-
-            {/* Right Column: Viewer and Image Controls */}
-            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {/* Viewer */}
-              <Box
-                sx={{
-                  border: '1px solid',
-                  borderColor: 'divider',
-                  borderRadius: 1,
-                  minHeight: 500,
-                  position: 'relative',
-                  backgroundColor: '#f5f5f5',
-                  overflow: 'hidden',
-                }}
-              >
-                <div id={SCANNER_CONTAINER_ID} style={{ width: '100%', height: '500px' }} />
-                {imageCount > 0 && (
-                  <Typography
-                    sx={{
-                      position: 'absolute',
-                      top: 8,
-                      right: 8,
-                      backgroundColor: 'primary.main',
-                      color: 'white',
-                      padding: '4px 12px',
-                      borderRadius: 1,
-                      fontSize: '0.875rem',
-                      fontWeight: 600,
-                    }}
-                  >
-                    {imageCount} {imageCount === 1 ? 'image' : 'images'}
-                  </Typography>
-                )}
-              </Box>
-
-              {/* Image Editing Tools */}
-              <Box>
-                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                  <Tooltip title="Rotate Left 90°">
-                    <span>
-                      <IconButton
-                        onClick={rotateLeft}
-                        size="small"
-                        disabled={imageCount === 0}
-                        sx={{ border: '1px solid', borderColor: 'divider' }}
-                      >
-                        <Rotate90DegreesCcwIcon />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip title="Rotate Right 90°">
-                    <span>
-                      <IconButton
-                        onClick={rotateRight}
-                        size="small"
-                        disabled={imageCount === 0}
-                        sx={{ border: '1px solid', borderColor: 'divider' }}
-                      >
-                        <Rotate90DegreesCwIcon />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip title="Rotate 180°">
-                    <span>
-                      <IconButton
-                        onClick={rotate180}
-                        size="small"
-                        disabled={imageCount === 0}
-                        sx={{ border: '1px solid', borderColor: 'divider' }}
-                      >
-                        <Rotate90DegreesCwIcon sx={{ transform: 'rotate(180deg)' }} />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip title="Flip Vertical">
-                    <span>
-                      <IconButton
-                        onClick={flipVertical}
-                        size="small"
-                        disabled={imageCount === 0}
-                        sx={{ border: '1px solid', borderColor: 'divider' }}
-                      >
-                        <FlipIcon />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip title="Mirror (Flip Horizontal)">
-                    <span>
-                      <IconButton
-                        onClick={mirror}
-                        size="small"
-                        disabled={imageCount === 0}
-                        sx={{ border: '1px solid', borderColor: 'divider' }}
-                      >
-                        <SwapHorizIcon />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip
-                    title={
-                      selectedZone
-                        ? 'Crop to Selected Area'
-                        : 'Select area on image first (click and drag on the image to create a selection rectangle)'
-                    }
-                  >
-                    <span>
-                      <IconButton
-                        onClick={crop}
-                        size="small"
-                        disabled={!selectedZone}
-                        sx={{ border: '1px solid', borderColor: selectedZone ? 'primary.main' : 'divider' }}
-                        color={selectedZone ? 'primary' : 'default'}
-                      >
-                        <CropIcon />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                  <Tooltip title="Delete Current Image">
-                    <span>
-                      <IconButton
-                        onClick={removeCurrentImage}
-                        size="small"
-                        disabled={imageCount === 0}
-                        color={imageCount > 0 ? 'error' : 'default'}
-                        sx={{ border: '1px solid', borderColor: imageCount > 0 ? 'error.main' : 'divider' }}
-                      >
-                        <DeleteIcon />
-                      </IconButton>
-                    </span>
+                      <RefreshIcon />
+                    </IconButton>
                   </Tooltip>
                 </Box>
+
+                <FormControl fullWidth>
+                  <InputLabel>Color Mode</InputLabel>
+                  <Select
+                    value={pixelType}
+                    onChange={(e) => setPixelType(Number(e.target.value))}
+                    label="Color Mode"
+                    disabled={isScanning}
+                  >
+                    <MenuItem value={0}>Black & White</MenuItem>
+                    <MenuItem value={1}>Grayscale</MenuItem>
+                    <MenuItem value={2}>Color</MenuItem>
+                  </Select>
+                </FormControl>
+
+                <FormControl fullWidth>
+                  <InputLabel>Resolution</InputLabel>
+                  <Select
+                    value={resolution}
+                    onChange={(e) => setResolution(Number(e.target.value))}
+                    label="Resolution"
+                    disabled={isScanning}
+                  >
+                    <MenuItem value={100}>100 DPI</MenuItem>
+                    <MenuItem value={200}>200 DPI</MenuItem>
+                    <MenuItem value={300}>300 DPI</MenuItem>
+                    <MenuItem value={600}>600 DPI</MenuItem>
+                  </Select>
+                </FormControl>
+              </Stack>
+            </Box>
+
+            {/* Scanner Options */}
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
+                Options
+              </Typography>
+              <Stack spacing={1}>
+                <FormControlLabel
+                  control={
+                    <Checkbox checked={showUI} onChange={(e) => setShowUI(e.target.checked)} disabled={isScanning} />
+                  }
+                  label="Show Scanner UI"
+                />
+                <FormControlLabel
+                  control={
+                    <Checkbox checked={useADF} onChange={(e) => setUseADF(e.target.checked)} disabled={isScanning} />
+                  }
+                  label="Use Document Feeder"
+                />
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={useDuplex}
+                      onChange={(e) => setUseDuplex(e.target.checked)}
+                      disabled={isScanning}
+                    />
+                  }
+                  label="Duplex (Both Sides)"
+                />
+              </Stack>
+            </Box>
+
+            {/* File Name */}
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 600 }}>
+                File Name
+              </Typography>
+              <TextField
+                fullWidth
+                value={fileName}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFileName(e.target.value)}
+                placeholder="Enter file name"
+                required
+                error={Boolean(fileNameError)}
+                helperText={fileNameError ?? 'Do not include .pdf extension'}
+                disabled={isScanning}
+              />
+            </Box>
+
+            {/* Scan Button */}
+            <Button
+              variant="contained"
+              onClick={handleScan}
+              disabled={!currentScanner || isScanning || scanners.length === 0}
+              startIcon={isScanning ? <CircularProgress size={20} /> : <ScannerIcon />}
+              fullWidth
+              size="large"
+            >
+              {isScanning ? 'Scanning...' : 'Scan Document'}
+            </Button>
+            {saveAttempted && imageCount === 0 && (
+              <Typography color="error" variant="body2" sx={{ mt: -2 }}>
+                Scan at least one page
+              </Typography>
+            )}
+          </Box>
+
+          {/* Right Column: Viewer and Image Controls */}
+          <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {/* Viewer */}
+            <Box
+              sx={{
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: 1,
+                minHeight: 500,
+                position: 'relative',
+                backgroundColor: '#f5f5f5',
+                overflow: 'hidden',
+              }}
+            >
+              <div id={SCANNER_CONTAINER_ID} style={{ width: '100%', height: '500px' }} />
+              {imageCount > 0 && (
+                <Typography
+                  sx={{
+                    position: 'absolute',
+                    top: 8,
+                    right: 8,
+                    backgroundColor: 'primary.main',
+                    color: 'white',
+                    padding: '4px 12px',
+                    borderRadius: 1,
+                    fontSize: '0.875rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  {imageCount} {imageCount === 1 ? 'image' : 'images'}
+                </Typography>
+              )}
+            </Box>
+
+            {/* Image Editing Tools */}
+            <Box>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                <Tooltip title="Rotate Left 90°">
+                  <span>
+                    <IconButton
+                      onClick={rotateLeft}
+                      size="small"
+                      disabled={imageCount === 0}
+                      sx={{ border: '1px solid', borderColor: 'divider' }}
+                    >
+                      <Rotate90DegreesCcwIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Rotate Right 90°">
+                  <span>
+                    <IconButton
+                      onClick={rotateRight}
+                      size="small"
+                      disabled={imageCount === 0}
+                      sx={{ border: '1px solid', borderColor: 'divider' }}
+                    >
+                      <Rotate90DegreesCwIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Rotate 180°">
+                  <span>
+                    <IconButton
+                      onClick={rotate180}
+                      size="small"
+                      disabled={imageCount === 0}
+                      sx={{ border: '1px solid', borderColor: 'divider' }}
+                    >
+                      <Rotate90DegreesCwIcon sx={{ transform: 'rotate(180deg)' }} />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Flip Vertical">
+                  <span>
+                    <IconButton
+                      onClick={flipVertical}
+                      size="small"
+                      disabled={imageCount === 0}
+                      sx={{ border: '1px solid', borderColor: 'divider' }}
+                    >
+                      <FlipIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Mirror (Flip Horizontal)">
+                  <span>
+                    <IconButton
+                      onClick={mirror}
+                      size="small"
+                      disabled={imageCount === 0}
+                      sx={{ border: '1px solid', borderColor: 'divider' }}
+                    >
+                      <SwapHorizIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip
+                  title={
+                    selectedZone
+                      ? 'Crop to Selected Area'
+                      : 'Select area on image first (click and drag on the image to create a selection rectangle)'
+                  }
+                >
+                  <span>
+                    <IconButton
+                      onClick={crop}
+                      size="small"
+                      disabled={!selectedZone}
+                      sx={{ border: '1px solid', borderColor: selectedZone ? 'primary.main' : 'divider' }}
+                      color={selectedZone ? 'primary' : 'default'}
+                    >
+                      <CropIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Delete Current Image">
+                  <span>
+                    <IconButton
+                      onClick={removeCurrentImage}
+                      size="small"
+                      disabled={imageCount === 0}
+                      color={imageCount > 0 ? 'error' : 'default'}
+                      sx={{ border: '1px solid', borderColor: imageCount > 0 ? 'error.main' : 'divider' }}
+                    >
+                      <DeleteIcon />
+                    </IconButton>
+                  </span>
+                </Tooltip>
               </Box>
             </Box>
           </Box>
-
-          {/* Action Buttons */}
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
-            <Button onClick={handleCancel} variant="outlined" sx={{ borderRadius: '50px', textTransform: 'none' }}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSaveAndClose}
-              variant="contained"
-              loading={isSaving}
-              disabled={imageCount === 0 || isScanning || Boolean(fileNameError)}
-              sx={{ borderRadius: '50px', textTransform: 'none' }}
-            >
-              Save {imageCount > 0 && `(${imageCount})`}
-            </Button>
-          </Box>
-        </Stack>
-      </DialogContent>
-    </Dialog>
+        </Box>
+      </Stack>
+    </AppDialog>
   );
 };

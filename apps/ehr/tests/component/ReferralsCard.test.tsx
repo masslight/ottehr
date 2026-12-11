@@ -1069,7 +1069,10 @@ describe('ReferralsCard: closing a referral', () => {
     await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
     await user.click(screen.getByTestId(dataTestIds.referrals.closeButton));
     const dialog = await screen.findByTestId(dataTestIds.referrals.closeDialog);
-    expect(within(dialog).getByTestId(dataTestIds.dialog.proceedButton)).toBeDisabled();
+    // Close Referral stays enabled; without a reason it says what is missing instead of closing.
+    await user.click(within(dialog).getByTestId(dataTestIds.dialog.proceedButton));
+    expect(await within(dialog).findByText('Select a reason')).toBeInTheDocument();
+    expect(api.updateReferralStatus).not.toHaveBeenCalled();
 
     await user.click(within(within(dialog).getByTestId(dataTestIds.referrals.closeReason)).getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: 'Patient seen' }));

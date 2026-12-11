@@ -1,0 +1,57 @@
+{
+  "id": "telemed-admin/QuestionnaireTestDialog",
+  "status": "ok",
+  "title": "Test questionnaire (patient preview)",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/questionnaires/components/QuestionnaireTestDialog.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Admin → Questionnaires → builder / read-only view → Test",
+  "notes": "Shown on page 1 of a two-page mock questionnaire.",
+  "shot": "telemed-admin__QuestionnaireTestDialog.png",
+  "full": "telemed-admin__QuestionnaireTestDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 697,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Test form",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Continue",
+        "variant": "contained",
+        "color": "Secondary",
+        "inActions": false,
+        "radius": "50px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 29,
+        "x": 669
+      }
+    ]
+  },
+  "unmatched": []
+}

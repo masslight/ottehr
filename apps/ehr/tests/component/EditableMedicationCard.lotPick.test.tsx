@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DateTime, Settings } from 'luxon';
 import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
@@ -106,14 +106,6 @@ vi.mock('../../src/features/admin/inventory/inventory.queries', () => ({
     return { data: [lotWithoutManufacturer] };
   },
 }));
-vi.mock('../../src/features/visits/in-person/components/InPersonModal', () => ({
-  InPersonModal: ({ open, title, handleConfirm, entity }: any) =>
-    open ? (
-      <div role="dialog" aria-label={title}>
-        {entity && <button onClick={() => handleConfirm(entity)}>Confirm</button>}
-      </div>
-    ) : null,
-}));
 vi.mock('../../src/features/visits/in-person/hooks/useMedicationHistory', () => ({
   useMedicationHistory: () => ({ isLoading: false, medicationHistory: [], refetchHistory: vi.fn() }),
 }));
@@ -164,14 +156,14 @@ vi.mock('../../src/features/visits/in-person/hooks/useMedicationManagement', () 
 
 const saveAsAdministered = async (user: ReturnType<typeof userEvent.setup>): Promise<Record<string, unknown>> => {
   await user.click(screen.getByTestId(dataTestIds.inHouseMedicationsPage.administeredButton));
-  await user.click(await screen.findByRole('button', { name: 'Confirm' }));
+  await user.click(await screen.findByTestId(dataTestIds.dialog.proceedButton));
   await waitFor(() => expect(updateMedication).toHaveBeenCalledTimes(1));
   return JSON.parse(JSON.stringify(updateMedication.mock.calls[0][0])).orderData;
 };
 
 const dialogShownOnAdministering = async (user: ReturnType<typeof userEvent.setup>): Promise<string | null> => {
   await user.click(screen.getByTestId(dataTestIds.inHouseMedicationsPage.administeredButton));
-  return (await screen.findByRole('dialog')).getAttribute('aria-label');
+  return within(await screen.findByRole('dialog')).getByRole('heading').textContent;
 };
 
 describe('EditableMedicationCard - the inventory lot sent with a saved order', () => {
@@ -237,7 +229,7 @@ describe('EditableMedicationCard - picking an inventory lot on a saved order', (
 
     await user.click(screen.getByRole('button', { name: 'Pick B456' }));
     await user.click(screen.getByTestId(dataTestIds.inHouseMedicationsPage.administeredButton));
-    await user.click(await screen.findByRole('button', { name: 'Confirm' }));
+    await user.click(await screen.findByTestId(dataTestIds.dialog.proceedButton));
 
     await waitFor(() => expect(updateMedication).toHaveBeenCalledTimes(1));
     const sent = JSON.parse(JSON.stringify(updateMedication.mock.calls[0][0]));
@@ -306,7 +298,7 @@ describe('EditableMedicationCard - expired lot warning', () => {
         medication={{ ...savedOrder, effectiveDateTime: daysAgo(10).toISO()!, expDate: daysAgo(5).toISODate()! }}
       />
     );
-    expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Medication Administered');
+    expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Medication administered');
   });
 
   it('warns when editing an administration whose lot had already expired when it was given', async () => {
@@ -316,7 +308,7 @@ describe('EditableMedicationCard - expired lot warning', () => {
         medication={{ ...savedOrder, effectiveDateTime: daysAgo(3).toISO()!, expDate: daysAgo(5).toISODate()! }}
       />
     );
-    expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Expired Lot');
+    expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Expired lot');
   });
 
   it('does not warn when the administration is backdated to before the lot expired', async () => {
@@ -329,14 +321,14 @@ describe('EditableMedicationCard - expired lot warning', () => {
     await user.clear(givenAt);
     await user.type(givenAt, daysAgo(2).toISO()!);
 
-    expect(await dialogShownOnAdministering(user)).toBe('Medication Administered');
+    expect(await dialogShownOnAdministering(user)).toBe('Medication administered');
   });
 
   it('warns when administering now with a lot that expired yesterday', async () => {
     render(
       <EditableMedicationCard type="dispense" medication={{ ...pendingOrder, expDate: daysAgo(1).toISODate()! }} />
     );
-    expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Expired Lot');
+    expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Expired lot');
   });
 
   it("compares the expiration with the administration's day in the user's time zone", async () => {
@@ -349,7 +341,7 @@ describe('EditableMedicationCard - expired lot warning', () => {
           medication={{ ...savedOrder, effectiveDateTime: '2026-11-10T02:00:00.000Z', expDate: '2026-11-09' }}
         />
       );
-      expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Medication Administered');
+      expect(await dialogShownOnAdministering(userEvent.setup())).toBe('Medication administered');
     } finally {
       Settings.defaultZone = zone;
     }

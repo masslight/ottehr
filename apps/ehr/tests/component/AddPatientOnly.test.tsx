@@ -213,7 +213,7 @@ describe('Add Patient: a patient without a visit', () => {
       await screen.findByText('Patient may already exist');
 
       await user.click(screen.getByRole('radio'));
-      await user.click(screen.getByRole('button', { name: 'Use existing patient' }));
+      await user.click(screen.getByRole('button', { name: 'Use Existing Patient' }));
 
       expect(navigateMock).toHaveBeenCalledWith('/patient/dup-1');
       expect(createPatient).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe('Add Patient: a patient without a visit', () => {
       await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
       await screen.findByText('Patient may already exist');
 
-      await user.click(screen.getByRole('button', { name: 'This is a different person' }));
+      await user.click(screen.getByRole('button', { name: 'Continue as New Patient' }));
 
       await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/patient/new-patient/info'));
       expect(createPatient).toHaveBeenCalledTimes(1);
@@ -269,7 +269,7 @@ describe('Add Patient: a patient without a visit', () => {
       expect(await screen.findByText("Couldn't check for existing patients")).toBeVisible();
       expect(createPatient).not.toHaveBeenCalled();
 
-      await user.click(screen.getByRole('button', { name: 'Continue without checking' }));
+      await user.click(screen.getByRole('button', { name: 'Continue Without Checking' }));
       await waitFor(() => expect(createPatient).toHaveBeenCalledTimes(1));
     }, 10000);
 
@@ -282,7 +282,7 @@ describe('Add Patient: a patient without a visit', () => {
       await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
       await screen.findByText("Couldn't check for existing patients");
 
-      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await user.click(screen.getByRole('button', { name: 'Try Again' }));
 
       await waitFor(() => expect(createPatient).toHaveBeenCalledTimes(1));
       expect(checkDuplicatePatients).toHaveBeenCalledTimes(2);

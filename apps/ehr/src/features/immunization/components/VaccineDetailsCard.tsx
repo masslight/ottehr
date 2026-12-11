@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AccordionCard } from 'src/components/AccordionCard';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { Sentence } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { ButtonRounded } from 'src/features/visits/in-person/components/RoundedButton';
@@ -225,17 +225,17 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
                   >
                     Delete Order
                   </Button>
-                  <CustomDialog
+                  <AppDialog
+                    variant="destructive"
                     open={isDeleteDialogOpen}
-                    handleClose={() => setIsDeleteDialogOpen(false)}
+                    onClose={() => setIsDeleteDialogOpen(false)}
                     title="Delete immunization order"
-                    description="Are you sure you want to delete the immunization order?"
-                    closeButtonText="Cancel"
-                    closeButton={false}
-                    handleConfirm={handleDeleteOrder}
-                    confirmText={isDeleting ? 'Deleting...' : 'Delete'}
-                    confirmLoading={isDeleting}
-                  />
+                    primary={{ label: 'Delete Order', onClick: handleDeleteOrder, loading: isDeleting }}
+                  >
+                    <span data-testid={dataTestIds.dialog.message}>
+                      Are you sure you want to delete the immunization order?
+                    </span>
+                  </AppDialog>
                 </>
               )}
             </Stack>

@@ -102,7 +102,7 @@ describe('ActionLogsTable', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Revoke' }));
     expect(await screen.findByText(/The link emailed to olivia@example.com will stop opening/)).toBeVisible();
-    await user.click(screen.getAllByRole('button', { name: 'Revoke' }).at(-1)!);
+    await user.click(screen.getByRole('button', { name: 'Revoke Link' }));
 
     await waitFor(() =>
       expect(mockRevokeActionLog).toHaveBeenCalledWith(expect.anything(), { attemptId: emailLog.attemptId })
@@ -145,7 +145,7 @@ describe('ActionLogsTable', () => {
     const user = userEvent.setup();
     render(<ActionLogsTable channel="fax" />, { wrapper: createWrapper() });
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Resend Fax')).toBeVisible();
+    expect(await screen.findByText('Resend fax')).toBeVisible();
     expect(screen.getByText('Resend fax to Dr. Green to the original fax number: (111) 222-3333.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Resend' }));
     await waitFor(() =>
@@ -171,7 +171,7 @@ describe('ActionLogsTable', () => {
     expect(mockRetryActionLog).toHaveBeenCalledTimes(1);
     expect(resend).toBeDisabled();
     resolveRetry?.({ attemptId: 'e2e6b8f0-0000-0000-0000-000000000012' });
-    await waitFor(() => expect(screen.queryByText('Resend Fax')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Resend fax')).toBeNull());
   });
 
   it('renders email addresses without phone formatting and dashes out unknown recipients', async () => {

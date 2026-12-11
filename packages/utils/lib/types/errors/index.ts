@@ -82,6 +82,7 @@ export enum APIErrorCode {
   FORM_TEMPLATE_CERTIFIED = 4414,
   FORM_TEMPLATE_DYNAMIC_XFA = 4415,
   FORM_TEMPLATE_UNREADABLE = 4416,
+  OCR_SOURCE_IMAGE_UNAVAILABLE = 4417,
 
   // 45xx
   STRIPE_PAYMENT_ERROR_GENERIC = 4500,
@@ -754,6 +755,17 @@ export const MANAGED_QUESTIONNAIRE_ERROR = (message: string): APIError => {
 };
 
 /** Insurance-card image processing failure (download / rotate / re-store) — a server-side 500, not bad input. */
+/**
+ * The image an OCR endpoint was asked to read can't be used: storage refused or no longer has the
+ * object (4xx), or it is empty. A permanent condition of the input, so it is a 422 the caller can act
+ * on rather than a 500 that reads as a server fault and pages on-call.
+ */
+export const OCR_SOURCE_IMAGE_UNAVAILABLE_ERROR = (reason: string): APIError => ({
+  code: APIErrorCode.OCR_SOURCE_IMAGE_UNAVAILABLE,
+  message: `The image could not be read for text extraction: ${reason}`,
+  statusCode: 422,
+});
+
 export const INSURANCE_CARD_IMAGE_ERROR = (message: string): APIError => {
   return {
     code: APIErrorCode.INSURANCE_CARD_IMAGE_GENERAL,

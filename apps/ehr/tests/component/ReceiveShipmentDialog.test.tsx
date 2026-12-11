@@ -436,7 +436,7 @@ describe('Receive Shipment dialog', () => {
       await user.click(screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton));
       expect(await screen.findByText('Receive an expired lot?')).toBeInTheDocument();
       expect(screen.getByText('This lot expired on 01/01/2020.')).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Change date' }));
+      await user.click(screen.getByRole('button', { name: 'Change Date' }));
       expect(receiveMedicationShipment).not.toHaveBeenCalled();
 
       await user.click(screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton));

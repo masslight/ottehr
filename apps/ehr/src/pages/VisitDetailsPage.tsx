@@ -49,9 +49,8 @@ import {
 import CardThumbnail from 'src/components/CardThumbnail';
 import { CustomFormCard } from 'src/components/CustomFormCard';
 import ActivityLogDialog from 'src/components/dialogs/ActivityLogDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import CancellationReasonDialog from 'src/components/dialogs/CancellationReasonDialog';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
-import DeleteDialog from 'src/components/dialogs/DeleteDialog';
 import { EditFormResponseDialog } from 'src/components/dialogs/EditFormResponseDialog';
 import EditPatientInfoDialog from 'src/components/dialogs/EditPatientInfoDialog';
 import ReportIssueDialog from 'src/components/dialogs/ReportIssueDialog';
@@ -206,9 +205,9 @@ const dialogTitleFromType = (type: EditDialogConfig['type']): string => {
     case 'reason-for-visit':
       return "Please enter patient's reason for today's visit";
     case 'nlg':
-      return "Please enter patient's Authorized Non-Legal Guardians";
+      return "Please enter patient's authorized non-legal guardians";
     case 'service-category':
-      return 'Please select Service Category';
+      return 'Please select service category';
     default:
       return '';
   }
@@ -617,8 +616,8 @@ export default function VisitDetailsPage(): ReactElement {
         serviceCategory: editDialogConfig.values.serviceCategory,
       };
     } else {
-      // type === reason-for-visit; "Other" persists the free text as the reason. The Update button is
-      // disabled while that text is blank/whitespace (see submitDisabled), so it's non-empty here.
+      // type === reason-for-visit; "Other" persists the free text as the reason. The dialog does not
+      // submit while that text is blank/whitespace (see submitDisabled), so it's non-empty here.
       const { reasonForVisit: selectedReason, otherReason, additionalDetails: details } = editDialogConfig.values;
       const isOther = selectedReason === SCHEDULED_FOLLOWUP_OTHER_REASON;
       bookingDetails = {
@@ -1448,21 +1447,29 @@ export default function VisitDetailsPage(): ReactElement {
                   >
                     Move to next
                   </Button>
-                  <CustomDialog
+                  <AppDialog
+                    variant="confirm"
                     open={hopQueueDialogOpen}
-                    handleClose={() => {
+                    onClose={() => {
                       setErrors(({ hopError: _hopError, ...rest }) => rest);
                       setHopQueueDialogOpen(false);
                     }}
-                    closeButton={false}
                     title="Move to next"
-                    description={`Are you sure you want to move ${patient?.name?.[0]?.family}, ${patient?.name?.[0]?.given?.[0]} to next?`}
-                    closeButtonText="Cancel"
-                    handleConfirm={() => hopInQueueMutation.mutate()}
-                    confirmText="Move to next"
-                    confirmLoading={hopInQueueMutation.isPending}
-                    error={errors?.hopError}
-                  />
+                    primary={{
+                      label: 'Move to Next',
+                      onClick: () => hopInQueueMutation.mutate(),
+                      loading: hopInQueueMutation.isPending,
+                    }}
+                  >
+                    <span data-testid={dataTestIds.dialog.message}>
+                      {`Are you sure you want to move ${patient?.name?.[0]?.family}, ${patient?.name?.[0]?.given?.[0]} to next?`}
+                    </span>
+                    {errors?.hopError && (
+                      <Typography color="error" variant="body2" mt={1}>
+                        {errors.hopError}
+                      </Typography>
+                    )}
+                  </AppDialog>
                 </>
               ) : null}
             </Grid>
@@ -1913,6 +1920,7 @@ export default function VisitDetailsPage(): ReactElement {
             editDialogConfig.values.reasonForVisit === SCHEDULED_FOLLOWUP_OTHER_REASON &&
             !(editDialogConfig.values.otherReason ?? '').trim()
           }
+          submitDisabledMessage="Enter the reason for the visit"
           error={bookingDetailsMutation.isError}
           errorMessage={bookingDetailsMutation.error?.message}
           loading={bookingDetailsMutation.isPending || visitDetailsAreRefreshing}
@@ -1964,39 +1972,18 @@ export default function VisitDetailsPage(): ReactElement {
           outputFormat="png"
           onScanComplete={handleScanComplete}
         />
-        <CustomDialog
+        <AppDialog
+          variant="confirm"
           open={Boolean(pendingSave)}
-          handleClose={handleCancelPendingSave}
+          onClose={handleCancelPendingSave}
           title={CONSENT_REMINDER_TITLE}
-          description={
-            <Typography variant="body2" data-testid={dataTestIds.dialog.message}>
-              {CONSENT_REMINDER_MESSAGE}
-            </Typography>
-          }
-          dataTestId={dataTestIds.visitDetailsPage.consentReminderDialog}
-          maxWidth="xs"
-          fullWidth
-          actions={
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-              <Button
-                variant="outlined"
-                onClick={handleCancelPendingSave}
-                disabled={pendingSaveIsRunning}
-                data-testid={dataTestIds.dialog.cancelButton}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="contained"
-                onClick={handleConfirmPendingSave}
-                loading={pendingSaveIsRunning}
-                data-testid={dataTestIds.dialog.proceedButton}
-              >
-                Save
-              </Button>
-            </Box>
-          }
-        />
+          data-testid={dataTestIds.visitDetailsPage.consentReminderDialog}
+          primary={{ label: 'Save', onClick: handleConfirmPendingSave, loading: pendingSaveIsRunning }}
+        >
+          <Typography variant="body2" data-testid={dataTestIds.dialog.message}>
+            {CONSENT_REMINDER_MESSAGE}
+          </Typography>
+        </AppDialog>
         {appointmentID && (
           <SendFormDialog
             open={sendFormDialogOpen}
@@ -2018,18 +2005,17 @@ export default function VisitDetailsPage(): ReactElement {
             }}
           />
         )}
-        <DeleteDialog
+        <AppDialog
+          variant="destructive"
           open={Boolean(formToDelete)}
+          onClose={() => setFormToDelete(undefined)}
           title="Delete form?"
-          description={`"${
+          primary={{ label: 'Delete Form', onClick: () => void handleDeleteForm(), loading: deletingForm }}
+        >
+          {`"${
             formToDelete?.questionnaireTitle ?? 'This form'
           }" and the answers submitted on it will no longer show on this visit.`}
-          closeButtonText="Cancel"
-          handleClose={() => setFormToDelete(undefined)}
-          deleteButtonText="Delete"
-          handleDelete={() => void handleDeleteForm()}
-          loadingDelete={deletingForm}
-        />
+        </AppDialog>
       </>
     </PageContainer>
   );

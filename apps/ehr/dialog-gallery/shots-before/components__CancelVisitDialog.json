@@ -1,0 +1,76 @@
+{
+  "id": "components/CancelVisitDialog",
+  "status": "ok",
+  "title": "Cancel visit",
+  "source": "apps/ehr/src/components/CancelVisitDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Telemed appointment → cancel visit",
+  "route": "/telemed/appointments/appt-1",
+  "routePath": "/telemed/appointments/:id",
+  "shot": "components__CancelVisitDialog.png",
+  "full": "components__CancelVisitDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 237,
+      "padding": "8px",
+      "radius": "4px",
+      "maxWidth": "none",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Cancellation reason",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-start",
+      "padding": "8px",
+      "labels": [
+        "Cancel visit",
+        "Keep"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel visit",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Keep",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 150
+      }
+    ]
+  },
+  "unmatched": []
+}

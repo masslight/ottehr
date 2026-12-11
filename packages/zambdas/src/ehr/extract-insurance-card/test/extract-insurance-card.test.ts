@@ -389,18 +389,30 @@ describe('extract-insurance-card handler', () => {
     expect(invokeChatbotVertexAI).not.toHaveBeenCalled();
   });
 
-  it('propagates a retryable error (not a 200 no-op) when the card image fails to download', async () => {
-    // A download failure is often transient (network blip, presigned url race); returning 200
-    // would tell the caller "handled" and permanently strand the card unprocessed, so this must
-    // surface as a non-200 a retrying caller can act on.
+  it('propagates a retryable 500 (not a 200 no-op) when the card image download fails transiently', async () => {
+    // A 5xx/network download failure is often transient; returning 200 would tell the caller
+    // "handled" and permanently strand the card unprocessed, so this must surface as a non-200.
+    const docRef = makeDocRef();
+    setupHappyMocks(docRef);
+    fetchMock.mockResolvedValue({ ok: false, status: 503, headers: { get: () => null } });
+
+    const result = await invokeHandler(makeInput(docRef));
+
+    expect(result.statusCode).toBe(500);
+    expect(captureException).toHaveBeenCalled();
+    expect(invokeChatbotVertexAI).not.toHaveBeenCalled();
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it('returns a 422 (not a 500, no Sentry report) when storage permanently rejects the card image with 403', async () => {
     const docRef = makeDocRef();
     setupHappyMocks(docRef);
     fetchMock.mockResolvedValue({ ok: false, status: 403, headers: { get: () => null } });
 
     const result = await invokeHandler(makeInput(docRef));
 
-    expect(result.statusCode).toBe(500);
-    expect(captureException).toHaveBeenCalled();
+    expect(result.statusCode).toBe(422);
+    expect(captureException).not.toHaveBeenCalled();
     expect(invokeChatbotVertexAI).not.toHaveBeenCalled();
     expect(mockPatch).not.toHaveBeenCalled();
   });

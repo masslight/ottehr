@@ -34,6 +34,7 @@ const FEATURE_FLAGS_DATA: FeatureFlagsConfig = {
   customOrganizationsEnabled: false,
   // OFF in core: each practice turns eRx (Surescripts) on in its own config when it moves.
   surescriptsErxEnabled: false,
+  unsolicitedResultsInboxEnabled: false,
 };
 
 export const FEATURE_FLAGS_CONFIG = Object.freeze(FeatureFlagsConfigSchema.parse(FEATURE_FLAGS_DATA));
