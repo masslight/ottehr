@@ -9,6 +9,7 @@ import { useEnrollSurescriptsWithToast } from '../../../shared/hooks/useEnrollSu
 import { useErxSavedForm, useSaveErxForm } from '../../../shared/hooks/useErxSavedForm';
 import { useAppointmentData } from '../../../shared/stores/appointment/appointment.store';
 import { OrderPrescriptionForm } from './OrderPrescriptionForm';
+import { PrescriptionTable } from './PrescriptionTable';
 
 export const ERXSurescriptsBody: FC = () => {
   const { data: enrollment, isLoading, error } = useCheckSurescriptsEnrollment();
@@ -35,13 +36,16 @@ export const ERXSurescriptsBody: FC = () => {
           )}
         </>
       )}
-      {/* Someone not enrolled fills the form in for a provider to send (requirement 53a). */}
+      {/* Someone not enrolled fills the form in for a provider to send (requirement 53a), without the table. */}
       {enrollment && !savedForm.isLoading && (
-        <OrderPrescriptionForm
-          notEnrolled={!enrollment.registered}
-          saved={savedForm.data?.saved}
-          onSaveForm={saveForm}
-        />
+        <>
+          <OrderPrescriptionForm
+            notEnrolled={!enrollment.registered}
+            saved={savedForm.data?.saved}
+            onSaveForm={saveForm}
+          />
+          {enrollment.registered && <PrescriptionTable />}
+        </>
       )}
     </Stack>
   );

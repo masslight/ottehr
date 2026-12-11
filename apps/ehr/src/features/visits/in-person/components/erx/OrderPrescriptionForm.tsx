@@ -2,7 +2,7 @@ import { Add } from '@mui/icons-material';
 import { Box, Button, Divider, FormHelperText, Stack, Tooltip, Typography, useTheme } from '@mui/material';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { FC, useState } from 'react';
+import { FC, useEffect, useRef, useState } from 'react';
 import { createPrescriptionQuickPick } from 'src/api/api';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { RoundedButton } from 'src/components/RoundedButton';
@@ -10,6 +10,7 @@ import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { useMergedPrescriptionQuickPicks, useMergedPrescriptionSetQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { getFirstName } from 'utils/lib/fhir/patient';
+import { directoryPharmacyToResult } from 'utils/lib/helpers/erx-pharmacy-match';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import {
@@ -28,7 +29,7 @@ import { AllergiesContainer } from '../../../shared/components/review-tab/compon
 import { MedicationsContainer } from '../../../shared/components/review-tab/components/MedicationsContainer';
 import { useChartData } from '../../../shared/hooks/useChartData';
 import { useChartSection } from '../../../shared/hooks/useChartSection';
-import { usePreferredPharmacy } from '../../../shared/hooks/useErxPharmacies';
+import { usePharmaciesByNcpdpId, usePreferredPharmacy } from '../../../shared/hooks/useErxPharmacies';
 import { useGetAppointmentAccessibility } from '../../../shared/hooks/useGetAppointmentAccessibility';
 import { useOrderPrescription } from '../../../shared/hooks/useOrderPrescription';
 import { useAppointmentData, useSaveChartData } from '../../../shared/stores/appointment/appointment.store';
@@ -51,6 +52,8 @@ import {
 } from './prescriptionLines';
 import { PrescriptionSentences } from './PrescriptionSentences';
 import { missingSetMembersText, withListedQuickPick, withPrescriptionSet } from './prescriptionSuggestions';
+import { refillLine } from './refillRequest';
+import { useReorderPrescriptionStore } from './reorderPrescription.store';
 import {
   useErxSendDataFailed,
   useErxSendDataLoading,
@@ -76,7 +79,7 @@ interface OrderPrescriptionFormProps {
   onSaveForm?: (form: ErxSavedForm) => Promise<ErxSavedFormResponse>;
 }
 
-/** Why the form's buttons are off on a signed visit. */
+/** Why the form's buttons are off on a signed visit; the Reorder action says the same. */
 const SIGNED = 'The visit is signed';
 
 /** The form as the server saves it: its lines as they are, unfinished ones too (requirement 53c). */
@@ -136,12 +139,48 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
   const preferredPharmacy = preferred && 'several' in preferred ? null : preferred;
   const [pickedPharmacy, setPickedPharmacy] = useState<PharmacySearchResult | null>(saved?.form.pharmacy ?? null);
   const pharmacy = pickedPharmacy ?? preferredPharmacy ?? null;
-  // The pharmacies this visit's prescriptions went to, once each.
+  // The pharmacies this visit's prescriptions went to, once each, named as any of them names it.
   const sentBefore = (plan?.prescribedMedications ?? []).flatMap((item, i, all) =>
     item.pharmacyId && all.findIndex((other) => other.pharmacyId === item.pharmacyId) === i
-      ? [{ ncpdpId: item.pharmacyId }]
+      ? [
+          {
+            ncpdpId: item.pharmacyId,
+            name: all.find((other) => other.pharmacyId === item.pharmacyId && other.pharmacyName)?.pharmacyName,
+          },
+        ]
       : []
   );
+
+  // Reorder on a sent prescription: its line joins the form in place of an untouched one, to go to its pharmacy.
+  const formRef = useRef<HTMLDivElement>(null);
+  const reordered = useReorderPrescriptionStore((state) => state.prescription);
+  const [reorderNcpdpId, setReorderNcpdpId] = useState<string>();
+  const [reorderPharmacy] = usePharmaciesByNcpdpId(reorderNcpdpId ? [reorderNcpdpId] : []);
+  useEffect(() => {
+    if (!reordered) return;
+    useReorderPrescriptionStore.setState({ prescription: undefined });
+    const line = refillLine(reordered, reordered.order?.metadata);
+    setLines((current) => [...current.filter((item) => item.drug || item.medication || item.compound), line]);
+    setReorderNcpdpId(reordered.pharmacyId);
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [reordered]);
+  useEffect(() => {
+    if (!reorderPharmacy || reorderPharmacy.status === 'pending') return;
+    const found = reorderPharmacy.row && directoryPharmacyToResult(reorderPharmacy.row);
+    if (found) {
+      setPickedPharmacy(found);
+      // The form has one pharmacy, so its other lines move too: said only when it had a different one.
+      if (pharmacy && found.ncpdpId !== pharmacy.ncpdpId)
+        enqueueSnackbar(`Pharmacy changed to ${found.name} for every prescription on the form`, { variant: 'warning' });
+    } else
+      enqueueSnackbar(
+        `The original pharmacy can't take e-prescriptions now. ${
+          pharmacy ? `Sending to ${pharmacy.name}.` : 'Pick another pharmacy.'
+        }`,
+        { variant: 'warning' }
+      );
+    setReorderNcpdpId(undefined);
+  }, [reorderPharmacy, pharmacy]);
 
   const [quickPickLineKey, setQuickPickLineKey] = useState<number | null>(null);
   const [quickPickName, setQuickPickName] = useState('');
@@ -321,7 +360,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
 
   return (
     <>
-      <Box sx={{ containerType: 'inline-size' }}>
+      <Box ref={formRef} sx={{ containerType: 'inline-size' }}>
         <Box
           sx={{
             display: 'grid',

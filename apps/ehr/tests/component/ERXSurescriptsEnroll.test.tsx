@@ -35,6 +35,9 @@ vi.mock('../../src/features/visits/in-person/components/erx/OrderPrescriptionFor
     </div>
   ),
 }));
+vi.mock('../../src/features/visits/in-person/components/erx/PrescriptionTable', () => ({
+  PrescriptionTable: () => <div>Ordered prescriptions</div>,
+}));
 
 const renderBody = (): void => {
   render(
@@ -82,7 +85,7 @@ describe('eRx (Surescripts) page: Enroll', () => {
   });
 });
 
-// Requirement 53a: someone not enrolled fills in the form for a provider to send.
+// Requirement 53a: someone not enrolled fills in the form for a provider to send, still without the table.
 describe('eRx (Surescripts) page: saving for the provider', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -90,17 +93,19 @@ describe('eRx (Surescripts) page: saving for the provider', () => {
     mocks.erxSavedForm.mockResolvedValue({ saved: null });
   });
 
-  it('shows the order form to someone not enrolled, to save', async () => {
+  it('shows the order form to someone not enrolled, to save, without the table', async () => {
     mocks.checkPractitionerEnrollment.mockResolvedValue({ registered: false });
     renderBody();
     expect(await screen.findByText('form: not enrolled')).toBeInTheDocument();
     expect(screen.getByText('You are not enrolled in Surescripts e-prescribing.')).toBeInTheDocument();
+    expect(screen.queryByText('Ordered prescriptions')).not.toBeInTheDocument();
   });
 
-  it('shows an enrolled prescriber the form', async () => {
+  it('shows an enrolled prescriber the form and the table', async () => {
     mocks.checkPractitionerEnrollment.mockResolvedValue({ registered: true });
     renderBody();
     expect(await screen.findByText('form: enrolled')).toBeInTheDocument();
+    expect(screen.getByText('Ordered prescriptions')).toBeInTheDocument();
   });
 
   it("opens the form with the visit's saved form, loaded by the visit only", async () => {

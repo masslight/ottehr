@@ -97,6 +97,12 @@ export const DataTableRoot = styled('div')(({ theme }) => {
       '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
     },
     [`& .${classes.rowClickable}`]: { cursor: 'pointer' },
+    // A detail panel spans the row under the one it belongs to, outside the column grid.
+    [`& .${classes.detailPanel}`]: {
+      display: 'block',
+      borderBottom: '1px solid var(--DataTable-borderColor)',
+      '& > td': { display: 'block', padding: 0 },
+    },
 
     [`& .${classes.columnHeader}, & .${classes.cell}`]: {
       display: 'flex',

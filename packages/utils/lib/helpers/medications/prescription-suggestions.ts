@@ -289,6 +289,16 @@ export interface PrescriptionDirections extends PrescriptionStep {
   instructions?: string;
 }
 
+/** What adding a suggestion writes into the prescription: the directions with the picks they came from. */
+export interface SuggestedPrescriptionFields extends PrescriptionDirections {
+  quantityValue: string;
+  /** `''` when the dose form doesn't say (a spray): the prescription keeps the unit it has. */
+  quantityUnit: QuantityUnit | '';
+  daysSupply: string;
+  numberOfRefills: string;
+  patientInstructions: string;
+}
+
 /** The number a dose or duration starts with ("7.5 mL" → 7.5), if any. */
 const leadingNumber = (value: string | undefined): number | undefined => {
   const number = value === undefined ? NaN : parseFloat(value);

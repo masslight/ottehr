@@ -1,6 +1,6 @@
-import { OrderPrescriptionInput } from 'utils/lib/types/api/order-prescription.types';
+import { CancelPrescriptionInput, OrderPrescriptionInput } from 'utils/lib/types/api/order-prescription.types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { enrollPractitioner, orderPrescription } from '../../src/api/api';
+import { cancelPrescription, enrollPractitioner, orderPrescription } from '../../src/api/api';
 
 const ID = '3f2c9a1e-7b4d-4c8e-9f0a-1b2c3d4e5f60';
 
@@ -14,6 +14,7 @@ const refuse = (message: string): void => {
 
 const enroll = (): Promise<unknown> => enrollPractitioner('token', 'practitioner-1', 'location-1');
 const order = (): Promise<unknown> => orderPrescription('token', {} as OrderPrescriptionInput);
+const cancel = (): Promise<unknown> => cancelPrescription('token', {} as CancelPrescriptionInput);
 
 // Claim audit r7, flag 3: staff can't act on eRx v4's own wording or a record id.
 describe('eRx service errors', () => {
@@ -43,6 +44,8 @@ describe('eRx service errors', () => {
         'This visit has no location. Add one to the visit and try again.',
       ],
       [`Location not found: ${ID}`, order, "This visit's location can't be found."],
+      [`MedicationRequest not found: ${ID}`, cancel, "This prescription can't be found."],
+      [`MedicationRequest ${ID} must have a status of active`, cancel, 'This prescription is no longer active.'],
     ];
     for (const [message, call, plain] of cases) {
       refuse(message);
@@ -63,6 +66,8 @@ describe('eRx service errors', () => {
     refuse(`Encounter ${ID} does not belong to patient ${ID.toUpperCase()}`);
     await expect(order()).rejects.toThrow(new Error("The prescription couldn't be sent. Please try again."));
     expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`does not belong to patient`));
+    refuse(`MedicationRequest ${ID} was not sent to Surescripts`);
+    await expect(cancel()).rejects.toThrow(new Error("The cancellation couldn't be sent. Please try again."));
     refuse('Pharmacy rejected the order');
     await expect(order()).rejects.toThrow(new Error('Pharmacy rejected the order'));
   });

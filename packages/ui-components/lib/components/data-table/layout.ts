@@ -1,6 +1,7 @@
 import { DataTableColumn, DataTableDensity } from './types';
 
 export const CHECKBOX_COLUMN_WIDTH = 50;
+export const DETAIL_TOGGLE_COLUMN_WIDTH = 50;
 const DEFAULT_WIDTH = 100;
 const DEFAULT_MIN_WIDTH = 50;
 
