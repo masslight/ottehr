@@ -1,6 +1,8 @@
+import { Patient } from 'fhir/r4b';
 import z from 'zod';
 import { PRESCRIPTION_ROUTES } from '../../helpers/medications/prescription-suggestions';
-import { PrescribedMedicationDTO } from './chart-data/chart-data.types';
+import { PrescribedMedicationDTO, PrescribedMedicationOrderDTO } from './chart-data/chart-data.types';
+import type { CompoundOrder, PrescriptionAllergy, PrescriptionVitals } from './order-prescription.types';
 
 export const GetErxOrdersInputSchema = z.object({
   // Each goes into the search: one encounter id each, and at least one (none would search every visit).
@@ -12,6 +14,166 @@ export type GetErxOrdersInput = z.infer<typeof GetErxOrdersInputSchema>;
 export interface GetErxOrdersResponse {
   orders: PrescribedMedicationDTO[];
 }
+
+// The renewal response's denial and pending reasons, as the eRx service's renewal-response endpoint takes them
+export const RENEWAL_DENIAL_REASONS = [
+  'Patient unknown to the provider',
+  'Patient never under provider care',
+  'Patient no longer under provider care',
+  'Patient has requested refill too soon',
+  'Medication never prescribed for the patient',
+  'Patient should contact provider first',
+  'Fill/Refill not appropriate',
+  'Patient needs appointment',
+  'Prescriber not associated with this practice or location',
+  'Request was or will be responded to by other means',
+  'Medication denied at patient request',
+  'Patient had allergy to requested medication',
+  'Medication has been discontinued',
+] as const;
+
+export const RENEWAL_PENDING_REASONS = [
+  'Patient has an appointment scheduled',
+  'Patient has labs/tests pending',
+  'Provider is unavailable and no one is available to make a decision',
+  'Patient is currently undergoing acute care and a decision is pending resolution',
+  'Provider wishes to delay for reasons not otherwise indicated',
+] as const;
+
+/** What the renewal-response endpoint takes: an approval (the number of fills, 1–99, what the provider changed, which
+ * is either an NDC or a compound, never both, the blanks the new prescription keeps for a re-fill and the patient's
+ * vitals, as order-prescription takes them), a denial or a pending answer; any of them with the patient's allergies. */
+export type RenewalResponseInput = { taskId: string; allergies?: PrescriptionAllergy[] } & (
+  | {
+      decision: 'approve';
+      numberOfRefills: number;
+      note?: string;
+      changes?: {
+        medicationDescription?: string;
+        ndc?: string;
+        compound?: CompoundOrder;
+        quantityValue?: number;
+        quantityUnit?: string;
+        daysSupply?: number;
+        substitutionAllowed?: boolean;
+        patientInstructions?: string;
+        noteToPharmacy?: string;
+      };
+      metadata?: PrescriptionOrderMetadata;
+      vitals?: PrescriptionVitals;
+    }
+  | { decision: 'deny'; reason: (typeof RENEWAL_DENIAL_REASONS)[number]; denialReason?: string }
+  | { decision: 'pending'; reason: (typeof RENEWAL_PENDING_REASONS)[number]; note?: string }
+);
+
+// The change response's denial reasons, as the eRx service's change-response endpoint takes them
+export const CHANGE_DENIAL_REASONS = [
+  'Patient unknown to the provider',
+  'Patient never under provider care',
+  'Patient no longer under provider care',
+  'Medication never prescribed for the patient',
+  'Patient should contact provider first',
+  'Change not appropriate',
+  'Patient needs appointment',
+  'Prescriber not associated with this practice or location',
+  'Request was or will be responded to by other means',
+  'No information available',
+  'Medication denied at patient request',
+  'Prescription not found',
+] as const;
+
+/** What a pharmacy asks to change (NCPDP MessageRequestCode), in plain words. */
+export const CHANGE_REQUEST_KINDS: Record<string, string> = {
+  G: 'Generic',
+  T: 'Therapeutic',
+  OS: 'Out of stock',
+  S: 'Script clarification',
+  D: 'Drug-use alert',
+  P: 'Prior authorization',
+  RM: 'REMS requirements not met',
+  // The eRx service's "Prescriber Authorization"
+  U: 'Prescriber authorization',
+};
+
+/** What the change-response endpoint takes: an approval of one of the pharmacy's suggestions (by its position) with
+ * what the provider changed over it (the eRx service picks Approved or ApprovedWithChanges), a denial or a pending
+ * answer. A prior authorization request (P) is approved with the prior authorization, never with changes. */
+export type ChangeResponseInput = { taskId: string; allergies?: PrescriptionAllergy[] } & (
+  | {
+      decision: 'approve';
+      requestedMedicationIndex?: number;
+      note?: string;
+      changes?: Extract<RenewalResponseInput, { decision: 'approve' }>['changes'] & { numberOfRefills?: number };
+      metadata?: PrescriptionOrderMetadata;
+      vitals?: PrescriptionVitals;
+      // Requested from the eRx service (Jon item 4): the prior authorization a P request is approved with, its number
+      // (NCPDP PriorAuthorization, up to 35 characters) and status (PriorAuthorizationStatus A, approved)
+      priorAuthorization?: { number: string; status: 'approved' };
+    }
+  | { decision: 'deny'; reason: (typeof CHANGE_DENIAL_REASONS)[number]; denialReason?: string }
+  | { decision: 'pending'; reason: (typeof RENEWAL_PENDING_REASONS)[number]; note?: string }
+);
+
+export interface RenewalResponseOutput {
+  taskId: string;
+  messageId: string;
+  responseType: string;
+  medicationRequestId?: string;
+  status: { code?: string; description?: string };
+}
+
+/** A pharmacy's refill request, only as the pharmacy sent it: a field it left out is absent (S.207). */
+export interface ErxPharmacyRefillRequest {
+  /** The eRx service's renewal Task, which the answer goes to */
+  renewalTaskId: string;
+  pharmacy: { name?: string; ncpdpId?: string; npi?: string; phone?: string };
+  medication: {
+    description?: string;
+    ndc?: string;
+    /** A compound in place of a product, as a sent prescription's is read: each ingredient as the amount that goes in */
+    compound?: PrescribedMedicationOrderDTO['compound'];
+    quantityValue?: number;
+    quantityUnit?: string;
+    daysSupply?: number;
+    lastFillDate?: string;
+    writtenDate?: string;
+    substitutionAllowed?: boolean;
+    sig?: string;
+    noteToPharmacy?: string;
+    requestedRefills?: number;
+    /** Refills written, in a change request's suggestion */
+    numberOfRefills?: number;
+  };
+  /** When the first request came */
+  received?: string;
+  /** When the newest request came, when the pharmacy asked again */
+  askedAgain?: string;
+  withdrawn: boolean;
+  /** The eRx service closed it otherwise: answered */
+  closed: boolean;
+  /** When the pharmacy's request expires, when it set a date: eRx v4 refuses an answer after it, and nothing closes the
+   * request then */
+  expires?: string;
+}
+
+/** A pharmacy's change request, only as the pharmacy sent it (S.207). */
+export interface ErxPharmacyChangeRequest extends Omit<ErxPharmacyRefillRequest, 'renewalTaskId' | 'medication'> {
+  /** The eRx service's change Task, which the answer goes to */
+  changeTaskId: string;
+  /** What it asks to change, a CHANGE_REQUEST_KINDS code, and the sub-codes it added */
+  code: string;
+  /** NCPDP's description of the code, from the eRx service; absent on requests from before it sent one */
+  codeDescription?: string;
+  subCodes: string[];
+  /** The pharmacy's own words */
+  reason?: string;
+  /** The medications it suggests, in its order: an approval names one by its position. None for S and P. */
+  suggestions: ErxPharmacyRefillRequest['medication'][];
+}
+
+export const GetErxRequestInputSchema = z.object({ taskId: z.string().uuid() });
+
+export type GetErxRequestInput = z.infer<typeof GetErxRequestInputSchema>;
 
 const PrescriptionStepSchema = z.object({ dose: z.string(), frequency: z.string(), durationDays: z.string() });
 
@@ -43,6 +205,29 @@ export const PrescriptionOrderMetadataSchema = z.object({
 });
 
 export type PrescriptionOrderMetadata = z.infer<typeof PrescriptionOrderMetadataSchema>;
+
+/** A refill or change request task's request: the pharmacy's, or a patient's that staff wrote down, with the prescription it is
+ * about and its patient. */
+export interface GetErxRequestResponse {
+  taskId: string;
+  kind: 'refill' | 'change';
+  pharmacyRequest?: ErxPharmacyRefillRequest;
+  pharmacyChangeRequest?: ErxPharmacyChangeRequest;
+  /** What staff wrote down: the task's title and details */
+  patientRequest?: { title?: string; note?: string; takenBy?: string; taken?: string };
+  prescription: PrescribedMedicationDTO;
+  /** The blanks the prescription's directions were written from; none when they were typed, or not stored */
+  metadata?: PrescriptionOrderMetadata;
+  prescriberName?: string;
+  patient: Patient;
+  /** The original prescription's visit, for a link to its eRx page; none when its encounter names no appointment */
+  visit?: { appointmentId: string; followUp: boolean };
+}
+
+// requestId: the request answered, the eRx service's renewal or change Task, or for a patient's request the task itself.
+export const CompleteErxTaskInputSchema = z.object({ taskId: z.string().uuid(), requestId: z.string().uuid() });
+
+export type CompleteErxTaskInput = z.infer<typeof CompleteErxTaskInputSchema>;
 
 // The order form saved for a provider to send (requirement 53a): one per visit. Only the fields the server and the
 // Tracking Board read, and what the form's blanks hold, are checked; the rest of a line rides along as the form
