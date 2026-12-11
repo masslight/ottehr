@@ -21,7 +21,7 @@ export interface InhalationOrder {
   id: string;
   /** "albuterol 2.5 mg": copied onto the treatment so the note can print it. */
   medication: string;
-  /** "given 7:02 PM by Nurse Joy" or "not given yet". */
+  /** As on the Medications screen: "given by Nurse Joy, Administered" or "Pending". */
   status: string;
   given: boolean;
   /** The order's own billing lines (the drug's J-code), shown read-only beside the procedure's CPT codes. */
@@ -149,7 +149,7 @@ export const NebulizerSentences: FC<Props> = ({ orders, orderMedicationUrl, ...p
   const reminders = [
     ...treatments.flatMap((row, index) =>
       orders.some((order) => order.id === row.medicationOrderId && !order.given)
-        ? [`Treatment ${index + 1}: the medication order isn't marked as given.`]
+        ? [`Treatment ${index + 1}: the medication order isn't marked as Administered.`]
         : []
     ),
     ...nebulizerReminders(props.value),

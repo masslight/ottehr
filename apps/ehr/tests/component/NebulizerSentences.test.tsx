@@ -17,14 +17,14 @@ const ORDERS: InhalationOrder[] = [
   {
     id: 'order-albuterol',
     medication: 'Albuterol 2.5 mg',
-    status: 'given 7:02 PM by Nurse Joy',
+    status: 'given by Nurse Joy, Administered',
     given: true,
     cptCodes: [{ code: 'J7613', units: 1 }],
   },
   {
     id: 'order-duoneb',
     medication: 'Ipratropium 0.5 mg / albuterol 3 mg',
-    status: 'not given yet',
+    status: 'Pending',
     given: false,
     cptCodes: [{ code: 'J7620', units: 1 }],
   },
@@ -98,7 +98,7 @@ describe('nebulizer treatment sentences', () => {
       within(list)
         .getAllByRole('option')
         .map((option) => option.textContent)
-    ).toEqual(['Albuterol 2.5 mggiven 7:02 PM by Nurse Joy', 'Ipratropium 0.5 mg / albuterol 3 mgnot given yet']);
+    ).toEqual(['Albuterol 2.5 mggiven by Nurse Joy, Administered', 'Ipratropium 0.5 mg / albuterol 3 mgPending']);
     await user.click(within(list).getByRole('option', { name: /Albuterol 2.5 mg/ }));
     expect(readRows(latest.facts ?? {}, 'treatments')[0]).toMatchObject({
       medicationOrderId: 'order-albuterol',
@@ -115,7 +115,7 @@ describe('nebulizer treatment sentences', () => {
       within(second)
         .getAllByRole('option')
         .map((option) => option.textContent)
-    ).toEqual(['Ipratropium 0.5 mg / albuterol 3 mgnot given yet']);
+    ).toEqual(['Ipratropium 0.5 mg / albuterol 3 mgPending']);
     await user.click(within(second).getByRole('option'));
     expect(readRows(latest.facts ?? {}, 'treatments').map((row) => row.medicationOrderId)).toEqual([
       'order-albuterol',
@@ -123,7 +123,7 @@ describe('nebulizer treatment sentences', () => {
     ]);
     // An order that is not marked as given is a reminder, not a block.
     expect(screen.getByTestId('nebulizer-reminders')).toHaveTextContent(
-      "Treatment 2: the medication order isn't marked as given."
+      "Treatment 2: the medication order isn't marked as Administered."
     );
     await user.click(screen.getByRole('button', { name: 'Remove Treatment 2' }));
     expect(readRows(latest.facts ?? {}, 'treatments')).toHaveLength(1);

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { suggestedCodes } from '../cpt';
+import { suggestCode } from '../evaluate';
 import { formatStructuredFacts } from '../format';
 import { StructuredFacts } from '../structured-fields';
 import { nebulizerFamily } from './nebulizer';
@@ -104,16 +106,24 @@ describe('the Exam-page line (OTR-4017 requirement 14)', () => {
     ).toBeUndefined();
   });
 
-  it('keeps the provider’s own comment and replaces only its earlier line', () => {
-    const line = postNebulizerLungsComment(VISIT);
-    expect(mergeLungsComment('Decreased air entry at the right base.', line)).toBe(
+  it('keeps the provider’s own comment and replaces only the line it wrote at its last save', () => {
+    const line = postNebulizerLungsComment(VISIT)!;
+    const earlier = 'Post nebulizer treatment (6:40 PM): SpO2 90%.';
+    expect(mergeLungsComment('Decreased air entry at the right base.', undefined, line)).toBe(
       `Decreased air entry at the right base.\n${line}`
     );
-    expect(
-      mergeLungsComment(`Decreased air entry.\nPost nebulizer treatment (6:40 PM): SpO2 90%. Edited by hand.`, line)
-    ).toBe(`Decreased air entry.\n${line}`);
-    expect(mergeLungsComment('Post nebulizer treatment (6:40 PM): SpO2 90%.', undefined)).toBeUndefined();
-    expect(mergeLungsComment(undefined, line)).toBe(line);
+    expect(mergeLungsComment(`Decreased air entry.\n${earlier}`, earlier, line)).toBe(`Decreased air entry.\n${line}`);
+    expect(mergeLungsComment(earlier, earlier, undefined)).toBeUndefined();
+    expect(mergeLungsComment(undefined, undefined, line)).toBe(line);
+  });
+
+  it('never deletes a line typed or edited on the Exam page, or one added by another nebulizer procedure', () => {
+    const line = postNebulizerLungsComment(VISIT)!;
+    const typed = 'Expiratory wheezes bilaterally.\nPost nebulizer treatment wheezing much improved, good air entry.';
+    expect(mergeLungsComment(typed, undefined, undefined)).toBe(typed);
+    expect(mergeLungsComment(typed, 'Post nebulizer treatment (6:40 PM): SpO2 90%.', line)).toBe(`${typed}\n${line}`);
+    const edited = 'Post nebulizer treatment (6:40 PM): SpO2 90%. Edited by hand.';
+    expect(mergeLungsComment(edited, 'Post nebulizer treatment (6:40 PM): SpO2 90%.', line)).toBe(`${edited}\n${line}`);
   });
 });
 
@@ -151,5 +161,33 @@ describe('what to reassess for the linked medication (OTR-4017 requirement 4)', 
     expect(reassessInstruction(['Racemic epinephrine 2.25%'])).toMatch(/rebound stridor/);
     expect(reassessInstruction(['Hypertonic saline 3%'])).toBeUndefined();
     expect(reassessInstruction([])).toBeUndefined();
+  });
+});
+
+describe('nebulizer notes saved on develop before the treatment sentences', () => {
+  const evaluate = (structuredFacts: StructuredFacts | undefined): ReturnType<typeof suggestCode> =>
+    suggestCode({
+      procedureType: 'Nebulizer Treatment',
+      structuredFacts,
+      context: { completeDay: true, otherProcedures: [] },
+    });
+
+  it('still suggests 94640 from the saved episodes', () => {
+    expect(suggestedCodes(evaluate({ context: 'acute obstruction', overHour: false, count: 1 }))).toMatchObject([
+      { code: '94640', units: 1 },
+    ]);
+    expect(
+      suggestedCodes(evaluate({ context: 'acute obstruction', overHour: false, count: 2 })).map((line) => [
+        line.code,
+        line.modifiers,
+      ])
+    ).toEqual([
+      ['94640', []],
+      ['94640', ['76']],
+    ]);
+  });
+
+  it('still asks a note started on this release for its treatments', () => {
+    expect(suggestedCodes(evaluate({ context: 'acute obstruction', count: 1, treatments: [{}] }))).toEqual([]);
   });
 });

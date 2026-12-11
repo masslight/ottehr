@@ -119,11 +119,18 @@ export function postNebulizerLungsComment(facts: StructuredFacts): string | unde
   return `${POST_NEBULIZER_LUNGS_COMMENT_PREFIX}${time ? ` (${time})` : ''}: ${findings}.${response}`;
 }
 
-/** Keeps whatever the provider wrote and replaces only the line this procedure added earlier. */
-export function mergeLungsComment(existing: string | undefined, line: string | undefined): string | undefined {
+/**
+ * Keeps whatever the provider wrote and replaces only the exact line this procedure added at its last save. A line
+ * typed or edited by hand, or added by another nebulizer procedure, stays.
+ */
+export function mergeLungsComment(
+  existing: string | undefined,
+  previousLine: string | undefined,
+  line: string | undefined
+): string | undefined {
   const kept = (existing ?? '')
     .split('\n')
-    .filter((item) => !item.startsWith(POST_NEBULIZER_LUNGS_COMMENT_PREFIX))
+    .filter((item) => previousLine === undefined || item.trim() !== previousLine)
     .join('\n')
     .trim();
   const merged = [kept, line ?? ''].filter(Boolean).join('\n');

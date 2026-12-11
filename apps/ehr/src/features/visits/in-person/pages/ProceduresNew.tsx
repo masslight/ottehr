@@ -22,6 +22,7 @@ import { TRACKING_BOARD_QUERY_KEY } from 'src/hooks/useGetTrackingBoard';
 import { sortQuickPicks, useMergedProcedureQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
 import { useMarkDraftNavigatedAway, useProcedureStore } from 'src/state/draft-data.store';
+import { medicationStatusDisplayLabelMap } from 'utils/lib/fhir/medication-administration';
 import { examConfig } from 'utils/lib/ottehr-config/examination';
 import { PROCEDURES_CONFIG } from 'utils/lib/ottehr-config/procedures';
 import { detectProcedureFamily } from 'utils/lib/procedure-coding/evaluate';
@@ -301,23 +302,26 @@ export default function ProceduresNew({
     (): InhalationOrder[] =>
       (medicationOrders?.orders ?? [])
         .filter((order) => order.route === inHouseMedicationsMedicationApplianceRoutes.INHALATION.code)
+        // A drug that wasn't given can't be the treatment.
+        .filter(
+          (order) =>
+            order.status !== MedicationOrderStatuses['administered-not'] &&
+            order.status !== MedicationOrderStatuses.cancelled
+        )
         .map((order) => {
           const given =
             order.status === MedicationOrderStatuses.administered ||
             order.status === MedicationOrderStatuses['administered-partly'];
-          const givenAt = order.effectiveDateTime ? DateTime.fromISO(order.effectiveDateTime) : undefined;
           return {
             id: order.id,
             medication: [order.medicationName, order.dose, order.units].filter(Boolean).join(' '),
-            status: given
-              ? [
-                  'given',
-                  givenAt?.isValid ? givenAt.toLocaleString(DateTime.TIME_SIMPLE) : undefined,
-                  order.administeredProvider ? `by ${order.administeredProvider}` : undefined,
-                ]
-                  .filter(Boolean)
-                  .join(' ')
-              : 'not given yet',
+            // Worded as on the Medications screen: "given by Nurse Joy, Administered".
+            status: [
+              order.administeredProvider && `given by ${order.administeredProvider}`,
+              medicationStatusDisplayLabelMap[order.status],
+            ]
+              .filter(Boolean)
+              .join(', '),
             given,
             cptCodes: (order.cptCodes ?? []).map((line) => ({ code: line.code, units: line.billableUnits ?? 1 })),
           };
@@ -543,10 +547,14 @@ export default function ProceduresNew({
       }
 
       if (isNebulizer) {
-        // The after-treatment findings go to the Exam page's Lungs comment; the procedure owns that line, so a
-        // save replaces the one it added before (edits made to it on the Exam page included).
+        // The after-treatment findings go to the Exam page's Lungs comment. A save replaces the line this procedure
+        // added at its last save, and never touches text typed on the Exam page.
         const existing = lungsComment.value.note;
-        const merged = mergeLungsComment(existing, postNebulizerLungsComment(resolvedStructuredFacts ?? {}));
+        const merged = mergeLungsComment(
+          existing,
+          procedure?.structuredFacts ? postNebulizerLungsComment(procedure.structuredFacts) : undefined,
+          postNebulizerLungsComment(resolvedStructuredFacts ?? {})
+        );
         if ((merged ?? '') !== (existing?.trim() ?? '')) {
           if (merged) lungsComment.update({ ...lungsComment.value, field: LUNGS_COMMENT_FIELD, note: merged });
           else lungsComment.delete(lungsComment.value);

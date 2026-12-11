@@ -224,7 +224,10 @@ export const nebulizerFamily: ProcedureFamilyModel<NebulizerCode> = {
     if (facts.overHour === true && minutes <= MINUTES_PER_HOUR)
       return coder('Continuous inhalation treatment lasting over one hour is coded separately.');
 
-    const gaps = documentationGaps(facts, input);
+    // A note saved before the treatment sentences has answers but no treatments: it codes from its episodes, as
+    // it did when it was saved.
+    const savedBeforeTreatments = input.structuredFacts !== undefined && !('treatments' in input.structuredFacts);
+    const gaps = savedBeforeTreatments ? [] : documentationGaps(facts, input);
 
     if (gaps.length) return missing(...gaps);
 
