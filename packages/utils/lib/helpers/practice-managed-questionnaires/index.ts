@@ -36,6 +36,7 @@ import { slugify } from '../slugify';
 
 const DATA_TYPE_EXTENSION_URL = OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.dataType;
 const INPUT_WIDTH_EXTENSION_URL = OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.inputWidth;
+const HIDE_CONTROL_LABEL_EXTENSION_URL = OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.hideControlLabel;
 
 export const PRACTICE_MANAGED_QUESTIONNAIRE_BASE_VERSION = '1.0.0';
 
@@ -69,7 +70,9 @@ const PracticeManagedQuestionnaireItemToFhir = (
 
   // Preserve non-Ottehr extensions from imported questionnaires
   const extension: Extension[] =
-    item.extension?.filter((ext) => ![DATA_TYPE_EXTENSION_URL, INPUT_WIDTH_EXTENSION_URL].includes(ext.url)) ?? [];
+    item.extension?.filter(
+      (ext) => ![DATA_TYPE_EXTENSION_URL, INPUT_WIDTH_EXTENSION_URL, HIDE_CONTROL_LABEL_EXTENSION_URL].includes(ext.url)
+    ) ?? [];
 
   // convert custom defined managed questionnaire item fields to extensions
   if (item.dataType) {
@@ -78,6 +81,11 @@ const PracticeManagedQuestionnaireItemToFhir = (
 
   if (item.inputWidth) {
     extension.push({ url: INPUT_WIDTH_EXTENSION_URL, valueString: item.inputWidth });
+  }
+
+  // the builder only offers this for booleans; the type check drops a stale flag left after a type change
+  if (item.hideControlLabel && item.type === 'boolean') {
+    extension.push({ url: HIDE_CONTROL_LABEL_EXTENSION_URL, valueBoolean: true });
   }
 
   const fhirItem = omitManagedFields(item, preview);
@@ -107,7 +115,7 @@ const omitManagedFields = (item: PracticeManagedQuestionnaireItem, preview: bool
     }
   }
 
-  const { _key, dataType: _dataType, inputWidth: _inputWidth, ...fhirItem } = item;
+  const { _key, dataType: _dataType, inputWidth: _inputWidth, hideControlLabel: _hideControlLabel, ...fhirItem } = item;
 
   return fhirItem;
 };
@@ -192,6 +200,7 @@ export const fhirQuestionnaireItemToManaged = (item: QuestionnaireItem): Practic
   // check for custom defined managed questionnaire item fields in extension
   let dataType: PracticeManagedQuestionnaireItem['dataType'] | undefined;
   let inputWidth: PracticeManagedQuestionnaireItem['inputWidth'] | undefined;
+  let hideControlLabel: PracticeManagedQuestionnaireItem['hideControlLabel'] | undefined;
 
   const extension: Extension[] = [];
 
@@ -207,6 +216,8 @@ export const fhirQuestionnaireItemToManaged = (item: QuestionnaireItem): Practic
         if (result.success) {
           inputWidth = result.data;
         }
+      } else if (ext.url === HIDE_CONTROL_LABEL_EXTENSION_URL) {
+        hideControlLabel = ext.valueBoolean === true ? true : undefined;
       } else {
         extension.push(ext);
       }
@@ -219,6 +230,7 @@ export const fhirQuestionnaireItemToManaged = (item: QuestionnaireItem): Practic
     item: managedNestedItems,
     dataType,
     inputWidth,
+    hideControlLabel,
     ...(extension.length > 0 ? { extension } : { extension: undefined }),
   };
 

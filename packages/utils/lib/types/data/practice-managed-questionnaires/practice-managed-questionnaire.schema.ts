@@ -18,6 +18,8 @@ export const PracticeManagedQuestionnaireItemSchema = z
     // these are custom fields that will be mapped to questionnaire extension when converted to fhir format
     dataType: DataTypeSchema.optional(),
     inputWidth: InputWidthSchema.optional(),
+    // boolean items only: hides the heading above the checkbox, leaving just the text beside it
+    hideControlLabel: z.boolean().optional(),
     // custom field needed for react stability
     _key: z.string().length(8),
   })
