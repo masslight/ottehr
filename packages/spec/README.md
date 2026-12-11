@@ -257,7 +257,7 @@ everything its handler can reach, which is what its role has to allow:
 cd packages/zambdas
 npm run zambda-permissions -- GET-APPOINTMENTS --explain  # each permission, and the code it comes from
 npm run zambda-permissions -- GET-APPOINTMENTS --role     # the access policy of a role that grants them
-npm run zambda-permissions -- --check                     # every zambda that has a role, against that role
+npm run zambda-permissions -- --check                     # what the unit tests hold every zambda to
 npm run zambda-permissions -- --all                       # how far the analysis gets across every zambda
 ```
 
@@ -272,6 +272,20 @@ every resource type (`FHIR:*`) when the reference may point at anything. A reque
 unresolved, and the permissions of a zambda that has one are incomplete: a resource type that only exists at runtime,
 a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every request counts as the zambda's own,
 whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
+
+`--check` runs with the zambda unit tests (`packages/zambdas/test/unit/zambda-permissions-check.test.ts`), so CI runs
+it wherever it runs them. It fails, and says what to do, when:
+
+- a zambda that has an execution role needs a permission its role does not allow. Add the permission to the role, or
+  copy the whole policy from `--role`. Nothing else catches this before deployment: the local server and the
+  integration tests use the shared M2M client, which may do anything;
+- a zambda that has an execution role makes a request the analyzer cannot resolve, so that what its role has to
+  allow is not known;
+- any zambda, with a role or without, sends a token to an Oystehr API with a raw `fetch`. Make the call through the
+  SDK. A request to another service with that service's own credentials is acknowledged on the line above it:
+  `// zambda-permissions: covered -- <where it goes and with whose credentials>`.
+
+A permission a role allows and the code no longer needs is printed and does not fail the check.
 
 ## Testing
 
