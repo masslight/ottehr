@@ -5,7 +5,7 @@
       "resource": {
         "resourceType": "ValueSet",
         "url": "https://fhir.ottehr.com/ValueSet/procedure-type",
-        "version": "1.0.2",
+        "version": "1.1.0",
         "name": "Procedures - Procedure type",
         "status": "active",
         "expansion": {
@@ -63,23 +63,8 @@
             },
             {
               "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",
-              "code": "iv-catheter-placement",
-              "display": "Intravenous (IV) Catheter Placement"
-            },
-            {
-              "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",
-              "code": "iv-catheter-removal",
-              "display": "Intravenous (IV) Catheter Removal"
-            },
-            {
-              "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",
-              "code": "iv-fluid-administration",
-              "display": "IV Fluid Administration"
-            },
-            {
-              "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",
-              "code": "iv-push-medication-administration",
-              "display": "IV Push Medication Administration"
+              "code": "iv-therapy-or-iv-catheter",
+              "display": "IV Therapy Or IV Catheter"
             },
             {
               "system": "https://fhir.ottehr.com/CodeSystem/procedure-type",

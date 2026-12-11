@@ -4,9 +4,7 @@ import { cerumenFamily } from './families/cerumen';
 import { ekgFamily } from './families/ekg';
 import { foreignBodyFamily } from './families/foreign-body';
 import { incisionDrainageFamily } from './families/incision-drainage';
-import { injectionInfusionFamily } from './families/injection-infusion';
-import { ivCatheterPlacementFamily } from './families/iv-catheter-placement';
-import { ivCatheterRemovalFamily } from './families/iv-catheter-removal';
+import { imInjectionFamily, injectionInfusionFamily } from './families/injection-infusion';
 import { lacerationFamily } from './families/laceration';
 import { lesionDestructionFamily } from './families/lesion-destruction';
 import { nailTrephinationFamily } from './families/nail-trephination';
@@ -37,6 +35,7 @@ export const PROCEDURE_FAMILIES: ProcedureFamilyModel[] = [
   cerumenFamily,
   splintingFamily,
   injectionInfusionFamily,
+  imInjectionFamily,
   ekgFamily,
   burnTreatmentFamily,
   lesionDestructionFamily,
@@ -45,8 +44,6 @@ export const PROCEDURE_FAMILIES: ProcedureFamilyModel[] = [
   nursemaidElbowFamily,
   nailTrephinationFamily,
   nebulizerFamily,
-  ivCatheterPlacementFamily,
-  ivCatheterRemovalFamily,
 ];
 
 /** Routing accepts only the exact catalog display name. CPTs and clinical answers cannot select a family. */

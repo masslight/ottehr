@@ -1,3 +1,11 @@
+/** Procedure-type codes retired from the list, mapped to the code that replaced them (quick picks saved before). */
+export const RETIRED_PROCEDURE_TYPE_CODES: Record<string, string> = {
+  'iv-catheter-placement': 'iv-therapy-or-iv-catheter',
+  'iv-catheter-removal': 'iv-therapy-or-iv-catheter',
+  'iv-fluid-administration': 'iv-therapy-or-iv-catheter',
+  'iv-push-medication-administration': 'iv-therapy-or-iv-catheter',
+};
+
 /** Exact customer/catalog names, grouped by family. Never normalize these strings or infer clinical facts from them. */
 export const PROCEDURE_NAMES = {
   'burn-treatment': [
@@ -58,22 +66,20 @@ export const PROCEDURE_NAMES = {
     'Incision and drainage of abscess (complex)',
   ],
   'injection-infusion': [
+    'IV Therapy Or IV Catheter',
     'Therapeutic Injections & IV Infusions',
     'Intramuscular (IM) Medication Injection',
     'IV Push Medication Administration',
     'IV Fluid Administration',
+    'Intravenous (IV) Catheter Placement',
+    'Intravenous (IV) Catheter Removal',
     'Injections & Infusions: Intramuscular (IM) Medication Injection',
+    'Injections & Infusions: IV Push Medication Administration',
     'Injections & Infusions: IV Fluid Administration',
+    'Injections & Infusions: Intravenous (IV) Catheter Placement',
+    'Injections & Infusions: Intravenous (IV) Catheter Removal',
     'Hydrate IV infusion, add-on',
     'Hydration IV infusion, init',
-  ],
-  'iv-catheter-placement': [
-    'Intravenous (IV) Catheter Placement',
-    'Injections & Infusions: Intravenous (IV) Catheter Placement',
-  ],
-  'iv-catheter-removal': [
-    'Intravenous (IV) Catheter Removal',
-    'Injections & Infusions: Intravenous (IV) Catheter Removal',
   ],
   laceration: [
     'Laceration Repair (Wound Closure)',

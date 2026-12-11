@@ -94,6 +94,8 @@ export const NOSEBLEED = 'Nasal Packing (Epistaxis Control)';
 export const ELBOW = "Reduction of Nursemaid's Elbow";
 export const NAIL = 'Nail Trephination (Subungual Hematoma Drainage)';
 export const NEBULIZER = 'Nebulizer Treatment';
+export const IV_THERAPY = 'IV Therapy Or IV Catheter';
+// Older names; notes saved under them open in the IV Therapy Or IV Catheter form.
 export const IV_LINE = 'Intravenous (IV) Catheter Placement';
 export const IV_LINE_REMOVAL = 'Intravenous (IV) Catheter Removal';
 
@@ -731,6 +733,22 @@ export const SPLINT_VISITS: Visit[] = [
 //    NCCI Policy Manual 2026, Chapter 11 §B — one initial code per visit, and fluid given to
 //    carry a drug is not separately billable hydration:
 //    https://www.cms.gov/files/document/11-chapter11a-ncci-medicare-policy-manual-2026-final.pdf
+const LEFT_HAND = 'Hand (left)';
+const RIGHT_HAND = 'Hand (right)';
+const CATHETER_IN_LEFT_HAND: FormAnswers = {
+  'Insertion time': '15:45',
+  'IV site': 'Hand',
+  Side: 'Left',
+  Gauge: '22G',
+  'Insertion attempts': 1,
+  'Flushed, patent': true,
+};
+const CATHETER_OUT: FormAnswers = {
+  'Removal time': '17:30',
+  'Reason for removal': 'Completed',
+  'Catheter tip intact': true,
+  'Site condition': ['Clear, no signs of infection/phlebitis'],
+};
 export const INJECTION_VISITS: Visit[] = [
   {
     visit: 'One injection into the muscle',
@@ -741,7 +759,7 @@ export const INJECTION_VISITS: Visit[] = [
   {
     visit: 'One medication pushed into a vein',
     procedure: INJECTION,
-    answers: { Administrations: [{ Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm' }] },
+    answers: { Administrations: [{ Route: 'IV push', Drug: 'ketorolac', 'IV access site': LEFT_HAND }] },
     suggests: ['96374'],
   },
   {
@@ -749,7 +767,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '10:00', Stop: '11:30' },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '11:30' },
       ],
     },
     suggests: ['96365'],
@@ -759,7 +777,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '10:00', Stop: '12:31' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '12:31' },
       ],
     },
     suggests: ['96365', '96366 x2'],
@@ -769,7 +787,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': 'left arm', Start: '10:00', Stop: '10:10' },
+        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '10:10' },
       ],
     },
     suggests: ['96374'],
@@ -779,7 +797,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': 'left arm', Start: '10:00', Stop: '10:15' },
+        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '10:15' },
       ],
     },
     suggests: ['96374'],
@@ -789,7 +807,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': 'left arm', Start: '10:00', Stop: '10:16' },
+        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '10:16' },
       ],
     },
     suggests: ['96365'],
@@ -799,7 +817,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '10:00', Stop: '11:31' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '11:31' },
       ],
     },
     suggests: ['96365', '96366'],
@@ -809,7 +827,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '10:00', Stop: '12:30' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '12:30' },
       ],
     },
     suggests: ['96365', '96366'],
@@ -819,7 +837,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '11:00' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '11:00' },
       ],
     },
     suggests: ['96360'],
@@ -829,7 +847,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '12:31' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '12:31' },
       ],
     },
     suggests: ['96360', '96361 x2'],
@@ -839,7 +857,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '11:30' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '11:30' },
       ],
     },
     suggests: ['96360'],
@@ -849,7 +867,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '11:31' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '11:31' },
       ],
     },
     suggests: ['96360', '96361'],
@@ -862,7 +880,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '10:00',
           Stop: '11:00',
           'Normal saline volume': '1000 mL',
@@ -879,7 +897,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '10:00',
           Stop: '12:31',
           'Normal saline volume': '500 mL',
@@ -896,7 +914,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '10:00',
           Stop: '10:40',
           'Normal saline volume': '250 mL',
@@ -913,7 +931,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '10:00',
           Stop: '11:00',
           'Same administration group (for interrupted infusions)': 'A',
@@ -922,7 +940,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '11:10',
           Stop: '12:10',
           'Same administration group (for interrupted infusions)': 'A',
@@ -940,7 +958,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '10:00',
           Stop: '10:30',
           'Normal saline volume': '1000 mL',
@@ -955,7 +973,7 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '10:30' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '10:30' },
       ],
     },
     suggests: [],
@@ -966,8 +984,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '10:50' },
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '12:00', Stop: '12:50' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '10:50' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '12:00', Stop: '12:50' },
       ],
     },
     suggests: ['96360', '96361'],
@@ -980,7 +998,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '15:00',
           'Normal saline volume': '1000 mL',
@@ -988,7 +1006,7 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'right arm',
+          'IV access site': RIGHT_HAND,
           Start: '14:00',
           Stop: '15:00',
           'Normal saline volume': '1000 mL',
@@ -1003,7 +1021,7 @@ export const INJECTION_VISITS: Visit[] = [
     answers: {
       Administrations: [
         { Route: 'IM/SC', Drug: 'ceftriaxone' },
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND },
       ],
     },
     suggests: ['96374', '96372-59'],
@@ -1014,8 +1032,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:00', Stop: '14:45' },
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '15:00', Stop: '15:50' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '14:00', Stop: '14:45' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '15:00', Stop: '15:50' },
       ],
     },
     suggests: ['96365', '96366'],
@@ -1025,8 +1043,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': 'left arm', Start: '14:05', Stop: '14:15' },
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': LEFT_HAND, 'Primary reason for visit': true },
+        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': LEFT_HAND, Start: '14:05', Stop: '14:15' },
       ],
     },
     suggests: ['96374', '96375'],
@@ -1036,8 +1054,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND, 'Primary reason for visit': true },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND },
       ],
     },
     suggests: ['96374'],
@@ -1047,8 +1065,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'Vancomycin', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV push', Drug: 'vancomycin ', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'Vancomycin', 'IV access site': LEFT_HAND, 'Primary reason for visit': true },
+        { Route: 'IV push', Drug: 'vancomycin ', 'IV access site': LEFT_HAND },
       ],
     },
     suggests: ['96374'],
@@ -1058,8 +1076,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'right arm' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND, 'Primary reason for visit': true },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': RIGHT_HAND },
       ],
     },
     suggests: [],
@@ -1071,8 +1089,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': 'left arm', Start: '14:00', Stop: '14:30' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND, 'Primary reason for visit': true },
+        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': LEFT_HAND, Start: '14:00', Stop: '14:30' },
       ],
     },
     suggests: [],
@@ -1087,12 +1105,12 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV infusion',
           Drug: 'ceftriaxone',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '14:30',
           'Primary reason for visit': true,
         },
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:10' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '14:30', Stop: '16:10' },
       ],
     },
     suggests: ['96365', '96367', '96366'],
@@ -1105,12 +1123,12 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV infusion',
           Drug: 'ceftriaxone',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '15:00',
           'Primary reason for visit': true,
         },
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:00' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '14:30', Stop: '16:00' },
       ],
     },
     suggests: ['96365', '96368'],
@@ -1123,13 +1141,13 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV infusion',
           Drug: 'ceftriaxone',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '15:00',
           'Primary reason for visit': true,
         },
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:00' },
-        { Route: 'IV infusion', Drug: 'metronidazole', 'IV access site': 'left arm', Start: '14:45', Stop: '15:15' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '14:30', Stop: '16:00' },
+        { Route: 'IV infusion', Drug: 'metronidazole', 'IV access site': LEFT_HAND, Start: '14:45', Stop: '15:15' },
       ],
     },
     suggests: ['96365', '96368'],
@@ -1142,9 +1160,9 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:00' },
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': LEFT_HAND, 'Primary reason for visit': true },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND, Start: '14:00', Stop: '15:00' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '14:30', Stop: '16:00' },
       ],
     },
     suggests: ['96374', '96367'],
@@ -1156,8 +1174,8 @@ export const INJECTION_VISITS: Visit[] = [
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND, 'Primary reason for visit': true },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '14:00', Stop: '15:00' },
       ],
     },
     suggests: ['96374', '96361'],
@@ -1170,12 +1188,12 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '15:00',
           'Primary reason for visit': true,
         },
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND },
       ],
     },
     suggests: ['96360', '96375'],
@@ -1188,13 +1206,13 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '14:20',
           'Primary reason for visit': true,
         },
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
-        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND },
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': LEFT_HAND },
       ],
     },
     suggests: ['96374', '96375'],
@@ -1207,12 +1225,12 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '15:30',
           'Primary reason for visit': true,
         },
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:30', Stop: '15:00' },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND, Start: '14:30', Stop: '15:00' },
       ],
     },
     suggests: ['96360', '96368'],
@@ -1225,12 +1243,12 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '15:00',
           'Primary reason for visit': true,
         },
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '15:00', Stop: '15:30' },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND, Start: '15:00', Stop: '15:30' },
       ],
     },
     suggests: ['96360', '96367'],
@@ -1244,13 +1262,13 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '16:00',
           'Primary reason for visit': true,
         },
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:30', Stop: '15:00' },
-        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:45', Stop: '15:45' },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND, Start: '14:30', Stop: '15:00' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': LEFT_HAND, Start: '14:45', Stop: '15:45' },
       ],
     },
     suggests: ['96360', '96367', '96368'],
@@ -1264,15 +1282,181 @@ export const INJECTION_VISITS: Visit[] = [
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '14:00',
           Stop: '14:40',
           'Primary reason for visit': true,
         },
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:15', Stop: '14:45' },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND, Start: '14:15', Stop: '14:45' },
       ],
     },
     suggests: ['96365'],
+  },
+  // ── One note for the catheter and everything given through it (IV Therapy Or IV Catheter) ──
+  //  Coding policy (dabrams, 2026-12-10): 36000 only when a catheter was put in and nothing was
+  //  given through it; removal never adds a code. A row's IV access site defaults to the
+  //  catheter insertion site.
+  {
+    visit: 'IV started and the patient sent out — nothing given, so the access itself is coded',
+    procedure: IV_THERAPY,
+    answers: {
+      'Insertion time': '15:45',
+      'IV site': 'Hand',
+      Side: 'Left',
+      Gauge: '20G',
+      'Insertion attempts': 1,
+      Administrations: [],
+    },
+    suggests: ['36000'],
+  },
+  {
+    visit: 'Fluids for dehydration through the catheter, which is then taken out',
+    procedure: IV_THERAPY,
+    answers: {
+      ...CATHETER_IN_LEFT_HAND,
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'Normal saline',
+          Start: '15:50',
+          Stop: '16:55',
+          'Normal saline volume': '1000 mL',
+          'Primary reason for visit': true,
+        },
+      ],
+      ...CATHETER_OUT,
+    },
+    suggests: ['96360', 'J7030'],
+    tells: 'IV catheter insertion is included in the administration codes.',
+  },
+  {
+    visit: 'Fluids marked primary and an ondansetron push through the same catheter',
+    procedure: IV_THERAPY,
+    answers: {
+      ...CATHETER_IN_LEFT_HAND,
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'Normal saline',
+          Start: '15:50',
+          Stop: '17:20',
+          'Normal saline volume': '1000 mL',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV push', Drug: 'Ondansetron 4 mg', Start: '15:55' },
+      ],
+      ...CATHETER_OUT,
+    },
+    suggests: ['96360', '96375', 'J7030'],
+  },
+  {
+    visit: 'Migraine: ketorolac push marked primary, a 15-minute diphenhydramine drip and an hour of fluids',
+    procedure: IV_THERAPY,
+    answers: {
+      ...CATHETER_IN_LEFT_HAND,
+      'IV site': 'Antecubital',
+      Side: 'Right',
+      Administrations: [
+        { Route: 'IV push', Drug: 'Ketorolac 30 mg', Start: '15:50', 'Primary reason for visit': true },
+        { Route: 'IV infusion', Drug: 'Diphenhydramine 25 mg', Start: '15:55', Stop: '16:10' },
+        {
+          Route: 'IV hydration',
+          Drug: 'Normal saline',
+          Start: '16:00',
+          Stop: '17:00',
+          'Normal saline volume': '1000 mL',
+        },
+      ],
+      ...CATHETER_OUT,
+    },
+    suggests: ['96374', '96361', '96375', 'J7030'],
+  },
+  {
+    visit: 'An antibiotic drip marked primary, running during an hour and a half of fluids',
+    procedure: IV_THERAPY,
+    answers: {
+      ...CATHETER_IN_LEFT_HAND,
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'Normal saline',
+          Start: '14:00',
+          Stop: '15:30',
+          'Normal saline volume': '1000 mL',
+        },
+        {
+          Route: 'IV infusion',
+          Drug: 'Ceftriaxone 1 g',
+          Start: '14:30',
+          Stop: '15:00',
+          'Primary reason for visit': true,
+        },
+      ],
+      ...CATHETER_OUT,
+    },
+    suggests: ['96365', '96361', 'J7030'],
+  },
+  {
+    visit: 'One push through the catheter — the push is coded, the access is not',
+    procedure: IV_THERAPY,
+    answers: {
+      ...CATHETER_IN_LEFT_HAND,
+      Administrations: [{ Route: 'IV push', Drug: 'Ketorolac 30 mg', Start: '15:50' }],
+    },
+    suggests: ['96374'],
+    tells: 'IV catheter insertion is included in the administration codes.',
+  },
+  {
+    visit: 'The line infiltrated and the fluids were restarted at a new site, not a separate line — one initial code',
+    procedure: IV_THERAPY,
+    answers: {
+      ...CATHETER_IN_LEFT_HAND,
+      Administrations: [
+        { Route: 'IV hydration', Drug: 'Normal saline', Start: '14:00', Stop: '14:40' },
+        {
+          Route: 'IV hydration',
+          Drug: 'Normal saline',
+          'IV access site': 'Forearm (right)',
+          Start: '14:50',
+          Stop: '15:40',
+        },
+      ],
+    },
+    suggests: ['96360'],
+  },
+  {
+    visit: 'A second drug needed its own IV site, with the reason recorded — its own initial code with modifier 59',
+    procedure: IV_THERAPY,
+    answers: {
+      ...CATHETER_IN_LEFT_HAND,
+      Administrations: [
+        { Route: 'IV push', Drug: 'Ketorolac 30 mg', Start: '14:00', 'Primary reason for visit': true },
+        {
+          Route: 'IV infusion',
+          Drug: 'Ceftriaxone 1 g',
+          'IV access site': 'Forearm (right)',
+          Start: '14:30',
+          Stop: '15:00',
+          "Separate IV site required (drugs couldn't share a line)": true,
+          Reason: 'Incompatible with the running line',
+        },
+      ],
+    },
+    suggests: ['96374', '96365-59'],
+  },
+  {
+    visit: 'A note saved under the old Removal name — removal is never billed on its own',
+    procedure: IV_LINE_REMOVAL,
+    answers: {
+      'Insertion time': '10:05',
+      Gauge: '20G',
+      'Insertion attempts': 2,
+      'Removal time': '11:10',
+      'Reason for removal': 'Completed',
+      'Site condition': ['Clear, no signs of infection/phlebitis'],
+    },
+    suggests: [],
+    tells: 'IV catheter removal is not reported separately.',
   },
 ];
 
@@ -1712,11 +1896,9 @@ export const OTHER_VISITS: Visit[] = [
     visit: 'A drip line taken out after the fluids finished — removal is never billed on its own',
     procedure: IV_LINE_REMOVAL,
     answers: {
-      'Catheter insertion time': '09:50',
-      'Fluid start time': '10:00',
-      'Fluid end time': '11:00',
-      'Catheter removal time': '11:10',
-      'Catheter gauge': '20G',
+      'Insertion time': '09:50',
+      'Removal time': '11:10',
+      Gauge: '20G',
       'Insertion attempts': 1,
       'Reason for removal': 'Completed',
       'Catheter tip intact': true,
@@ -1724,6 +1906,7 @@ export const OTHER_VISITS: Visit[] = [
     },
     suggests: [],
     tells: 'IV catheter removal is not reported separately.',
+    doesNotTell: 'Record whether the catheter tip was intact.',
   },
   {
     visit: 'A drip line taken out, tip not yet checked — the note asks for it',
@@ -1953,23 +2136,49 @@ export const UNFINISHED_FORMS: { visit: string; procedure: string; answers: Form
     visit: 'A second administration was added and left blank',
     procedure: INJECTION,
     answers: {
-      Administrations: [{ Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm' }, {}],
+      Administrations: [{ Route: 'IV push', Drug: 'ketorolac', 'IV access site': LEFT_HAND }, {}],
     },
     asksFor: ['Administration 2: Route', 'Administration 2: Drug'],
   },
   {
     visit: 'An infusion with no start and stop time',
     procedure: INJECTION,
-    answers: { Administrations: [{ Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm' }] },
+    answers: { Administrations: [{ Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND }] },
     asksFor: ['Administration 1: Start', 'Administration 1: Stop'],
+  },
+  {
+    visit: 'A second drug at its own IV site, but the reason a separate site was required is missing',
+    procedure: IV_THERAPY,
+    answers: {
+      'IV site': 'Hand',
+      Side: 'Left',
+      Administrations: [
+        { Route: 'IV push', Drug: 'Ketorolac 30 mg', 'Primary reason for visit': true },
+        {
+          Route: 'IV infusion',
+          Drug: 'Ceftriaxone 1 g',
+          'IV access site': 'Forearm (right)',
+          Start: '14:30',
+          Stop: '15:00',
+          "Separate IV site required (drugs couldn't share a line)": true,
+        },
+      ],
+    },
+    asksFor: ['Administration 2: Reason'],
+  },
+  {
+    visit: 'A push with no IV access site and no catheter insertion site to fall back on',
+    procedure: IV_THERAPY,
+    answers: { Administrations: [{ Route: 'IV push', Drug: 'Ketorolac 30 mg' }] },
+    asksFor: ['Administration 1: IV access site'],
   },
   {
     visit: 'Two medications pushed and neither marked as the primary reason for the visit',
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
-        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND },
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': LEFT_HAND },
       ],
     },
     asksFor: ['Primary reason for visit'],
@@ -1979,8 +2188,8 @@ export const UNFINISHED_FORMS: { visit: string; procedure: string; answers: Form
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '14:00', Stop: '15:00' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': LEFT_HAND },
       ],
     },
     asksFor: ['Primary reason for visit'],
@@ -2247,7 +2456,7 @@ export const CODE_CHECKS: {
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '10:30' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '10:30' },
       ],
     },
     billed: { code: '96360' },
@@ -2259,7 +2468,7 @@ export const CODE_CHECKS: {
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '10:00', Stop: '11:00' },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': LEFT_HAND, Start: '10:00', Stop: '11:00' },
       ],
     },
     billed: { code: 'J7030' },
@@ -2274,7 +2483,7 @@ export const CODE_CHECKS: {
         {
           Route: 'IV hydration',
           Drug: 'normal saline',
-          'IV access site': 'left arm',
+          'IV access site': LEFT_HAND,
           Start: '10:00',
           Stop: '11:00',
           'Normal saline volume': '1000 mL',

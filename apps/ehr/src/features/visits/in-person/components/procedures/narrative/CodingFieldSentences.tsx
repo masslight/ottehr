@@ -14,7 +14,7 @@ import {
   StructuredRow,
   StructuredValue,
 } from 'utils/lib/procedure-coding/structured-fields';
-import { ClockTimeBlank, MultiBlank, SelectBlank, Sentence, TextBlank } from './InlineBlanks';
+import { ClockTimeBlank, MultiBlank, SectionLabel, SelectBlank, Sentence, TextBlank } from './InlineBlanks';
 
 const YES_NO = ['yes', 'no'];
 
@@ -116,8 +116,12 @@ const withExclusiveOption = (field: MultiCodingField, previous: readonly string[
   return added === field.exclusive ? [added] : next.filter((value) => value !== field.exclusive);
 };
 
-const codingNeed = (field: FlatCodingField, answers: StructuredFacts | StructuredRow): boolean =>
-  typeof field.neededForCoding === 'function' ? field.neededForCoding(answers) : field.neededForCoding === true;
+const codingNeed = (
+  field: FlatCodingField,
+  answers: StructuredFacts | StructuredRow,
+  parent?: StructuredFacts
+): boolean =>
+  typeof field.neededForCoding === 'function' ? field.neededForCoding(answers, parent) : field.neededForCoding === true;
 
 interface RowRenderArgs {
   row: StructuredRow;
@@ -166,18 +170,19 @@ export const CodingFieldSentences: FC<Props> = ({
     fields: readonly FlatCodingField[],
     answers: StructuredFacts | StructuredRow,
     update: (next: StructuredFacts | StructuredRow) => void,
-    options?: FieldBlankOptions
+    options?: FieldBlankOptions,
+    parent?: StructuredFacts
   ): ReactNode =>
     fields.map((field, index) => (
       <Fragment key={field.key}>
         {index > 0 && '; '}
-        {field.label}:{' '}
+        {field.labelFor?.(answers) ?? field.label}:{' '}
         {fieldBlank(
           field,
           answers[field.key] as StructuredValue | string[],
           (next) => update({ ...answers, [field.key]: next }),
           readOnly,
-          { need: codingNeed(field, answers), ...options }
+          { need: codingNeed(field, answers, parent), label: field.labelFor?.(answers) ?? field.label, ...options }
         )}
       </Fragment>
     ));
@@ -185,10 +190,11 @@ export const CodingFieldSentences: FC<Props> = ({
   const detailsPieces = (
     fields: readonly FlatCodingField[],
     answers: StructuredFacts | StructuredRow,
-    update: (next: StructuredFacts | StructuredRow) => void
+    update: (next: StructuredFacts | StructuredRow) => void,
+    parent?: StructuredFacts
   ): ReactNode => {
     if (!fields.length) return null;
-    if (!compactDetails) return <>{pieces(fields, answers, update)}.</>;
+    if (!compactDetails) return <>{pieces(fields, answers, update, undefined, parent)}.</>;
     const checkboxes = fields.filter((field) => field.kind === 'checkbox');
     const others = fields.filter((field) => field.kind !== 'checkbox');
     const chosen = checkboxes.filter((field) => answers[field.key] === true).map((field) => field.key);
@@ -274,15 +280,16 @@ export const CodingFieldSentences: FC<Props> = ({
     return (
       <Box key={field.key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
         {rows.map((row, index) => {
-          const displayed = getStructuredFieldsData({ structuredFacts: row }, field.fields) as StructuredRow;
-          const visible = field.fields.filter((child) => !child.visible || child.visible(displayed));
+          const displayed = getStructuredFieldsData({ structuredFacts: row }, field.fields, answers) as StructuredRow;
+          const visible = field.fields.filter((child) => !child.visible || child.visible(displayed, answers));
           const rowUpdate = (next: StructuredFacts | StructuredRow): void =>
             change(rows.map((r, i) => (i === index ? (next as StructuredRow) : r)));
           const blank = (key: string, options?: FieldBlankOptions): ReactNode => {
             const child = visible.find((item) => item.key === key);
             return child
               ? fieldBlank(child, displayed[key], (next) => rowUpdate({ ...displayed, [key]: next }), readOnly, {
-                  need: codingNeed(child, displayed),
+                  need: codingNeed(child, displayed, answers),
+                  label: child.labelFor?.(displayed) ?? child.label,
                   ...options,
                 })
               : null;
@@ -291,7 +298,8 @@ export const CodingFieldSentences: FC<Props> = ({
             detailsPieces(
               visible.filter((child) => child.details && !placedKeys.includes(child.key)),
               displayed,
-              rowUpdate
+              rowUpdate,
+              answers
             );
           return (
             <Sentence
@@ -307,7 +315,9 @@ export const CodingFieldSentences: FC<Props> = ({
                   {pieces(
                     visible.filter((child) => !child.details),
                     displayed,
-                    rowUpdate
+                    rowUpdate,
+                    undefined,
+                    answers
                   )}
                   . {details()}
                 </>
@@ -340,11 +350,20 @@ export const CodingFieldSentences: FC<Props> = ({
     );
   };
 
+  // A field with a section starts a headed group; the fields after it join that group.
+  const groups: CodingField[][] = [];
+  for (const field of family.fields)
+    if (field.section || !groups.length) groups.push([field]);
+    else groups[groups.length - 1].push(field);
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      {render(family.fields, value, (next) =>
-        onChange(getStructuredFieldsData({ structuredFacts: next }, family.fields))
-      )}
+      {groups.map((group) => (
+        <Fragment key={group[0].key}>
+          {group[0].section && <SectionLabel>{group[0].section}</SectionLabel>}
+          {render(group, value, (next) => onChange(getStructuredFieldsData({ structuredFacts: next }, family.fields)))}
+        </Fragment>
+      ))}
     </Box>
   );
 };
