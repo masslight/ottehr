@@ -26,6 +26,8 @@ export interface SelectCodingField extends CodingFieldBase {
   kind: 'select';
   options: readonly string[];
   defaultValue?: string;
+  /** Text saved before this blank became a pick list still counts as an answer. */
+  keepsSavedText?: boolean;
 }
 
 export interface NumberCodingField extends CodingFieldBase {
@@ -141,7 +143,9 @@ export function invalidStructuredFields(fields: readonly CodingField[], facts: S
         : [field.label];
 
     if (field.kind === 'select')
-      return typeof value === 'string' && field.options?.includes(value) ? [] : [field.label];
+      return typeof value === 'string' && (field.options?.includes(value) || (field.keepsSavedText && value.trim()))
+        ? []
+        : [field.label];
 
     return typeof value === 'string' ? [] : [field.label];
   });

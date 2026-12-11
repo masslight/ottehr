@@ -330,6 +330,7 @@ export interface ProcedureStructuredFieldInput {
 /** Existing structured controls that a family can migrate. Names, CPTs and narrative are deliberately absent. */
 export type LegacyProcedureFields = Pick<
   ProcedureFactsInput,
+  | 'procedureType'
   | 'bodySite'
   | 'bodySide'
   | 'technique'

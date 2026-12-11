@@ -88,6 +88,10 @@ const NO_SIDE_REGIONS: readonly unknown[] = [SPLINT_REGION.Thorax, SPLINT_REGION
 // A finger strap (29280) is one unit per hand, so the finger count applies to a splint or cast only.
 const countsFingers = (facts: StructuredFacts): boolean =>
   facts.region === SPLINT_REGION.Finger && facts.device !== SPLINT_DEVICE.Strap;
+// A strap note saved before this release with more than one finger still shows its count, so saving it again
+// doesn't drop it. The count never changes a strap's code.
+const showsFingerCount = (facts: StructuredFacts): boolean =>
+  countsFingers(facts) || (facts.region === SPLINT_REGION.Finger && typeof facts.count === 'number' && facts.count > 1);
 
 const fields: readonly CodingField[] = [
   {
@@ -143,7 +147,7 @@ const fields: readonly CodingField[] = [
     defaultValue: 1,
     min: 0,
     step: 1,
-    visible: countsFingers,
+    visible: showsFingerCount,
   },
 ];
 

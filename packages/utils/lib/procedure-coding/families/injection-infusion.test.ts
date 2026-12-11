@@ -268,6 +268,53 @@ describe('IV Therapy Or IV Catheter form', () => {
     expect(formatStructuredFacts(saved, 'Intravenous (IV) Catheter Removal')).toContain('Insertion time: 10:05');
   });
 
+  it('codes an old note whose IV access site was typed before the site became a pick list', () => {
+    const saved = {
+      administrations: [
+        { route: 'IV hydration', drug: 'Normal saline', site: 'L hand', start: '10:00', stop: '11:00', primary: true },
+        { route: 'IV push', drug: 'ondansetron', site: 'L hand', start: '10:05', primary: false },
+      ],
+    };
+    const codes = suggestedCodes(evaluate(saved, 'IV Fluid Administration')).map((line) => line.code);
+    expect(codes).toEqual(['96360', '96375']);
+    // A blank site is still missing.
+    const blank = { administrations: [{ route: 'IV push', drug: 'ondansetron', site: '  ', start: '10:05' }] };
+    expect(suggestedCodes(evaluate(blank, 'IV Push Medication Administration'))).toEqual([]);
+  });
+
+  it('codes an old note marked for a separate site before the Reason blank existed', () => {
+    // Develop saved distinctService on every row; the checkbox alone was the justification then.
+    const saved = {
+      administrations: [
+        push('ketorolac', { site: 'Hand (left)', start: '10:00', primary: true, distinctService: false }),
+        push('ondansetron', {
+          site: 'Hand (right)',
+          start: '10:05',
+          primary: false,
+          separateInitial: true,
+          distinctService: false,
+        }),
+      ],
+    };
+    const codes = suggestedCodes(evaluate(saved, 'IV Push Medication Administration'));
+    expect(codes.map((line) => [line.code, line.modifiers])).toEqual([
+      ['96374', []],
+      ['96374', ['59']],
+    ]);
+    expect(codes[1].justification).not.toContain('undefined');
+    // A new note still needs the reason.
+    const fresh = { administrations: saved.administrations.map(({ distinctService: _, ...row }) => row) };
+    expect(suggestedCodes(evaluate(fresh, 'IV Push Medication Administration'))).toEqual([]);
+  });
+
+  it('fills the drug from an older push note saved before the sentence form', () => {
+    const legacy = (procedureType: string): StructuredFacts =>
+      resolveFamilyFacts(injectionInfusionFamily, { procedureType, medicationUsed: 'Ondansetron 4 mg' });
+    expect(readRows(legacy('IV Push Medication Administration'), 'administrations')[0].drug).toBe('Ondansetron 4 mg');
+    // On a catheter note it is the anesthetic.
+    expect(readRows(legacy('Intravenous (IV) Catheter Placement'), 'administrations')[0].drug).toBeUndefined();
+  });
+
   it('maps each retired IV procedure-type code to one still in the procedure-type list', () => {
     const list = readFileSync(join(__dirname, '../../../../../config/oystehr/procedure-type.json'), 'utf8');
     for (const [retired, current] of Object.entries(RETIRED_PROCEDURE_TYPE_CODES)) {

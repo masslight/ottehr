@@ -174,6 +174,8 @@ const administrationFields: ScalarCodingField[] = [
     label: 'IV access site',
     kind: 'select',
     options: INSERTION_SITES.flatMap((site) => INSERTION_SIDES.map((side) => accessSite(site, side))),
+    // Before this was a pick list, the site was typed ("L hand"). Those notes still code as they did.
+    keepsSavedText: true,
   },
   {
     key: 'start',
@@ -283,6 +285,8 @@ interface AdministrationEvent {
   separateReason?: string;
   intervals: InfusionInterval[];
   salineVolumes: string[];
+  /** Saved before this release with "Separate IM/SC service from IV administration" left unchecked. */
+  savedNotSeparate?: boolean;
   /** Index of the first form row, so pushes (which have no times) keep the order they were listed in. */
   order: number;
 }
@@ -396,7 +400,9 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
 
       // A hidden separate-site answer (row back at the initial site) no longer applies.
       const separate = row.separateInitial === true && separateSiteAsked(row, facts);
-      if (separate && !row.separateReason) return missing(inRow('Reason'));
+      // Notes saved before the Reason blank existed (their rows carry the old distinctService answer) were
+      // justified by the checkbox alone, and still code as they did.
+      if (separate && !row.separateReason && row.distinctService === undefined) return missing(inRow('Reason'));
 
       const minutes = isTimedInfusion(row.route) ? infusionMinutes(row.start, row.stop) : 0;
 
@@ -442,7 +448,8 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
       event.minutes += minutes;
       event.primary ||= row.primary === true;
       event.separate ||= separate;
-      if (separate) event.separateReason ??= String(row.separateReason);
+      event.savedNotSeparate ||= row.distinctService === false;
+      if (separate && row.separateReason) event.separateReason ??= String(row.separateReason);
       if (row.salineVolume) event.salineVolumes.push(String(row.salineVolume));
       events.set(key, event);
     }
@@ -493,7 +500,9 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
     const findings: Finding[] = [];
 
     const addInitial = (event: AdministrationEvent, modifiers: string[]): void => {
-      const why = modifiers.length ? ` Separate IV site required: ${event.separateReason}.` : '';
+      const why = modifiers.length
+        ? ` Separate IV site required${event.separateReason ? `: ${event.separateReason}` : ''}.`
+        : '';
       if (isPush(event)) {
         lines.push({
           code: INJECTION_INFUSION_CODES.InitialIvPush,
@@ -683,15 +692,27 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
 
     // Coding policy (dabrams, 2026-12-05): an IM/SC shot is always a separate stick at a separate site from the
     // IV line, and Medicare allows 96372 with 96360, 96365 or 96374 when a modifier is used.
-    injections.forEach(() =>
-      lines.push({
-        code: INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection,
-        display: 'Therapeutic injection',
-        justification: 'One IM/SC administration.',
-        units: 1,
-        modifiers: ivAdministrations.length ? [CPT_MODIFIERS.DistinctService] : [],
-      })
-    );
+    // A note saved before this policy, with the separate-service box left unchecked, keeps that answer.
+    const notSeparate = ivAdministrations.length ? injections.filter((event) => event.savedNotSeparate) : [];
+    if (notSeparate.length)
+      findings.push({
+        level: 'bestPractice',
+        scope: ENTRY_SCOPE,
+        evidence: NOTHING_TO_CITE,
+        message:
+          '96372 is not suggested because this note was saved with "Separate IM/SC service from IV administration" unchecked.',
+      });
+    injections
+      .filter((event) => !notSeparate.includes(event))
+      .forEach(() =>
+        lines.push({
+          code: INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection,
+          display: 'Therapeutic injection',
+          justification: 'One IM/SC administration.',
+          units: 1,
+          modifiers: ivAdministrations.length ? [CPT_MODIFIERS.DistinctService] : [],
+        })
+      );
 
     // Each bag adds its saline code; the line needs a hydration code in the procedure.
     if (hydration && lines.some((line) => HYDRATION_CODES.some((code) => code === line.code)))
@@ -804,12 +825,17 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
   },
 
   // The form opens with one row. Only an old Fluid note's own times carry its drug: the page's anesthesia answer alone is not one.
+  // On a catheter note the page's medication answer is the anesthetic, not a drug given through the IV. On the
+  // older push, fluid and injection notes it was the drug.
   readLegacyFacts: (input: LegacyProcedureFields) => ({
     administrations: [
       {
         start: input.infusionStartTime,
         stop: input.infusionStopTime,
-        drug: input.infusionStartTime || input.infusionStopTime ? input.medicationUsed : undefined,
+        drug:
+          input.infusionStartTime || input.infusionStopTime || !input.procedureType?.includes('Catheter')
+            ? input.medicationUsed
+            : undefined,
       },
     ],
   }),
