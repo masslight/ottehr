@@ -41,12 +41,7 @@ vi.mock('../../src/features/visits/shared/hooks/useChartSection', () => ({
   useChartSection: () => ({
     data: {
       preferredPharmacies: [{ name: 'Sample Pharmacy One', address: '123 Main St', primary: true, ncpdpId: '0002026' }],
-      prescribedMedications: [
-        { pharmacyNcpdpId: '0000031' },
-        { pharmacyNcpdpId: '0000031' },
-        // A legacy eRx prescription: its pharmacy ID isn't an NCPDP ID.
-        { pharmacyId: '12345' },
-      ],
+      pharmaciesSentTo: ['0000031'],
     },
   }),
 }));
@@ -90,7 +85,7 @@ describe('eRx order form: pharmacy', () => {
     expect(screen.queryByRole('button', { name: 'pick Sample Pharmacy Two' })).not.toBeInTheDocument();
   });
 
-  it("offers the patient's saved pharmacy and the visit's earlier pharmacies, once each", async () => {
+  it("offers the patient's saved pharmacy and the pharmacies their prescriptions went to", async () => {
     mocks.preferred = PREFERRED;
     const user = userEvent.setup();
     render(<OrderPrescriptionForm />);

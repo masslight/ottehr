@@ -93,7 +93,7 @@ describe('eRx pharmacy picker', () => {
     expect(onPick).toHaveBeenCalledWith(WALGREENS);
   });
 
-  it('searches the directory for what’s typed, and picks a result', async () => {
+  it("searches the directory for what's typed, and picks a result", async () => {
     const user = userEvent.setup();
     const onPick = renderPicker();
     await user.type(screen.getByRole('combobox', { name: 'Pharmacy' }), 'heb');
@@ -143,7 +143,7 @@ describe('eRx pharmacy picker', () => {
     expect(screen.queryByRole('option')).not.toBeInTheDocument();
   });
 
-  it('shows the error when the directory can’t be searched', async () => {
+  it("shows the error when the directory can't be searched", async () => {
     mocks.searchPharmacyDirectory.mockRejectedValue(new Error('The directory is down'));
     const user = userEvent.setup();
     renderPicker();

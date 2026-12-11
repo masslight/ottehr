@@ -41,14 +41,14 @@ describe('eRx (Surescripts) page: Enroll', () => {
     mocks.checkPractitionerEnrollment.mockResolvedValue({ registered: false });
   });
 
-  it('offers Enroll to a provider who isn’t registered', async () => {
+  it("offers Enroll to a provider who isn't registered", async () => {
     mocks.roles = [RoleType.Provider];
     renderBody();
     expect(await screen.findByText('You are not enrolled in Surescripts e-prescribing.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enroll' })).toBeInTheDocument();
   });
 
-  it('doesn’t offer Enroll to anyone who isn’t a provider', async () => {
+  it("doesn't offer Enroll to anyone who isn't a provider", async () => {
     mocks.roles = [RoleType.Staff, RoleType.Administrator];
     renderBody();
     expect(await screen.findByText('You are not enrolled in Surescripts e-prescribing.')).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe('eRx (Surescripts) page: Enroll', () => {
   });
 
   // Review item 109: eRx v4 answers the check with 403 for a role it gives no eRx access, which isn't an outage.
-  it('reads eRx v4’s 403 on the check as not enrolled', async () => {
+  it("reads eRx v4's 403 on the check as not enrolled", async () => {
     const { checkPractitionerEnrollment } = await vi.importActual<typeof import('src/api/api')>('src/api/api');
     mocks.checkPractitionerEnrollment.mockImplementation(checkPractitionerEnrollment);
     vi.stubGlobal(

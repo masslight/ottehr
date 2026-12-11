@@ -23,6 +23,7 @@ export const emptyVisitNote = (overrides: Partial<VisitNoteResponse> = {}): Visi
       schoolWorkNotes: [],
       prescribedMedications: [],
       preferredPharmacies: [],
+      pharmaciesSentTo: [],
       prescribedMedicationsRequesterPractitioners: [],
     },
     notes: { notes: [] },

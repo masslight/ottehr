@@ -27,12 +27,8 @@ export const OrderPrescriptionForm: FC = () => {
   const [pickedPharmacy, setPickedPharmacy] = useState<ErxPharmacy | null>(null);
   const pharmacy = pickedPharmacy ?? preferredPharmacy ?? null;
   const isPreferred = pharmacy != null && preferredPharmacy?.ncpdpId === pharmacy.ncpdpId;
-  // The pharmacies this visit's Surescripts prescriptions went to, once each.
-  const sentBefore = (plan?.prescribedMedications ?? []).flatMap((item, i, all) =>
-    item.pharmacyNcpdpId && all.findIndex((other) => other.pharmacyNcpdpId === item.pharmacyNcpdpId) === i
-      ? [{ ncpdpId: item.pharmacyNcpdpId }]
-      : []
-  );
+  // The pharmacies the patient's Surescripts prescriptions went to, at any visit.
+  const sentBefore = (plan?.pharmaciesSentTo ?? []).map((ncpdpId) => ({ ncpdpId }));
 
   return (
     <AccordionCard>

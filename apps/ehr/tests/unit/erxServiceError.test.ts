@@ -40,7 +40,7 @@ describe('eRx service errors', () => {
     await expect(enroll()).rejects.toThrow("You don't have permission to do this in e-prescribing.");
   });
 
-  it('shows the call’s usual failure for any other error, whose message goes to the console', async () => {
+  it("shows the call's usual failure for any other error, whose message goes to the console", async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     refuse('Practitioner not found');
     await expect(enroll()).rejects.toThrow(

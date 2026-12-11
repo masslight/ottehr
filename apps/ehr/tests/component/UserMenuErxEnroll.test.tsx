@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   roles: [] as string[],
   checkPractitionerEnrollment: vi.fn(),
   enrollPractitioner: vi.fn(),
-  listScheduleOwners: vi.fn(),
   listActiveLocations: vi.fn(),
   oldCheck: vi.fn(),
   oldEnroll: vi.fn(),
@@ -31,7 +30,6 @@ vi.mock('../../src/constants/feature-flags', () => ({
 vi.mock('src/api/api', () => ({
   checkPractitionerEnrollment: mocks.checkPractitionerEnrollment,
   enrollPractitioner: mocks.enrollPractitioner,
-  listScheduleOwners: mocks.listScheduleOwners,
   listActiveLocations: mocks.listActiveLocations,
 }));
 vi.mock('src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: {} }) }));
@@ -68,6 +66,8 @@ vi.mock('src/features/external-labs/components/unsolicited-results/UnsolicitedRe
 vi.mock('src/features/notifications/ProviderNotifications', () => ({ ProviderNotifications: () => null }));
 vi.mock('../../src/components/dialogs/PendingErxEnrollmentDialog', () => ({ PendingErxEnrollmentDialog: () => null }));
 
+const ADDRESS = { line: ['1 Main St'], city: 'Austin', state: 'TX', postalCode: '78701' };
+
 const openMenu = async (): Promise<ReturnType<typeof userEvent.setup>> => {
   const events = userEvent.setup();
   render(
@@ -94,18 +94,10 @@ describe('User menu: Enroll in eRX', () => {
     });
     mocks.checkPractitionerEnrollment.mockResolvedValue({ registered: false });
     mocks.enrollPractitioner.mockResolvedValue({ registered: true });
-    mocks.listScheduleOwners.mockResolvedValue({
-      list: [
-        {
-          owner: { id: 'practitioner-1' },
-          schedules: [{ locationId: 'location-2', locationName: 'Westside', active: true }],
-        },
-      ],
-    });
     mocks.listActiveLocations.mockResolvedValue({
       locations: [
-        { id: 'location-1', name: 'Downtown' },
-        { id: 'location-2', name: 'Westside' },
+        { id: 'location-1', name: 'Downtown', address: ADDRESS },
+        { id: 'location-2', name: 'Westside', address: ADDRESS },
       ],
     });
   });
@@ -115,14 +107,15 @@ describe('User menu: Enroll in eRX', () => {
       mocks.surescripts = true;
     });
 
-    it('enrolls a provider who isn’t registered in eRx v4, at their schedule’s location', async () => {
+    it("enrolls a provider who isn't registered in eRx v4, at one of the practice's in-person locations", async () => {
       mocks.roles = [RoleType.Provider];
       const events = await openMenu();
       expect(mocks.oldCheck).toHaveBeenCalledWith({ enabled: false });
       await events.click(await screen.findByText('Enroll in eRX'));
       await waitFor(() =>
-        expect(mocks.enrollPractitioner).toHaveBeenCalledWith('user-token', 'practitioner-1', 'location-2')
+        expect(mocks.enrollPractitioner).toHaveBeenCalledWith('user-token', 'practitioner-1', 'location-1')
       );
+      expect(mocks.listActiveLocations).toHaveBeenCalledWith({}, { inPersonOnly: true });
       expect(mocks.checkPractitionerEnrollment).toHaveBeenCalledWith('user-token', 'practitioner-1');
       expect(mocks.oldEnroll).not.toHaveBeenCalled();
       await waitFor(() =>
@@ -130,7 +123,54 @@ describe('User menu: Enroll in eRX', () => {
       );
     });
 
-    it('shows the eRx service’s reason when enrollment fails', async () => {
+    it('enrolls at a telemed location when the practice has no in-person location', async () => {
+      mocks.roles = [RoleType.Provider];
+      mocks.listActiveLocations.mockImplementation(async (_oystehr: unknown, params?: { inPersonOnly?: boolean }) =>
+        params?.inPersonOnly
+          ? { locations: [] }
+          : { locations: [{ id: 'telemed-nj', name: 'Telemed New Jersey', address: ADDRESS }] }
+      );
+      const events = await openMenu();
+      await events.click(await screen.findByText('Enroll in eRX'));
+      await waitFor(() =>
+        expect(mocks.enrollPractitioner).toHaveBeenCalledWith('user-token', 'practitioner-1', 'telemed-nj')
+      );
+    });
+
+    it('skips a location without a full address', async () => {
+      mocks.roles = [RoleType.Provider];
+      mocks.listActiveLocations.mockImplementation(async (_oystehr: unknown, params?: { inPersonOnly?: boolean }) =>
+        params?.inPersonOnly
+          ? { locations: [{ id: 'no-street', name: 'Downtown', address: { state: 'TX' } }] }
+          : {
+              locations: [
+                { id: 'no-street', name: 'Downtown', address: { state: 'TX' } },
+                { id: 'telemed-nj', name: 'Telemed New Jersey', address: ADDRESS },
+              ],
+            }
+      );
+      const events = await openMenu();
+      await events.click(await screen.findByText('Enroll in eRX'));
+      await waitFor(() =>
+        expect(mocks.enrollPractitioner).toHaveBeenCalledWith('user-token', 'practitioner-1', 'telemed-nj')
+      );
+    });
+
+    it('says so when no location has a full address', async () => {
+      mocks.roles = [RoleType.Provider];
+      mocks.listActiveLocations.mockResolvedValue({ locations: [{ id: 'telemed-nj', name: 'Telemed New Jersey' }] });
+      const events = await openMenu();
+      await events.click(await screen.findByText('Enroll in eRX'));
+      await waitFor(() =>
+        expect(enqueueSnackbar).toHaveBeenCalledWith(
+          'Surescripts enrollment needs a practice location with a full address (street, city, state and zip). Ask an administrator to add one.',
+          { variant: 'error' }
+        )
+      );
+      expect(mocks.enrollPractitioner).not.toHaveBeenCalled();
+    });
+
+    it("shows the eRx service's reason when enrollment fails", async () => {
       mocks.roles = [RoleType.Provider];
       mocks.enrollPractitioner.mockRejectedValue(new Error('Practitioner NPI is missing'));
       const events = await openMenu();
@@ -173,7 +213,7 @@ describe('User menu: Enroll in eRX', () => {
       expect(screen.queryByText('Enroll in eRX')).not.toBeInTheDocument();
     });
 
-    it('hides it from anyone who isn’t a provider, and doesn’t check their enrollment', async () => {
+    it("hides it from anyone who isn't a provider, and doesn't check their enrollment", async () => {
       mocks.roles = [RoleType.Staff, RoleType.Administrator];
       await openMenu();
       expect(screen.queryByText('Enroll in eRX')).not.toBeInTheDocument();
@@ -196,7 +236,7 @@ describe('User menu: Enroll in eRX', () => {
       expect(mocks.enrollPractitioner).not.toHaveBeenCalled();
     });
 
-    it('hides it from anyone who isn’t a provider', async () => {
+    it("hides it from anyone who isn't a provider", async () => {
       mocks.roles = [RoleType.Staff];
       await openMenu();
       expect(screen.queryByText('Enroll in eRX')).not.toBeInTheDocument();
