@@ -27,6 +27,7 @@ import { detectProcedureFamily } from 'utils/lib/procedure-coding/evaluate';
 import { ekgFamily } from 'utils/lib/procedure-coding/families/ekg';
 import { resolveFamilyFacts } from 'utils/lib/procedure-coding/family-support';
 import { CodeOutcomeKind, StandardProcedureField } from 'utils/lib/procedure-coding/model.types';
+import { RETIRED_PROCEDURE_TYPE_CODES } from 'utils/lib/procedure-coding/procedure-names';
 import { CPTCodeDTO, DiagnosisDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { ProcedureQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
@@ -653,9 +654,10 @@ export default function ProceduresNew({
   }, [methods, procedure]);
 
   const onQuickPickSelect = (quickPick: ProcedureQuickPickData): void => {
-    const procedureTypeName = quickPick.procedureType
-      ? selectOptions?.procedureTypes.find((procedureType) => procedureType.code === quickPick.procedureType)?.name ??
-        quickPick.procedureType
+    const code =
+      quickPick.procedureType && (RETIRED_PROCEDURE_TYPE_CODES[quickPick.procedureType] ?? quickPick.procedureType);
+    const procedureTypeName = code
+      ? selectOptions?.procedureTypes.find((procedureType) => procedureType.code === code)?.name ?? code
       : undefined;
 
     if (procedureTypeName) {

@@ -149,7 +149,9 @@ const separateSiteAsked = (row: StructuredFacts, parent: StructuredFacts = {}): 
   if (row.route !== ADMINISTRATION_ROUTE.IvPush && row.route !== ADMINISTRATION_ROUTE.IvInfusion) return false;
   const ivRows = administrationRows(parent).filter((other) => isIvRoute(other.route));
   const lead = ivServiceCount(parent) === 1 ? ivRows[0] : ivRows.find((other) => other.primary === true);
-  return rowSite(row, parent) !== rowSite(lead ?? {}, parent);
+  const leadSite = rowSite(lead ?? {}, parent);
+  // Nothing to compare with yet: no row marked primary and no catheter site.
+  return Boolean(leadSite) && rowSite(row, parent) !== leadSite;
 };
 
 const removalDocumented = (facts: StructuredFacts): boolean =>
@@ -716,7 +718,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
         level: 'bestPractice',
         scope: ENTRY_SCOPE,
         evidence: NOTHING_TO_CITE,
-        message: '36000 is not suggested: the catheter insertion is included in the administration codes.',
+        message: 'IV catheter insertion is included in the administration codes.',
       });
 
     return buildEvaluation({

@@ -1327,7 +1327,7 @@ export const INJECTION_VISITS: Visit[] = [
       ...CATHETER_OUT,
     },
     suggests: ['96360', 'J7030'],
-    tells: '36000 is not suggested: the catheter insertion is included in the administration codes.',
+    tells: 'IV catheter insertion is included in the administration codes.',
   },
   {
     visit: 'Fluids marked primary and an ondansetron push through the same catheter',
@@ -1404,7 +1404,7 @@ export const INJECTION_VISITS: Visit[] = [
       Administrations: [{ Route: 'IV push', Drug: 'Ketorolac 30 mg', Start: '15:50' }],
     },
     suggests: ['96374'],
-    tells: '36000 is not suggested: the catheter insertion is included in the administration codes.',
+    tells: 'IV catheter insertion is included in the administration codes.',
   },
   {
     visit: 'The line infiltrated and the fluids were restarted at a new site, not a separate line — one initial code',

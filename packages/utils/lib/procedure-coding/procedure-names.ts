@@ -1,3 +1,11 @@
+/** Procedure-type codes retired from the list, mapped to the code that replaced them (quick picks saved before). */
+export const RETIRED_PROCEDURE_TYPE_CODES: Record<string, string> = {
+  'iv-catheter-placement': 'iv-therapy-or-iv-catheter',
+  'iv-catheter-removal': 'iv-therapy-or-iv-catheter',
+  'iv-fluid-administration': 'iv-therapy-or-iv-catheter',
+  'iv-push-medication-administration': 'iv-therapy-or-iv-catheter',
+};
+
 /** Exact customer/catalog names, grouped by family. Never normalize these strings or infer clinical facts from them. */
 export const PROCEDURE_NAMES = {
   'burn-treatment': [

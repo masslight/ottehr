@@ -1,8 +1,11 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { suggestedCodes } from '../cpt';
 import { detectProcedureFamily, suggestCode } from '../evaluate';
 import { resolveFamilyFacts } from '../family-support';
 import { formatStructuredFacts } from '../format';
+import { RETIRED_PROCEDURE_TYPE_CODES } from '../procedure-names';
 import { CodingField, readRows, ScalarCodingField, StructuredFacts, StructuredRow } from '../structured-fields';
 import { injectionInfusionFamily } from './injection-infusion';
 
@@ -82,6 +85,12 @@ describe('IV Therapy Or IV Catheter form', () => {
   it('asks about a separate IV site only when the row is away from the initial service, then asks why', () => {
     const atInsertion = { ...CATHETER, administrations: [push('Ketorolac', { primary: true }), push('Zofran')] };
     expect(rowField('separateInitial').visible?.(atInsertion.administrations[1], atInsertion)).toBe(false);
+
+    // No catheter site and no row marked primary: nothing to compare with, so not asked.
+    const noSiteYet = {
+      administrations: [push('Ketorolac', { site: 'Hand (left)' }), push('Zofran', { site: 'Hand (left)' })],
+    };
+    expect(rowField('separateInitial').visible?.(noSiteYet.administrations[1], noSiteYet)).toBe(false);
 
     const elsewhere = {
       ...CATHETER,
@@ -237,5 +246,13 @@ describe('IV Therapy Or IV Catheter form', () => {
     // Answers the new form no longer asks for stay in the saved note.
     expect(formatStructuredFacts(saved, 'Intravenous (IV) Catheter Removal')).toContain('Fluid Start: 10:10');
     expect(formatStructuredFacts(saved, 'Intravenous (IV) Catheter Removal')).toContain('Insertion time: 10:05');
+  });
+
+  it('maps each retired IV procedure-type code to one still in the procedure-type list', () => {
+    const list = readFileSync(join(__dirname, '../../../../../config/oystehr/procedure-type.json'), 'utf8');
+    for (const [retired, current] of Object.entries(RETIRED_PROCEDURE_TYPE_CODES)) {
+      expect(list).not.toContain(`"code": "${retired}"`);
+      expect(list).toContain(`"code": "${current}"`);
+    }
   });
 });
