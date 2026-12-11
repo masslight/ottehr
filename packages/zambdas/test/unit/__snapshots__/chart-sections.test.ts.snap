@@ -505,6 +505,7 @@ exports[`chart sections — golden fixture > plan section > matches its snapshot
     {
       "address": "1 Main St, Chicago, IL 60601",
       "name": "Walgreens #100",
+      "ncpdpId": undefined,
       "phone": "312-555-0100",
     },
   ],
@@ -516,6 +517,7 @@ exports[`chart sections — golden fixture > plan section > matches its snapshot
       "isRenewal": undefined,
       "name": "Cetirizine 10 mg tablet",
       "pharmacyId": "42",
+      "pharmacyNcpdpId": undefined,
       "prescriptionId": "rx-abc-123",
       "provider": "33333333-3333-4333-8333-333333333333",
       "resourceId": "mr-erx",
@@ -1071,6 +1073,7 @@ exports[`chart sections — golden fixture > visit note > matches its snapshot 1
       {
         "address": "1 Main St, Chicago, IL 60601",
         "name": "Walgreens #100",
+        "ncpdpId": undefined,
         "phone": "312-555-0100",
       },
     ],
@@ -1082,6 +1085,7 @@ exports[`chart sections — golden fixture > visit note > matches its snapshot 1
         "isRenewal": undefined,
         "name": "Cetirizine 10 mg tablet",
         "pharmacyId": "42",
+        "pharmacyNcpdpId": undefined,
         "prescriptionId": "rx-abc-123",
         "provider": "33333333-3333-4333-8333-333333333333",
         "resourceId": "mr-erx",
