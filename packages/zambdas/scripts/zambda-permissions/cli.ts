@@ -10,9 +10,10 @@
  *   npm run zambda-permissions -- --all --json                …with every zambda's result, for other tools
  *
  * `--check` exits 1, saying what to do about it, when:
- *   - a zambda that has an execution role needs a permission its role does not allow, or makes a request the
- *     analyzer could not resolve, so that what it needs is not known;
- *   - any zambda, with a role or without, sends a token to an Oystehr API with a raw `fetch` instead of the SDK.
+ *   - a zambda that has an execution role needs a permission its role does not allow;
+ *   - a role allows a permission that no zambda running under it needs;
+ *   - any zambda, with a role or without, makes a request the analyzer could not resolve: one whose resource type
+ *     or method is only known at runtime, or a raw `fetch` that sends a token to an Oystehr API.
  * It runs with the zambda unit tests (test/unit/zambda-permissions-check.test.ts), which is how CI runs it.
  */
 import fs from 'node:fs';
@@ -25,6 +26,7 @@ import {
   FetchNote,
   permissionSetOf,
   UnresolvedKind,
+  UnresolvedSite,
   ZambdaPermissionAnalyzer,
   ZambdaPermissions,
 } from './analyzer';
@@ -151,10 +153,10 @@ const some = (names: string[], limit = 6): string =>
 /**
  * What `--check` fails on, each as text that says what to do about it. An empty list passes.
  *
- * A zambda with an execution role is refused, when deployed, whatever its role does not allow, so its role has to
- * allow everything its code needs, and everything its code needs has to be known. A raw `fetch` to an Oystehr API
- * is refused in every zambda, with a role or without: nothing says what permission it needs, so a zambda that has
- * one can never be given a role that is known to be enough.
+ * A role is held to exactly what the code under it needs. Deployed, a zambda is refused whatever its role does
+ * not allow, and nothing says so before then; and a permission no zambda under the role needs is one it should not
+ * have. Neither can be told while a request is unresolved, so an unresolved request fails in every zambda, with a
+ * role or without: a zambda that has one cannot be given a role that is known to be enough and no more.
  */
 export function problemsIn(
   zambdas: ZambdaSpec[],
@@ -163,61 +165,74 @@ export function problemsIn(
 ): string[] {
   const problems: string[] = [];
   const list = (lines: string[]): string => lines.map((line) => `    ${line}`).join('\n');
+  const analyzed = zambdas.filter((zambda) => results.has(zambda.key));
+  const neededBy = (zambda: ZambdaSpec): Set<string> => permissionsAllowedBy(policyOf(results.get(zambda.key)!));
 
-  for (const zambda of zambdas) {
-    const result = results.get(zambda.key);
-    if (!zambda.executionRole || !result) continue;
-    const role = roles[zambda.executionRole];
+  const underRole = new Map<string, ZambdaSpec[]>();
+  for (const zambda of analyzed) {
+    if (!zambda.executionRole) continue;
+    underRole.set(zambda.executionRole, [...(underRole.get(zambda.executionRole) ?? []), zambda]);
+  }
+  for (const [roleName, running] of underRole) {
+    const keys = running.map((zambda) => zambda.key);
+    const role = roles[roleName];
     if (!role) {
-      problems.push(
-        `${zambda.key} runs under the role ${zambda.executionRole}, which is not in ${ROLE_SPECS.join(' or ')}.`
-      );
+      problems.push(`${some(keys)} runs under the role ${roleName}, which is not in ${ROLE_SPECS.join(' or ')}.`);
       continue;
     }
     const allowed = permissionsAllowedBy(role.accessPolicy);
-    const missing = [...permissionsAllowedBy(policyOf(result))].filter((permission) => !allows(allowed, permission));
-    if (missing.length > 0) {
+    for (const zambda of running) {
+      const missing = [...neededBy(zambda)].filter((permission) => !allows(allowed, permission));
+      if (missing.length === 0) continue;
       problems.push(
-        `${zambda.key} needs permissions its role ${zambda.executionRole} does not allow:\n${list(missing.sort())}\n` +
+        `${zambda.key} needs permissions its role ${roleName} does not allow:\n${list(missing.sort())}\n` +
           `  Deployed, those requests are refused. Add the permissions to the role in ${ROLE_SPECS[0]}, or change the ` +
           `code so it does not need them.\n` +
           `  \`npm run zambda-permissions -- ${zambda.key} --role\` prints the policy the code needs, and ` +
           `\`--explain\` the code each permission comes from.`
       );
     }
-    const unresolved = result.unresolved.filter((site) => site.kind !== 'raw-request');
-    if (unresolved.length > 0) {
+    const needed = new Set(running.flatMap((zambda) => [...neededBy(zambda)]));
+    const unneeded = [...allowed].filter((permission) => !allows(needed, permission));
+    if (unneeded.length > 0) {
       problems.push(
-        `${zambda.key} runs under the role ${zambda.executionRole} and makes requests the analyzer cannot resolve, ` +
-          `so what the role has to allow is not known:\n${list(
-            distinct(unresolved.map((site) => `${site.site}  ${site.reason}`))
-          )}\n` +
-          `  Write the request so the resource type and method can be read from the code. Where they are only ` +
-          `known at runtime, say what the request is on the line above it: ` +
-          `\`// zambda-permissions: any-type -- <why>\` for a search or read of any type.`
+        `The role ${roleName} allows permissions that ${some(keys)} does not need:\n${list(unneeded.sort())}\n` +
+          `  Remove them from the role in ${ROLE_SPECS[0]}: a role allows what the code under it needs and no more.\n` +
+          `  \`npm run zambda-permissions -- ${keys.join(' ')} --role\` prints the policy the code needs.`
       );
     }
   }
 
-  const rawRequests = new Map<string, { reason: string; zambdas: string[] }>();
-  for (const zambda of zambdas) {
-    for (const site of results.get(zambda.key)?.unresolved ?? []) {
-      if (site.kind !== 'raw-request') continue;
-      const found = rawRequests.get(site.site) ?? { reason: site.reason, zambdas: [] };
+  const unresolved = new Map<string, { site: UnresolvedSite; zambdas: string[] }>();
+  for (const zambda of analyzed) {
+    for (const site of results.get(zambda.key)!.unresolved) {
+      const found = unresolved.get(site.site) ?? { site, zambdas: [] };
       if (!found.zambdas.includes(zambda.key)) found.zambdas.push(zambda.key);
-      rawRequests.set(site.site, found);
+      unresolved.set(site.site, found);
     }
   }
-  if (rawRequests.size > 0) {
-    const sites = [...rawRequests]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([site, { reason, zambdas: reached }]) => `${site}  ${reason}\n      reached by ${some(reached)}`);
-    problems.push(
-      `Requests that send a token without the Oystehr SDK:\n${list(sites)}\n` +
-        `  Make a call to an Oystehr API through the SDK, which is what says which permission it needs.\n` +
-        `  A request to another service, sent with that service's own credentials, is acknowledged on the line ` +
-        `above it: \`// zambda-permissions: covered -- <where it goes and with whose credentials>\`.`
+  if (unresolved.size > 0) {
+    const sites = [...unresolved.values()].sort((a, b) => a.site.site.localeCompare(b.site.site));
+    const lines = sites.map(
+      ({ site, zambdas: reached }) => `${site.site}  ${site.reason}\n      reached by ${some(reached)}`
     );
+    const advice: string[] = [];
+    if (sites.some(({ site }) => site.kind !== 'raw-request')) {
+      advice.push(
+        `  Write a request so that its resource type and method can be read from the code: a literal, or a value ` +
+          `typed as the literals it can be.\n` +
+          `  A search or read whose type really is chosen at runtime says so on the line above it, and is given ` +
+          `every type: \`// zambda-permissions: any-type -- <why>\`.`
+      );
+    }
+    if (sites.some(({ site }) => site.kind === 'raw-request')) {
+      advice.push(
+        `  Make a call to an Oystehr API through the SDK, which is what says which permission it needs.\n` +
+          `  A request to another service, sent with that service's own credentials, is acknowledged on the line ` +
+          `above it: \`// zambda-permissions: covered -- <where it goes and with whose credentials>\`.`
+      );
+    }
+    problems.push(`Requests whose permissions cannot be derived from the code:\n${list(lines)}\n${advice.join('\n')}`);
   }
   return problems;
 }
@@ -229,10 +244,8 @@ function check(zambdas: ZambdaSpec[]): boolean {
   for (const zambda of present.filter((candidate) => candidate.executionRole)) {
     const allowed = permissionsAllowedBy(roles[zambda.executionRole!]?.accessPolicy ?? []);
     const needed = permissionsAllowedBy(policyOf(results.get(zambda.key)!));
-    const unused = [...allowed].filter((permission) => !allows(needed, permission)).sort();
     console.log(`${zambda.key} -> ${zambda.executionRole}`);
     console.log(`  the code needs ${needed.size} permissions, the role allows ${allowed.size}`);
-    if (unused.length > 0) console.log(`  allowed but not found in the code:\n    ${unused.join('\n    ')}`);
   }
   const problems = problemsIn(present, results, roles);
   if (problems.length === 0) {

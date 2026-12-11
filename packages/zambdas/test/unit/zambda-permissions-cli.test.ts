@@ -46,11 +46,12 @@ describe('problemsIn, what --check fails on', () => {
     reachedThrough: ['index'],
   });
 
-  const roles: Record<string, RoleSpec> = {
-    READS_PATIENT: { accessPolicy: [{ resource: ['FHIR:Patient'], action: ['FHIR:Read'], effect: 'Allow' }] },
-  };
+  const role = (...resourceTypes: string[]): RoleSpec => ({
+    accessPolicy: [{ resource: resourceTypes.map((type) => `FHIR:${type}`), action: ['FHIR:Read'], effect: 'Allow' }],
+  });
+  const roles: Record<string, RoleSpec> = { READS_PATIENT: role('Patient') };
 
-  it('passes a zambda whose role allows everything its code needs', () => {
+  it('passes a zambda whose role allows what its code needs and no more', () => {
     const results = new Map([['WITH-ROLE', reads('Patient')]]);
 
     expect(problemsIn([zambda('WITH-ROLE', 'READS_PATIENT')], results, roles)).toEqual([]);
@@ -74,7 +75,10 @@ describe('problemsIn, what --check fails on', () => {
     };
     const results = new Map([['WITH-ROLE', reads('Patient')]]);
 
-    expect(problemsIn([zambda('WITH-ROLE', 'READS_PATIENT')], results, denied)).toHaveLength(1);
+    const problems = problemsIn([zambda('WITH-ROLE', 'READS_PATIENT')], results, denied);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('does not allow');
   });
 
   it('fails a zambda whose role is not in the role spec', () => {
@@ -86,41 +90,91 @@ describe('problemsIn, what --check fails on', () => {
     expect(problems[0]).toContain('NO_SUCH_ROLE, which is not in');
   });
 
-  it('fails a zambda with a role on a request the analyzer could not resolve', () => {
-    const result = { ...reads('Patient'), unresolved: [unresolved('type', 'src/handler.ts:9')] };
+  describe('a role that allows more than the code needs', () => {
+    it('names each permission no zambda under the role needs', () => {
+      const results = new Map([['WITH-ROLE', reads('Patient')]]);
 
-    const problems = problemsIn([zambda('WITH-ROLE', 'READS_PATIENT')], new Map([['WITH-ROLE', result]]), roles);
+      const problems = problemsIn([zambda('WITH-ROLE', 'READS_MORE')], results, {
+        READS_MORE: role('Patient', 'Encounter'),
+      });
 
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('what the role has to allow is not known');
-    expect(problems[0]).toContain('src/handler.ts:9');
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('The role READS_MORE allows permissions that WITH-ROLE does not need');
+      expect(problems[0]).toContain('FHIR:Read FHIR:Encounter');
+      expect(problems[0]).not.toContain('FHIR:Read FHIR:Patient');
+    });
+
+    it('counts every type as more than the types the code names', () => {
+      const results = new Map([['WITH-ROLE', reads('Patient')]]);
+
+      const problems = problemsIn([zambda('WITH-ROLE', 'READS_ANY')], results, { READS_ANY: role('*') });
+
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('FHIR:Read FHIR:*');
+    });
+
+    it('holds a role several zambdas run under to what they need between them', () => {
+      const results = new Map([
+        ['ONE', reads('Patient')],
+        ['OTHER', reads('Encounter')],
+      ]);
+      const shared = [zambda('ONE', 'SHARED'), zambda('OTHER', 'SHARED')];
+
+      expect(problemsIn(shared, results, { SHARED: role('Patient', 'Encounter') })).toEqual([]);
+
+      const problems = problemsIn(shared, results, { SHARED: role('Patient', 'Encounter', 'Coverage') });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('The role SHARED allows permissions that ONE, OTHER does not need');
+      expect(problems[0]).toContain('FHIR:Read FHIR:Coverage');
+    });
+
+    it('says nothing of a role no zambda runs under', () => {
+      const results = new Map([['NO-ROLE', reads('Patient')]]);
+
+      expect(problemsIn([zambda('NO-ROLE')], results, { UNUSED: role('Patient', 'Encounter') })).toEqual([]);
+    });
   });
 
-  it('leaves a zambda without a role alone when all it has is an unresolved FHIR request', () => {
-    const result = { ...reads('Patient', 'Encounter'), unresolved: [unresolved('type', 'src/handler.ts:9')] };
+  describe('a request the analyzer could not resolve', () => {
+    it('fails a zambda without a role as it fails one with a role', () => {
+      const site = unresolved('type', 'src/handler.ts:9');
+      const results = new Map([
+        ['NO-ROLE', { ...reads('Patient', 'Encounter'), unresolved: [site] }],
+        ['WITH-ROLE', { ...reads('Patient'), unresolved: [site] }],
+        ['UNTOUCHED', reads()],
+      ]);
 
-    expect(problemsIn([zambda('NO-ROLE')], new Map([['NO-ROLE', result]]), roles)).toEqual([]);
-  });
+      const problems = problemsIn(
+        [zambda('NO-ROLE'), zambda('WITH-ROLE', 'READS_PATIENT'), zambda('UNTOUCHED')],
+        results,
+        roles
+      );
 
-  it('fails any zambda, with a role or without, on a raw fetch that sends a token', () => {
-    const raw = unresolved('raw-request', 'src/shared/helper.ts:20');
-    const results = new Map([
-      ['NO-ROLE', { ...reads(), unresolved: [raw] }],
-      ['WITH-ROLE', { ...reads('Patient'), unresolved: [raw] }],
-      ['UNTOUCHED', reads()],
-    ]);
+      // One site, however many zambdas reach it.
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('src/handler.ts:9');
+      expect(problems[0]).toContain('reached by NO-ROLE, WITH-ROLE');
+      expect(problems[0]).not.toContain('UNTOUCHED');
+    });
 
-    const problems = problemsIn(
-      [zambda('NO-ROLE'), zambda('WITH-ROLE', 'READS_PATIENT'), zambda('UNTOUCHED')],
-      results,
-      roles
-    );
+    it('says how to write a request whose type is only known at runtime', () => {
+      const result = { ...reads(), unresolved: [unresolved('type', 'src/handler.ts:9')] };
 
-    // One site, however many zambdas reach it.
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('src/shared/helper.ts:20');
-    expect(problems[0]).toContain('reached by NO-ROLE, WITH-ROLE');
-    expect(problems[0]).not.toContain('UNTOUCHED');
-    expect(problems[0]).toContain('zambda-permissions: covered --');
+      const [problem] = problemsIn([zambda('NO-ROLE')], new Map([['NO-ROLE', result]]), roles);
+
+      expect(problem).toContain('zambda-permissions: any-type --');
+      expect(problem).not.toContain('through the SDK');
+    });
+
+    it('says to use the SDK for a raw fetch that sends a token', () => {
+      const result = { ...reads(), unresolved: [unresolved('raw-request', 'src/shared/helper.ts:20')] };
+
+      const [problem] = problemsIn([zambda('NO-ROLE')], new Map([['NO-ROLE', result]]), roles);
+
+      expect(problem).toContain('src/shared/helper.ts:20');
+      expect(problem).toContain('through the SDK');
+      expect(problem).toContain('zambda-permissions: covered --');
+      expect(problem).not.toContain('zambda-permissions: any-type --');
+    });
   });
 });

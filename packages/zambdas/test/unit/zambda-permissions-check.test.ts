@@ -8,9 +8,10 @@ import { describe, expect, it } from 'vitest';
  *
  * A zambda with an execution role is refused, once deployed, any request its role does not allow. Nothing else
  * says so before then: the local server and the integration tests use the shared M2M client, which may do anything.
- * This fails when the code of such a zambda needs a permission its role lacks, and prints the permission and how to
- * get the policy the code needs. It also fails when any zambda sends a token to an Oystehr API with a raw `fetch`,
- * because what such a request needs cannot be derived, and so could never be put in a role.
+ * This fails when the code of such a zambda needs a permission its role lacks, or the role allows one the code does
+ * not need, and prints the permission and how to get the policy the code needs. It also fails when any zambda makes
+ * a request whose permission cannot be read from the code (a type only known at runtime, a raw `fetch` to an
+ * Oystehr API), because no role that is enough and no more could be written for it.
  *
  * The analysis reads the whole package as one TypeScript program, which needs more memory than a test worker is
  * allowed, so it runs as the command a person would run, in a process of its own.

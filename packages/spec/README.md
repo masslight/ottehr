@@ -274,18 +274,19 @@ a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every r
 whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
 
 `--check` runs with the zambda unit tests (`packages/zambdas/test/unit/zambda-permissions-check.test.ts`), so CI runs
-it wherever it runs them. It fails, and says what to do, when:
+it wherever it runs them. It holds a role to exactly what the code under it needs, and fails, saying what to do, when:
 
 - a zambda that has an execution role needs a permission its role does not allow. Add the permission to the role, or
   copy the whole policy from `--role`. Nothing else catches this before deployment: the local server and the
   integration tests use the shared M2M client, which may do anything;
-- a zambda that has an execution role makes a request the analyzer cannot resolve, so that what its role has to
-  allow is not known;
-- any zambda, with a role or without, sends a token to an Oystehr API with a raw `fetch`. Make the call through the
+- a role allows a permission that no zambda running under it needs. Remove it from the role;
+- any zambda, with a role or without, makes a request the analyzer cannot resolve, because a role that is enough
+  and no more cannot be written for it. Write the request so its resource type and method can be read from the
+  code: a literal, or a value typed as the literals it can be. A search or read whose type really is chosen at
+  runtime says so on the line above it and is given every type: `// zambda-permissions: any-type -- <why>`;
+- any zambda sends a token to an Oystehr API with a raw `fetch`, which is unresolved too. Make the call through the
   SDK. A request to another service with that service's own credentials is acknowledged on the line above it:
   `// zambda-permissions: covered -- <where it goes and with whose credentials>`.
-
-A permission a role allows and the code no longer needs is printed and does not fail the check.
 
 ## Testing
 
