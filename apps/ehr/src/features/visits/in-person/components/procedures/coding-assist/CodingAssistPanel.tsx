@@ -55,6 +55,7 @@ export const CodingAssistPanel: FC<CodingAssistPanelProps> = ({
                     code: line.code,
                     display: line.display,
                     units: line.units ?? 1,
+                    modifiers: line.modifiers,
                     justification: line.justification,
                   })),
               }}
