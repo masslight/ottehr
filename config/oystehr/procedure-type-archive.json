@@ -362,7 +362,7 @@
         }
       }
     },
-    "value-set-procedure-type": {
+    "value-set-procedure-type-1_0_2": {
       "resource": {
         "resourceType": "ValueSet",
         "url": "https://fhir.ottehr.com/ValueSet/procedure-type",

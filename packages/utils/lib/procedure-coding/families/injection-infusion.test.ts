@@ -171,6 +171,12 @@ describe('IV Therapy Or IV Catheter form', () => {
     expect(needed(site, {})).toBe(false);
   });
 
+  it('needs the insertion side whenever a row takes the catheter site, so a missing side never reads as a new site', () => {
+    const side = topField('insertionSide');
+    expect(needed(side, { insertionSite: 'Hand', administrations: [push('Ketorolac')] })).toBe(true);
+    expect(needed(side, { administrations: [push('Ketorolac', { site: 'Hand (left)' })] })).toBe(false);
+  });
+
   it('needs the catheter tip answer once removal is charted, as a reminder only', () => {
     const tip = topField('tipIntact');
     expect(needed(tip, CATHETER)).toBe(false);
@@ -205,6 +211,10 @@ describe('IV Therapy Or IV Catheter form', () => {
       expect(family.capturesSide).toBeFalsy();
       const shot = { administrations: [{ route: 'IM/SC', drug: 'Ceftriaxone' }] };
       expect(suggestedCodes(evaluate(shot, name)).map((line) => line.code)).toEqual(['96372']);
+      // No catheter site to fall back on: an IV row's own access site turns orange.
+      const rows = family.fields[0];
+      const site = rows.kind === 'rows' ? rows.fields.find((field) => field.key === 'site')! : undefined;
+      expect(site && needed(site, push('Ketorolac'))).toBe(true);
     }
   });
 

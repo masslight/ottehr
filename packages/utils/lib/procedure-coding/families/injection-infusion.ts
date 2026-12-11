@@ -218,6 +218,8 @@ const administrations: CodingField = {
   kind: 'rows',
   fields: administrationFields,
 };
+const siteFromCatheter = (facts: StructuredFacts): boolean =>
+  administrationRows(facts).some((row) => isIvRoute(row.route) && !row.site);
 const fields: CodingField[] = [
   { key: 'insertionTime', label: 'Insertion time', kind: 'time', section: 'Catheter insertion' },
   {
@@ -225,9 +227,10 @@ const fields: CodingField[] = [
     label: 'IV site',
     kind: 'select',
     options: INSERTION_SITES,
-    neededForCoding: (facts) => administrationRows(facts).some((row) => isIvRoute(row.route) && !row.site),
+    neededForCoding: siteFromCatheter,
   },
-  { key: 'insertionSide', label: 'Side', kind: 'select', options: INSERTION_SIDES },
+  // A row given through the catheter takes its side too, so a missing side would read as a different site.
+  { key: 'insertionSide', label: 'Side', kind: 'select', options: INSERTION_SIDES, neededForCoding: siteFromCatheter },
   { key: 'gauge', label: 'Gauge', kind: 'select', options: ['14G', '16G', '18G', '20G', '22G', '24G'] },
   { key: 'attempts', label: 'Insertion attempts', kind: 'number', min: 1, step: 1 },
   { key: 'flushedPatent', label: 'Flushed, patent', kind: 'checkbox' },
@@ -713,7 +716,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
         level: 'bestPractice',
         scope: ENTRY_SCOPE,
         evidence: NOTHING_TO_CITE,
-        message: "36000 isn't suggested: the catheter insertion is included in the administration codes.",
+        message: '36000 is not suggested: the catheter insertion is included in the administration codes.',
       });
 
     return buildEvaluation({
@@ -814,6 +817,12 @@ export const imInjectionFamily: ProcedureFamilyModel<InjectionInfusionCode> = {
   ...injectionInfusionFamily,
   capturesSide: false,
   procedureNames: PROCEDURE_NAMES['injection-infusion'].filter((name) => name.includes('Intramuscular')),
-  fields: [administrations],
+  // No catheter on this form to fall back on, so an IV row needs its own access site.
+  fields: [
+    {
+      ...administrations,
+      fields: administrationFields.map((field) => (field.key === 'site' ? { ...field, neededForCoding: true } : field)),
+    },
+  ],
   codes: injectionInfusionFamily.codes.filter((code) => code !== INJECTION_INFUSION_CODES.VenousAccess),
 };
