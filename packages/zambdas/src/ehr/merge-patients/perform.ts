@@ -78,14 +78,48 @@ const chartResourceSearches = (encounterId: string): BatchInputGetRequest[] => [
   encounterScopedSearch('ClinicalImpression', encounterId),
 ];
 
-async function collectEncounterChartResources(oystehr: Oystehr, encounterId: string): Promise<FhirResource[]> {
+/**
+ * The clinical resource types a merge re-points at the surviving patient: what chartResourceSearches, the medication
+ * administration searches and clinicalSearches look for. Each is updated by type, which is what lets the zambda's
+ * role be derived from this code; a type searched for and not listed here fails the merge before it moves anything.
+ */
+const MOVED_RESOURCE_TYPES = [
+  'AllergyIntolerance',
+  'ClinicalImpression',
+  'Communication',
+  'Condition',
+  'DeviceRequest',
+  'DocumentReference',
+  'EpisodeOfCare',
+  'MedicationAdministration',
+  'MedicationRequest',
+  'MedicationStatement',
+  'Observation',
+  'Procedure',
+  'ServiceRequest',
+] as const;
+type MovedResourceType = (typeof MOVED_RESOURCE_TYPES)[number];
+type MovedResource = Extract<FhirResource, { resourceType: MovedResourceType }>;
+
+const isMovedResource = (resource: FhirResource): resource is MovedResource =>
+  (MOVED_RESOURCE_TYPES as readonly string[]).includes(resource.resourceType);
+
+async function collectEncounterChartResources(oystehr: Oystehr, encounterId: string): Promise<MovedResource[]> {
   const { byOwner } = await fetchChartResources(
     oystehr,
     encounterId,
     chartResourceSearches(encounterId).map((request) => ({ owner: 'chart' as const, request })),
     ['chart']
   );
-  return byOwner.chart;
+  // A searchset may carry an OperationOutcome alongside its matches; that is no chart resource.
+  const unexpected = byOwner.chart.filter(
+    (resource) => !isMovedResource(resource) && resource.resourceType !== 'OperationOutcome'
+  );
+  if (unexpected.length > 0) {
+    const types = [...new Set(unexpected.map((resource) => resource.resourceType))].join(', ');
+    throw new Error(`Chart searches for the merge returned ${types}, which is not in MOVED_RESOURCE_TYPES`);
+  }
+  return byOwner.chart.filter(isMovedResource);
 }
 
 function patchPatientRef(resource: Resource, oldPatientId: string, newPatientRef: string): string[] {
@@ -157,7 +191,7 @@ async function collectEncounterResources(
   otherPatientId: string,
   newPatientRef: string,
   processedIds: Set<string>
-): Promise<FhirResource[]> {
+): Promise<MovedResource[]> {
   const chartResources = await collectEncounterChartResources(oystehr, encounterId);
 
   const immunizationResources = (
@@ -180,20 +214,20 @@ async function collectEncounterResources(
     })
   ).unbundle();
 
-  const resourceMap = new Map<string, Resource>();
+  const resourceMap = new Map<string, MovedResource>();
   for (const r of [...chartResources, ...immunizationResources, ...medicationOrderResources]) {
     if (r.id) resourceMap.set(`${r.resourceType}/${r.id}`, r);
   }
 
   const visitResources = Array.from(resourceMap.values()).filter((r) => !processedIds.has(`${r.resourceType}/${r.id}`));
 
-  const resourcesToUpdate: FhirResource[] = [];
+  const resourcesToUpdate: MovedResource[] = [];
   for (const resource of visitResources) {
     const rid = `${resource.resourceType}/${resource.id}`;
     processedIds.add(rid);
     const fieldsUpdated = patchPatientRef(resource, otherPatientId, newPatientRef);
     if (fieldsUpdated.length === 0) continue;
-    resourcesToUpdate.push(resource as FhirResource);
+    resourcesToUpdate.push(resource);
   }
   return resourcesToUpdate;
 }
@@ -554,24 +588,24 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
     requests.push({ method: 'PUT', url: `/RelatedPerson/${rp.id}`, resource: rp as FhirResource });
   }
 
-  const clinicalSearches = [
-    { resourceType: 'AllergyIntolerance' as const, searchParam: 'patient' },
-    { resourceType: 'Condition' as const, searchParam: 'subject' },
-    { resourceType: 'MedicationStatement' as const, searchParam: 'subject' },
-    { resourceType: 'Procedure' as const, searchParam: 'subject' },
-    { resourceType: 'Observation' as const, searchParam: 'subject' },
-    { resourceType: 'Communication' as const, searchParam: 'subject' },
-    { resourceType: 'ServiceRequest' as const, searchParam: 'subject' },
-    { resourceType: 'DeviceRequest' as const, searchParam: 'subject' },
-    { resourceType: 'MedicationRequest' as const, searchParam: 'subject' },
-    { resourceType: 'ClinicalImpression' as const, searchParam: 'subject' },
-    { resourceType: 'EpisodeOfCare' as const, searchParam: 'patient' },
-    { resourceType: 'MedicationAdministration' as const, searchParam: 'subject' },
+  const clinicalSearches: { resourceType: MovedResourceType; searchParam: string }[] = [
+    { resourceType: 'AllergyIntolerance', searchParam: 'patient' },
+    { resourceType: 'Condition', searchParam: 'subject' },
+    { resourceType: 'MedicationStatement', searchParam: 'subject' },
+    { resourceType: 'Procedure', searchParam: 'subject' },
+    { resourceType: 'Observation', searchParam: 'subject' },
+    { resourceType: 'Communication', searchParam: 'subject' },
+    { resourceType: 'ServiceRequest', searchParam: 'subject' },
+    { resourceType: 'DeviceRequest', searchParam: 'subject' },
+    { resourceType: 'MedicationRequest', searchParam: 'subject' },
+    { resourceType: 'ClinicalImpression', searchParam: 'subject' },
+    { resourceType: 'EpisodeOfCare', searchParam: 'patient' },
+    { resourceType: 'MedicationAdministration', searchParam: 'subject' },
   ];
 
   for (const { resourceType, searchParam } of clinicalSearches) {
     const resources = (
-      await oystehr.fhir.search<FhirResource>({
+      await oystehr.fhir.search<MovedResource>({
         resourceType,
         params: [
           { name: searchParam, value: oldPatientRef },
@@ -587,7 +621,7 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
       processedIds.add(rid);
       const fieldsUpdated = patchPatientRef(resource, otherPatientId, newPatientRef);
       if (fieldsUpdated.length === 0) continue;
-      requests.push({ method: 'PUT', url: `/${rid}`, resource: resource as FhirResource });
+      requests.push({ method: 'PUT', url: `/${resource.resourceType}/${resource.id}`, resource });
       count++;
     }
     if (count > 0) console.log(`  Transferred ${count} ${resourceType} resource(s)`);
