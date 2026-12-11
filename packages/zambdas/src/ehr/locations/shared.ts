@@ -1,4 +1,5 @@
 import { Address, ContactPoint, Extension, Location } from 'fhir/r4b';
+import { IANAZone } from 'luxon';
 import {
   isValidSlug,
   LOCATION_REVIEW_LINK_EXTENSION_URL,
@@ -43,7 +44,10 @@ export const locationFieldsSchema = {
     .string()
     .refine((val) => val.length === 0 || isValidSlug(val), { message: `"slug" ${SLUG_VALIDATION_MESSAGE}` })
     .optional(),
-  timezone: z.string().optional(),
+  timezone: z
+    .string()
+    .refine((val) => IANAZone.isValidZone(val), { message: '"timezone" must be a valid IANA timezone' })
+    .optional(),
   stripeAccountId: z.string().nullish(),
   advapacsLocationId: z.string().nullish(),
   reviewLink: z.string().nullish(),
