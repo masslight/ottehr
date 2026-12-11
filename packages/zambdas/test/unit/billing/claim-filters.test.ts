@@ -259,10 +259,10 @@ describe('a kept V1 view turned V2', () => {
     expect(sorted(after.searchParams)).toEqual(sorted(before.searchParams));
     expect([...after.elements].sort()).toEqual([...before.elements].sort());
     expect(after.claimMatchers).toHaveLength(before.claimMatchers.length);
-    const planTypeIds = (compiled: typeof before): (string | undefined)[][] =>
-      compiled.planTypeConditions.map((condition) => condition.values.map((v) => v.id));
-    expect(planTypeIds(after)).toEqual(planTypeIds(before));
-    expect(planTypeIds(after)).toEqual([['12']]);
+    const lookups = (compiled: typeof before): string[] =>
+      compiled.lookups.map((filter) => `${filter.lookup}:${filter.need ?? ''}`);
+    expect(lookups(after)).toEqual(lookups(before));
+    expect(lookups(after)).toEqual(['primaryCoverage:planType']);
   });
 });
 
@@ -290,7 +290,7 @@ describe('compileClaimFilters: provider and facility narrowing', () => {
     expect(paramsNamed(compiled.searchParams, 'provider:Practitioner.identifier')).toEqual([
       `${FHIR_IDENTIFIER_NPI}|111,${FHIR_IDENTIFIER_NPI}|222`,
     ]);
-    expect(compiled.sourceReferenceConditions).toHaveLength(1);
+    expect(compiled.lookups.map((filter) => filter.lookup)).toEqual(['sourceIds']);
     expect(search.mock.calls[0][0].params).toContainEqual({ name: '_elements', value: 'id,identifier' });
   });
 
@@ -338,7 +338,7 @@ describe('compileClaimFilters: provider and facility narrowing', () => {
     [noNpi, excluding].forEach((compiled) => {
       expect(compiled.searchParams.some((p) => p.name.includes('.identifier'))).toBe(false);
       expect(compiled.searchAlternatives).toEqual([]);
-      expect(compiled.sourceReferenceConditions).toHaveLength(1);
+      expect(compiled.lookups.map((filter) => filter.lookup)).toEqual(['sourceIds']);
     });
   });
 
