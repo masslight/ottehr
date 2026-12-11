@@ -1,37 +1,35 @@
 import { Patient } from 'fhir/r4b';
-import { PREFERRED_PHARMACY_PLACES_ID_URL } from 'utils/lib/fhir/constants';
+import { FHIR_IDENTIFIER_NCPDP } from 'utils/lib/fhir/constants';
 import { describe, expect, it } from 'vitest';
 import { makePreferredPharmacies } from '../../src/shared/chart-data/preferred-pharmacies';
 
-const patient = (extension?: { url: string; valueString: string }[]): Patient => ({
+const patient = (identifier?: { system: string; value: string }[]): Patient => ({
   resourceType: 'Patient',
   contained: [
     {
       resourceType: 'Organization',
       id: 'pharmacy',
       name: 'CVS Pharmacy',
-      address: [{ text: '1200 S Congress Ave, Austin, TX 78704, USA' }],
+      address: [{ text: '1200 S Congress Ave, Austin, TX 78704' }],
       telecom: [{ system: 'phone', value: '(512) 555-0142' }],
-      ...(extension ? { extension } : {}),
+      ...(identifier ? { identifier } : {}),
     },
   ],
 });
 
 describe('makePreferredPharmacies', () => {
-  it('includes the Google place ID of a pharmacy picked with the Google search', () => {
-    expect(
-      makePreferredPharmacies(patient([{ url: PREFERRED_PHARMACY_PLACES_ID_URL, valueString: 'place-1' }]), undefined)
-    ).toEqual([
+  it('includes the NCPDP ID of a pharmacy saved from the Surescripts directory', () => {
+    expect(makePreferredPharmacies(patient([{ system: FHIR_IDENTIFIER_NCPDP, value: '4400001' }]), undefined)).toEqual([
       {
         name: 'CVS Pharmacy',
-        address: '1200 S Congress Ave, Austin, TX 78704, USA',
+        address: '1200 S Congress Ave, Austin, TX 78704',
         phone: '(512) 555-0142',
-        placesId: 'place-1',
+        ncpdpId: '4400001',
       },
     ]);
   });
 
-  it('has no place ID for a pharmacy entered by hand', () => {
-    expect(makePreferredPharmacies(patient(), undefined)[0]).not.toHaveProperty('placesId');
+  it('leaves out the NCPDP ID of a pharmacy without one', () => {
+    expect(makePreferredPharmacies(patient(), undefined)[0]).not.toHaveProperty('ncpdpId');
   });
 });

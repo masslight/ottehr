@@ -1,11 +1,3 @@
-export interface PharmacySearchResult {
-  ncpdpId: string;
-  npi: string;
-  name: string;
-  phone: string;
-  address: string;
-}
-
 /** One pharmacy in the Surescripts directory, as the eRx service's pharmacy search returns it: only pharmacies
  * that take new prescriptions. */
 export interface ErxDirectoryPharmacy {
@@ -23,21 +15,14 @@ export interface ErxDirectoryPharmacy {
   specialties: string[];
 }
 
-/** The directory search's filters: name, address (line 1) and city match as "contains", ignoring case; the rest exactly. */
+/** A directory pharmacy a prescription can be sent to: it has an NPI and a phone. */
+export type ErxPharmacy = ErxDirectoryPharmacy & { npi: string; phone: string };
+
+/** The directory search. */
 export interface ErxDirectoryQuery {
   /** Free text: every word must be in the pharmacy's name, street, city, state or zip, or nearly (a typo) */
   query?: string;
   /** Five digits. Not a filter: the pharmacies nearest the zip come first */
   nearZipCode?: string;
-  name?: string;
-  address?: string;
-  city?: string;
-  /** Two letters */
-  state?: string;
-  /** Five digits */
-  zipCode?: string;
-  /** Ten digits */
-  phone?: string;
   ncpdpId?: string;
-  npi?: string;
 }

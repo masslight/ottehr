@@ -1,26 +1,34 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
+import { ErxPharmacy } from 'utils/lib/types/api/erx-search.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrderPrescriptionForm } from '../../src/features/visits/in-person/components/erx/OrderPrescriptionForm';
 
-const PREFERRED: PharmacySearchResult = {
+const PREFERRED: ErxPharmacy = {
   ncpdpId: '0002026',
   npi: '1234567893',
   name: 'Sample Pharmacy One',
   phone: '5125559999',
-  address: '123 MAIN ST, WASHINGTON, DC 20001',
+  address1: '123 MAIN ST',
+  city: 'WASHINGTON',
+  state: 'DC',
+  zipCode: '20001',
+  specialties: [],
 };
-const PICKED: PharmacySearchResult = {
+const PICKED: ErxPharmacy = {
   ncpdpId: '0000031',
   npi: '1245319599',
   name: 'Sample Pharmacy Two',
   phone: '5125550123',
-  address: '123 EXAMPLE ST, WASHINGTON, DC 20001',
+  address1: '123 EXAMPLE ST',
+  city: 'WASHINGTON',
+  state: 'DC',
+  zipCode: '20001',
+  specialties: [],
 };
 
 const mocks = vi.hoisted(() => ({
-  preferred: null as PharmacySearchResult | null,
+  preferred: null as ErxPharmacy | null,
   readOnly: false,
   pharmacySearchProps: vi.fn(),
 }));
@@ -34,17 +42,23 @@ vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility',
 vi.mock('../../src/features/visits/shared/hooks/useChartSection', () => ({
   useChartSection: () => ({
     data: {
-      preferredPharmacies: [{ name: 'Sample Pharmacy One', address: '123 Main St', primary: true }],
-      prescribedMedications: [{ pharmacyId: '0000031' }, { pharmacyId: '0000031' }, { pharmacyId: undefined }],
+      preferredPharmacies: [{ name: 'Sample Pharmacy One', address: '123 Main St', primary: true, ncpdpId: '0002026' }],
+      prescribedMedications: [
+        { pharmacyNcpdpId: '0000031' },
+        { pharmacyNcpdpId: '0000031' },
+        // A legacy eRx prescription: its pharmacy ID isn't an NCPDP ID.
+        { pharmacyId: '12345' },
+      ],
     },
   }),
 }));
 vi.mock('../../src/features/visits/shared/hooks/useErxPharmacies', () => ({
-  usePreferredPharmacy: () => ({ data: mocks.preferred }),
+  usePharmaciesByNcpdpId: (ncpdpIds: string[]) =>
+    mocks.preferred && ncpdpIds.includes(mocks.preferred.ncpdpId) ? [mocks.preferred] : [],
 }));
 // The picker has its own tests; here it hands back a pharmacy.
 vi.mock('../../src/features/visits/in-person/components/erx/PharmacySearch', () => ({
-  PharmacySearch: (props: { onPick: (pharmacy: PharmacySearchResult) => void }) => {
+  PharmacySearch: (props: { onPick: (pharmacy: ErxPharmacy) => void }) => {
     mocks.pharmacySearchProps(props);
     return (
       <button type="button" onClick={() => props.onPick(PICKED)}>
@@ -79,6 +93,7 @@ describe('eRx order form: pharmacy', () => {
   });
 
   it("offers the patient's saved pharmacy and the visit's earlier pharmacies, once each", async () => {
+    mocks.preferred = PREFERRED;
     const user = userEvent.setup();
     render(<OrderPrescriptionForm />);
     await user.click(within(pharmacyLine()).getByRole('button', { name: /pharmacy/i }));
@@ -86,7 +101,7 @@ describe('eRx order form: pharmacy', () => {
 
     expect(mocks.pharmacySearchProps).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        onFile: expect.objectContaining({ firstName: 'Ana', saved: expect.objectContaining({ primary: true }) }),
+        onFile: { firstName: 'Ana', pharmacy: PREFERRED },
         sentBefore: [{ ncpdpId: '0000031' }],
       })
     );

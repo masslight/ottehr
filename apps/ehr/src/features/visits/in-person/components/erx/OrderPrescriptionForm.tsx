@@ -2,10 +2,11 @@ import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { FC, useState } from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { getFirstName } from 'utils/lib/fhir/patient';
+import { formatPharmacyAddress } from 'utils/lib/helpers/erx-pharmacy';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
-import { PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
+import { ErxPharmacy } from 'utils/lib/types/api/erx-search.types';
 import { useChartSection } from '../../../shared/hooks/useChartSection';
-import { usePreferredPharmacy } from '../../../shared/hooks/useErxPharmacies';
+import { usePharmaciesByNcpdpId } from '../../../shared/hooks/useErxPharmacies';
 import { useGetAppointmentAccessibility } from '../../../shared/hooks/useGetAppointmentAccessibility';
 import { useAppointmentData } from '../../../shared/stores/appointment/appointment.store';
 import { PopoverBlank, Sentence } from '../procedures/narrative/InlineBlanks';
@@ -16,22 +17,20 @@ export const OrderPrescriptionForm: FC = () => {
   const theme = useTheme();
   const { patient, location } = useAppointmentData();
   // Searches list the pharmacies nearest the visit's location first.
-  const nearZipCode = location?.address?.postalCode?.match(/^\d{5}/)?.[0];
+  const nearZipCode = location?.address?.postalCode?.substring(0, 5);
   const { isAppointmentReadOnly: readOnly } = useGetAppointmentAccessibility();
   const { data: plan } = useChartSection('plan', {});
 
-  // Until a pharmacy is picked, the line reads the saved one, when it matches the directory.
+  // Until a pharmacy is picked, the line reads the saved one, when it can be e-prescribed to.
   const savedPharmacy = plan?.preferredPharmacies?.find((item) => item.primary) ?? plan?.preferredPharmacies?.[0];
-  const { data: preferred } = usePreferredPharmacy(patient?.id, savedPharmacy);
-  const several = preferred && 'several' in preferred ? preferred : undefined;
-  const preferredPharmacy = preferred && 'several' in preferred ? null : preferred;
-  const [pickedPharmacy, setPickedPharmacy] = useState<PharmacySearchResult | null>(null);
+  const [preferredPharmacy] = usePharmaciesByNcpdpId(savedPharmacy?.ncpdpId ? [savedPharmacy.ncpdpId] : []);
+  const [pickedPharmacy, setPickedPharmacy] = useState<ErxPharmacy | null>(null);
   const pharmacy = pickedPharmacy ?? preferredPharmacy ?? null;
   const isPreferred = pharmacy != null && preferredPharmacy?.ncpdpId === pharmacy.ncpdpId;
-  // The pharmacies this visit's prescriptions went to, once each.
+  // The pharmacies this visit's Surescripts prescriptions went to, once each.
   const sentBefore = (plan?.prescribedMedications ?? []).flatMap((item, i, all) =>
-    item.pharmacyId && all.findIndex((other) => other.pharmacyId === item.pharmacyId) === i
-      ? [{ ncpdpId: item.pharmacyId }]
+    item.pharmacyNcpdpId && all.findIndex((other) => other.pharmacyNcpdpId === item.pharmacyNcpdpId) === i
+      ? [{ ncpdpId: item.pharmacyNcpdpId }]
       : []
   );
 
@@ -67,11 +66,9 @@ export const OrderPrescriptionForm: FC = () => {
                   close();
                 }}
                 onFile={
-                  savedPharmacy && {
+                  preferredPharmacy && {
                     firstName: patient && getFirstName(patient),
-                    saved: savedPharmacy,
                     pharmacy: preferredPharmacy,
-                    several,
                   }
                 }
                 sentBefore={sentBefore}
@@ -83,7 +80,7 @@ export const OrderPrescriptionForm: FC = () => {
             <>
               {isPreferred && ' (preferred)'},{' '}
               <Box component="span" sx={{ color: 'text.secondary' }}>
-                {[pharmacy.address, formatPhoneNumberDisplay(pharmacy.phone)].filter(Boolean).join(' · ')}
+                {formatPharmacyAddress(pharmacy)} · {formatPhoneNumberDisplay(pharmacy.phone)}
               </Box>
             </>
           )}

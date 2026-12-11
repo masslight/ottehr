@@ -181,7 +181,10 @@ export interface PrescribedMedicationDTO extends SaveableDTO {
   prescriptionId?: string;
   encounterId?: string;
   isRenewal?: boolean;
+  /** The legacy eRx (DoseSpot) pharmacy ID. */
   pharmacyId?: string;
+  /** The NCPDP ID of the pharmacy a Surescripts prescription went to. */
+  pharmacyNcpdpId?: string;
 }
 
 export interface AllergyDTO extends SaveableDTO {
@@ -499,9 +502,9 @@ export interface PharmacyDTO {
   name: string;
   address: string;
   phone?: string;
+  /** Its NCPDP ID in the Surescripts directory, when it was saved from there */
+  ncpdpId?: string;
   primary?: true;
-  /** The Google place ID, when it was picked with the Google search */
-  placesId?: string;
 }
 
 export interface PdfBulletPointItem {

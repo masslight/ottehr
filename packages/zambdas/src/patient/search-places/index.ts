@@ -27,12 +27,7 @@ export const bodySchema = z
         longitude: z.number(),
       })
       .optional(),
-    // It goes into the Places API path, with the API key: a place id's characters only, so it can't change the path.
-    placesId: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]+$/, 'must be a Google place id')
-      .optional(),
-    skipErxMatch: z.boolean().optional(),
+    placesId: z.string().optional(),
   })
   .refine((data) => data.searchTerm || data.placesId, {
     message: 'searchTerm or placesId must be sent',
@@ -48,7 +43,7 @@ let oystehrToken: string;
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const validatedInput = validateWithSchema(bodySchema, input);
-  const { searchTerm, locationBias, placesId, skipErxMatch, secrets } = validatedInput;
+  const { searchTerm, locationBias, placesId, secrets } = validatedInput;
 
   console.log('locationBias: ', JSON.stringify(locationBias));
 
@@ -63,14 +58,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
-  const output = await performEffect({
-    searchTerm,
-    locationBias,
-    placesId,
-    skipErxMatch,
-    googleApiKey,
-    oystehr,
-  });
+  const output = await performEffect({ searchTerm, locationBias, placesId, googleApiKey, oystehr });
 
   return {
     statusCode: 200,
@@ -81,14 +69,14 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 const performEffect = async (
   input: SearchPlacesInput & { googleApiKey: string; oystehr: Oystehr }
 ): Promise<SearchPlacesOutput> => {
-  const { searchTerm, locationBias, placesId, skipErxMatch, googleApiKey, oystehr } = input;
+  const { searchTerm, locationBias, placesId, googleApiKey, oystehr } = input;
 
   const result: SearchPlacesOutput = { pharmacyPlaces: [] };
 
   if (searchTerm) {
     result.pharmacyPlaces = await searchPharmaciesWithPlaces(searchTerm, locationBias, googleApiKey);
   } else if (placesId) {
-    result.pharmacyPlaces = await getPharmacyDetail(placesId, googleApiKey, oystehr, skipErxMatch);
+    result.pharmacyPlaces = await getPharmacyDetail(placesId, googleApiKey, oystehr);
   }
 
   return result;
@@ -168,12 +156,7 @@ const searchPharmaciesWithPlaces = async (
  * @param oystehr
  * @returns name, address and possibly an erxPharmacyId
  */
-const getPharmacyDetail = async (
-  placesId: string,
-  googleApiKey: string,
-  oystehr: Oystehr,
-  skipErxMatch?: boolean
-): Promise<PlacesResult[]> => {
+const getPharmacyDetail = async (placesId: string, googleApiKey: string, oystehr: Oystehr): Promise<PlacesResult[]> => {
   console.log('calling google places api with placesId', placesId);
 
   // in order to get the full address we need to call places for the place detail information
@@ -201,7 +184,7 @@ const getPharmacyDetail = async (
 
   let erxPharmacyMatch: ErxSearchPharmaciesResponse['data'][number] | undefined;
   let i = 0;
-  while (!skipErxMatch && !erxPharmacyMatch && i < pharmacySearchParams.length) {
+  while (!erxPharmacyMatch && i < pharmacySearchParams.length) {
     const addressParams = pharmacySearchParams[i];
     const res = await searchErxPharmacy(addressParams, oystehr);
     erxPharmacyMatch = findMatchingErxPharmacy(placesName, addressParsed, res);
@@ -214,7 +197,6 @@ const getPharmacyDetail = async (
     address: placesAddress ?? '',
     phone: reconcilePharmacyPhone(placesPhone, erxPharmacyMatch?.phone),
     erxPharmacyId: erxPharmacyMatch?.id.toString(),
-    addressComponents: addressParsed,
   };
 
   console.log('returning this formatted pharmacy info', JSON.stringify(formattedPlace));
