@@ -21,7 +21,6 @@ const directoryRow = (overrides: Partial<ErxDirectoryPharmacy>): ErxPharmacy =>
     state: 'TX',
     zipCode: '787041234',
     phone: '5125550142',
-    specialties: [],
     ...overrides,
   }) as ErxPharmacy;
 const CVS = directoryRow({});

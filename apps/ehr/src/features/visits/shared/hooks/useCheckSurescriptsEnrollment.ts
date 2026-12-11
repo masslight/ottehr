@@ -14,12 +14,7 @@ export const useCheckSurescriptsEnrollment = ({ enabled = true }: { enabled?: bo
 
   return useQuery({
     queryKey: ['surescripts-practitioner-enrollment', practitionerId],
-    queryFn: () => {
-      if (!token || !practitionerId) {
-        throw new Error('API client not available');
-      }
-      return checkPractitionerEnrollment(token, practitionerId);
-    },
+    queryFn: () => checkPractitionerEnrollment(token!, practitionerId!),
     enabled: enabled && !!token && !!practitionerId,
   });
 };

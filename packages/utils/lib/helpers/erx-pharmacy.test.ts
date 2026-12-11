@@ -11,7 +11,6 @@ const row = (overrides: Partial<ErxDirectoryPharmacy> = {}): ErxDirectoryPharmac
   state: 'TX',
   zipCode: '787041234',
   phone: '5125550142',
-  specialties: ['Retail'],
   ...overrides,
 });
 

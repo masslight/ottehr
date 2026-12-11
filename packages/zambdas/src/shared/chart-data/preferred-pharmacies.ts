@@ -12,15 +12,12 @@ export function makePreferredPharmacies(
 ): PharmacyDTO[] {
   const pharmacies: PharmacyDTO[] = (patient?.contained ?? [])
     .filter((r) => r.resourceType === 'Organization')
-    .map((org) => {
-      const ncpdpId = org.identifier?.find((identifier) => identifier.system === FHIR_IDENTIFIER_NCPDP)?.value;
-      return {
-        name: org.name || '',
-        address: org.address?.[0]?.text || '',
-        phone: org.telecom?.find((t) => t.system === 'phone')?.value,
-        ...(ncpdpId ? { ncpdpId } : {}),
-      };
-    });
+    .map((org) => ({
+      name: org.name || '',
+      address: org.address?.[0]?.text || '',
+      phone: org.telecom?.find((t) => t.system === 'phone')?.value,
+      ncpdpId: org.identifier?.find((identifier) => identifier.system === FHIR_IDENTIFIER_NCPDP)?.value,
+    }));
 
   if (questionnaireResponse) {
     const getAnswer = (linkId: string): string | undefined =>

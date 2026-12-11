@@ -13,7 +13,6 @@ const PREFERRED: ErxPharmacy = {
   city: 'WASHINGTON',
   state: 'DC',
   zipCode: '20001',
-  specialties: [],
 };
 const PICKED: ErxPharmacy = {
   ncpdpId: '0000031',
@@ -24,7 +23,6 @@ const PICKED: ErxPharmacy = {
   city: 'WASHINGTON',
   state: 'DC',
   zipCode: '20001',
-  specialties: [],
 };
 
 const mocks = vi.hoisted(() => ({

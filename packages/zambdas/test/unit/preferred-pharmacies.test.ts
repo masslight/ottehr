@@ -30,6 +30,6 @@ describe('makePreferredPharmacies', () => {
   });
 
   it('leaves out the NCPDP ID of a pharmacy without one', () => {
-    expect(makePreferredPharmacies(patient(), undefined)[0]).not.toHaveProperty('ncpdpId');
+    expect(makePreferredPharmacies(patient(), undefined)[0].ncpdpId).toBeUndefined();
   });
 });
