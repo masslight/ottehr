@@ -75,7 +75,9 @@ describe('coding rows written by the sentence UI', () => {
     expect(screen.getByRole('textbox', { name: 'drug' })).toHaveAttribute('data-needed', 'true');
     await user.click(screen.getByRole('button', { name: 'route (empty)' }));
     await user.click(screen.getByRole('option', { name: 'IV infusion' }));
-    expect(screen.getByRole('textbox', { name: 'iv access site' })).toHaveAttribute('data-needed', 'true');
+    // The row's access site defaults to the catheter insertion site, which is the one needed for coding.
+    expect(screen.getByRole('button', { name: 'iv access site (empty)' })).not.toHaveAttribute('data-needed');
+    expect(screen.getByRole('button', { name: 'iv site (empty)' })).toHaveAttribute('data-needed', 'true');
     expect(screen.getByLabelText('start')).toHaveAttribute('data-needed', 'true');
     expect(
       screen.getByRole('textbox', { name: 'same administration group (for interrupted infusions)' })

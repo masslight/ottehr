@@ -58,22 +58,20 @@ export const PROCEDURE_NAMES = {
     'Incision and drainage of abscess (complex)',
   ],
   'injection-infusion': [
+    'IV Therapy Or IV Catheter',
     'Therapeutic Injections & IV Infusions',
     'Intramuscular (IM) Medication Injection',
     'IV Push Medication Administration',
     'IV Fluid Administration',
+    'Intravenous (IV) Catheter Placement',
+    'Intravenous (IV) Catheter Removal',
     'Injections & Infusions: Intramuscular (IM) Medication Injection',
+    'Injections & Infusions: IV Push Medication Administration',
     'Injections & Infusions: IV Fluid Administration',
+    'Injections & Infusions: Intravenous (IV) Catheter Placement',
+    'Injections & Infusions: Intravenous (IV) Catheter Removal',
     'Hydrate IV infusion, add-on',
     'Hydration IV infusion, init',
-  ],
-  'iv-catheter-placement': [
-    'Intravenous (IV) Catheter Placement',
-    'Injections & Infusions: Intravenous (IV) Catheter Placement',
-  ],
-  'iv-catheter-removal': [
-    'Intravenous (IV) Catheter Removal',
-    'Injections & Infusions: Intravenous (IV) Catheter Removal',
   ],
   laceration: [
     'Laceration Repair (Wound Closure)',

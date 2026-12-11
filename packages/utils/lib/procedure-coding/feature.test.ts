@@ -187,8 +187,14 @@ describe('billing safeguards', () => {
   it('backs an add-on code with any of its Medicare base codes — 96361 beside 96374', () => {
     const answers: FormAnswers = {
       Administrations: [
-        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'Hand (left)', 'Primary reason for visit': true },
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'Hand (left)',
+          Start: '14:00',
+          Stop: '15:00',
+        },
       ],
     };
     const billed: CptCodeRef[] = [

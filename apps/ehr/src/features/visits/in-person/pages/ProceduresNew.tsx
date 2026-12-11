@@ -906,7 +906,10 @@ export default function ProceduresNew({
 
                 {codingFamily && (
                   <>
-                    <SectionLabel>{codingFamily.displayName}</SectionLabel>
+                    {/* A family that names its own sections heads them itself. */}
+                    {!codingFamily.fields.some((field) => field.section) && (
+                      <SectionLabel>{codingFamily.displayName}</SectionLabel>
+                    )}
                     {codingFamily.id === ekgFamily.id ? (
                       <EkgSentences
                         family={codingFamily}

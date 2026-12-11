@@ -9,12 +9,17 @@ export interface StructuredFacts {
 
 interface CodingFieldBase {
   /** Display-only cue for an unanswered coding prerequisite; does not prevent saving. */
-  neededForCoding?: boolean | ((facts: StructuredFacts) => boolean);
+  neededForCoding?: boolean | ((facts: StructuredFacts, parent?: StructuredFacts) => boolean);
   details?: boolean;
   key: string;
   label: string;
+  /** Label that depends on the answers, e.g. a push row's "Time given". */
+  labelFor?: (facts: StructuredFacts) => string;
+  /** Form heading shown above this field; the fields after it belong to it until the next heading. */
+  section?: string;
   helperText?: string;
-  visible?: (facts: StructuredFacts) => boolean;
+  /** A row's conditions also get the whole form's answers as `parent`. */
+  visible?: (facts: StructuredFacts, parent?: StructuredFacts) => boolean;
 }
 
 export interface SelectCodingField extends CodingFieldBase {
@@ -64,7 +69,11 @@ export interface RowsCodingField extends CodingFieldBase {
 export type CodingField = FlatCodingField | RowsCodingField;
 
 /** Read only explicit answers. Never inspect procedureDetails, display names or CPT descriptions. */
-export function getStructuredFieldsData(input: ProcedureFactsInput, fields: readonly CodingField[]): StructuredFacts {
+export function getStructuredFieldsData(
+  input: ProcedureFactsInput,
+  fields: readonly CodingField[],
+  parent?: StructuredFacts
+): StructuredFacts {
   const stored = input.structuredFacts ?? {};
   const facts: StructuredFacts = { ...stored };
 
@@ -76,7 +85,7 @@ export function getStructuredFieldsData(input: ProcedureFactsInput, fields: read
     facts[field.key] =
       field.kind === 'rows' && Array.isArray(value)
         ? readRows(stored, field.key).map(
-            (row) => getStructuredFieldsData({ structuredFacts: row }, field.fields ?? []) as StructuredRow
+            (row) => getStructuredFieldsData({ structuredFacts: row }, field.fields ?? [], stored) as StructuredRow
           )
         : field.kind === 'multi'
         ? chosen.length
@@ -90,7 +99,7 @@ export function getStructuredFieldsData(input: ProcedureFactsInput, fields: read
   // Conditions use the complete set of answers/defaults. Hidden answers are inapplicable,
   // including values saved before the controlling answer changed.
   for (const field of fields) {
-    if (field.visible && !field.visible(facts)) facts[field.key] = undefined;
+    if (field.visible && !field.visible(facts, parent)) facts[field.key] = undefined;
   }
 
   return facts;

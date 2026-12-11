@@ -27,7 +27,7 @@ const input = (id: string, structuredFacts: StructuredFacts): ProcedureFactsInpu
 const codes = (id: string, facts: StructuredFacts): string[] =>
   suggestedCodes(suggestCode(input(id, facts))).map((l) => l.code);
 const wound = { site: 'trunk', length: 2, closure: 'single layer' };
-const infusion = { route: 'IV infusion', drug: 'medication A', site: 'left arm', start: '10:00', stop: '11:31' };
+const infusion = { route: 'IV infusion', drug: 'medication A', site: 'Forearm (left)', start: '10:00', stop: '11:31' };
 
 describe('routing and evidence', () => {
   it('keeps routing, legacy readers and field defaults typed independently', () => {

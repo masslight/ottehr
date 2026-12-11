@@ -27,9 +27,11 @@
  * 96361 when a medication is primary, or 96360 (+96361) when the hydration is primary and 31 minutes remain.
  * Coding policy (dabrams, 2026-12-05): with fewer than 31 minutes left the hydration isn't billable, so the
  * first push (row order) or the first drug infusion (start order) is the only initial service left.
+ * Coding policy (dabrams, 2026-12-10, OTR-4061): 36000 only when a catheter was inserted and nothing was given
+ * through it (NCCI XI §B.4 bundles access into administration; MPFS status B). Removal never adds a code.
  */
 import { buildEvaluation, coder, CPT_MODIFIERS, missing, MueAdjudication, noCode } from '../cpt';
-import { INJECTION_INFUSION_PTP_EDITS } from '../medicare-ptp';
+import { INJECTION_INFUSION_PTP_EDITS, IV_CATHETER_PLACEMENT_PTP_EDITS } from '../medicare-ptp';
 import {
   CodeSuggestion,
   ENTRY_SCOPE,
@@ -40,7 +42,14 @@ import {
 } from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
 import { CODING_SOURCES } from '../sources';
-import { CodingField, readRows, ScalarCodingField } from '../structured-fields';
+import {
+  CodingField,
+  readRows,
+  readStrings,
+  ScalarCodingField,
+  StructuredFacts,
+  StructuredRow,
+} from '../structured-fields';
 
 const INJECTION_INFUSION_CODES = {
   InitialHydration: '96360',
@@ -55,6 +64,7 @@ const INJECTION_INFUSION_CODES = {
   NormalSaline1000: 'J7030',
   NormalSaline500: 'J7040',
   NormalSaline250: 'J7050',
+  VenousAccess: '36000',
 } as const;
 type InjectionInfusionCode = (typeof INJECTION_INFUSION_CODES)[keyof typeof INJECTION_INFUSION_CODES];
 
@@ -104,6 +114,51 @@ const ADMINISTRATION_ROUTE = {
   IvHydration: 'IV hydration',
 } as const;
 
+const TIP_REMINDER = 'Record whether the catheter tip was intact.';
+const CLEAR_SITE = 'Clear, no signs of infection/phlebitis';
+const isIvRoute = (route: unknown): boolean => route === ADMINISTRATION_ROUTE.IvPush || isTimedInfusion(route);
+
+const INSERTION_SITES = ['Antecubital', 'Hand', 'Wrist', 'Forearm'];
+const INSERTION_SIDES = ['Left', 'Right'];
+const accessSite = (site: unknown, side: unknown): string =>
+  side ? `${site} (${String(side).toLowerCase()})` : `${site}`;
+/** A row left without an access site was given through the catheter at its insertion site. */
+const rowSite = (row: StructuredFacts, facts: StructuredFacts): string =>
+  String(row.site ?? (facts.insertionSite ? accessSite(facts.insertionSite, facts.insertionSide) : ''));
+
+/** No rows while every row is still blank: the form opens with one. */
+const administrationRows = (facts: StructuredFacts): StructuredRow[] => {
+  const rows = readRows(facts, 'administrations');
+  return rows.some((row) => ['route', 'drug', 'site', 'start', 'stop'].some((key) => row[key])) ? rows : [];
+};
+
+/** One administration: all hydration rows together, and infusion rows of the same drug at the same site. */
+const serviceKey = (row: StructuredFacts, index: number, facts: StructuredFacts): string =>
+  row.route === ADMINISTRATION_ROUTE.IvHydration
+    ? HYDRATION_KEY
+    : row.route === ADMINISTRATION_ROUTE.IvInfusion
+    ? `infusion:${drugKey(row.drug)}|${rowSite(row, facts)}`
+    : `row:${index}`;
+
+const ivServiceCount = (facts: StructuredFacts): number =>
+  new Set(administrationRows(facts).flatMap((row, i) => (isIvRoute(row.route) ? [serviceKey(row, i, facts)] : [])))
+    .size;
+
+/** Asked on a drug row away from the initial service's site: the only IV service, or the one marked primary. */
+const separateSiteAsked = (row: StructuredFacts, parent: StructuredFacts = {}): boolean => {
+  if (row.route !== ADMINISTRATION_ROUTE.IvPush && row.route !== ADMINISTRATION_ROUTE.IvInfusion) return false;
+  const ivRows = administrationRows(parent).filter((other) => isIvRoute(other.route));
+  const lead = ivServiceCount(parent) === 1 ? ivRows[0] : ivRows.find((other) => other.primary === true);
+  return rowSite(row, parent) !== rowSite(lead ?? {}, parent);
+};
+
+const removalDocumented = (facts: StructuredFacts): boolean =>
+  Boolean(facts.removalTime || facts.removalReason || readStrings(facts, 'siteCondition').length);
+const catheterInserted = (facts: StructuredFacts): boolean =>
+  ['insertionTime', 'insertionSite', 'insertionSide', 'gauge', 'attempts', 'flushedPatent'].some(
+    (key) => facts[key] !== undefined
+  );
+
 const administrationFields: ScalarCodingField[] = [
   {
     key: 'route',
@@ -112,39 +167,86 @@ const administrationFields: ScalarCodingField[] = [
     options: Object.values(ADMINISTRATION_ROUTE),
   },
   { key: 'drug', label: 'Drug', kind: 'text' },
-  { key: 'site', label: 'IV access site', kind: 'text' },
-  { key: 'start', label: 'Start', kind: 'time' },
+  {
+    key: 'site',
+    label: 'IV access site',
+    kind: 'select',
+    options: INSERTION_SITES.flatMap((site) => INSERTION_SIDES.map((side) => accessSite(site, side))),
+  },
+  {
+    key: 'start',
+    label: 'Start',
+    labelFor: (row) => (row.route === ADMINISTRATION_ROUTE.IvPush ? 'Time given' : 'Start'),
+    kind: 'time',
+  },
   { key: 'stop', label: 'Stop', kind: 'time' },
   { key: 'salineVolume', label: 'Normal saline volume', kind: 'select', options: Object.keys(SALINE_CODE_BY_VOLUME) },
   { key: 'event', label: 'Same administration group (for interrupted infusions)', kind: 'text' },
-  { key: 'primary', label: 'Primary reason for visit', kind: 'checkbox', defaultValue: false },
+  // Asked only when more than one service could take the initial code.
+  {
+    key: 'primary',
+    label: 'Primary reason for visit',
+    kind: 'checkbox',
+    visible: (row, parent = {}) => isIvRoute(row.route) && ivServiceCount(parent) > 1,
+    neededForCoding: (_row, parent = {}) => !readRows(parent, 'administrations').some((row) => row.primary === true),
+  },
   {
     key: 'separateInitial',
-    label: 'Separate initial service justified by access protocol or encounter',
+    label: "Separate IV site required (drugs couldn't share a line)",
     kind: 'checkbox',
     defaultValue: false,
+    visible: separateSiteAsked,
+  },
+  {
+    key: 'separateReason',
+    label: 'Reason',
+    kind: 'text',
+    visible: (row, parent) => separateSiteAsked(row, parent) && row.separateInitial === true,
   },
 ];
 for (const field of administrationFields) {
-  if (['start', 'stop', 'event'].includes(field.key))
-    field.visible = (facts) =>
-      facts.route === ADMINISTRATION_ROUTE.IvInfusion || facts.route === ADMINISTRATION_ROUTE.IvHydration;
-  if (['site', 'primary', 'separateInitial'].includes(field.key))
-    field.visible = (facts) =>
-      facts.route === ADMINISTRATION_ROUTE.IvInfusion ||
-      facts.route === ADMINISTRATION_ROUTE.IvPush ||
-      facts.route === ADMINISTRATION_ROUTE.IvHydration;
+  if (['stop', 'event'].includes(field.key)) field.visible = (facts) => isTimedInfusion(facts.route);
+  if (['site', 'start'].includes(field.key)) field.visible = (facts) => isIvRoute(facts.route);
   if (field.key === 'salineVolume') field.visible = (facts) => facts.route === ADMINISTRATION_ROUTE.IvHydration;
-  if (['event', 'separateInitial'].includes(field.key)) field.details = true;
-  field.neededForCoding = ['route', 'drug', 'site', 'start', 'stop'].includes(field.key);
+  if (['event', 'separateInitial', 'separateReason'].includes(field.key)) field.details = true;
+  field.neededForCoding ??= ['route', 'drug', 'start', 'stop', 'separateReason'].includes(field.key);
 }
+const administrations: CodingField = {
+  key: 'administrations',
+  label: 'Administrations',
+  rowLabel: 'Administration',
+  kind: 'rows',
+  fields: administrationFields,
+};
 const fields: CodingField[] = [
+  { key: 'insertionTime', label: 'Insertion time', kind: 'time', section: 'Catheter insertion' },
   {
-    key: 'administrations',
-    label: 'Administrations',
-    rowLabel: 'Administration',
-    kind: 'rows',
-    fields: administrationFields,
+    key: 'insertionSite',
+    label: 'IV site',
+    kind: 'select',
+    options: INSERTION_SITES,
+    neededForCoding: (facts) => administrationRows(facts).some((row) => isIvRoute(row.route) && !row.site),
+  },
+  { key: 'insertionSide', label: 'Side', kind: 'select', options: INSERTION_SIDES },
+  { key: 'gauge', label: 'Gauge', kind: 'select', options: ['14G', '16G', '18G', '20G', '22G', '24G'] },
+  { key: 'attempts', label: 'Insertion attempts', kind: 'number', min: 1, step: 1 },
+  { key: 'flushedPatent', label: 'Flushed, patent', kind: 'checkbox' },
+  { ...administrations, section: 'Injection/infusion' },
+  { key: 'removalTime', label: 'Removal time', kind: 'time', section: 'Catheter removal' },
+  {
+    key: 'removalReason',
+    label: 'Reason for removal',
+    kind: 'select',
+    options: ['Completed', 'Infiltration', 'Phlebitis', 'Occlusion', 'Dislodgement', 'Patient request', 'Other'],
+  },
+  // A reminder, not a save block.
+  { key: 'tipIntact', label: 'Catheter tip intact', kind: 'checkbox', neededForCoding: removalDocumented },
+  {
+    key: 'siteCondition',
+    label: 'Site condition',
+    kind: 'multi',
+    options: [CLEAR_SITE, 'Redness', 'Swelling', 'Tenderness', 'Drainage', 'Bruising'],
+    exclusive: CLEAR_SITE,
   },
 ];
 const MINUTES_PER_HOUR = 60;
@@ -173,6 +275,7 @@ interface AdministrationEvent {
   minutes: number;
   primary: boolean;
   separate: boolean;
+  separateReason?: string;
   intervals: InfusionInterval[];
   salineVolumes: string[];
   /** Index of the first form row, so pushes (which have no times) keep the order they were listed in. */
@@ -238,19 +341,34 @@ const additionalHours = (minutes: number): number =>
   minutes >= FIRST_ADDITIONAL_HOUR_MINUTES ? Math.floor((minutes - ADDITIONAL_HOUR_MIN_MINUTES) / MINUTES_PER_HOUR) : 0;
 
 export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode> = {
-  codePairEdits: INJECTION_INFUSION_PTP_EDITS,
-  // Each administration row carries its own IV access site, so the shared site dropdown would ask twice.
-  // Laterality has no per-row question here, so the shared Side of body dropdown stays.
+  codePairEdits: [...INJECTION_INFUSION_PTP_EDITS, ...IV_CATHETER_PLACEMENT_PTP_EDITS],
+  // The catheter insertion and each administration row ask for the site and side.
   capturesSite: true,
+  capturesSide: true,
   id: 'injection-infusion',
-  procedureNames: PROCEDURE_NAMES['injection-infusion'],
+  procedureNames: PROCEDURE_NAMES['injection-infusion'].filter((name) => !name.includes('Intramuscular')),
   displayName: 'Injection/infusion',
   fields,
   codes: Object.values(INJECTION_INFUSION_CODES),
-  suggest: (facts) => {
-    const rows = readRows(facts, 'administrations');
+  quickPickExcludes: ['insertionTime', 'removalTime'],
+  suggest: (facts, input) => {
+    const rows = administrationRows(facts);
+    // Notes saved under the old names keep their suggestion: removal none, placement 36000.
+    const savedAs = (suffix: string): boolean => Boolean(input.procedureType?.endsWith(suffix));
+    const inserted = catheterInserted(facts) || savedAs('Catheter Placement');
 
-    if (!rows.length) return missing('Administrations');
+    if (savedAs('Catheter Removal') || (!rows.length && !inserted && removalDocumented(facts))) {
+      const evaluation = noCode('IV catheter removal is not reported separately.');
+      if (facts.tipIntact === undefined)
+        evaluation.findings.push({
+          level: 'bestPractice',
+          scope: ENTRY_SCOPE,
+          evidence: NOTHING_TO_CITE,
+          message: TIP_REMINDER,
+        });
+      return evaluation;
+    }
+    if (!rows.length && !inserted) return missing('Administrations');
 
     const events = new Map<string, AdministrationEvent>();
     const groupKeys = new Map<string, string>();
@@ -266,8 +384,14 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
 
       if (unanswered.length) return missing(...unanswered.map(inRow));
 
-      if (row.route !== ADMINISTRATION_ROUTE.IntramuscularOrSubcutaneous && !row.site)
+      const site = rowSite(row, facts);
+
+      if (row.route !== ADMINISTRATION_ROUTE.IntramuscularOrSubcutaneous && !site)
         return missing(inRow('IV access site'));
+
+      // A hidden separate-site answer (row back at the initial site) no longer applies.
+      const separate = row.separateInitial === true && separateSiteAsked(row, facts);
+      if (separate && !row.separateReason) return missing(inRow('Reason'));
 
       const minutes = isTimedInfusion(row.route) ? infusionMinutes(row.start, row.stop) : 0;
 
@@ -278,13 +402,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
             .concat(row.start && row.stop ? [inRow('Start'), inRow('Stop')] : [])
         );
 
-      // One administration: all hydration rows together, and infusion rows of the same drug at the same site.
-      const key =
-        row.route === ADMINISTRATION_ROUTE.IvHydration
-          ? HYDRATION_KEY
-          : row.route === ADMINISTRATION_ROUTE.IvInfusion
-          ? `infusion:${drugKey(row.drug)}|${String(row.site)}`
-          : `row:${i}`;
+      const key = serviceKey(row, i, facts);
 
       // Rows the provider puts in one group are joined too, so they must describe one administration.
       if (isTimedInfusion(row.route) && row.event) {
@@ -297,7 +415,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
       const event = events.get(key) ?? {
         route: String(row.route),
         drug: drugKey(row.drug),
-        site: String(row.site ?? ''),
+        site,
         minutes: 0,
         primary: false,
         separate: false,
@@ -318,7 +436,8 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
 
       event.minutes += minutes;
       event.primary ||= row.primary === true;
-      event.separate ||= row.separateInitial === true;
+      event.separate ||= separate;
+      if (separate) event.separateReason ??= String(row.separateReason);
       if (row.salineVolume) event.salineVolumes.push(String(row.salineVolume));
       events.set(key, event);
     }
@@ -369,11 +488,12 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
     const findings: Finding[] = [];
 
     const addInitial = (event: AdministrationEvent, modifiers: string[]): void => {
+      const why = modifiers.length ? ` Separate IV site required: ${event.separateReason}.` : '';
       if (isPush(event)) {
         lines.push({
           code: INJECTION_INFUSION_CODES.InitialIvPush,
           display: 'Initial therapeutic IV push',
-          justification: 'IV push or infusion lasting at most 15 minutes.',
+          justification: `IV push or infusion lasting at most 15 minutes.${why}`,
           units: 1,
           modifiers,
         });
@@ -383,7 +503,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
       lines.push({
         code: INJECTION_INFUSION_CODES.InitialIvInfusion,
         display: 'Initial therapeutic IV infusion',
-        justification: `Infusion: ${event.minutes} minutes.`,
+        justification: `Infusion: ${event.minutes} minutes.${why}`,
         units: 1,
         modifiers,
       });
@@ -580,12 +700,33 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
           modifiers: [],
         });
 
+    if (inserted && !ivAdministrations.length)
+      lines.push({
+        code: INJECTION_INFUSION_CODES.VenousAccess,
+        display: 'Introduction of needle or intracatheter',
+        justification: 'IV catheter inserted; nothing was given through it.',
+        units: 1,
+        modifiers: [],
+      });
+    else if (inserted)
+      findings.push({
+        level: 'bestPractice',
+        scope: ENTRY_SCOPE,
+        evidence: NOTHING_TO_CITE,
+        message: "36000 isn't suggested: the catheter insertion is included in the administration codes.",
+      });
+
     return buildEvaluation({
       suggestions: lines,
       findings,
-      payerNotes: hydration
-        ? ['Fluid given only to keep a line open, or as the carrier for a medication, is not reported separately.']
-        : [],
+      payerNotes: [
+        ...(hydration
+          ? ['Fluid given only to keep a line open, or as the carrier for a medication, is not reported separately.']
+          : []),
+        ...(inserted && !ivAdministrations.length
+          ? ['Medicare does not separately pay 36000. Access used for an infusion is included in that service.']
+          : []),
+      ],
     });
   },
   dailyLimits: {
@@ -622,11 +763,22 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
       maxUnits: 6,
       adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
     },
+    [INJECTION_INFUSION_CODES.VenousAccess]: {
+      maxUnits: 4,
+      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+    },
   },
   // CMS Claims Manual Ch.12 §30.5: order/plan, administration route, timing and separate initial-service justification.
   // https://www.cms.gov/regulations-and-guidance/guidance/manuals/downloads/clm104c12.pdf
   documentationChecklist: (facts) => {
     const administrations = readRows(facts, 'administrations');
+    const tip = removalDocumented(facts) && facts.tipIntact === undefined ? [TIP_REMINDER] : [];
+    if (!administrationRows(facts).length)
+      return [
+        'Record access indication, site/vein, catheter gauge and disposition.',
+        'Standalone access coding requires that no infusion, injection or other procedure followed using that access.',
+        ...tip,
+      ];
     const checklist = [
       'Record the order and treatment indication; drug, dose, route and anatomic site for each administration.',
       'Identify the administering clinician and applicable supervision in the signed, dated record.',
@@ -642,7 +794,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
       );
     if (administrations.some((row) => row.route === ADMINISTRATION_ROUTE.IntramuscularOrSubcutaneous))
       checklist.push('Document each injection separately when billing multiple units.');
-    checklist.push('Record the patient response and any complications.');
+    checklist.push('Record the patient response and any complications.', ...tip);
     return checklist;
   },
 
@@ -652,8 +804,16 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
         start: input.infusionStartTime,
         stop: input.infusionStopTime,
         drug: input.medicationUsed,
-        site: input.bodySite,
       },
     ],
   }),
+};
+
+/** The IM note keeps its 4049 form: administrations only, with the shared Side of body. */
+export const imInjectionFamily: ProcedureFamilyModel<InjectionInfusionCode> = {
+  ...injectionInfusionFamily,
+  capturesSide: false,
+  procedureNames: PROCEDURE_NAMES['injection-infusion'].filter((name) => name.includes('Intramuscular')),
+  fields: [administrations],
+  codes: injectionInfusionFamily.codes.filter((code) => code !== INJECTION_INFUSION_CODES.VenousAccess),
 };

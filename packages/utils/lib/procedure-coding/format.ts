@@ -96,7 +96,7 @@ export function formatStructuredFacts(facts: StructuredFacts | undefined, proced
       const value = answers[key];
       if (value === undefined || value === '') return [];
       const field = definitions.find((item) => item.key === key);
-      const label = field?.label ?? humanize(key);
+      const label = field?.labelFor?.(answers) ?? field?.label ?? humanize(key);
       if (Array.isArray(value)) {
         if (field?.kind !== 'rows' && value.every((item) => typeof item === 'string'))
           return value.length ? [`${label}: ${value.join(', ')}`] : [];
