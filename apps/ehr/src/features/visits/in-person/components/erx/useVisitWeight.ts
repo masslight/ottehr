@@ -5,7 +5,7 @@ import { useVisitNote } from '../../../shared/hooks/useVisitNote';
 import { useAppointmentData } from '../../../shared/stores/appointment/appointment.store';
 import { prescriptionAllergies } from './prescriptionLines';
 
-/** The weight sent with an order, in kg as the vitals keep it. */
+/** The weight the dose calculator starts from, in kg as the vitals keep it. */
 export interface VisitWeight {
   kg: number;
   /** When it was recorded, ISO. */

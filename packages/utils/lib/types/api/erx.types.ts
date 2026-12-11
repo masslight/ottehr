@@ -1,5 +1,6 @@
 import { Patient } from 'fhir/r4b';
 import z from 'zod';
+import { DOSE_BASES } from '../../helpers/medications/plain-dose';
 import { PRESCRIPTION_ROUTES } from '../../helpers/medications/prescription-suggestions';
 import {
   PrescribedMedicationDTO,
@@ -227,6 +228,21 @@ export const PrescriptionOrderMetadataSchema = z.object({
   /** The "then" steps of a taper. */
   steps: z.array(PrescriptionStepSchema).optional(),
   instructions: z.string().optional(),
+  additionalInstructions: z.string().optional(),
+  /** The dose calculator's settings, while the dose was the one it wrote. */
+  dosing: z
+    .object({
+      rate: z.number(),
+      basis: z.enum(DOSE_BASES),
+      maxPerDoseMg: z.number().optional(),
+      maxPerDayMg: z.number().optional(),
+    })
+    .optional(),
+  /** The ingredient of a combination product the calculator dosed by. */
+  doseBy: z.string().optional(),
+  /** The quick pick the dosing (and its maximum, if any) came from, by name: not the dose calculator (decisions 213,
+   * 227). */
+  dosingQuickPick: z.string().optional(),
 });
 
 export type PrescriptionOrderMetadata = z.infer<typeof PrescriptionOrderMetadataSchema>;

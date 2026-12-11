@@ -1,3 +1,4 @@
+import type { DoseBasis } from '../../helpers/medications/plain-dose';
 import type { StructuredFacts } from '../../procedure-coding/structured-fields';
 import type { DmeDurationUnit, DmeLaterality, DmeModifier, DmeThirdParty } from './dme.types';
 import type { MedicationProductDetails } from './erx-search.types';
@@ -174,12 +175,30 @@ export type GetRadiologyQuickPicksResponse = QuickPickListResponse<RadiologyQuic
 
 // ── Prescription (eRx) Quick Picks ──
 
-/** Where a quick pick comes from (a guideline): shown in the admin list, as a link with a URL. */
+/** The dose calculator's settings a quick pick keeps when its dose came from the calculator, so it can be re-dosed
+ * for another patient's weight. Field names as the calculator's. */
+export interface PrescriptionQuickPickDosing {
+  rate: number;
+  basis: DoseBasis;
+  /** Older quick picks only, and ignored: the frequency gives the doses a day. */
+  dosesPerDay?: number;
+  /** A key of `PRESCRIPTION_FREQUENCIES`. */
+  frequency?: string;
+  durationDays?: number;
+  maxPerDoseMg?: number;
+  maxPerDayMg?: number;
+}
+
+/** Where a quick pick's dosing comes from (a starter set's guideline): shown behind its ⓘ, as a link with a URL. */
 export interface PrescriptionQuickPickSource {
   label: string;
   /** https only. */
   url?: string;
 }
+
+/** The most an additional instructions text may be: with the calculated sentence it stays within the order's 1000
+ * characters of directions. */
+export const PRESCRIPTION_ADDITIONAL_INSTRUCTIONS_MAX = 500;
 
 /** A whole prescription: the medication with its dispense details and directions, and optionally its diagnosis. The
  * pharmacy is encounter-specific and never saved. The product's RxCUI, dose form, ingredients and schedule are kept
@@ -198,8 +217,13 @@ export interface PrescriptionQuickPickData extends MedicationProductDetails {
   noteToPharmacy?: string;
   /** One ICD-10 code; using the quick pick replaces the line's diagnosis with it. */
   diagnosis?: { code: string; display: string };
+  /** Only when the dose came from the calculator's "Use this dose". */
+  dosing?: PrescriptionQuickPickDosing;
+  /** With dosing only: written after the calculated directions ("Shake well. Take with food."), up to
+   * `PRESCRIPTION_ADDITIONAL_INSTRUCTIONS_MAX` characters so the whole sig fits the order's 1000. */
+  additionalInstructions?: string;
   source?: PrescriptionQuickPickSource;
-  /** A compound in place of a product: no NDC, medication description or substitution. */
+  /** A compound in place of a product: no NDC, medication description, substitution or dosing. */
   compound?: CompoundInput;
 }
 
@@ -221,7 +245,7 @@ export interface PrescriptionSetRemovedMember {
   removedAt: string;
 }
 
-/** Prescription quick picks ordered together. */
+/** Prescription quick picks ordered together. Each member's dosing stays on its quick pick. */
 export interface PrescriptionSetQuickPickData {
   id?: string;
   name: string;

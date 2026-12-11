@@ -25,6 +25,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -39,11 +40,13 @@ import {
   emptyCompoundIngredient,
   productDetailsOf,
   productOf,
+  quickPickDosingSummary,
 } from 'src/features/visits/in-person/components/erx/prescriptionLines';
 import {
   CompoundIngredientSentences,
   MedicationSearch,
 } from 'src/features/visits/in-person/components/erx/PrescriptionSentences';
+import { DOSE_BASES, DoseBasis, measureOf } from 'utils/lib/helpers/medications/plain-dose';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { MedicationSearchDrug } from 'utils/lib/types/api/erx-search.types';
 import {
@@ -52,7 +55,10 @@ import {
   QUANTITY_UNITS,
   QuantityUnit,
 } from 'utils/lib/types/api/order-prescription.types';
-import { PrescriptionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import {
+  PRESCRIPTION_ADDITIONAL_INSTRUCTIONS_MAX,
+  PrescriptionQuickPickData,
+} from 'utils/lib/types/api/quick-picks.types';
 import {
   usePrescriptionQuickPicksQuery,
   usePrescriptionSetQuickPicksQuery,
@@ -60,16 +66,20 @@ import {
   useSavePrescriptionQuickPickMutation,
 } from './admin.queries';
 import {
+  BASIS_LABELS,
   emptyPrescriptionQuickPickForm,
+  FREQUENCY_OPTIONS,
+  NOT_DOSED_MESSAGE,
+  PrescriptionDoseMode,
   PrescriptionQuickPickFormErrors,
   PrescriptionQuickPickFormValues,
   prescriptionQuickPickFormValues,
   prescriptionQuickPickFromForm,
 } from './prescriptionQuickPickForm';
 
-/** The list's Dose column: the directions as written. */
+/** The list's Dose column: the dosing's summary, or the directions as written. */
 export const prescriptionQuickPickDoseText = (quickPick: PrescriptionQuickPickData): string =>
-  quickPick.patientInstructions ?? '';
+  quickPick.dosing ? quickPickDosingSummary(quickPick.dosing) : quickPick.patientInstructions ?? '';
 
 /** What removing a quick pick does to the sets that have it, for the remove confirmation. */
 export const setsRemovalText = (setNames: string[]): string | undefined => {
@@ -104,6 +114,8 @@ export default function PrescriptionQuickPicksPage(): ReactElement {
 
   const set = (patch: Partial<PrescriptionQuickPickFormValues>): void => setValues((prev) => ({ ...prev, ...patch }));
   const { compound } = values;
+  // A product the calculator can't dose; one saved before its details can't tell, as the save check.
+  const notDosed = Boolean(values.productDetails.doseForm) && !measureOf(values.productDetails);
 
   const handleSave = (): void => {
     const result = prescriptionQuickPickFromForm(values, quickPicks, editingItem?.id);
@@ -290,9 +302,13 @@ export default function PrescriptionQuickPicksPage(): ReactElement {
               row
               value={compound ? 'compound' : 'product'}
               onChange={(e) =>
+                // A compound is dosed as written: the calculator's settings go by a product.
                 set(
                   e.target.value === 'compound'
-                    ? { compound: { name: '', dosageForm: '', ingredients: [emptyCompoundIngredient()] } }
+                    ? {
+                        compound: { name: '', dosageForm: '', ingredients: [emptyCompoundIngredient()] },
+                        doseMode: 'as-written',
+                      }
                     : { compound: null }
                 )
               }
@@ -386,27 +402,104 @@ export default function PrescriptionQuickPicksPage(): ReactElement {
               </Box>
             )}
 
-            {field('patientInstructions', 'Patient instructions', { multiline: true, rows: 3 })}
-            <Stack direction="row" spacing={2}>
-              {field('quantityValue', 'Quantity', { type: 'number' })}
-              <TextField
-                select
-                label="Unit"
-                value={values.quantityUnit}
-                onChange={(e) => set({ quantityUnit: e.target.value as QuantityUnit | '' })}
-                error={!!errors.quantityUnit}
-                helperText={errors.quantityUnit}
-                fullWidth
+            {!compound && (
+              <RadioGroup
+                row
+                value={values.doseMode}
+                onChange={(e) => set({ doseMode: e.target.value as PrescriptionDoseMode })}
               >
-                <MenuItem value="">None</MenuItem>
-                {QUANTITY_UNITS.map((unit) => (
-                  <MenuItem key={unit} value={unit}>
-                    {unit}
-                  </MenuItem>
-                ))}
-              </TextField>
-              {field('daysSupply', 'Days supply', { type: 'number' })}
-            </Stack>
+                <FormControlLabel value="as-written" control={<Radio />} label="As written" />
+                <Tooltip title={notDosed ? NOT_DOSED_MESSAGE : ''}>
+                  <FormControlLabel
+                    value="dosing"
+                    control={<Radio />}
+                    label="By weight or fixed dose"
+                    disabled={notDosed}
+                  />
+                </Tooltip>
+              </RadioGroup>
+            )}
+            {errors.doseMode && (
+              <Typography variant="caption" color="error">
+                {errors.doseMode}
+              </Typography>
+            )}
+
+            {values.doseMode === 'as-written' ? (
+              <>
+                {field('patientInstructions', 'Patient instructions', { multiline: true, rows: 3 })}
+                <Stack direction="row" spacing={2}>
+                  {field('quantityValue', 'Quantity', { type: 'number' })}
+                  <TextField
+                    select
+                    label="Unit"
+                    value={values.quantityUnit}
+                    onChange={(e) => set({ quantityUnit: e.target.value as QuantityUnit | '' })}
+                    error={!!errors.quantityUnit}
+                    helperText={errors.quantityUnit}
+                    fullWidth
+                  >
+                    <MenuItem value="">None</MenuItem>
+                    {QUANTITY_UNITS.map((unit) => (
+                      <MenuItem key={unit} value={unit}>
+                        {unit}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  {field('daysSupply', 'Days supply', { type: 'number' })}
+                </Stack>
+              </>
+            ) : (
+              <>
+                <Stack direction="row" spacing={2}>
+                  {field('rate', 'Dose', { type: 'number', required: true })}
+                  <TextField
+                    select
+                    label="Per"
+                    value={values.basis}
+                    onChange={(e) => set({ basis: e.target.value as DoseBasis })}
+                    fullWidth
+                  >
+                    {DOSE_BASES.map((basis) => (
+                      <MenuItem key={basis} value={basis}>
+                        {BASIS_LABELS[basis]}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                </Stack>
+                <Stack direction="row" spacing={2}>
+                  <TextField
+                    select
+                    label="Frequency"
+                    value={values.frequency}
+                    onChange={(e) => set({ frequency: e.target.value })}
+                    error={!!errors.frequency}
+                    helperText={errors.frequency}
+                    fullWidth
+                  >
+                    <MenuItem value="">None</MenuItem>
+                    {FREQUENCY_OPTIONS.map((frequency) => (
+                      <MenuItem key={frequency} value={frequency}>
+                        {frequency}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  {field('durationDays', 'Duration (days)', { type: 'number' })}
+                </Stack>
+                <Stack direction="row" spacing={2}>
+                  {field('maxPerDoseMg', 'Max per dose (mg)', { type: 'number' })}
+                  {field('maxPerDayMg', 'Max per day (mg)', { type: 'number' })}
+                </Stack>
+                {/* Written after the calculated directions on the order form. */}
+                {field('additionalInstructions', 'Additional instructions (optional)', {
+                  multiline: true,
+                  rows: 2,
+                  placeholder: 'e.g. Shake well. Take with food.',
+                  inputProps: { maxLength: PRESCRIPTION_ADDITIONAL_INSTRUCTIONS_MAX },
+                  helperText: `${values.additionalInstructions.length} / ${PRESCRIPTION_ADDITIONAL_INSTRUCTIONS_MAX}`,
+                })}
+              </>
+            )}
 
             <Stack direction="row" spacing={2}>
               {field('numberOfRefills', 'Refills', { type: 'number' })}

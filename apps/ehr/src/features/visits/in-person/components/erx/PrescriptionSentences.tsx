@@ -50,9 +50,11 @@ import {
   Sentence,
   TextBlank,
 } from '../procedures/narrative/InlineBlanks';
-import { DoseInfoHover, DoseWarningBoxes } from './DoseNotes';
+import { DoseCalculator } from './DoseCalculator';
+import { DoseInfoHover, DoseWarningBoxes, SourceText } from './DoseNotes';
 import {
   COMPOUND_NAME_MAX,
+  compoundCalculatorProduct,
   CompoundIngredientLine,
   CompoundIngredientUnit,
   CompoundLine,
@@ -60,18 +62,23 @@ import {
   emptyCompoundIngredient,
   emptyPrescriptionStep,
   lineMissingDoseUnit,
+  maximumOriginText,
+  maximumWarnings,
   pickedStrength,
   PrescriptionLine,
   productOf,
   scheduleLabel,
   unitLabel,
+  withCalculatorDosing,
   withCompound,
+  withCompoundDose,
   withDirections,
   withDrug,
   withoutCompound,
   withProduct,
 } from './prescriptionLines';
 import { isEmptyPrescriptionLine, prescriptionSetMembers } from './prescriptionSuggestions';
+import { VisitWeight } from './useVisitWeight';
 
 const SUBSTITUTION_OPTIONS = [
   { value: 'allowed', label: 'allowed' },
@@ -695,6 +702,12 @@ interface PrescriptionSentencesProps {
   onSaveQuickPick?: () => void;
   /** The chart's diagnoses, listed first in the line's diagnosis search. */
   visitDiagnoses: IcdSearchResponse['codes'];
+  /** The vitals weight, which works out weight-based doses. */
+  weightKg?: number;
+  /** The dose calculator's weight: the vitals', or one typed in any line's calculator, which the page keeps. */
+  weight?: VisitWeight;
+  weightText?: string;
+  onWeightText?: (value: string | undefined) => void;
   /** Shown once a send has been tried. */
   errors: string[];
   readOnly: boolean;
@@ -752,6 +765,10 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
   onSet,
   onSaveQuickPick,
   visitDiagnoses,
+  weightKg,
+  weight,
+  weightText,
+  onWeightText = () => undefined,
   errors,
   readOnly,
 }) => {
@@ -774,13 +791,46 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
     </Button>
   );
   const setSteps = (steps: PrescriptionStep[]): void => onChange(withDirections(line, { steps }));
+  // A dose over the maximum the line carries: orange under the dose sentence, its blank outlined; never blocks.
+  const warnings = maximumWarnings(line);
+  const warns = (blank: 'dose' | 'frequency'): boolean => warnings.some((warning) => warning.blank === blank);
+  // A dose the maximum capped, while it is still the one the calculator wrote: shown as the calculator shows it.
+  const firstNote = line.doseNotes?.[0];
+  const capNote = firstNote?.capNote && firstNote.dose === line.dose ? firstNote.capNote : undefined;
+  const maximumFrom = line.maximum?.from;
+  const warningInfo: ReactNode[] = maximumFrom
+    ? [
+        maximumOriginText(maximumFrom),
+        ...(maximumFrom !== 'calculator' && maximumFrom.source
+          ? [<SourceText key="source" source={maximumFrom.source} />]
+          : []),
+      ]
+    : [];
 
-  /** Shown while the step's dose is as a strength change re-measured it: an ⓘ with how far it lands from the mg. */
+  /** Shown while the step's dose is as the calculator worked it out or a strength change re-measured it: an ⓘ with
+   * how, and the quick pick (with its source) whose dosing it is. */
   const doseInfo = (step: PrescriptionStep, at: string, doseNote: DoseNote | undefined): ReactNode =>
     doseNote &&
-    doseNote.dose === step.dose && (
+    doseNote.dose === step.dose &&
+    (doseNote.working ? (
+      <DoseInfoHover
+        label={`How the ${at}dose was worked out`}
+        lines={[
+          doseNote.working,
+          ...(doseNote.text ? [doseNote.text] : []),
+          ...(doseNote.capNote ? [doseNote.capNote] : []),
+          ...(doseNote.quickPick
+            ? [
+                `From the quick pick: ${doseNote.quickPick.name}`,
+                ...(doseNote.quickPick.source ? [<SourceText key="source" source={doseNote.quickPick.source} />] : []),
+              ]
+            : []),
+        ]}
+        testId={`${at}dose-working-note`}
+      />
+    ) : (
       <DoseInfoHover label={`${at}dose re-measured`} lines={[doseNote.text]} testId={`${at}dose-note`} />
-    );
+    ));
 
   /** The dose, frequency and duration blanks of one step; `at` names the step in later steps' labels, and the
    * route blank sits between the first step's dose and frequency. */
@@ -797,16 +847,23 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
       {(doseUnit || step.dose.trim()) && (
         <TextBlank
           label={`${at}dose`}
+          // The calculator's settings by weight wait for one.
+          placeholder={
+            at === '' && line.dosing && line.dosing.basis !== 'fixed' && !weightKg && !step.dose
+              ? '(enter weight)'
+              : undefined
+          }
           kind="number"
           value={step.dose}
           onChange={(dose) => onStep({ dose })}
           readOnly={readOnly}
           min={0}
           step={0.5}
+          warn={at === '' && warns('dose')}
         />
       )}
       {doseUnit && ` ${doseUnitLabel(doseUnit, Number(step.dose) || undefined)}`}
-      {/* A later step's ⓘ follows its dose; the first step's leads its sentence. */}
+      {/* A later step's ⓘ follows its dose; the first step's leads its sentence, by the calculator. */}
       {at !== '' && doseInfo(step, at, doseNote)} {route}
       <SelectBlank
         label={`${at}frequency`}
@@ -815,6 +872,7 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
         value={step.frequency || undefined}
         onChange={(value) => onStep({ frequency: value ?? '' })}
         readOnly={readOnly}
+        warn={at === '' && warns('frequency')}
       />{' '}
       {/* A single dose has no days. */}
       {!prescriptionFrequency(step.frequency)?.singleDose && (
@@ -861,6 +919,26 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
       ) : (
         '.'
       )}
+      {/* A dosed quick pick's additional instructions follow the sentence as the directions write them, removed as the
+          instructions are. */}
+      {line.additionalInstructions !== undefined && (
+        <>
+          {' '}
+          <TextBlank
+            label="additional instructions"
+            multiline
+            value={line.additionalInstructions}
+            onChange={(additionalInstructions) => onChange(withDirections(line, { additionalInstructions }))}
+            readOnly={readOnly}
+          />
+          {!readOnly && (
+            <RemoveButton
+              label="Remove additional instructions"
+              onClick={() => onChange(withDirections(line, { additionalInstructions: undefined }))}
+            />
+          )}
+        </>
+      )}
       {!readOnly && (
         <>
           {' '}
@@ -881,8 +959,20 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
     </>
   );
 
+  // A compound with one ingredient in mg/mL doses as a liquid of that concentration: "Use this dose" writes the
+  // calculator's sentence into its directions.
+  const calculatorProduct = compound && compoundCalculatorProduct(compound);
   const directionsSentence = (
     <Sentence>
+      {calculatorProduct && !readOnly && (
+        <DoseCalculator
+          line={{ ...line, medication: calculatorProduct }}
+          weight={weight}
+          weightText={weightText}
+          onWeightText={onWeightText}
+          onChange={(dosed) => onChange(withCompoundDose(line, dosed))}
+        />
+      )}
       Directions:{' '}
       <TextBlank
         label="directions"
@@ -1031,13 +1121,25 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
               compoundSentences
             ) : (
               <Sentence>
-                {/* The first step's dose ⓘ starts the sentence. */}
+                {/* The calculator works out the first step's dose, so it and the dose's ⓘ start the sentence; a course's
+                  steps come from its look once there is data. */}
+                {!readOnly && (
+                  <DoseCalculator
+                    line={line}
+                    // The rule the line holds (a quick pick's or "Use this dose"'s).
+                    initial={line.dosing}
+                    weight={weight}
+                    weightText={weightText}
+                    onWeightText={onWeightText}
+                    onChange={onChange}
+                  />
+                )}
                 {doseInfo(line, '', line.doseNotes?.[0])}
                 {patientVerb(line.route)}{' '}
                 {stepBlanks(
                   line,
                   '',
-                  (patch) => onChange(withDirections(line, patch)),
+                  (patch) => onChange(withDirections(withCalculatorDosing(line, patch, weightKg), patch)),
                   line.doseNotes?.[0],
                   <>
                     <SelectBlank
@@ -1055,10 +1157,12 @@ export const PrescriptionSentences: FC<PrescriptionSentencesProps> = ({
                 {line.steps.length === 0 ? courseEnd : '.'}
               </Sentence>
             )}
-            {/* A dose the directions can't give a unit to: orange; never blocks. */}
+            {capNote && <DoseWarningBoxes warnings={[capNote]} info={[]} testId="line-dose-cap" />}
+            {/* A dose the directions can't give a unit to: orange like the others; never blocks. */}
             {lineMissingDoseUnit(line) && (
-              <DoseWarningBoxes warnings={[NO_DOSE_UNIT_WARNING]} testId="line-dose-no-unit" />
+              <DoseWarningBoxes warnings={[NO_DOSE_UNIT_WARNING]} info={[]} testId="line-dose-no-unit" />
             )}
+            <DoseWarningBoxes warnings={warnings.map((warning) => warning.text)} info={warningInfo} />
             {line.steps.map((step, i) => (
               <Sentence
                 key={i}

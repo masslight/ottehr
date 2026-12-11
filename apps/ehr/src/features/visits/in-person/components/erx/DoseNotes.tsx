@@ -1,9 +1,23 @@
 import { otherColors } from '@ehrTheme/colors';
 import { InfoOutlined } from '@mui/icons-material';
-import { Box, Tooltip } from '@mui/material';
+import { Box, Link, Tooltip } from '@mui/material';
 import { FC, ReactNode } from 'react';
 
-/** An ⓘ that shows its lines on hover or focus: how far a re-measured dose is off. A
+/** "Info: AAP Red Book", the label a link when there is a URL; for a line behind an ⓘ. */
+export const SourceText: FC<{ source: { label: string; url?: string } }> = ({ source }) => (
+  <>
+    Info:{' '}
+    {source.url ? (
+      <Link href={source.url} target="_blank" rel="noopener noreferrer" sx={{ color: 'inherit' }}>
+        {source.label}
+      </Link>
+    ) : (
+      source.label
+    )}
+  </>
+);
+
+/** An ⓘ that shows its lines on hover or focus: the working behind a dose, or how far a re-measured dose is off. A
  * line may hold a link (a source), which the hover stays open to click. */
 export const DoseInfoHover: FC<{
   label: string;
@@ -40,9 +54,10 @@ export const DoseInfoHover: FC<{
   </Tooltip>
 );
 
-/** Warnings under the line's dose sentence, in orange; never blocking. */
-export const DoseWarningBoxes: FC<{ warnings: string[]; testId?: string }> = ({
+/** The line's maximum warnings under its dose sentence, in orange, each with where its maximum is from behind an ⓘ. */
+export const DoseWarningBoxes: FC<{ warnings: string[]; info: ReactNode[]; testId?: string }> = ({
   warnings,
+  info,
   testId = 'dose-warnings-warning',
 }) => (
   <>
@@ -62,6 +77,7 @@ export const DoseWarningBoxes: FC<{ warnings: string[]; testId?: string }> = ({
         }}
       >
         {warning}
+        {info.length ? <DoseInfoHover label="Where this maximum is from" lines={info} testId="warning-info" /> : null}
       </Box>
     ))}
   </>

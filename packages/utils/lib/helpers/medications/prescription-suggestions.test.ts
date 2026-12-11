@@ -3,6 +3,7 @@ import { MedicationIngredient } from '../../types/api/erx-search.types';
 import { measureOf } from './plain-dose';
 import {
   doseUnitLabel,
+  isCombinationProduct,
   PRESCRIPTION_FREQUENCIES,
   PrescriptionDirections,
   prescriptionDirectionsText,
@@ -274,6 +275,19 @@ describe('the RxNorm dose form table', () => {
         durationDays: '',
       })
     ).toBe('Put 2 drops in the nose once daily.');
+  });
+});
+
+describe('isCombinationProduct', () => {
+  it('is more than one ingredient', () => {
+    expect(
+      isCombinationProduct({
+        doseForm: 'Oral Suspension',
+        ingredients: [ingredient('amoxicillin', 80, 'ML'), ingredient('clavulanate', 11.4, 'ML')],
+      })
+    ).toBe(true);
+    expect(isCombinationProduct(AMOXICILLIN_400_SUSP)).toBe(false);
+    expect(isCombinationProduct({})).toBe(false);
   });
 });
 

@@ -169,7 +169,7 @@ describe('Order prescription form: saving for the provider', () => {
     expect(screen.getByText('Weight:').parentElement).toHaveTextContent("Weight: Couldn't load vitals");
   });
 
-  it('has no Save without a saved form to save to', () => {
+  it('has no Save without a saved form to save to, as in a pharmacy request', () => {
     render(<OrderPrescriptionForm />);
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });

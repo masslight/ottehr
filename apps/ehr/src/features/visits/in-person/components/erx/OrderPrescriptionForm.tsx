@@ -36,6 +36,7 @@ import { useGetAppointmentAccessibility } from '../../../shared/hooks/useGetAppo
 import { useOrderPrescription } from '../../../shared/hooks/useOrderPrescription';
 import { useAppointmentData, useSaveChartData } from '../../../shared/stores/appointment/appointment.store';
 import { PopoverBlank, Sentence } from '../procedures/narrative/InlineBlanks';
+import { calculatorWeightKg } from './DoseCalculator';
 import { PharmacySearch } from './PharmacySearch';
 import { patientAddressAndPhone } from './prescriptionDialogs';
 import {
@@ -46,6 +47,7 @@ import {
   prescriptionLineToOrder,
   prescriptionLineToQuickPick,
   prescriptionVitals,
+  quickPickDosingText,
   quickPickNameInUse,
   quickPickProductMissing,
   sentVitalText,
@@ -136,7 +138,11 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
   const encounterId = visit?.encounterId ?? appointmentData.encounter?.id;
   const patientContact = patientAddressAndPhone(patient);
   const weight = useVisitWeight(visit?.encounterId);
+  // A weight typed in any line's dose calculator stands in for the vitals' everywhere on the page.
+  const [weightText, setWeightText] = useState<string>();
+  const weightKg = calculatorWeightKg(weightText, weight);
   const height = useVisitHeight(visit?.encounterId);
+  // The charted height and weight: one typed in the dose calculator only works out the dose (decision 7).
   const vitals = prescriptionVitals(height, weight);
   const vitalsLoad = useVisitVitalsLoad(visit?.encounterId);
   const allergies = useVisitAllergies(visit?.encounterId);
@@ -230,7 +236,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
 
   /** A set's quick picks in place of the line and after it; a quick pick deleted since is left out, with a notice. */
   const applySet = (line: PrescriptionLine, set: PrescriptionSetQuickPickData): void => {
-    const { lines: next, missing } = withPrescriptionSet(line, set, quickPicks);
+    const { lines: next, missing } = withPrescriptionSet(line, set, quickPicks, weightKg);
     setLines((current) => current.flatMap((item) => (item.key === line.key ? next : [item])));
     if (missing) enqueueSnackbar(missingSetMembersText(missing), { variant: 'warning' });
   };
@@ -404,6 +410,9 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
   };
 
   const isPreferred = pharmacy != null && preferredPharmacy?.ncpdpId === pharmacy.ncpdpId;
+  // What the quick pick keeps from the calculator, for the save dialog to say.
+  const quickPickLine = lines.find((item) => item.key === quickPickLineKey);
+  const savedDosing = quickPickLine && prescriptionLineToQuickPick(quickPickLine, quickPickName).dosing;
 
   return (
     <>
@@ -501,11 +510,15 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
                         : undefined
                     }
                     quickPicks={quickPicks}
-                    onQuickPick={(quickPick) => updateLine(line.key, withListedQuickPick(line, quickPick))}
+                    onQuickPick={(quickPick) => updateLine(line.key, withListedQuickPick(line, quickPick, weightKg))}
                     sets={sets}
                     onSet={(set) => applySet(line, set)}
                     onSaveQuickPick={isAdmin ? () => openQuickPickDialog(line) : undefined}
                     visitDiagnoses={visitDiagnoses}
+                    weightKg={weightKg}
+                    weight={weight}
+                    weightText={weightText}
+                    onWeightText={setWeightText}
                     // A controlled drug's error shows as soon as it's picked; the rest once Send is tried.
                     errors={sendAttempted ? lineErrors(line) : controlledDrugErrors(line)}
                     readOnly={readOnly}
@@ -660,6 +673,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
         onClose={() => setQuickPickLineKey(null)}
         onSave={() => void onSaveAsQuickPick()}
         entityLabel="prescription"
+        details={savedDosing && quickPickLine && quickPickDosingText(savedDosing, quickPickLine)}
         placeholder="Quick pick name"
         nameError={quickPickNameError}
       />

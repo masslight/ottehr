@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { PrescriptionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  emptyPrescriptionQuickPickForm,
   prescriptionQuickPickFormValues,
   prescriptionQuickPickFromForm,
 } from '../../src/features/visits/telemed/components/admin/prescriptionQuickPickForm';
@@ -44,14 +45,20 @@ vi.mock('src/features/admin/patient-education/useIcd10SearchInput', () => ({
   useIcd10SearchInput: () => ({ inputValue: '', setInputValue: () => undefined, options: [STREP], isFetching: false }),
 }));
 
-const WITH_SOURCE: PrescriptionQuickPickData = {
+const BY_WEIGHT: PrescriptionQuickPickData = {
   id: 'qp-1',
   name: 'Amoxicillin otitis',
   ndc: '00093416173',
   medicationDescription: 'Amoxicillin 400 mg/5ml Susp',
   numberOfRefills: 0,
   substitutionAllowed: true,
-  patientInstructions: 'Take 7.5 mL by mouth twice daily for 10 days.',
+  dosing: {
+    rate: 25,
+    basis: 'mg/kg/dose',
+    frequency: 'twice daily',
+    durationDays: 10,
+    maxPerDoseMg: 500,
+  },
   source: { label: 'AAP otitis guideline', url: 'https://example.org/aom' },
 };
 const AS_WRITTEN: PrescriptionQuickPickData = {
@@ -85,18 +92,18 @@ const chooseOption = async (user: ReturnType<typeof userEvent.setup>, label: str
 describe('Prescription quick picks admin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.getPrescriptionQuickPicks.mockResolvedValue({ quickPicks: [WITH_SOURCE, AS_WRITTEN] });
+    api.getPrescriptionQuickPicks.mockResolvedValue({ quickPicks: [BY_WEIGHT, AS_WRITTEN] });
     api.getPrescriptionSetQuickPicks.mockResolvedValue({ quickPicks: [] });
     api.createPrescriptionQuickPick.mockResolvedValue({ quickPick: { id: 'new' } });
     api.updatePrescriptionQuickPick.mockResolvedValue({ quickPick: { id: 'qp-2' } });
     api.removeQuickPick.mockResolvedValue(undefined);
   });
 
-  it('lists each quick pick with its product, directions and source', async () => {
+  it('lists each quick pick with its product, dose summary and source', async () => {
     renderPage();
     const row = (await screen.findByText('Amoxicillin otitis')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Amoxicillin 400 mg/5ml Susp')).toBeInTheDocument();
-    expect(within(row).getByText(WITH_SOURCE.patientInstructions!)).toBeInTheDocument();
+    expect(within(row).getByText('25 mg/kg per dose, twice daily, 10 days, max 500 mg per dose')).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'AAP otitis guideline' })).toHaveAttribute(
       'href',
       'https://example.org/aom'
@@ -105,23 +112,24 @@ describe('Prescription quick picks admin', () => {
     expect(within(written).getByText(AS_WRITTEN.patientInstructions!)).toBeInTheDocument();
   });
 
-  it('adds a quick pick with the product from the search and the strength picker', async () => {
+  it('adds a quick pick dosed by weight, with the product from the search and the strength picker', async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Add' }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText(/^Name/), 'Amox otitis');
+    await user.type(within(dialog).getByLabelText(/^Name/), 'Amox by weight');
     await user.type(within(dialog).getByRole('combobox', { name: 'Medication' }), 'amox');
     await user.click(await screen.findByRole('option', { name: 'Amoxicillin' }));
     await chooseOption(user, 'Strength', '400 mg/5ml Susp');
     expect(within(dialog).getByText('Product: Amoxicillin 400 mg/5ml Susp')).toBeInTheDocument();
-    await user.type(
-      within(dialog).getByLabelText('Patient instructions'),
-      'Take 7.5 mL by mouth twice daily for 10 days.'
-    );
-    await user.type(within(dialog).getByLabelText('Quantity'), '150');
-    await chooseOption(user, 'Unit', 'Milliliter');
-    await user.type(within(dialog).getByLabelText('Days supply'), '10');
+    await user.click(within(dialog).getByLabelText('By weight or fixed dose'));
+    await user.type(within(dialog).getByLabelText(/^Dose\W*$/), '45');
+    await chooseOption(user, 'Per', 'mg/kg per day');
+    await chooseOption(user, 'Frequency', 'twice daily');
+    expect(within(dialog).queryByLabelText('Doses a day')).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Duration (days)'), '10');
+    await user.type(within(dialog).getByLabelText('Max per day (mg)'), '4000');
+    await user.type(within(dialog).getByLabelText(/^Additional instructions/), 'Shake well. Take with food.');
     await user.type(within(dialog).getByLabelText('Info (optional)'), 'AAP');
     await user.type(within(dialog).getByLabelText('Info link (optional)'), 'https://example.org/aap');
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
@@ -129,15 +137,19 @@ describe('Prescription quick picks admin', () => {
     await waitFor(() => expect(api.createPrescriptionQuickPick).toHaveBeenCalledTimes(1));
     expect(api.createPrescriptionQuickPick.mock.calls[0][1]).toEqual({
       quickPick: {
-        name: 'Amox otitis',
+        name: 'Amox by weight',
         ndc: '00093416173',
         medicationDescription: 'Amoxicillin 400 mg/5ml Susp',
         // The picked strength's details, so the order form needn't read the product's name.
         ...ERX_PRODUCT_DETAILS['00093416173'],
-        patientInstructions: 'Take 7.5 mL by mouth twice daily for 10 days.',
-        quantityValue: 150,
-        quantityUnit: 'Milliliter',
-        daysSupply: 10,
+        dosing: {
+          rate: 45,
+          basis: 'mg/kg/day',
+          frequency: 'twice daily',
+          durationDays: 10,
+          maxPerDayMg: 4000,
+        },
+        additionalInstructions: 'Shake well. Take with food.',
         numberOfRefills: 0,
         substitutionAllowed: true,
         source: { label: 'AAP', url: 'https://example.org/aap' },
@@ -229,17 +241,26 @@ describe('Prescription quick picks admin', () => {
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Add' }));
     const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByLabelText('By weight or fixed dose'));
+    await chooseOption(user, 'Per', 'mg/kg per day');
     await user.type(within(dialog).getByLabelText('Info link (optional)'), 'http://example.org');
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
     expect(within(dialog).getByText('Name is required')).toBeInTheDocument();
     expect(within(dialog).getByText('Pick a medication and strength')).toBeInTheDocument();
+    expect(within(dialog).getByText('Dose must be greater than 0')).toBeInTheDocument();
+    expect(within(dialog).getByText('A frequency with doses a day is required for mg/kg per day')).toBeInTheDocument();
     expect(within(dialog).getByText('Link must be an https link')).toBeInTheDocument();
     expect(within(dialog).getByText('Info is required with a link')).toBeInTheDocument();
     expect(api.createPrescriptionQuickPick).not.toHaveBeenCalled();
 
+    await user.click(within(dialog).getByLabelText('As written'));
     await user.clear(within(dialog).getByLabelText('Info link (optional)'));
     await user.type(within(dialog).getByLabelText(/^Name/), 'Something');
+    // As written needs its product too.
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    expect(within(dialog).getByText('Pick a medication and strength')).toBeInTheDocument();
+    expect(api.createPrescriptionQuickPick).not.toHaveBeenCalled();
     await user.type(within(dialog).getByRole('combobox', { name: 'Medication' }), 'amox');
     await user.click(await screen.findByRole('option', { name: 'Amoxicillin' }));
     await chooseOption(user, 'Strength', '250 mg Cap');
@@ -276,6 +297,36 @@ describe('Prescription quick picks admin', () => {
       ndc: '00093310701',
       medicationDescription: 'Amoxicillin 250 mg Cap',
     });
+  });
+
+  // Review D7-3: the calculator doses no drops or puffs, so "By weight or fixed dose" would save nothing it can use.
+  it('turns off "By weight or fixed dose" for a product the calculator doesn’t dose, and says why on hover', async () => {
+    const user = userEvent.setup();
+    const inhaler: PrescriptionQuickPickData = {
+      id: 'qp-3',
+      name: 'Albuterol',
+      ndc: '00054074287',
+      medicationDescription: 'Albuterol 90 mcg/actuat MDI',
+      ...ERX_PRODUCT_DETAILS['00054074287'],
+      patientInstructions: 'Inhale 2 puffs every 4 hours as needed.',
+      numberOfRefills: 0,
+    };
+    const capsules = { ...AS_WRITTEN, id: 'qp-4', name: 'Amox caps', ...ERX_PRODUCT_DETAILS['00093310701'] };
+    api.getPrescriptionQuickPicks.mockResolvedValue({ quickPicks: [BY_WEIGHT, AS_WRITTEN, inhaler, capsules] });
+    renderPage();
+    await user.click(within((await screen.findByText('Albuterol')).closest('tr') as HTMLElement).getByTitle('Edit'));
+    const dialog = await screen.findByRole('dialog');
+    const dosing = within(dialog).getByLabelText('By weight or fixed dose');
+    expect(dosing).toBeDisabled();
+    await user.hover(dosing.closest('label')!);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'The calculator doses liquids, tablets and capsules only'
+    );
+    // A product it doses: on.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(within(screen.getByText('Amox caps').closest('tr') as HTMLElement).getByTitle('Edit'));
+    expect(within(await screen.findByRole('dialog')).getByLabelText('By weight or fixed dose')).toBeEnabled();
   });
 
   it('removes a quick pick only after the confirmation', async () => {
@@ -369,6 +420,7 @@ describe('Prescription quick picks admin: compounds', () => {
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/^Name/), 'Rinse');
     await user.click(within(dialog).getByLabelText('Compound'));
+    expect(within(dialog).queryByLabelText('By weight or fixed dose')).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Substitution')).not.toBeInTheDocument();
     await user.type(within(dialog).getByLabelText('Compound name'), 'Amoxicillin rinse');
     await chooseOption(user, 'Dosage form', 'Mouthwash');
@@ -527,5 +579,108 @@ describe('prescriptionQuickPickFromForm: the product’s details', () => {
     };
     expect(resaved).not.toHaveProperty('doseForm');
     expect(resaved).not.toHaveProperty('ingredients');
+  });
+});
+
+// Review D7-3: saved with dosing, drops or an inhaler would lose their directions for a dose never worked out.
+describe('prescriptionQuickPickFromForm: dosing', () => {
+  it('is for a product the calculator doses; one saved before its details still can be', () => {
+    const otic = {
+      name: 'Oflox ear',
+      ndc: '00000000002',
+      medicationDescription: 'Ofloxacin 0.3% Otic Soln',
+      doseForm: 'Otic Solution',
+      dosing: { rate: 1, basis: 'fixed' as const, frequency: 'twice daily', durationDays: 7 },
+    };
+    expect(prescriptionQuickPickFromForm(prescriptionQuickPickFormValues(otic)).errors).toEqual({
+      doseMode: 'The calculator doses liquids, tablets and capsules only',
+    });
+    const { doseForm: _doseForm, ...older } = otic;
+    expect(prescriptionQuickPickFromForm(prescriptionQuickPickFormValues(older)).errors).toBeUndefined();
+    expect(
+      prescriptionQuickPickFromForm(prescriptionQuickPickFormValues({ ...otic, ...ERX_PRODUCT_DETAILS['00093416173'] }))
+        .errors
+    ).toBeUndefined();
+    // Decision 188: nor a powder dosed per packet or capful, whose strength isn't per mL.
+    const peg = {
+      ...otic,
+      name: 'Miralax by weight',
+      medicationDescription: 'Polyethylene Glycol 3350 17 GM/SCOOP Powder',
+      doseForm: 'Powder for Oral Solution',
+      ingredients: [{ name: 'polyethylene glycol 3350', amount: 17000, unit: 'MG', per: 1, perUnit: 'EACH' }],
+    };
+    expect(prescriptionQuickPickFromForm(prescriptionQuickPickFormValues(peg)).errors).toEqual({
+      doseMode: 'The calculator doses liquids, tablets and capsules only',
+    });
+  });
+});
+
+describe('prescriptionQuickPickFromForm: additional instructions', () => {
+  it('keeps them with dosing, up to 500 characters, and drops them as written', () => {
+    const saved = { ...BY_WEIGHT, additionalInstructions: 'Shake well.' };
+    const values = prescriptionQuickPickFormValues(saved);
+    expect(values.additionalInstructions).toBe('Shake well.');
+    expect(prescriptionQuickPickFromForm(values)).toMatchObject({
+      quickPick: { additionalInstructions: 'Shake well.' },
+    });
+    const { quickPick } = prescriptionQuickPickFromForm({ ...values, doseMode: 'as-written' }) as { quickPick: object };
+    expect(quickPick).not.toHaveProperty('additionalInstructions');
+    expect(prescriptionQuickPickFromForm({ ...values, additionalInstructions: 'x'.repeat(501) }).errors).toEqual({
+      additionalInstructions: 'Additional instructions must be up to 500 characters',
+    });
+  });
+});
+
+describe('prescriptionQuickPickFromForm: frequency', () => {
+  const dosed = {
+    ...emptyPrescriptionQuickPickForm(),
+    name: 'Amox',
+    ndc: '00093416173',
+    medicationDescription: 'Amoxicillin 400 mg/5ml Susp',
+    doseMode: 'dosing' as const,
+    rate: '25',
+    basis: 'mg/kg/dose' as const,
+  };
+
+  it('takes only the form’s own frequencies, never a key every object has', () => {
+    expect(prescriptionQuickPickFromForm({ ...dosed, frequency: 'constructor' }).errors?.frequency).toBe(
+      'Pick a frequency'
+    );
+    expect(prescriptionQuickPickFromForm({ ...dosed, frequency: 'toString' }).errors?.frequency).toBe(
+      'Pick a frequency'
+    );
+  });
+
+  it('wants a scheduled frequency for a per-day rate; per dose any frequency, or none, will do', () => {
+    const perDay = { ...dosed, basis: 'mg/kg/day' as const };
+    for (const frequency of ['', 'as needed', 'as directed', 'per package instructions']) {
+      expect(prescriptionQuickPickFromForm({ ...perDay, frequency }).errors?.frequency).toBe(
+        'A frequency with doses a day is required for mg/kg per day'
+      );
+      expect(prescriptionQuickPickFromForm({ ...dosed, frequency }).errors).toBeUndefined();
+    }
+    expect(prescriptionQuickPickFromForm({ ...perDay, frequency: 'twice daily' })).toMatchObject({
+      quickPick: { dosing: { rate: 25, basis: 'mg/kg/day', frequency: 'twice daily' } },
+    });
+  });
+
+  it('wants a scheduled frequency for a maximum per day', () => {
+    expect(prescriptionQuickPickFromForm({ ...dosed, maxPerDayMg: '1000' }).errors?.maxPerDayMg).toBe(
+      'A maximum per day needs a scheduled frequency'
+    );
+    expect(
+      prescriptionQuickPickFromForm({ ...dosed, frequency: 'as needed', maxPerDayMg: '1000' }).errors?.maxPerDayMg
+    ).toBe('A maximum per day needs a scheduled frequency');
+    expect(
+      prescriptionQuickPickFromForm({ ...dosed, frequency: 'twice daily', maxPerDayMg: '1000' }).errors
+    ).toBeUndefined();
+  });
+
+  it('no longer saves an older quick pick’s doses a day when it is edited', () => {
+    const older = { ...BY_WEIGHT, dosing: { ...BY_WEIGHT.dosing!, dosesPerDay: 2 } };
+    const { quickPick } = prescriptionQuickPickFromForm(prescriptionQuickPickFormValues(older)) as {
+      quickPick: PrescriptionQuickPickData;
+    };
+    expect(quickPick.dosing).not.toHaveProperty('dosesPerDay');
   });
 });

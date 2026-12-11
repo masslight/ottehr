@@ -13,6 +13,7 @@ import {
   withListedQuickPick,
   withPrescriptionSet,
 } from '../../src/features/visits/in-person/components/erx/prescriptionSuggestions';
+import { VisitWeight } from '../../src/features/visits/in-person/components/erx/useVisitWeight';
 import { detailed, ERX_PRODUCT_DETAILS } from './helpers/erxProducts';
 
 // The medication search answers with the liquids below whatever is typed; a test sets `fetching` to see it still searching, `failed` to see it fail
@@ -43,6 +44,7 @@ const LIQUIDS = {
   ],
 };
 const AMOX = detailed({ ndc: '00093416173', description: 'Amoxicillin 400 mg/5ml Susp' });
+const WEIGHT: VisitWeight = { kg: 28.12, takenAt: '2026-10-08T14:00:00Z', thisVisit: true };
 
 const BY_WEIGHT: PrescriptionQuickPickData = {
   id: 'qp-strep',
@@ -56,7 +58,7 @@ const BY_WEIGHT: PrescriptionQuickPickData = {
   numberOfRefills: 0,
   substitutionAllowed: false,
   noteToPharmacy: 'Shake well',
-  patientInstructions: 'Take 9 mL by mouth twice daily for 10 days.',
+  dosing: { rate: 25, basis: 'mg/kg/dose', frequency: 'twice daily', durationDays: 10 },
 };
 const SAVED_TEXT: PrescriptionQuickPickData = {
   id: 'qp-text',
@@ -101,13 +103,16 @@ const Form = ({
   initial,
   quickPicks = QUICK_PICKS,
   sets = SETS,
+  weight = WEIGHT,
 }: {
   initial: PrescriptionLine[];
   quickPicks?: PrescriptionQuickPickData[];
   sets?: PrescriptionSetQuickPickData[];
+  weight?: VisitWeight;
 }): JSX.Element => {
   const [lines, setLines] = useState(initial);
   latest = lines;
+  const weightKg = weight.kg;
   return (
     <>
       {lines.map((line, index) => (
@@ -119,16 +124,18 @@ const Form = ({
           quickPicks={quickPicks}
           onQuickPick={(quickPick) =>
             setLines((current) =>
-              current.map((item) => (item.key === line.key ? withListedQuickPick(line, quickPick) : item))
+              current.map((item) => (item.key === line.key ? withListedQuickPick(line, quickPick, weightKg) : item))
             )
           }
           sets={sets}
           onSet={(picked) => {
-            const { lines: next, missing } = withPrescriptionSet(line, picked, quickPicks);
+            const { lines: next, missing } = withPrescriptionSet(line, picked, quickPicks, weightKg);
             setLines((current) => current.flatMap((item) => (item.key === line.key ? next : [item])));
             if (missing) notices.push(missingSetMembersText(missing));
           }}
           visitDiagnoses={[]}
+          weightKg={weightKg}
+          weight={weight}
           errors={[]}
           readOnly={false}
         />
@@ -139,7 +146,7 @@ const Form = ({
 
 /** A line as picking the quick pick from the list on a new line makes it. */
 const listed = (quickPick: PrescriptionQuickPickData): Omit<PrescriptionLine, 'key'> => {
-  const { key: _key, ...line } = withListedQuickPick(emptyPrescriptionLine(), quickPick);
+  const { key: _key, ...line } = withListedQuickPick(emptyPrescriptionLine(), quickPick, WEIGHT.kg);
   return line;
 };
 const withoutKey = ({ key: _key, ...line }: PrescriptionLine): Omit<PrescriptionLine, 'key'> => line;
@@ -473,18 +480,20 @@ describe('Prescription sets on the order form', () => {
 
     it('fills an empty line with the first quick pick and adds the rest after it, each as if picked itself', async () => {
       const user = userEvent.setup();
-      const after = withListedQuickPick(emptyPrescriptionLine(), SAVED_TEXT);
+      const after = withListedQuickPick(emptyPrescriptionLine(), SAVED_TEXT, WEIGHT.kg);
       render(<Form initial={[emptyPrescriptionLine(), after]} />);
       await openMenu(user);
       await user.click(within(quickPickColumn()).getByText('Ear infection'));
       expect(latest.map(withoutKey)).toEqual([listed(BY_WEIGHT), listed(IBUPROFEN), withoutKey(after)]);
+      // Re-dosed for the weight, with its maximum and settings, as the quick pick itself is.
+      expect(latest[0]).toMatchObject({ dose: '9', dosing: { rate: 25, basis: 'mg/kg/dose' } });
       expect(screen.getAllByRole('button', { name: /^medication/ })).toHaveLength(3);
       expect(notices).toEqual([]);
     });
 
     it('never replaces a line that holds something: all the quick picks follow it, a drug already there again', async () => {
       const user = userEvent.setup();
-      const held = withListedQuickPick(emptyPrescriptionLine(), SAVED_TEXT);
+      const held = withListedQuickPick(emptyPrescriptionLine(), SAVED_TEXT, WEIGHT.kg);
       render(<Form initial={[held]} />);
       await openMenu(user);
       await user.click(within(quickPickColumn()).getByText('Ear infection'));

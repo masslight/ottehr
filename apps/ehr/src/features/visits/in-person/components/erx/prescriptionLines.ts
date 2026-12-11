@@ -1,5 +1,15 @@
 import { DateTime } from 'luxon';
-import { DoseMeasure, doseRoundingNote, measureOf, nearestMeasurable } from 'utils/lib/helpers/medications/plain-dose';
+import {
+  DoseMeasure,
+  doseRoundingNote,
+  dosesOnDosingDay,
+  measureOf,
+  mgText as warningMg,
+  nearestMeasurable,
+  PlainDose,
+  plainDose,
+  startingMeasureStep,
+} from 'utils/lib/helpers/medications/plain-dose';
 import {
   doseAmountText,
   halfInWords,
@@ -7,6 +17,7 @@ import {
   prescriptionDirectionsText,
   prescriptionDispense,
   prescriptionDoseUnit,
+  prescriptionFrequency,
   PrescriptionProduct,
   prescriptionQuantityUnit,
   prescriptionRoute,
@@ -39,7 +50,11 @@ import {
   QUANTITY_UNITS,
   QuantityUnit,
 } from 'utils/lib/types/api/order-prescription.types';
-import { PrescriptionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import {
+  PrescriptionQuickPickData,
+  PrescriptionQuickPickDosing,
+  PrescriptionQuickPickSource,
+} from 'utils/lib/types/api/quick-picks.types';
 import { roundNumberToDecimalPlaces } from 'utils/lib/utils/convert';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { z } from 'zod';
@@ -75,6 +90,20 @@ export interface PrescriptionLine extends PrescriptionDirections {
   quickPicked: QuickPickedFields | null;
   /** The notes on the doses the last strength change re-measured: the first step's, then each "then" step's. */
   doseNotes?: (DoseNote | undefined)[];
+  /** The calculator's settings while the dose is the one its "Use this dose" wrote; a quick pick saved from the line
+   * keeps them. Gone once the dose is typed by hand or the product changes. */
+  dosing?: CalculatorDosing;
+  /** The maximum the calculator or a quick pick brought, for the warnings only. It outlives a dose typed by hand (the
+   * dosing doesn't), is never saved with a quick pick, and goes with the drug or strength. */
+  maximum?: LineMaximum;
+  /** The quick pick a reordered line's dosing came from, by name, when it has no dose note to say (decision 227). */
+  dosingQuickPick?: string;
+  /** The ingredient of a combination product the calculator dosed by, for its re-dosing and the maximum warnings.
+   * Never saved with a quick pick; goes with the dosing's maximum, the drug or strength. */
+  doseBy?: string;
+  /** A dosed quick pick's text written after the blanks' sentence ("Shake well. Take with food."), which the line
+   * shows to edit or remove. It outlives re-dosing and a new strength; goes with the drug or another quick pick. */
+  additionalInstructions?: string;
   /** Set on a compound: its name and ingredients stand in for the medication, and it has no substitution. */
   compound?: CompoundLine;
 }
@@ -143,15 +172,6 @@ export const quantityText = (value: number | undefined, unit: string | undefined
     ? undefined
     : `${value} ${isQuantityUnit(unit) ? unitLabel(unit, String(value)).toLowerCase() : unit ?? ''}`.trim();
 
-/** A dose with no unit to write it in (a product whose dose form the search didn't give, a cream): the directions
- * the blanks write read "Take 5 by mouth…". Not once the provider has typed directions of their own. */
-export const lineMissingDoseUnit = (line: PrescriptionLine): boolean =>
-  !line.compound &&
-  line.medication !== null &&
-  [line.dose, ...line.steps.map((step) => step.dose)].some((dose) => numberOrUndefined(dose) !== undefined) &&
-  prescriptionDoseUnit(line.medication) === undefined &&
-  line.patientInstructions === line.generated.patientInstructions;
-
 /** An ingredient as the line reads it: "Ketoprofen Powder 10%", "Gabapentin Powder 6 grams", "Cream base". */
 export const compoundIngredientText = ({ description, amount, strength, base }: CompoundIngredientInput): string =>
   [
@@ -201,21 +221,172 @@ export const compoundLineOf = ({ description, dosageForm, ingredients }: Compoun
   })),
 });
 
-/** How far a dose a strength change re-measured lands from the mg it was. */
-export interface DoseNote {
-  dose: string;
+/** The product the dose calculator doses a compound as: its one ingredient in mg/mL, as a liquid of that
+ * concentration. None when no ingredient, or more than one, is in mg/mL. The dose form only makes the calculator
+ * measure in mL: the line has no route, so the sentence names none. */
+export const compoundCalculatorProduct = (compound: CompoundLine): MedicationSearchResult | undefined => {
+  const inMgPerMl = compound.ingredients.filter((ingredient) => ingredient.unit === 'mg/mL');
+  if (inMgPerMl.length !== 1) return undefined;
+  const [ingredient] = inMgPerMl;
+  // Nothing to dose by until its concentration is a positive number.
+  const mgPerMl = Number(ingredient.value);
+  if (!(ingredient.value.trim() !== '' && mgPerMl > 0)) return undefined;
+  return {
+    ndc: '',
+    description: compound.name,
+    doseForm: 'Oral Solution',
+    ingredients: [
+      {
+        name: ingredient.product?.description ?? ingredient.typed ?? '',
+        amount: mgPerMl,
+        unit: 'MG',
+        per: 1,
+        perUnit: 'ML',
+      },
+    ],
+  };
+};
+
+/** The compound line with the calculator's "Use this dose": its sentence starts the directions, as it would a
+ * product's, and whatever else was typed there follows it (an earlier calculator sentence is replaced). */
+export const withCompoundDose = (line: PrescriptionLine, dosed: PrescriptionLine): PrescriptionLine => {
+  const sentence = dosed.generated.patientInstructions;
+  const previous = line.generated.patientInstructions;
+  const typed =
+    previous && line.patientInstructions.startsWith(previous)
+      ? line.patientInstructions.slice(previous.length)
+      : line.patientInstructions;
+  return {
+    ...line,
+    patientInstructions: withAdditionalInstructions(sentence, typed),
+    generated: { ...NOTHING_GENERATED, patientInstructions: sentence },
+  };
+};
+
+/** The blanks' directions sentence with the additional instructions after it. */
+export const withAdditionalInstructions = (directions: string, additional: string | undefined): string => {
+  const extra = additional?.trim();
+  return !extra ? directions : directions ? `${directions} ${extra}` : extra;
+};
+
+/** Where a line's maximum came from: the dose calculator, or a quick pick by name (with its source, if it has one). */
+export type MaximumOrigin = 'calculator' | { quickPick: string; source?: PrescriptionQuickPickSource };
+
+export interface LineMaximum {
+  maxPerDoseMg?: number;
+  maxPerDayMg?: number;
+  from: MaximumOrigin;
+}
+
+/** The maxima of the calculator's settings, if it has any, as the line keeps them. */
+export const lineMaximumOf = (
+  dosing: Pick<PrescriptionQuickPickDosing, 'maxPerDoseMg' | 'maxPerDayMg'> | undefined,
+  from: MaximumOrigin
+): LineMaximum | undefined =>
+  dosing?.maxPerDoseMg === undefined && dosing?.maxPerDayMg === undefined
+    ? undefined
+    : {
+        ...(dosing.maxPerDoseMg !== undefined ? { maxPerDoseMg: dosing.maxPerDoseMg } : {}),
+        ...(dosing.maxPerDayMg !== undefined ? { maxPerDayMg: dosing.maxPerDayMg } : {}),
+        from,
+      };
+
+/** A line's dose over its maximum: orange, never blocking. `blank` is the one to outline. */
+export interface MaximumWarning {
+  blank: 'dose' | 'frequency';
   text: string;
 }
 
-let nextKey = 0;
+/** "800 mg per dose is above the 500 mg maximum." / "1,920 mg a day is above the 1,000 mg a day maximum.", for the
+ * first step's dose in mg (a measured form only) and, where the frequency gives a count, its doses a day. */
+export const maximumWarnings = (line: PrescriptionLine): MaximumWarning[] => {
+  const { maximum } = line;
+  const mg = mgPerMeasure(line.medication, doseByIngredient(line.medication, line.doseBy));
+  const dose = numberOrUndefined(line.dose);
+  if (!maximum || !mg || !dose || dose <= 0) return [];
+  const perDose = roundNumberToDecimalPlaces(dose * mg, 2);
+  const dosesPerDay = dosesOnDosingDay(prescriptionFrequency(line.frequency)?.dosesPerDay);
+  const perDay = dosesPerDay === undefined ? undefined : roundNumberToDecimalPlaces(perDose * dosesPerDay, 2);
+  const over = (amount: number | undefined, max: number | undefined): max is number =>
+    amount !== undefined && max !== undefined && amount > max + 1e-9;
+  return [
+    ...(over(perDose, maximum.maxPerDoseMg)
+      ? [
+          {
+            blank: 'dose' as const,
+            text: `${warningMg(perDose)} per dose is above the ${warningMg(maximum.maxPerDoseMg)} maximum.`,
+          },
+        ]
+      : []),
+    ...(perDay !== undefined && over(perDay, maximum.maxPerDayMg)
+      ? [
+          {
+            blank: 'frequency' as const,
+            text: `${warningMg(perDay)} a day is above the ${warningMg(maximum.maxPerDayMg)} a day maximum.`,
+          },
+        ]
+      : []),
+  ];
+};
 
-/** What a quick pick set beyond the directions, as it set it. */
+/** A dose with no unit to write it in (a product whose dose form the search didn't give, a cream): the directions
+ * the blanks write read "Take 5 by mouth…". Not once the provider has typed directions of their own. */
+export const lineMissingDoseUnit = (line: PrescriptionLine): boolean =>
+  !line.compound &&
+  line.medication !== null &&
+  [line.dose, ...line.steps.map((step) => step.dose)].some((dose) => numberOrUndefined(dose) !== undefined) &&
+  prescriptionDoseUnit(line.medication) === undefined &&
+  line.patientInstructions === line.generated.patientInstructions;
+
+/** What the warning's ⓘ says the maximum is from. */
+export const maximumOriginText = (from: MaximumOrigin): string =>
+  from === 'calculator' ? 'From the dose calculator' : `From the quick pick: ${from.quickPick}`;
+
+/** What the calculator worked the dose out from; the frequency, and so the doses a day, and the duration are the
+ * line's own. */
+export type CalculatorDosing = Omit<PrescriptionQuickPickDosing, 'frequency' | 'durationDays' | 'dosesPerDay'>;
+
+/** How far a dose a strength change re-measured lands from the mg it was, or how the calculator's settings worked it
+ * out (a dosing quick pick, "Use this dose", a new frequency): shown beside the dose while it stays so. */
+export interface DoseNote {
+  dose: string;
+  text: string;
+  /** The calculator's working, for a dose it worked out (the text is then its rounding note, if any). */
+  working?: string;
+  /** Where a maximum stopped the dose: "Capped at the 500 mg maximum (703 mg by weight)". */
+  capNote?: string;
+  /** The quick pick whose dosing worked it out. */
+  quickPick?: { name: string; source?: PrescriptionQuickPickSource };
+}
+
+/** The ⓘ's note for a dose the calculator worked out. */
+export const calculatorDoseNote = (
+  dose: Pick<PlainDose, 'amount' | 'working' | 'roundingNote' | 'capNote'>,
+  quickPick?: DoseNote['quickPick']
+): DoseNote => ({
+  dose: String(dose.amount),
+  text: dose.roundingNote ?? '',
+  working: dose.working,
+  ...(dose.capNote ? { capNote: dose.capNote } : {}),
+  ...(quickPick ? { quickPick } : {}),
+});
+
 type QuickPickedFields = Pick<PrescriptionLine, 'quantityValue' | 'daysSupply' | 'numberOfRefills' | 'noteToPharmacy'>;
+
+let nextKey = 0;
 
 const NOTHING_GENERATED: GeneratedFields = { patientInstructions: '', quantityValue: '', daysSupply: '' };
 
 /** The blanks of a "then" step before anything is picked. */
 export const emptyPrescriptionStep = (): PrescriptionStep => ({ dose: '', frequency: '', durationDays: '' });
+
+/** What the calculator or a quick pick's dosing left on the line, cleared together. */
+const NO_DOSING: Pick<PrescriptionLine, 'dosing' | 'maximum' | 'doseBy' | 'dosingQuickPick'> = {
+  dosing: undefined,
+  maximum: undefined,
+  doseBy: undefined,
+  dosingQuickPick: undefined,
+};
 
 /** The directions blanks as they start, and as they go back to when the drug changes. */
 const NO_DIRECTIONS: Pick<PrescriptionLine, keyof PrescriptionStep | 'steps' | 'instructions'> = {
@@ -287,9 +458,15 @@ const follows = (current: string, generated: string): boolean => current.trim() 
 
 /** The line with a dose, route, frequency or duration changed: the directions, quantity and days supply follow,
  * except where the provider typed something of their own, which stays. */
-export const withDirections = (line: PrescriptionLine, patch: Partial<PrescriptionDirections>): PrescriptionLine => {
+export const withDirections = (
+  line: PrescriptionLine,
+  patch: Partial<PrescriptionDirections & Pick<PrescriptionLine, 'additionalInstructions'>>
+): PrescriptionLine => {
   const next = { ...line, ...patch };
-  const patientInstructions = prescriptionDirectionsText(next.medication, next);
+  const patientInstructions = withAdditionalInstructions(
+    prescriptionDirectionsText(next.medication, next),
+    next.additionalInstructions
+  );
   const { quantityValue, daysSupply } = prescriptionDispense(next.medication, next);
   return {
     ...next,
@@ -302,9 +479,55 @@ export const withDirections = (line: PrescriptionLine, patch: Partial<Prescripti
   };
 };
 
+/** The line's calculator settings after a change by hand to its dose or frequency. A dose typed over the calculator's
+ * drops them. A frequency keeps them: one of other doses a day by mg/kg/day works the dose out again for the weight
+ * (blank without one), with the working behind the ⓘ; per dose, or not by weight, it stays. */
+export const withCalculatorDosing = (
+  line: PrescriptionLine,
+  patch: Partial<PrescriptionStep>,
+  weightKg: number | undefined
+): PrescriptionLine => {
+  const { dosing } = line;
+  if (!dosing) return line;
+  if (patch.dose !== undefined && patch.dose !== line.dose) return { ...line, dosing: undefined };
+  const dosesPerDay = patch.frequency === undefined ? undefined : prescriptionFrequency(patch.frequency)?.dosesPerDay;
+  if (
+    dosesPerDay === undefined ||
+    dosesPerDay === prescriptionFrequency(line.frequency)?.dosesPerDay ||
+    dosing.basis !== 'mg/kg/day'
+  ) {
+    return line;
+  }
+  const measure = measureOf(line.medication);
+  const mg = mgPerMeasure(line.medication, doseByIngredient(line.medication, line.doseBy));
+  // Measured as the calculator starts: the line keeps no step.
+  const input = measure && { ...dosing, weightKg, mgPerMeasure: mg, measure, dosesPerDay };
+  const dose = input && plainDose({ ...input, step: startingMeasureStep(input) });
+  if (!dose) return { ...line, dose: '' };
+  const amount = String(dose.amount);
+  // Reordered, the line has no note, only the quick pick's name (decision 236).
+  const reordered = !line.doseNotes?.[0] && dosingQuickPickOf(line);
+  return {
+    ...line,
+    dose: amount,
+    // Still the quick pick's dosing, if it was.
+    doseNotes: [
+      calculatorDoseNote(dose, reordered ? { name: reordered } : line.doseNotes?.[0]?.quickPick),
+      ...(line.doseNotes ?? []).slice(1),
+    ],
+  };
+};
+
 /** A number as the blanks hold it, or nothing for an empty or unreadable one. */
 export const numberOrUndefined = (value: string): number | undefined =>
   value.trim() === '' || !Number.isFinite(Number(value)) ? undefined : Number(value);
+
+/** What a quick pick's row says for a combination product with weight dosing: which ingredient is the provider's
+ * pick, in the calculator. */
+export const COMBINATION_MESSAGE = 'Combination product: open the calculator to choose which ingredient to dose by';
+
+/** What the calculator says for a product without structured strength details (a quick pick saved before them). */
+export const NO_DETAILS_MESSAGE = 'Strength details unavailable: enter the dose directly';
 
 /** What an ingredient amount is per, for each measure: a mL of a liquid, one tablet or capsule. */
 const PER_UNIT_OF: Record<DoseMeasure, string> = { mL: 'ML', tablet: 'EACH', capsule: 'EACH' };
@@ -316,16 +539,35 @@ const MG_PER_UNIT: Record<string, number> = { MG: 1, MCG: 0.001, GM: 1000 };
 const soleIngredient = (product: PrescriptionProduct | null | undefined): MedicationIngredient | undefined =>
   product?.ingredients?.length === 1 ? product.ingredients[0] : undefined;
 
-/** mg of the product's one ingredient in one measure of it (a mL of a liquid, a tablet or capsule), when its amount
- * is in mg, mcg or g per that measure. */
-const mgPerMeasure = (product: PrescriptionProduct | null | undefined): number | undefined => {
-  const ingredient = soleIngredient(product);
+/** The ingredient a dose goes by: the one named (a combination's, as the calculator picked), else the only one. */
+export const doseByIngredient = (
+  product: PrescriptionProduct | null | undefined,
+  name: string | undefined
+): MedicationIngredient | undefined =>
+  name === undefined ? soleIngredient(product) : product?.ingredients?.find((ingredient) => ingredient.name === name);
+
+/** mg of an ingredient in one measure of the product (a mL of a liquid, a tablet or capsule), when its amount is in
+ * mg, mcg or g per that measure. The product's only ingredient unless one is given. */
+export const mgPerMeasure = (
+  product: PrescriptionProduct | null | undefined,
+  ingredient: MedicationIngredient | undefined = soleIngredient(product)
+): number | undefined => {
   const measure = measureOf(product);
   const factor = ingredient && MG_PER_UNIT[ingredient.unit];
   if (!measure || !ingredient || !factor || ingredient.perUnit !== PER_UNIT_OF[measure] || !(ingredient.per > 0)) {
     return undefined;
   }
   return roundNumberToDecimalPlaces((ingredient.amount * factor) / ingredient.per, 6);
+};
+
+/** "amoxicillin 80 mg/mL", "ondansetron 4 mg/tablet": an ingredient as the calculator's "Dose by" lists it. */
+export const ingredientText = (
+  product: PrescriptionProduct | null | undefined,
+  ingredient: MedicationIngredient
+): string => {
+  const measure = measureOf(product);
+  const mg = mgPerMeasure(product, ingredient);
+  return mg === undefined || !measure ? ingredient.name : `${ingredient.name} ${mg} mg/${measure}`;
 };
 
 /** The dose as the same mg measured in another product, to the nearest amount it can measure (half a mL, a whole
@@ -391,7 +633,9 @@ export const withDrug = (line: PrescriptionLine, drug: MedicationSearchDrug): Pr
       daysSupply: '',
       patientInstructions: '',
       ...withoutQuickPick(line),
+      ...NO_DOSING,
       doseNotes: undefined,
+      additionalInstructions: undefined,
     },
     {}
   );
@@ -413,7 +657,9 @@ export const withCompound = (
   patientInstructions: '',
   generated: NOTHING_GENERATED,
   ...withoutQuickPick(line),
+  ...NO_DOSING,
   doseNotes: undefined,
+  additionalInstructions: undefined,
   compound: { name: '', dosageForm: '', ingredients: [emptyCompoundIngredient(start)] },
 });
 
@@ -471,8 +717,14 @@ export const withProduct = (
     compound: undefined,
     quantityUnit: prescriptionQuantityUnit(medication) ?? line.quantityUnit,
     route: prescriptionRoute(medication) ?? line.route,
-    ...(otherDrug ? NO_DIRECTIONS : {}),
-    ...(changed ? { patientInstructions: '', ...withoutQuickPick(line) } : {}),
+    ...(otherDrug ? { ...NO_DIRECTIONS, additionalInstructions: undefined } : {}),
+    ...(changed
+      ? {
+          patientInstructions: '',
+          ...withoutQuickPick(line),
+          ...NO_DOSING,
+        }
+      : {}),
   };
   if (!changed || otherDrug || from === null) return withDirections({ ...next, doseNotes: undefined }, {});
   const first = remeasured(line.dose, from, next);
@@ -494,6 +746,7 @@ export const withSuggestion = (line: PrescriptionLine, fields: SuggestedPrescrip
   ...line,
   ...NO_DIRECTIONS,
   ...fields,
+  ...NO_DOSING,
   quantityUnit: fields.quantityUnit || line.quantityUnit,
   // Refills are the provider's: a suggestion has none of its own.
   numberOfRefills: line.numberOfRefills,
@@ -511,6 +764,14 @@ export const directionsFromBlanks = (line: PrescriptionLine): boolean =>
 /** Whether the blanks were filled in, whether or not the directions were typed over afterwards. */
 export const hasDirectionsBlanks = (line: PrescriptionLine): boolean => line.generated.patientInstructions !== '';
 
+/** The quick pick the line's dosing came from, by name: its dose's note says, else its maximum's, else a reorder's
+ * (decisions 213, 227). */
+const dosingQuickPickOf = (line: PrescriptionLine): string | undefined => {
+  const note = line.doseNotes?.[0];
+  if (note) return note.quickPick?.name;
+  return line.maximum && line.maximum.from !== 'calculator' ? line.maximum.from.quickPick : line.dosingQuickPick;
+};
+
 /** The blanks behind the line's directions, as the order keeps them on the prescription for a re-fill
  * (`withPrescriptionMetadata` is the way back). The caller sends them while `hasDirectionsBlanks`. */
 export const prescriptionLineMetadata = (line: PrescriptionLine): PrescriptionOrderMetadata => ({
@@ -523,6 +784,10 @@ export const prescriptionLineMetadata = (line: PrescriptionLine): PrescriptionOr
   durationDays: line.durationDays,
   ...(line.steps.length ? { steps: line.steps } : {}),
   ...(line.instructions ? { instructions: line.instructions } : {}),
+  ...(line.additionalInstructions ? { additionalInstructions: line.additionalInstructions } : {}),
+  ...(line.dosing ? { dosing: line.dosing } : {}),
+  ...(line.doseBy !== undefined ? { doseBy: line.doseBy } : {}),
+  ...(line.dosing && dosingQuickPickOf(line) !== undefined ? { dosingQuickPick: dosingQuickPickOf(line) } : {}),
 });
 
 /** The line with the blanks a sent prescription was written from (`prescriptionLineMetadata`), filled as a suggestion
@@ -541,7 +806,10 @@ export const withPrescriptionMetadata = (
     steps: metadata.steps ?? [],
     instructions: metadata.instructions ?? '',
   };
-  const written = prescriptionDirectionsText(line.medication, directions);
+  const written = withAdditionalInstructions(
+    prescriptionDirectionsText(line.medication, directions),
+    metadata.additionalInstructions
+  );
   const sent = line.patientInstructions.trim();
   return {
     ...withSuggestion(line, {
@@ -554,6 +822,14 @@ export const withPrescriptionMetadata = (
     }),
     // Sent with a half in words (or "1/2" before that), as the blanks write it on screen too.
     patientInstructions: !sent || asciiFractions(written).trim() === sentSigInWords(sent) ? written : sent,
+    additionalInstructions: metadata.additionalInstructions,
+    dosing: metadata.dosing,
+    maximum: lineMaximumOf(
+      metadata.dosing,
+      metadata.dosingQuickPick !== undefined ? { quickPick: metadata.dosingQuickPick } : 'calculator'
+    ),
+    dosingQuickPick: metadata.dosingQuickPick,
+    doseBy: metadata.doseBy,
   };
 };
 
@@ -706,7 +982,8 @@ interface OrderContext {
   allergies?: PrescriptionAllergy[];
 }
 
-/** The height and weight an order sends, each with the day it was measured; one with no time is today's. */
+/** The height and weight an order or an approval sends, each with the day it was measured; a weight with no time (typed
+ * in the dose calculator) is today's. */
 export const prescriptionVitals = (
   height: { cm: number; takenAt?: string } | undefined,
   weight: { kg: number; takenAt?: string } | undefined
@@ -794,10 +1071,13 @@ export const prescriptionLineToOrder = (line: PrescriptionLine, context: OrderCo
     ...(line.daysSupply ? { daysSupply: Number(line.daysSupply) } : {}),
     numberOfRefills: Number(line.numberOfRefills),
     // Directions go with a half in words ("half tablet", "½" or "1/2" alike) and other parts in ASCII ("1/4 tablet"):
-    // the blanks' written so, typed ones converted. A compound's are typed.
+    // the blanks' written so, typed or quick-pick ones converted. A compound's are typed.
     patientInstructions: sentSigInWords(
       medication && fromBlanks
-        ? prescriptionDirectionsText(medication, line, { ascii: true })
+        ? withAdditionalInstructions(
+            prescriptionDirectionsText(medication, line, { ascii: true }),
+            line.additionalInstructions
+          )
         : line.patientInstructions
     ).trim(),
     ...(line.noteToPharmacy.trim() ? { noteToPharmacy: line.noteToPharmacy.trim() } : {}),
@@ -837,7 +1117,7 @@ const productCodesOf = ({ rxcui, tty }: { rxcui?: string; tty?: string }): { pro
   return rxcui && qualifier ? { productCodes: [{ code: rxcui, qualifier }] } : {};
 };
 
-/** The compound as entered (as the order converts it), for one that passed
+/** The compound as entered (as a quick pick saves it, and as the order converts it), for one that passed
  * `compoundErrors`. */
 export const compoundToOrder = (compound: CompoundLine): CompoundInput => ({
   description: compound.name.trim(),
@@ -1017,7 +1297,11 @@ export const applyPrescriptionQuickPick = (
     noteToPharmacy: quickPick.noteToPharmacy ?? '',
     diagnosis: quickPick.diagnosis ?? line.diagnosis,
     generated: NOTHING_GENERATED,
+    // Its directions are text written for whoever it was saved from: not the calculator's for this patient.
+    ...NO_DOSING,
     doseNotes: undefined,
+    // Written after the sentence its dosing re-doses; one as written has it all in its directions.
+    additionalInstructions: quickPick.dosing ? quickPick.additionalInstructions : undefined,
   };
   return {
     ...applied,
@@ -1030,7 +1314,7 @@ export const applyPrescriptionQuickPick = (
   };
 };
 
-/** A compound's quick pick: it has no product or substitution to save. */
+/** A compound's quick pick: it has no product, substitution or calculator settings to save. */
 const compoundLineToQuickPick = (
   line: PrescriptionLine,
   compound: CompoundLine,
@@ -1047,6 +1331,15 @@ const compoundLineToQuickPick = (
   ...(line.diagnosis ? { diagnosis: line.diagnosis } : {}),
 });
 
+/** Whether a quick pick saved from the line keeps the calculator's dosing: a dose "Use this dose" wrote, with no later
+ * steps (not the calculator's), and the directions not typed over (re-dosing would rebuild them and lose what was
+ * typed). Otherwise it is saved as written. */
+const savesDosing = (line: PrescriptionLine): line is PrescriptionLine & { dosing: CalculatorDosing } =>
+  !!line.dosing &&
+  !!measureOf(line.medication) &&
+  line.steps.length === 0 &&
+  follows(line.patientInstructions, line.generated.patientInstructions);
+
 const productLineToQuickPick = (line: PrescriptionLine, name: string): Omit<PrescriptionQuickPickData, 'id'> => ({
   name: name.trim(),
   ndc: line.medication?.ndc,
@@ -1061,6 +1354,19 @@ const productLineToQuickPick = (line: PrescriptionLine, name: string): Omit<Pres
   patientInstructions: line.patientInstructions.trim() || undefined,
   noteToPharmacy: line.noteToPharmacy.trim() || undefined,
   ...(line.diagnosis ? { diagnosis: line.diagnosis } : {}),
+  // The calculator's settings with the line's frequency and duration (see savesDosing).
+  ...(savesDosing(line)
+    ? {
+        dosing: {
+          ...line.dosing,
+          ...(line.frequency ? { frequency: line.frequency } : {}),
+          ...(numberOrUndefined(line.durationDays) !== undefined
+            ? { durationDays: numberOrUndefined(line.durationDays) }
+            : {}),
+        },
+        ...(line.additionalInstructions?.trim() ? { additionalInstructions: line.additionalInstructions.trim() } : {}),
+      }
+    : {}),
 });
 
 export const prescriptionLineToQuickPick = (
@@ -1069,17 +1375,57 @@ export const prescriptionLineToQuickPick = (
 ): Omit<PrescriptionQuickPickData, 'id'> =>
   line.compound ? compoundLineToQuickPick(line, line.compound, name) : productLineToQuickPick(line, name);
 
+const mgText = (mg: number): string => `${roundNumberToDecimalPlaces(mg, 2)} mg`;
+
+/** What the save dialog says a quick pick keeps of the line's dosing: "Saved by weight: 25 mg/kg per dose, twice
+ * daily, 10 days, max 500 mg per dose (from the calculator)". A quick pick's dosing, the calculator never opened, is
+ * "(from the quick pick)": the calculator's dose has no quick pick in its note (decision 197). Reordered, it has no
+ * note, but the line keeps the quick pick's name (decisions 213, 227). */
+export const quickPickDosingText = (dosing: PrescriptionQuickPickDosing, line: PrescriptionLine): string => {
+  const fromQuickPick = dosingQuickPickOf(line) !== undefined || (!line.doseNotes?.[0] && Boolean(line.quickPicked));
+  return `${dosing.basis === 'fixed' ? 'Saved dose' : 'Saved by weight'}: ${quickPickDosingSummary(dosing)} (from the ${
+    fromQuickPick ? 'quick pick' : 'calculator'
+  })`;
+};
+
+/** "25 mg/kg per dose", "45 mg/kg per day", "500 mg per dose". */
+const dosingRuleText = ({ rate, basis }: Pick<PrescriptionQuickPickDosing, 'rate' | 'basis'>): string =>
+  basis === 'fixed' ? `${mgText(rate)} per dose` : `${rate} mg/kg per ${basis === 'mg/kg/day' ? 'day' : 'dose'}`;
+
 const daysText = (days: number): string => `${days} ${days === 1 ? 'day' : 'days'}`;
 
+/** "25 mg/kg per dose, twice daily, 10 days, max 500 mg per dose". */
+export const quickPickDosingSummary = (dosing: PrescriptionQuickPickDosing): string => {
+  const { frequency, durationDays, maxPerDoseMg, maxPerDayMg } = dosing;
+  return [
+    dosingRuleText(dosing),
+    frequency,
+    durationDays !== undefined ? daysText(durationDays) : undefined,
+    maxPerDoseMg !== undefined ? `max ${mgText(maxPerDoseMg)} per dose` : undefined,
+    maxPerDayMg !== undefined ? `max ${mgText(maxPerDayMg)} per day` : undefined,
+  ]
+    .filter((part): part is string => part !== undefined)
+    .join(', ');
+};
+
 /** The name the order form's "Save as quick pick" suggests, its parts joined as the other quick-pick screens join
- * theirs: "Amoxicillin 400 mg/5ml Susp | 6 mL | twice daily | 10 days". Empty parts are left out. */
+ * theirs: "Amoxicillin 400 mg/5ml Susp | 6 mL | twice daily | 10 days". A dose the calculator wrote is named by its
+ * rule ("25 mg/kg per dose"), as the quick pick keeps it; empty parts are left out. */
 export const suggestedQuickPickName = (line: PrescriptionLine): string => {
   const amount = numberOrUndefined(line.dose);
   const doseUnit = prescriptionDoseUnit(line.medication);
   const durationDays = numberOrUndefined(line.durationDays);
+  // As prescriptionLineToQuickPick saves it.
+  const savedDosing = savesDosing(line) ? line.dosing : undefined;
   const name = [
     line.medication?.description ?? line.compound?.name.trim(),
-    amount !== undefined ? (doseUnit ? doseAmountText(amount, doseUnit) : String(amount)) : undefined,
+    savedDosing
+      ? dosingRuleText(savedDosing)
+      : amount !== undefined
+      ? doseUnit
+        ? doseAmountText(amount, doseUnit)
+        : String(amount)
+      : undefined,
     line.frequency || undefined,
     durationDays !== undefined ? daysText(durationDays) : undefined,
   ]

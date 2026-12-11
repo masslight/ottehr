@@ -148,6 +148,10 @@ export const prescriptionRoute = (product: PrescriptionProduct | null | undefine
 export const prescriptionDoseUnit = (product: PrescriptionProduct | null | undefined): string | undefined =>
   doseFormFacts(product)?.unit;
 
+/** More than one active ingredient: no one mg the calculator, a strength change or a maximum goes by on its own. */
+export const isCombinationProduct = (product: PrescriptionProduct | null | undefined): boolean =>
+  (product?.ingredients?.length ?? 0) > 1;
+
 const QUANTITY_UNIT: Record<PrescriptionDoseForm, QuantityUnit> = {
   tablet: 'Tablet',
   capsule: 'Capsule',
@@ -210,7 +214,7 @@ export const halfInWords = (whole: string): string => (whole ? `${whole} and a h
 
 /** "half tablet", "1 and a half tablets", "¼ tablet" for a part tablet ("1/4 tablet" in `ascii`, for the text sent);
  * "2.5 mL", "2 tablets" otherwise. A half is in words on screen too, as ISMP asks (decision 78). The dose itself
- * stays a number; this is only how a sentence writes it. */
+ * stays a number; this is only how a sentence or the calculator writes it. */
 export const doseAmountText = (amount: number, unit: string, ascii = false): string => {
   const whole = Math.floor(amount + 1e-9);
   const fraction =
