@@ -11,7 +11,7 @@ import {
   StandardFonts,
   translate,
 } from 'pdf-lib';
-import { assertZ3Url } from '../helpers/presigned-file-url/helpers';
+import { z3ForUrl } from '../helpers/presigned-file-url/helpers';
 import { MIME_TYPES } from './file';
 import { getImageOrientation, getOrientationCorrection } from './image-orientation';
 
@@ -199,25 +199,18 @@ export async function uploadPDF(
 
   console.log('getting presigned url for z3 upload');
 
-  const presignedURLRequest = await fetch(assertZ3Url(fileURL), {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ action: 'upload' }),
-  });
+  const { z3, object } = z3ForUrl(fileURL, token);
+  let signedUrl: string;
+  try {
+    ({ signedUrl } = await z3.getPresignedUrl({ ...object, action: 'upload' }));
+  } catch (error) {
+    console.log(error);
+    throw new Error(`Failed to get presigned url: ${error instanceof Error ? error.message : error}`);
+  }
   console.log('got presigned url for z3 upload');
 
-  console.log('getting presigned url json');
-  const presignedURLResponse = await presignedURLRequest.json();
-  if (!presignedURLRequest.ok) {
-    console.log(presignedURLResponse);
-    throw new Error(`Failed to get presigned url: ${presignedURLRequest.statusText}`);
-  }
-  console.log('got z3 url json', JSON.stringify(presignedURLResponse));
-
   console.log('uploading to z3 using presigned url');
-  const uploadRequest = await fetch(presignedURLResponse.signedUrl, {
+  const uploadRequest = await fetch(signedUrl, {
     method: 'PUT',
     headers: {
       'Content-Type': MIME_TYPES.PDF,

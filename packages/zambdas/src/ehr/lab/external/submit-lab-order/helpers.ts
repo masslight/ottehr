@@ -10,7 +10,6 @@ import {
   Patient,
   Practitioner,
   Provenance,
-  Questionnaire,
   QuestionnaireResponse,
   ServiceRequest,
   Specimen,
@@ -54,6 +53,7 @@ import {
   LabOrderResources,
   sortCoveragesByPriority,
 } from '../../shared/labs';
+import { getOrderableItemQuestionnaire } from '../../shared/orderable-item-questionnaire';
 
 type LabOrderResourcesExtended = LabOrderResources & {
   accountNumber: string;
@@ -439,50 +439,41 @@ function makeQuestionnairePromise(
     return Promise.resolve({ serviceRequestID, questionsAndAnswers: undefined });
   }
 
-  return fetch(questionnaireUrl, {
-    headers: {
-      Authorization: `Bearer ${m2mToken}`,
-    },
-  })
-    .then((questionnaireRequest) => {
-      return questionnaireRequest.json();
-    })
-    .then((questionnaire) => {
-      const fhirQuestionnaire = questionnaire as Questionnaire;
-      console.log('fhirQuestionnaire', fhirQuestionnaire);
-      const questionsAndAnswers = answers
-        .map((qrItem) => {
-          const question = fhirQuestionnaire.item?.find((item) => item.linkId === qrItem.linkId);
+  return getOrderableItemQuestionnaire(questionnaireUrl, m2mToken).then((fhirQuestionnaire) => {
+    console.log('fhirQuestionnaire', fhirQuestionnaire);
+    const questionsAndAnswers = answers
+      .map((qrItem) => {
+        const question = fhirQuestionnaire.item?.find((item) => item.linkId === qrItem.linkId);
 
-          if (!question) throw Error(`question is not found on the questionnaire, link id: ${qrItem.linkId}`);
-          let answerDisplay: string | undefined;
+        if (!question) throw Error(`question is not found on the questionnaire, link id: ${qrItem.linkId}`);
+        let answerDisplay: string | undefined;
 
-          if (question.type === 'text' || question.type === 'choice') {
-            answerDisplay = qrItem.answer?.map((answerString) => answerString.valueString).join(', ');
-          }
-          if (question.type === 'boolean') {
-            answerDisplay = qrItem.answer?.[0].valueBoolean === false ? 'No' : 'Yes';
-          }
-          if (question.type === 'date') {
-            answerDisplay = qrItem.answer?.[0].valueDate;
-          }
-          if (question.type === 'decimal') {
-            answerDisplay = qrItem.answer?.[0].valueDecimal?.toString();
-          }
-          if (question.type === 'integer') {
-            answerDisplay = qrItem.answer?.[0].valueInteger?.toString();
-          }
+        if (question.type === 'text' || question.type === 'choice') {
+          answerDisplay = qrItem.answer?.map((answerString) => answerString.valueString).join(', ');
+        }
+        if (question.type === 'boolean') {
+          answerDisplay = qrItem.answer?.[0].valueBoolean === false ? 'No' : 'Yes';
+        }
+        if (question.type === 'date') {
+          answerDisplay = qrItem.answer?.[0].valueDate;
+        }
+        if (question.type === 'decimal') {
+          answerDisplay = qrItem.answer?.[0].valueDecimal?.toString();
+        }
+        if (question.type === 'integer') {
+          answerDisplay = qrItem.answer?.[0].valueInteger?.toString();
+        }
 
-          const questionDisplay = question.text;
-          if (!questionDisplay || !answerDisplay) {
-            return null;
-          }
-          return { question: questionDisplay, answer: [answerDisplay] };
-        })
-        .filter((item): item is { question: string; answer: string[] } => !!item);
+        const questionDisplay = question.text;
+        if (!questionDisplay || !answerDisplay) {
+          return null;
+        }
+        return { question: questionDisplay, answer: [answerDisplay] };
+      })
+      .filter((item): item is { question: string; answer: string[] } => !!item);
 
-      return { serviceRequestID, questionsAndAnswers };
-    });
+    return { serviceRequestID, questionsAndAnswers };
+  });
 }
 
 function getMostRecentCollectionDate(specimens: Specimen[]): DateTime<true> | undefined {
