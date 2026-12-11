@@ -117,7 +117,16 @@ import {
   OpenEmployeeChatInput,
   OpenEmployeeChatResponse,
 } from 'utils/lib/types/api/employee-chat.types';
-import { ErxSavedFormInput, ErxSavedFormResponse } from 'utils/lib/types/api/erx.types';
+import {
+  ChangeResponseInput,
+  CompleteErxTaskInput,
+  ErxSavedFormInput,
+  ErxSavedFormResponse,
+  GetErxRequestInput,
+  GetErxRequestResponse,
+  RenewalResponseInput,
+  RenewalResponseOutput,
+} from 'utils/lib/types/api/erx.types';
 import {
   ErxDirectoryPharmacy,
   ErxDirectoryQuery,
@@ -666,7 +675,10 @@ const ERX_SERVICE_MESSAGES: [RegExp, string][] = [
   [/^forbidden$/i, "You don't have permission to do this in e-prescribing."],
   [/must have a location/i, 'This visit has no location. Add one to the visit and try again.'],
   [/^MedicationRequest not found/i, "This prescription can't be found."],
+  [/is not a renewal request/i, "This task isn't a refill request."],
   [/^Location not found/i, "This visit's location can't be found."],
+  [/renewal request has expired/i, 'This refill request has expired. The pharmacy needs to send a new one.'],
+  [/change request has expired/i, 'This change request has expired. The pharmacy needs to send a new one.'],
 ];
 
 /** A record id in a message staff can't act on. */
@@ -785,9 +797,56 @@ export const searchPharmacyDirectory = async (
   return (body as { data: ErxDirectoryPharmacy[] }).data;
 };
 
+/** Answers a pharmacy's refill or change request: approve (with any changes), deny or pending. */
+const respondToRequest = async (
+  token: string,
+  path: 'renewal-response' | 'change-response',
+  parameters: RenewalResponseInput | ChangeResponseInput,
+  kind: 'refill' | 'change'
+): Promise<RenewalResponseOutput> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${ERX_API_URL}/v4/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+    body: JSON.stringify(parameters),
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw erxServiceError(
+      body,
+      response.status,
+      `The answer to the ${kind} request couldn't be sent. Please try again.`
+    );
+  }
+  return body as RenewalResponseOutput;
+};
+
+export const respondToRenewal = (token: string, parameters: RenewalResponseInput): Promise<RenewalResponseOutput> =>
+  respondToRequest(token, 'renewal-response', parameters, 'refill');
+
+export const respondToChange = (token: string, parameters: ChangeResponseInput): Promise<RenewalResponseOutput> =>
+  respondToRequest(token, 'change-response', parameters, 'change');
+
+/** Completes an eRx task (a refill request answered in its dialog). */
+export const completeErxTask = async (oystehr: Oystehr, parameters: CompleteErxTaskInput): Promise<void> => {
+  await oystehr.zambda.execute({ id: 'complete-erx-task', ...parameters });
+};
+
 /** Loads or saves the visit's eRx order form saved for a provider to send; saving an empty form removes it. */
 export const erxSavedForm = async (oystehr: Oystehr, parameters: ErxSavedFormInput): Promise<ErxSavedFormResponse> => {
   const response = await oystehr.zambda.execute({ id: 'erx-saved-form', ...parameters });
+  return chooseJson(response);
+};
+
+/** The request a refill request task is about: the pharmacy's or the patient's, with its prescription and patient. */
+export const getErxRequest = async (
+  oystehr: Oystehr,
+  parameters: GetErxRequestInput
+): Promise<GetErxRequestResponse> => {
+  const response = await oystehr.zambda.execute({ id: 'get-erx-request', ...parameters });
   return chooseJson(response);
 };
 

@@ -95,6 +95,8 @@ export interface CompoundIngredientLine {
   search: string;
   value: string;
   unit: CompoundIngredientUnit | '';
+  /** The strength a pharmacy sent, while the ingredient is as it sent it. */
+  sentStrength?: CompoundIngredientInput['sentStrength'];
 }
 
 export interface CompoundLine {
@@ -195,6 +197,7 @@ export const compoundLineOf = ({ description, dosageForm, ingredients }: Compoun
       : { typed: ingredient.description, notControlled: ingredient.typedNotControlled === true }),
     value: String(ingredient.strength?.value ?? ingredient.amount?.value ?? ''),
     unit: ingredient.base ? 'base' : ingredient.strength?.unit ?? ingredient.amount?.unit ?? '',
+    ...(ingredient.sentStrength ? { sentStrength: ingredient.sentStrength } : {}),
   })),
 });
 
@@ -940,10 +943,12 @@ export const compoundOrderIngredients = (
   return {
     ingredients: compound.ingredients.map((ingredient, i) => {
       const strengthUnit = ingredient.strength && ORDER_STRENGTH_UNITS[ingredient.strength.unit];
+      // A pharmacy's strength goes back as it sent it.
       const strength =
-        ingredient.strength && strengthUnit
+        ingredient.sentStrength ??
+        (ingredient.strength && strengthUnit
           ? { value: String(ingredient.strength.value), unit: strengthUnit }
-          : undefined;
+          : undefined);
       return {
         description: ingredient.description,
         ...(ingredient.ndc ? { ndc: ingredient.ndc } : {}),
@@ -975,6 +980,7 @@ const compoundIngredientToOrder = (ingredient: CompoundIngredientLine): Compound
       : isStrengthUnit(unit)
       ? { strength: { value, unit } }
       : { amount: { value, unit: unit as QuantityUnit } }),
+    ...(ingredient.sentStrength ? { sentStrength: ingredient.sentStrength } : {}),
   };
 };
 

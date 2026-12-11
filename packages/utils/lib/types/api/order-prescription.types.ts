@@ -102,7 +102,7 @@ export const COMPOUND_STRENGTH_UNITS = ['%', 'mg/mL', 'mg/g', 'mg each'] as cons
 
 export type CompoundStrengthUnit = (typeof COMPOUND_STRENGTH_UNITS)[number];
 
-/** One ingredient of a compound as the provider enters it: a product picked from the
+/** One ingredient of a compound as the provider enters it (and a quick pick saves it): a product picked from the
  * medication search (with its NDC), or one typed in. Exactly one of amount, strength and base. The order converts it
  * to an amount (`CompoundOrderIngredient`). */
 export interface CompoundIngredientInput {
@@ -111,7 +111,7 @@ export interface CompoundIngredientInput {
   rxcui?: string;
   /** RxNorm's term type of the RxCUI (`MedicationProductDetails`), for sending it as the ingredient's RxNorm code. */
   tty?: string;
-  /** The picked product's DEA schedule (`MedicationProductDetails`). */
+  /** The picked product's DEA schedule (`MedicationProductDetails`), so a quick pick's controlled ingredient stays so. */
   schedule?: number;
   /** Set on a typed-in ingredient (no NDC): the prescriber confirmed it is not a controlled substance. */
   typedNotControlled?: true;
@@ -121,9 +121,12 @@ export interface CompoundIngredientInput {
   strength?: { value: number; unit: CompoundStrengthUnit };
   /** The base that fills the compound up to the dispensed quantity; at most one per compound. */
   base?: true;
+  /** The strength a pharmacy sent with it (in a refill or change request), sent back as is. */
+  sentStrength?: CompoundOrderIngredient['strength'];
 }
 
-/** A compound the pharmacy mixes, as entered: its name (up to 105 characters), dosage form and ingredients. */
+/** A compound the pharmacy mixes, as entered: its name (up to 105 characters), dosage form and ingredients. The
+ * dosage form is absent only on a quick pick saved before it was asked for. */
 export interface CompoundInput {
   description: string;
   dosageForm?: CompoundDosageForm;
@@ -148,13 +151,13 @@ export interface CompoundOrder {
   ingredients: CompoundOrderIngredient[];
 }
 
-/** The patient's height and weight sent with an order, each with the date measured (YYYY-MM-DD). */
+/** The patient's height and weight sent with an order or an approval, each with the date measured (YYYY-MM-DD). */
 export interface PrescriptionVitals {
   height?: { value: number; unit: 'cm'; measuredDate: string };
   weight?: { value: number; unit: 'kg'; measuredDate: string };
 }
 
-/** One of the patient's allergies sent with an order or a cancel; an empty list would say
+/** One of the patient's allergies sent with an order, an answer to a request or a cancel; an empty list would say
  * NoKnownAllergies. A code goes with its qualifier: Ottehr sends neither. */
 export interface PrescriptionAllergy {
   name: string;

@@ -1,5 +1,6 @@
 import { Add } from '@mui/icons-material';
 import { Box, Button, Divider, FormHelperText, Stack, Tooltip, Typography, useTheme } from '@mui/material';
+import { Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useEffect, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import {
   erxSavedLineHasContent,
 } from 'utils/lib/types/api/erx.types';
 import { PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
+import { OrderPrescriptionInput } from 'utils/lib/types/api/order-prescription.types';
 import { PrescriptionSetQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
@@ -71,6 +73,25 @@ const COLUMN_GAP_PX = 16;
 const SIDE_COLUMN_QUERY = `@container (min-width: ${FORM_COLUMN_MIN_WIDTH + COLUMN_GAP_PX + SIDE_COLUMN_MIN_WIDTH}px)`;
 
 interface OrderPrescriptionFormProps {
+  /** Outside a visit (a refill request): the patient, and the visit the prescription is saved to and its vitals,
+   * charted diagnoses, allergies and medications are read from, in place of the page's. The signed-visit lock and the
+   * chart's diagnoses being added to don't apply. */
+  visit?: { patient: Patient; encounterId: string };
+  /** The one prescription the form starts with; "Add another" is then hidden. */
+  initialLine?: PrescriptionLine;
+  /** The pharmacy that asked, which can't be changed. */
+  pharmacy?: PharmacySearchResult;
+  /** Sends the prescription in place of ordering it (the answer to a pharmacy's request). */
+  onSend?: (line: PrescriptionLine, order: OrderPrescriptionInput) => Promise<void>;
+  /** Line problems of that answer, beside the order form's own. */
+  sendLineErrors?: (line: PrescriptionLine) => string[];
+  sendLabel?: string;
+  /** After every prescription went, with the pharmacy it went to. */
+  onSent?: (pharmacy: PharmacySearchResult) => void;
+  /** No "Prescription sent" toast of its own: `onSent` says what went out. */
+  quietSent?: boolean;
+  /** The patient's address and phone are shown by the caller. */
+  hidePatientInfo?: boolean;
   /** Whoever is signed in isn't enrolled with Surescripts: they can save the form for a provider, not send it. */
   notEnrolled?: boolean;
   /** The visit's form saved for a provider to send (requirement 53b), which the form starts with. */
@@ -95,27 +116,43 @@ const savedByText = ({ savedBy, savedAt }: { savedBy?: string; savedAt?: string 
 };
 
 /** The eRx order form: the pharmacy, then the prescriptions sent to it, beside what's sent about the patient. */
-export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrolled, saved, onSaveForm }) => {
+export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({
+  visit,
+  initialLine,
+  pharmacy: fixedPharmacy,
+  onSend,
+  sendLineErrors,
+  sendLabel,
+  onSent,
+  quietSent,
+  hidePatientInfo,
+  notEnrolled,
+  saved,
+  onSaveForm,
+}) => {
   const theme = useTheme();
-  const { patient, encounter } = useAppointmentData();
-  const encounterId = encounter?.id;
+  const appointmentData = useAppointmentData();
+  const patient = visit?.patient ?? appointmentData.patient;
+  const encounterId = visit?.encounterId ?? appointmentData.encounter?.id;
   const patientContact = patientAddressAndPhone(patient);
-  const weight = useVisitWeight();
-  const height = useVisitHeight();
+  const weight = useVisitWeight(visit?.encounterId);
+  const height = useVisitHeight(visit?.encounterId);
   const vitals = prescriptionVitals(height, weight);
-  const vitalsLoad = useVisitVitalsLoad();
-  const allergies = useVisitAllergies();
+  const vitalsLoad = useVisitVitalsLoad(visit?.encounterId);
+  const allergies = useVisitAllergies(visit?.encounterId);
   // Sending waits for what goes with it, so a prescription never goes out as if the patient had no allergies.
-  const sendDataLoading = useErxSendDataLoading();
-  const sendDataFailed = useErxSendDataFailed();
+  const sendDataLoading = useErxSendDataLoading(visit?.encounterId);
+  const sendDataFailed = useErxSendDataFailed(visit?.encounterId);
   const user = useEvolveUser();
   // The roles that manage quick picks in Admin.
   const isAdmin = user?.hasRole([RoleType.Administrator, RoleType.Manager, RoleType.CustomerSupport]) ?? false;
-  const { isAppointmentReadOnly: readOnly } = useGetAppointmentAccessibility();
+  const { isAppointmentReadOnly } = useGetAppointmentAccessibility();
+  const readOnly = !visit && isAppointmentReadOnly;
   const { oystehrZambda } = useApiClients();
   const { mutateAsync: orderPrescription } = useOrderPrescription();
-  const { data: plan, refetch: refetchPrescriptions } = useChartSection('plan', {});
-  const { chartData, setPartialChartData } = useChartData({});
+  const chartVisit = visit ? { encounterId: visit.encounterId } : {};
+  const { data: plan, refetch: refetchPrescriptions } = useChartSection('plan', chartVisit);
+  const { chartData, setPartialChartData } = useChartData(chartVisit);
   const { mutateAsync: saveChartData } = useSaveChartData();
   const visitDiagnoses = chartData?.diagnosis ?? [];
   const { quickPicks, refetch: refetchQuickPicks } = useMergedPrescriptionQuickPicks();
@@ -124,7 +161,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
   // The saved form's lines, when there are any, in place of an empty one (requirement 53b).
   const [savedLines] = useState(() => ((saved?.form.lines ?? []) as unknown as PrescriptionLine[]).map(withNewKeys));
   const [lines, setLines] = useState<PrescriptionLine[]>(() =>
-    savedLines.length ? savedLines : [emptyPrescriptionLine()]
+    savedLines.length ? savedLines : [initialLine ?? emptyPrescriptionLine()]
   );
   const [sendAttempted, setSendAttempted] = useState(false);
   const [sending, setSending] = useState(false);
@@ -138,7 +175,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
   const several = preferred && 'several' in preferred ? preferred : undefined;
   const preferredPharmacy = preferred && 'several' in preferred ? null : preferred;
   const [pickedPharmacy, setPickedPharmacy] = useState<PharmacySearchResult | null>(saved?.form.pharmacy ?? null);
-  const pharmacy = pickedPharmacy ?? preferredPharmacy ?? null;
+  const pharmacy = fixedPharmacy ?? pickedPharmacy ?? preferredPharmacy ?? null;
   // The pharmacies this visit's prescriptions went to, once each, named as any of them names it.
   const sentBefore = (plan?.prescribedMedications ?? []).flatMap((item, i, all) =>
     item.pharmacyId && all.findIndex((other) => other.pharmacyId === item.pharmacyId) === i
@@ -151,19 +188,20 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
       : []
   );
 
-  // Reorder on a sent prescription: its line joins the form in place of an untouched one, to go to its pharmacy.
+  // Reorder on a sent prescription: its line joins the form in place of an untouched one, to go to its pharmacy. A
+  // form answering a request (`visit`) doesn't take it.
   const formRef = useRef<HTMLDivElement>(null);
   const reordered = useReorderPrescriptionStore((state) => state.prescription);
   const [reorderNcpdpId, setReorderNcpdpId] = useState<string>();
   const [reorderPharmacy] = usePharmaciesByNcpdpId(reorderNcpdpId ? [reorderNcpdpId] : []);
   useEffect(() => {
-    if (!reordered) return;
+    if (!reordered || visit) return;
     useReorderPrescriptionStore.setState({ prescription: undefined });
-    const line = refillLine(reordered, reordered.order?.metadata);
+    const line = refillLine(reordered, undefined, reordered.order?.metadata);
     setLines((current) => [...current.filter((item) => item.drug || item.medication || item.compound), line]);
     setReorderNcpdpId(reordered.pharmacyId);
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [reordered]);
+  }, [reordered, visit]);
   useEffect(() => {
     if (!reorderPharmacy || reorderPharmacy.status === 'pending') return;
     const found = reorderPharmacy.row && directoryPharmacyToResult(reorderPharmacy.row);
@@ -211,7 +249,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
         diagnoses.findIndex((other) => other.code === diagnosis.code) === i &&
         !existing.some((item) => item.code === diagnosis.code)
     );
-    if (!fresh.length) return;
+    if (!fresh.length || visit) return;
     const hasPrimary = existing.some((item) => item.isPrimary);
     const prepared = fresh.map((diagnosis, i) => ({ ...diagnosis, isPrimary: !hasPrimary && i === 0 }));
     try {
@@ -265,11 +303,16 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
     }
   };
 
+  const lineErrors = (line: PrescriptionLine): string[] => [
+    ...prescriptionLineErrors(line),
+    ...(sendLineErrors?.(line) ?? []),
+  ];
+
   // The order endpoint takes one prescription, so each line is sent in turn; a sent line leaves the form, so a
   // failure part-way leaves exactly the unsent ones to try again.
   const send = async (): Promise<void> => {
     setSendAttempted(true);
-    if (!pharmacy || lines.some((line) => prescriptionLineErrors(line).length > 0)) return;
+    if (!pharmacy || lines.some((line) => lineErrors(line).length > 0)) return;
     const practitionerId = user?.profileResource?.id;
     if (!patient?.id || !encounterId || !practitionerId) {
       enqueueSnackbar('The patient, encounter or provider could not be determined. Please reload and try again.', {
@@ -289,15 +332,19 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
     const sent: PrescriptionLine[] = [];
     try {
       for (const line of lines) {
-        await orderPrescription(prescriptionLineToOrder(line, context));
+        if (onSend) await onSend(line, prescriptionLineToOrder(line, context));
+        else await orderPrescription(prescriptionLineToOrder(line, context));
         sent.push(line);
         setLines((current) => current.filter((item) => item.key !== line.key));
       }
-      enqueueSnackbar(sent.length === 1 ? 'Prescription sent' : `${sent.length} prescriptions sent`, {
-        variant: 'success',
-      });
+      if (!quietSent) {
+        enqueueSnackbar(sent.length === 1 ? 'Prescription sent' : `${sent.length} prescriptions sent`, {
+          variant: 'success',
+        });
+      }
       setLines([emptyPrescriptionLine()]);
       setSendAttempted(false);
+      onSent?.(pharmacy);
     } catch (error) {
       console.error(`Error ordering prescription: ${error}`);
       const message =
@@ -394,7 +441,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
                   hideTitle
                   value={pharmacy?.name}
                   need
-                  readOnly={readOnly}
+                  readOnly={readOnly || !!fixedPharmacy}
                 >
                   {(close) => (
                     <PharmacySearch
@@ -460,12 +507,12 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
                     onSaveQuickPick={isAdmin ? () => openQuickPickDialog(line) : undefined}
                     visitDiagnoses={visitDiagnoses}
                     // A controlled drug's error shows as soon as it's picked; the rest once Send is tried.
-                    errors={sendAttempted ? prescriptionLineErrors(line) : controlledDrugErrors(line)}
+                    errors={sendAttempted ? lineErrors(line) : controlledDrugErrors(line)}
                     readOnly={readOnly}
                   />
                 ))}
               </Box>
-              {!readOnly && (
+              {!readOnly && !initialLine && (
                 <Button
                   size="small"
                   startIcon={<Add />}
@@ -546,7 +593,7 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
                         loading={sending}
                         onClick={() => void send()}
                       >
-                        {lines.length === 1 ? 'Send Prescription' : `Send ${lines.length} Prescriptions`}
+                        {sendLabel ?? (lines.length === 1 ? 'Send Prescription' : `Send ${lines.length} Prescriptions`)}
                       </RoundedButton>
                     </span>
                   </Tooltip>
@@ -559,40 +606,42 @@ export const OrderPrescriptionForm: FC<OrderPrescriptionFormProps> = ({ notEnrol
             <AccordionCard>
               <Stack spacing={1.5} style={{ padding: '24px' }}>
                 {/* Read-only: what's sent about the patient that the visit header doesn't show, or shows unlike sent
-                  (the header's weight has no date and may be in lbs). */}
-                <Box>
-                  <SectionHeading>Patient Info</SectionHeading>
-                  {patientContact.address && (
+                    (the header's weight has no date and may be in lbs). */}
+                {!hidePatientInfo && (
+                  <Box>
+                    <SectionHeading>Patient Info</SectionHeading>
+                    {patientContact.address && (
+                      <Typography>
+                        <Box component="span" color="text.secondary">
+                          Address:
+                        </Box>{' '}
+                        {patientContact.address}
+                      </Typography>
+                    )}
+                    {patientContact.phone && (
+                      <Typography>
+                        <Box component="span" color="text.secondary">
+                          Phone:
+                        </Box>{' '}
+                        {patientContact.phone}
+                      </Typography>
+                    )}
                     <Typography>
                       <Box component="span" color="text.secondary">
-                        Address:
+                        Height:
                       </Box>{' '}
-                      {patientContact.address}
+                      {sentVitalText(vitals?.height, vitalsLoad)}
                     </Typography>
-                  )}
-                  {patientContact.phone && (
                     <Typography>
                       <Box component="span" color="text.secondary">
-                        Phone:
+                        Weight:
                       </Box>{' '}
-                      {patientContact.phone}
+                      {sentVitalText(vitals?.weight, vitalsLoad)}
                     </Typography>
-                  )}
-                  <Typography>
-                    <Box component="span" color="text.secondary">
-                      Height:
-                    </Box>{' '}
-                    {sentVitalText(vitals?.height, vitalsLoad)}
-                  </Typography>
-                  <Typography>
-                    <Box component="span" color="text.secondary">
-                      Weight:
-                    </Box>{' '}
-                    {sentVitalText(vitals?.weight, vitalsLoad)}
-                  </Typography>
-                </Box>
-                <AllergiesContainer />
-                <MedicationsContainer />
+                  </Box>
+                )}
+                <AllergiesContainer encounterId={visit?.encounterId} />
+                <MedicationsContainer encounterId={visit?.encounterId} />
               </Stack>
             </AccordionCard>
           </Box>
