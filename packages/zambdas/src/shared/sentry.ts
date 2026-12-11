@@ -115,8 +115,6 @@ export function wrapHandler(
   options: WrapHandlerOptions = {}
 ): Handler<ZambdaInput, APIGatewayProxyResult> {
   return async (input: ZambdaInput, context?: Context): Promise<APIGatewayProxyResult> => {
-    // Respond as soon as the handler settles instead of waiting for open sockets and timers to drain.
-    if (context) context.callbackWaitsForEmptyEventLoop = false;
     configSentry(zambdaName, input.secrets);
     logInputBody(input.body, Boolean(options.redactInputBody));
 

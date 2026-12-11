@@ -173,7 +173,7 @@ describe('Schema20250925 generate()', () => {
             'MY-ZAMBDA': {
               name: 'my-zambda',
               type: 'http_auth',
-              runtime: 'nodejs18.x',
+              runtime: 'nodejs26.x',
               memorySize: 512,
               timeout: 30,
               zip: 'my-zambda.zip',

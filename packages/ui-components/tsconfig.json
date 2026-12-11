@@ -9,7 +9,7 @@
       "@defaultTheme/*": ["../../apps/intake/src/themes/ottehr/*"]
     },
     "target": "esnext",
-    "lib": ["esnext.array", "dom"],
+    "lib": ["esnext.array", "dom", "es2022"],
     "module": "ESNext",
   },
   "include": [".", ".eslintrc.cjs"]
