@@ -14,8 +14,9 @@ export default defineConfig({
     setupFiles: ['../../packages/test-utils/lib/no-network.setup.ts', './tests/component/setup.ts'],
     environment: 'jsdom',
     // Since Node 25 there is a built-in localStorage global, undefined unless Node is given a file for it.
-    // Vitest keeps it in place of the DOM environment's, so turn it off for the test workers.
-    execArgv: ['--no-webstorage'],
+    // Vitest keeps it in place of the DOM environment's, so turn it off for the test workers. A Node
+    // without the global doesn't have the flag either.
+    execArgv: 'localStorage' in globalThis ? ['--no-webstorage'] : [],
     testTimeout: 30_000, // 30 seconds
     retry: 1,
     coverage: {
