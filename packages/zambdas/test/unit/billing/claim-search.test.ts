@@ -16,19 +16,30 @@ import {
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  buildClaimFilterParams,
+  ClaimFilterInput,
+  claimMatchesCompiledFilters,
+  compileClaimFilters,
+  hasInMemoryClaimFilters,
+} from '../../../src/billing/claim-filters';
+import {
   CLAIM_LIST_ELEMENTS,
-  claimMatchesInMemoryFilters,
   claimMatchesServiceDateRange,
-  claimMatchesServiceLineFilter,
   filterClaimsByPrimaryPlanType,
   getClaimServiceDate,
-  hasInMemoryClaimFilter,
   mapClaimToItem,
 } from '../../../src/billing/claim-search';
 import { getClaimTypeCoding } from '../../../src/billing/shared';
 
 type Lookups = Parameters<typeof mapClaimToItem>[1];
+
+const buildClaimFilterParams = async (
+  args: Parameters<typeof compileClaimFilters>[0]
+): Promise<{ name: string; value: string }[]> => (await compileClaimFilters(args)).searchParams;
+// Whether the claim passes the filters that run over its own elements.
+const claimMatchesFilters = async (claim: Claim, params: ClaimFilterInput): Promise<boolean> =>
+  claimMatchesCompiledFilters(claim, await compileClaimFilters({ oystehr: {} as unknown as Oystehr, params }));
+const hasInMemoryFilter = async (params: ClaimFilterInput): Promise<boolean> =>
+  hasInMemoryClaimFilters(await compileClaimFilters({ oystehr: {} as unknown as Oystehr, params }));
 
 const makeClaim = (id: string, billed: number): Claim =>
   ({
@@ -677,7 +688,7 @@ describe('claim search service date', () => {
   });
 });
 
-describe('claim search service lines', () => {
+describe('claim search service lines', async () => {
   const line = (cpt: string, modifiers: string[], pos?: string): NonNullable<Claim['item']>[number] => ({
     sequence: 1,
     productOrService: { coding: [{ system: 'http://www.ama-assn.org/go/cpt', code: cpt }] },
@@ -690,56 +701,56 @@ describe('claim search service lines', () => {
   });
   const claim = claimWith(line('99213', ['25'], '11'), line('87880', ['QW'], '20'));
 
-  it('matches every claim when no line filter is set', () => {
-    expect(claimMatchesServiceLineFilter(claimWith(), {})).toBe(true);
-    expect(claimMatchesServiceLineFilter(claimWith(), { cptCode: [], modifier: [], placeOfService: [] })).toBe(true);
+  it('matches every claim when no line filter is set', async () => {
+    expect(await claimMatchesFilters(claimWith(), {})).toBe(true);
+    expect(await claimMatchesFilters(claimWith(), { cptCode: [], modifier: [], placeOfService: [] })).toBe(true);
   });
 
-  it('matches a claim with a line carrying any one of the CPT codes', () => {
-    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['87880'] })).toBe(true);
-    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99999', '99213'] })).toBe(true);
-    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99214'] })).toBe(false);
+  it('matches a claim with a line carrying any one of the CPT codes', async () => {
+    expect(await claimMatchesFilters(claim, { cptCode: ['87880'] })).toBe(true);
+    expect(await claimMatchesFilters(claim, { cptCode: ['99999', '99213'] })).toBe(true);
+    expect(await claimMatchesFilters(claim, { cptCode: ['99214'] })).toBe(false);
   });
 
-  it('matches modifiers and places of service, ignoring case and whitespace', () => {
-    expect(claimMatchesServiceLineFilter(claim, { modifier: ['qw'] })).toBe(true);
-    expect(claimMatchesServiceLineFilter(claim, { modifier: [' 59 '] })).toBe(false);
-    expect(claimMatchesServiceLineFilter(claim, { placeOfService: ['20'] })).toBe(true);
-    expect(claimMatchesServiceLineFilter(claim, { placeOfService: ['22'] })).toBe(false);
+  it('matches modifiers and places of service, ignoring case and whitespace', async () => {
+    expect(await claimMatchesFilters(claim, { modifier: ['qw'] })).toBe(true);
+    expect(await claimMatchesFilters(claim, { modifier: [' 59 '] })).toBe(false);
+    expect(await claimMatchesFilters(claim, { placeOfService: ['20'] })).toBe(true);
+    expect(await claimMatchesFilters(claim, { placeOfService: ['22'] })).toBe(false);
   });
 
-  it('requires one line to match every filter, not the filters spread over lines', () => {
-    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99213'], modifier: ['25'], placeOfService: ['11'] })).toBe(
+  it('requires one line to match every filter, not the filters spread over lines', async () => {
+    expect(await claimMatchesFilters(claim, { cptCode: ['99213'], modifier: ['25'], placeOfService: ['11'] })).toBe(
       true
     );
     // 99213 is on the office line and QW on the urgent care line.
-    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99213'], modifier: ['QW'] })).toBe(false);
-    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['87880'], placeOfService: ['11'] })).toBe(false);
+    expect(await claimMatchesFilters(claim, { cptCode: ['99213'], modifier: ['QW'] })).toBe(false);
+    expect(await claimMatchesFilters(claim, { cptCode: ['87880'], placeOfService: ['11'] })).toBe(false);
   });
 
-  it('matches a modifier on any position of the line', () => {
-    expect(claimMatchesServiceLineFilter(claimWith(line('20610', ['RT', '59'])), { modifier: ['59'] })).toBe(true);
+  it('matches a modifier on any position of the line', async () => {
+    expect(await claimMatchesFilters(claimWith(line('20610', ['RT', '59'])), { modifier: ['59'] })).toBe(true);
   });
 
-  it('never matches a claim without service lines or the asked-for fields', () => {
-    expect(claimMatchesServiceLineFilter(claimWith(), { cptCode: ['99213'] })).toBe(false);
-    expect(claimMatchesServiceLineFilter(claimWith(line('99213', [])), { modifier: ['25'] })).toBe(false);
-    expect(claimMatchesServiceLineFilter(claimWith(line('99213', [])), { placeOfService: ['11'] })).toBe(false);
+  it('never matches a claim without service lines or the asked-for fields', async () => {
+    expect(await claimMatchesFilters(claimWith(), { cptCode: ['99213'] })).toBe(false);
+    expect(await claimMatchesFilters(claimWith(line('99213', [])), { modifier: ['25'] })).toBe(false);
+    expect(await claimMatchesFilters(claimWith(line('99213', [])), { placeOfService: ['11'] })).toBe(false);
   });
 
-  it('combines the line filters with the service date range', () => {
+  it('combines the line filters with the service date range', async () => {
     const dated = claimWith({ ...line('99213', [], '11'), servicedPeriod: { start: '2026-07-19' } });
-    expect(hasInMemoryClaimFilter({ cptCode: ['99213'] })).toBe(true);
-    expect(hasInMemoryClaimFilter({ cptCode: [] })).toBe(false);
+    expect(await hasInMemoryFilter({ cptCode: ['99213'] })).toBe(true);
+    expect(await hasInMemoryFilter({ cptCode: [] })).toBe(false);
     expect(
-      claimMatchesInMemoryFilters(dated, {
+      await claimMatchesFilters(dated, {
         cptCode: ['99213'],
         serviceDateFrom: '2026-07-01',
         serviceDateTo: '2026-07-31',
       })
     ).toBe(true);
-    expect(claimMatchesInMemoryFilters(dated, { cptCode: ['99213'], serviceDateFrom: '2026-08-01' })).toBe(false);
-    expect(claimMatchesInMemoryFilters(dated, { cptCode: ['99214'], serviceDateFrom: '2026-07-01' })).toBe(false);
+    expect(await claimMatchesFilters(dated, { cptCode: ['99213'], serviceDateFrom: '2026-08-01' })).toBe(false);
+    expect(await claimMatchesFilters(dated, { cptCode: ['99214'], serviceDateFrom: '2026-07-01' })).toBe(false);
   });
 });
 

@@ -30,6 +30,7 @@ import {
   X12_ADJUSTMENT_GROUP_CODES,
 } from './billing.constants';
 import { CHARGE_ITEM_DEFINITION_DEFAULTS } from './billing.types';
+import { ClaimFilterConditionSchema } from './claim-filters.schemas';
 import { CLAIM_NOTE_MAX_LENGTH } from './claim-history';
 import {
   CLAIM_STATUS_FIELD_KEYS,
@@ -247,21 +248,51 @@ export const SearchBillingClaimsInputSchema = z.object({
   pageSize: nonNegativeInt.optional(),
 });
 
+// The columns to write, in order: the ones the claims list shows. Unset writes every column. Ids
+// this deployment doesn't know (e.g. a column the app shipped before these zambdas) and repeats are
+// dropped rather than refused, so the export still runs; at least one known column must remain.
+const claimExportColumnsSchema = z
+  .array(z.string())
+  .transform((ids) => [...new Set(ids)].filter(isClaimsListColumnId))
+  .pipe(z.array(z.enum(CLAIMS_LIST_COLUMN_IDS)).min(1, 'Choose at least one column the claims list has'))
+  .optional();
+
 export const ExportBillingClaimsInputSchema = SearchBillingClaimsInputSchema.omit({
   patientNameOnly: true,
   sort: true,
   offset: true,
   pageSize: true,
 }).extend({
-  // The columns to write, in order: the ones the claims list shows. Unset writes every column. Ids
-  // this deployment doesn't know (e.g. a column the app shipped before these zambdas) and repeats are
-  // dropped rather than refused, so the export still runs; at least one known column must remain.
-  columns: z
-    .array(z.string())
-    .transform((ids) => [...new Set(ids)].filter(isClaimsListColumnId))
-    .pipe(z.array(z.enum(CLAIMS_LIST_COLUMN_IDS)).min(1, 'Choose at least one column the claims list has'))
-    .optional(),
+  columns: claimExportColumnsSchema,
 });
+
+// V2 of the claim search: every filter is one condition in `filters` (see ./claim-filters.schemas.ts),
+// and they all AND together. A body carrying `filters` is V2 (see isClaimSearchV2Body) and may carry
+// none of V1's flat filters: a mixed body is refused rather than having either half dropped.
+export const SearchBillingClaimsInputV2Schema = z
+  .object({
+    // Matched against patient and provider names, the PCN, patient ids and (a full UUID) the claim id.
+    // To search patient names only (V1's patientNameOnly), send a patient filter with a typed name.
+    searchText: nonEmptyString.optional(),
+    filters: z.array(ClaimFilterConditionSchema),
+    // Unset keeps the default order: most recently updated first.
+    sort: ClaimSortSchema.optional(),
+    offset: nonNegativeInt.optional(),
+    pageSize: nonNegativeInt.optional(),
+  })
+  .strict();
+
+export const ExportBillingClaimsInputV2Schema = z
+  .object({
+    searchText: nonEmptyString.optional(),
+    filters: z.array(ClaimFilterConditionSchema),
+    columns: claimExportColumnsSchema,
+  })
+  .strict();
+
+// Whether a claim search or export body is V2: it carries `filters`.
+export const isClaimSearchV2Body = (body: unknown): boolean =>
+  typeof body === 'object' && body !== null && 'filters' in body;
 
 export const GetBillingClaimsExportStatusInputSchema = z.object({
   taskId: nonEmptyString,
@@ -1392,6 +1423,9 @@ export type GetPatientDetailInput = z.output<typeof GetPatientDetailInputSchema>
 export type GetPatientCoveragesInput = z.output<typeof GetPatientCoveragesInputSchema>;
 export type GetBillingBillingProviderInput = z.output<typeof GetBillingProviderInputSchema>;
 export type SearchBillingClaimsInput = z.output<typeof SearchBillingClaimsInputSchema>;
+export type SearchBillingClaimsInputV2 = z.output<typeof SearchBillingClaimsInputV2Schema>;
+// What search-billing-claims accepts: V1 or V2, told apart by `filters`.
+export type SearchBillingClaimsRequest = SearchBillingClaimsInput | SearchBillingClaimsInputV2;
 export type ClaimSort = z.output<typeof ClaimSortSchema>;
 export type ClaimSortField = ClaimSort['field'];
 export type GetBillingReportInput = z.output<typeof GetBillingReportInputSchema>;
@@ -1400,6 +1434,9 @@ export type GetBillingPaymentsReportDrilldownInput = z.output<typeof GetBillingP
 export type PatientPaymentsDrilldownParams = z.output<typeof PatientPaymentsDrilldownParamsSchema>;
 export type NetCollectionsDrilldownParams = z.output<typeof NetCollectionsDrilldownParamsSchema>;
 export type ExportBillingClaimsInput = z.output<typeof ExportBillingClaimsInputSchema>;
+export type ExportBillingClaimsInputV2 = z.output<typeof ExportBillingClaimsInputV2Schema>;
+// What export-billing-claims accepts: V1 or V2, told apart by `filters`.
+export type ExportBillingClaimsRequest = ExportBillingClaimsInput | ExportBillingClaimsInputV2;
 export type GetBillingClaimsExportStatusInput = z.output<typeof GetBillingClaimsExportStatusInputSchema>;
 export type SearchBillingPatientARClaimsInput = z.output<typeof SearchBillingPatientARClaimsInputSchema>;
 export type GetBillingPatientBalanceInput = z.output<typeof GetBillingPatientBalanceInputSchema>;
