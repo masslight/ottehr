@@ -123,6 +123,7 @@ import {
   OpenEmployeeChatInput,
   OpenEmployeeChatResponse,
 } from 'utils/lib/types/api/employee-chat.types';
+import { ErxDirectoryPharmacy, ErxDirectoryQuery } from 'utils/lib/types/api/erx-search.types';
 import { ExtractCardInput, ExtractCardResponse } from 'utils/lib/types/api/extract-card.types';
 import { GetFlowsheetInput, GetFlowsheetOutput } from 'utils/lib/types/api/flowsheets.types';
 import {
@@ -184,6 +185,7 @@ import {
   PracticeKpisReportZambdaInput,
   PracticeKpisReportZambdaOutput,
 } from 'utils/lib/types/api/practice-kpis-report.types';
+import { CheckPractitionerEnrollmentOutput } from 'utils/lib/types/api/practitioner-enrollment.types';
 import {
   CreateAppointmentInputParams,
   CreateAppointmentResponse,
@@ -635,6 +637,84 @@ const DELETE_INBOUND_FAX_ZAMBDA_ID = 'delete-inbound-fax';
 export const getUser = async (token: string): Promise<User> => {
   const oystehr = createClinicalOystehrClient(token);
   return oystehr.user.me();
+};
+
+const ERX_API_URL = import.meta.env.VITE_APP_ERX_API_URL ?? 'https://erx-api.zapehr.com';
+
+/** The eRx service's error codes (zapehr's `ErrorCode`), in plain words for staff. */
+const ERX_ERROR_MESSAGES: Record<string, string> = {
+  '4051': 'Your profile has no NPI. Ask an administrator to add it.',
+  '4052': 'Your profile is missing a first or last name. Ask an administrator to add it.',
+};
+
+export const checkPractitionerEnrollment = async (
+  token: string,
+  practitionerId: string
+): Promise<CheckPractitionerEnrollmentOutput> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${ERX_API_URL}/v4/practitioner/${practitionerId}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+  });
+  const body = await response.json().catch(() => undefined);
+  // eRx v4 answers 403 to a role it gives no eRx access: that user isn't an enrolled prescriber.
+  if (response.status === 403) return { registered: false };
+  if (!response.ok) {
+    throw new Error(body?.message ?? `Failed to check Surescripts registration (${response.status})`);
+  }
+  return body as CheckPractitionerEnrollmentOutput;
+};
+
+export const enrollPractitioner = async (
+  token: string,
+  practitionerId: string,
+  locationId: string
+): Promise<CheckPractitionerEnrollmentOutput> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const response = await fetch(`${ERX_API_URL}/v4/practitioner/${practitionerId}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+    body: JSON.stringify({ locationId }),
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    console.error(
+      `eRx enrollment error (${response.status}, ${body?.code ?? 'no code'}): ${body?.message ?? 'no message'}`
+    );
+    if (response.status === 403) throw new Error("You don't have permission to do this in e-prescribing.");
+    throw new Error(
+      ERX_ERROR_MESSAGES[String(body?.code)] ?? 'An error occurred while enrolling in Surescripts. Please try again.'
+    );
+  }
+  return body as CheckPractitionerEnrollmentOutput;
+};
+
+/** The Surescripts directory's pharmacies that take new prescriptions, by the query's filters (at most 50: nearest the query's nearZipCode first, then by name). */
+export const searchPharmacyDirectory = async (
+  token: string,
+  query: ErxDirectoryQuery
+): Promise<ErxDirectoryPharmacy[]> => {
+  const projectId = import.meta.env.VITE_APP_PROJECT_ID;
+  const params = new URLSearchParams(
+    Object.entries(query).filter((entry): entry is [string, string] => Boolean(entry[1]))
+  );
+  const response = await fetch(`${ERX_API_URL}/v4/pharmacy?${params}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'x-zapehr-project-id': projectId,
+    },
+  });
+  const body = await response.json().catch(() => undefined);
+  if (!response.ok) {
+    throw new Error(body?.message ?? `Failed to search pharmacies (${response.status})`);
+  }
+  return (body as { data: ErxDirectoryPharmacy[] }).data;
 };
 
 if (!VITE_APP_IS_LOCAL) {

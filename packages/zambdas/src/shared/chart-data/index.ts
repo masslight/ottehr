@@ -40,6 +40,7 @@ import {
   FHIR_EXTENSION,
   PERFORMER_TYPE_SYSTEM,
   PRESCRIPTION_ERX_PHARMACY_ID_URL,
+  PRESCRIPTION_ERX_PHARMACY_URL,
   PRIVATE_EXTENSION_BASE_URL,
   PROCEDURE_TYPE_SYSTEM,
 } from 'utils/lib/fhir/constants';
@@ -375,6 +376,9 @@ export function makePrescribedMedicationDTO(medRequest: MedicationRequest): Pres
     encounterId: medRequest.encounter?.reference?.split('/')?.[1],
     isRenewal: getBooleanExtensionValue(medRequest, FHIR_EXTENSION.MedicationRequest.isRenewal.url),
     pharmacyId: medRequest.extension?.find((e) => e.url === PRESCRIPTION_ERX_PHARMACY_ID_URL)?.valueInteger?.toString(),
+    pharmacyNcpdpId: medRequest.extension
+      ?.find((e) => e.url === PRESCRIPTION_ERX_PHARMACY_URL)
+      ?.extension?.find((e) => e.url === 'id')?.valueString,
   };
 }
 

@@ -18,7 +18,7 @@ const ListActiveLocationsInputSchema = z.object({ inPersonOnly: z.boolean().opti
 let m2mToken: string;
 
 /**
- * Every active Location as `{ id, name }` — enough to populate a picker, and nothing more.
+ * Every active Location as `{ id, name, address }` — enough to populate a picker, and to see where it is.
  *
  * Paginated, so a capped page can't silently truncate a picker into looking like the project has fewer
  * locations than it does.
@@ -51,7 +51,7 @@ export const performEffect = async (
       resourceType: 'Location',
       params: [
         { name: 'status', value: 'active' },
-        { name: '_elements', value: inPersonOnly ? 'id,name,extension' : 'id,name' },
+        { name: '_elements', value: inPersonOnly ? 'id,name,address,extension' : 'id,name,address' },
       ],
     },
     oystehr
@@ -61,6 +61,6 @@ export const performEffect = async (
     locations: locations
       .filter((location): location is Location & { id: string } => !!location.id)
       .filter((location) => !inPersonOnly || isLocationInPerson(location))
-      .map((location) => ({ id: location.id, name: location.name ?? location.id })),
+      .map((location) => ({ id: location.id, name: location.name ?? location.id, address: location.address })),
   };
 };

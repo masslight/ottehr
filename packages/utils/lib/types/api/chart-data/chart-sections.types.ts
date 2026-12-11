@@ -103,6 +103,8 @@ export interface PlanSectionData {
   schoolWorkNotes: SchoolWorkNoteExcuseDocFileDTO[];
   prescribedMedications: PrescribedMedicationDTO[];
   preferredPharmacies: PharmacyDTO[];
+  /** The NCPDP IDs of the pharmacies any of the patient's Surescripts prescriptions went to, newest first. */
+  pharmaciesSentTo: string[];
   /** The Practitioners the prescriptions' requester references point to. */
   prescribedMedicationsRequesterPractitioners: Practitioner[];
 }

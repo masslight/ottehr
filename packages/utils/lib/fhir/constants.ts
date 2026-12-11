@@ -53,6 +53,8 @@ export const OTTEHR_CODE_SYSTEM_BASE_URL = 'https://fhir.ottehr.com/CodeSystem';
 export const FHIR_IDENTIFIER_NPI = 'http://hl7.org/fhir/sid/us-npi';
 // https://terminology.hl7.org/en/NamingSystem-CLIA.html
 export const FHIR_IDENTIFIER_CLIA = 'http://terminology.hl7.org/NamingSystem/CLIA';
+// A pharmacy's NCPDP ID, as in the Surescripts directory
+export const FHIR_IDENTIFIER_NCPDP = 'http://terminology.hl7.org/NamingSystem/NCPDPProviderIdentificationNumber';
 export const FHIR_IDENTIFIER_SYSTEM = 'http://terminology.hl7.org/CodeSystem/v2-0203';
 export const FHIR_IDENTIFIER_CODE_NPI = 'NPI';
 export const FHIR_IDENTIFIER_CODE_TAX_EMPLOYER = 'NE';
@@ -1249,6 +1251,9 @@ export const PREFERRED_PHARMACY_ERX_ID_FOR_SYNC_URL =
   'https://extensions.fhir.oystehr.com/patient/erx-preferred-pharmacy-id';
 
 export const PRESCRIPTION_ERX_PHARMACY_ID_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy-id';
+
+/** The pharmacy a Surescripts (eRx v4) prescription went to: its NCPDP ID is the `id` extension's string. */
+export const PRESCRIPTION_ERX_PHARMACY_URL = 'https://extensions.fhir.oystehr.com/prescription/erx-pharmacy';
 
 export const ENCOUNTER_PAYMENT_VARIANT_EXTENSION_URL = ottehrExtensionUrl('payment-variant');
 
