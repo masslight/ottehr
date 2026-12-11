@@ -175,6 +175,8 @@ interface AdministrationEvent {
   separate: boolean;
   intervals: InfusionInterval[];
   salineVolumes: string[];
+  /** Saved before this release with "Separate IM/SC service from IV administration" left unchecked. */
+  savedNotSeparate?: boolean;
   /** Index of the first form row, so pushes (which have no times) keep the order they were listed in. */
   order: number;
 }
@@ -319,6 +321,7 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
       event.minutes += minutes;
       event.primary ||= row.primary === true;
       event.separate ||= row.separateInitial === true;
+      event.savedNotSeparate ||= row.distinctService === false;
       if (row.salineVolume) event.salineVolumes.push(String(row.salineVolume));
       events.set(key, event);
     }
@@ -558,15 +561,27 @@ export const injectionInfusionFamily: ProcedureFamilyModel<InjectionInfusionCode
 
     // Coding policy (dabrams, 2026-12-05): an IM/SC shot is always a separate stick at a separate site from the
     // IV line, and Medicare allows 96372 with 96360, 96365 or 96374 when a modifier is used.
-    injections.forEach(() =>
-      lines.push({
-        code: INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection,
-        display: 'Therapeutic injection',
-        justification: 'One IM/SC administration.',
-        units: 1,
-        modifiers: ivAdministrations.length ? [CPT_MODIFIERS.DistinctService] : [],
-      })
-    );
+    // A note saved before this policy, with the separate-service box left unchecked, keeps that answer.
+    const notSeparate = ivAdministrations.length ? injections.filter((event) => event.savedNotSeparate) : [];
+    if (notSeparate.length)
+      findings.push({
+        level: 'bestPractice',
+        scope: ENTRY_SCOPE,
+        evidence: NOTHING_TO_CITE,
+        message:
+          '96372 is not suggested because this note was saved with "Separate IM/SC service from IV administration" unchecked.',
+      });
+    injections
+      .filter((event) => !notSeparate.includes(event))
+      .forEach(() =>
+        lines.push({
+          code: INJECTION_INFUSION_CODES.IntramuscularOrSubcutaneousInjection,
+          display: 'Therapeutic injection',
+          justification: 'One IM/SC administration.',
+          units: 1,
+          modifiers: ivAdministrations.length ? [CPT_MODIFIERS.DistinctService] : [],
+        })
+      );
 
     // Each bag adds its saline code; the line needs a hydration code in the procedure.
     if (hydration && lines.some((line) => HYDRATION_CODES.some((code) => code === line.code)))
