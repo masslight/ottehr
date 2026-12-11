@@ -552,13 +552,8 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
   const waitingMinutes = await getWaitingMinutesAtSchedule(oystehr, now, scheduleOwner);
   console.timeEnd('get_waiting_minutes');
 
-  let timezone: Timezone | undefined;
-  if (scheduleList.length === 1) {
-    const schedule = scheduleList[0].schedule;
-    if (schedule) {
-      timezone = getTimezone(schedule);
-    }
-  }
+  const scheduleTimezones = new Set(scheduleList.flatMap(({ schedule }) => (schedule ? [getTimezone(schedule)] : [])));
+  const timezone: Timezone | undefined = scheduleTimezones.size === 1 ? [...scheduleTimezones][0] : undefined;
 
   const response: GetScheduleResponse = {
     message: 'Successfully retrieved all available slot times',
