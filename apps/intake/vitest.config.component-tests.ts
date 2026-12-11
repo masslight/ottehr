@@ -13,6 +13,9 @@ export default defineConfig({
     include: ['**/*.test.tsx'],
     setupFiles: ['../../packages/test-utils/lib/no-network.setup.ts', './tests/component/setup.ts'],
     environment: 'happy-dom',
+    // Since Node 25 there is a built-in localStorage global, undefined unless Node is given a file for it.
+    // Vitest keeps it in place of the DOM environment's, so turn it off for the test workers.
+    execArgv: ['--no-webstorage'],
     retry: 1,
     coverage: {
       provider: 'v8',

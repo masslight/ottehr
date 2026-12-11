@@ -2,10 +2,10 @@
   "name": "ottehr",
   "version": "1.49.7",
   "private": true,
-  "packageManager": "npm@10.9.3",
+  "packageManager": "npm@11.21.3",
   "engines": {
-    "node": ">=22.13.0",
-    "npm": ">=10.0.0"
+    "node": ">=26.0.0",
+    "npm": ">=11.0.0"
   },
   "scripts": {
     "build": "NODE_OPTIONS='--max-old-space-size=8192' turbo build lint",
@@ -236,7 +236,7 @@
     "@types/html-to-text": "^9.0.4",
     "@types/jest": "^27.5.2",
     "@types/luxon": "^3.1.0",
-    "@types/node": "^22.20.1",
+    "@types/node": "^26.6.12",
     "@types/parquetjs": "^0.10.6",
     "@types/react": "^18.0.17",
     "@types/react-dom": "^18.0.6",
@@ -271,7 +271,7 @@
     "prettier": "^3.0.0",
     "simple-zustand-devtools": "^1.1.0",
     "start-server-and-test": "^2.0.12",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.15",
     "turbo": "^2.8.16",
     "typescript": "5.8.3",
     "vite": "8.2.2",

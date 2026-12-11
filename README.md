@@ -38,7 +38,7 @@ Ottehr consists of three components:
 
 ### AI-prompt setup
 
-You can use an LLM to help you get up and running with Ottehr for the first time. First, [install Node.js 22](#install-nodejs-22x) and [Terraform 1.16](#install-terraform-116).
+You can use an LLM to help you get up and running with Ottehr for the first time. First, [install Node.js 26](#install-nodejs-26) and [Terraform 1.16](#install-terraform-116).
 
 Clone the repository, start up Claude Code or similar at the root of the repository, and use a prompt like the one below and replacing the placeholders,
 
@@ -59,9 +59,9 @@ Once your request is received, the Oystehr team will promptly create your accoun
 
 Check out the [Oystehr Technical Documentation](https://docs.oystehr.com/oystehr/getting-started/) to learn more about the Oystehr platform.
 
-#### Install Node.js 22.13 or newer
+#### Install Node.js 26
 
-If you do not already have it, install [Node.js](https://nodejs.org/en/download) v22.13 or newer on the Node 22 line.
+Ottehr requires [Node.js](https://nodejs.org/en/download) 26 or newer, which ships with the npm 11 it also requires. Install it if you do not already have it. Zambdas run on the `nodejs26.x` runtime, so developing on Node 26 matches what is deployed.
 
 Ottehr also supports `nvm`, `asdf`, and tools that use `.node-version`.
 

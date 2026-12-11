@@ -4,595 +4,595 @@
     "SEARCH-BILLING-PATIENTS": {
       "name": "search-billing-patients",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-patients/index",
       "zip": ".dist/zips/search-billing-patients.zip"
     },
     "SEARCH-BILLING-LOCATIONS": {
       "name": "search-billing-locations",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-locations/index",
       "zip": ".dist/zips/search-billing-locations.zip"
     },
     "SEARCH-BILLING-PAYERS": {
       "name": "search-billing-payers",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-payers/index",
       "zip": ".dist/zips/search-billing-payers.zip"
     },
     "SEARCH-BILLING-SERVICES": {
       "name": "search-billing-services",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-services/index",
       "zip": ".dist/zips/search-billing-services.zip"
     },
     "GET-PATIENT-COVERAGES": {
       "name": "get-patient-coverages",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-patient-coverages/index",
       "zip": ".dist/zips/get-patient-coverages.zip"
     },
     "SEARCH-BILLING-PROVIDERS": {
       "name": "search-billing-providers",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-providers/index",
       "zip": ".dist/zips/search-billing-providers.zip"
     },
     "GET-BILLING-PROVIDER": {
       "name": "get-billing-provider",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-provider/index",
       "zip": ".dist/zips/get-billing-provider.zip"
     },
     "SEARCH-BILLING-SERVICE-FACILITIES": {
       "name": "search-billing-service-facilities",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-service-facilities/index",
       "zip": ".dist/zips/search-billing-service-facilities.zip"
     },
     "GET-BILLING-SERVICE-FACILITY": {
       "name": "get-billing-service-facility",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-service-facility/index",
       "zip": ".dist/zips/get-billing-service-facility.zip"
     },
     "SAVE-BILLING-SERVICE-FACILITY": {
       "name": "save-billing-service-facility",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/save-billing-service-facility/index",
       "zip": ".dist/zips/save-billing-service-facility.zip"
     },
     "DELETE-BILLING-SERVICE-FACILITY": {
       "name": "delete-billing-service-facility",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-billing-service-facility/index",
       "zip": ".dist/zips/delete-billing-service-facility.zip"
     },
     "CREATE-BILLING-CLAIM": {
       "name": "create-billing-claim",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-claim/index",
       "zip": ".dist/zips/create-billing-claim.zip"
     },
     "CREATE-BILLING-PROVIDER": {
       "name": "create-billing-provider",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-provider/index",
       "zip": ".dist/zips/create-billing-provider.zip"
     },
     "CREATE-BILLING-PATIENT": {
       "name": "create-billing-patient",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-patient/index",
       "zip": ".dist/zips/create-billing-patient.zip"
     },
     "CREATE-BILLING-WORKING-COPY": {
       "name": "create-billing-working-copy",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-working-copy/index",
       "zip": ".dist/zips/create-billing-working-copy.zip"
     },
     "CREATE-BILLING-COVERAGE": {
       "name": "create-billing-coverage",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-coverage/index",
       "zip": ".dist/zips/create-billing-coverage.zip"
     },
     "UPDATE-BILLING-COVERAGE": {
       "name": "update-billing-coverage",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-billing-coverage/index",
       "zip": ".dist/zips/update-billing-coverage.zip"
     },
     "GET-BILLING-COVERAGE": {
       "name": "get-billing-coverage",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-coverage/index",
       "zip": ".dist/zips/get-billing-coverage.zip"
     },
     "DELETE-BILLING-COVERAGE": {
       "name": "delete-billing-coverage",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-billing-coverage/index",
       "zip": ".dist/zips/delete-billing-coverage.zip"
     },
     "SEARCH-BILLING-CLAIMS": {
       "name": "search-billing-claims",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-claims/index",
       "zip": ".dist/zips/search-billing-claims.zip"
     },
     "EXPORT-BILLING-CLAIMS": {
       "name": "export-billing-claims",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/export-billing-claims/index",
       "zip": ".dist/zips/export-billing-claims.zip"
     },
     "ADHOC-BILLING-DATASET": {
       "name": "adhoc-billing-dataset",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/adhoc-billing-dataset/index",
       "zip": ".dist/zips/adhoc-billing-dataset.zip"
     },
     "SEARCH-BILLING-PATIENT-AR-CLAIMS": {
       "name": "search-billing-patient-ar-claims",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-patient-ar-claims/index",
       "zip": ".dist/zips/search-billing-patient-ar-claims.zip"
     },
     "GET-BILLING-PATIENT-BALANCE": {
       "name": "get-billing-patient-balance",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-patient-balance/index",
       "zip": ".dist/zips/get-billing-patient-balance.zip"
     },
     "GET-BILLING-CLAIM-DETAIL": {
       "name": "get-billing-claim-detail",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-claim-detail/index",
       "zip": ".dist/zips/get-billing-claim-detail.zip"
     },
     "GET-BILLING-CLAIM-HISTORY": {
       "name": "get-billing-claim-history",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-claim-history/index",
       "zip": ".dist/zips/get-billing-claim-history.zip"
     },
     "ADD-BILLING-CLAIM-NOTE": {
       "name": "add-billing-claim-note",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/add-billing-claim-note/index",
       "zip": ".dist/zips/add-billing-claim-note.zip"
     },
     "EXPORT-BILLING-CLAIM-X12": {
       "name": "export-billing-claim-x12",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/export-billing-claim-x12/index",
       "zip": ".dist/zips/export-billing-claim-x12.zip"
     },
     "GET-BILLING-CLAIM-CMS1500": {
       "name": "get-billing-claim-cms1500",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-claim-cms1500/index",
       "zip": ".dist/zips/get-billing-claim-cms1500.zip"
     },
     "GET-BILLING-PATIENT-DETAIL": {
       "name": "get-billing-patient-detail",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-patient-detail/index",
       "zip": ".dist/zips/get-billing-patient-detail.zip"
     },
     "SEARCH-BILLING-ERAS": {
       "name": "search-billing-eras",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-eras/index",
       "zip": ".dist/zips/search-billing-eras.zip"
     },
     "GET-BILLING-ERA-DETAIL": {
       "name": "get-billing-era-detail",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-era-detail/index",
       "zip": ".dist/zips/get-billing-era-detail.zip"
     },
     "VOID-BILLING-ERA": {
       "name": "void-billing-era",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/void-billing-era/index",
       "zip": ".dist/zips/void-billing-era.zip"
     },
     "IMPORT-ERA": {
       "name": "import-era",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/import-era/index",
       "zip": ".dist/zips/import-era.zip"
     },
     "MATCH-CLAIM-RESPONSE": {
       "name": "match-claim-response",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/match-claim-response/index",
       "zip": ".dist/zips/match-claim-response.zip"
     },
     "UNMATCH-CLAIM-RESPONSE": {
       "name": "unmatch-claim-response",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/unmatch-claim-response/index",
       "zip": ".dist/zips/unmatch-claim-response.zip"
     },
     "SEARCH-BILLING-TAGS": {
       "name": "search-billing-tags",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-tags/index",
       "zip": ".dist/zips/search-billing-tags.zip"
     },
     "SAVE-BILLING-TAG": {
       "name": "save-billing-tag",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/save-billing-tag/index",
       "zip": ".dist/zips/save-billing-tag.zip"
     },
     "DELETE-BILLING-TAG": {
       "name": "delete-billing-tag",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-billing-tag/index",
       "zip": ".dist/zips/delete-billing-tag.zip"
     },
     "GET-BILLING-RULES": {
       "name": "get-billing-rules",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-rules/index",
       "zip": ".dist/zips/get-billing-rules.zip"
     },
     "SAVE-BILLING-RULES": {
       "name": "save-billing-rules",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/save-billing-rules/index",
       "zip": ".dist/zips/save-billing-rules.zip"
     },
     "GET-BILLING-WORK-QUEUES": {
       "name": "get-billing-work-queues",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-work-queues/index",
       "zip": ".dist/zips/get-billing-work-queues.zip"
     },
     "GET-BILLING-WORK-QUEUE": {
       "name": "get-billing-work-queue",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-work-queue/index",
       "zip": ".dist/zips/get-billing-work-queue.zip"
     },
     "SAVE-BILLING-WORK-QUEUE": {
       "name": "save-billing-work-queue",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/save-billing-work-queue/index",
       "zip": ".dist/zips/save-billing-work-queue.zip"
     },
     "DELETE-BILLING-WORK-QUEUE": {
       "name": "delete-billing-work-queue",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-billing-work-queue/index",
       "zip": ".dist/zips/delete-billing-work-queue.zip"
     },
     "SEARCH-BILLING-WORK-QUEUE-OWNERS": {
       "name": "search-billing-work-queue-owners",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-work-queue-owners/index",
       "zip": ".dist/zips/search-billing-work-queue-owners.zip"
     },
     "RUN-BILLING-RULES-ENGINE": {
       "name": "run-billing-rules-engine",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/run-billing-rules-engine/index",
       "zip": ".dist/zips/run-billing-rules-engine.zip"
     },
     "GET-BILLING-INVOICE-CONFIG": {
       "name": "get-billing-invoice-config",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-invoice-config/index",
       "zip": ".dist/zips/get-billing-invoice-config.zip"
     },
     "ISSUE-BILLING-INVOICE-NUMBER": {
       "name": "issue-billing-invoice-number",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/issue-billing-invoice-number/index",
       "zip": ".dist/zips/issue-billing-invoice-number.zip"
     },
     "SAVE-BILLING-INVOICE-CONFIG": {
       "name": "save-billing-invoice-config",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/save-billing-invoice-config/index",
       "zip": ".dist/zips/save-billing-invoice-config.zip"
     },
     "GET-BILLING-OUTREACH-CONFIG": {
       "name": "get-billing-outreach-config",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-outreach-config/index",
       "zip": ".dist/zips/get-billing-outreach-config.zip"
     },
     "SAVE-BILLING-OUTREACH-CONFIG": {
       "name": "save-billing-outreach-config",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/save-billing-outreach-config/index",
       "zip": ".dist/zips/save-billing-outreach-config.zip"
     },
     "LIST-BILLING-OUTREACH-TASKS": {
       "name": "list-billing-outreach-tasks",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/list-billing-outreach-tasks/index",
       "zip": ".dist/zips/list-billing-outreach-tasks.zip"
     },
     "RETRY-BILLING-OUTREACH-TASK": {
       "name": "retry-billing-outreach-task",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/retry-billing-outreach-task/index",
       "zip": ".dist/zips/retry-billing-outreach-task.zip"
     },
     "CANCEL-BILLING-OUTREACH-TASK": {
       "name": "cancel-billing-outreach-task",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/cancel-billing-outreach-task/index",
       "zip": ".dist/zips/cancel-billing-outreach-task.zip"
     },
     "GET-BILLING-OUTREACH-HISTORY": {
       "name": "get-billing-outreach-history",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-outreach-history/index",
       "zip": ".dist/zips/get-billing-outreach-history.zip"
     },
     "CREATE-BILLING-INVOICE": {
       "name": "create-billing-invoice",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-invoice/index",
       "zip": ".dist/zips/create-billing-invoice.zip"
     },
     "CHECK-BILLING-NIO-INVOICE": {
       "name": "check-billing-nio-invoice",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/check-billing-nio-invoice/index",
       "zip": ".dist/zips/check-billing-nio-invoice.zip"
     },
     "PREVIEW-BILLING-NIO-INVOICE": {
       "name": "preview-billing-nio-invoice",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/preview-billing-nio-invoice/index",
       "zip": ".dist/zips/preview-billing-nio-invoice.zip"
     },
     "CREATE-BILLING-NIO-INVOICE": {
       "name": "create-billing-nio-invoice",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-nio-invoice/index",
       "zip": ".dist/zips/create-billing-nio-invoice.zip"
     },
     "GET-BILLING-INVOICE-RECIPIENT": {
       "name": "get-billing-invoice-recipient",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-invoice-recipient/index",
       "zip": ".dist/zips/get-billing-invoice-recipient.zip"
     },
     "SEARCH-BILLING-INVOICES": {
       "name": "search-billing-invoices",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-invoices/index",
       "zip": ".dist/zips/search-billing-invoices.zip"
     },
     "GET-BILLING-INVOICE": {
       "name": "get-billing-invoice",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-invoice/index",
       "zip": ".dist/zips/get-billing-invoice.zip"
     },
     "RECORD-BILLING-NIO-INVOICE-PAYMENT": {
       "name": "record-billing-nio-invoice-payment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/record-billing-nio-invoice-payment/index",
       "zip": ".dist/zips/record-billing-nio-invoice-payment.zip"
     },
     "VOID-BILLING-NIO-INVOICE": {
       "name": "void-billing-nio-invoice",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/void-billing-nio-invoice/index",
       "zip": ".dist/zips/void-billing-nio-invoice.zip"
     },
     "PRESIGN-BILLING-INVOICE-PAYMENT-ATTACHMENT": {
       "name": "presign-billing-invoice-payment-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/presign-billing-invoice-payment-attachment/index",
       "zip": ".dist/zips/presign-billing-invoice-payment-attachment.zip"
     },
     "SETUP-BILLING-NIO-INVOICE-CARD": {
       "name": "setup-billing-nio-invoice-card",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/setup-billing-nio-invoice-card/index",
       "zip": ".dist/zips/setup-billing-nio-invoice-card.zip"
     },
     "LIST-BILLING-NIO-INVOICE-PAYMENT-METHODS": {
       "name": "list-billing-nio-invoice-payment-methods",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/list-billing-nio-invoice-payment-methods/index",
       "zip": ".dist/zips/list-billing-nio-invoice-payment-methods.zip"
     },
     "CHARGE-BILLING-NIO-INVOICE-CARD": {
       "name": "charge-billing-nio-invoice-card",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/charge-billing-nio-invoice-card/index",
       "zip": ".dist/zips/charge-billing-nio-invoice-card.zip"
     },
     "GET-BILLING-INVOICE-STATEMENT": {
       "name": "get-billing-invoice-statement",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-invoice-statement/index",
       "zip": ".dist/zips/get-billing-invoice-statement.zip"
     },
     "CREATE-BILLING-INVOICE-STATEMENT": {
       "name": "create-billing-invoice-statement",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-invoice-statement/index",
       "zip": ".dist/zips/create-billing-invoice-statement.zip"
     },
     "GET-BILLING-REPORT": {
       "name": "get-billing-report",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/reports/get-billing-report/index",
       "zip": ".dist/zips/get-billing-report.zip"
     },
     "TAG-BILLING-CLAIM": {
       "name": "tag-billing-claim",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/tag-billing-claim/index",
       "zip": ".dist/zips/tag-billing-claim.zip"
     },
     "TAG-BILLING-ERA": {
       "name": "tag-billing-era",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/tag-billing-era/index",
       "zip": ".dist/zips/tag-billing-era.zip"
     },
     "SET-BILLING-CLAIM-STATUS": {
       "name": "set-billing-claim-status",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/set-billing-claim-status/index",
       "zip": ".dist/zips/set-billing-claim-status.zip"
     },
     "UPDATE-BILLING-CLAIM": {
       "name": "update-billing-claim",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-billing-claim/index",
       "zip": ".dist/zips/update-billing-claim.zip"
     },
     "UPDATE-BILLING-PATIENT": {
       "name": "update-billing-patient",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-billing-patient/index",
       "zip": ".dist/zips/update-billing-patient.zip"
     },
     "UPDATE-BILLING-PROVIDER": {
       "name": "update-billing-provider",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-billing-provider/index",
       "zip": ".dist/zips/update-billing-provider.zip"
     },
     "DELETE-BILLING-PROVIDER": {
       "name": "delete-billing-provider",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-billing-provider/index",
       "zip": ".dist/zips/delete-billing-provider.zip"
     },
     "CREATE-BILLING-CLAIM-TASK": {
       "name": "create-billing-claim-task",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-claim-task/index",
       "zip": ".dist/zips/create-billing-claim-task.zip"
     },
     "SEARCH-BILLING-CLAIM-TASKS": {
       "name": "search-billing-claim-tasks",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-claim-tasks/index",
       "zip": ".dist/zips/search-billing-claim-tasks.zip"
     },
     "UPDATE-BILLING-CLAIM-TASK": {
       "name": "update-billing-claim-task",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-billing-claim-task/index",
       "zip": ".dist/zips/update-billing-claim-task.zip"
     },
     "SUB-BILLING-CLAIM-TASK": {
       "name": "sub-billing-claim-task",
       "type": "subscription",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-billing-claim-task/index",
       "zip": ".dist/zips/sub-billing-claim-task.zip"
     },
     "CREATE-BILLING-CLAIM-FROM-ENCOUNTER": {
       "name": "create-billing-claim-from-encounter",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-claim-from-encounter/index",
       "zip": ".dist/zips/create-billing-claim-from-encounter.zip"
     },
     "CREATE-BILLING-INVOICES-TASKS": {
       "name": "create-billing-invoices-tasks",
       "type": "cron",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "timeout": "300",
       "src": "src/cron/create-billing-invoices-tasks/index",
       "zip": ".dist/zips/create-billing-invoices-tasks.zip",
@@ -603,175 +603,175 @@
     "SEARCH-CHARGE-ITEM-DEFINITIONS": {
       "name": "search-charge-item-definitions",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-charge-item-definitions/index",
       "zip": ".dist/zips/search-charge-item-definitions.zip"
     },
     "CREATE-CHARGE-ITEM-DEFINITION": {
       "name": "create-charge-item-definition",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-charge-item-definition/index",
       "zip": ".dist/zips/create-charge-item-definition.zip"
     },
     "GET-CHARGE-ITEM-DEFINITION": {
       "name": "get-charge-item-definition",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-charge-item-definition/index",
       "zip": ".dist/zips/get-charge-item-definition.zip"
     },
     "UPDATE-CHARGE-ITEM-DEFINITION": {
       "name": "update-charge-item-definition",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-charge-item-definition/index",
       "zip": ".dist/zips/update-charge-item-definition.zip"
     },
     "DELETE-CHARGE-ITEM-DEFINITION": {
       "name": "delete-charge-item-definition",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-charge-item-definition/index",
       "zip": ".dist/zips/delete-charge-item-definition.zip"
     },
     "BULK-ADD-CHARGE-ITEM-DEFINITION-PROCEDURE-CODES": {
       "name": "bulk-add-charge-item-definition-procedure-codes",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/bulk-add-charge-item-definition-procedure-codes/index",
       "zip": ".dist/zips/bulk-add-charge-item-definition-procedure-codes.zip"
     },
     "BILLING-STRIPE-WEBHOOK": {
       "name": "billing-stripe-webhook",
       "type": "http_open",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/billing-stripe-webhook/index",
       "zip": ".dist/zips/billing-stripe-webhook.zip"
     },
     "RECORD-BILLING-MANUAL-PAYMENT": {
       "name": "record-billing-manual-payment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/record-billing-manual-payment/index",
       "zip": ".dist/zips/record-billing-manual-payment.zip"
     },
     "LIST-BILLING-PATIENT-PAYMENTS": {
       "name": "list-billing-patient-payments",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/list-billing-patient-payments/index",
       "zip": ".dist/zips/list-billing-patient-payments.zip"
     },
     "LIST-BILLING-PATIENT-ACCOUNT-PAYMENTS": {
       "name": "list-billing-patient-account-payments",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/list-billing-patient-account-payments/index",
       "zip": ".dist/zips/list-billing-patient-account-payments.zip"
     },
     "LIST-BILLING-PATIENT-PAYMENT-METHODS": {
       "name": "list-billing-patient-payment-methods",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/list-billing-patient-payment-methods/index",
       "zip": ".dist/zips/list-billing-patient-payment-methods.zip"
     },
     "GET-BILLING-PATIENT-ACCOUNT-PAYMENT": {
       "name": "get-billing-patient-account-payment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/get-billing-patient-account-payment/index",
       "zip": ".dist/zips/get-billing-patient-account-payment.zip"
     },
     "POST-BILLING-PATIENT-PAYMENT": {
       "name": "post-billing-patient-payment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/post-billing-patient-payment/index",
       "zip": ".dist/zips/post-billing-patient-payment.zip"
     },
     "REFUND-BILLING-PATIENT-PAYMENT": {
       "name": "refund-billing-patient-payment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/refund-billing-patient-payment/index",
       "zip": ".dist/zips/refund-billing-patient-payment.zip"
     },
     "VOID-BILLING-PATIENT-PAYMENT": {
       "name": "void-billing-patient-payment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/void-billing-patient-payment/index",
       "zip": ".dist/zips/void-billing-patient-payment.zip"
     },
     "CREATE-BILLING-NON-INSURANCE-ORG": {
       "name": "create-billing-non-insurance-org",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-non-insurance-org/index",
       "zip": ".dist/zips/create-billing-non-insurance-org.zip"
     },
     "UPDATE-BILLING-NON-INSURANCE-ORG": {
       "name": "update-billing-non-insurance-org",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-billing-non-insurance-org/index",
       "zip": ".dist/zips/update-billing-non-insurance-org.zip"
     },
     "SEARCH-BILLING-NON-INSURANCE-ORGS": {
       "name": "search-billing-non-insurance-orgs",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-non-insurance-orgs/index",
       "zip": ".dist/zips/search-billing-non-insurance-orgs.zip"
     },
     "DELETE-BILLING-NON-INSURANCE-ORG": {
       "name": "delete-billing-non-insurance-org",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-billing-non-insurance-org/index",
       "zip": ".dist/zips/delete-billing-non-insurance-org.zip"
     },
     "LIST-NON-INSURANCE-ORGANIZATIONS": {
       "name": "list-non-insurance-organizations",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/list-non-insurance-organizations/index",
       "zip": ".dist/zips/list-non-insurance-organizations.zip"
     },
     "CREATE-BILLING-CUSTOM-INSURANCE-ORG": {
       "name": "create-billing-custom-insurance-org",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-billing-custom-insurance-org/index",
       "zip": ".dist/zips/create-billing-custom-insurance-org.zip"
     },
     "UPDATE-BILLING-CUSTOM-INSURANCE-ORG": {
       "name": "update-billing-custom-insurance-org",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/update-billing-custom-insurance-org/index",
       "zip": ".dist/zips/update-billing-custom-insurance-org.zip"
     },
     "SEARCH-BILLING-CUSTOM-INSURANCE-ORGS": {
       "name": "search-billing-custom-insurance-orgs",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/search-billing-custom-insurance-orgs/index",
       "zip": ".dist/zips/search-billing-custom-insurance-orgs.zip"
     },
     "DELETE-BILLING-CUSTOM-INSURANCE-ORG": {
       "name": "delete-billing-custom-insurance-org",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-billing-custom-insurance-org/index",
       "zip": ".dist/zips/delete-billing-custom-insurance-org.zip"
     },
     "LIST-CUSTOM-INSURANCE-ORGANIZATIONS": {
       "name": "list-custom-insurance-organizations",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/list-custom-insurance-organizations/index",
       "zip": ".dist/zips/list-custom-insurance-organizations.zip"
     },
@@ -779,14 +779,14 @@
       "name": "sub-rules-engine",
       "type": "subscription",
       "timeout": "870",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-rules-engine/index",
       "zip": ".dist/zips/sub-rules-engine.zip"
     },
     "SUB-TAG-ERA-RESOURCES": {
       "name": "sub-tag-era-resources",
       "type": "subscription",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/payment-reconciliation/sub-tag-era-resources/index",
       "zip": ".dist/zips/sub-tag-era-resources.zip"
     },
@@ -794,7 +794,7 @@
       "name": "sub-export-billing-claims-csv",
       "type": "subscription",
       "timeout": "870",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-export-billing-claims-csv/index",
       "zip": ".dist/zips/sub-export-billing-claims-csv.zip"
     },
@@ -802,7 +802,7 @@
       "name": "sub-refresh-billing-report",
       "type": "subscription",
       "timeout": "870",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-refresh-billing-report/index",
       "zip": ".dist/zips/sub-refresh-billing-report.zip"
     },
@@ -811,14 +811,14 @@
       "type": "subscription",
       "timeout": "870",
       "memorySize": "3008",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-adhoc-billing-dataset/index",
       "zip": ".dist/zips/sub-adhoc-billing-dataset.zip"
     },
     "PROMOTE-BILLING-OUTREACH-TASKS": {
       "name": "promote-billing-outreach-tasks",
       "type": "cron",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "timeout": "595",
       "src": "src/cron/promote-billing-outreach-tasks/index",
       "zip": ".dist/zips/promote-billing-outreach-tasks.zip",
@@ -829,7 +829,7 @@
     "PRODUCE-BILLING-INVOICE-DUE-OUTREACH": {
       "name": "produce-billing-invoice-due-outreach",
       "type": "cron",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "timeout": "595",
       "src": "src/cron/produce-billing-invoice-due-outreach/index",
       "zip": ".dist/zips/produce-billing-invoice-due-outreach.zip",
@@ -840,14 +840,14 @@
     "SUB-BILLING-OUTREACH-TASK": {
       "name": "sub-billing-outreach-task",
       "type": "subscription",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-billing-outreach-task/index",
       "zip": ".dist/zips/sub-billing-outreach-task.zip"
     },
     "CLEANUP-BILLING-CLAIM-EXPORTS": {
       "name": "cleanup-billing-claim-exports",
       "type": "cron",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/cron/cleanup-billing-claim-exports/index",
       "zip": ".dist/zips/cleanup-billing-claim-exports.zip",
       "schedule": {
@@ -857,98 +857,98 @@
     "SUB-CLAIM-STATUS-RESPONSE": {
       "name": "sub-claim-status-response",
       "type": "subscription",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/claim-response/sub-claim-status-response/index",
       "zip": ".dist/zips/sub-claim-status-response.zip"
     },
     "SUB-CLAIM-RESPONSE-UPDATE-CLAIM-FROM-ERA": {
       "name": "sub-claim-response-update-claim-from-era",
       "type": "subscription",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/subscriptions/claim-response/sub-claim-response-update-claim-from-era/index",
       "zip": ".dist/zips/sub-claim-response-update-claim-from-era.zip"
     },
     "ADD-CLAIM-WRITE-OFF": {
       "name": "add-claim-write-off",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/add-claim-write-off/index",
       "zip": ".dist/zips/add-claim-write-off.zip"
     },
     "VOID-CLAIM-WRITE-OFF": {
       "name": "void-claim-write-off",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/void-claim-write-off/index",
       "zip": ".dist/zips/void-claim-write-off.zip"
     },
     "ADD-CLAIM-ATTACHMENT": {
       "name": "add-claim-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/add-claim-attachment/index",
       "zip": ".dist/zips/add-claim-attachment.zip"
     },
     "RENAME-CLAIM-ATTACHMENT": {
       "name": "rename-claim-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/rename-claim-attachment/index",
       "zip": ".dist/zips/rename-claim-attachment.zip"
     },
     "DELETE-CLAIM-ATTACHMENT": {
       "name": "delete-claim-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-claim-attachment/index",
       "zip": ".dist/zips/delete-claim-attachment.zip"
     },
     "DOWNLOAD-CLAIM-ATTACHMENT": {
       "name": "download-claim-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/download-claim-attachment/index",
       "zip": ".dist/zips/download-claim-attachment.zip"
     },
     "CREATE-TIMELY-FILING-REPORT": {
       "name": "create-timely-filing-report",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/create-timely-filing-report/index",
       "zip": ".dist/zips/create-timely-filing-report.zip"
     },
     "SAVE-BILLING-MANUAL-ERA": {
       "name": "save-billing-manual-era",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/save-billing-manual-era/index",
       "zip": ".dist/zips/save-billing-manual-era.zip"
     },
     "ADD-ERA-ATTACHMENT": {
       "name": "add-era-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/add-era-attachment/index",
       "zip": ".dist/zips/add-era-attachment.zip"
     },
     "RENAME-ERA-ATTACHMENT": {
       "name": "rename-era-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/rename-era-attachment/index",
       "zip": ".dist/zips/rename-era-attachment.zip"
     },
     "DELETE-ERA-ATTACHMENT": {
       "name": "delete-era-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/delete-era-attachment/index",
       "zip": ".dist/zips/delete-era-attachment.zip"
     },
     "DOWNLOAD-ERA-ATTACHMENT": {
       "name": "download-era-attachment",
       "type": "http_auth",
-      "runtime": "nodejs22.x",
+      "runtime": "nodejs26.x",
       "src": "src/billing/download-era-attachment/index",
       "zip": ".dist/zips/download-era-attachment.zip"
     }

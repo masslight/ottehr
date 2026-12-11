@@ -47,7 +47,7 @@ The E2E testing system supports two main applications:
 
 ### Prerequisites
 
-- Node.js version 22+
+- Node.js version 26+
 - Access to secrets repository (you can store secrets in a separate repository or use your preferred secrets management solution)
 - ClickSend credentials (for Intake SMS authentication testing)
 

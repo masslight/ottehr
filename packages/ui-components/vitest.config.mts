@@ -7,6 +7,9 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: 'happy-dom',
+      // Since Node 25 there is a built-in localStorage global, undefined unless Node is given a file for it.
+      // Vitest keeps it in place of the DOM environment's, so turn it off for the test workers.
+      execArgv: ['--no-webstorage'],
       setupFiles: ['../test-utils/lib/no-network.setup.ts', './vitest.setup.ts'],
       coverage: {
         provider: 'v8',

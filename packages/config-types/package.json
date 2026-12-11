@@ -5,8 +5,8 @@
   "version": "1.49.7",
   "description": "Core type definitions for Ottehr configuration contracts",
   "engines": {
-    "node": ">=22.0.0",
-    "npm": ">=10.0.0"
+    "node": ">=26.0.0",
+    "npm": ">=11.0.0"
   },
   "scripts": {
     "build": "tsc --noEmit",
