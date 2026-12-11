@@ -1,12 +1,13 @@
 import Oystehr from '@oystehr/sdk';
 import { Communication, RelatedPerson } from 'fhir/r4b';
+import { MarkChatMessagesReadInputSchema } from 'utils/lib/types/api/chat-messaging.types';
 import { PATIENT_MESSAGE_CODE, PATIENT_MESSAGE_SYSTEM } from 'utils/lib/types/api/messaging.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 
-import { performEffect } from '../../src/ehr/mark-chat-messages-read';
+import { performEffect, UNREAD_BATCH_SIZE } from '../../src/ehr/mark-chat-messages-read';
 
 const PATIENT_ID = '0f6c1d8e-3a2b-4c5d-9e8f-7a6b5c4d3e2f';
 const MESSAGE_1 = '11111111-1111-4111-8111-111111111111';
@@ -197,5 +198,80 @@ describe('mark-chat-messages-read', () => {
 
     expect(result).toEqual({ markedCount: 0 });
     expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('marks every unread patient message sent up to the newest one shown, including ones on pages never loaded', async () => {
+    const shown = { ...comm(MESSAGE_1, 'RelatedPerson/rp1'), sent: '2026-12-01T09:59:00.000Z' };
+    const neverLoaded = { ...comm(MESSAGE_2, 'RelatedPerson/rp2'), sent: '2026-11-01T09:00:00.000Z' };
+    givenSearches([rp('rp1'), rp('rp2')], [shown, neverLoaded]);
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      sentUpTo: '2026-12-01T04:59:00-05:00',
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: 2 });
+    const communicationSearches = search.mock.calls.filter(([{ resourceType }]) => resourceType === 'Communication');
+    expect(communicationSearches).toHaveLength(1);
+    expect(communicationSearches[0][0].params).toEqual(
+      expect.arrayContaining([
+        { name: 'sender', value: 'RelatedPerson/rp1,RelatedPerson/rp2' },
+        { name: '_tag:not', value: `${PATIENT_MESSAGE_SYSTEM}|${PATIENT_MESSAGE_CODE}` },
+        { name: 'sent', value: 'le2026-12-01T09:59:00.000Z' },
+      ])
+    );
+    const requests = transaction.mock.calls[0][0].requests;
+    expect(requests.map((r: { url: string; ifMatch: string }) => [r.url, r.ifMatch])).toEqual([
+      [`/Communication/${MESSAGE_1}`, `W/"v-${MESSAGE_1}"`],
+      [`/Communication/${MESSAGE_2}`, `W/"v-${MESSAGE_2}"`],
+    ]);
+  });
+
+  it('keeps tagging in batches until no unread message up to the cutoff is left', async () => {
+    const unread = Array.from({ length: UNREAD_BATCH_SIZE + 3 }, (_, i) =>
+      comm(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, 'RelatedPerson/rp1')
+    );
+    const tagged = new Set<string>();
+    search.mockImplementation(async ({ resourceType }: { resourceType: string }) => ({
+      unbundle: () =>
+        resourceType === 'RelatedPerson'
+          ? [rp('rp1')]
+          : unread.filter((c) => !tagged.has(c.id!)).slice(0, UNREAD_BATCH_SIZE),
+    }));
+    transaction.mockImplementation(async ({ requests }: { requests: { url: string }[] }) => {
+      requests.forEach(({ url }) => tagged.add(url.replace('/Communication/', '')));
+      return respondWith()({ requests });
+    });
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      sentUpTo: '2026-12-01T10:00:00.000Z',
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: UNREAD_BATCH_SIZE + 3 });
+    expect(transaction.mock.calls.map(([{ requests }]) => requests.length)).toEqual([UNREAD_BATCH_SIZE, 3]);
+  });
+
+  it('tags a message named by id and found by time once', async () => {
+    givenSearches([rp('rp1')], [comm(MESSAGE_1, 'RelatedPerson/rp1')]);
+
+    const result = await performEffect(oystehr, 'user-1', {
+      patientId: PATIENT_ID,
+      messageIds: [MESSAGE_1],
+      sentUpTo: '2026-12-01T10:00:00.000Z',
+      secrets,
+    });
+
+    expect(result).toEqual({ markedCount: 1 });
+    expect(transaction.mock.calls[0][0].requests).toHaveLength(1);
+  });
+
+  it('requires messageIds or sentUpTo', () => {
+    expect(MarkChatMessagesReadInputSchema.safeParse({ patientId: PATIENT_ID }).success).toBe(false);
+    expect(
+      MarkChatMessagesReadInputSchema.safeParse({ patientId: PATIENT_ID, sentUpTo: '2026-12-01T10:00:00Z' }).success
+    ).toBe(true);
   });
 });

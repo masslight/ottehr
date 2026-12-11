@@ -895,6 +895,7 @@ export default function InvoiceablePatients({ source }: InvoiceablePatientsProps
       />
       {chatAppointmentMessaging && (
         <ChatModal
+          key={chatAppointmentMessaging.patient.id}
           appointment={chatAppointmentMessaging}
           onClose={() => {
             setChatAppointmentMessaging(undefined);

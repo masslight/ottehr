@@ -1,7 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Coding, Communication, RelatedPerson } from 'fhir/r4b';
-import { getMessageHasBeenRead, makeMessageReadStatusTag } from 'utils/lib/fhir/chat';
+import { getMessageHasBeenRead, makeMessageReadStatusTag, ZAP_SMS_MEDIUM_CODE } from 'utils/lib/fhir/chat';
 import {
   isVersionConflictError,
   makeOptimisticLockIfMatchHeader,
@@ -12,6 +12,7 @@ import {
   MarkChatMessagesReadInputSchema,
   MarkChatMessagesReadResponse,
 } from 'utils/lib/types/api/chat-messaging.types';
+import { PATIENT_MESSAGE_CODE, PATIENT_MESSAGE_SYSTEM } from 'utils/lib/types/api/messaging.types';
 import { APIError, PRECONDITION_FAILED } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -49,7 +50,7 @@ export const performEffect = async (
   params: MarkChatMessagesReadParams,
   timeRead: string = new Date().toISOString()
 ): Promise<MarkChatMessagesReadResponse> => {
-  const { patientId, messageIds } = params;
+  const { patientId, messageIds = [], sentUpTo } = params;
 
   const relatedPersonRefs = (
     await oystehr.fhir.search<RelatedPerson>({
@@ -63,29 +64,59 @@ export const performEffect = async (
   if (relatedPersonRefs.length === 0) return { markedCount: 0 };
 
   const tag = makeMessageReadStatusTag({ userId, timeRead });
-  // A conflict means another reader tagged one of these messages first. Re-reading on retry skips the
-  // messages that are now read and tags the rest, since ChatModal doesn't retry a failed mark.
-  const markedCount = await withVersionConflictRetries(() =>
-    tagUnreadMessages(oystehr, relatedPersonRefs, messageIds, tag)
-  );
+  let markedCount = 0;
+  let namedIds = messageIds;
+  for (;;) {
+    // A conflict means another reader tagged one of these messages first. Re-reading on retry skips the
+    // messages that are now read and tags the rest, since ChatModal doesn't retry a failed mark.
+    const { marked, mayHaveMore } = await withVersionConflictRetries(() =>
+      tagUnreadMessages(oystehr, relatedPersonRefs, { messageIds: namedIds, sentUpTo }, tag)
+    );
+    markedCount += marked;
+    if (!mayHaveMore || marked === 0) break;
+    namedIds = [];
+  }
   return { markedCount };
 };
+
+export const UNREAD_BATCH_SIZE = 1000;
 
 const tagUnreadMessages = async (
   oystehr: Oystehr,
   relatedPersonRefs: string[],
-  messageIds: string[],
+  { messageIds, sentUpTo }: { messageIds: string[]; sentUpTo?: string },
   tag: Coding
-): Promise<number> => {
-  const communications = (
-    await oystehr.fhir.search<Communication>({
-      resourceType: 'Communication',
-      params: [
-        { name: '_id', value: messageIds.join(',') },
-        { name: '_count', value: String(messageIds.length) },
-      ],
-    })
-  ).unbundle();
+): Promise<{ marked: number; mayHaveMore: boolean }> => {
+  const [named, unreadUpTo] = await Promise.all([
+    messageIds.length > 0
+      ? oystehr.fhir.search<Communication>({
+          resourceType: 'Communication',
+          params: [
+            { name: '_id', value: messageIds.join(',') },
+            { name: '_count', value: String(messageIds.length) },
+          ],
+        })
+      : undefined,
+    sentUpTo
+      ? oystehr.fhir.search<Communication>({
+          resourceType: 'Communication',
+          params: [
+            { name: 'sender', value: relatedPersonRefs.join(',') },
+            { name: 'medium', value: ZAP_SMS_MEDIUM_CODE },
+            { name: '_tag:not', value: `${PATIENT_MESSAGE_SYSTEM}|${PATIENT_MESSAGE_CODE}` },
+            { name: 'sent', value: `le${new Date(sentUpTo).toISOString()}` },
+            { name: '_count', value: String(UNREAD_BATCH_SIZE) },
+          ],
+        })
+      : undefined,
+  ]);
+  const unreadUpToPage = unreadUpTo?.unbundle() ?? [];
+  const mayHaveMore = unreadUpToPage.length >= UNREAD_BATCH_SIZE;
+  const byId = new Map<string, Communication>();
+  [...(named?.unbundle() ?? []), ...unreadUpToPage].forEach((comm) => {
+    if (comm.id) byId.set(comm.id, comm);
+  });
+  const communications = Array.from(byId.values());
 
   const toTag = communications.filter(
     (comm) =>
@@ -94,7 +125,7 @@ const tagUnreadMessages = async (
       relatedPersonRefs.includes(comm.sender.reference) &&
       !getMessageHasBeenRead(comm)
   );
-  if (toTag.length === 0) return 0;
+  if (toTag.length === 0) return { marked: 0, mayHaveMore };
 
   let entries: { response?: { status?: string } }[] | undefined;
   try {
@@ -124,7 +155,7 @@ const tagUnreadMessages = async (
         .join(', ')}`
     );
   }
-  return toTag.length;
+  return { marked: toTag.length, mayHaveMore };
 };
 
 const messagesChangedError = (): APIError & { statusCode: number } => ({

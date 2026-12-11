@@ -72,6 +72,7 @@ describe('get-conversation', () => {
     expect(JSON.parse(result.body.replace(/\u202f/g, ' '))).toEqual([
       {
         id: 'sent-1',
+        sentAt: '2026-01-01T15:00:00.000Z',
         content: 'Your invoice is ready',
         sender: 'Jane Doe',
         sentDay: '1/1/26',
@@ -81,6 +82,7 @@ describe('get-conversation', () => {
       },
       {
         id: 'received-1',
+        sentAt: '2026-01-01T16:30:00.000Z',
         content: 'Thanks',
         sender: 'Katie Smith',
         sentDay: '1/1/26',
@@ -90,6 +92,7 @@ describe('get-conversation', () => {
       },
       {
         id: 'sent-2',
+        sentAt: '2026-01-02T14:00:00.000Z',
         content: 'Reminder',
         sender: 'Automated Message',
         sentDay: '1/2/26',
@@ -99,6 +102,7 @@ describe('get-conversation', () => {
       },
       {
         id: 'sent-3',
+        sentAt: '2026-01-03T14:00:00.000Z',
         content: 'Call us',
         sender: `${BRANDING_CONFIG.projectName} Team`,
         sentDay: '1/3/26',
@@ -107,5 +111,49 @@ describe('get-conversation', () => {
         isFromPatient: false,
       },
     ]);
+  });
+
+  it('returns one page with a cursor when asked for one, leaving the oldest timestamp of a full search to the next page', async () => {
+    search.mockImplementation(async ({ resourceType, params }) => {
+      if (resourceType === 'RelatedPerson') {
+        return { unbundle: () => [{ resourceType, id: 'rp-1' }] };
+      }
+      const toPatient = params.some(({ name }: { name: string }) => name === 'recipient');
+      return {
+        unbundle: () =>
+          toPatient
+            ? []
+            : [
+                sms('received-2', '2026-01-02T16:30:00.000Z', 'Second', 'RelatedPerson/rp-1'),
+                sms('received-1', '2026-01-01T16:30:00.000Z', 'First', 'RelatedPerson/rp-1'),
+              ],
+      };
+    });
+
+    const result = await handler({
+      headers: null,
+      body: JSON.stringify({ patientId: 'p-1', timezone: 'America/New_York', limit: 2 }),
+      secrets: {},
+    });
+
+    const page = JSON.parse(result.body);
+    expect(page.messages.map((m: { id: string }) => m.id)).toEqual(['received-2']);
+    expect(page.nextCursor).toBe('2026-01-02T16:30:00.000Z');
+  });
+
+  it('rejects "before" and "after" together', async () => {
+    await expect(
+      handler({
+        headers: null,
+        body: JSON.stringify({
+          patientId: 'p-1',
+          timezone: 'America/New_York',
+          before: '2026-01-02T00:00:00.000Z',
+          after: '2026-01-01T00:00:00.000Z',
+        }),
+        secrets: {},
+      })
+    ).rejects.toMatchObject({ code: expect.any(Number) });
+    expect(search).not.toHaveBeenCalled();
   });
 });

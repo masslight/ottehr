@@ -55,7 +55,12 @@ import {
   ChangeInPersonVisitStatusResponse,
 } from 'utils/lib/types/api/change-in-person-visit-status/change-in-person-visit-status.types';
 import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
-import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
+import {
+  GetChatDataInput,
+  GetChatDataResponse,
+  GetChatUnreadStatusInput,
+  GetChatUnreadStatusResponse,
+} from 'utils/lib/types/api/chat-data.types';
 import {
   MarkChatMessagesReadInput,
   MarkChatMessagesReadResponse,
@@ -132,7 +137,11 @@ import {
   SaveFreeFormEncounterOutput,
 } from 'utils/lib/types/api/free-form-encounter.types';
 import { GetAppointmentsZambdaInput, GetAppointmentsZambdaOutput } from 'utils/lib/types/api/get-appointments.types';
-import { GetConversationInput, GetConversationZambdaOutput } from 'utils/lib/types/api/get-conversation.types';
+import {
+  GetConversationInput,
+  GetConversationPage,
+  GetConversationZambdaOutput,
+} from 'utils/lib/types/api/get-conversation.types';
 import { GetEmployeesResponse } from 'utils/lib/types/api/get-employees/get-employees.types';
 import {
   DownloadPatientProfilePhotoInput,
@@ -1320,6 +1329,22 @@ export const getChatData = async (oystehr: Oystehr, parameters: GetChatDataInput
   }
 };
 
+export const getChatUnreadStatus = async (
+  oystehr: Oystehr,
+  parameters: GetChatUnreadStatusInput
+): Promise<GetChatUnreadStatusResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'get-chat-unread-status',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const sendChatMessage = async (
   oystehr: Oystehr,
   parameters: SendChatMessageInput
@@ -1354,7 +1379,7 @@ export const markChatMessagesRead = async (
 
 export const getConversation = async (
   oystehr: Oystehr,
-  parameters: GetConversationInput
+  parameters: Pick<GetConversationInput, 'patientId' | 'timezone'>
 ): Promise<GetConversationZambdaOutput> => {
   try {
     if (GET_CONVERSATION_ZAMBDA_ID == null) {
@@ -1368,6 +1393,22 @@ export const getConversation = async (
     return chooseJson(response);
   } catch (error: unknown) {
     throw new Error(JSON.stringify(error));
+  }
+};
+
+export const getConversationPage = async (
+  oystehr: Oystehr,
+  parameters: Omit<GetConversationInput, 'limit'> & { limit: number }
+): Promise<GetConversationPage> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: GET_CONVERSATION_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
   }
 };
 

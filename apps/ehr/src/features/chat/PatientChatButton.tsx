@@ -1,20 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Patient } from 'fhir/r4b';
-import { DateTime } from 'luxon';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
-import { getChatData } from 'src/api/api';
+import { getChatData, getChatUnreadStatus } from 'src/api/api';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { TRACKING_BOARD_REFRESH_MS } from 'src/hooks/useGetTrackingBoard';
 import { getFirstName, getLastName } from 'utils/lib/fhir/patient';
 import { AppointmentMessaging } from 'utils/lib/types/api/messaging.types';
-import {
-  CHAT_MESSAGES_QUERY_KEY,
-  PATIENT_CHAT_DATA_QUERY_KEY,
-  QuickTextsContext,
-  useFetchChatMessagesQuery,
-} from './chat.queries';
+import { PATIENT_CHAT_DATA_QUERY_KEY, QuickTextsContext } from './chat.queries';
 import { ChatIconButton } from './ChatIconButton';
 import ChatModal from './ChatModal';
+import { CHAT_UNREAD_STATUS_POLL_MS, chatUnreadStatusQueryKey } from './chatUnreadStatus';
+import { useChatReadCallbacks } from './chatUnreadStatus.queries';
 
 const VITE_APP_PATIENT_APP_URL = import.meta.env.VITE_APP_PATIENT_APP_URL;
 
@@ -36,9 +31,7 @@ export function PatientChatButton({
 }: PatientChatButtonProps): ReactElement | null {
   const { oystehrZambda } = useApiClients();
   const patientId = patient?.id;
-  const timezone = DateTime.now().zoneName;
   const [open, setOpen] = useState(false);
-  const queryClient = useQueryClient();
 
   useEffect(() => setOpen(false), [patientId]);
 
@@ -56,24 +49,17 @@ export function PatientChatButton({
   });
   const recipients = chatData?.recipients;
 
-  const numbersToSendTo = useMemo(() => {
-    const unique = Array.from(new Set((recipients ?? []).map((r) => r.smsNumber)));
-    return unique.length > 0 ? unique : undefined;
-  }, [recipients]);
-
-  const { data: messages } = useFetchChatMessagesQuery(
-    timezone,
-    patientId ?? '',
-    numbersToSendTo,
-    undefined,
-    TRACKING_BOARD_REFRESH_MS
-  );
-  const hasUnread = (messages ?? []).some((m) => !m.isRead);
+  const { data: unreadStatus } = useQuery({
+    queryKey: chatUnreadStatusQueryKey(patientId ?? ''),
+    queryFn: () => getChatUnreadStatus(oystehrZambda!, { patientId: patientId! }),
+    enabled: Boolean(oystehrZambda && patientId),
+    refetchInterval: CHAT_UNREAD_STATUS_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+  const hasUnread = unreadStatus?.hasUnreadMessages ?? chatData?.hasUnreadMessages ?? false;
 
   const onClose = useCallback(() => setOpen(false), []);
-  const onMarkAllRead = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: [CHAT_MESSAGES_QUERY_KEY, patientId] });
-  }, [queryClient, patientId]);
+  const { onMarkAllRead, onReadStateSettled } = useChatReadCallbacks(patientId);
 
   const appointmentMessaging: AppointmentMessaging | undefined = useMemo(() => {
     if (!patient?.id || !recipients?.length) return undefined;
@@ -118,6 +104,7 @@ export function PatientChatButton({
           appointment={appointmentMessaging}
           onClose={onClose}
           onMarkAllRead={onMarkAllRead}
+          onReadStateSettled={onReadStateSettled}
           quickTextsContext={quickTextsContext}
           sendDisabled={recipientsUnreliable}
         />

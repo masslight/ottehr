@@ -20,7 +20,7 @@ import {
 import Typography from '@mui/material/Typography';
 import { Location, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { ChangeEvent, memo, ReactElement, UIEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, memo, ReactElement, UIEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { getPatientName } from 'src/shared/utils/getPatientName';
 import { initialsFromName } from 'utils/lib/fhir/chat';
@@ -37,11 +37,15 @@ import {
   hasUnresolvedTokens,
   QuickTextsContext,
   resolveQuickText,
-  useFetchChatMessagesQuery,
+  useChatConversation,
   useGetMessagingConfigQuery,
   useQuickTextsQuery,
   useSendMessagesMutation,
 } from './chat.queries';
+import { markReadUpTo, readCutoff, sendIdsOf, ShownMessage } from './conversation';
+
+const MESSAGE_CONTAINER_ID = 'message-container';
+const SCROLL_EDGE_PX = 40;
 
 function scrollToBottomOfChat(): void {
   // this helps with the scroll working,
@@ -49,14 +53,14 @@ function scrollToBottomOfChat(): void {
   // maybe the element scrollHeight isn't set
   // and this waiting helps?
   setTimeout(() => {
-    const element = document.getElementById('message-container');
+    const element = document.getElementById(MESSAGE_CONTAINER_ID);
     if (element) {
       element.scrollTop = element?.scrollHeight;
     }
   }, 0);
 }
 
-export interface MessageModel extends ConversationMessage {
+export interface MessageModel extends ShownMessage {
   resolvedId?: string | undefined;
 }
 
@@ -70,6 +74,7 @@ const makePendingSentMessage = (text: string, timezone: string, sender: EvolveUs
   return {
     id,
     sender: sender.userName, // todo
+    sentAt: now.toUTC().toISO() ?? '',
     sentDay,
     sentTime,
     content: text,
@@ -85,6 +90,7 @@ const ChatModal = memo(
     patient,
     onClose,
     onMarkAllRead,
+    onReadStateSettled,
     quickTextsContext,
     sendDisabled = false,
   }: {
@@ -93,13 +99,13 @@ const ChatModal = memo(
     currentLocation?: Location;
     onClose: () => void;
     onMarkAllRead: () => void;
+    onReadStateSettled?: () => void;
     quickTextsContext: QuickTextsContext;
     sendDisabled?: boolean;
   }): ReactElement => {
     const theme = useTheme();
     const { oystehrZambda } = useApiClients();
     const currentUser = useEvolveUser();
-    const [_messages, _setMessages] = useState<MessageModel[]>([]);
     const [messageText, setMessageText] = useState<string>('');
     const [quickTextsOpen, setQuickTextsOpen] = useState<boolean>(false);
     const [quickTextSearchTerm, setQuickTextSearchTerm] = useState<string>('');
@@ -107,6 +113,7 @@ const ChatModal = memo(
     const [isMessagingSetup, setIsMessagingSetup] = useState<boolean>(true);
 
     const [pendingMessageSend, setPendingMessageSend] = useState<MessageModel | undefined>();
+    const stickToBottom = useRef(true);
 
     const { patient: patientFromAppointment, smsModel: model } = appointment;
     const timezone = DateTime.now().zoneName;
@@ -135,21 +142,16 @@ const ChatModal = memo(
         if (sendResult) {
           setPendingMessageSend(sendResult);
           setMessageText('');
-          // The lock is released when this refetch settles, not when the selected ID shows up: get-conversation
+          // The lock is released when this poll settles, not when the selected ID shows up: get-conversation
           // dedupes identical multi-recipient sends and may drop the Communication this result points at.
           const keepSendResult = (): void =>
-            _setMessages((previous) =>
-              previous.some((m) => m.id === sendResult.id) ? previous : [...previous, sendResult]
+            setConversationMessages((previous) =>
+              previous.some((m) => sendIdsOf(m).some((id) => sendIdsOf(sendResult).includes(id)))
+                ? previous
+                : [...previous, sendResult]
             );
-          void refetchMessages()
-            .then((result) => {
-              if (result.data && !result.isError) {
-                _setMessages(result.data);
-              } else {
-                console.error('failed to refresh messages after send: ', result.error);
-                keepSendResult();
-              }
-            })
+          stickToBottom.current = true;
+          void pollNewer()
             .catch((e) => {
               console.error('failed to refresh messages after send: ', e);
               keepSendResult();
@@ -165,24 +167,24 @@ const ChatModal = memo(
       }
     );
 
-    const { isFetching: isMessagesFetching, refetch: refetchMessages } = useFetchChatMessagesQuery(
-      timezone,
-      patientFromAppointment.id,
-      numbersToSendTo,
-      (messages) => {
-        if (!messages) {
-          return;
-        }
-        // Polling also lands here, so this must not clear pendingMessageSend; the post-send refetch does that.
-        _setMessages(messages);
-      }
-    );
+    const {
+      messages: conversationMessages,
+      setMessages: setConversationMessages,
+      isInitialLoading: isMessagesInitialLoading,
+      hasOlder,
+      isLoadingOlder,
+      loadOlder,
+      pollNewer,
+    } = useChatConversation(patientFromAppointment.id, timezone, Boolean(numbersToSendTo?.length));
 
-    const [messages]: [MessageModel[]] = useMemo(() => {
-      const pending = pendingMessageSend ? [pendingMessageSend] : [];
-      const messagesToReturn = [..._messages, ...pending];
-      return [messagesToReturn];
-    }, [_messages, pendingMessageSend]);
+    const messages: MessageModel[] = useMemo(() => {
+      const pendingIds = new Set(pendingMessageSend ? sendIdsOf(pendingMessageSend) : []);
+      const pending =
+        pendingMessageSend && !conversationMessages.some((m) => sendIdsOf(m).some((id) => pendingIds.has(id)))
+          ? [pendingMessageSend]
+          : [];
+      return [...conversationMessages, ...pending];
+    }, [conversationMessages, pendingMessageSend]);
 
     const newMessagesStartId = useMemo(() => {
       return messages.find((message) => {
@@ -190,27 +192,21 @@ const ChatModal = memo(
       })?.id;
     }, [messages]);
 
-    const hasUnreadMessages = model?.hasUnreadMessages;
-
     const markAllRead = async (): Promise<void> => {
-      const unreadPatientMessageIds = messages.filter((m) => !m.isRead && m.isFromPatient).map((m) => m.id);
-      if (currentUser && oystehrZambda && hasUnreadMessages && unreadPatientMessageIds.length > 0) {
+      const hasUnreadShown = conversationMessages.some((m) => !m.isRead && m.isFromPatient);
+      const sentUpTo = readCutoff(conversationMessages);
+      if (currentUser && oystehrZambda && sentUpTo && (hasUnreadShown || model?.hasUnreadMessages)) {
+        onMarkAllRead();
         try {
           await markChatMessagesRead(oystehrZambda, {
             patientId: patientFromAppointment.id,
-            messageIds: unreadPatientMessageIds,
+            sentUpTo,
           });
-          _setMessages(
-            messages.map((m) => {
-              return {
-                ...m,
-                isRead: true,
-              };
-            })
-          );
-          onMarkAllRead();
+          setConversationMessages((shown) => markReadUpTo(shown, sentUpTo));
         } catch (e) {
           console.error('failed to mark messages as read: ', e);
+        } finally {
+          onReadStateSettled?.();
         }
       }
     };
@@ -263,9 +259,6 @@ const ChatModal = memo(
     }, [visibleQuickTexts, quickTextSearchTerm]);
 
     const MessageBodies: JSX.Element[] = useMemo(() => {
-      if (pendingMessageSend === undefined && isMessagesFetching) {
-        return [];
-      }
       return messages.map((message) => {
         const contentKey = message.resolvedId ?? message.id;
         const isPending = message.id === pendingMessageSend?.id || message.id === pendingMessageSend?.resolvedId;
@@ -281,13 +274,50 @@ const ChatModal = memo(
           />
         );
       });
-    }, [isMessagesFetching, messages, newMessagesStartId, pendingMessageSend, timezone]);
+    }, [messages, newMessagesStartId, pendingMessageSend, timezone]);
+
+    const heightBeforeOlder = useRef<number | undefined>();
+
+    const handleMessagesScroll = (event: UIEvent<HTMLDivElement>): void => {
+      const element = event.currentTarget;
+      stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < SCROLL_EDGE_PX;
+      if (element.scrollTop < SCROLL_EDGE_PX && hasOlder && !isLoadingOlder) {
+        heightBeforeOlder.current = element.scrollHeight;
+        void loadOlder();
+      }
+    };
+
+    const oldestMessageId = messages[0]?.id;
+    const newestMessageId = messages[messages.length - 1]?.id;
+
+    useLayoutEffect(() => {
+      const element = document.getElementById(MESSAGE_CONTAINER_ID);
+      if (!element || heightBeforeOlder.current === undefined) return;
+      element.scrollTop += element.scrollHeight - heightBeforeOlder.current;
+      heightBeforeOlder.current = undefined;
+    }, [oldestMessageId]);
 
     useEffect(() => {
-      if (MessageBodies.length) {
+      if (!isLoadingOlder) heightBeforeOlder.current = undefined;
+    }, [isLoadingOlder]);
+
+    useEffect(() => {
+      if (newestMessageId && stickToBottom.current) {
         scrollToBottomOfChat();
       }
-    }, [MessageBodies.length]);
+    }, [newestMessageId, isMessagesInitialLoading]);
+
+    const fillStopped = useRef(false);
+
+    useEffect(() => {
+      const element = document.getElementById(MESSAGE_CONTAINER_ID);
+      if (!element || isMessagesInitialLoading || !hasOlder || isLoadingOlder || fillStopped.current) return;
+      if (element.scrollHeight - element.clientHeight >= SCROLL_EDGE_PX) return;
+      heightBeforeOlder.current = element.scrollHeight;
+      void loadOlder().then((loaded) => {
+        if (!loaded) fillStopped.current = true;
+      });
+    }, [isMessagesInitialLoading, hasOlder, isLoadingOlder, loadOlder, messages.length]);
 
     const { isLoading: isMessagingConfigLoading } = useGetMessagingConfigQuery(
       (data) => {
@@ -344,10 +374,11 @@ const ChatModal = memo(
           </Grid>
           <Grid
             container
-            id="message-container"
+            id={MESSAGE_CONTAINER_ID}
+            onScroll={handleMessagesScroll}
             sx={{ height: '400px', overflowY: 'scroll', padding: '24px 32px 16px 24px' }}
           >
-            {(pendingMessageSend === undefined && isMessagesFetching) || isMessagingConfigLoading ? (
+            {isMessagesInitialLoading || isMessagingConfigLoading ? (
               <Grid
                 item
                 xs={12}
@@ -362,7 +393,14 @@ const ChatModal = memo(
                 <CircularProgress />
               </Grid>
             ) : (
-              <>{MessageBodies}</>
+              <>
+                {isLoadingOlder && (
+                  <Grid item xs={12} sx={{ display: 'flex', justifyContent: 'center' }}>
+                    <CircularProgress size={24} />
+                  </Grid>
+                )}
+                {MessageBodies}
+              </>
             )}
           </Grid>
           {!isMessagingSetup && !isMessagingConfigLoading && (
