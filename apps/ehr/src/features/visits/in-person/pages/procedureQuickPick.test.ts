@@ -225,7 +225,7 @@ describe('procedure quick pick data transformations', () => {
         treatments: [{ medicationOrderId: 'order-2', medication: 'ipratropium 0.5 mg / albuterol 3 mg' }],
       },
     };
-    applyProcedureQuickPick(target, { name: 'Albuterol neb', ...saved }, 'Nebulizer Treatment');
+    applyProcedureQuickPick(target, saved, 'Nebulizer Treatment');
     expect(target.structuredFacts?.treatments).toEqual([
       {
         medicationOrderId: 'order-2',
