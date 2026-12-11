@@ -73,6 +73,9 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
   useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCreateUpdateImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGetImmunizationOrders: () => ({ data: immunizationOrdersResponse, isLoading: false }),
+  useGetPatientImmunizations: () => ({ data: undefined, isLoading: false }),
+  useRecordExternalImmunization: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteExternalImmunization: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 vi.mock('../../src/hooks/useEvolveUser', () => ({

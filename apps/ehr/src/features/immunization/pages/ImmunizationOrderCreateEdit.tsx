@@ -1,4 +1,5 @@
-import { Button, Divider, Stack } from '@mui/material';
+import { Add } from '@mui/icons-material';
+import { Box, Button, Divider, Stack } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -28,7 +29,19 @@ import {
   useCancelImmunizationOrder,
   useCreateUpdateImmunizationOrder,
   useGetImmunizationOrders,
+  useRecordExternalImmunization,
 } from '../../visits/in-person/hooks/useImmunization';
+import {
+  emptyExternalLine,
+  ExternalImmunizationLine,
+  externalLineDraft,
+  externalLineErrors,
+  externalLineFrom,
+  externalLineToRequest,
+  isUntouchedOrderForm,
+  orderButtonLabel,
+} from '../components/externalImmunizationLine';
+import { ExternalImmunizationSentences } from '../components/ExternalImmunizationSentences';
 import {
   applyImmunizationQuickPick,
   draftAdministrationDetails,
@@ -71,7 +84,9 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const [isImmunizationHistoryCollapsed, setIsImmunizationHistoryCollapsed] = useState(false);
   const [isOrderSaved, setIsOrderSaved] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const { mutateAsync: createUpdateOrder, isPending: isOrderSaving } = useCreateUpdateImmunizationOrder();
+  const { mutateAsync: createUpdateOrder } = useCreateUpdateImmunizationOrder();
+  const { mutateAsync: recordExternal } = useRecordExternalImmunization();
+  const [isOrderSaving, setIsOrderSaving] = useState(false);
   const { mutateAsync: cancelOrder, isPending: isDeleting } = useCancelImmunizationOrder(encounterId);
 
   const currentUser = useEvolveUser();
@@ -94,7 +109,12 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const [entered, setEntered] = useState<ImmunizationFormValues>(() => {
     const empty = emptyImmunizationForm();
     if (!isCreating) return empty;
-    const { administrationDetails, hasNavigatedAway: _hasNavigatedAway, ...details } = draft;
+    const {
+      administrationDetails,
+      externalLines: _externalLines,
+      hasNavigatedAway: _hasNavigatedAway,
+      ...details
+    } = draft;
     return {
       details: { ...empty.details, ...details },
       administrationDetails: { ...empty.administrationDetails, ...administrationDetails },
@@ -108,6 +128,10 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
         : entered,
     [isCreating, defaultProvider, entered]
   );
+  // Doses administered externally, recorded with the same save as the order. Only a new order's page has them.
+  const [externalLines, setExternalLines] = useState<ExternalImmunizationLine[]>(() =>
+    isCreating ? (draft.externalLines ?? []).map(externalLineFrom) : []
+  );
   const [dirty, setDirty] = useState(false);
   const [orderAttempted, setOrderAttempted] = useState(false);
 
@@ -116,10 +140,24 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     setEntered(next);
   };
 
+  const changeExternalLines = (change: (current: ExternalImmunizationLine[]) => ExternalImmunizationLine[]): void => {
+    setDirty(true);
+    setExternalLines(change);
+  };
+
+  // With external lines on the page, an order form nothing was written in is not ordered: the page then only
+  // records the external doses.
+  const orderIncluded = externalLines.length === 0 || !isUntouchedOrderForm(entered);
+  const orderErrors = orderIncluded ? immunizationOrderErrors(values) : [];
+
   useEffect(() => {
     if (!isCreating || !encounterId || !dirty || isOrderSaved) return;
-    setDraft(encounterId, { ...values.details, administrationDetails: draftAdministrationDetails(values) });
-  }, [isCreating, encounterId, dirty, isOrderSaved, values, setDraft]);
+    setDraft(encounterId, {
+      ...values.details,
+      administrationDetails: draftAdministrationDetails(values),
+      externalLines: externalLines.map(externalLineDraft),
+    });
+  }, [isCreating, encounterId, dirty, isOrderSaved, values, externalLines, setDraft]);
 
   const { data: ordersResponse, isLoading: isOrderLoading } = useGetImmunizationOrders({ orderId });
   useEffect(() => {
@@ -176,16 +214,40 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   );
   usePendingQuickPick('immunizations', handlePendingQuickPick, !isOrderLoading);
 
+  // The order is saved first, then each external dose in turn. What was saved leaves the page, so after a failure
+  // part-way exactly the unsaved ones (and their draft) are left to try again, and nothing is saved twice.
   const order = async (): Promise<void> => {
     setOrderAttempted(true);
-    if (immunizationOrderErrors(values).length > 0) return;
+    if (orderErrors.length > 0 || externalLines.some((line) => externalLineErrors(line).length > 0)) return;
+    setIsOrderSaving(true);
+    let ordered = false;
+    let recorded = 0;
     try {
-      await createUpdateOrder(immunizationOrderRequest(values, encounterId, orderId));
+      if (orderIncluded) {
+        await createUpdateOrder(immunizationOrderRequest(values, encounterId, orderId));
+        ordered = true;
+        if (isCreating && externalLines.length > 0) {
+          clearDraft(encounterId);
+          setDirty(true);
+          setOrderAttempted(false);
+          setEntered(emptyImmunizationForm());
+        }
+      }
+      for (const line of externalLines) {
+        await recordExternal(externalLineToRequest(line, encounterId));
+        recorded += 1;
+        changeExternalLines((current) => current.filter((item) => item.key !== line.key));
+      }
     } catch (error) {
-      enqueueSnackbar(getApiError({ error, defaultError: 'An error occurred while saving the immunization order.' }), {
-        variant: 'error',
-      });
+      const message = getApiError({ error, defaultError: 'An error occurred while saving the immunization order.' });
+      const saved = [
+        ordered ? 'The immunization was ordered' : '',
+        recorded ? `${recorded} of ${externalLines.length} external immunizations recorded` : '',
+      ].filter(Boolean);
+      enqueueSnackbar(saved.length ? `${saved.join(', ')}. ${message}` : message, { variant: 'error' });
       return;
+    } finally {
+      setIsOrderSaving(false);
     }
     setIsOrderSaved(true);
     if (isCreating && encounterId) clearDraft(encounterId);
@@ -216,6 +278,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     setDirty(false);
     setOrderAttempted(false);
     setEntered(emptyImmunizationForm());
+    setExternalLines([]);
   };
 
   return (
@@ -254,10 +317,36 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
               quickPicksLoading={mergedQuickPicksLoading}
               onQuickPick={onQuickPickSelect}
               onSaveQuickPick={isAdmin && isCreating ? () => void openQuickPickDialog() : undefined}
-              errors={orderAttempted ? immunizationOrderErrors(values) : []}
+              errors={orderAttempted ? orderErrors : []}
               readOnly={isReadOnly}
               collapseAdministration
             />
+            {externalLines.map((line, index) => (
+              <ExternalImmunizationSentences
+                key={line.key}
+                line={line}
+                index={index}
+                onChange={(next) =>
+                  changeExternalLines((current) => current.map((item) => (item.key === line.key ? next : item)))
+                }
+                onRemove={() => changeExternalLines((current) => current.filter((item) => item.key !== line.key))}
+                errors={orderAttempted ? externalLineErrors(line) : []}
+                readOnly={isReadOnly}
+              />
+            ))}
+            {isCreating && !isReadOnly && (
+              <Box>
+                <Button
+                  size="small"
+                  startIcon={<Add />}
+                  sx={{ textTransform: 'none' }}
+                  onClick={() => changeExternalLines((current) => [...current, emptyExternalLine()])}
+                  data-testid={dataTestIds.orderVaccinePage.addExternalButton}
+                >
+                  Add an externally administered immunization
+                </Button>
+              </Box>
+            )}
             <WarningBlock
               title="Safety Alert"
               text="Vaccine orders do not automatically check for patient allergies (unlike medication orders). Before proceeding, please manually review the patient's allergies and confirm there is no risk of allergy to the vaccine or its components."
@@ -311,7 +400,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
                 onClick={() => void order()}
                 data-testid={dataTestIds.orderVaccinePage.orderVaccineButton}
               >
-                {orderId ? 'Save changes' : 'Order Immunization'}
+                {orderId ? 'Save changes' : orderButtonLabel([...(orderIncluded ? [values] : []), ...externalLines])}
               </Button>
             </Stack>
           </Stack>
@@ -323,7 +412,12 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
           onSwitch={() => setIsImmunizationHistoryCollapsed((prev) => !prev)}
           withBorder={false}
         >
-          <OrderHistoryTable showActions={false} administeredOnly immunizationInput={{ patientId: patient?.id }} />
+          <OrderHistoryTable
+            showActions={false}
+            administeredOnly
+            immunizationInput={{ patientId: patient?.id }}
+            canDeleteExternal={!isReadOnly}
+          />
         </AccordionCard>
       </Stack>
 
