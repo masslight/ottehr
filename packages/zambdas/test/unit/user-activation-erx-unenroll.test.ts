@@ -17,10 +17,12 @@ const mockCheckPractitionerEnrollment = vi.fn();
 const mockUnenrollPractitioner = vi.fn();
 const mockFhirPatch = vi.fn();
 const mockUserGet = vi.fn();
-const mockOystehrFetch = vi.fn();
+const mockUserUpdate = vi.fn();
+const mockRoleList = vi.fn();
 
 const mockOystehrClient = {
-  user: { get: mockUserGet },
+  user: { get: mockUserGet, update: mockUserUpdate },
+  role: { list: mockRoleList },
   fhir: { patch: mockFhirPatch },
   erx: {
     checkPractitionerEnrollment: mockCheckPractitionerEnrollment,
@@ -49,14 +51,6 @@ vi.mock('../../src/shared/sentry', async (importOriginal) => {
   return {
     ...actual,
     wrapHandler: (_name: string, fn: (...args: unknown[]) => unknown) => fn,
-  };
-});
-
-vi.mock('utils/lib/helpers/helpers', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('utils/lib/helpers/helpers')>();
-  return {
-    ...actual,
-    createFetchClientWithOystehrAuth: vi.fn(() => ({ oystehrFetch: mockOystehrFetch })),
   };
 });
 
@@ -94,8 +88,8 @@ describe('user-activation eRx unenrollment', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    // The role lookup (`GET /iam/role`) is the only oystehrFetch call whose response is read.
-    mockOystehrFetch.mockResolvedValue([PROVIDER_ROLE, INACTIVE_ROLE]);
+    mockRoleList.mockResolvedValue([PROVIDER_ROLE, INACTIVE_ROLE]);
+    mockUserUpdate.mockResolvedValue({});
     mockFhirPatch.mockResolvedValue({});
     mockCheckPractitionerEnrollment.mockResolvedValue({ registered: true, confirmed: true, active: true });
     mockUnenrollPractitioner.mockResolvedValue(undefined);
@@ -114,8 +108,7 @@ describe('user-activation eRx unenrollment', () => {
   it('unenrolls only after the Inactive role and Practitioner.active=false have landed', async () => {
     await handler(makeInput('deactivate'));
 
-    const rolePatch = mockOystehrFetch.mock.calls.findIndex(([method]) => method === 'PATCH');
-    expect(rolePatch).toBeGreaterThanOrEqual(0);
+    expect(mockUserUpdate).toHaveBeenCalledTimes(1);
     expect(mockFhirPatch).toHaveBeenCalledWith(
       expect.objectContaining({
         resourceType: 'Practitioner',
@@ -125,7 +118,7 @@ describe('user-activation eRx unenrollment', () => {
     );
     // Revoking access is the effect that must not be blocked by a flaky eRx vendor call.
     expect(mockUnenrollPractitioner.mock.invocationCallOrder[0]).toBeGreaterThan(
-      mockOystehrFetch.mock.invocationCallOrder[rolePatch]
+      mockUserUpdate.mock.invocationCallOrder[0]
     );
     expect(mockUnenrollPractitioner.mock.invocationCallOrder[0]).toBeGreaterThan(
       mockFhirPatch.mock.invocationCallOrder[0]
@@ -161,11 +154,7 @@ describe('user-activation eRx unenrollment', () => {
     expect(result.statusCode).toBe(200);
     expect(parseBody(result)).toEqual({ message: 'User successfully deactivated.', erxUnenrollment: 'failed' });
     // The role patch is what actually revoked access; it must have gone through.
-    expect(mockOystehrFetch).toHaveBeenCalledWith(
-      'PATCH',
-      `https://project.api/user/${USER_ID}`,
-      expect.objectContaining({ roles: expect.arrayContaining([INACTIVE_ROLE.id]) })
-    );
+    expect(mockUserUpdate).toHaveBeenCalledWith({ id: USER_ID, roles: [PROVIDER_ROLE.id, INACTIVE_ROLE.id] });
     expect(captureException).toHaveBeenCalledWith(
       error,
       expect.objectContaining({
@@ -202,7 +191,8 @@ describe('user-activation eRx unenrollment', () => {
     expect(parseBody(result)).toEqual({ message: 'User is already deactivated.', erxUnenrollment: 'unenrolled' });
     expect(mockUnenrollPractitioner).toHaveBeenCalledWith({ practitionerId: PRACTITIONER_ID });
     // No role changes on this path — only the Practitioner.active resync and the eRx retry.
-    expect(mockOystehrFetch).not.toHaveBeenCalled();
+    expect(mockRoleList).not.toHaveBeenCalled();
+    expect(mockUserUpdate).not.toHaveBeenCalled();
   });
 
   it('makes no eRx calls for a user with no Practitioner profile', async () => {
@@ -224,6 +214,8 @@ describe('user-activation eRx unenrollment', () => {
     const result = await handler(makeInput('activate'));
 
     expect(parseBody(result)).toEqual({ message: 'User successfully activated.' });
+    // Activating takes the Inactive role away and keeps the others.
+    expect(mockUserUpdate).toHaveBeenCalledWith({ id: USER_ID, roles: [PROVIDER_ROLE.id] });
     expect(mockCheckPractitionerEnrollment).not.toHaveBeenCalled();
     expect(mockUnenrollPractitioner).not.toHaveBeenCalled();
     expect(mockFhirPatch).toHaveBeenCalledWith(

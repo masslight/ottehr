@@ -29,6 +29,7 @@ import {
   getInsurancePlansAndOrgs,
   makeCoverageEligibilityRequest,
   parseEligibilityCheckResponsePromiseResult,
+  performEligibilityCheck,
 } from './helpers';
 import {
   complexBillingProviderValidation,
@@ -37,7 +38,6 @@ import {
 } from './validation';
 
 interface Input extends EligibilityCheckPrevalidationStructuredInput {
-  apiUrl: string;
   accessToken: string;
   secrets: Secrets | null;
 }
@@ -50,7 +50,6 @@ export const prevalidationHandler = async (input: Input, oystehrClient: Oystehr)
     primaryPolicyHolder,
     secondaryInsuranceData,
     secondaryPolicyHolder,
-    apiUrl,
     accessToken,
   } = input;
 
@@ -212,11 +211,11 @@ export const prevalidationHandler = async (input: Input, oystehrClient: Oystehr)
 
   const results = await Promise.allSettled(
     requestIds.map((reqId) => {
-      return performEligibilityCheck(reqId, apiUrl, accessToken);
+      return performEligibilityCheck(reqId, accessToken);
     })
   );
   console.log('results', JSON.stringify(results, null, 2));
-  const eligibilityVerdicts = await Promise.all(results.map((p) => parseEligibilityCheckResponsePromiseResult(p)));
+  const eligibilityVerdicts = results.map((p) => parseEligibilityCheckResponsePromiseResult(p));
 
   console.log('eligibility verdicts', eligibilityVerdicts, results.length);
 
@@ -369,20 +368,4 @@ const getGender = (sex: string | undefined): 'male' | 'female' | 'unknown' | 'ot
     }
   }
   return 'unknown';
-};
-const performEligibilityCheck = (
-  coverageEligibilityRequestId: string | undefined,
-  projectApiURL: string,
-  oystehrToken: string
-): Promise<Response> => {
-  return fetch(`${projectApiURL}/rcm/eligibility-check`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      Authorization: `Bearer ${oystehrToken}`,
-    },
-    body: JSON.stringify({
-      eligibilityRequestId: coverageEligibilityRequestId,
-    }),
-  });
 };

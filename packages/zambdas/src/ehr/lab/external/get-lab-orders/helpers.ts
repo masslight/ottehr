@@ -107,6 +107,7 @@ import {
   ResourcesByDr,
   srHasRejectedAbnExt,
 } from '../../shared/labs';
+import { getOrderableItemQuestionnaire } from '../../shared/orderable-item-questionnaire';
 import { GetZambdaLabOrdersParams } from './validateRequestParameters';
 
 // cache for the service request context: contains parsed tasks and results
@@ -1304,19 +1305,9 @@ export const fetchQuestionnaireForServiceRequests = async (
 
   return Promise.all(
     results.map(async (result) => {
-      const questionnaireRequest = await fetch(result.questionnaireUrl, {
-        headers: {
-          Authorization: `Bearer ${m2mToken}`,
-        },
-      });
-
-      if (!questionnaireRequest.ok) {
-        throw new Error(`Failed to fetch Questionnaire at ${result.questionnaireUrl}: ${questionnaireRequest.status}`);
-      }
+      const questionnaire = await getOrderableItemQuestionnaire(result.questionnaireUrl, m2mToken);
 
       const { questionnaireResponse, serviceRequestId } = result;
-
-      const questionnaire = (await questionnaireRequest.json()) as Questionnaire;
 
       return {
         questionnaire,
