@@ -221,6 +221,17 @@ describe('getSmsCommunicationsPage', () => {
     expect(page.nextCursor).toBeUndefined();
   });
 
+  it('names every copy of a send it shows, on a page and on a poll', async () => {
+    fakeServer(sentToBoth('out-1', 1), []);
+
+    const page = await getSmsCommunicationsPage(PATIENT_ID, oystehr, { limit: 30 });
+    const poll = await getSmsCommunicationsPage(PATIENT_ID, oystehr, { after: at(0) });
+
+    expect(idsOf(page)).toEqual(['out-1-copy']);
+    expect(page.sendIdsById['out-1-copy'].sort()).toEqual(['out-1', 'out-1-copy']);
+    expect(poll.sendIdsById['out-1-copy'].sort()).toEqual(['out-1', 'out-1-copy']);
+  });
+
   it('polls a new message that was sent within the duplicate-send gap', async () => {
     fakeServer([...sentToBoth('out-1', 1)], [patientSms('in-fast', at(1, 300))]);
 

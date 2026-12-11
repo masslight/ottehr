@@ -16,6 +16,7 @@ export interface ConversationMessage {
   content: string;
   isRead: boolean;
   isFromPatient: boolean;
+  sendIds?: string[];
 }
 
 export interface SMSRecipient {

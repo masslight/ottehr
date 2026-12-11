@@ -54,20 +54,27 @@ describe('chat conversation helpers', () => {
   });
 
   it('replaces a send kept after its poll failed with the copy the server shows, whichever recipient it went to', () => {
-    const kept = { ...message('copy-1', '2026-01-01T10:00:05.000Z'), sendIds: ['copy-1', 'copy-2'] };
+    const kept = { ...message('copy-1', '2026-01-01T10:00:05.000Z'), sendIds: ['copy-1', 'copy-2'], isLocal: true };
     const polled = [message('copy-2', '2026-01-01T10:00:00.300Z')];
 
     const merged = mergeConversationMessages([kept], polled);
 
     expect(merged.map((m) => m.id)).toEqual(['copy-2']);
-    expect(merged[0].sendIds).toBeUndefined();
+    expect(merged[0].isLocal).toBeUndefined();
+  });
+
+  it('replaces a copy of a send already shown when a poll brings a later copy of the same send', () => {
+    const shown = [message('copy-a', '2026-01-01T10:00:00.000Z')];
+    const polled = [{ ...message('copy-b', '2026-01-01T10:00:00.150Z'), sendIds: ['copy-a', 'copy-b'] }];
+
+    expect(mergeConversationMessages(shown, polled).map((m) => m.id)).toEqual(['copy-b']);
   });
 
   it('reads up to the newest message shown, whoever sent it, but not past a send the server has not shown yet', () => {
     const shown = [
       message('patient', '2026-01-01T09:00:00.000Z', { isRead: false, isFromPatient: true }),
       message('staff', '2026-01-01T10:00:00.000Z'),
-      { ...message('local-send', '2026-01-01T11:00:00.000Z'), sendIds: ['local-send'] },
+      { ...message('local-send', '2026-01-01T11:00:00.000Z'), sendIds: ['local-send'], isLocal: true },
     ];
 
     expect(readCutoff(shown)).toBe('2026-01-01T10:00:00.000Z');

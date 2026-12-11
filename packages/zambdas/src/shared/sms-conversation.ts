@@ -17,44 +17,57 @@ export interface SmsCommunications {
 
 export interface SmsCommunicationsPage extends SmsCommunications {
   nextCursor?: string;
+  sendIdsById: Record<string, string[]>;
 }
 
 export type SmsPageRequest = { before?: string; limit: number } | { after: string };
 
 const sentMs = (comm: Communication): number => new Date(comm.sent ?? 0).getTime();
 
-export function dedupeCommunications(
+export interface DuplicateSendGroup {
+  kept: Communication;
+  ids: string[];
+}
+
+export function groupDuplicateSends(
   comms: Communication[],
   gapMs = DUPLICATE_SEND_GAP_MS,
   keep: 'earliest' | 'latest' = 'earliest'
-): Communication[] {
+): DuplicateSendGroup[] {
   const direction = keep === 'earliest' ? 1 : -1;
   const sorted = [...comms].sort((a, b) => direction * (sentMs(a) - sentMs(b)));
 
-  const groups = new Map<string, Communication[]>();
+  const groups = new Map<string, DuplicateSendGroup[]>();
 
   for (const c of sorted) {
     const content = c.payload?.[0]?.contentString ?? '';
     const sender = c.sender?.reference ?? 'unknown';
     const key = `${content}_${sender}`;
-
-    const currentTime = sentMs(c);
+    const ids = c.id ? [c.id] : [];
 
     if (!groups.has(key)) {
-      groups.set(key, [c]);
+      groups.set(key, [{ kept: c, ids }]);
       continue;
     }
 
-    const group = groups.get(key)!;
-    const last = group[group.length - 1];
+    const sendGroups = groups.get(key)!;
+    const last = sendGroups[sendGroups.length - 1];
 
-    if (Math.abs(currentTime - sentMs(last)) > gapMs) {
-      group.push(c);
+    if (Math.abs(sentMs(c) - sentMs(last.kept)) > gapMs) {
+      sendGroups.push({ kept: c, ids });
+    } else {
+      last.ids.push(...ids);
     }
   }
 
   return Array.from(groups.values()).flat();
 }
+
+export const dedupeCommunications = (
+  comms: Communication[],
+  gapMs = DUPLICATE_SEND_GAP_MS,
+  keep: 'earliest' | 'latest' = 'earliest'
+): Communication[] => groupDuplicateSends(comms, gapMs, keep).map(({ kept }) => kept);
 
 type Direction = 'sent' | 'received';
 
@@ -205,11 +218,15 @@ export const getSmsCommunicationsPage = async (
   const relatedPersonRefs = await getRelatedPersonRefs(oystehr, patientId);
 
   if (relatedPersonRefs.length === 0) {
-    return { sentMessages: [], receivedMessages: [], senders: [] };
+    return { sentMessages: [], receivedMessages: [], senders: [], sendIdsById: {} };
   }
 
-  const sendsOf = (sent: SmsSearchResult): Communication[] =>
-    dedupeCommunications(sent.streams.flat(), DUPLICATE_SEND_GAP_MS, 'latest');
+  const sendIdsById: Record<string, string[]> = {};
+  const sendsOf = (sentComms: Communication[]): Communication[] =>
+    groupDuplicateSends(sentComms, DUPLICATE_SEND_GAP_MS, 'latest').map(({ kept, ids }) => {
+      if (kept.id) sendIdsById[kept.id] = ids;
+      return kept;
+    });
 
   if ('after' in request) {
     const afterMs = new Date(request.after).getTime();
@@ -219,9 +236,10 @@ export const getSmsCommunicationsPage = async (
     ]);
     const isNew = (comm: Communication): boolean => sentMs(comm) > afterMs;
     return {
-      sentMessages: sendsOf(sent).filter(isNew),
+      sentMessages: sendsOf(sent.streams.flat()).filter(isNew),
       receivedMessages: received.streams.flat().filter(isNew),
       senders: uniqueSenders([...sent.included, ...received.included]),
+      sendIdsById,
     };
   }
 
@@ -248,7 +266,7 @@ export const getSmsCommunicationsPage = async (
   const isBefore = (comm: Communication): boolean => beforeMs === undefined || sentMs(comm) < beforeMs;
   const candidatesOf = (sentComms: Communication[], receivedComms: Communication[]): Candidate[] =>
     [
-      ...dedupeCommunications(sentComms, DUPLICATE_SEND_GAP_MS, 'latest')
+      ...sendsOf(sentComms)
         .filter(isBefore)
         .map((comm) => ({ comm, isSent: true })),
       ...receivedComms.map((comm) => ({ comm, isSent: false })),
@@ -287,6 +305,7 @@ export const getSmsCommunicationsPage = async (
     sentMessages: kept.filter(({ isSent }) => isSent).map(({ comm }) => comm),
     receivedMessages: kept.filter(({ isSent }) => !isSent).map(({ comm }) => comm),
     senders: uniqueSenders(senders),
+    sendIdsById,
     ...(nextCursor ? { nextCursor } : {}),
   };
 };

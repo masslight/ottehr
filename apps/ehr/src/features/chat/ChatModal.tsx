@@ -42,7 +42,7 @@ import {
   useQuickTextsQuery,
   useSendMessagesMutation,
 } from './chat.queries';
-import { markReadUpTo, readCutoff, ShownMessage } from './conversation';
+import { markReadUpTo, readCutoff, sendIdsOf, ShownMessage } from './conversation';
 
 const MESSAGE_CONTAINER_ID = 'message-container';
 const SCROLL_EDGE_PX = 40;
@@ -146,7 +146,9 @@ const ChatModal = memo(
           // dedupes identical multi-recipient sends and may drop the Communication this result points at.
           const keepSendResult = (): void =>
             setConversationMessages((previous) =>
-              previous.some((m) => m.id === sendResult.id) ? previous : [...previous, sendResult]
+              previous.some((m) => sendIdsOf(m).some((id) => sendIdsOf(sendResult).includes(id)))
+                ? previous
+                : [...previous, sendResult]
             );
           stickToBottom.current = true;
           void pollNewer()
@@ -176,11 +178,9 @@ const ChatModal = memo(
     } = useChatConversation(patientFromAppointment.id, timezone, Boolean(numbersToSendTo?.length));
 
     const messages: MessageModel[] = useMemo(() => {
+      const pendingIds = new Set(pendingMessageSend ? sendIdsOf(pendingMessageSend) : []);
       const pending =
-        pendingMessageSend &&
-        !conversationMessages.some((m) =>
-          (pendingMessageSend.sendIds ?? [pendingMessageSend.resolvedId]).includes(m.id)
-        )
+        pendingMessageSend && !conversationMessages.some((m) => sendIdsOf(m).some((id) => pendingIds.has(id)))
           ? [pendingMessageSend]
           : [];
       return [...conversationMessages, ...pending];
@@ -306,6 +306,18 @@ const ChatModal = memo(
         scrollToBottomOfChat();
       }
     }, [newestMessageId, isMessagesInitialLoading]);
+
+    const fillStopped = useRef(false);
+
+    useEffect(() => {
+      const element = document.getElementById(MESSAGE_CONTAINER_ID);
+      if (!element || isMessagesInitialLoading || !hasOlder || isLoadingOlder || fillStopped.current) return;
+      if (element.scrollHeight - element.clientHeight >= SCROLL_EDGE_PX) return;
+      heightBeforeOlder.current = element.scrollHeight;
+      void loadOlder().then((loaded) => {
+        if (!loaded) fillStopped.current = true;
+      });
+    }, [isMessagesInitialLoading, hasOlder, isLoadingOlder, loadOlder, messages.length]);
 
     const { isLoading: isMessagingConfigLoading } = useGetMessagingConfigQuery(
       (data) => {

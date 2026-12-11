@@ -5,14 +5,16 @@ export const CHAT_POLL_OVERLAP_MS = 2 * 60 * 1000;
 const sentMs = (message: ConversationMessage): number => new Date(message.sentAt).getTime();
 
 export interface ShownMessage extends ConversationMessage {
-  sendIds?: string[];
+  isLocal?: boolean;
 }
 
+export const sendIdsOf = (message: ConversationMessage): string[] => message.sendIds ?? [message.id];
+
 export const mergeConversationMessages = <T extends ShownMessage>(shown: T[], fetched: ConversationMessage[]): T[] => {
-  const fetchedIds = new Set(fetched.map((message) => message.id));
+  const fetchedIds = new Set(fetched.flatMap(sendIdsOf));
   const byId = new Map<string, T>(
     shown
-      .filter((message) => !message.sendIds?.some((id) => fetchedIds.has(id)))
+      .filter((message) => !sendIdsOf(message).some((id) => fetchedIds.has(id)))
       .map((message) => [message.id, message])
   );
   fetched.forEach((message) => byId.set(message.id, message as T));
@@ -20,7 +22,7 @@ export const mergeConversationMessages = <T extends ShownMessage>(shown: T[], fe
 };
 
 export const readCutoff = (shown: ShownMessage[]): string | undefined =>
-  newestSentAt(shown.filter((message) => !message.sendIds));
+  newestSentAt(shown.filter((message) => !message.isLocal));
 
 export const newestSentAt = (messages: ConversationMessage[]): string | undefined =>
   messages.reduce<ConversationMessage | undefined>(

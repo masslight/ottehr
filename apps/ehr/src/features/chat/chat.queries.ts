@@ -23,20 +23,32 @@ export interface ChatConversation {
   isInitialLoading: boolean;
   hasOlder: boolean;
   isLoadingOlder: boolean;
-  loadOlder: () => Promise<void>;
+  loadOlder: () => Promise<boolean>;
   pollNewer: () => Promise<void>;
 }
 
 export const useChatConversation = (patientId: string, timezone: string, enabled: boolean): ChatConversation => {
   const { oystehrZambda } = useApiClients();
+  const conversationKey = `${patientId}|${timezone}`;
+  const [shownKey, setShownKey] = useState(conversationKey);
   const [messages, setMessages] = useState<MessageModel[]>([]);
   const [nextCursor, setNextCursor] = useState<string | undefined>();
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const currentKey = useRef(conversationKey);
+  currentKey.current = conversationKey;
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
-  const pollInFlight = useRef(false);
-  const olderInFlight = useRef(false);
+  const pollInFlight = useRef<string | undefined>();
+  const olderInFlight = useRef<string | undefined>();
+
+  if (shownKey !== conversationKey) {
+    setShownKey(conversationKey);
+    setMessages([]);
+    setNextCursor(undefined);
+    setInitialLoaded(false);
+    setIsLoadingOlder(false);
+  }
 
   useEffect(() => {
     if (!enabled || !oystehrZambda) return;
@@ -57,7 +69,8 @@ export const useChatConversation = (patientId: string, timezone: string, enabled
   }, [enabled, oystehrZambda, patientId, timezone]);
 
   const pollNewer = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda) return;
+    const key = `${patientId}|${timezone}`;
+    if (!oystehrZambda || currentKey.current !== key) return;
     const after = pollAfter(messagesRef.current);
     const page = await getConversationPage(oystehrZambda, {
       patientId,
@@ -65,6 +78,7 @@ export const useChatConversation = (patientId: string, timezone: string, enabled
       limit: CHAT_PAGE_SIZE,
       ...(after ? { after } : {}),
     });
+    if (currentKey.current !== key) return;
     setMessages((shown) => mergeConversationMessages(shown, page.messages));
     if (!after) setNextCursor(page.nextCursor);
   }, [oystehrZambda, patientId, timezone]);
@@ -72,20 +86,21 @@ export const useChatConversation = (patientId: string, timezone: string, enabled
   useEffect(() => {
     if (!enabled || !initialLoaded) return;
     const interval = setInterval(() => {
-      if (document.hidden || pollInFlight.current) return;
-      pollInFlight.current = true;
+      if (document.hidden || pollInFlight.current === conversationKey) return;
+      pollInFlight.current = conversationKey;
       pollNewer()
         .catch((error) => console.error('failed to poll chat messages: ', error))
         .finally(() => {
-          pollInFlight.current = false;
+          if (pollInFlight.current === conversationKey) pollInFlight.current = undefined;
         });
     }, CHAT_POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [enabled, initialLoaded, pollNewer]);
+  }, [enabled, initialLoaded, pollNewer, conversationKey]);
 
-  const loadOlder = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda || !nextCursor || olderInFlight.current) return;
-    olderInFlight.current = true;
+  const loadOlder = useCallback(async (): Promise<boolean> => {
+    const key = `${patientId}|${timezone}`;
+    if (!oystehrZambda || !nextCursor || olderInFlight.current === key || currentKey.current !== key) return true;
+    olderInFlight.current = key;
     setIsLoadingOlder(true);
     try {
       const page = await getConversationPage(oystehrZambda, {
@@ -94,13 +109,18 @@ export const useChatConversation = (patientId: string, timezone: string, enabled
         limit: CHAT_PAGE_SIZE,
         before: nextCursor,
       });
+      if (currentKey.current !== key) return true;
       setMessages((shown) => mergeConversationMessages(shown, page.messages));
       setNextCursor(page.nextCursor);
+      return true;
     } catch (error) {
       console.error('failed to load older chat messages: ', error);
+      return false;
     } finally {
-      olderInFlight.current = false;
-      setIsLoadingOlder(false);
+      if (olderInFlight.current === key) {
+        olderInFlight.current = undefined;
+        if (currentKey.current === key) setIsLoadingOlder(false);
+      }
     }
   }, [oystehrZambda, nextCursor, patientId, timezone]);
 
@@ -139,9 +159,9 @@ export const useSendMessagesMutation = (
       }
       const sendIds = results.flatMap((result) => (result.communicationId ? [result.communicationId] : []));
       if (sendIds.length === 0) {
-        return { ...pendingMessage, sendIds };
+        return { ...pendingMessage, sendIds, isLocal: true };
       }
-      return { ...pendingMessage, resolvedId: sendIds[0], id: sendIds[0], sendIds };
+      return { ...pendingMessage, resolvedId: sendIds[0], id: sendIds[0], sendIds, isLocal: true };
     },
 
     onSuccess,

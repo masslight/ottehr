@@ -22,7 +22,7 @@ import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getOpeningTime, isLocationOpen } from 'utils/lib/helpers/check-office-open';
 import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
-import { AvailableLocationInformation } from 'utils/lib/types/common';
+import { AvailableLocationInformation, Timezone } from 'utils/lib/types/common';
 import { GetScheduleResponse, PickableLocation } from 'utils/lib/types/data/get-schedule.types';
 import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
 import {
@@ -40,7 +40,7 @@ import { createClinicalOystehrClient } from '../../shared/helpers';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
-import { getSharedScheduleTimezone, isEntryAtBookableLocation } from './helpers';
+import { isEntryAtBookableLocation } from './helpers';
 import { validateRequestParameters } from './validateRequestParameters';
 
 /**
@@ -552,7 +552,13 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
   const waitingMinutes = await getWaitingMinutesAtSchedule(oystehr, now, scheduleOwner);
   console.timeEnd('get_waiting_minutes');
 
-  const timezone = getSharedScheduleTimezone(scheduleList);
+  let timezone: Timezone | undefined;
+  if (scheduleList.length === 1) {
+    const schedule = scheduleList[0].schedule;
+    if (schedule) {
+      timezone = getTimezone(schedule);
+    }
+  }
 
   const response: GetScheduleResponse = {
     message: 'Successfully retrieved all available slot times',

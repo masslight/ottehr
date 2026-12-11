@@ -46,14 +46,15 @@ export const performEffect = async (
   }
 
   const page = await getSmsCommunicationsPage(patientId, oystehr, after ? { after } : { before, limit });
-  const messages = toConversationMessages(page, timezone);
+  const messages = toConversationMessages(page, timezone, page.sendIdsById);
   console.log('messages to return: ', messages.length, page.nextCursor ? 'with older messages' : '');
   return { messages, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
 };
 
 const toConversationMessages = (
   { sentMessages, receivedMessages, senders }: SmsCommunications,
-  timezone: string
+  timezone: string,
+  sendIdsById: Record<string, string[]> = {}
 ): ConversationMessage[] => {
   const rpMap: Record<string, RelatedPerson> = {};
   const senderMap: Record<string, Device | Practitioner> = {};
@@ -75,6 +76,7 @@ const toConversationMessages = (
   const toMessage = (comm: Communication, isFromPatient: boolean): ConversationMessage => {
     const sentAt = comm.sent ?? '';
     const dateTime = DateTime.fromISO(sentAt).setZone(timezone);
+    const sendIds = comm.id ? sendIdsById[comm.id] : undefined;
     return {
       id: comm.id ?? '',
       content: getMessageFromComm(comm),
@@ -86,6 +88,7 @@ const toConversationMessages = (
       sentDay: dateTime.toLocaleString({ day: 'numeric', month: 'numeric', year: '2-digit' }, { locale: 'en-us' }),
       sentTime: dateTime.toLocaleString({ timeStyle: 'short' }, { locale: 'en-us' }),
       isFromPatient,
+      ...(!isFromPatient && sendIds ? { sendIds } : {}),
     };
   };
 
