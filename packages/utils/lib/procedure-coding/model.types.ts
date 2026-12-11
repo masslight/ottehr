@@ -120,6 +120,7 @@ export interface CodeCandidate {
 export interface CodeSuggestionAddOn {
   code: string;
   units: number;
+  modifiers?: string[];
   display: string;
   justification: string;
 }

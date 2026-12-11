@@ -1,7 +1,8 @@
 import { Add } from '@mui/icons-material';
 import { Box, Button } from '@mui/material';
-import { FC, Fragment, ReactNode } from 'react';
+import { FC, Fragment, ReactNode, useState } from 'react';
 import { LACERATION_CLOSURE, lacerationFamily } from 'utils/lib/procedure-coding/families/laceration';
+import { NAIL_DETAIL_KEYS, nailRemovalFamily } from 'utils/lib/procedure-coding/families/nail-removal';
 import { ProcedureFamilyModel } from 'utils/lib/procedure-coding/model.types';
 import {
   CodingField,
@@ -14,7 +15,7 @@ import {
   StructuredRow,
   StructuredValue,
 } from 'utils/lib/procedure-coding/structured-fields';
-import { ClockTimeBlank, MultiBlank, SelectBlank, Sentence, TextBlank } from './InlineBlanks';
+import { BlankButton, ClockTimeBlank, MultiBlank, SelectBlank, Sentence, TextBlank } from './InlineBlanks';
 
 const YES_NO = ['yes', 'no'];
 
@@ -121,6 +122,8 @@ const codingNeed = (field: FlatCodingField, answers: StructuredFacts | Structure
 
 interface RowRenderArgs {
   row: StructuredRow;
+  /** On-screen position, for state a sentence keeps per row. */
+  index: number;
   readOnly: boolean;
   /** Blank for one of the row's fields, or null when its `visible` condition hides it. */
   blank: (key: string, options?: FieldBlankOptions) => ReactNode;
@@ -300,7 +303,7 @@ export const CodingFieldSentences: FC<Props> = ({
               removeLabel={`Remove ${field.rowLabel} ${index + 1}`}
             >
               {renderRow ? (
-                renderRow({ row: displayed, readOnly, blank, details })
+                renderRow({ row: displayed, index, readOnly, blank, details })
               ) : (
                 <>
                   {field.rowLabel} {index + 1}:{' '}
@@ -373,5 +376,43 @@ const LacerationSentences: FC<Omit<Props, 'renderRow'>> = (props) => (
   />
 );
 
+/** One nail per sentence. Phenol timing and nail-bed findings are number/text blanks, so instead of the
+ * laceration checkbox picker "+ details" reveals them inline; a nail with an answered detail shows them. */
+const NailRemovalSentences: FC<Omit<Props, 'renderRow' | 'compactDetails'>> = (props) => {
+  const [opened, setOpened] = useState<number[]>([]);
+  return (
+    <CodingFieldSentences
+      {...props}
+      renderRow={({ row, index, readOnly, blank, details }) => {
+        const shown = opened.includes(index) || NAIL_DETAIL_KEYS.some((key) => row[key] !== undefined);
+        return (
+          <>
+            {blank('extent', { ordered: true })} removal of the {blank('digit', { ordered: true })} nail (
+            {blank('side')}
+            ); matrix {blank('matrix', { label: 'Treatment', ordered: true })}.{' '}
+            {shown
+              ? // A read-only surface shows only the answered details, never an empty placeholder.
+                details(readOnly ? NAIL_DETAIL_KEYS.filter((key) => row[key] === undefined) : [])
+              : !readOnly && (
+                  <BlankButton
+                    label="+ details"
+                    ghost
+                    readOnly={false}
+                    onClick={() => setOpened((previous) => [...previous, index])}
+                  />
+                )}
+          </>
+        );
+      }}
+    />
+  );
+};
+
 export const ProcedureFamilySentences: FC<Omit<Props, 'renderRow' | 'compactDetails'>> = (props) =>
-  props.family.id === lacerationFamily.id ? <LacerationSentences {...props} /> : <CodingFieldSentences {...props} />;
+  props.family.id === lacerationFamily.id ? (
+    <LacerationSentences {...props} />
+  ) : props.family.id === nailRemovalFamily.id ? (
+    <NailRemovalSentences {...props} />
+  ) : (
+    <CodingFieldSentences {...props} />
+  );
