@@ -1,19 +1,25 @@
 import BlockIcon from '@mui/icons-material/Block';
 import LocalPharmacyIcon from '@mui/icons-material/LocalPharmacy';
 import ReplayIcon from '@mui/icons-material/Replay';
-import { Alert, Box, Button, CircularProgress, IconButton, Paper, Tooltip, Typography } from '@mui/material';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import { Alert, Box, Button, Chip, CircularProgress, IconButton, Paper, Tooltip, Typography } from '@mui/material';
 import { Stack } from '@mui/system';
 import { Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { FC, useCallback, useMemo, useState } from 'react';
+import { enqueueSnackbar } from 'notistack';
+import { FC, useCallback, useMemo, useRef, useState } from 'react';
+import { updateErxPrescription } from 'src/api/api';
 import { MappedStatusChip } from 'src/components/MappedStatusChip';
+import { useApiClients } from 'src/hooks/useAppClients';
 import { dataTableClasses } from 'ui-components/lib/components/data-table/classes';
 import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
 import { DataTableColumn, DataTableRowId } from 'ui-components/lib/components/data-table/types';
 import { isInPersonAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getAppointmentType } from 'utils/lib/helpers/helpers';
-import { PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { PrescribedMedicationDTO, PrescriptionStatementDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { UpdateErxPrescriptionInput } from 'utils/lib/types/api/erx.types';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { medicationStatusMapper } from '../../../shared/components/plan-tab/ERxContainer';
 import { useChartSection } from '../../../shared/hooks/useChartSection';
@@ -22,11 +28,17 @@ import { useAppointmentData } from '../../../shared/stores/appointment/appointme
 import { CancelPrescriptionsDialog } from './CancelPrescriptionsDialog';
 import { PrescriptionDetailsAndHistory, PrescriptionDetailsTooltip, PrescriptionVisit } from './PrescriptionHistory';
 import { compoundDetailsText } from './prescriptionLines';
+import { PrescriptionNote } from './PrescriptionNote';
 import {
   isPrescriptionActionAvailable,
+  NEVER_REACHED_PHARMACY,
   PrescriptionAction,
   prescriptionActionUnavailableText,
   prescriptionStatusView,
+  prescriptionTakingView,
+  STATEMENT_NOT_YET,
+  SUPPLY_RAN_OUT,
+  supplyEndsView,
 } from './prescriptionStatus';
 import { reorderPrescription } from './reorderPrescription.store';
 import { SendToAnotherPharmacyDialog } from './SendToAnotherPharmacyDialog';
@@ -40,6 +52,11 @@ const prescriptionChipMapper = {
   Cancelled: medicationStatusMapper.cancelled,
   Other: medicationStatusMapper.cancelled,
 };
+const takingChipColors = {
+  Active: medicationStatusMapper.active,
+  Inactive: { background: { primary: '#EEEEEE' }, color: { primary: '#616161' } },
+};
+
 // Colored on the button, so a disabled one still greys out.
 const ROW_ACTIONS: {
   action: PrescriptionAction;
@@ -103,6 +120,72 @@ const ReorderButton: FC<{ prescription: PrescribedMedicationDTO; readOnly: boole
   </Tooltip>
 );
 
+/** Active or Inactive, styled as the status chips; a click switches it. Disabled with why when it can't be. */
+const TakingChip: FC<{ prescription: PrescribedMedicationDTO; onToggle: () => void }> = ({
+  prescription,
+  onToggle,
+}) => {
+  const { taking, unavailable } = prescriptionTakingView(prescription);
+  const label = taking ? 'Active' : 'Inactive';
+  const colors = takingChipColors[label];
+  return (
+    <Tooltip title={unavailable ?? `Mark ${taking ? 'inactive' : 'active'}`} disableInteractive>
+      <span>
+        <Chip
+          size="small"
+          label={
+            <Stack component="span" direction="row" alignItems="center" gap="3px">
+              {label}
+              <SwapHorizIcon sx={{ fontSize: 14, opacity: 0.8 }} />
+            </Stack>
+          }
+          disabled={!!unavailable}
+          onClick={onToggle}
+          sx={{
+            borderRadius: '4px',
+            fontWeight: 500,
+            textTransform: 'uppercase',
+            background: colors.background.primary,
+            color: colors.color.primary,
+            '&:hover, &:focus-visible': { background: colors.background.primary, filter: 'brightness(.95)' },
+          }}
+        />
+      </span>
+    </Tooltip>
+  );
+};
+
+/** When the supply runs out; orange with a warning once it has and the patient is still marked as taking it. */
+const SupplyEndsCell: FC<{ prescription: PrescribedMedicationDTO }> = ({ prescription }) => {
+  const { date, tone, asNeeded, notDispensed } = supplyEndsView(prescription);
+  if (!date) return <Typography color="text.secondary">—</Typography>;
+  if (tone === 'ranOut') {
+    return (
+      <Tooltip title={SUPPLY_RAN_OUT} describeChild>
+        <Stack direction="row" alignItems="center" gap={0.5} sx={{ color: 'warning.dark', fontWeight: 500 }}>
+          <WarningAmberIcon fontSize="small" />
+          <span>{date}</span>
+        </Stack>
+      </Tooltip>
+    );
+  }
+  return (
+    <Box sx={{ color: tone === 'quiet' ? 'text.secondary' : undefined }}>
+      {date}
+      {asNeeded && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+          As needed
+        </Typography>
+      )}
+      {notDispensed && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+          Not dispensed
+        </Typography>
+      )}
+    </Box>
+  );
+};
+
 const isRowSelectable = (prescription: PrescribedMedicationDTO): boolean =>
   isPrescriptionActionAvailable('cancel', prescription) ||
   isPrescriptionActionAvailable('sendToAnotherPharmacy', prescription);
@@ -118,9 +201,10 @@ const ROW_ACTIONS_CLASS = 'erx-row-actions';
 const NOTHING_TICKED = 'Tick a prescription first';
 
 export const PrescriptionTable: FC = () => {
-  const { isLoading, isFetching, error, refetch, data: chartFields } = useChartSection('plan');
+  const { isLoading, isFetching, error, refetch, data: chartFields, setSectionData } = useChartSection('plan');
   const { appointment, encounter } = useAppointmentData();
   const { isAppointmentReadOnly } = useGetAppointmentAccessibility();
+  const { oystehrZambda } = useApiClients();
   const userTimezone = DateTime.local().zoneName;
   // The visit on screen: date, type and reason, as the header shows them, linked to the visit.
   const visit = useMemo((): PrescriptionVisit | undefined => {
@@ -132,13 +216,26 @@ export const PrescriptionTable: FC = () => {
       label: [start, getAppointmentType(appointment).type, appointment.description].filter(Boolean).join(' · '),
     };
   }, [appointment, encounter?.id, userTimezone]);
+  // The Taking status a row was switched to, shown at once and kept until its last save settles.
+  const [takingPicked, setTakingPicked] = useState<Record<string, PrescriptionStatementDTO['status']>>({});
   // Newest sent first
   const prescriptions = useMemo(
-    () => [...(chartFields?.prescribedMedications ?? [])].sort((a, b) => (b.sent ?? '').localeCompare(a.sent ?? '')),
-    [chartFields?.prescribedMedications]
+    () =>
+      [...(chartFields?.prescribedMedications ?? [])]
+        .sort((a, b) => (b.sent ?? '').localeCompare(a.sent ?? ''))
+        .map((row) => {
+          const status = takingPicked[row.resourceId!];
+          if (!status || !row.statement || status === row.statement.status) return row;
+          // The switch joins the history once the server has kept it.
+          return { ...row, statement: { ...row.statement, status } };
+        }),
+    [chartFields?.prescribedMedications, takingPicked]
   );
   const [selectedIds, setSelectedIds] = useState<DataTableRowId[]>([]);
   const [expandedIds, setExpandedIds] = useState<DataTableRowId[]>([]);
+  // Each row's saves run one at a time, in order, so a quick second click or a note can't land before the first.
+  const saveQueues = useRef(new Map<string, Promise<unknown>>());
+  const latestTakingSave = useRef(new Map<string, number>());
   const [toCancel, setToCancel] = useState<PrescribedMedicationDTO[]>([]);
   const [toSendElsewhere, setToSendElsewhere] = useState<PrescribedMedicationDTO[]>([]);
   // A row that stops qualifying for any action on a refetch leaves the selection.
@@ -154,6 +251,63 @@ export const PrescriptionTable: FC = () => {
     (id: DataTableRowId): void =>
       setExpandedIds((ids) => (ids.includes(id) ? ids.filter((open) => open !== id) : [...ids, id])),
     []
+  );
+
+  /** Saves the Taking status and/or the note after the row's earlier saves, and shows what the server kept; false
+   * (after telling the user) when it didn't save. */
+  const updateStatement = useCallback(
+    (prescription: PrescribedMedicationDTO, input: Omit<UpdateErxPrescriptionInput, 'medicationRequestId'>) => {
+      const resourceId = prescription.resourceId!;
+      const save = async (): Promise<boolean> => {
+        if (!oystehrZambda) {
+          enqueueSnackbar('Please reload and try again.', { variant: 'error' });
+          return false;
+        }
+        try {
+          const { statement } = await updateErxPrescription(oystehrZambda, {
+            medicationRequestId: resourceId,
+            ...input,
+          });
+          setSectionData((previous) => ({
+            prescribedMedications: (previous.prescribedMedications ?? []).map((row) =>
+              row.resourceId === resourceId ? { ...row, statement } : row
+            ),
+          }));
+          return true;
+        } catch (updateError) {
+          console.error(`Error updating ${prescription.name}: ${updateError}`);
+          enqueueSnackbar(`Unable to save ${prescription.name}. Please try again.`, { variant: 'error' });
+          return false;
+        }
+      };
+      const saved = (saveQueues.current.get(resourceId) ?? Promise.resolve()).then(save);
+      saveQueues.current.set(resourceId, saved);
+      return saved;
+    },
+    [oystehrZambda, setSectionData]
+  );
+
+  /** Shows the new Taking status at once and saves it in the background; the row shows what the server kept once
+   * its last switch settles, so a failed save goes back. */
+  const setTaking = useCallback(
+    (prescription: PrescribedMedicationDTO, status: PrescriptionStatementDTO['status']): void => {
+      const resourceId = prescription.resourceId!;
+      const save = (latestTakingSave.current.get(resourceId) ?? 0) + 1;
+      latestTakingSave.current.set(resourceId, save);
+      setTakingPicked((picked) => ({ ...picked, [resourceId]: status }));
+      void updateStatement(prescription, { status }).then(() => {
+        if (latestTakingSave.current.get(resourceId) !== save) return;
+        setTakingPicked(({ [resourceId]: _settled, ...picked }) => picked);
+      });
+    },
+    [updateStatement]
+  );
+
+  // The chip shows the switch, so only a failed save says anything.
+  const toggleTaking = useCallback(
+    (prescription: PrescribedMedicationDTO): void =>
+      setTaking(prescription, prescriptionTakingView(prescription).taking ? 'stopped' : 'active'),
+    [setTaking]
   );
 
   const columns = useMemo(
@@ -240,8 +394,59 @@ export const PrescriptionTable: FC = () => {
           );
         },
       },
+      {
+        sortable: false,
+        field: 'taking',
+        headerName: 'Taking',
+        width: 160,
+        // Clicking the chip doesn't open the row.
+        renderCell: ({ row }) => (
+          <Box onClick={(event) => event.stopPropagation()}>
+            <TakingChip prescription={row} onToggle={() => toggleTaking(row)} />
+          </Box>
+        ),
+      },
+      {
+        sortable: false,
+        field: 'supplyEnds',
+        headerName: 'Supply ends',
+        width: 130,
+        renderCell: ({ row }) => <SupplyEndsCell prescription={row} />,
+      },
+      {
+        sortable: false,
+        field: 'note',
+        headerName: 'Notes',
+        flex: 1,
+        minWidth: 200,
+        // Clicking or typing in the note neither opens the row nor moves the grid's focus (Space would tick it).
+        renderCell: ({ row }) => (
+          <Box
+            sx={{ width: '100%' }}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <PrescriptionNote
+              note={row.statement?.note}
+              name={row.name ?? ''}
+              unavailable={
+                row.statement ? undefined : row.status === 'stopped' ? NEVER_REACHED_PHARMACY : STATEMENT_NOT_YET
+              }
+              onSave={(note) => updateStatement(row, { note })}
+            />
+          </Box>
+        ),
+      },
     ],
-    [chartFields?.prescribedMedicationsRequesterPractitioners, isAppointmentReadOnly, expandedIds, visit, userTimezone]
+    [
+      chartFields?.prescribedMedicationsRequesterPractitioners,
+      isAppointmentReadOnly,
+      expandedIds,
+      visit,
+      userTimezone,
+      updateStatement,
+      toggleTaking,
+    ]
   );
 
   return (
@@ -300,7 +505,7 @@ export const PrescriptionTable: FC = () => {
               columns={columns}
               getRowId={(row) => row.resourceId!}
               aria-label="Ordered prescriptions"
-              // The directions under each name make rows taller.
+              // The directions under each name, and a note being written, make rows taller.
               rowHeight="auto"
               initialState={{ pagination: { paginationModel: { pageSize: 10 } } }}
               autoHeight
