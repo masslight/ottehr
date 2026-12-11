@@ -220,6 +220,12 @@ describe('IV Therapy Or IV Catheter form', () => {
       expect(family.capturesSide).toBeFalsy();
       const shot = { administrations: [{ route: 'IM/SC', drug: 'Ceftriaxone' }] };
       expect(suggestedCodes(evaluate(shot, name)).map((line) => line.code)).toEqual(['96372']);
+      // Catheter answers left from switching the procedure type don't count here.
+      const leftover = evaluate({ ...CATHETER, removalTime: '10:00', ...shot }, name);
+      expect(suggestedCodes(leftover).map((line) => line.code)).toEqual(['96372']);
+      expect(leftover.findings.map((finding) => finding.message)).not.toContain(
+        'Record whether the catheter tip was intact.'
+      );
       // No catheter site to fall back on: an IV row's own access site turns orange.
       const rows = family.fields[0];
       const site = rows.kind === 'rows' ? rows.fields.find((field) => field.key === 'site')! : undefined;

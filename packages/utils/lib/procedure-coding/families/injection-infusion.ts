@@ -827,4 +827,8 @@ export const imInjectionFamily: ProcedureFamilyModel<InjectionInfusionCode> = {
     },
   ],
   codes: injectionInfusionFamily.codes.filter((code) => code !== INJECTION_INFUSION_CODES.VenousAccess),
+  // Catheter answers left from another procedure type are not this note's.
+  suggest: (facts, input) => injectionInfusionFamily.suggest({ administrations: facts.administrations }, input),
+  documentationChecklist: (facts) =>
+    injectionInfusionFamily.documentationChecklist?.({ administrations: facts.administrations }) ?? [],
 };
