@@ -181,4 +181,59 @@ describe('procedure quick pick data transformations', () => {
       otherSuppliesUsed: 'custom dressing',
     });
   });
+
+  it('keeps a nebulizer quick pick to the device, driver and flow of each treatment', () => {
+    const saved = buildProcedureQuickPick(
+      {
+        structuredFacts: {
+          context: 'acute obstruction',
+          count: 1,
+          beforeSpo2: 91,
+          beforeBreathSounds: ['expiratory wheezes'],
+          treatments: [
+            {
+              medicationOrderId: 'order-1',
+              medication: 'albuterol 2.5 mg',
+              device: 'mask',
+              driver: 'oxygen',
+              flow: 8,
+              start: '19:05',
+              stop: '19:15',
+            },
+          ],
+          reassessments: [{ spo2: 93 }],
+          afterSpo2: 96,
+          response: 'improved',
+          sideEffects: ['tremor'],
+          deviceTeaching: 'MDI with spacer',
+        },
+      },
+      'Albuterol neb',
+      'Nebulizer Treatment',
+      undefined
+    );
+    expect(saved.structuredFacts).toEqual({
+      context: 'acute obstruction',
+      count: 1,
+      treatments: [{ device: 'mask', driver: 'oxygen', flow: 8 }],
+      deviceTeaching: 'MDI with spacer',
+    });
+
+    // Applying it fills the treatment already on the form without touching its linked medication.
+    const target: ProcedurePageState = {
+      structuredFacts: {
+        treatments: [{ medicationOrderId: 'order-2', medication: 'ipratropium 0.5 mg / albuterol 3 mg' }],
+      },
+    };
+    applyProcedureQuickPick(target, saved, 'Nebulizer Treatment');
+    expect(target.structuredFacts?.treatments).toEqual([
+      {
+        medicationOrderId: 'order-2',
+        medication: 'ipratropium 0.5 mg / albuterol 3 mg',
+        device: 'mask',
+        driver: 'oxygen',
+        flow: 8,
+      },
+    ]);
+  });
 });

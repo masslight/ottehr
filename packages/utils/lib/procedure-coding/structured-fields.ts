@@ -1,7 +1,8 @@
 import type { ProcedureFactsInput } from './model.types';
 
 export type StructuredValue = string | number | boolean | undefined;
-export type StructuredRow = Record<string, StructuredValue>;
+/** One row of a repeating group: scalar answers plus multi-pick lists; rows never nest. */
+export type StructuredRow = Record<string, StructuredValue | string[]>;
 
 export interface StructuredFacts {
   [key: string]: StructuredValue | StructuredRow[] | string[];
@@ -56,7 +57,7 @@ export interface RowsCodingField extends CodingFieldBase {
   kind: 'rows';
   /** Singular name of one row: the group header says "Wounds", a row says "Wound 1". */
   rowLabel: string;
-  fields: readonly ScalarCodingField[];
+  fields: readonly FlatCodingField[];
   defaultValue?: never;
 }
 
@@ -148,7 +149,7 @@ export function readRows(facts: StructuredFacts, key: string): StructuredRow[] {
   return Array.isArray(rows) ? rows.filter((row): row is StructuredRow => typeof row === 'object') : [];
 }
 
-export function readStrings(facts: StructuredFacts, key: string): string[] {
+export function readStrings(facts: StructuredFacts | StructuredRow, key: string): string[] {
   const values = facts[key];
   return Array.isArray(values) ? values.filter((item): item is string => typeof item === 'string') : [];
 }
@@ -169,7 +170,12 @@ export function isStructuredFacts(value: unknown): value is StructuredFacts {
           (v.every((item) => typeof item === 'string') ||
             v.every(
               (row) =>
-                row !== null && typeof row === 'object' && !Array.isArray(row) && Object.values(row).every(scalar)
+                row !== null &&
+                typeof row === 'object' &&
+                !Array.isArray(row) &&
+                Object.values(row).every(
+                  (cell) => scalar(cell) || (Array.isArray(cell) && cell.every((item) => typeof item === 'string'))
+                )
             )))
     )
   );

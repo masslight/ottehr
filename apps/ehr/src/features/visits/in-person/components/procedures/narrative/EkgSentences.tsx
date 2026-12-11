@@ -1,4 +1,3 @@
-import { otherColors } from '@ehrTheme/colors';
 import { Box, Button, InputBase, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { FC, useMemo, useRef, useState } from 'react';
 import { SuggestedSentences } from 'src/components/SuggestedSentences';
@@ -23,6 +22,7 @@ import { ProcedureFamilyModel } from 'utils/lib/procedure-coding/model.types';
 import { readNumber, StructuredFacts } from 'utils/lib/procedure-coding/structured-fields';
 import { CodingFieldSentences } from './CodingFieldSentences';
 import { Sentence } from './InlineBlanks';
+import { ReminderBox } from './ReminderBox';
 
 const TILE_LINE = '#dfe5e9';
 const TILE_EMPTY = '#ed6c02';
@@ -241,39 +241,23 @@ const EkgReminders: FC<InterpretationProps> = ({ facts, update }) => {
   const reminders = ekgReminders(facts);
   if (!reminders.length) return null;
   return (
-    <Box
-      sx={{
-        borderLeft: 4,
-        borderColor: 'warning.main',
-        backgroundColor: '#FFF4E5',
-        color: otherColors.warningText,
-        borderRadius: 1,
-        px: 1.5,
-        py: 1,
-        fontSize: 13,
-      }}
-      data-testid={dataTestIds.documentProcedurePage.ekgReminders}
-    >
-      <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Check the interpretation</Typography>
-      <Box component="ul" sx={{ m: 0, pl: 2.25 }}>
-        {reminders.map((reminder) => (
-          <li key={reminder.message}>
-            {reminder.message}
-            {reminder.fixes.map((fix) => (
-              <Button
-                key={fix.label}
-                size="small"
-                onClick={() => update({ ...facts, ...fix.apply })}
-                sx={{ ml: 1, p: 0, minWidth: 0, fontSize: 13, textTransform: 'none', textDecoration: 'underline' }}
-              >
-                {fix.label}
-              </Button>
-            ))}
-          </li>
-        ))}
-      </Box>
-      <Typography sx={{ fontSize: 13 }}>You can still save; this is a reminder, not a block.</Typography>
-    </Box>
+    <ReminderBox title="Check the interpretation" dataTestId={dataTestIds.documentProcedurePage.ekgReminders}>
+      {reminders.map((reminder) => (
+        <li key={reminder.message}>
+          {reminder.message}
+          {reminder.fixes.map((fix) => (
+            <Button
+              key={fix.label}
+              size="small"
+              onClick={() => update({ ...facts, ...fix.apply })}
+              sx={{ ml: 1, p: 0, minWidth: 0, fontSize: 13, textTransform: 'none', textDecoration: 'underline' }}
+            >
+              {fix.label}
+            </Button>
+          ))}
+        </li>
+      ))}
+    </ReminderBox>
   );
 };
 
