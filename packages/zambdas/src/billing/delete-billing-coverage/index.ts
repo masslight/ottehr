@@ -46,7 +46,8 @@ async function performEffect(oystehr: Oystehr, params: DeleteBillingCoveragePara
 
   const subscriberRef = coverage.subscriber?.reference;
   if (subscriberRef?.startsWith('RelatedPerson/')) {
-    requests.push({ method: 'DELETE', url: subscriberRef });
+    const subscriberId = subscriberRef.slice('RelatedPerson/'.length);
+    requests.push({ method: 'DELETE', url: `RelatedPerson/${subscriberId}` });
   }
 
   await oystehr.fhir.transaction<BillingFhirResource>({ requests });

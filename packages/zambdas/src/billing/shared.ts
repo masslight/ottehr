@@ -2103,14 +2103,17 @@ export function procedureCodesToPropertyGroups(
   }));
 }
 
+/** What an ERA posts, and what tagEraResources tags: listed so the tagging zambda's role can be derived from it. */
+export type EraResource = PaymentReconciliation | Provenance | ClaimResponse;
+
 export async function tagEraResources({
   oystehr,
   resources,
 }: {
   oystehr: Oystehr;
-  resources: FhirResource[];
+  resources: EraResource[];
 }): Promise<number> {
-  const untagged = new Map<string, FhirResource>();
+  const untagged = new Map<string, EraResource>();
   for (const resource of resources) {
     if (!resource.id || hasTag(resource, BILLING_RESOURCE_TAG.system, BILLING_RESOURCE_TAG.code)) continue;
     untagged.set(`${resource.resourceType}/${resource.id}`, resource);
