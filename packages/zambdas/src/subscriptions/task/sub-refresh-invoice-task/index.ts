@@ -1,14 +1,13 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { CandidApi, CandidApiClient } from 'candidhealth';
-import { InventoryRecord, InvoiceItemizationResponse } from 'candidhealth/api/resources/patientAr/resources/v1';
+import { InvoiceItemizationResponse } from 'candidhealth/api/resources/patientAr/resources/v1';
 import { Operation } from 'fast-json-patch';
-import { Encounter, Task, TaskOutput } from 'fhir/r4b';
-import { DateTime } from 'luxon';
+import { Task, TaskOutput } from 'fhir/r4b';
 import { RcmTaskCodings } from 'utils/lib/fhir/constants';
-import { getStartTimeFromEncounterStatusHistory, patchWithOptimisticLock } from 'utils/lib/fhir/helpers';
+import { patchWithOptimisticLock } from 'utils/lib/fhir/helpers';
 import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
-import { findClaimsBy, getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
+import { getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
 import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import {
   createInvoiceTaskInput,
@@ -18,10 +17,11 @@ import {
   getLatestTaskOutput,
   mapDisplayToInvoiceTaskStatus,
 } from 'utils/lib/helpers/tasks/invoices-tasks';
+import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { InvoiceTaskInput, ZERO_BALANCE_BUSINESS_STATUS } from 'utils/lib/types/api/invoicing.types';
 import { SearchBillingPatientARClaimsResponse } from 'utils/lib/types/data/billing/billing.types';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
-import { getCandidEncounterIdFromEncounter } from '../../../shared/candid';
+import { sendWarning } from '../../../shared/errors';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { getStripeClient } from '../../../shared/stripeIntegration';
@@ -33,7 +33,7 @@ let m2mToken: string;
 const ZAMBDA_NAME = 'sub-refresh-invoice-task';
 
 interface RefreshedInvoiceData {
-  finalizationDateIso: string;
+  finalizationDateIso?: string;
   claimId?: string;
   amountCents?: number;
 }
@@ -55,11 +55,18 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       refreshed = await getBillingRefreshData(oystehr, task);
     } else {
       const candid = await getOrCreateCandidApiClient(oystehr, secrets);
-      refreshed = await getCandidRefreshData({
-        oystehr,
-        candid,
-        taskId,
-      });
+
+      if (!invoiceTaskInput.claimId) {
+        sendWarning(
+          'Candid invoice task has no claim id and cannot be refreshed',
+          getSecret(SecretsKeys.ENVIRONMENT, secrets),
+          {
+            taskId,
+          }
+        );
+      }
+
+      refreshed = await getCandidRefreshData(candid, invoiceTaskInput.claimId);
     }
 
     if (refreshed) {
@@ -123,7 +130,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       };
     }
 
-    const missingRecordLabel = source === 'ottehr-billing' ? 'patient AR claim' : 'Candid inventory record';
+    const missingRecordLabel = source === 'ottehr-billing' ? 'patient AR claim' : 'Candid claim';
     const notUpdatedMessage = `Task was not updated because no ${missingRecordLabel} was found for the task.`;
     console.warn(notUpdatedMessage);
     await oystehr.fhir.patch({
@@ -241,62 +248,28 @@ async function getBillingRefreshData(oystehr: Oystehr, task: Task): Promise<Refr
   };
 }
 
-async function getCandidRefreshData(params: {
-  oystehr: Oystehr;
-  candid: CandidApiClient;
-  taskId: string;
-}): Promise<RefreshedInvoiceData | undefined> {
-  const { oystehr, candid, taskId } = params;
-  const inventoryRecord = await getCandidInventoryRecordForTask(oystehr, candid, taskId);
-  if (!inventoryRecord) return undefined;
+async function getCandidRefreshData(
+  candid: CandidApiClient,
+  claimId: string | undefined
+): Promise<RefreshedInvoiceData | undefined> {
+  if (!claimId) {
+    console.warn('Candid-sourced task has no claim id');
+    return undefined;
+  }
 
-  console.log(`Found inventory record for task, ${JSON.stringify(inventoryRecord)}`);
-  const itemization = await getItemizationForClaim(candid, inventoryRecord.claimId);
-  if (itemization) console.log(`Found itemization for claim`);
+  const itemization = await getItemizationForClaim(candid, claimId);
+
+  if (!itemization) {
+    console.warn(`Candid returned no itemization for claim ${claimId}`);
+    return undefined;
+  }
+
+  console.log(`Found itemization for claim ${claimId}`);
 
   return {
-    finalizationDateIso: inventoryRecord.timestamp.toISOString(),
-    claimId: inventoryRecord.claimId.toString(),
-    amountCents: itemization?.patientBalanceCents,
+    claimId,
+    amountCents: itemization.patientBalanceCents,
   };
-}
-
-async function getCandidInventoryRecordForTask(
-  oystehr: Oystehr,
-  candid: CandidApiClient,
-  taskId: string
-): Promise<InventoryRecord | undefined> {
-  const resources = (
-    await oystehr.fhir.search({
-      resourceType: 'Task',
-      params: [
-        {
-          name: '_id',
-          value: taskId,
-        },
-        {
-          name: '_include',
-          value: 'Task:encounter',
-        },
-      ],
-    })
-  ).unbundle();
-  const encounter = resources.find((res) => res.resourceType === 'Encounter') as Encounter | undefined;
-  if (encounter) {
-    const candidEncounterId = getCandidEncounterIdFromEncounter(encounter);
-    const startFromIso = getStartTimeFromEncounterStatusHistory(encounter);
-    const startFromDate = startFromIso ? DateTime.fromISO(startFromIso) : undefined;
-    if (candidEncounterId && startFromDate && startFromDate.isValid) {
-      return (
-        await findClaimsBy({
-          candid,
-          candidEncountersIds: [candidEncounterId],
-          since: startFromDate,
-        })
-      )?.find((record) => record.encounterId === candidEncounterId);
-    }
-  }
-  return undefined;
 }
 
 async function getItemizationForClaim(
