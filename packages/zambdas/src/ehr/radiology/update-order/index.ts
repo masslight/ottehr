@@ -4,6 +4,7 @@ import { Extension, Procedure, ServiceRequest, Task } from 'fhir/r4b';
 import { FHIR_EXTENSION } from 'utils/lib/fhir/constants';
 import { getExtension } from 'utils/lib/fhir/helpers';
 import { SERVICE_REQUEST_REQUESTED_TIME_EXTENSION_URL } from 'utils/lib/fhir/radiology';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getPatchOperationToUpdateExtension } from 'utils/lib/fhir/resourcePatch';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { UpdateRadiologyOrderZambdaInput, UpdateRadiologyOrderZambdaOutput } from 'utils/lib/types/api/radiology';
@@ -13,6 +14,7 @@ import { makeCptModifierExtension } from '../../../shared/candid';
 import { isRadiologyOrderReviewed, savePerformedBy } from '../../../shared/radiology';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../easy-chart-shared/visit-lock';
 import { buildRadiologyOrderContent, ValidatedCPTCode } from '../create-order';
 import {
   validateCPTCode,
@@ -66,6 +68,9 @@ async function performEffect(
   });
   console.groupEnd();
   console.debug('Service request fetched successfully');
+
+  const encounterId = getIdFromReference(serviceRequest.encounter?.reference);
+  if (encounterId) await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
 
   switch (update.type) {
     case 'content':

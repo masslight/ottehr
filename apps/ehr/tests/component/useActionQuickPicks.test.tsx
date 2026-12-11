@@ -34,6 +34,10 @@ vi.mock('../../src/features/visits/shared/utils/appointment-accessibility.helper
     getAppointmentAccessibilityData(props),
 }));
 
+vi.mock('../../src/features/visits/shared/hooks/useAssignedProvider', () => ({
+  useAssignedProviderForEncounter: () => ({ isAssignedProviderStale: false }),
+}));
+
 vi.mock('../../src/hooks/useEvolveUser', () => ({
   default: () => ({ hasRole: () => hasStaffRole }),
 }));

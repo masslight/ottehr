@@ -108,9 +108,9 @@ export const useProgressNoteSigning = (): ProgressNoteSigning => {
   const approvalStatus = getSupervisorApprovalStatus(appointment, encounter);
   const completed = useMemo(() => {
     return isFollowup
-      ? appointmentAccessibility.isAppointmentReadOnly
-      : appointmentAccessibility.isAppointmentReadOnly || approvalStatus === 'waiting-for-approval';
-  }, [appointmentAccessibility.isAppointmentReadOnly, isFollowup, approvalStatus]);
+      ? appointmentAccessibility.isVisitSignedLocked
+      : appointmentAccessibility.isVisitSignedLocked || approvalStatus === 'waiting-for-approval';
+  }, [appointmentAccessibility.isVisitSignedLocked, isFollowup, approvalStatus]);
 
   const permissionMessages = useMemo(() => {
     if (completed) {

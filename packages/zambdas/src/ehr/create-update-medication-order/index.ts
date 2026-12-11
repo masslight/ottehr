@@ -57,6 +57,7 @@ import { makeNursingOrderTransactionRequests } from '../../shared/nursing-orders
 import { getMyPractitionerId } from '../../shared/practitioners';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
+import { assertVisitAllowsOrders } from '../easy-chart-shared/visit-lock';
 import {
   createMedicationAdministrationResource,
   createMedicationRequest,
@@ -107,8 +108,12 @@ async function performEffect(
   practitionerIdCalledZambda: string
 ): Promise<any> {
   const { orderId, newStatus, orderData } = params;
+  if (!orderId && orderData?.encounterId) {
+    await assertVisitAllowsOrders(oystehr, orderData.encounterId, ZAMBDA_NAME);
+  }
   if (orderId && orderData && newStatus !== 'cancelled') {
     const orderResources = await getOrderResources(oystehr, orderId);
+    await assertStoredOrderVisitAllowsOrders(oystehr, orderResources.medicationAdministration, orderData.encounterId);
     // Captured before updateOrder writes the new status, so the vitals re-check can tell a real
     // transition into "administered" from a re-save of an already-administered order.
     const previousStatus = mapFhirToOrderStatus(orderResources.medicationAdministration);
@@ -141,6 +146,9 @@ async function performEffect(
     };
   } else if (orderId && newStatus) {
     const orderResources = await getOrderResources(oystehr, orderId);
+    if (newStatus !== 'cancelled') {
+      await assertStoredOrderVisitAllowsOrders(oystehr, orderResources.medicationAdministration);
+    }
     const { retainedCptCodes, billingReviewRequired } = await changeOrderStatus(
       oystehr,
       billingOystehr,
@@ -179,6 +187,19 @@ async function performEffect(
     };
   }
   return { message: 'No action was made because no orderId or orderData was provided' };
+}
+
+async function assertStoredOrderVisitAllowsOrders(
+  oystehr: Oystehr,
+  medicationAdministration: MedicationAdministration,
+  requestedEncounterId?: string
+): Promise<void> {
+  const storedEncounterId = getEncounterIdFromMA(medicationAdministration);
+  if (storedEncounterId && requestedEncounterId && requestedEncounterId !== storedEncounterId) {
+    throw INVALID_INPUT_ERROR("The order belongs to a different visit, so it can't be moved to another encounter");
+  }
+  const encounterId = storedEncounterId ?? requestedEncounterId;
+  if (encounterId) await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
 }
 
 async function updateOrder(

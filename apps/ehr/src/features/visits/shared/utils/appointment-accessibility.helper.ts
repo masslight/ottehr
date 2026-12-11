@@ -3,7 +3,7 @@ import { EvolveUser } from 'src/hooks/useEvolveUser';
 import { EncounterVisitType, getEncounterVisitType } from 'utils/lib/fhir/encounter';
 import { allLicensesForPractitioner } from 'utils/lib/fhir/helpers';
 import { checkEncounterHasPractitioner } from 'utils/lib/fhir/patient';
-import { isVisitChartLocked } from 'utils/lib/fhir/visit-lock';
+import { isVisitChartLocked, isVisitReadOnly } from 'utils/lib/fhir/visit-lock';
 import { PractitionerLicense } from 'utils/lib/types/api/practitioner.types';
 import { StateType } from 'utils/lib/types/common';
 
@@ -12,6 +12,7 @@ export type GetAppointmentAccessibilityDataProps = {
   encounter: Encounter;
   appointment?: Appointment;
   user?: EvolveUser;
+  isAssignedProviderStale?: boolean;
 };
 
 export type GetAppointmentAccessibilityDataResult = {
@@ -21,6 +22,7 @@ export type GetAppointmentAccessibilityDataResult = {
   isPractitionerLicensedInState: boolean;
   isEncounterAssignedToCurrentPractitioner: boolean;
   isAppointmentReadOnly: boolean;
+  isVisitSignedLocked: boolean;
   visitType: EncounterVisitType;
 };
 
@@ -29,6 +31,7 @@ export const getAppointmentAccessibilityData = ({
   encounter,
   appointment,
   user,
+  isAssignedProviderStale,
 }: GetAppointmentAccessibilityDataProps): GetAppointmentAccessibilityDataResult => {
   const allLicenses = user?.profileResource && allLicensesForPractitioner(user.profileResource);
   const licensedPractitionerStates = allLicenses?.map((item) => item.state);
@@ -46,7 +49,8 @@ export const getAppointmentAccessibilityData = ({
     state,
     isPractitionerLicensedInState,
     isEncounterAssignedToCurrentPractitioner,
-    isAppointmentReadOnly: isVisitChartLocked(encounter, appointment),
+    isAppointmentReadOnly: isVisitReadOnly(encounter, appointment, isAssignedProviderStale),
+    isVisitSignedLocked: isVisitChartLocked(encounter, appointment),
     visitType: getEncounterVisitType(encounter),
   };
 };

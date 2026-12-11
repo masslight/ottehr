@@ -115,6 +115,9 @@ vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store',
     resources: { encounter: { id: 'enc-med-test' }, location: { id: 'loc-a', name: 'Main Street' } },
   }),
 }));
+vi.mock('../../src/features/visits/shared/hooks/useAssignedProvider', () => ({
+  useAssignedProvider: () => ({ isAssignedProviderStale: false }),
+}));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehr: {}, oystehrZambda: {} }) }));
 vi.mock('../../src/hooks/useEvolveUser', () => ({ default: () => ({ hasRole: () => false }) }));
 vi.mock('../../src/hooks/useMergedQuickPicks', () => ({

@@ -1,5 +1,6 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { ServiceRequest, Task } from 'fhir/r4b';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { UpdateNursingOrderInputValidated } from 'utils/lib/types/data/orders/types';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -7,6 +8,7 @@ import { makeNursingOrderStatusChangeRequests } from '../../shared/nursing-order
 import { getMyPractitionerId } from '../../shared/practitioners';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
+import { assertVisitAllowsOrders } from '../easy-chart-shared/visit-lock';
 import { validateRequestParameters } from './validateRequestParameters';
 
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
@@ -84,6 +86,11 @@ export const index = wrapHandler('update-nursing-order', async (input: ZambdaInp
     if (!targetEncounter) throw Error('Encounter not found');
     return targetEncounter;
   })();
+
+  if (action !== 'CANCEL ORDER') {
+    const encounterId = getIdFromReference(serviceRequest.encounter?.reference);
+    if (encounterId) await assertVisitAllowsOrders(oystehr, encounterId, 'update-nursing-order');
+  }
 
   const relatedTask = taskSearchResults[0];
   if (!relatedTask.id) throw Error('related Task not found');
