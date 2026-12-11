@@ -34,7 +34,8 @@
       "type": "http_auth",
       "runtime": "nodejs22.x",
       "src": "src/ehr/get-appointments/index",
-      "zip": ".dist/zips/get-appointments.zip"
+      "zip": ".dist/zips/get-appointments.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_APPOINTMENTS/id}"
     },
     "INCOMPLETE-ENCOUNTERS-REPORT": {
       "name": "incomplete-encounters-report",

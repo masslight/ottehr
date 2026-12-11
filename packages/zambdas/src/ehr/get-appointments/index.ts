@@ -44,7 +44,7 @@ import { INSURANCE_CARD_CODE, PHOTO_ID_CARD_CODE } from 'utils/lib/types/data/pa
 import { APPOINTMENT_SEARCH_TOO_BROAD_ERROR } from 'utils/lib/types/errors';
 import { isTruthy } from 'utils/lib/types/utils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
-import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { getZambdaToken } from '../../shared/auth';
 import { buildSmsRecipients, isUserRelatedPerson } from '../../shared/chat-recipients';
 import { deadlineFromContext } from '../../shared/concurrency';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -154,8 +154,6 @@ const filterAppointmentsForBoard = (
   return filtered;
 };
 
-let m2mToken: string;
-
 export const index = wrapHandler('get-appointments', async (input: ZambdaInput, context?: Context) => {
   const trackingBoardDeadline = deadlineFromContext(context, TRACKING_BOARD_RESPONSE_RESERVE_MS);
   // The tracking board polls this endpoint every 30 s per open tab, so per-invocation logging is one summary line
@@ -166,9 +164,6 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
     const now = Date.now();
     phaseMs[phase] = now - phaseStartedAt;
     phaseStartedAt = now;
-  };
-  const logSummary = (summary: Record<string, unknown>): void => {
-    console.log(`get-appointments summary ${JSON.stringify({ ...summary, ms: phaseMs })}`);
   };
 
   const validatedParameters = validateRequestParameters(input);
@@ -191,8 +186,15 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput, 
     secrets,
   } = validatedParameters;
 
-  m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const oystehr = createClinicalOystehrClient(m2mToken, secrets);
+  // Under its execution role (ZAMBDA_GET_APPOINTMENTS in config/oystehr-core/zambda-roles.json) this client can
+  // only read, and only the resource types the board is built from: a type read below has to be in that role.
+  const { token, source: tokenSource } = await getZambdaToken(input);
+  const oystehr = createClinicalOystehrClient(token, secrets);
+
+  // `auth` is the credential the FHIR reads ran under: the execution role, or the shared M2M client it falls back to.
+  const logSummary = (summary: Record<string, unknown>): void => {
+    console.log(`get-appointments summary ${JSON.stringify({ ...summary, auth: tokenSource, ms: phaseMs })}`);
+  };
 
   const requestedTimezoneRelatedResources: {
     resourceId: string;

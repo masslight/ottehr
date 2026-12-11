@@ -1,0 +1,41 @@
+{
+  "schema-version": "2025-09-25",
+  "roles": {
+    "ZAMBDA_GET_APPOINTMENTS": {
+      "name": "Zambda Get Appointments",
+      "description": "Execution role of the get-appointments zambda: read-only access to the FHIR resources the tracking board is built from.",
+      "accessPolicy": [
+        {
+          "resource": [
+            "FHIR:Appointment",
+            "FHIR:Patient",
+            "FHIR:RelatedPerson",
+            "FHIR:Person",
+            "FHIR:Encounter",
+            "FHIR:QuestionnaireResponse",
+            "FHIR:Location",
+            "FHIR:Practitioner",
+            "FHIR:HealthcareService",
+            "FHIR:DocumentReference",
+            "FHIR:Provenance",
+            "FHIR:Communication",
+            "FHIR:Basic",
+            "FHIR:ServiceRequest",
+            "FHIR:Task",
+            "FHIR:DiagnosticReport",
+            "FHIR:ActivityDefinition",
+            "FHIR:MedicationAdministration",
+            "FHIR:MedicationRequest",
+            "FHIR:DeviceRequest",
+            "FHIR:Observation"
+          ],
+          "action": [
+            "FHIR:Search",
+            "FHIR:Read"
+          ],
+          "effect": "Allow"
+        }
+      ]
+    }
+  }
+}

@@ -215,6 +215,41 @@ Example zambda spec:
 }
 ```
 
+### Execution roles
+
+By default a zambda calls Oystehr as the shared `ZAMBDAS_ADMIN` M2M client, whose credentials every zambda reads from
+its secrets. A zambda with an execution role is instead handed a token limited to that role's access policy on every
+invocation, as `accessToken` on its input (`getZambdaToken` in `packages/zambdas/src/shared/auth.ts` picks it up).
+
+Define the role next to the other zambda roles in `config/oystehr-core/zambda-roles.json`, and reference it from the
+zambda:
+
+```json
+{
+  "zambdas": {
+    "MY-ZAMBDA": {
+      "name": "my-zambda",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MY_ZAMBDA/id}"
+    }
+  }
+}
+```
+
+Generation passes the role to `oystehr_zambda` as `execution_role_id`, which requires the `oystehr` provider at version
+`0.0.26` or later. To detach a role, remove `executionRoleId` from the zambda and apply: the provider clears the role of
+a zambda that has none set.
+
+Oystehr refuses to delete a role a zambda still runs under, and Terraform by default deletes a resource that has left
+the config before it updates the resources that referenced it. So generation marks every role a zambda runs under
+`create_before_destroy`, which makes Terraform take the zambda off the role first. The role and the reference to it can
+then be removed in one apply, which is also what deploying a branch without the role over an environment that has it
+amounts to.
+
+Terraform reads that setting from state, as of the last apply that still had the role. An environment whose role was
+created before generation did this needs one apply from a config that still has the role, changes or not, before the
+role can be removed that way. Otherwise the apply fails with `This role cannot be deleted because it is used by 1
+zambda(s)`, and keeps failing, because the zambda's update waits for the delete.
+
 ## Testing
 
 ```bash
@@ -229,6 +264,7 @@ Tests cover:
 - Successful merge of unique resources
 - Unknown key rejection
 - Required resource type validation
+- Zambda execution roles
 
 ## Usage in Deploy
 

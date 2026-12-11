@@ -422,6 +422,23 @@ describe('Schema20250925 generate()', () => {
       expect(() => new Schema20250925(specs, {}, tmpDir, '/zambdas')).not.toThrow();
     });
 
+    it('resolves every zambda execution role to a committed role', async () => {
+      const specs = (await Promise.all(CONFIG_DIRS.map(readSpecFiles))).flat();
+      const schema = new Schema20250925(specs, {}, tmpDir, '/zambdas');
+      const executionRoles = Object.fromEntries(
+        Object.entries(schema.resources.zambdas)
+          .filter(([, zambda]) => zambda.executionRoleId != null)
+          .map(([key, zambda]) => [key, schema.getValue(zambda.executionRoleId, schema.resources)])
+      );
+
+      expect(executionRoles['GET-APPOINTMENTS']).toBe('${oystehr_role.ZAMBDA_GET_APPOINTMENTS.id}');
+      // A reference to a role that is not in the spec is left as written, and would reach the Zambda API as a role id.
+      const unresolved = Object.entries(executionRoles).filter(
+        ([, role]) => !/^\$\{oystehr_role\.\w+\.id\}$/.test(role)
+      );
+      expect(unresolved).toEqual([]);
+    });
+
     it('suffixes every archived canonical resource key with a version', async () => {
       const specs = await readSpecFiles('config/oystehr');
       const offenders: string[] = [];
@@ -434,6 +451,53 @@ describe('Schema20250925 generate()', () => {
         }
       }
       expect(offenders).toEqual([]);
+    });
+  });
+
+  describe('zambda execution roles', () => {
+    const generate = async (zambda: Record<string, unknown>): Promise<{ zambda: any; roles: Record<string, any> }> => {
+      const spec = {
+        'schema-version': '2025-09-25',
+        roles: {
+          MY_ROLE: { name: 'My Role', accessPolicy: [] },
+          STAFF_ROLE: { name: 'Staff', accessPolicy: [] },
+        },
+        zambdas: {
+          'MY-ZAMBDA': { name: 'my-zambda', type: 'http_auth', runtime: 'nodejs22.x', zip: 'my-zambda.zip', ...zambda },
+        },
+      };
+      await new Schema20250925([{ path: 'zambdas.json', spec }], {}, tmpDir, '/zambdas').generate();
+      const zambdas = JSON.parse(await fs.readFile(path.join(tmpDir, 'zambdas.tf.json'), 'utf8'));
+      const roles = JSON.parse(await fs.readFile(path.join(tmpDir, 'roles.tf.json'), 'utf8'));
+      return { zambda: zambdas.resource.oystehr_zambda['MY-ZAMBDA'], roles: roles.resource.oystehr_role };
+    };
+    const generateZambda = async (zambda: Record<string, unknown>): Promise<any> => (await generate(zambda)).zambda;
+
+    it('gives the zambda the role its executionRoleId references', async () => {
+      const zambda = await generateZambda({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
+
+      expect(zambda.execution_role_id).toBe('${oystehr_role.MY_ROLE.id}');
+    });
+
+    // The provider clears the role of a zambda whose execution_role_id is not set.
+    it('sets no role on a zambda without an executionRoleId', async () => {
+      const zambda = await generateZambda({});
+
+      expect(zambda).not.toHaveProperty('execution_role_id');
+    });
+
+    // Without it Terraform deletes a removed role before it takes the zambda off the role, and Oystehr refuses.
+    it('makes a role a zambda runs under create_before_destroy, so both can be removed in one apply', async () => {
+      const { roles } = await generate({ executionRoleId: '#{ref/roles/MY_ROLE/id}' });
+
+      expect(roles.MY_ROLE.lifecycle).toEqual({ create_before_destroy: true });
+      expect(roles.STAFF_ROLE).not.toHaveProperty('lifecycle');
+    });
+
+    it('leaves roles as they were when no zambda runs under one', async () => {
+      const { roles } = await generate({});
+
+      expect(roles.MY_ROLE).not.toHaveProperty('lifecycle');
     });
   });
 
