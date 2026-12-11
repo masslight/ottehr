@@ -233,6 +233,15 @@ describe('IV Therapy Or IV Catheter form', () => {
       'Injections & Infusions: Intravenous (IV) Catheter Placement',
     ])
       expect(suggestedCodes(evaluate({}, name)).map((line) => line.code)).toEqual(['36000']);
+
+    // The page's anesthesia answer is not an administration row.
+    const withAnesthesia = suggestCode({
+      procedureType: 'Intravenous (IV) Catheter Placement',
+      structuredFacts: {},
+      medicationUsed: 'Local',
+      context: { completeDay: true, otherProcedures: [] },
+    } as Parameters<typeof suggestCode>[0]);
+    expect(suggestedCodes(withAnesthesia).map((line) => line.code)).toEqual(['36000']);
   });
 
   it('opens an old Removal note with its answers and still suggests no code', () => {
