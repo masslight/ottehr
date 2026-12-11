@@ -55,6 +55,7 @@ type InsuranceContainerProps = {
   appointmentId?: string;
   /** Visit-page-only: date of the visit (yyyy-MM-dd) the date picker starts on; today when absent. */
   visitDate?: string;
+  timezone?: string;
   initialEligibilityCheck?: CoverageCheckWithDetails;
   removeInProgress?: boolean;
   handleRemoveClick?: () => void;
@@ -150,6 +151,7 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
   patientId,
   appointmentId,
   visitDate,
+  timezone,
   removeInProgress,
   initialEligibilityCheck,
   handleRemoveClick,
@@ -329,20 +331,8 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
     const lastRefreshDateString = (() => {
       const dateISO = eligibilityStatus?.dateISO ?? '';
       if (dateISO) {
-        try {
-          const dt = new Date(dateISO);
-          const formattedTime = dt
-            .toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-              hour12: true,
-            })
-            .toLowerCase();
-          return `Last checked: ${dt.toLocaleDateString()} ${formattedTime}`;
-        } catch {
-          return '';
-        }
+        const dt = DateTime.fromISO(dateISO).setZone(timezone);
+        return dt.isValid ? `Last checked: ${dt.toFormat('M/d/yyyy h:mm:ss a ZZZZ', { locale: 'en-US' })}` : '';
       }
       return '';
     })();

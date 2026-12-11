@@ -1730,6 +1730,7 @@ export default function VisitDetailsPage(): ReactElement {
                 appointmentContext={appointmentContext}
                 appointmentId={appointmentID}
                 visitDate={visitDetailsData?.dateOfService}
+                timezone={locationTimeZone}
                 renderInsuranceCardThumbnail={renderInsuranceCardThumbnail}
                 photoIdCardSlot={photoIdCardSlot}
                 confirmSave={confirmSaveWithConsentReminder}
