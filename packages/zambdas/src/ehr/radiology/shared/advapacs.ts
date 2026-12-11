@@ -22,6 +22,7 @@ export const advaPacsFetch = async (url: string, init: RequestInit): Promise<Res
   return new Promise<Response>((resolve, reject) => {
     operation.attempt(async (currentAttempt) => {
       try {
+        // zambda-permissions: covered -- callers send AdvaPACS URLs with AdvaPACS credentials from secrets
         resolve(await fetch(url, init));
       } catch (error: unknown) {
         const errorObj = error instanceof Error ? error : new Error(String(error));

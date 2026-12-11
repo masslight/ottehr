@@ -250,6 +250,44 @@ created before generation did this needs one apply from a config that still has 
 role can be removed that way. Otherwise the apply fails with `This role cannot be deleted because it is used by 1
 zambda(s)`, and keeps failing, because the zambda's update waits for the delete.
 
+A prototype in `packages/zambdas/scripts/zambda-permissions` derives the permissions a zambda's code needs by reading
+everything its handler can reach, which is what its role has to allow:
+
+```bash
+cd packages/zambdas
+npm run zambda-permissions -- GET-APPOINTMENTS --explain  # each permission, and the code it comes from
+npm run zambda-permissions -- GET-APPOINTMENTS --role     # the access policy of a role that grants them
+npm run zambda-permissions -- --check                     # what the unit tests hold every zambda to
+npm run zambda-permissions -- --all                       # how far the analysis gets across every zambda
+```
+
+It follows the resource type of a FHIR request from the SDK call back to where the type is written, through the
+helpers in between, and reads what a call to any other Oystehr service needs from the SDK's documentation, so a
+derived policy covers every service the zambda calls: Z3, Zambda, RCM, messaging, eRx and the rest. Which function a
+Zambda call invokes, and whether a presigned Z3 URL uploads or downloads, is followed back from the call's argument
+the same way; one that is only known at runtime gets `Zambda:Function:*`, or both Z3 actions. Z3 permissions are on
+`Z3:*`: a bucket's name starts with the project's ID, which a role cannot name. An
+`_include` or a chained search is granted search and read on every type FHIR lets its reference point at, and on
+every resource type (`FHIR:*`) when the reference may point at anything. A request it cannot complete is reported as
+unresolved, and the permissions of a zambda that has one are incomplete: a resource type that only exists at runtime,
+a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every request counts as the zambda's own,
+whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
+
+`--check` runs with the zambda unit tests (`packages/zambdas/test/unit/zambda-permissions-check.test.ts`), so CI runs
+it wherever it runs them. It holds a role to exactly what the code under it needs, and fails, saying what to do, when:
+
+- a zambda that has an execution role needs a permission its role does not allow. Add the permission to the role, or
+  copy the whole policy from `--role`. Nothing else catches this before deployment: the local server and the
+  integration tests use the shared M2M client, which may do anything;
+- a role allows a permission that no zambda running under it needs. Remove it from the role;
+- any zambda, with a role or without, makes a request the analyzer cannot resolve, because a role that is enough
+  and no more cannot be written for it. Write the request so its resource type and method can be read from the
+  code: a literal, or a value typed as the literals it can be. A search or read whose type really is chosen at
+  runtime says so on the line above it and is given every type: `// zambda-permissions: any-type -- <why>`;
+- any zambda sends a token to an Oystehr API with a raw `fetch`, which is unresolved too. Make the call through the
+  SDK. A request to another service with that service's own credentials is acknowledged on the line above it:
+  `// zambda-permissions: covered -- <where it goes and with whose credentials>`.
+
 ## Testing
 
 ```bash

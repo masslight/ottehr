@@ -290,6 +290,7 @@ async function runJob(oystehr: Oystehr, entry: SearchEntry, label: string): Prom
   const startedAt = Date.now();
   let jobId = '';
   try {
+    // zambda-permissions: any-type -- a report searches the type each entry carries, and the halves a split makes are data
     const handle = await oystehr.fhir.search({ resourceType: entry.resourceType, params }, { mode: 'async-bulk' });
     jobId = handle.jobId;
     const status = await oystehr.fhir.waitForAsyncJob(jobId, jobWait());
@@ -363,6 +364,7 @@ async function runSync(oystehr: Oystehr, entry: SearchEntry, label: string): Pro
   const fetchPage = async (page: number): Promise<Page> => {
     const bundle: { unbundle: () => FhirResource[]; link?: { relation?: string }[]; total?: number } = await jobSlot(
       () =>
+        // zambda-permissions: any-type -- a report searches the type each entry carries, and the halves a split makes are data
         oystehr.fhir.search({
           resourceType: entry.resourceType,
           params: [
