@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { Operation } from 'fast-json-patch';
 import {
   AllergyIntolerance,
+  Annotation,
   ClinicalImpression,
   CodeableConcept,
   Coding,
@@ -42,6 +43,7 @@ import {
   ERX_EVENT_CODE_SYSTEM,
   ERX_MEDICATION_META_TAG_CODE,
   FHIR_EXTENSION,
+  MEDICATION_STATEMENT_STATUS_PROVENANCE_CODING,
   PERFORMER_TYPE_SYSTEM,
   PRESCRIPTION_ERX_METADATA_URL,
   PRESCRIPTION_ERX_PHARMACY_ID_URL,
@@ -108,6 +110,8 @@ import {
   PATIENT_VITALS_META_SYSTEM,
   PrescribedMedicationDTO,
   PrescribedMedicationOrderDTO,
+  PrescriptionStatementDTO,
+  PrescriptionStatusChangeDTO,
   ProcedureDTO,
   REFUSAL_OF_EMS_TRANSPORT_FIELD,
   REFUSAL_OF_EMS_TRANSPORT_ID,
@@ -356,7 +360,10 @@ export function makeMedicationDTO(medication: MedicationStatement): MedicationDT
     intakeInfo: {
       dose: getMedicationDosage(medication, medication.meta?.tag?.[0].code || ''),
       date: medication.effectiveDateTime,
-      patientCouldNotConfirmDosage: medication.note?.[0]?.text === PATIENT_COULD_NOT_CONFIRM_DOSAGE_NOTE || undefined,
+      // The marker is its own note; a staff note is never read as it, whatever it says.
+      patientCouldNotConfirmDosage:
+        medication.note?.find((note) => !isPrescriptionStaffNote(note))?.text ===
+          PATIENT_COULD_NOT_CONFIRM_DOSAGE_NOTE || undefined,
       lastFilledDate: medication.extension?.find(
         (ext) => ext.url === FHIR_EXTENSION.MedicationStatement.lastFilledDate.url
       )?.valueDateTime,
@@ -387,6 +394,46 @@ const getPharmacy = (medRequest: MedicationRequest): { id?: string; name?: strin
  * without a version ("…/_history/<n>"); as `patientIdFromReference` reads a Patient's. */
 const medicationRequestIdFromReference = (reference: string | undefined): string | undefined =>
   reference?.match(/(?:^|\/)MedicationRequest\/([^/]+)(?:\/_history\/[^/]+)?$/)?.[1];
+
+const medicationStatementIdFromReference = (reference: string | undefined): string | undefined =>
+  reference?.match(/(?:^|\/)MedicationStatement\/([^/]+)(?:\/_history\/[^/]+)?$/)?.[1];
+
+/** The staff note on a prescribed medication's statement, by its marker extension. */
+export const isPrescriptionStaffNote = (note: Annotation): boolean =>
+  !!note.extension?.some((extension) => extension.url === FHIR_EXTENSION.MedicationStatement.staffNote.url);
+
+const isStatementStatusProvenance = (provenance: Provenance, statementId: string): boolean =>
+  !!provenance.activity?.coding?.some(
+    (coding) =>
+      coding.system === MEDICATION_STATEMENT_STATUS_PROVENANCE_CODING.system &&
+      coding.code === MEDICATION_STATEMENT_STATUS_PROVENANCE_CODING.code
+  ) && provenance.target.some((target) => medicationStatementIdFromReference(target.reference) === statementId);
+
+/** The statement's status, each time staff changed it (its status Provenances, oldest first) and the staff note. A
+ * status Provenance is written only with a change between active and stopped, in the same transaction, so the newest
+ * set the current status and each earlier one the other. */
+export const makePrescriptionStatementDTO = (
+  statement: MedicationStatement,
+  provenances: Provenance[] = []
+): PrescriptionStatementDTO => {
+  const status = statement.status === 'active' ? 'active' : 'stopped';
+  const changes = provenances
+    .filter((provenance) => isStatementStatusProvenance(provenance, statement.id!))
+    .sort((a, b) => (a.recorded ?? '').localeCompare(b.recorded ?? ''));
+  const statusChanges = changes.map(
+    (provenance, index): PrescriptionStatusChangeDTO => ({
+      status: (changes.length - 1 - index) % 2 === 0 ? status : status === 'active' ? 'stopped' : 'active',
+      by: provenance.agent?.[0]?.who?.display,
+      at: provenance.recorded,
+    })
+  );
+  return {
+    id: statement.id!,
+    status,
+    ...(statusChanges.length ? { statusChanges } : {}),
+    note: statement.note?.find(isPrescriptionStaffNote)?.text,
+  };
+};
 
 /** A cancel reply event's details, from its Provenance extension. */
 const makeCancelResponse = (provenance: Provenance): ErxCancelResponseDTO | undefined => {
@@ -525,11 +572,17 @@ const makePrescribedMedicationOrder = (medRequest: MedicationRequest): Prescribe
 
 export function makePrescribedMedicationDTO(
   medRequest: MedicationRequest,
-  provenances: Provenance[] = []
+  provenances: Provenance[] = [],
+  statements: MedicationStatement[] = []
 ): PrescribedMedicationDTO {
   const events = makeErxEvents(medRequest, provenances);
   const order = makePrescribedMedicationOrder(medRequest);
   const pharmacy = getPharmacy(medRequest);
+  // The eRx service makes the statement once Surescripts accepts the prescription, based on its MedicationRequest.
+  const statement = statements.find(
+    (candidate) =>
+      candidate.basedOn?.some((basedOn) => medicationRequestIdFromReference(basedOn.reference) === medRequest.id)
+  );
   return {
     resourceId: medRequest.id,
     // A compound goes by its name, or the medication's text where the service stores no contained Medication.
@@ -561,6 +614,7 @@ export function makePrescribedMedicationDTO(
       medRequest.meta?.lastUpdated,
     events,
     order,
+    ...(statement ? { statement: makePrescriptionStatementDTO(statement, provenances) } : {}),
   };
 }
 

@@ -147,6 +147,11 @@ export const FHIR_EXTENSION = {
     refills: {
       url: ottehrExtensionUrl('medication-refills'),
     },
+    /** Marks the staff note (an Annotation with its author and time) on a prescribed medication's statement, apart
+     * from the fixed-text marker note of an intake medication */
+    staffNote: {
+      url: ottehrExtensionUrl('medication-statement-staff-note'),
+    },
   },
   InsurancePlan: {
     insuranceRequirements: {
@@ -400,6 +405,8 @@ export const FHIR_ENCOUNTER_ERX_PATIENT_SYNC_TAG = {
 };
 
 export const ERX_MEDICATION_META_TAG_CODE = 'erx-medication';
+/** The eRx service's tag on the MedicationStatement it makes for an accepted prescription */
+export const PRESCRIBED_MEDICATION_META_TAG_CODE = 'prescribed-medication';
 
 export const FHIR_APPOINTMENT_TYPE_MAP: Record<string, AppointmentType> = {
   walkin: 'walk-in',
@@ -1352,6 +1359,13 @@ export const VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE = 'video-chat-waitin
 
 export const ACCIDENT_TYPE_SYSTEM = ottehrCodeSystemUrl('accident-type');
 export const ACCIDENT_STATE_EXTENSION = ottehrExtensionUrl('accident-state');
+
+/** The Provenance Ottehr writes when staff mark a medication statement active or inactive: its agent is who did it. */
+export const MEDICATION_STATEMENT_STATUS_PROVENANCE_CODING: Coding = {
+  system: ottehrCodeSystemUrl('medication-statement-status'),
+  code: 'status-changed',
+  display: 'Status changed',
+};
 
 export const PROVENANCE_FAX_SYSTEM = ottehrCodeSystemUrl('faxes');
 export const PROVENANCE_FAX_ACTIVITY_CODES = {

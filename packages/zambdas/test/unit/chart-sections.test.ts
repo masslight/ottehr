@@ -281,9 +281,10 @@ describe('chart sections — golden fixture', () => {
       }).toEqual({
         // The visit note is one call: the chart searches and the seen-before check in six concurrent batches;
         // the AI note's provider is one of the participants the same wave read, so there is no follow-up lookup.
+        // 34 searches: the plan's MedicationStatement search carries Taking and Notes for each eRx prescription.
         fhirHttpRequests: 6,
-        fhirSearches: 33,
-        batchSizes: [6, 6, 6, 6, 6, 3],
+        fhirSearches: 34,
+        batchSizes: [6, 6, 6, 6, 6, 4],
       });
       expect(Math.max(...batches.map((b) => b.urls.length))).toBeLessThanOrEqual(CHART_BATCH_TARGET_CONCURRENCY);
       expect(searches).toEqual([]);

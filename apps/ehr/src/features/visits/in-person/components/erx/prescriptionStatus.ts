@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon';
+import { prescriptionFrequency } from 'utils/lib/helpers/medications/prescription-suggestions';
 import { ErxEventDTO, PrescribedMedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { PharmacySearchResult } from 'utils/lib/types/api/erx-search.types';
 import {
@@ -156,11 +157,70 @@ export const prescriptionRefills = (prescription: PrescribedMedicationDTO): numb
   return fills === undefined ? undefined : fills - 1;
 };
 
+/** As needed by the frequency blank the directions were written from, else by the directions' own words. */
+export const isPrescriptionAsNeeded = (prescription: PrescribedMedicationDTO): boolean => {
+  const frequency = prescriptionFrequency(prescription.order?.metadata?.frequency);
+  return frequency ? frequency.asNeeded : /\bas needed\b|\bprn\b/i.test(prescription.instructions ?? '');
+};
+
+/** When the supply runs out: the send date plus the days' supply of every fill, in the browser's timezone. None
+ * without a days' supply. For an as-needed order it is the earliest the supply could run out. */
+export const supplyEndDate = (prescription: PrescribedMedicationDTO): DateTime | undefined => {
+  const days = prescription.order?.daysSupply;
+  const fills = prescriptionFills(prescription);
+  if (!prescription.sent || !days || fills === undefined) return undefined;
+  return DateTime.fromISO(prescription.sent)
+    .toLocal()
+    .plus({ days: days * fills });
+};
+
+export const CANCELLED_ALWAYS_INACTIVE = 'A cancelled prescription is always inactive';
 export const REPLACED_BY_CHANGE = 'Replaced by an approved change request';
+export const STATEMENT_NOT_YET = 'Available once Surescripts accepts the prescription';
+export const NEVER_REACHED_PHARMACY = "The prescription didn't reach the pharmacy";
 
 /** The eRx service marks the original "changeapproved" when it sends the approval that discontinues it. */
 const isReplacedByChange = (prescription: PrescribedMedicationDTO): boolean =>
   !!prescription.events?.some((event) => event.code === 'changeapproved');
+
+/** Whether the patient is taking it: its statement's status, Inactive for a prescription the pharmacy stopped (a
+ * cancelled one, or one an approved change request replaced) whatever the statement says, or never received (Error),
+ * and why the chip can't be switched when it can't. Nothing else turns Inactive on its own. */
+export const prescriptionTakingView = (
+  prescription: PrescribedMedicationDTO
+): { taking: boolean; unavailable?: string } => {
+  if (prescription.status === 'cancelled') return { taking: false, unavailable: CANCELLED_ALWAYS_INACTIVE };
+  if (isReplacedByChange(prescription)) return { taking: false, unavailable: REPLACED_BY_CHANGE };
+  // Error: Surescripts never accepts it, so it never gets a statement.
+  if (prescription.status === 'stopped') return { taking: false, unavailable: NEVER_REACHED_PHARMACY };
+  if (!prescription.statement) return { taking: true, unavailable: STATEMENT_NOT_YET };
+  return { taking: prescription.statement.status === 'active' };
+};
+
+export const SUPPLY_RAN_OUT = 'The supply ran out and the prescription is still marked Active';
+
+const DISPENSE_EVENT_CODES = ['dispensed', 'partiallydispensed', 'notdispensed'];
+
+/** The Supply ends cell: the date, in orange only when it has passed and the patient is still marked as taking a
+ * scheduled order; grey for an as-needed order (the earliest it could run out), once Inactive, or when the pharmacy's
+ * latest fill report is "Not dispensed" (the patient never got the supply). None before Surescripts accepts it
+ * (Sending or Error), since the pharmacy may never have received it. */
+export const supplyEndsView = (
+  prescription: PrescribedMedicationDTO,
+  now = DateTime.local()
+): { date?: string; tone: 'normal' | 'quiet' | 'ranOut'; asNeeded: boolean; notDispensed: boolean } => {
+  const end = supplyEndDate(prescription);
+  const asNeeded = isPrescriptionAsNeeded(prescription);
+  const notDispensed =
+    latestEvent(prescription, (event) => DISPENSE_EVENT_CODES.includes(event.code))?.code === 'notdispensed';
+  const taking = prescriptionTakingView(prescription);
+  if (!end || taking.unavailable === STATEMENT_NOT_YET || taking.unavailable === NEVER_REACHED_PHARMACY) {
+    return { tone: 'quiet', asNeeded, notDispensed };
+  }
+  const date = end.toFormat('MM/dd/yyyy');
+  if (asNeeded || notDispensed || !taking.taking) return { date, tone: 'quiet', asNeeded, notDispensed };
+  return { date, tone: end < now ? 'ranOut' : 'normal', asNeeded, notDispensed };
+};
 
 /** The eRx service cancels only an active prescription, and only once: never after any earlier request. */
 export const isPrescriptionCancellable = (prescription: PrescribedMedicationDTO): boolean =>
