@@ -1,4 +1,5 @@
 import { renderHook } from '@testing-library/react';
+import { DateTime } from 'luxon';
 import { describe, expect, it, vi } from 'vitest';
 
 // The original prescription's visit (March) has a weight; a later visit (June) has a newer one.
@@ -23,13 +24,14 @@ vi.mock('../../src/features/visits/shared/hooks/useVisitNote', () => ({
   useVisitNote: () => ({ data: undefined }),
 }));
 
-import { useVisitHeight, useVisitWeight } from '../../src/features/visits/in-person/components/erx/useVisitWeight';
+import { useErxPatientData } from '../../src/features/visits/in-person/components/erx/erxPatientData';
 
 describe('eRx height and weight sent with an order or approval', () => {
-  it("is the patient's latest from any visit, with its date, even a visit after the given one", () => {
-    const { result: weight } = renderHook(() => useVisitWeight('enc-march'));
-    expect(weight.current).toEqual({ kg: 16, takenAt: '2026-06-10T10:00:00.000Z', thisVisit: false });
-    const { result: height } = renderHook(() => useVisitHeight('enc-march'));
-    expect(height.current).toEqual({ cm: 98, takenAt: '2026-06-10T10:00:00.000Z' });
+  it("is the patient's latest from any visit, with its date, even a visit after this one", () => {
+    const { result } = renderHook(() => useErxPatientData());
+    expect(result.current.vitals).toEqual({
+      height: { value: 98, unit: 'cm', measuredDate: DateTime.fromISO(juneHeight.lastUpdated).toLocal().toISODate() },
+      weight: { value: 16, unit: 'kg', measuredDate: DateTime.fromISO(june.lastUpdated).toLocal().toISODate() },
+    });
   });
 });

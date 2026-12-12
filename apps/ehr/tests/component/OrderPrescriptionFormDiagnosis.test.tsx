@@ -22,9 +22,10 @@ const mocks = vi.hoisted(() => ({
   saveChartData: vi.fn(),
   setPartialChartData: vi.fn(),
   chartDiagnoses: [] as { code: string; display: string; isPrimary?: boolean }[],
-  weight: undefined as { kg: number; takenAt?: string; thisVisit: boolean } | undefined,
+  weight: undefined as { kg: number; takenAt?: string } | undefined,
   height: undefined as { cm: number; takenAt?: string } | undefined,
   allergies: undefined as { name: string; adverseEvent: 'Allergy to substance'; source: 'Clinician' }[] | undefined,
+  failed: undefined as string | undefined,
 }));
 
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
@@ -74,14 +75,17 @@ vi.mock('../../src/features/visits/shared/components/review-tab/components/Aller
 vi.mock('../../src/features/visits/shared/components/review-tab/components/MedicationsContainer', () => ({
   MedicationsContainer: () => null,
 }));
-vi.mock('../../src/features/visits/in-person/components/erx/useVisitWeight', () => ({
-  useVisitWeight: () => mocks.weight,
-  useVisitHeight: () => mocks.height,
-  useVisitAllergies: () => mocks.allergies,
-  useErxSendDataLoading: () => false,
-  useErxSendDataFailed: () => undefined,
-  useVisitVitalsLoad: () => undefined,
-}));
+vi.mock('../../src/features/visits/in-person/components/erx/erxPatientData', async () => {
+  const { prescriptionVitals } = await import('../../src/features/visits/in-person/components/erx/prescriptionLines');
+  return {
+    useErxPatientData: () => ({
+      vitals: prescriptionVitals(mocks.height, mocks.weight),
+      allergies: mocks.allergies,
+      loading: false,
+      failed: mocks.failed,
+    }),
+  };
+});
 // The ICD-10 search has "strep" typed, and finds strep throat.
 vi.mock('../../src/features/admin/patient-education/useIcd10SearchInput', () => ({
   useIcd10SearchInput: () => ({
@@ -152,7 +156,7 @@ describe('Order prescription form: height and weight', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.chartDiagnoses = [STREP];
-    mocks.weight = { kg: 28.12, takenAt: '2026-10-08T14:00:00Z', thisVisit: false };
+    mocks.weight = { kg: 28.12, takenAt: '2026-10-08T14:00:00Z' };
     mocks.height = { cm: 131.5, takenAt: '2026-10-08T14:00:00Z' };
     mocks.orderPrescription.mockResolvedValue({});
   });
@@ -199,5 +203,15 @@ describe('Order prescription form: allergies', () => {
   it('are left out when the patient has none', async () => {
     await sendPrescription();
     expect(mocks.orderPrescription.mock.calls[0][0]).not.toHaveProperty('allergies');
+  });
+});
+
+describe('Order prescription form: allergies or vitals that couldn’t load', () => {
+  it('block sending, and say what couldn’t load', () => {
+    mocks.failed = "Couldn't load vitals. Reload the page to send.";
+    render(<OrderPrescriptionForm />);
+    expect(screen.getByText(mocks.failed)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send Prescription' })).toBeDisabled();
+    mocks.failed = undefined;
   });
 });

@@ -18,6 +18,7 @@ import { useGetAppointmentAccessibility } from '../../../shared/hooks/useGetAppo
 import { useOrderPrescription } from '../../../shared/hooks/useOrderPrescription';
 import { useAppointmentData, useSaveChartData } from '../../../shared/stores/appointment/appointment.store';
 import { PopoverBlank, Sentence } from '../procedures/narrative/InlineBlanks';
+import { useErxPatientData } from './erxPatientData';
 import { PharmacySearch } from './PharmacySearch';
 import { patientAddressAndPhone } from './prescriptionDialogs';
 import {
@@ -26,18 +27,9 @@ import {
   PrescriptionLine,
   prescriptionLineErrors,
   prescriptionLineToOrder,
-  prescriptionVitals,
   sentVitalText,
 } from './prescriptionLines';
 import { PrescriptionSentences } from './PrescriptionSentences';
-import {
-  useErxSendDataFailed,
-  useErxSendDataLoading,
-  useVisitAllergies,
-  useVisitHeight,
-  useVisitVitalsLoad,
-  useVisitWeight,
-} from './useVisitWeight';
 
 // Layout from the procedure page: the side column sits beside the form once the page is wide enough.
 const SIDE_COLUMN_WIDTH = 340;
@@ -55,14 +47,8 @@ export const OrderPrescriptionForm: FC = () => {
   const { patient, encounter } = useAppointmentData();
   const encounterId = encounter?.id;
   const patientContact = patientAddressAndPhone(patient);
-  const weight = useVisitWeight();
-  const height = useVisitHeight();
-  const vitals = prescriptionVitals(height, weight);
-  const vitalsLoad = useVisitVitalsLoad();
-  const allergies = useVisitAllergies();
   // Sending waits for what goes with it, so a prescription never goes out as if the patient had no allergies.
-  const sendDataLoading = useErxSendDataLoading();
-  const sendDataFailed = useErxSendDataFailed();
+  const { vitals, vitalsLoad, allergies, loading: sendDataLoading, failed: sendDataFailed } = useErxPatientData();
   const user = useEvolveUser();
   const { isAppointmentReadOnly: readOnly } = useGetAppointmentAccessibility();
   const { mutateAsync: orderPrescription } = useOrderPrescription();
@@ -286,7 +272,7 @@ export const OrderPrescriptionForm: FC = () => {
             <Divider orientation="horizontal" />
 
             {!readOnly && sendDataFailed && (
-              <Typography variant="body2" color="warning.dark">
+              <Typography variant="body2" color="error">
                 {sendDataFailed}
               </Typography>
             )}
@@ -306,12 +292,14 @@ export const OrderPrescriptionForm: FC = () => {
                   </RoundedButton>
                 </span>
               </Tooltip>
-              <Tooltip title={readOnly ? SIGNED : sendDataLoading ? 'Loading allergies and vitals' : ''}>
+              <Tooltip
+                title={readOnly ? SIGNED : sendDataLoading ? 'Loading allergies and vitals' : sendDataFailed ?? ''}
+              >
                 <span>
                   <RoundedButton
                     color="primary"
                     variant="contained"
-                    disabled={readOnly || sendDataLoading}
+                    disabled={readOnly || sendDataLoading || !!sendDataFailed}
                     loading={sending}
                     onClick={() => void send()}
                   >
