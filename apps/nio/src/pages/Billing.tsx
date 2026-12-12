@@ -43,6 +43,7 @@ export default function Billing(): ReactElement {
   const billing = useBillingStore();
 
   const [form, setForm] = useState<BillingSettings>({
+    autoPayEnabled: billing.autoPayEnabled,
     electronicRecipient: billing.electronicRecipient,
     electronicEmail: billing.electronicEmail,
     faxEnabled: billing.faxEnabled,
@@ -71,7 +72,7 @@ export default function Billing(): ReactElement {
     (event: ChangeEvent<HTMLInputElement>): void =>
       setForm((prev) => ({ ...prev, [field]: event.target.value }));
 
-  const toggle = (field: 'faxEnabled' | 'mailEnabled') => (): void =>
+  const toggle = (field: 'autoPayEnabled' | 'faxEnabled' | 'mailEnabled') => (): void =>
     setForm((prev) => ({ ...prev, [field]: !prev[field] }));
 
   const filled = (value: string): boolean => value.trim() !== '';
@@ -102,6 +103,12 @@ export default function Billing(): ReactElement {
           Save Changes
         </Button>
       </Stack>
+      <Paper sx={{ p: 2, px: 3, mb: 3, maxWidth: 1100 }}>
+        <FormControlLabel
+          control={<Checkbox checked={form.autoPayEnabled} onChange={toggle('autoPayEnabled')} />}
+          label="Automatically pay invoices on due date"
+        />
+      </Paper>
       <Box
         sx={{
           display: 'grid',

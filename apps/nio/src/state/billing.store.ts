@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 
 export interface BillingSettings {
+  // Automatically pay invoices on their due date using the default payment method.
+  autoPayEnabled: boolean;
   // Electronic delivery is mandatory.
   electronicRecipient: string;
   electronicEmail: string;
@@ -30,6 +32,7 @@ interface BillingState extends BillingSettings {
 
 // Prototype-only store: seeded with mock data, edits live for the session.
 export const useBillingStore = create<BillingState>()((set) => ({
+  autoPayEnabled: false,
   electronicRecipient: 'Horns & Hooves — Accounts Payable',
   electronicEmail: 'ap@hornsandhooves.com',
   faxEnabled: false,

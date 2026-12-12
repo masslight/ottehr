@@ -5,7 +5,6 @@ import {
   EventNote as EventNoteIcon,
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
-  Mail as MailIcon,
   MedicalServices as MedicalServicesIcon,
   People as PeopleIcon,
   RequestQuoteOutlined as RequestQuoteIcon,
@@ -13,6 +12,7 @@ import {
 import { Box, Collapse, Drawer, List, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
 import { FC, ReactElement, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { useUnpaidInvoiceCount } from '../state/invoices.store';
 import { otherColors } from '../themes/ottehr/colors';
 
 const DRAWER_WIDTH = 220;
@@ -34,7 +34,6 @@ const navSections: NavSection[] = [
   {
     title: 'Operations',
     items: [
-      { label: 'Messages', path: '/messages', icon: <MailIcon sx={{ fontSize: 18 }} /> },
       { label: 'Invoices', path: '/invoices', icon: <RequestQuoteIcon sx={{ fontSize: 18 }} /> },
       { label: 'Requests', path: '/requests', icon: <DescriptionIcon sx={{ fontSize: 18 }} /> },
       { label: 'Visits', path: '/visits', icon: <EventNoteIcon sx={{ fontSize: 18 }} /> },
@@ -57,6 +56,10 @@ const isPathActive = (pathname: string, path: string): boolean =>
 
 export const Sidebar: FC = () => {
   const location = useLocation();
+  const unpaidInvoiceCount = useUnpaidInvoiceCount();
+
+  // Count badges shown next to nav items.
+  const badges: Record<string, number> = { '/invoices': unpaidInvoiceCount };
 
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
@@ -100,6 +103,25 @@ export const Sidebar: FC = () => {
               color: isActive ? 'primary.dark' : 'text.primary',
             }}
           />
+          {(badges[path] ?? 0) > 0 && (
+            <Box
+              sx={{
+                minWidth: 18,
+                height: 18,
+                px: 0.5,
+                borderRadius: '9px',
+                bgcolor: 'error.main',
+                color: 'error.contrastText',
+                display: 'grid',
+                placeItems: 'center',
+                fontSize: 11,
+                fontWeight: 600,
+                lineHeight: 1,
+              }}
+            >
+              {badges[path]}
+            </Box>
+          )}
         </ListItemButton>
       </Link>
     );
