@@ -79,9 +79,16 @@ export default function Services(): ReactElement {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('description');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
-  const { enabledServiceIds, toggleService, protocols, addProtocol, updateProtocol } = useServicesStore();
+  const { enabledServiceIds, setEnabledServiceIds, protocols, addProtocol, updateProtocol } = useServicesStore();
+  const [draftEnabled, setDraftEnabled] = useState<Record<string, boolean>>(enabledServiceIds);
   const [addProtocolOpen, setAddProtocolOpen] = useState(false);
   const [editProtocol, setEditProtocol] = useState<Protocol | undefined>(undefined);
+
+  const isDirty = NON_INSURANCE_CHARGE_MASTER.some(
+    (service) => !!draftEnabled[service.id] !== !!enabledServiceIds[service.id]
+  );
+
+  const toggleDraftService = (id: string): void => setDraftEnabled((prev) => ({ ...prev, [id]: !prev[id] }));
 
   const handleSort = (key: SortKey): void => {
     if (sortKey === key) {
@@ -101,7 +108,7 @@ export default function Services(): ReactElement {
     const compare = (a: ChargeMasterService, b: ChargeMasterService): number => {
       switch (sortKey) {
         case 'enabled':
-          return Number(!!enabledServiceIds[a.id]) - Number(!!enabledServiceIds[b.id]);
+          return Number(!!draftEnabled[a.id]) - Number(!!draftEnabled[b.id]);
         case 'amount':
           return a.amount - b.amount;
         default:
@@ -115,7 +122,7 @@ export default function Services(): ReactElement {
       return sortDirection === 'asc' ? tieBroken : result !== 0 ? -result : tieBroken;
     });
     return filtered;
-  }, [search, sortKey, sortDirection, enabledServiceIds]);
+  }, [search, sortKey, sortDirection, draftEnabled]);
 
   const sortLabel = (key: SortKey, label: string): ReactElement => (
     <TableSortLabel
@@ -127,11 +134,27 @@ export default function Services(): ReactElement {
     </TableSortLabel>
   );
 
+  const visibleCheckedCount = visibleServices.filter((service) => !!draftEnabled[service.id]).length;
+  const allVisibleChecked = visibleServices.length > 0 && visibleCheckedCount === visibleServices.length;
+
+  const toggleAllVisible = (): void =>
+    setDraftEnabled((prev) => ({
+      ...prev,
+      ...Object.fromEntries(visibleServices.map((service) => [service.id, !allVisibleChecked])),
+    }));
+
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
-      <Typography variant="h3" color="primary.dark" sx={{ mb: 1 }}>
-        Services
-      </Typography>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+        <Typography variant="h3" color="primary.dark">
+          Services
+        </Typography>
+        {tab === 'all-services' && (
+          <Button variant="contained" disabled={!isDirty} onClick={() => setEnabledServiceIds(draftEnabled)}>
+            Save Changes
+          </Button>
+        )}
+      </Stack>
       <TabContext value={tab}>
         <TabList onChange={(_event, value: string) => setTab(value)} sx={{ mb: 2 }}>
           <Tab label="All Services" value="all-services" sx={{ textTransform: 'none', fontWeight: 500 }} />
@@ -152,11 +175,21 @@ export default function Services(): ReactElement {
               ),
             }}
           />
-          <TableContainer component={Paper}>
+          <TableContainer component={Paper} sx={{ maxHeight: 'calc(100vh - 360px)' }}>
             <Table stickyHeader size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ width: 96 }}>{sortLabel('enabled', 'Enabled')}</TableCell>
+                  <TableCell sx={{ width: 130, whiteSpace: 'nowrap' }}>
+                    <Checkbox
+                      size="small"
+                      checked={allVisibleChecked}
+                      indeterminate={visibleCheckedCount > 0 && !allVisibleChecked}
+                      onChange={toggleAllVisible}
+                      inputProps={{ 'aria-label': 'Select all services' }}
+                      sx={{ mr: 0.5, ml: -1 }}
+                    />
+                    {sortLabel('enabled', 'Enabled')}
+                  </TableCell>
                   <TableCell>{sortLabel('description', 'Description')}</TableCell>
                   <TableCell align="right">{sortLabel('amount', 'Price')}</TableCell>
                 </TableRow>
@@ -166,8 +199,8 @@ export default function Services(): ReactElement {
                   <TableRow key={service.id} hover>
                     <TableCell padding="checkbox" sx={{ pl: 2 }}>
                       <Checkbox
-                        checked={!!enabledServiceIds[service.id]}
-                        onChange={() => toggleService(service.id)}
+                        checked={!!draftEnabled[service.id]}
+                        onChange={() => toggleDraftService(service.id)}
                         inputProps={{ 'aria-label': `Enable ${service.description}` }}
                       />
                     </TableCell>

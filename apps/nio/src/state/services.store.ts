@@ -107,7 +107,7 @@ const DEFAULT_PROTOCOLS: Protocol[] = [
 
 interface ServicesState {
   enabledServiceIds: Record<string, boolean>;
-  toggleService: (id: string) => void;
+  setEnabledServiceIds: (enabledServiceIds: Record<string, boolean>) => void;
   protocols: Protocol[];
   addProtocol: (protocol: Omit<Protocol, 'id'>) => void;
   updateProtocol: (id: string, updates: Omit<Protocol, 'id'>) => void;
@@ -116,10 +116,7 @@ interface ServicesState {
 // Prototype-only store: seeded with mock data, edits live for the session.
 export const useServicesStore = create<ServicesState>()((set) => ({
   enabledServiceIds: Object.fromEntries(DEFAULT_ENABLED_SERVICE_IDS.map((id) => [id, true])),
-  toggleService: (id) =>
-    set((state) => ({
-      enabledServiceIds: { ...state.enabledServiceIds, [id]: !state.enabledServiceIds[id] },
-    })),
+  setEnabledServiceIds: (enabledServiceIds) => set({ enabledServiceIds }),
   protocols: DEFAULT_PROTOCOLS,
   addProtocol: (protocol) =>
     set((state) => ({ protocols: [...state.protocols, { ...protocol, id: crypto.randomUUID() }] })),
