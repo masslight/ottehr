@@ -42,10 +42,12 @@ export const UserDialog: FC<{
   onSubmit: (user: Omit<OrgUser, 'id'>) => void;
 }> = ({ open, user, onClose, onSubmit }) => {
   const [form, setForm] = useState<UserFormState>(EMPTY_FORM);
+  const [touched, setTouched] = useState<{ name: boolean; email: boolean }>({ name: false, email: false });
 
   useEffect(() => {
     if (open) {
       setForm(user ? { ...user } : EMPTY_FORM);
+      setTouched({ name: false, email: false });
     }
   }, [open, user]);
 
@@ -71,9 +73,29 @@ export const UserDialog: FC<{
       </DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField label="Full Name" value={form.name} onChange={setField('name')} fullWidth autoFocus={!user} />
+          <TextField
+            label="Full Name"
+            value={form.name}
+            onChange={setField('name')}
+            onBlur={() => setTouched((prev) => ({ ...prev, name: true }))}
+            required
+            error={touched.name && form.name.trim() === ''}
+            helperText={touched.name && form.name.trim() === '' ? 'Full name is required' : undefined}
+            fullWidth
+            autoFocus={!user}
+          />
           <TextField label="Title" value={form.title} onChange={setField('title')} fullWidth />
-          <TextField label="Email" type="email" value={form.email} onChange={setField('email')} fullWidth />
+          <TextField
+            label="Email"
+            type="email"
+            value={form.email}
+            onChange={setField('email')}
+            onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
+            required
+            error={touched.email && form.email.trim() === ''}
+            helperText={touched.email && form.email.trim() === '' ? 'Email is required' : undefined}
+            fullWidth
+          />
           <Stack direction="row" spacing={2} alignItems="center">
             <TextField label="Phone" value={form.phone} onChange={setField('phone')} sx={{ flex: 1 }} />
             <FormControlLabel

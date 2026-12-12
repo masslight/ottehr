@@ -1,5 +1,6 @@
 import {
   Apartment as ApartmentIcon,
+  CreditCard as CreditCardIcon,
   Description as DescriptionIcon,
   EventNote as EventNoteIcon,
   ExpandLess as ExpandLessIcon,
@@ -46,6 +47,7 @@ const navSections: NavSection[] = [
       { label: 'Organization', path: '/organization', icon: <ApartmentIcon sx={{ fontSize: 18 }} /> },
       { label: 'Users', path: '/users', icon: <PeopleIcon sx={{ fontSize: 18 }} /> },
       { label: 'Services', path: '/services', icon: <MedicalServicesIcon sx={{ fontSize: 18 }} /> },
+      { label: 'Billing', path: '/billing', icon: <CreditCardIcon sx={{ fontSize: 18 }} /> },
     ],
   },
 ];

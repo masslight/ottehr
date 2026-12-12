@@ -3,6 +3,7 @@ import { ReactElement } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
+import Billing from './pages/Billing';
 import Logout from './pages/Logout';
 import MyProfile from './pages/MyProfile';
 import Organization from './pages/Organization';
@@ -38,6 +39,7 @@ export default function App(): ReactElement {
             <Route path="/organization" element={<Organization />} />
             <Route path="/users" element={<Users />} />
             <Route path="/services" element={<Services />} />
+            <Route path="/billing" element={<Billing />} />
             <Route path="/profile" element={<MyProfile />} />
           </Route>
           <Route path="/logout" element={<Logout />} />
