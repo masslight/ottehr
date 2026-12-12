@@ -545,13 +545,20 @@ export const prescriptionLineErrors = (line: PrescriptionLine): string[] => {
   // cream's needn't); "as directed" needs none once the instructions say how much, with an amount (decisions 205, 219).
   // It goes after the medication's and diagnosis's problems, as the line reads.
   const writtenOut = INSTRUCTIONS_AMOUNT.test(line.instructions);
-  if (
+  const missingDose =
     directionsFromBlanks(line) &&
     sentenceSteps(line).some((step) => !step.dose.trim() && !(step.frequency === 'as directed' && writtenOut)) &&
-    prescriptionDoseUnit(line.medication) !== undefined
-  ) {
+    prescriptionDoseUnit(line.medication) !== undefined;
+  const invalidDose = [line.dose, ...line.steps.map((step) => step.dose)].some(
+    (dose) => dose.trim() !== '' && !(Number(dose) > 0)
+  );
+  const doseMessages = [
+    ...(missingDose ? ['Enter the dose'] : []),
+    ...(invalidDose ? ['Dose must be greater than 0'] : []),
+  ];
+  if (doseMessages.length) {
     const at = issues.findIndex((issue) => !shownOnTop(issue.path));
-    messages.splice(at === -1 ? messages.length : at, 0, 'Enter the dose');
+    messages.splice(at === -1 ? messages.length : at, 0, ...doseMessages);
   }
   return [...controlledDrugErrors(line), ...(noStrength ? ['Pick a strength'] : []), ...new Set(messages)];
 };

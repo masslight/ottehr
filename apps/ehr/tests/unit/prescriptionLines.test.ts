@@ -791,6 +791,30 @@ describe('withDirections', () => {
     expect(prescriptionLineErrors({ ...line, quantityValue: '1', quantityUnit: 'Each' })).toEqual([]);
   });
 
+  it('refuses a dose of 0 or below on any step, typed directions or not', () => {
+    const inhaler = withDirections(withProduct(emptyPrescriptionLine(), ALBUTEROL, ALBUTEROL.strengths[0]), {
+      dose: '-2',
+      frequency: 'twice daily',
+      durationDays: '5',
+    });
+    expect(inhaler.quantityValue).toBe('1');
+    expect(prescriptionLineErrors(inhaler)).toEqual(['Dose must be greater than 0']);
+    expect(prescriptionLineErrors(withDirections(inhaler, { dose: '0' }))).toEqual(['Dose must be greater than 0']);
+    expect(prescriptionLineErrors(withDirections(inhaler, { dose: '2' }))).toEqual([]);
+
+    const taper = withDirections(inhaler, {
+      dose: '2',
+      steps: [{ dose: '-1', frequency: 'once daily', durationDays: '3' }],
+    });
+    expect(prescriptionLineErrors(taper)).toEqual(['Dose must be greater than 0']);
+
+    const typed = 'Inhale 2 puffs twice daily for 5 days.';
+    expect(prescriptionLineErrors({ ...inhaler, patientInstructions: typed })).toEqual(['Dose must be greater than 0']);
+    expect(prescriptionLineErrors({ ...withDirections(inhaler, { dose: '' }), patientInstructions: typed })).toEqual(
+      []
+    );
+  });
+
   it('fills an inhaler as one unit and leaves a cream’s quantity empty', () => {
     const albuterol = ALBUTEROL;
     const inhaler = withDirections(withProduct(emptyPrescriptionLine(), albuterol, albuterol.strengths[0]), {
