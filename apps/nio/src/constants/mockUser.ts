@@ -1,5 +1,6 @@
 // Stand-in for the signed-in user until the prototype gets real auth.
+// Matches the all-permissions admin seeded in users.store.ts.
 export const MOCK_USER = {
   name: 'Jordan Smith',
-  email: 'jordan.smith@employer.example',
+  email: 'jordan.smith@hornsandhooves.com',
 };

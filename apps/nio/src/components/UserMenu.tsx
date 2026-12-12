@@ -14,10 +14,13 @@ import {
 import { FC, MouseEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MOCK_USER } from '../constants/mockUser';
+import { useOrganizationStore } from '../state/organization.store';
 import { otherColors } from '../themes/ottehr/colors';
 
 export const UserMenu: FC = () => {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
+  const organizationName = useOrganizationStore((state) => state.name);
+  const organizationIconUrl = useOrganizationStore((state) => state.iconUrl);
 
   const closeMenu = (): void => setAnchorElement(null);
 
@@ -26,9 +29,15 @@ export const UserMenu: FC = () => {
       <ListItem disablePadding sx={{ width: 'fit-content' }}>
         <ListItemButton onClick={(event: MouseEvent<HTMLElement>) => setAnchorElement(event.currentTarget)}>
           <ListItemAvatar sx={{ minWidth: 'auto', mr: { xs: '0', sm: 2 } }}>
-            <Avatar sx={{ bgcolor: 'primary.main' }} alt={MOCK_USER.name} />
+            <Avatar sx={{ bgcolor: 'primary.main' }} alt={MOCK_USER.name} src={organizationIconUrl ?? undefined}>
+              {organizationName.charAt(0)}
+            </Avatar>
           </ListItemAvatar>
-          <ListItemText sx={{ display: { xs: 'none', sm: 'block' } }} primary={MOCK_USER.name} />
+          <ListItemText
+            sx={{ display: { xs: 'none', sm: 'block' } }}
+            primary={MOCK_USER.name}
+            secondary={organizationName}
+          />
         </ListItemButton>
       </ListItem>
       <Menu id="user-menu" anchorEl={anchorElement} open={anchorElement !== null} onClose={closeMenu}>

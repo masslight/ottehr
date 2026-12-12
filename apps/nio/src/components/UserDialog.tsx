@@ -1,0 +1,125 @@
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControlLabel,
+  FormGroup,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { ChangeEvent, FC, useEffect, useState } from 'react';
+import { PERMISSION_DENIED_COLOR, PERMISSION_GRANTED_COLOR, PERMISSION_ICONS } from '../constants/permissionIcons';
+import { NO_PERMISSIONS, OrgUser, OrgUserPermissions, PERMISSION_LABELS, PermissionKey } from '../state/users.store';
+
+interface UserFormState {
+  name: string;
+  title: string;
+  email: string;
+  phone: string;
+  isMobile: boolean;
+  permissions: OrgUserPermissions;
+}
+
+const EMPTY_FORM: UserFormState = {
+  name: '',
+  title: '',
+  email: '',
+  phone: '',
+  isMobile: false,
+  permissions: NO_PERMISSIONS,
+};
+
+/** Invite a new user (no `user` prop) or edit an existing one (`user` set). */
+export const UserDialog: FC<{
+  open: boolean;
+  user?: OrgUser;
+  onClose: () => void;
+  onSubmit: (user: Omit<OrgUser, 'id'>) => void;
+}> = ({ open, user, onClose, onSubmit }) => {
+  const [form, setForm] = useState<UserFormState>(EMPTY_FORM);
+
+  useEffect(() => {
+    if (open) {
+      setForm(user ? { ...user } : EMPTY_FORM);
+    }
+  }, [open, user]);
+
+  const setField =
+    (field: 'name' | 'title' | 'email' | 'phone') =>
+    (event: ChangeEvent<HTMLInputElement>): void =>
+      setForm((prev) => ({ ...prev, [field]: event.target.value }));
+
+  const togglePermission = (key: PermissionKey) => (): void =>
+    setForm((prev) => ({ ...prev, permissions: { ...prev.permissions, [key]: !prev.permissions[key] } }));
+
+  const handleSubmit = (): void => {
+    onSubmit(form);
+    onClose();
+  };
+
+  const canSubmit = form.name.trim() !== '' && form.email.trim() !== '';
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle color="primary.dark" variant="h4">
+        {user ? 'Edit User' : 'Invite User'}
+      </DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField label="Full Name" value={form.name} onChange={setField('name')} fullWidth autoFocus={!user} />
+          <TextField label="Title" value={form.title} onChange={setField('title')} fullWidth />
+          <TextField label="Email" type="email" value={form.email} onChange={setField('email')} fullWidth />
+          <Stack direction="row" spacing={2} alignItems="center">
+            <TextField label="Phone" value={form.phone} onChange={setField('phone')} sx={{ flex: 1 }} />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={form.isMobile}
+                  onChange={() => setForm((prev) => ({ ...prev, isMobile: !prev.isMobile }))}
+                />
+              }
+              label="Mobile (can receive SMS)"
+            />
+          </Stack>
+          <Divider />
+          <Typography variant="h5" color="primary.dark">
+            Permissions
+          </Typography>
+          <FormGroup>
+            {(Object.keys(PERMISSION_LABELS) as PermissionKey[]).map((key) => {
+              const Icon = PERMISSION_ICONS[key];
+              return (
+                <FormControlLabel
+                  key={key}
+                  control={<Checkbox checked={form.permissions[key]} onChange={togglePermission(key)} />}
+                  label={
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Icon
+                        sx={{
+                          fontSize: 20,
+                          color: form.permissions[key] ? PERMISSION_GRANTED_COLOR : PERMISSION_DENIED_COLOR,
+                        }}
+                      />
+                      <span>{PERMISSION_LABELS[key]}</span>
+                    </Stack>
+                  }
+                />
+              );
+            })}
+          </FormGroup>
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="contained" disabled={!canSubmit} onClick={handleSubmit}>
+          {user ? 'Save Changes' : 'Send Invite'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};

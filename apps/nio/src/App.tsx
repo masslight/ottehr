@@ -1,17 +1,26 @@
-import { CssBaseline, ThemeProvider } from '@mui/material';
+import { Box, CssBaseline, ThemeProvider } from '@mui/material';
 import { ReactElement } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import Navbar from './components/Navbar';
-import Home from './pages/Home';
+import { Sidebar } from './components/Sidebar';
 import Logout from './pages/Logout';
 import MyProfile from './pages/MyProfile';
+import Organization from './pages/Organization';
+import { PlaceholderPage } from './pages/PlaceholderPage';
+import Services from './pages/Services';
+import Users from './pages/Users';
 import { theme } from './themes/ottehr/theme';
 
-const WithNavbar = (): ReactElement => (
-  <>
+const Layout = (): ReactElement => (
+  <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
     <Navbar />
-    <Outlet />
-  </>
+    <Box sx={{ display: 'flex', flex: 1, minHeight: 0 }}>
+      <Sidebar />
+      <Box component="main" sx={{ flex: 1, overflow: 'auto', bgcolor: 'background.default' }}>
+        <Outlet />
+      </Box>
+    </Box>
+  </Box>
 );
 
 export default function App(): ReactElement {
@@ -20,8 +29,15 @@ export default function App(): ReactElement {
       <CssBaseline />
       <BrowserRouter>
         <Routes>
-          <Route element={<WithNavbar />}>
-            <Route path="/" element={<Home />} />
+          <Route element={<Layout />}>
+            <Route path="/" element={<Navigate to="/messages" replace />} />
+            <Route path="/messages" element={<PlaceholderPage title="Messages" />} />
+            <Route path="/invoices" element={<PlaceholderPage title="Invoices" />} />
+            <Route path="/requests" element={<PlaceholderPage title="Requests" />} />
+            <Route path="/visits" element={<PlaceholderPage title="Visits" />} />
+            <Route path="/organization" element={<Organization />} />
+            <Route path="/users" element={<Users />} />
+            <Route path="/services" element={<Services />} />
             <Route path="/profile" element={<MyProfile />} />
           </Route>
           <Route path="/logout" element={<Logout />} />
