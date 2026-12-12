@@ -2,13 +2,18 @@ import Oystehr from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Medication } from 'fhir/r4b';
-import { isCatalogMedication } from 'utils/lib/fhir/medication-inventory';
+import { getCatalogMedicationType, getMedicationCvx, isCatalogMedication } from 'utils/lib/fhir/medication-inventory';
 import {
   LookupNdcInput,
   LookupNdcInputSchema,
   LookupNdcResponse,
 } from 'utils/lib/types/api/config/in-house-medications';
 import { INVENTORY_STAFF_ROLES } from 'utils/lib/types/api/user.types';
+import {
+  compareNdcVaccine,
+  getMvxManufacturer,
+  identifyNdcVaccine,
+} from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
@@ -40,6 +45,7 @@ export const performEffect = async (
   { ndc, medicationId }: LookupNdcInput
 ): Promise<LookupNdcResponse> => {
   const catalog = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: medicationId });
+  if (getCatalogMedicationType(catalog) === 'vaccine') return lookupVaccineNdc(ndc, getMedicationCvx(catalog));
   if (!isCatalogMedication(catalog)) throw FHIR_RESOURCE_NOT_FOUND('Medication');
 
   const candidates = ndcPackageCandidates(ndc);
@@ -57,4 +63,13 @@ export const performEffect = async (
   if (!product) return { status: 'not-found' };
 
   return { ...compareNdcProduct(product, catalog), product };
+};
+
+const lookupVaccineNdc = (ndc: string, catalogCvx: string | undefined): LookupNdcResponse => {
+  const identified = identifyNdcVaccine(ndc);
+  const status = identified && compareNdcVaccine(identified, catalogCvx);
+  if (!identified || !status) return { status: 'not-found' };
+  const { mvx, ...vaccine } = identified;
+  const manufacturer = getMvxManufacturer(mvx);
+  return { status, comparedBy: 'cvx', vaccine: { ...vaccine, ...(manufacturer ? { mvx: manufacturer.mvx } : {}) } };
 };

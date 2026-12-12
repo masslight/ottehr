@@ -2,11 +2,14 @@ import Oystehr from '@oystehr/sdk';
 import { Medication } from 'fhir/r4b';
 import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
+  CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
   MEDICATION_DISPENSABLE_DRUG_ID,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   compareNdcProduct,
@@ -236,5 +239,155 @@ describe('lookup-ndc - performEffect', () => {
     await expect(performEffect(notCatalog, { ndc: '72572-160-25', medicationId: 'x' })).rejects.toMatchObject({
       code: expect.any(Number),
     });
+  });
+});
+
+describe('lookup-ndc - performEffect for a catalog vaccine', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const vaccine = (cvx: string, name: string): Medication => ({
+    resourceType: 'Medication',
+    id: 'vaccine-catalog',
+    identifier: [
+      { system: MEDICATION_TYPE_SYSTEM, value: INVENTORY_VACCINE_TYPE_CODE },
+      { system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: name },
+    ],
+    status: 'active',
+    code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: cvx }] },
+  });
+  const lookup = (catalogVaccine: Medication, ndc: string): ReturnType<typeof performEffect> =>
+    performEffect({ fhir: { get: vi.fn().mockResolvedValue(catalogVaccine) } } as unknown as Oystehr, {
+      ndc,
+      medicationId: 'vaccine-catalog',
+    });
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  const MMR_PACKAGE = {
+    displayNdc: '00006-4681-00',
+    saleNdcs: ['00006-4681-00'],
+    name: 'M-M-R II',
+    cvxCodes: ['03'],
+    mvx: 'MSD',
+  };
+
+  it('matches a package of the catalog vaccine by CVX code, and says what the package is and who makes it', async () => {
+    expect(await lookup(vaccine('03', 'MMR'), '00006-4681-00')).toEqual({
+      status: 'match',
+      comparedBy: 'cvx',
+      vaccine: MMR_PACKAGE,
+    });
+  });
+
+  it.each(['00006-4681-01', '0006-4681-01', '0006468101'])(
+    'identifies the package by its use NDC %j and shows the sale NDC of its only package',
+    async (ndc) => {
+      expect(await lookup(vaccine('03', 'MMR'), ndc)).toEqual({
+        status: 'match',
+        comparedBy: 'cvx',
+        vaccine: MMR_PACKAGE,
+      });
+    }
+  );
+
+  it('shows the use NDC itself, not one of its packages, for a use NDC in several packages', async () => {
+    expect(await lookup(vaccine('162', 'meningococcal B, recombinant'), '00005-0100-01')).toEqual({
+      status: 'match',
+      comparedBy: 'cvx',
+      vaccine: {
+        displayNdc: '00005-0100-01',
+        saleNdcs: ['00005-0100-02', '00005-0100-05', '00005-0100-10'],
+        name: 'Trumenba',
+        cvxCodes: ['162'],
+        mvx: 'PFR',
+      },
+    });
+  });
+
+  it('says what a package of another vaccine is, and who makes it', async () => {
+    expect(await lookup(vaccine('115', 'Tdap'), '00006-4681-00')).toEqual({
+      status: 'mismatch',
+      comparedBy: 'cvx',
+      vaccine: MMR_PACKAGE,
+    });
+  });
+
+  describe('ENGERIX-B, which CDC lists under both CVX 43 and 44', () => {
+    const engerixB = (saleNdc: string): unknown => ({
+      displayNdc: saleNdc,
+      saleNdcs: [saleNdc],
+      name: 'ENGERIX-B',
+      cvxCodes: ['43', '44'],
+      mvx: 'SKB',
+    });
+
+    it.each([
+      ['58160-0821-11', '43', 'Hep B, adult'],
+      ['58160-0821-34', '43', 'Hep B, adult'],
+      ['58160-0821-52', '44', 'Hep B, dialysis'],
+      ['58160-0821-11', '44', 'Hep B, dialysis'],
+    ])('matches package %s for the catalog vaccine of CVX %s', async (saleNdc, cvx, name) => {
+      expect(await lookup(vaccine(cvx, name), saleNdc)).toEqual({
+        status: 'match',
+        comparedBy: 'cvx',
+        vaccine: engerixB(saleNdc),
+      });
+    });
+
+    it('matches by its use NDC too', async () => {
+      expect(await lookup(vaccine('44', 'Hep B, dialysis'), '58160-0821-01')).toEqual({
+        status: 'match',
+        comparedBy: 'cvx',
+        vaccine: engerixB('58160-0821-11'),
+      });
+    });
+
+    it.each([
+      ['115', 'Tdap'],
+      ['03', 'MMR'],
+    ])('mismatches the catalog vaccine of CVX %s', async (cvx, name) => {
+      expect(await lookup(vaccine(cvx, name), '58160-0821-11')).toEqual({
+        status: 'mismatch',
+        comparedBy: 'cvx',
+        vaccine: engerixB('58160-0821-11'),
+      });
+    });
+  });
+
+  it.each([
+    ['an unknown NDC', '43', '99999-9999-99'],
+    ['something that is not an NDC', '43', 'M-M-R II'],
+    ['ten bare digits that could be JYNNEOS or RabAvert, for JYNNEOS', '206', '5063200101'],
+    ['ten bare digits that could be JYNNEOS or RabAvert, for RabAvert', '176', '5063200101'],
+    ['a package of CVX 308, which is not in the vaccine list', '43', '59267-4426-02'],
+  ])('is not-found for %s', async (_case, cvx, ndc) => {
+    expect(await lookup(vaccine(cvx, 'Catalog vaccine'), ndc)).toEqual({ status: 'not-found' });
+  });
+
+  it.each(['51285-0138-50', '51285-0174-02'])(
+    'identifies Adenovirus %s, which CDC lists under two manufacturers, and names neither',
+    async (ndc) => {
+      expect(await lookup(vaccine('143', 'Adenovirus types 4 and 7'), ndc)).toEqual({
+        status: 'match',
+        comparedBy: 'cvx',
+        vaccine: {
+          displayNdc: '51285-0138-50',
+          saleNdcs: ['51285-0138-50'],
+          name: 'Adenovirus Type 4 and Type 7 Vaccine, Live',
+          cvxCodes: ['143'],
+        },
+      });
+    }
+  );
+
+  it('does not look up a vaccine without a CVX code, which is not a catalog vaccine', async () => {
+    const withoutCvx = { ...vaccine('03', 'MMR - Standard Admin'), code: undefined };
+
+    await expect(lookup(withoutCvx, '00006-4681-00')).rejects.toEqual(FHIR_RESOURCE_NOT_FOUND('Medication'));
   });
 });
