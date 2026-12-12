@@ -279,6 +279,7 @@ describe('Receive Shipment dialog', () => {
       await user.click(screen.getByLabelText(/Expiration Date/));
       await user.keyboard(expiration);
       await user.type(screen.getByTestId(dataTestIds.receiveShipmentDialog.quantityField), '10');
+      await screen.findByText('CDC NDC crosswalk lookup unavailable. Check the box before saving.');
     };
 
     beforeEach(() => {
@@ -410,13 +411,13 @@ describe('Receive Shipment dialog', () => {
       expect(onClose).toHaveBeenCalled();
     });
 
-    it('does not look the NDC up in the FDA directory', async () => {
+    it('looks the NDC up for the vaccine in the CDC NDC crosswalk, and receives when the lookup is unavailable', async () => {
       const user = userEvent.setup();
       await fillLot(user);
       await chooseFundingSource(user, 'VFC');
-      await new Promise((resolve) => setTimeout(resolve, 800));
 
-      expect(lookupNdc).not.toHaveBeenCalled();
+      expect(lookupNdc).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(lookupNdc).mock.calls[0][1]).toEqual({ ndc: '00006-4681-00', medicationId: 'vaccine-1' });
       expect(screen.queryByText(/FDA NDC directory/)).not.toBeInTheDocument();
       await user.click(screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton));
 
@@ -425,7 +426,6 @@ describe('Receive Shipment dialog', () => {
         mvx: 'MSD',
         fundingSource: 'vfc',
       });
-      expect(lookupNdc).not.toHaveBeenCalled();
     });
 
     it('asks before receiving a lot whose expiration date has passed, and never blocks', async () => {
