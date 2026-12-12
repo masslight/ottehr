@@ -33,11 +33,6 @@ vi.mock('../../src/features/visits/shared/hooks/useErxSearch', () => ({
       ? { data: undefined, isFetching: false, isError: true }
       : { data: [AMOXICILLIN_DRUG, ...medicationSearch.others], isFetching: false, isError: false },
 }));
-// A failed search offers the visit's Report Issue dialog, which reads the visit and the API clients.
-vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
-  useAppointmentData: () => ({ encounter: { resourceType: 'Encounter', id: 'encounter-1', status: 'in-progress' } }),
-}));
-vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehr: undefined }) }));
 vi.mock('../../src/hooks/useEvolveUser', () => ({ default: () => undefined }));
 vi.mock('../../src/features/admin/patient-education/useIcd10SearchInput', () => ({
   useIcd10SearchInput: () => ({ inputValue: '', setInputValue: () => undefined, options: [], isFetching: false }),
@@ -267,7 +262,7 @@ describe('PrescriptionSentences', () => {
     expect(screen.getByRole('button', { name: 'Remove prescription 1' })).toBeInTheDocument();
   });
 
-  it('says the medication search is unavailable when the request fails, and offers the visit’s Report Issue dialog', async () => {
+  it('says the medication search is unavailable when the request fails', async () => {
     medicationSearch.failed = true;
     try {
       const user = userEvent.setup();
@@ -275,8 +270,7 @@ describe('PrescriptionSentences', () => {
       await user.click(screen.getByRole('button', { name: 'medication (empty)' }));
       await user.type(screen.getByRole('combobox', { name: 'Medication' }), 'amox');
       expect(screen.queryByText('Nothing found for this search criteria')).not.toBeInTheDocument();
-      await user.click(await screen.findByRole('button', { name: 'Report an issue' }));
-      expect(await screen.findByText('Report Issue')).toBeInTheDocument();
+      expect(await screen.findByText('Medication search is unavailable.')).toBeInTheDocument();
     } finally {
       medicationSearch.failed = false;
     }

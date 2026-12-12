@@ -1,23 +1,17 @@
 import { Close } from '@mui/icons-material';
 import {
-  Alert,
-  AlertColor,
   Autocomplete,
   Box,
   Checkbox,
   FormControlLabel,
   FormHelperText,
   IconButton,
-  Link,
-  Snackbar,
   TextField,
   Typography,
   useTheme,
 } from '@mui/material';
 import { FC, KeyboardEvent, MouseEvent, ReactNode, useEffect, useId, useRef, useState } from 'react';
-import ReportIssueDialog from 'src/components/dialogs/ReportIssueDialog';
 import { useIcd10SearchInput } from 'src/features/admin/patient-education/useIcd10SearchInput';
-import { useApiClients } from 'src/hooks/useAppClients';
 import { useDebounce } from 'src/shared/hooks/useDebounce';
 import {
   doseUnitLabel,
@@ -39,7 +33,6 @@ import {
   QuantityUnit,
 } from 'utils/lib/types/api/order-prescription.types';
 import { useSearchMedications } from '../../../shared/hooks/useErxSearch';
-import { useAppointmentData } from '../../../shared/stores/appointment/appointment.store';
 import {
   BlankButton,
   BlankOption,
@@ -85,47 +78,6 @@ const RemoveButton: FC<{ label: string; onClick: () => void }> = ({ label, onCli
     <Close sx={{ fontSize: 16 }} />
   </IconButton>
 );
-
-/** A failed search's way to tell the development team: the visit's own Report Issue dialog. */
-const ReportSearchIssue: FC = () => {
-  const { oystehr } = useApiClients();
-  const { patient, appointment, encounter, location } = useAppointmentData();
-  const [open, setOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string>();
-  const [toastType, setToastType] = useState<AlertColor>();
-  const [snackbarOpen, setSnackbarOpen] = useState(false);
-  return (
-    <>
-      <FormHelperText error>
-        {SEARCH_UNAVAILABLE}{' '}
-        {encounter && (
-          <Link component="button" type="button" onClick={() => setOpen(true)}>
-            Report an issue
-          </Link>
-        )}
-      </FormHelperText>
-      {encounter && (
-        <ReportIssueDialog
-          open={open}
-          handleClose={() => setOpen(false)}
-          oystehr={oystehr}
-          patient={patient}
-          appointment={appointment}
-          encounter={encounter}
-          locationId={location?.id}
-          setToastMessage={setToastMessage}
-          setToastType={setToastType}
-          setSnackbarOpen={setSnackbarOpen}
-        />
-      )}
-      <Snackbar open={snackbarOpen} autoHideDuration={6000} onClose={() => setSnackbarOpen(false)}>
-        <Alert severity={toastType} onClose={() => setSnackbarOpen(false)}>
-          {toastMessage}
-        </Alert>
-      </Snackbar>
-    </>
-  );
-};
 
 /** The search's offer to take what was typed as it is, when nothing matches. */
 interface TypedPick {
@@ -179,7 +131,6 @@ export const MedicationSearch: FC<{
         }
         renderInput={(params) => <TextField {...params} size="small" label="Medication" />}
       />
-      {isError && <ReportSearchIssue />}
     </Box>
   );
 };
@@ -418,9 +369,9 @@ const MedicationMenu: FC<{
         ) : (
           searched &&
           isError && (
-            <Box sx={{ px: 2 }}>
-              <ReportSearchIssue />
-            </Box>
+            <FormHelperText error sx={{ px: 2 }}>
+              {SEARCH_UNAVAILABLE}
+            </FormHelperText>
           )
         )}
       </Box>
