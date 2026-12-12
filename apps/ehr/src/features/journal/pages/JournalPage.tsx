@@ -51,7 +51,6 @@ const COLUMN_GAP_PX = 16;
 const TWO_COLUMN_QUERY = `@container (min-width: ${MAIN_MIN_WIDTH + COLUMN_GAP_PX + SIDE_MIN_WIDTH}px)`;
 
 const META_SX = { color: JOURNAL_COLORS.text2, fontSize: '13px' };
-const NOT_ASSIGNED_REASON = 'Not assigned to you. Use Assign me on the Tasks page first.';
 /** Recent rows drawn before "+ N more": drawing hundreds at once freezes the page for seconds. */
 const RECENT_FIRST_ROWS = 50;
 const MORE_SX = {
@@ -211,19 +210,18 @@ export const JournalPage = (): ReactElement => {
       setNoteTarget({
         mode: 'free-form',
         patient: row.patient,
-        // Only the assignee can mark a task done, like the Tasks page's Complete; the others show why not.
+        // Like the Tasks page: the assignee can complete a task, and an unassigned one is assigned to me as it's
+        // completed (Assign me + Complete); someone else's task is shown disabled with who holds it.
         markDoneTasks: row.items
           .filter((i) => i.isCallTask || i.kind === 'text-message')
           .map((task) => ({
             task,
             disabledReason:
-              myPractitionerId && task.assigneeId === myPractitionerId
-                ? undefined
-                : task.assigneeId
+              task.assigneeId && task.assigneeId !== myPractitionerId
                 ? `Assigned to ${
                     task.assignedTo ?? owners.find((o) => o.practitionerId === task.assigneeId)?.name ?? 'someone else'
                   }`
-                : NOT_ASSIGNED_REASON,
+                : undefined,
           })),
       });
     },
@@ -319,7 +317,7 @@ export const JournalPage = (): ReactElement => {
   } else if (!data || !refs) {
     content = (
       <Typography color="error" sx={{ p: 2 }}>
-        {ownerId ? 'Could not load the journal. Reload the page to try again.' : 'No providers or clinicians found'}
+        {ownerId ? "Couldn't load the journal. Reload the page and try again." : 'No providers or clinicians found'}
       </Typography>
     );
   } else {

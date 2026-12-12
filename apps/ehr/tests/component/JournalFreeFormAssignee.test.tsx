@@ -79,7 +79,7 @@ vi.mock('../../src/layout/PageContainer', () => ({
 vi.mock('../../src/features/chat/ChatModal', () => ({ default: () => null }));
 
 describe('Free Form "Mark … done"', () => {
-  it('lets only the assignee tick a task, like the Tasks page’s Complete; the others are shown disabled', async () => {
+  it('lets me tick my own and unassigned tasks (Assign me + Complete); someone else’s is shown disabled', async () => {
     render(
       <MemoryRouter>
         <JournalPage />
@@ -90,7 +90,7 @@ describe('Free Form "Mark … done"', () => {
     const other = screen.getByLabelText<HTMLInputElement>("Complete 'Call about x-ray'");
     const none = screen.getByLabelText<HTMLInputElement>("Complete 'Call about refill'");
     expect(other.disabled).toBe(true);
-    expect(none.disabled).toBe(true);
+    expect(none.disabled).toBe(false);
     expect(other.checked).toBe(false);
   });
 
@@ -103,19 +103,6 @@ describe('Free Form "Mark … done"', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form note' })[0]);
     await userEvent.hover(screen.getByText("Complete 'Call about x-ray'"));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Assigned to Joe Lin');
-  });
-
-  it('says to assign an unassigned task first on hover', async () => {
-    render(
-      <MemoryRouter>
-        <JournalPage />
-      </MemoryRouter>
-    );
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form note' })[0]);
-    await userEvent.hover(screen.getByText("Complete 'Call about refill'"));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'Not assigned to you. Use Assign me on the Tasks page first.'
-    );
   });
 
   it('offers my text tasks by their title too, and starts every box unticked', async () => {

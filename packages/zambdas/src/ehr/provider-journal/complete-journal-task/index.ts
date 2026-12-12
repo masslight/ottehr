@@ -1,6 +1,8 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Task } from 'fhir/r4b';
+import { Operation } from 'fast-json-patch';
+import { Practitioner, Task } from 'fhir/r4b';
 import { getCoding } from 'utils/lib/fhir/helpers';
+import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { CompleteJournalTaskInputSchema, CompleteJournalTaskOutput } from 'utils/lib/types/api/provider-journal.types';
 import { ALL_EHR_STAFF_ROLES } from 'utils/lib/types/api/user.types';
@@ -16,6 +18,7 @@ import { isFhirNotFoundError } from '../../../shared/errors';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
+import { createOwnerReference } from '../../../shared/tasks';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
 import { isOpenBoardTask, taskOwnerId } from '../get-provider-journal/helpers';
@@ -26,8 +29,9 @@ const isForbidden = (error: unknown): boolean => [401, 403].includes((error as {
 
 /**
  * Completes an open Patient Follow-up or text task from the journal's Free form note dialog ("Complete '…'"), with
- * the same access as the Tasks page's Complete: an EHR staff role whose own access policy can update the task, and
- * only the task's assignee.
+ * the same access as the Tasks page's Assign me + Complete: an EHR staff role whose own access policy can update the
+ * task. A task assigned to the caller is completed; an unassigned task is assigned to the caller and completed in the
+ * same update, so it records who did it; a task assigned to someone else is refused.
  */
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { taskId, secrets } = validateWithSchema(CompleteJournalTaskInputSchema, input);
@@ -54,15 +58,29 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   if (task.groupIdentifier?.value !== MANUAL_TASK.category.patientFollowUp && !isTextTask) {
     throw INVALID_INPUT_ERROR('Only a Patient Follow-up or text task can be marked done here');
   }
-  // The Tasks page shows Complete only to the task's assignee.
+  // The Tasks page shows Complete only to the task's assignee, and Assign me only on an unassigned task.
   const callerId = getIdFromReference(user.profile, 'Practitioner');
-  if (!callerId || taskOwnerId(task) !== callerId) {
+  const unassigned = !task.owner?.reference;
+  if (!callerId || (!unassigned && taskOwnerId(task) !== callerId)) {
     throw INVALID_INPUT_ERROR("Only the task's assignee can complete it");
+  }
+  const operations: Operation[] = [{ op: 'replace', path: '/status', value: 'completed' }];
+  if (unassigned) {
+    // Assign me's owner (useAssignTask): the caller's Practitioner reference, name and assigned date.
+    let practitioner: Practitioner;
+    try {
+      practitioner = await oystehr.fhir.get<Practitioner>({ resourceType: 'Practitioner', id: callerId });
+    } catch (error) {
+      if (isForbidden(error)) throw NOT_AUTHORIZED;
+      throw error;
+    }
+    const name = getFullestAvailableName(practitioner) ?? user.name;
+    operations.unshift({ op: 'add', path: '/owner', value: createOwnerReference(callerId, name) });
   }
 
   try {
     await oystehr.fhir.patch<Task>(
-      { resourceType: 'Task', id: taskId, operations: [{ op: 'replace', path: '/status', value: 'completed' }] },
+      { resourceType: 'Task', id: taskId, operations },
       task.meta?.versionId ? { optimisticLockingVersionId: task.meta.versionId } : undefined
     );
   } catch (error) {

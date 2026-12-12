@@ -1,7 +1,11 @@
 import type { APIGatewayProxyResult } from 'aws-lambda';
 import { Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { INTAKE_PAPERWORK_QR_TAG, PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
+import {
+  INTAKE_PAPERWORK_QR_TAG,
+  PRIVATE_EXTENSION_BASE_URL,
+  TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
+} from 'utils/lib/fhir/constants';
 import { JournalItem, JournalRow } from 'utils/lib/types/api/provider-journal.types';
 import { SUPPORT_CHAT_THREAD_SYSTEM, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
@@ -598,11 +602,34 @@ describe('complete-journal-task', () => {
     expect(options).toEqual({ optimisticLockingVersionId: '2' });
   });
 
-  it('refuses a task not assigned to the caller, like the Tasks page’s Complete', async () => {
-    for (const owner of [undefined, { reference: 'Practitioner/someone-else' }]) {
-      mockFhir.get.mockResolvedValue(openTask({ owner }));
-      await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
-    }
+  it('assigns an unassigned task to the caller and completes it in one update, like Assign me then Complete', async () => {
+    mockFhir.get.mockImplementation(async ({ resourceType }: { resourceType: string }) =>
+      resourceType === 'Task'
+        ? openTask({ owner: undefined })
+        : { resourceType: 'Practitioner', id: PRACTITIONER_ID, name: [{ given: ['Sam'], family: 'Staff' }] }
+    );
+    const result = await call(handler, { taskId: TASK_ID });
+    expect(JSON.parse(result.body)).toEqual({ taskId: TASK_ID, status: 'completed' });
+    expect(mockFhir.get).toHaveBeenCalledWith({ resourceType: 'Practitioner', id: PRACTITIONER_ID });
+    const [patch, options] = mockFhir.patch.mock.calls[0];
+    expect(patch.operations).toEqual([
+      {
+        op: 'add',
+        path: '/owner',
+        value: {
+          reference: `Practitioner/${PRACTITIONER_ID}`,
+          display: 'Sam Staff',
+          extension: [{ url: TASK_ASSIGNED_DATE_TIME_EXTENSION_URL, valueDateTime: expect.any(String) }],
+        },
+      },
+      { op: 'replace', path: '/status', value: 'completed' },
+    ]);
+    expect(options).toEqual({ optimisticLockingVersionId: '2' });
+  });
+
+  it('refuses a task assigned to someone else, like the Tasks page’s Complete', async () => {
+    mockFhir.get.mockResolvedValue(openTask({ owner: { reference: 'Practitioner/someone-else' } }));
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
     mockRequireRole.mockResolvedValue({ ...STAFF_USER, profile: undefined });
     mockFhir.get.mockResolvedValue(openTask({ owner: undefined }));
     await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
