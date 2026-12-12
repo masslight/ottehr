@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ─── Mocks (must come before component imports) ─────────────────────────────
 
@@ -55,6 +55,29 @@ const SAVED_ORDER = vi.hoisted(() => ({
       },
     },
   ],
+}));
+
+const LEGACY_ORDER = vi.hoisted(() => ({
+  id: 'order-legacy',
+  status: 'pending',
+  encounterId: 'enc-1',
+  details: {
+    medication: { id: 'a3f1c2d4-0000-4000-8000-000000000001', name: 'Tdap (Adacel/Boostrix)' },
+    dose: '0.5',
+    units: 'ml',
+    orderedProvider: { id: 'prov-2', name: 'Dr. Other' },
+    orderedDateTime: '2026-11-09T10:00:00Z',
+  },
+  administrationDetails: {
+    lot: '',
+    expDate: '',
+    mvx: '',
+    cvx: '115',
+    cptCodes: [],
+    ndc: '',
+    administeredProvider: { id: '', name: '' },
+    administeredDateTime: '',
+  },
 }));
 
 vi.mock('react-router-dom', async () => {
@@ -116,14 +139,17 @@ vi.mock('../../src/features/immunization/hooks/useImmunizationQuickPickManagemen
   }),
 }));
 
-vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
-  useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCreateUpdateImmunizationOrder: () => ({ mutateAsync: createUpdateOrder, isPending: false }),
-  useGetImmunizationOrders: ({ orderId }: { orderId?: string }) => ({
-    data: orderId ? SAVED_ORDER : undefined,
-    isLoading: false,
-  }),
-}));
+vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => {
+  const savedOrders = { orders: [...SAVED_ORDER.orders, LEGACY_ORDER] };
+  return {
+    useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useCreateUpdateImmunizationOrder: () => ({ mutateAsync: createUpdateOrder, isPending: false }),
+    useGetImmunizationOrders: ({ orderId }: { orderId?: string }) => ({
+      data: orderId ? savedOrders : undefined,
+      isLoading: false,
+    }),
+  };
+});
 
 // The sentences are the real ones; only what they load is stubbed.
 vi.mock('src/features/immunization/hooks/useImmunizationDiagnosisOptions', () => ({
@@ -331,5 +357,60 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(orderButton()).toBeDisabled();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+  });
+});
+
+describe('ImmunizationOrderCreateEdit — an NDC typed on an order', () => {
+  let user: ReturnType<typeof userEvent.setup>;
+  const ndcBlank = (): HTMLInputElement => screen.getByTestId(dataTestIds.vaccineDetailsPage.ndcCode);
+  const typeNdc = async (ndc: string): Promise<void> => {
+    await user.type(ndcBlank(), ndc, { initialSelectionStart: 0, initialSelectionEnd: ndcBlank().value.length });
+    await act(() => vi.advanceTimersByTimeAsync(600));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    accessibility.isAppointmentReadOnly = false;
+    useImmunizationOrderStore.setState({ draftsByEncounterId: {} });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is compared with the vaccine of the list the order was placed with', async () => {
+    render(<ImmunizationOrderCreateEdit orderId="order-1" />);
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.administrationToggle));
+
+    await typeNdc('58160-0842-11');
+
+    expect(screen.getByTestId(dataTestIds.vaccineDetailsPage.ndcMismatch)).toHaveTextContent(
+      'NDC 58160-0842-11 is Tdap, not MMR. Check the box.'
+    );
+  });
+
+  it('is compared with the CVX code recorded with an order placed before the vaccine list', async () => {
+    render(<ImmunizationOrderCreateEdit orderId="order-legacy" />);
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.administrationToggle));
+
+    await typeNdc('58160-0842-11');
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.manufacturer)).toHaveTextContent('GlaxoSmithKline');
+    expect(screen.queryByTestId(dataTestIds.vaccineDetailsPage.ndcMismatch)).not.toBeInTheDocument();
+
+    await typeNdc('00006-4681-00');
+    expect(screen.getByTestId(dataTestIds.vaccineDetailsPage.ndcMismatch)).toHaveTextContent(
+      'NDC 00006-4681-00 is MMR, not Tdap (Adacel/Boostrix). Check the box.'
+    );
+  });
+
+  it('is not compared with the recorded CVX code on a new order', async () => {
+    render(<ImmunizationOrderCreateEdit />);
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.administrationToggle));
+
+    await typeNdc('00006-4681-00');
+
+    expect(screen.queryByTestId(dataTestIds.vaccineDetailsPage.ndcMismatch)).not.toBeInTheDocument();
   });
 });
