@@ -139,6 +139,11 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CopyButton } from '../components/CopyButton';
 import { CoverageFields } from '../components/CoverageFields';
 import { DateInput } from '../components/DateInput';
+import {
+  ELIGIBILITY_CHIP_STYLES,
+  EligibilityDetailsDialog,
+  EligibilityStatusLabel,
+} from '../components/EligibilityDetailsDialog';
 import { ExportX12Dialog } from '../components/ExportX12Dialog';
 import {
   InstitutionalClaimAdditionalFields,
@@ -999,6 +1004,11 @@ export function InsuranceSection({
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [eligibilityOpen, setEligibilityOpen] = useState(false);
+
+  // PROTOTYPE: eligibility status is hardcoded for every coverage (secondary → Ineligible, all
+  // others → Eligible). Clicking the chip opens a mocked eligibility details dialog.
+  const eligibilityStatus: EligibilityStatusLabel = coverageType === 'secondary' ? 'Ineligible' : 'Eligible';
 
   const resetFields = useCallback((): void => {
     setSelectedCoverage(null);
@@ -1083,160 +1093,178 @@ export function InsuranceSection({
   };
 
   return (
-    <EditableSection
-      title={`${coverageType[0].toUpperCase()}${coverageType.slice(1)} Insurance`}
-      defaultValues={defaultValues}
-      onSave={handleSave}
-      onCancel={resetFields}
-      editForm={
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
-          <Autocomplete
-            size="small"
-            options={coverageOptions}
-            value={selectedCoverage}
-            onChange={(_, v) => setSelectedCoverage(v)}
-            onOpen={loadCoverages}
-            getOptionLabel={(o) => o.payorName || o.id || ''}
-            renderOption={(props, o) => (
-              <Box component="li" {...props} key={o.id}>
-                <Box>
-                  <Typography variant="body2" fontWeight={500}>
-                    {o.payorName || o.id}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Member ID: {o.subscriberId} | {o.status}
-                  </Typography>
-                </Box>
-              </Box>
-            )}
-            renderInput={(p) => (
-              <TextField {...p} size="small" label={coverage ? 'Replace coverage' : 'Choose coverage'} />
-            )}
-            isOptionEqualToValue={(o, v) => o.id === v.id}
-            sx={{ maxWidth: 480 }}
-          />
-          <CoverageFields unavailableTypes={[]} hideInsuranceType={true} />
-        </Box>
-      }
-    >
+    <>
       {coverage ? (
-        <>
-          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-            <Typography variant="body2" fontWeight={500}>
-              {coverage.payorId && coverage.payorFhirId ? (
-                <MuiLink
-                  component={RouterLink}
-                  to={
-                    isCustomInsuranceOrgBusinessId(coverage.payorId)
-                      ? `/insurance-organizations/${encodeURIComponent(coverage.payorFhirId)}`
-                      : `/insurance-organizations/rcm/${encodeURIComponent(coverage.payorId)}`
-                  }
-                >
-                  {coverage.payorName || coverage.payorId}
-                </MuiLink>
-              ) : (
-                coverage.payorName || '-'
+        <EligibilityDetailsDialog
+          open={eligibilityOpen}
+          onClose={() => setEligibilityOpen(false)}
+          statusLabel={eligibilityStatus}
+          coverage={coverage}
+          patientName={claim.patientName}
+          patientDob={claim.patientDob}
+          defaultServiceDate={claim.dos}
+        />
+      ) : (
+        <></>
+      )}
+      <EditableSection
+        title={`${coverageType[0].toUpperCase()}${coverageType.slice(1)} Insurance`}
+        defaultValues={defaultValues}
+        onSave={handleSave}
+        onCancel={resetFields}
+        editForm={
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+            <Autocomplete
+              size="small"
+              options={coverageOptions}
+              value={selectedCoverage}
+              onChange={(_, v) => setSelectedCoverage(v)}
+              onOpen={loadCoverages}
+              getOptionLabel={(o) => o.payorName || o.id || ''}
+              renderOption={(props, o) => (
+                <Box component="li" {...props} key={o.id}>
+                  <Box>
+                    <Typography variant="body2" fontWeight={500}>
+                      {o.payorName || o.id}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Member ID: {o.subscriberId} | {o.status}
+                    </Typography>
+                  </Box>
+                </Box>
               )}
+              renderInput={(p) => (
+                <TextField {...p} size="small" label={coverage ? 'Replace coverage' : 'Choose coverage'} />
+              )}
+              isOptionEqualToValue={(o, v) => o.id === v.id}
+              sx={{ maxWidth: 480 }}
+            />
+            <CoverageFields unavailableTypes={[]} hideInsuranceType={true} />
+          </Box>
+        }
+      >
+        {coverage ? (
+          <>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+              <Typography variant="body2" fontWeight={500}>
+                {coverage.payorId && coverage.payorFhirId ? (
+                  <MuiLink
+                    component={RouterLink}
+                    to={
+                      isCustomInsuranceOrgBusinessId(coverage.payorId)
+                        ? `/insurance-organizations/${encodeURIComponent(coverage.payorFhirId)}`
+                        : `/insurance-organizations/rcm/${encodeURIComponent(coverage.payorId)}`
+                    }
+                  >
+                    {coverage.payorName || coverage.payorId}
+                  </MuiLink>
+                ) : (
+                  coverage.payorName || '-'
+                )}
+              </Typography>
+              {coverage.payorId ? (
+                <Typography variant="body2" color="text.secondary">
+                  · {coverage.payorId}
+                </Typography>
+              ) : (
+                <></>
+              )}
+              <Chip
+                label={eligibilityStatus}
+                onClick={() => setEligibilityOpen(true)}
+                sx={{
+                  backgroundColor: ELIGIBILITY_CHIP_STYLES[eligibilityStatus].bgColor,
+                  color: ELIGIBILITY_CHIP_STYLES[eligibilityStatus].textColor,
+                  cursor: 'pointer',
+                  borderRadius: '8px',
+                  padding: '0 9px',
+                  height: '24px',
+                  '& .MuiChip-label': { padding: 0, fontWeight: 'bold', fontSize: '0.7rem' },
+                  '&:hover': { backgroundColor: ELIGIBILITY_CHIP_STYLES[eligibilityStatus].bgColor },
+                }}
+              />
+            </Box>
+            <Typography variant="body2" sx={{ mt: 0.5 }}>
+              {[
+                coverage.memberId ? `Member ${coverage.memberId}` : '',
+                coverage.groupNumber ? `Group ${coverage.groupNumber}` : '',
+                planTypeLabel(coverage.planType ?? ''),
+              ]
+                .filter(Boolean)
+                .join(' · ') || '-'}
             </Typography>
-            {coverage.payorId ? (
-              <Typography variant="body2" color="text.secondary">
-                · {coverage.payorId}
+            {coverage.relationship && coverage.relationship !== 'Self' && coverage.policyHolder ? (
+              <Box sx={{ mt: 0.5 }}>
+                <Typography variant="body2" color="text.secondary">
+                  Policy holder ({coverage.relationship}): {formatPersonName(coverage.policyHolder)}
+                </Typography>
+                {addressLines(coverage.policyHolder.addressParts).map((line) => (
+                  <Typography key={line} variant="body2" color="text.secondary">
+                    {line}
+                  </Typography>
+                ))}
+              </Box>
+            ) : coverage.relationship ? (
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                {coverage.relationship}
               </Typography>
             ) : (
               <></>
             )}
-            <Chip
-              label="UNKNOWN"
-              sx={{
-                backgroundColor: '#EEEEEE',
-                color: '#616161',
-                borderRadius: '8px',
-                padding: '0 9px',
-                height: '24px',
-                '& .MuiChip-label': { padding: 0, fontWeight: 'bold', fontSize: '0.7rem' },
-              }}
-            />
-          </Box>
-          <Typography variant="body2" sx={{ mt: 0.5 }}>
-            {[
-              coverage.memberId ? `Member ${coverage.memberId}` : '',
-              coverage.groupNumber ? `Group ${coverage.groupNumber}` : '',
-              planTypeLabel(coverage.planType ?? ''),
-            ]
-              .filter(Boolean)
-              .join(' · ') || '-'}
+          </>
+        ) : (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
+            No insurance
           </Typography>
-          {coverage.relationship && coverage.relationship !== 'Self' && coverage.policyHolder ? (
-            <Box sx={{ mt: 0.5 }}>
-              <Typography variant="body2" color="text.secondary">
-                Policy holder ({coverage.relationship}): {formatPersonName(coverage.policyHolder)}
-              </Typography>
-              {addressLines(coverage.policyHolder.addressParts).map((line) => (
-                <Typography key={line} variant="body2" color="text.secondary">
-                  {line}
-                </Typography>
-              ))}
-            </Box>
-          ) : coverage.relationship ? (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {coverage.relationship}
-            </Typography>
-          ) : (
-            <></>
-          )}
-        </>
-      ) : (
-        <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
-          No insurance
-        </Typography>
-      )}
-      {coverage && (
-        <Box sx={{ mt: 1.5 }}>
-          {removeError && (
-            <Alert severity="error" sx={{ mb: 1 }}>
-              {removeError}
-            </Alert>
-          )}
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
-            {confirmingRemove ? (
-              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                <Typography variant="body2" color="text.secondary">
-                  Remove coverage?
-                </Typography>
-                <Button size="small" onClick={() => setConfirmingRemove(false)} disabled={removing}>
-                  Cancel
-                </Button>
+        )}
+        {coverage && (
+          <Box sx={{ mt: 1.5 }}>
+            {removeError && (
+              <Alert severity="error" sx={{ mb: 1 }}>
+                {removeError}
+              </Alert>
+            )}
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
+              {confirmingRemove ? (
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Remove coverage?
+                  </Typography>
+                  <Button size="small" onClick={() => setConfirmingRemove(false)} disabled={removing}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="small"
+                    color="error"
+                    variant="contained"
+                    onClick={() => void handleRemove()}
+                    disabled={removing}
+                  >
+                    {removing ? 'Removing...' : 'Confirm'}
+                  </Button>
+                </Box>
+              ) : (
                 <Button
                   size="small"
                   color="error"
-                  variant="contained"
-                  onClick={() => void handleRemove()}
-                  disabled={removing}
+                  startIcon={<DeleteOutlineIcon fontSize="small" />}
+                  onClick={() => setConfirmingRemove(true)}
                 >
-                  {removing ? 'Removing...' : 'Confirm'}
+                  Remove coverage
                 </Button>
-              </Box>
-            ) : (
-              <Button
-                size="small"
-                color="error"
-                startIcon={<DeleteOutlineIcon fontSize="small" />}
-                onClick={() => setConfirmingRemove(true)}
-              >
-                Remove coverage
-              </Button>
-            )}
-            {showAddButton ? (
-              <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={onAdd}>
-                Add coverage
-              </Button>
-            ) : (
-              <></>
-            )}
+              )}
+              {showAddButton ? (
+                <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={onAdd}>
+                  Add coverage
+                </Button>
+              ) : (
+                <></>
+              )}
+            </Box>
           </Box>
-        </Box>
-      )}
-    </EditableSection>
+        )}
+      </EditableSection>
+    </>
   );
 }
 

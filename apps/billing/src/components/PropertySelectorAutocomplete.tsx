@@ -4,12 +4,17 @@ import { ReactElement } from 'react';
 import {
   FIELD_CATALOGS,
   FieldCatalogType,
-  getFieldDef,
   RULE_FIELD_CATALOG,
   RULE_FIELD_GROUP_LABELS,
   RuleFieldDef,
   RuleFieldGroup,
 } from 'utils/lib/types/data/billing/rules-engine.field-catalog';
+import {
+  ELIGIBILITY_FIELD_GROUP,
+  ELIGIBILITY_FIELD_GROUP_LABEL,
+  getFieldDefWithEligibility,
+  isEligibilityFieldId,
+} from './rules/eligibility-prototype';
 
 interface PropertySelectorAutocompleteProps {
   catalog: FieldCatalogType;
@@ -56,7 +61,9 @@ export function PropertySelectorAutocomplete(props: PropertySelectorAutocomplete
       renderGroup={(params) => (
         <Box key={params.key}>
           <ListSubheader color="primary" sx={{ top: '-8px' }}>
-            {RULE_FIELD_GROUP_LABELS[params.group as RuleFieldGroup]}
+            {params.group === ELIGIBILITY_FIELD_GROUP
+              ? ELIGIBILITY_FIELD_GROUP_LABEL
+              : RULE_FIELD_GROUP_LABELS[params.group as RuleFieldGroup]}
           </ListSubheader>
           {params.children}
         </Box>
@@ -92,8 +99,9 @@ const AMBIGUOUS_FIELD_LABELS = (() => {
 // The selected property as shown in the closed select: "Primary insurance - Member ID" rather than
 // "Member ID" when the bare label could mean more than one field.
 const fieldDisplayLabel = (fieldId: string, catalog: FieldCatalogType): string => {
-  const def = getFieldDef(fieldId, catalog);
+  const def = getFieldDefWithEligibility(fieldId, catalog);
   if (!def) return fieldId;
+  if (isEligibilityFieldId(fieldId)) return def.label;
   return AMBIGUOUS_FIELD_LABELS.has(def.label) && 'group' in def
     ? `${RULE_FIELD_GROUP_LABELS[def.group as RuleFieldGroup]} - ${def.label}`
     : def.label;

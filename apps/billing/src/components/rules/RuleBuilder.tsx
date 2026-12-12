@@ -86,6 +86,21 @@ import { PropertySelectorAutocomplete } from '../PropertySelectorAutocomplete';
 import { ProviderSelect } from '../ProviderSelect';
 import { ServiceSelect } from '../ServiceSelect';
 import { TagSelect } from '../TagSelect';
+import {
+  ELIGIBILITY_CONDITION_KIND,
+  ELIGIBILITY_FIELD_CATALOG,
+  EligibilityAmountValue,
+  EligibilityAmountValueInput,
+  eligibilityAmountValueProblem,
+  getFieldDefWithEligibility,
+  isEligibilityAmountFieldId,
+  isEligibilityFieldId,
+  newEligibilityFieldCondition,
+  newRunEligibilityCheckAction,
+  RUN_ELIGIBILITY_CHECK_ACTION_TYPE,
+  RunEligibilityCheckAction,
+  RunEligibilityCheckEditor,
+} from './eligibility-prototype';
 
 // ---------------------------------------------------------------------------
 // Recursive editor for a rule's if / else-if / else conditional tree, wired to react-hook-form by
@@ -334,7 +349,7 @@ function FieldValueInput({
   allowEmptyOption?: boolean;
   catalog: FieldCatalogType;
 } & ValueInputValidationProps): ReactElement {
-  const def = getFieldDef(fieldId, catalog);
+  const def = getFieldDefWithEligibility(fieldId, catalog);
   if (isRegex) {
     return (
       <RegexPatternInput
@@ -669,16 +684,23 @@ function ConditionEditor({
   const { clearErrors } = useFormContext();
   const { value, replace } = useNode<RuleCondition>(name);
   if (!value) return null;
+  // Eligibility conditions are stored as field conditions but surface as their own kind in the
+  // Condition dropdown, recognized by their field id.
+  const conditionKind =
+    value.type === RULE_CONDITION_TYPE.field && isEligibilityFieldId(value.field)
+      ? ELIGIBILITY_CONDITION_KIND
+      : value.type;
   return (
     <Box sx={{ mt: 1 }}>
       <FormControl size="small" sx={{ minWidth: 160 }}>
         <InputLabel>Condition</InputLabel>
         <Select
           label="Condition"
-          value={value.type}
+          value={conditionKind}
           onChange={(e) => {
-            const next = e.target.value as RuleCondition['type'];
-            if (next === RULE_CONDITION_TYPE.all) replace({ type: RULE_CONDITION_TYPE.all });
+            const next = e.target.value as RuleCondition['type'] | typeof ELIGIBILITY_CONDITION_KIND;
+            if (next === ELIGIBILITY_CONDITION_KIND) replace(newEligibilityFieldCondition());
+            else if (next === RULE_CONDITION_TYPE.all) replace({ type: RULE_CONDITION_TYPE.all });
             else if (next === RULE_CONDITION_TYPE.field) replace(newFieldCondition(catalog));
             else replace({ type: RULE_CONDITION_TYPE.group, logic: 'and', conditions: [newFieldCondition(catalog)] });
             // The subtree was rebuilt; any value errors from a previous submit no longer apply.
@@ -689,6 +711,7 @@ function ConditionEditor({
           <MenuItem value={RULE_CONDITION_TYPE.field}>
             {resourceName[0].toUpperCase() + resourceName.slice(1)} property
           </MenuItem>
+          {catalog === 'claim' && <MenuItem value={ELIGIBILITY_CONDITION_KIND}>Eligibility check</MenuItem>}
           <MenuItem value={RULE_CONDITION_TYPE.group}>Group (AND / OR)</MenuItem>
         </Select>
       </FormControl>
@@ -708,9 +731,11 @@ function FieldConditionEditor({ name, catalog }: { name: string; catalog: FieldC
   const { clearErrors } = useFormContext();
   const { value, replace } = useNode<Extract<RuleCondition, { type: typeof RULE_CONDITION_TYPE.field }>>(name);
   if (!value) return null;
-  const def = getFieldDef(value.field, catalog);
+  const def = getFieldDefWithEligibility(value.field, catalog);
   const itemCatalog = def && 'itemCatalog' in def ? def?.itemCatalog : undefined;
-  const catalogFields = FIELD_CATALOGS[catalog].catalog;
+  // "Eligibility check" conditions pick among the eligibility fields only; regular claim-property
+  // conditions keep the catalog's own fields.
+  const catalogFields = isEligibilityFieldId(value.field) ? ELIGIBILITY_FIELD_CATALOG : FIELD_CATALOGS[catalog].catalog;
   return (
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start', mt: 1 }}>
       <FormControl size="small" sx={{ minWidth: 200 }}>
@@ -722,7 +747,7 @@ function FieldConditionEditor({ name, catalog }: { name: string; catalog: FieldC
             // Handle clearing the value
             if (!val) return replace({ type: 'field', field: 'none', operator: 'eq' });
             const field = val.id;
-            const nextDef = getFieldDef(field, catalog);
+            const nextDef = getFieldDefWithEligibility(field, catalog);
             const operator =
               nextDef && !nextDef.operators.includes(value.operator) ? nextDef.operators[0] : value.operator;
             let itemCondition: RuleCondition | undefined;
@@ -761,7 +786,7 @@ function FieldOperatorValueEditor({ name, catalog }: { name: string; catalog: Fi
   const { control, clearErrors } = useFormContext();
   const { value, replace } = useNode<Extract<RuleCondition, { type: typeof RULE_CONDITION_TYPE.field }>>(name);
   if (!value) return null;
-  const def = getFieldDef(value.field, catalog);
+  const def = getFieldDefWithEligibility(value.field, catalog);
   const operators = def?.operators ?? [...RULE_OPERATORS];
   return (
     <>
@@ -790,7 +815,30 @@ function FieldOperatorValueEditor({ name, catalog }: { name: string; catalog: Fi
           ))}
         </Select>
       </FormControl>
-      {operatorNeedsValue(value.operator) && (
+      {operatorNeedsValue(value.operator) && def && isEligibilityAmountFieldId(def.id) && (
+        // Amount fields compare against an exact amount or a value derived from the claim (claim
+        // amount property / service line balance by CPT) via their own source-aware input.
+        <Controller
+          key={`${value.field}|${value.operator}`}
+          name={`${name}.value`}
+          control={control}
+          rules={{
+            validate: (v: EligibilityAmountValue | null | undefined) =>
+              eligibilityAmountValueProblem(def, value.operator, v ?? undefined) ?? true,
+          }}
+          render={({ field: { ref, value: fieldValue, onChange }, fieldState: { error } }) => (
+            <EligibilityAmountValueInput
+              value={fieldValue}
+              onChange={onChange}
+              required
+              error={!!error}
+              helperText={error?.message}
+              inputRef={ref}
+            />
+          )}
+        />
+      )}
+      {operatorNeedsValue(value.operator) && !(def && isEligibilityAmountFieldId(def.id)) && (
         <Controller
           // Remount on a property/operator switch so the validation rule re-registers for the new field.
           key={`${value.field}|${value.operator}`}
@@ -1288,7 +1336,7 @@ function ActionEditor({
   catalog: 'claim';
 }): ReactElement | null {
   const { control, clearErrors } = useFormContext();
-  const { value, replace } = useNode<RuleAction>(name);
+  const { value, replace } = useNode<RuleAction | RunEligibilityCheckAction>(name);
   if (!value) return null;
   const setFieldDef = value.type === RULE_ACTION_TYPE.setField ? getFieldDef(value.field, catalog) : undefined;
   return (
@@ -1307,7 +1355,15 @@ function ActionEditor({
           label="Action"
           value={value.type}
           onChange={(e) => {
-            const next = e.target.value as RuleAction['type'];
+            const raw = e.target.value as RuleAction['type'] | typeof RUN_ELIGIBILITY_CHECK_ACTION_TYPE;
+            // PROTOTYPE: the eligibility-check action is UI-only (see eligibility-prototype.tsx),
+            // so it's handled ahead of the exhaustive switch over the shared action types.
+            if (raw === RUN_ELIGIBILITY_CHECK_ACTION_TYPE) {
+              replace(newRunEligibilityCheckAction());
+              clearErrors(name);
+              return;
+            }
+            const next = raw;
             switch (next) {
               case RULE_ACTION_TYPE.setField:
                 replace(newAction(catalog));
@@ -1362,6 +1418,7 @@ function ActionEditor({
           <MenuItem value={RULE_ACTION_TYPE.applyChargeMasterPrices}>Apply charge master prices</MenuItem>
           <MenuItem value={RULE_ACTION_TYPE.copyMemberIdToGroupNumber}>Copy member ID to group number</MenuItem>
           {engine === 'post-adjudication' && <MenuItem value={RULE_ACTION_TYPE.submitClaim}>Submit claim</MenuItem>}
+          <MenuItem value={RUN_ELIGIBILITY_CHECK_ACTION_TYPE}>Run eligibility check</MenuItem>
           <MenuItem value={RULE_ACTION_TYPE.noop}>Do nothing</MenuItem>
         </Select>
       </FormControl>
@@ -1482,6 +1539,7 @@ function ActionEditor({
         />
       )}
       {value.type === RULE_ACTION_TYPE.submitClaim && <SubmitClaimEditor name={name} />}
+      {value.type === RUN_ELIGIBILITY_CHECK_ACTION_TYPE && <RunEligibilityCheckEditor name={name} />}
     </Box>
   );
 }

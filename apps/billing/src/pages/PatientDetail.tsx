@@ -35,6 +35,11 @@ import { BillingDataTable } from '../components/BillingDataTable';
 import { EditableSection } from '../components/claim/EditableSection';
 import { CoverageFields } from '../components/CoverageFields';
 import { DemographicFields } from '../components/DemographicFields';
+import {
+  ELIGIBILITY_CHIP_STYLES,
+  EligibilityDetailsDialog,
+  EligibilityStatusLabel,
+} from '../components/EligibilityDetailsDialog';
 import { PatientPaymentsTab } from '../components/PatientPaymentsTab';
 import { Row } from '../components/Row';
 import { CLAIM_STATUS_COLORS, formatPatientResp } from '../constants/claimStatus';
@@ -222,7 +227,7 @@ export default function PatientDetail(): ReactElement {
           </TabPanel>
 
           <TabPanel value="insurance" sx={{ px: 0, pt: 2 }}>
-            <InsuranceTab patientId={patient.id} />
+            <InsuranceTab patientId={patient.id} patientName={commaFormattedName(patient)} patientDob={patient.dob} />
           </TabPanel>
 
           <TabPanel value="claims" sx={{ px: 0, pt: 2 }}>
@@ -312,7 +317,15 @@ export function PatientDemographicsSection({
   );
 }
 
-function InsuranceTab({ patientId }: { patientId: string }): ReactElement {
+function InsuranceTab({
+  patientId,
+  patientName,
+  patientDob,
+}: {
+  patientId: string;
+  patientName: string;
+  patientDob: string;
+}): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [coverages, setCoverages] = useState<BillingCoverageOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -377,6 +390,8 @@ function InsuranceTab({ patientId }: { patientId: string }): ReactElement {
             coverage={coverage}
             unavailableTypes={takenTypes.filter((t) => t !== coverage.insuranceType)}
             onChanged={fetchCoverages}
+            patientName={patientName}
+            patientDob={patientDob}
           />
         ))
       )}
@@ -396,15 +411,24 @@ export function CoverageCard({
   coverage,
   unavailableTypes,
   onChanged,
+  patientName,
+  patientDob,
 }: {
   coverage: BillingCoverageOption;
   unavailableTypes: BillingInsuranceType[];
   onChanged: () => Promise<void>;
+  patientName: string;
+  patientDob: string;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [eligibilityOpen, setEligibilityOpen] = useState(false);
+
+  // PROTOTYPE: eligibility status is hardcoded for every coverage (secondary → Ineligible, all
+  // others → Eligible). Clicking the chip opens a mocked eligibility details dialog.
+  const eligibilityStatus: EligibilityStatusLabel = coverage.insuranceType === 'secondary' ? 'Ineligible' : 'Eligible';
 
   const resetForm = useCallback((): void => {
     setConfirming(false);
@@ -444,56 +468,86 @@ export function CoverageCard({
   const policyHolderName = commaFormattedName(coverage.policyHolder);
 
   return (
-    <EditableSection
-      title={title}
-      onSave={handleSave}
-      onCancel={resetForm}
-      defaultValues={defaultCoverageFormValues(coverage)}
-      editForm={<CoverageFields unavailableTypes={unavailableTypes} />}
-    >
-      <Row label="Payer" value={coverage.payorName} />
-      <Row label="Payer ID" value={coverage.payorId} />
-      <Row label="Member ID" value={coverage.memberId ?? coverage.subscriberId} />
-      <Row label="Group Number" value={coverage.groupNumber} />
-      {coverage.planType ? <Row label="Plan type" value={planTypeLabel(coverage.planType)} /> : <></>}
-      <Row label="Relationship to insured" value={coverage.relationship ?? ''} hideBorder={!policyHolderName} />
-      {policyHolderName && <Row label="Policy holder" value={policyHolderName} hideBorder />}
-      <Box sx={{ mt: 1.5 }}>
-        {deleteError && (
-          <Alert severity="error" sx={{ mb: 1 }}>
-            {deleteError}
-          </Alert>
-        )}
-        {confirming ? (
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              Permanently delete this coverage? This cannot be undone.
+    <>
+      <EligibilityDetailsDialog
+        open={eligibilityOpen}
+        onClose={() => setEligibilityOpen(false)}
+        statusLabel={eligibilityStatus}
+        coverage={coverage}
+        patientName={patientName}
+        patientDob={patientDob}
+      />
+      <EditableSection
+        title={
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            <Typography variant="h6" color="primary.dark" fontWeight={600} fontSize={16}>
+              {title}
             </Typography>
-            <Button size="small" onClick={() => setConfirming(false)} disabled={deleting}>
-              Cancel
-            </Button>
+            <Chip
+              label={eligibilityStatus}
+              onClick={() => setEligibilityOpen(true)}
+              sx={{
+                backgroundColor: ELIGIBILITY_CHIP_STYLES[eligibilityStatus].bgColor,
+                color: ELIGIBILITY_CHIP_STYLES[eligibilityStatus].textColor,
+                cursor: 'pointer',
+                borderRadius: '8px',
+                padding: '0 9px',
+                height: '24px',
+                '& .MuiChip-label': { padding: 0, fontWeight: 'bold', fontSize: '0.7rem' },
+                '&:hover': { backgroundColor: ELIGIBILITY_CHIP_STYLES[eligibilityStatus].bgColor },
+              }}
+            />
+          </Box>
+        }
+        onSave={handleSave}
+        onCancel={resetForm}
+        defaultValues={defaultCoverageFormValues(coverage)}
+        editForm={<CoverageFields unavailableTypes={unavailableTypes} />}
+      >
+        <Row label="Payer" value={coverage.payorName} />
+        <Row label="Payer ID" value={coverage.payorId} />
+        <Row label="Member ID" value={coverage.memberId ?? coverage.subscriberId} />
+        <Row label="Group Number" value={coverage.groupNumber} />
+        {coverage.planType ? <Row label="Plan type" value={planTypeLabel(coverage.planType)} /> : <></>}
+        <Row label="Relationship to insured" value={coverage.relationship ?? ''} hideBorder={!policyHolderName} />
+        {policyHolderName && <Row label="Policy holder" value={policyHolderName} hideBorder />}
+        <Box sx={{ mt: 1.5 }}>
+          {deleteError && (
+            <Alert severity="error" sx={{ mb: 1 }}>
+              {deleteError}
+            </Alert>
+          )}
+          {confirming ? (
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                Permanently delete this coverage? This cannot be undone.
+              </Typography>
+              <Button size="small" onClick={() => setConfirming(false)} disabled={deleting}>
+                Cancel
+              </Button>
+              <Button
+                size="small"
+                color="error"
+                variant="contained"
+                onClick={() => void handleDelete()}
+                disabled={deleting}
+              >
+                {deleting ? 'Removing...' : 'Confirm remove'}
+              </Button>
+            </Box>
+          ) : (
             <Button
               size="small"
               color="error"
-              variant="contained"
-              onClick={() => void handleDelete()}
-              disabled={deleting}
+              startIcon={<DeleteOutlineIcon fontSize="small" />}
+              onClick={() => setConfirming(true)}
             >
-              {deleting ? 'Removing...' : 'Confirm remove'}
+              Remove coverage
             </Button>
-          </Box>
-        ) : (
-          <Button
-            size="small"
-            color="error"
-            startIcon={<DeleteOutlineIcon fontSize="small" />}
-            onClick={() => setConfirming(true)}
-          >
-            Remove coverage
-          </Button>
-        )}
-      </Box>
-    </EditableSection>
+          )}
+        </Box>
+      </EditableSection>
+    </>
   );
 }
 
