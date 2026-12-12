@@ -29,7 +29,8 @@ export interface ErxPatientData {
   /** The active allergies, as the side column's Allergies list reads them (the same query, so nothing is fetched
    * twice). */
   allergies?: PrescriptionAllergy[];
-  /** Sending waits while the allergies, height or weight load, so none goes out as if the patient had none. */
+  /** Sending waits while the allergies, height or weight load or refresh, so none goes out as if the patient had
+   * none, or as it was before a change. */
   loading: boolean;
   /** What couldn't load, said above Send. Sending is blocked: an order without them would read as a patient with no
    * allergies, height or weight. */
@@ -49,7 +50,7 @@ export const useErxPatientData = (): ErxPatientData => {
   const weight = latest(VitalFieldNames.VitalWeight);
 
   const vitalsFailed = vitals.isError && !vitals.data;
-  const failed = [!!note.error && !note.data && 'allergies', vitalsFailed && 'vitals'].filter(Boolean);
+  const failed = [!!note.error && 'allergies', vitals.isError && 'vitals'].filter(Boolean);
 
   return {
     vitals: prescriptionVitals(
@@ -58,7 +59,7 @@ export const useErxPatientData = (): ErxPatientData => {
     ),
     vitalsLoad: vitals.isLoading ? 'loading' : vitalsFailed ? 'failed' : undefined,
     allergies: prescriptionAllergies(note.data?.history.allergies),
-    loading: note.isLoading || vitals.isLoading,
+    loading: note.isFetching || vitals.isFetching,
     failed: failed.length ? `Couldn't load ${failed.join(' and ')}. Reload the page to send.` : undefined,
   };
 };
