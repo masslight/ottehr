@@ -227,6 +227,45 @@ describe('renderNioInvoicePdf', () => {
     }
   });
 
+  it('never splits a visit from its first service row, wherever the page boundary falls', async () => {
+    // Varying the row height moves each page boundary through every part of a visit, including the
+    // gap and rule between visits.
+    const words = 'extended counseling and coordination of care for a chronic condition'.split(' ');
+    for (let wordCount = 0; wordCount <= words.length; wordCount++) {
+      const description = ['Visit', ...words.slice(0, wordCount)].join(' ');
+      const { text } = await render(
+        data({
+          lines: Array.from({ length: 24 }, (_, index) =>
+            line({
+              claimId: `claim-${index}`,
+              patientName: `Patient ${index}`,
+              serviceLines: [
+                { description: `${index}-${description}`, unitPriceCents: 100, quantity: 1, totalCents: 100 },
+              ],
+            })
+          ),
+        })
+      );
+      for (let index = 0; index < 24; index++) {
+        const details = text.indexOf(`Patient ${index}`);
+        const firstServiceLine = text.findIndex((value) => value.startsWith(`${index}-Visit`));
+        expect(details).toBeGreaterThanOrEqual(0);
+        expect(firstServiceLine).toBeGreaterThanOrEqual(0);
+        expect(
+          text.slice(Math.min(details, firstServiceLine), Math.max(details, firstServiceLine)),
+          `visit ${index} with ${wordCount} extra words`
+        ).not.toContain(PAGE_BREAK);
+      }
+    }
+  });
+
+  it('labels adjustments that raise the balance as an addition', async () => {
+    const { text } = await render(data({ lines: [line({ billedCents: 18000, amountCents: 20000 })] }));
+
+    expect(text).toEqual(expect.arrayContaining(['Plus adjustments', '$20.00']));
+    expect(text).not.toContain('Less payments and adjustments');
+  });
+
   it('wraps a wide issuer name and address into the right-hand column instead of across Bill To', async () => {
     const name = 'Comprehensive Multispecialty Ambulatory Care Partners of Greater Central Texas and Hill Country';
     const { text } = await render(data({ issuer: { name, address: data().issuer.address } }));

@@ -78,6 +78,8 @@ const MUTED_COLOR = hexColor(palette.text.secondary);
 const LIGHT_MUTED_COLOR = hexColor('#9AA1B0');
 const ACCENT_COLOR = hexColor(palette.primary.main);
 const RULE_STYLE = { ...SEPARATED_LINE_STYLE, thickness: 0.5 };
+// How far drawSeparatedLine moves the cursor down for the rule between visits.
+const RULE_ADVANCE = (RULE_STYLE.margin?.top ?? 0) + RULE_STYLE.thickness + (RULE_STYLE.margin?.bottom ?? 0);
 
 // Style keys are looked up by string and not type-checked: define every key the renderer uses.
 const createNioInvoiceStyles: StyleFactory = (assets) => ({
@@ -401,7 +403,8 @@ const drawClaimsTable = (pdfClient: PdfClient, styles: PdfStyles, lines: NioInvo
       ).map((part) => ({ text: part, style }))
     );
     const detailsHeight = details.reduce((sum, { style }) => sum + lineHeightFor(style), 0) + CELL_PADDING_Y * 2;
-    const ruleHeight = separate ? VISIT_GAP * 2 + VISIT_RULE_DROP : 0;
+    // Must match the cursor movement of the rule drawn below, or a visit can split across pages.
+    const ruleHeight = separate ? VISIT_GAP * 2 + VISIT_RULE_DROP + RULE_ADVANCE : 0;
     const rows = serviceRows(line);
     const firstRowLines = wrapCells(rows[0]);
     const firstRowHeight = rowHeightOf(firstRowLines);
@@ -479,7 +482,16 @@ const drawTotals = (pdfClient: PdfClient, styles: PdfStyles, lines: NioInvoicePd
   drawRight(pdfClient, formatCurrencyFromCents(billedCents), textStyles.subtotal, right);
   if (adjustmentsCents !== 0) {
     pdfClient.setY(pdfClient.getY() - lineHeightOf(textStyles.subtotal));
-    drawLeft(pdfClient, 'Less payments and adjustments', textStyles.subtotal, left, right);
+    // Adjustments normally reduce the balance; when they raise it, say so instead of showing a positive
+    // amount under "Less".
+    const reduces = adjustmentsCents > 0;
+    drawLeft(
+      pdfClient,
+      reduces ? 'Less payments and adjustments' : 'Plus adjustments',
+      textStyles.subtotal,
+      left,
+      right
+    );
     drawRight(pdfClient, formatCurrencyFromCents(-adjustmentsCents), textStyles.subtotal, right);
   }
   const pageLeft = pdfClient.getLeftBound();

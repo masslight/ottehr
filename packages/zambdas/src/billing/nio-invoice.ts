@@ -23,7 +23,7 @@ import { buildClaimLookups, getClaimServiceDay, mapClaimToItem } from './claim-s
 import { INVOICE_ISSUER_CLAIM_INCLUDES, resolveClaimInvoiceIssuer } from './invoice-issuer';
 import { fetchActiveClaimInvoices } from './invoices';
 import { readServiceLineProperty } from './rules-engine/claim-model';
-import { copySourceId, fetchById, fhirName, findRef } from './shared';
+import { clinicalFriendlyIdOfCopy, copySourceId, fetchById, fhirName, findRef } from './shared';
 
 export interface NioInvoiceDraft {
   nioId: string;
@@ -38,7 +38,8 @@ const ISSUER_SOURCE_LABELS = {
 
 // Service lines for the invoice. Amounts come from the claim line itself — a biller may have
 // overridden the charge-master price, and the claim's balance was computed from these amounts — so
-// the line total is the claim line's total and the unit price is that total divided by quantity.
+// the line total is the claim line's net, or unit price × quantity when the line has no net (as the
+// CMS-1500 does), and the unit price is that total divided by quantity.
 // The charge master supplies only the CPT description when it has an entry for the line's CPT code
 // and modifiers; otherwise the claim line's own display is used.
 const serviceLinesFor = (claim: Claim, chargeMaster: ChargeItemDefinition | undefined): NioInvoicePdfServiceLine[] =>
@@ -54,7 +55,8 @@ const serviceLinesFor = (claim: Claim, chargeMaster: ChargeItemDefinition | unde
     }
     const claimDisplay = line.productOrService?.coding?.[0]?.display ?? line.productOrService?.coding?.[0]?.code;
     const quantity = line.quantity?.value && line.quantity.value > 0 ? line.quantity.value : 1;
-    const totalCents = Math.round((line.net?.value ?? 0) * 100);
+    const total = line.net?.value ?? (line.unitPrice?.value != null ? line.unitPrice.value * quantity : 0);
+    const totalCents = Math.round(total * 100);
     return {
       description: entry?.description || claimDisplay || '',
       unitPriceCents: Math.round(totalCents / quantity),
@@ -143,12 +145,18 @@ export async function assembleNioInvoice({
       }),
       fetchActiveClaimInvoices(oystehr, claimIds),
       fetchById<Organization>(oystehr, 'Organization', nioId),
+      // The charge master only supplies line descriptions, so a failed search shouldn't block the
+      // invoice: lines fall back to the claim's own display.
       oystehr.fhir
         .search<ChargeItemDefinition>({
           resourceType: 'ChargeItemDefinition',
           params: activeDefaultChargeMasterSearchParams(['non-insurance']),
         })
-        .then((result) => result.unbundle()),
+        .then((result) => result.unbundle())
+        .catch((error: unknown): ChargeItemDefinition[] => {
+          console.warn('Charge master search failed; invoice lines will use claim descriptions', error);
+          return [];
+        }),
     ]);
 
   const issuers = claims.map((claim) => resolveClaimInvoiceIssuer(claim, resources, invoiceIssuerSource));
@@ -192,7 +200,10 @@ export async function assembleNioInvoice({
     return {
       claimId: item.id,
       patientName: item.patientName,
-      patientFriendlyId: patient ? getPatientFriendlyId(patient) || patient.id || '' : '',
+      // Billing patient copies carry the clinical friendly ID in an extension, not in identifier.
+      patientFriendlyId: patient
+        ? clinicalFriendlyIdOfCopy(patient) || getPatientFriendlyId(patient) || patient.id || ''
+        : '',
       serviceDate: item.serviceDate,
       facilityName: item.facility,
       serviceLines,

@@ -18,7 +18,7 @@ import { AR_STAGE, ClaimStatusValues, claimStatusValuesToTags } from 'utils/lib/
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClaimLookups } from '../../../src/billing/claim-search';
 import { assembleNioInvoice } from '../../../src/billing/nio-invoice';
-import { SOURCE_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
+import { SOURCE_FRIENDLY_PATIENT_ID_EXTENSION, SOURCE_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
 
 const { mockReadInvoicingConfig, mockBuildClaimLookups, mockFetchActiveClaimInvoices } = vi.hoisted(() => ({
   mockReadInvoicingConfig: vi.fn(),
@@ -412,6 +412,70 @@ describe('assembleNioInvoice', () => {
       ],
     });
     expect(mockFetchActiveClaimInvoices).toHaveBeenCalledWith(oystehr, ['claim-1', 'claim-2']);
+  });
+
+  it('reads the friendly ID a billing patient copy carries in its source extension', async () => {
+    // Billing copies don't copy identifier: the clinical friendly ID lives in an extension.
+    const oystehr = setup({
+      claims: [makeClaim({ id: 'claim-1' })],
+      patients: [
+        {
+          resourceType: 'Patient',
+          id: 'pat-1',
+          name: [{ given: ['Jordan'], family: 'Pruitt' }],
+          extension: [{ url: SOURCE_FRIENDLY_PATIENT_ID_EXTENSION, valueString: 'PT-1001' }],
+        },
+      ],
+    });
+
+    const { pdf } = await assemble(oystehr, ['claim-1']);
+
+    expect(pdf.lines[0].patientFriendlyId).toBe('PT-1001');
+  });
+
+  it('prices a claim line with no net at unit price × quantity', async () => {
+    const claim = {
+      ...makeClaim({ id: 'claim-1', billed: 260 }),
+      item: [
+        lineWithModifier('99213', undefined, 180, 'Office visit, established'),
+        {
+          sequence: 2,
+          productOrService: { coding: [{ code: '87880', display: 'Strep test' }] },
+          unitPrice: { value: 40 },
+          quantity: { value: 2 },
+          servicedDate: '2026-09-14',
+        },
+      ],
+    } as Claim;
+    const oystehr = setup({ claims: [claim] });
+
+    const { pdf } = await assemble(oystehr, ['claim-1']);
+
+    expect(pdf.lines[0].serviceLines[1]).toEqual({
+      description: 'Strep test',
+      unitPriceCents: 4000,
+      quantity: 2,
+      totalCents: 8000,
+    });
+    expect(pdf.lines[0].billedCents).toBe(26000);
+    expect(pdf.lines[0].amountCents).toBe(26000);
+  });
+
+  it('still assembles the invoice when the charge-master search fails', async () => {
+    const oystehr = setup({ claims: [makeClaim({ id: 'claim-1' })] });
+    const search = vi.mocked(oystehr.fhir.search as (params: { resourceType: string }) => Promise<unknown>);
+    const defaultSearch = search.getMockImplementation()!;
+    search.mockImplementation(async (params) => {
+      if (params.resourceType === 'ChargeItemDefinition') throw new Error('search failed');
+      return defaultSearch(params);
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const { pdf } = await assemble(oystehr, ['claim-1']);
+
+    expect(pdf.lines[0].serviceLines).toEqual([
+      { description: 'Office visit, established', unitPriceCents: 18000, quantity: 1, totalCents: 18000 },
+    ]);
   });
 
   it('falls back to the patient FHIR id when the patient has no friendly ID', async () => {
