@@ -1,7 +1,6 @@
 import { Patient, Practitioner, Questionnaire, QuestionnaireResponseItem } from 'fhir/r4b';
 import { mapQuestionnaireAndValueSetsToItemsList } from 'utils/lib/helpers/paperwork/paperwork';
 import { recursiveGroupTransform } from 'utils/lib/helpers/paperwork/validation';
-import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork';
 import { PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
 import { describe, expect, it } from 'vitest';
 import { createMasterRecordPatchOperations, getPCPPatchOps } from '../../src/ehr/shared/harvest';
@@ -233,8 +232,26 @@ describe('getPCPPatchOps PCP states', () => {
 });
 
 describe('patient paperwork "I do not have a Primary Care Physician"', () => {
-  const questionnaire = IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE();
   const pageLinkId = 'primary-care-physician-page';
+  const noPcpTrigger = [{ question: 'pcp-none', operator: '!=' as const, answerBoolean: true }];
+  const questionnaire: Questionnaire = {
+    resourceType: 'Questionnaire',
+    status: 'active',
+    item: [
+      {
+        linkId: pageLinkId,
+        type: 'group',
+        item: [
+          { linkId: 'pcp-none', type: 'boolean', required: false },
+          { linkId: 'pcp-first', type: 'string', required: false, enableWhen: noPcpTrigger },
+          { linkId: 'pcp-last', type: 'string', required: false, enableWhen: noPcpTrigger },
+          { linkId: 'pcp-practice', type: 'string', required: false, enableWhen: noPcpTrigger },
+          { linkId: 'pcp-address', type: 'string', required: false, enableWhen: noPcpTrigger },
+          { linkId: 'pcp-number', type: 'string', required: false, enableWhen: noPcpTrigger },
+        ],
+      },
+    ],
+  };
   const pageItems = mapQuestionnaireAndValueSetsToItemsList(questionnaire.item ?? [], []).find(
     (page) => page.linkId === pageLinkId
   )?.item;
