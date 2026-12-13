@@ -14,13 +14,9 @@ import {
   Typography,
 } from '@mui/material';
 import { ChangeEvent, FC, ReactElement, useEffect, useState } from 'react';
-import { useBillingStore } from '../state/billing.store';
+import { paymentMethodLabel, useBillingStore } from '../state/billing.store';
 import { formatInvoiceAmount, Invoice, invoiceTotal, useInvoicesStore } from '../state/invoices.store';
 import { otherColors } from '../themes/ottehr/colors';
-
-type PayMethod = 'saved-card' | 'saved-ach' | 'new-card' | 'new-ach';
-
-const lastFour = (value: string): string => value.replace(/\D/g, '').slice(-4);
 
 const StripeNote = (): ReactElement => (
   <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: 'text.secondary' }}>
@@ -50,28 +46,19 @@ export const PayInvoiceDialog: FC<{
   invoice?: Invoice;
   onClose: () => void;
 }> = ({ invoice, onClose }) => {
-  const billing = useBillingStore();
+  const paymentMethods = useBillingStore((state) => state.paymentMethods);
+  const defaultPaymentMethodId = useBillingStore((state) => state.defaultPaymentMethodId);
   const markPaid = useInvoicesStore((state) => state.markPaid);
 
-  const savedCardAvailable = billing.cardNumber.trim() !== '';
-  const savedAchAvailable = billing.achRouting.trim() !== '' && billing.achAccount.trim() !== '';
-
-  const defaultMethod: PayMethod =
-    billing.defaultPaymentMethod === 'ach'
-      ? savedAchAvailable
-        ? 'saved-ach'
-        : 'new-ach'
-      : savedCardAvailable
-      ? 'saved-card'
-      : 'new-card';
-
-  const [method, setMethod] = useState<PayMethod>(defaultMethod);
+  // A saved method id, or one of the "enter something new" options.
+  const defaultSelection = defaultPaymentMethodId || paymentMethods[0]?.id || 'new-card';
+  const [selection, setSelection] = useState<string>(defaultSelection);
   const [newCard, setNewCard] = useState({ name: '', number: '', exp: '', cvc: '' });
   const [newAch, setNewAch] = useState({ holder: '', routing: '', account: '' });
 
   useEffect(() => {
     if (invoice) {
-      setMethod(defaultMethod);
+      setSelection(defaultSelection);
       setNewCard({ name: '', number: '', exp: '', cvc: '' });
       setNewAch({ holder: '', routing: '', account: '' });
     }
@@ -86,11 +73,11 @@ export const PayInvoiceDialog: FC<{
 
   const filled = (value: string): boolean => value.trim() !== '';
   const canPay =
-    method === 'saved-card' || method === 'saved-ach'
-      ? true
-      : method === 'new-card'
+    selection === 'new-card'
       ? filled(newCard.name) && filled(newCard.number) && filled(newCard.exp) && filled(newCard.cvc)
-      : filled(newAch.holder) && filled(newAch.routing) && filled(newAch.account);
+      : selection === 'new-ach'
+      ? filled(newAch.holder) && filled(newAch.routing) && filled(newAch.account)
+      : true;
 
   const setCardField =
     (field: keyof typeof newCard) =>
@@ -116,27 +103,17 @@ export const PayInvoiceDialog: FC<{
         <Typography variant="body1" sx={{ mb: 2 }}>
           Amount due: <strong>{formatInvoiceAmount(total)}</strong>
         </Typography>
-        <RadioGroup value={method} onChange={(event) => setMethod(event.target.value as PayMethod)}>
-          {savedCardAvailable && (
+        <RadioGroup value={selection} onChange={(event) => setSelection(event.target.value)}>
+          {paymentMethods.map((method) => (
             <FormControlLabel
-              value="saved-card"
+              key={method.id}
+              value={method.id}
               control={<Radio />}
-              label={`Credit card on file — •••• ${lastFour(billing.cardNumber)} (exp ${billing.cardExp})${
-                billing.defaultPaymentMethod === 'card' ? ' — default' : ''
-              }`}
+              label={`${paymentMethodLabel(method)}${method.id === defaultPaymentMethodId ? ' — default' : ''}`}
             />
-          )}
-          {savedAchAvailable && (
-            <FormControlLabel
-              value="saved-ach"
-              control={<Radio />}
-              label={`ACH transfer on file — account •••• ${lastFour(billing.achAccount)}${
-                billing.defaultPaymentMethod === 'ach' ? ' — default' : ''
-              }`}
-            />
-          )}
+          ))}
           <FormControlLabel value="new-card" control={<Radio />} label="Use a different credit card" />
-          {method === 'new-card' && (
+          {selection === 'new-card' && (
             <EntryBox>
               <TextField label="Name on Card" value={newCard.name} onChange={setCardField('name')} fullWidth />
               <TextField label="Card Number" value={newCard.number} onChange={setCardField('number')} fullWidth />
@@ -153,7 +130,7 @@ export const PayInvoiceDialog: FC<{
             </EntryBox>
           )}
           <FormControlLabel value="new-ach" control={<Radio />} label="Use a different bank account" />
-          {method === 'new-ach' && (
+          {selection === 'new-ach' && (
             <EntryBox>
               <TextField label="Account Holder" value={newAch.holder} onChange={setAchField('holder')} fullWidth />
               <TextField label="Routing Number" value={newAch.routing} onChange={setAchField('routing')} fullWidth />

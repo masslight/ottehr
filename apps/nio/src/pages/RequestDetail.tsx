@@ -243,7 +243,7 @@ export default function RequestDetail(): ReactElement {
           <Typography variant="body1" sx={{ flexGrow: 1 }}>
             This visit was completed on {form.statusDate ? formatRequestDate(form.statusDate) : '—'}.
           </Typography>
-          <Button variant="outlined" component={Link} to="/visits">
+          <Button variant="outlined" component={Link} to={form.visitId ? `/visits/${form.visitId}` : '/visits'}>
             View Visit
           </Button>
         </Paper>

@@ -6,6 +6,8 @@ export interface ClinicLocation {
   id: string;
   name: string;
   address: string;
+  phone: string;
+  email: string;
 }
 
 export const CLINIC_LOCATIONS: Record<string, ClinicLocation> = {
@@ -13,16 +15,22 @@ export const CLINIC_LOCATIONS: Record<string, ClinicLocation> = {
     id: 'austin-north',
     name: 'Random Docs — Austin North',
     address: '4801 Burnet Rd, Austin, TX 78756',
+    phone: '(512) 555-0410',
+    email: 'austin-north@randomdocs.com',
   },
   'south-lamar': {
     id: 'south-lamar',
     name: 'Random Docs — South Lamar',
     address: '2200 S Lamar Blvd, Austin, TX 78704',
+    phone: '(512) 555-0420',
+    email: 'south-lamar@randomdocs.com',
   },
   'round-rock': {
     id: 'round-rock',
     name: 'Random Docs — Round Rock',
     address: '110 N Interstate 35, Round Rock, TX 78681',
+    phone: '(512) 555-0430',
+    email: 'round-rock@randomdocs.com',
   },
 };
 

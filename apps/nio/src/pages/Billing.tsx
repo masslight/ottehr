@@ -1,21 +1,190 @@
-import { Lock as LockIcon } from '@mui/icons-material';
 import {
+  AccountBalance as AccountBalanceIcon,
+  Add as AddIcon,
+  CreditCard as CreditCardIcon,
+  DeleteOutline as DeleteOutlineIcon,
+  Lock as LockIcon,
+} from '@mui/icons-material';
+import {
+  Autocomplete,
   Box,
   Button,
   Checkbox,
   Chip,
   Container,
   FormControlLabel,
+  IconButton,
+  MenuItem,
   Paper,
-  Radio,
-  RadioGroup,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { ChangeEvent, FC, ReactElement, ReactNode, useState } from 'react';
-import { BillingSettings, useBillingStore } from '../state/billing.store';
+import { AddPaymentMethodDialog } from '../components/AddPaymentMethodDialog';
+import {
+  BillingSettings,
+  CoverageConfig,
+  DeliveryMethod,
+  INSURANCE_PAYERS,
+  InsurancePayer,
+  PayerKind,
+  paymentMethodLabel,
+  TPA_ORGANIZATIONS,
+  useBillingStore,
+} from '../state/billing.store';
 import { otherColors } from '../themes/ottehr/colors';
+
+const PAYER_KIND_LABELS: Record<PayerKind, string> = {
+  employer: 'Employer',
+  insurance: 'Insurance',
+  tpa: 'Third Party Administrator',
+};
+
+const DELIVERY_METHOD_LABELS: Record<DeliveryMethod, string> = {
+  electronic: 'Email (Stripe Invoice)',
+  fax: 'Fax',
+  mail: 'Mail',
+};
+
+const DELIVERY_CONTACT_LABELS: Record<DeliveryMethod, string> = {
+  electronic: 'Delivery Email',
+  fax: 'Fax Number',
+  mail: 'Mailing Address',
+};
+
+export const coverageComplete = (coverage: CoverageConfig): boolean => {
+  if (coverage.payerKind === 'insurance') {
+    // Insurance payers are submitted to as claims — no invoicing to configure.
+    return coverage.insuranceId.trim() !== '';
+  }
+  if (coverage.payerKind === 'tpa') {
+    return coverage.tpaId.trim() !== '' && coverage.deliveryContact.trim() !== '';
+  }
+  return true;
+};
+
+const payerLabel = (payer: InsurancePayer): string => `${payer.name} (${payer.payerId})`;
+
+const CoverageSection: FC<{
+  title: string;
+  coverage: CoverageConfig;
+  payerKinds: PayerKind[];
+  onChange: (coverage: CoverageConfig) => void;
+}> = ({ title, coverage, payerKinds, onChange }) => {
+  const selectedInsurance = INSURANCE_PAYERS.find((payer) => payer.id === coverage.insuranceId) ?? null;
+  return (
+    <Box>
+      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+        {title}
+      </Typography>
+      <Stack spacing={2}>
+        <TextField
+          select
+          label="Covered By"
+          value={coverage.payerKind}
+          onChange={(event) => {
+            const payerKind = event.target.value as PayerKind;
+            onChange({
+              ...coverage,
+              payerKind,
+              // Invoices to the employer itself must be delivered electronically;
+              // Invoices to the employer itself must be delivered electronically.
+              deliveryMethod: payerKind === 'employer' ? 'electronic' : coverage.deliveryMethod,
+            });
+          }}
+          disabled={payerKinds.length === 1}
+          size="small"
+          fullWidth
+        >
+          {payerKinds.map((kind) => (
+            <MenuItem key={kind} value={kind}>
+              {PAYER_KIND_LABELS[kind]}
+            </MenuItem>
+          ))}
+        </TextField>
+        {coverage.payerKind === 'insurance' && (
+          <Autocomplete
+            options={INSURANCE_PAYERS}
+            getOptionLabel={payerLabel}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            value={selectedInsurance}
+            onChange={(_event, value) => onChange({ ...coverage, insuranceId: value?.id ?? '' })}
+            size="small"
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Insurance"
+                placeholder="Search insurances"
+                required
+                error={coverage.insuranceId === ''}
+              />
+            )}
+          />
+        )}
+        {coverage.payerKind === 'tpa' && (
+          <TextField
+            select
+            label="Third Party Administrator"
+            value={coverage.tpaId}
+            onChange={(event) => onChange({ ...coverage, tpaId: event.target.value })}
+            required
+            error={coverage.tpaId === ''}
+            size="small"
+            fullWidth
+          >
+            {TPA_ORGANIZATIONS.map((tpa) => (
+              <MenuItem key={tpa.id} value={tpa.id}>
+                {tpa.name}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        {coverage.payerKind === 'insurance' ? (
+          <Typography variant="caption" color="text.secondary">
+            Claims are submitted directly to the insurance — no invoicing.
+          </Typography>
+        ) : (
+          <TextField
+            select
+            label="Invoice Delivery"
+            value={coverage.deliveryMethod}
+            onChange={(event) => onChange({ ...coverage, deliveryMethod: event.target.value as DeliveryMethod })}
+            disabled={coverage.payerKind === 'employer'}
+            helperText={
+              coverage.payerKind === 'employer'
+                ? 'Electronic invoicing is required for the employer — invoices are paid through the portal'
+                : undefined
+            }
+            size="small"
+            fullWidth
+          >
+            {(Object.keys(DELIVERY_METHOD_LABELS) as DeliveryMethod[]).map((method) => (
+              <MenuItem key={method} value={method}>
+                {/* The employer pays through the portal, so its electronic option is just that. */}
+                {method === 'electronic' && coverage.payerKind === 'employer'
+                  ? 'Electronic Invoice'
+                  : DELIVERY_METHOD_LABELS[method]}
+              </MenuItem>
+            ))}
+          </TextField>
+        )}
+        {coverage.payerKind === 'tpa' && (
+          <TextField
+            label={DELIVERY_CONTACT_LABELS[coverage.deliveryMethod]}
+            value={coverage.deliveryContact}
+            onChange={(event) => onChange({ ...coverage, deliveryContact: event.target.value })}
+            required
+            error={coverage.deliveryContact.trim() === ''}
+            size="small"
+            fullWidth
+          />
+        )}
+      </Stack>
+    </Box>
+  );
+};
 
 const SectionCard: FC<{ title: string; children: ReactNode }> = ({ title, children }) => (
   <Paper sx={{ p: 3 }}>
@@ -55,20 +224,16 @@ export default function Billing(): ReactElement {
     mailCity: billing.mailCity,
     mailState: billing.mailState,
     mailZip: billing.mailZip,
-    defaultPaymentMethod: billing.defaultPaymentMethod,
-    cardName: billing.cardName,
-    cardNumber: billing.cardNumber,
-    cardExp: billing.cardExp,
-    cardCvc: billing.cardCvc,
-    achAccountHolder: billing.achAccountHolder,
-    achRouting: billing.achRouting,
-    achAccount: billing.achAccount,
+    workersCompCoverage: billing.workersCompCoverage,
+    occMedCoverage: billing.occMedCoverage,
+    otherCoverage: billing.otherCoverage,
   });
+  const [addMethodKind, setAddMethodKind] = useState<'card' | 'ach' | undefined>(undefined);
 
   const isDirty = (Object.keys(form) as (keyof BillingSettings)[]).some((key) => form[key] !== billing[key]);
 
   const setField =
-    (field: Exclude<keyof BillingSettings, 'faxEnabled' | 'mailEnabled' | 'defaultPaymentMethod'>) =>
+    (field: Exclude<keyof BillingSettings, 'faxEnabled' | 'mailEnabled'>) =>
     (event: ChangeEvent<HTMLInputElement>): void =>
       setForm((prev) => ({ ...prev, [field]: event.target.value }));
 
@@ -76,9 +241,6 @@ export default function Billing(): ReactElement {
     setForm((prev) => ({ ...prev, [field]: !prev[field] }));
 
   const filled = (value: string): boolean => value.trim() !== '';
-
-  const cardComplete = filled(form.cardName) && filled(form.cardNumber) && filled(form.cardExp) && filled(form.cardCvc);
-  const achComplete = filled(form.achAccountHolder) && filled(form.achRouting) && filled(form.achAccount);
 
   const isValid =
     filled(form.electronicRecipient) &&
@@ -90,8 +252,9 @@ export default function Billing(): ReactElement {
         filled(form.mailCity) &&
         filled(form.mailState) &&
         filled(form.mailZip))) &&
-    // The default payment method must be fully entered; the other may be filled in later.
-    (form.defaultPaymentMethod === 'card' ? cardComplete : achComplete);
+    coverageComplete(form.workersCompCoverage) &&
+    coverageComplete(form.occMedCoverage) &&
+    coverageComplete(form.otherCoverage);
 
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
@@ -108,6 +271,34 @@ export default function Billing(): ReactElement {
           control={<Checkbox checked={form.autoPayEnabled} onChange={toggle('autoPayEnabled')} />}
           label="Automatically pay invoices on due date"
         />
+      </Paper>
+      <Paper sx={{ p: 3, mb: 3, maxWidth: 1100 }}>
+        <Typography variant="h5" color="primary.dark" sx={{ mb: 1 }}>
+          Coverage
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Who pays for each category of services, and how that payer receives invoices.
+        </Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr 1fr' }, gap: 3 }}>
+          <CoverageSection
+            title="Workers Comp Services"
+            coverage={form.workersCompCoverage}
+            payerKinds={['employer', 'insurance', 'tpa']}
+            onChange={(coverage) => setForm((prev) => ({ ...prev, workersCompCoverage: coverage }))}
+          />
+          <CoverageSection
+            title="OccMed Services"
+            coverage={form.occMedCoverage}
+            payerKinds={['employer', 'tpa']}
+            onChange={(coverage) => setForm((prev) => ({ ...prev, occMedCoverage: coverage }))}
+          />
+          <CoverageSection
+            title="Other Services"
+            coverage={form.otherCoverage}
+            payerKinds={['employer', 'tpa']}
+            onChange={(coverage) => setForm((prev) => ({ ...prev, otherCoverage: coverage }))}
+          />
+        </Box>
       </Paper>
       <Box
         sx={{
@@ -217,113 +408,77 @@ export default function Billing(): ReactElement {
           )}
         </SectionCard>
 
-        <SectionCard title="Payment Options">
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Both payment methods can be entered; the selected one is used as the default payment.
+        <SectionCard title="Payment Methods">
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Any number of cards and bank accounts can be saved; the default is used for automatic payments.
           </Typography>
-          <RadioGroup
-            value={form.defaultPaymentMethod}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              setForm((prev) => ({ ...prev, defaultPaymentMethod: event.target.value as 'card' | 'ach' }))
-            }
-          >
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <FormControlLabel value="card" control={<Radio />} label="Credit Card" />
-              {form.defaultPaymentMethod === 'card' && <Chip label="Default" size="small" color="primary" />}
-            </Stack>
-            <OptionFields>
+          <Stack spacing={1.5}>
+            {billing.paymentMethods.map((method) => (
               <Box
+                key={method.id}
                 sx={{
                   border: `1px solid ${otherColors.lightDivider}`,
                   borderRadius: 1,
-                  p: 2,
+                  p: 1.5,
+                  px: 2,
                   display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2,
+                  alignItems: 'center',
+                  gap: 1.5,
                 }}
               >
-                <TextField
-                  label="Name on Card"
-                  value={form.cardName}
-                  onChange={setField('cardName')}
-                  required={form.defaultPaymentMethod === 'card'}
-                  error={form.defaultPaymentMethod === 'card' && !filled(form.cardName)}
-                  fullWidth
-                />
-                <TextField
-                  label="Card Number"
-                  value={form.cardNumber}
-                  onChange={setField('cardNumber')}
-                  required={form.defaultPaymentMethod === 'card'}
-                  error={form.defaultPaymentMethod === 'card' && !filled(form.cardNumber)}
-                  fullWidth
-                />
-                <Stack direction="row" spacing={2}>
-                  <TextField
-                    label="Expiration (MM/YY)"
-                    value={form.cardExp}
-                    onChange={setField('cardExp')}
-                    required={form.defaultPaymentMethod === 'card'}
-                    error={form.defaultPaymentMethod === 'card' && !filled(form.cardExp)}
-                    sx={{ flex: 1 }}
-                  />
-                  <TextField
-                    label="CVC"
-                    value={form.cardCvc}
-                    onChange={setField('cardCvc')}
-                    required={form.defaultPaymentMethod === 'card'}
-                    error={form.defaultPaymentMethod === 'card' && !filled(form.cardCvc)}
-                    sx={{ flex: 1 }}
-                  />
-                </Stack>
-                <StripeNote />
+                {method.kind === 'card' ? (
+                  <CreditCardIcon sx={{ color: 'action.disabled' }} />
+                ) : (
+                  <AccountBalanceIcon sx={{ color: 'action.disabled' }} />
+                )}
+                <Box sx={{ flex: 1 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                    {paymentMethodLabel(method)}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {method.kind === 'card' ? method.name : method.accountHolder}
+                  </Typography>
+                </Box>
+                {billing.defaultPaymentMethodId === method.id ? (
+                  <Chip label="Default" size="small" color="primary" />
+                ) : (
+                  <Button size="small" onClick={() => billing.setDefaultPaymentMethod(method.id)}>
+                    Make Default
+                  </Button>
+                )}
+                <Tooltip
+                  title={billing.paymentMethods.length === 1 ? 'At least one payment method is required' : 'Remove'}
+                >
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label="Remove payment method"
+                      disabled={billing.paymentMethods.length === 1}
+                      onClick={() => billing.removePaymentMethod(method.id)}
+                    >
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
               </Box>
-            </OptionFields>
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <FormControlLabel value="ach" control={<Radio />} label="ACH Transfer" />
-              {form.defaultPaymentMethod === 'ach' && <Chip label="Default" size="small" color="primary" />}
-            </Stack>
-            <OptionFields>
-              <Box
-                sx={{
-                  border: `1px solid ${otherColors.lightDivider}`,
-                  borderRadius: 1,
-                  p: 2,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2,
-                }}
-              >
-                <TextField
-                  label="Account Holder"
-                  value={form.achAccountHolder}
-                  onChange={setField('achAccountHolder')}
-                  required={form.defaultPaymentMethod === 'ach'}
-                  error={form.defaultPaymentMethod === 'ach' && !filled(form.achAccountHolder)}
-                  fullWidth
-                />
-                <TextField
-                  label="Routing Number"
-                  value={form.achRouting}
-                  onChange={setField('achRouting')}
-                  required={form.defaultPaymentMethod === 'ach'}
-                  error={form.defaultPaymentMethod === 'ach' && !filled(form.achRouting)}
-                  fullWidth
-                />
-                <TextField
-                  label="Account Number"
-                  value={form.achAccount}
-                  onChange={setField('achAccount')}
-                  required={form.defaultPaymentMethod === 'ach'}
-                  error={form.defaultPaymentMethod === 'ach' && !filled(form.achAccount)}
-                  fullWidth
-                />
-                <StripeNote />
-              </Box>
-            </OptionFields>
-          </RadioGroup>
+            ))}
+          </Stack>
+          <Stack direction="row" spacing={1} sx={{ mt: 2, mb: 1 }}>
+            <Button variant="outlined" size="small" startIcon={<AddIcon />} onClick={() => setAddMethodKind('card')}>
+              Add Card
+            </Button>
+            <Button variant="outlined" size="small" startIcon={<AddIcon />} onClick={() => setAddMethodKind('ach')}>
+              Add Bank Account
+            </Button>
+          </Stack>
+          <StripeNote />
         </SectionCard>
       </Box>
+      <AddPaymentMethodDialog
+        kind={addMethodKind}
+        onClose={() => setAddMethodKind(undefined)}
+        onAdd={billing.addPaymentMethod}
+      />
     </Container>
   );
 }

@@ -158,7 +158,7 @@ const DEFAULT_REQUESTS: VisitRequest[] = [
     protocolIds: [],
     serviceIds: ['non-dot-physical'],
     notes: '',
-    documents: [],
+    documents: [{ id: 'doc-3', name: 'injury-report.pdf' }],
     visitId: 'visit-7731',
   },
   {

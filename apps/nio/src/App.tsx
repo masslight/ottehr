@@ -9,11 +9,12 @@ import Invoices from './pages/Invoices';
 import Logout from './pages/Logout';
 import MyProfile from './pages/MyProfile';
 import Organization from './pages/Organization';
-import { PlaceholderPage } from './pages/PlaceholderPage';
 import RequestDetail from './pages/RequestDetail';
 import Requests from './pages/Requests';
 import Services from './pages/Services';
 import Users from './pages/Users';
+import VisitDetail from './pages/VisitDetail';
+import Visits from './pages/Visits';
 import { theme } from './themes/ottehr/theme';
 
 const Layout = (): ReactElement => (
@@ -41,7 +42,8 @@ export default function App(): ReactElement {
             <Route path="/requests" element={<Requests />} />
             <Route path="/requests/new" element={<RequestDetail />} />
             <Route path="/requests/:id" element={<RequestDetail />} />
-            <Route path="/visits" element={<PlaceholderPage title="Visits" />} />
+            <Route path="/visits" element={<Visits />} />
+            <Route path="/visits/:id" element={<VisitDetail />} />
             <Route path="/organization" element={<Organization />} />
             <Route path="/users" element={<Users />} />
             <Route path="/services" element={<Services />} />
