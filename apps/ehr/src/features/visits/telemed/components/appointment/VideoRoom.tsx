@@ -1,7 +1,9 @@
 import { Box, Typography, useTheme } from '@mui/material';
 import {
+  ContentShare,
   LocalVideo,
   RemoteVideo,
+  useContentShareState,
   useLocalVideo,
   useRemoteVideoTileState,
   useRosterState,
@@ -12,6 +14,7 @@ import { getSelectors } from 'utils/lib/store';
 import { isRecordingBotParticipant } from 'utils/lib/telemed/recording.helpers';
 import { selectActiveParticipant } from 'utils/lib/telemed/video-room';
 import { useVideoCallStore } from '../../state/video-call/video-call.store';
+import { ScreenShareBanner } from './ScreenShareBanner';
 import { VideoControls } from './VideoControls';
 import { VideoTimer } from './VideoTimer';
 
@@ -24,6 +27,7 @@ export const VideoRoom: FC = () => {
   const { attendeeIdToTileId } = useRemoteVideoTileState();
   const { isVideoEnabled } = useLocalVideo();
   const { roster } = useRosterState();
+  const { tiles: contentTileIds } = useContentShareState();
   const videoCallState = getSelectors(useVideoCallStore, ['meetingData']);
 
   const [activeParticipant, setActiveParticipant] = useState<null | Participant>(null);
@@ -45,6 +49,9 @@ export const VideoRoom: FC = () => {
     setActiveParticipant((currentActiveParticipant) => selectActiveParticipant(participants, currentActiveParticipant));
   }, [participants]);
 
+  const contentTileId: number | undefined = contentTileIds[contentTileIds.length - 1];
+  const mainParticipant = contentTileId === undefined ? activeParticipant : null;
+
   return (
     <Box
       sx={{
@@ -61,7 +68,8 @@ export const VideoRoom: FC = () => {
           height: '100%',
         }}
       >
-        <Box sx={{ display: 'flex', padding: 1, gap: 1, height: '100%' }}>
+        <ScreenShareBanner />
+        <Box sx={{ display: 'flex', padding: 1, gap: 1, flex: 1, minHeight: 0 }}>
           <Box
             sx={{
               color: 'white',
@@ -71,7 +79,7 @@ export const VideoRoom: FC = () => {
               gap: 1,
             }}
           >
-            {activeParticipant && (
+            {(contentTileId !== undefined || mainParticipant) && (
               <Box
                 sx={{
                   height: '100%',
@@ -82,7 +90,11 @@ export const VideoRoom: FC = () => {
                   borderRadius: 2,
                 }}
               >
-                {activeParticipant.tileId && <RemoteVideo tileId={activeParticipant.tileId} />}
+                {contentTileId !== undefined ? (
+                  <ContentShare tileId={contentTileId} />
+                ) : (
+                  mainParticipant?.tileId && <RemoteVideo tileId={mainParticipant.tileId} />
+                )}
               </Box>
             )}
           </Box>
@@ -122,7 +134,7 @@ export const VideoRoom: FC = () => {
               </Box>
             </Box>
             {participants
-              .filter((participant) => participant.chimeAttendeeId !== activeParticipant?.chimeAttendeeId)
+              .filter((participant) => participant.chimeAttendeeId !== mainParticipant?.chimeAttendeeId)
               .map((participant) => (
                 <Box
                   key={participant.chimeAttendeeId}

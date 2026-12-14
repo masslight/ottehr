@@ -32,6 +32,7 @@ export const VideoChatContainer: FC = () => {
   logger.setLogLevel(LogLevel.OFF);
 
   const stopAudioVideoUsage = useCallback(async (): Promise<void> => {
+    audioVideo?.stopContentShare();
     await audioVideo?.stopVideoInput();
     await audioVideo?.stopAudioInput();
   }, [audioVideo]);
