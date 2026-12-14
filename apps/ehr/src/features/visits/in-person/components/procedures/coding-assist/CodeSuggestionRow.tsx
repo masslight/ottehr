@@ -13,6 +13,8 @@ export const stripCodePrefix = (display: string, code: string): string =>
 interface CodeSuggestionRowProps {
   suggestion: CodeSuggestion;
   source?: 'rules' | 'ai';
+  /** A candidate is one entry of a "Possible codes" or "Also possible" list: no heading, added with 1 unit and no modifier. */
+  variant?: 'suggestion' | 'candidate';
   isReadOnly: boolean;
   selectedCodes: CPTCodeDTO[];
   onAddCodes: (entries: CPTCodeDTO[]) => void;
@@ -21,6 +23,7 @@ interface CodeSuggestionRowProps {
 export const CodeSuggestionRow: FC<CodeSuggestionRowProps> = ({
   suggestion,
   source = 'rules',
+  variant = 'suggestion',
   isReadOnly,
   selectedCodes,
   onAddCodes,
@@ -42,12 +45,13 @@ export const CodeSuggestionRow: FC<CodeSuggestionRowProps> = ({
       return Object.fromEntries(matches);
     },
   });
+  const isCandidate = variant === 'candidate';
   const entries: CPTCodeDTO[] = [
     {
       code: suggestion.code,
       display: stripCodePrefix(officialDescriptions?.[suggestion.code] ?? suggestion.display, suggestion.code),
-      ...(suggestion.units !== undefined ? { billableUnits: suggestion.units } : {}),
-      ...(suggestion.modifiers?.length
+      ...(!isCandidate && suggestion.units !== undefined ? { billableUnits: suggestion.units } : {}),
+      ...(!isCandidate && suggestion.modifiers?.length
         ? { modifier: suggestion.modifiers.map((code) => ({ code, display: code })) }
         : {}),
     },
@@ -58,34 +62,31 @@ export const CodeSuggestionRow: FC<CodeSuggestionRowProps> = ({
     })),
   ];
 
-  const allAdded = entries.every((entry) =>
-    selectedCodes.some(
-      (selected) =>
-        selected.code === entry.code &&
-        (selected.billableUnits ?? 1) === (entry.billableUnits ?? 1) &&
-        (selected.modifier ?? [])
-          .map((m) => m.code)
-          .sort()
-          .join(',') ===
-          (entry.modifier ?? [])
-            .map((m) => m.code)
-            .sort()
-            .join(',')
-    )
-  );
+  // The code is in Billing, whatever its units or modifiers: the provider sets those in Billing.
+  const allAdded = entries.every((entry) => selectedCodes.some((selected) => selected.code === entry.code));
 
   return (
-    <Box data-testid={dataTestIds.documentProcedurePage.bestMatchCptCode}>
-      <Typography sx={{ fontSize: '15px', fontWeight: 700, color: 'success.dark' }}>
-        {suggestion.alternative ? `${suggestion.alternative} option` : 'Suggested option'}
-      </Typography>
+    <Box
+      data-testid={
+        isCandidate
+          ? dataTestIds.documentProcedurePage.openCandidate(suggestion.code)
+          : dataTestIds.documentProcedurePage.bestMatchCptCode
+      }
+    >
+      {!isCandidate && (
+        <Typography sx={{ fontSize: '15px', fontWeight: 700, color: 'success.dark' }}>
+          {suggestion.alternative ? `${suggestion.alternative} option` : 'Suggested option'}
+        </Typography>
+      )}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
         <Typography data-testid={dataTestIds.documentProcedurePage.recommendedCptCode(suggestion.code)}>
           <strong>
+            {/* "+" marks an add-on code, billed only with its base code. */}
+            {isCandidate && suggestion.requiresCode ? '+' : ''}
             {suggestion.code}
-            {suggestion.modifiers?.length ? `-${suggestion.modifiers.join('-')}` : ''}
+            {!isCandidate && suggestion.modifiers?.length ? `-${suggestion.modifiers.join('-')}` : ''}
           </strong>
-          {(suggestion.units ?? 1) !== 1 ? ` × ${suggestion.units}` : ''} &ndash; {entries[0].display}
+          {!isCandidate && (suggestion.units ?? 1) !== 1 ? ` × ${suggestion.units}` : ''} &ndash; {entries[0].display}
         </Typography>
         {!isReadOnly && (
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>

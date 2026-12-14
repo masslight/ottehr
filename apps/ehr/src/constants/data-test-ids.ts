@@ -683,6 +683,7 @@ export const dataTestIds = {
     openCandidatesLine: 'open-candidates-line',
     openCandidatesList: 'open-candidates-list',
     openCandidate: (code: string) => `open-candidate-${code}`,
+    codingSourceLine: 'coding-source-line',
     codingAssistPanel: 'coding-assist-panel',
     codingAssistLoading: 'coding-assist-loading',
     codingAssistEmpty: 'coding-assist-empty',

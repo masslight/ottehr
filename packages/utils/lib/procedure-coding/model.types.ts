@@ -94,6 +94,12 @@ export function scopedCode(scope: FindingScope): string | undefined {
   return scope.kind === FindingScopeKind.Code ? scope.cptCode : undefined;
 }
 
+/** A public page the panel links to under a message or a Possible codes list. Fixed addresses only; see sources.ts. */
+export interface CodingSource {
+  name: string;
+  url: string;
+}
+
 export interface Finding {
   /** Billing diagnostics are retained for integrations/review, not displayed in the charting message. */
   billingDetail?: string;
@@ -102,17 +108,13 @@ export interface Finding {
   scope: FindingScope;
   evidence: FindingEvidence;
   payerNote?: string;
+  source?: CodingSource;
 }
 
 export interface CptCodeRef {
   resourceId?: string;
   billableUnits?: number;
   modifier?: { code: string; display: string }[];
-  code: string;
-  display: string;
-}
-
-export interface CodeCandidate {
   code: string;
   display: string;
 }
@@ -125,7 +127,8 @@ export interface CodeSuggestionAddOn {
 }
 
 export interface CodeSuggestion {
-  requiresCode?: string;
+  /** An add-on code is backed by any one of these base codes. */
+  requiresCode?: string | readonly string[];
   /** Mutually exclusive payer formats; all lines with the same option belong together. */
   alternative?: 'standard' | 'Medicare';
   units?: number;
@@ -136,32 +139,40 @@ export interface CodeSuggestion {
   addOns?: CodeSuggestionAddOn[];
 }
 
+export function requiredBaseCodes(line: Pick<CodeSuggestion, 'requiresCode'>): readonly string[] {
+  return line.requiresCode === undefined ? [] : [line.requiresCode].flat();
+}
+
+/**
+ * Codes the form cannot choose between: a one-line summary, then the codes with a "use when" line each.
+ * An empty list is a range-only summary. "Also possible" alternates are checked like a suggested code.
+ */
+export interface CodeCandidateSet {
+  summary: string;
+  candidates: CodeSuggestion[];
+  source?: CodingSource;
+}
+
 export enum CodeOutcomeKind {
   Suggestions = 'suggestions',
   Determined = 'determined',
-  DeterminedWithAlternates = 'determined-with-alternates',
-  Open = 'open',
   NotAssessed = 'not-assessed',
   NoCode = 'no-code',
   NotApplicable = 'not-applicable',
 }
 
+export interface SuggestionsOutcome {
+  kind: CodeOutcomeKind.Suggestions;
+  suggestions: CodeSuggestion[];
+  /** "Possible codes", shown after the suggested codes. */
+  possible?: CodeCandidateSet;
+  /** "Also possible", alternates to a suggested code. */
+  alsoPossible?: CodeCandidateSet;
+}
+
 export interface DeterminedCode {
   kind: CodeOutcomeKind.Determined;
   suggestion: CodeSuggestion;
-}
-
-export interface DeterminedCodeWithAlternates {
-  kind: CodeOutcomeKind.DeterminedWithAlternates;
-  suggestion: CodeSuggestion;
-  alternates: CodeCandidate[];
-  alternatesSummary: string;
-}
-
-export interface OpenCodeSet {
-  kind: CodeOutcomeKind.Open;
-  candidates: CodeCandidate[];
-  summary: string;
 }
 
 export interface NotAssessedCode {
@@ -178,10 +189,8 @@ export interface CodeOutcomeNotApplicable {
 }
 
 export type CodeOutcome =
-  | { kind: CodeOutcomeKind.Suggestions; suggestions: CodeSuggestion[] }
+  | SuggestionsOutcome
   | DeterminedCode
-  | DeterminedCodeWithAlternates
-  | OpenCodeSet
   | NotAssessedCode
   | NoCodeOutcome
   | CodeOutcomeNotApplicable;
@@ -220,18 +229,6 @@ export function determinedCode(suggestion: CodeSuggestion): DeterminedCode {
   return { kind: CodeOutcomeKind.Determined, suggestion };
 }
 
-export function determinedCodeWithAlternates(
-  suggestion: CodeSuggestion,
-  alternates: CodeCandidate[],
-  alternatesSummary: string
-): DeterminedCodeWithAlternates {
-  return { kind: CodeOutcomeKind.DeterminedWithAlternates, suggestion, alternates, alternatesSummary };
-}
-
-export function openCodeSet(candidates: CodeCandidate[], summary: string): OpenCodeSet {
-  return { kind: CodeOutcomeKind.Open, candidates, summary };
-}
-
 export function notAssessedCode(reason: string): NotAssessedCode {
   return { kind: CodeOutcomeKind.NotAssessed, reason };
 }
@@ -243,9 +240,7 @@ export const CODE_OUTCOME_NOT_APPLICABLE: CodeOutcomeNotApplicable = {
 };
 
 export function determinedSuggestion(outcome: CodeOutcome): CodeSuggestion | undefined {
-  return outcome.kind === CodeOutcomeKind.Determined || outcome.kind === CodeOutcomeKind.DeterminedWithAlternates
-    ? outcome.suggestion
-    : undefined;
+  return outcome.kind === CodeOutcomeKind.Determined ? outcome.suggestion : undefined;
 }
 
 export interface FamilyEvaluation {

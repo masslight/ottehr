@@ -3,7 +3,7 @@
  * https://www.cms.gov/files/document/03-chapter3-ncci-medicare-policy-manual-2026-final.pdf
  * https://www.cms.gov/medicare-coverage-database/view/article.aspx?articleId=56766
  */
-import { buildEvaluation, coder, missing, MueAdjudication, noCode } from '../cpt';
+import { buildEvaluation, missing, MueAdjudication, noCode } from '../cpt';
 import { INCISION_DRAINAGE_PTP_EDITS } from '../medicare-ptp';
 import { ProcedureFamilyModel } from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
@@ -15,6 +15,8 @@ const INCISION_DRAINAGE_CODES = {
   HematomaOrSeroma: '10140',
   NeedleAspiration: '10160',
   ComplexPostoperativeInfection: '10180',
+  SimplePilonidalCyst: '10080',
+  ComplicatedPilonidalCyst: '10081',
 } as const;
 
 type IncisionDrainageCode = (typeof INCISION_DRAINAGE_CODES)[keyof typeof INCISION_DRAINAGE_CODES];
@@ -95,9 +97,6 @@ export const incisionDrainageFamily: ProcedureFamilyModel<IncisionDrainageCode> 
   fields,
   codes: Object.values(INCISION_DRAINAGE_CODES),
   suggest: (facts) => {
-    // Pilonidal disease has its own incision-and-drainage codes outside this family.
-    if (facts.collection === 'pilonidal cyst') return coder('This collection type needs a different procedure code.');
-
     if (facts.sameSiteProcedure) return noCode('Drainage is included in the other same-site procedure.');
 
     const missingFields: string[] = [];
@@ -106,16 +105,13 @@ export const incisionDrainageFamily: ProcedureFamilyModel<IncisionDrainageCode> 
     if (!facts.method) missingFields.push('Drainage method');
     if (missingFields.length) return missing(...missingFields);
 
-    // CPT 10160 is "Puncture aspiration of abscess, hematoma, bulla, or cyst", so a needle-drained
-    // bulla is coded by the aspiration branch below. Incision of a bulla has no code in this family.
-    if (facts.collection === 'bulla' && facts.method !== 'needle')
-      return coder('Incision of this collection type needs a different procedure code.');
-
     const count = readNumber(facts, 'count');
 
     if (!count || !Number.isInteger(count)) return missing('Distinct collections');
 
     // Per-collection quantity is an adopted product interpretation; CMS does not define this unit here.
+    // CPT 10160 is "Puncture aspiration of abscess, hematoma, bulla, or cyst", so a needle-drained
+    // bulla or pilonidal cyst is coded here too.
     if (facts.method === 'needle')
       return buildEvaluation({
         suggestions: [
@@ -128,12 +124,14 @@ export const incisionDrainageFamily: ProcedureFamilyModel<IncisionDrainageCode> 
           },
         ],
       });
-    if (facts.collection === 'hematoma/seroma')
+    // Coding policy (dabrams, 2026-12-05): 10140 covers any fluid collection drained by incision, so an incised
+    // bulla is coded like a hematoma. A burn blister is charted as Burn treatment.
+    if (facts.collection === 'hematoma/seroma' || facts.collection === 'bulla')
       return buildEvaluation({
         suggestions: [
           {
             code: INCISION_DRAINAGE_CODES.HematomaOrSeroma,
-            display: 'Drainage of hematoma or seroma',
+            display: 'Drainage of hematoma, seroma or bulla',
             justification: 'Incision and drainage of distinct collections.',
             units: count,
             modifiers: [],
@@ -144,20 +142,37 @@ export const incisionDrainageFamily: ProcedureFamilyModel<IncisionDrainageCode> 
     // Product policy, NOT a CMS definition: the five documented complexity criteria adopted by the owner.
     const complicated = facts.packing || facts.drain || facts.multipleIncisions || facts.loculations || facts.excision;
 
-    if (facts.collection === 'postoperative infection')
-      return complicated
-        ? buildEvaluation({
-            suggestions: [
-              {
-                code: INCISION_DRAINAGE_CODES.ComplexPostoperativeInfection,
-                display: 'Complex drainage of postoperative wound infection',
-                justification: 'Prior surgical wound infection with documented complex work.',
-                units: count,
-                modifiers: [],
-              },
-            ],
-          })
-        : coder('Complex drainage work is not documented for this postoperative wound infection.');
+    // Coding policy (dabrams, 2026-12-05): CPT doesn't define "complicated" for a pilonidal cyst; the same five
+    // criteria decide it. Always one unit.
+    if (facts.collection === 'pilonidal cyst')
+      return buildEvaluation({
+        suggestions: [
+          {
+            code: complicated
+              ? INCISION_DRAINAGE_CODES.ComplicatedPilonidalCyst
+              : INCISION_DRAINAGE_CODES.SimplePilonidalCyst,
+            display: 'Incision and drainage of pilonidal cyst',
+            justification: complicated ? 'Complicated pilonidal cyst drainage.' : 'Simple pilonidal cyst drainage.',
+            units: 1,
+            modifiers: [],
+          },
+        ],
+      });
+
+    // Coding policy (dabrams, 2026-12-05): 10180 is for complex drainage; a simply drained postoperative
+    // infection is an abscess under the skin and takes the abscess codes below.
+    if (facts.collection === 'postoperative infection' && complicated)
+      return buildEvaluation({
+        suggestions: [
+          {
+            code: INCISION_DRAINAGE_CODES.ComplexPostoperativeInfection,
+            display: 'Complex drainage of postoperative wound infection',
+            justification: 'Prior surgical wound infection with documented complex work.',
+            units: count,
+            modifiers: [],
+          },
+        ],
+      });
     return buildEvaluation({
       suggestions: [
         {
@@ -194,6 +209,14 @@ export const incisionDrainageFamily: ProcedureFamilyModel<IncisionDrainageCode> 
       maxUnits: 2,
       adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
     },
+    [INCISION_DRAINAGE_CODES.SimplePilonidalCyst]: {
+      maxUnits: 1,
+      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+    },
+    [INCISION_DRAINAGE_CODES.ComplicatedPilonidalCyst]: {
+      maxUnits: 1,
+      adjudicationIndicator: MueAdjudication.DateOfServiceClinical,
+    },
   },
   // NGS A56766, Documentation Requirements: pretreatment lesion description, drainage amount/character and necessity.
   // https://www.cms.gov/medicare-coverage-database/view/article.aspx?articleId=56766
@@ -206,7 +229,7 @@ export const incisionDrainageFamily: ProcedureFamilyModel<IncisionDrainageCode> 
       checklist.push(
         'Document the needle approach, aspirated volume and each distinct collection when billing multiple units.'
       );
-    else if (facts.collection === 'hematoma/seroma')
+    else if (facts.collection === 'hematoma/seroma' || facts.collection === 'bulla')
       checklist.push(
         'State the reason drainage was necessary, such as pain, infection or unsuccessful conservative treatment.'
       );

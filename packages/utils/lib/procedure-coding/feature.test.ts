@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ALL_VISITS,
   CODE_CHECKS,
+  CodeList,
   COMPLEX_REPAIR,
   DRAINAGE,
   FormAnswers,
+  INJECTION,
   INTERMEDIATE_REPAIR,
   LACERATION,
   SIMPLE_REPAIR,
@@ -12,7 +14,14 @@ import {
 } from './coding-scenarios';
 import { suggestedCodes } from './cpt';
 import { defendCodes, detectProcedureFamily, PROCEDURE_FAMILIES, suggestCode } from './evaluate';
-import { CodeAssessmentKind, CptCodeRef, ProcedureFactsInput } from './model.types';
+import {
+  CodeAssessmentKind,
+  CodeCandidateSet,
+  CodeOutcome,
+  CodeOutcomeKind,
+  CptCodeRef,
+  ProcedureFactsInput,
+} from './model.types';
 import { parseStructuredFacts, StructuredFacts } from './structured-fields';
 
 /** Finds the family that owns a procedure name, the way the page does. */
@@ -67,10 +76,30 @@ const asBilled = (procedure: string, answers: FormAnswers): string[] =>
 const messages = (procedure: string, answers: FormAnswers): string[] =>
   suggestCode(evaluate(procedure, answers)).findings.map((finding) => finding.message);
 
+/** Renders a "Possible codes" or "Also possible" list the way the rule book writes it: '+' marks an add-on. */
+const asListed = (outcome: CodeOutcome, list: 'possible' | 'alsoPossible'): CodeList | undefined => {
+  const set: CodeCandidateSet | undefined = outcome.kind === CodeOutcomeKind.Suggestions ? outcome[list] : undefined;
+  return (
+    set && {
+      summary: set.summary,
+      codes: set.candidates.map((line) => `${line.requiresCode ? '+' : ''}${line.code}`),
+      ...(set.source ? { source: set.source.name } : {}),
+    }
+  );
+};
+
 describe('every visit produces the codes the table says', () => {
   it.each(ALL_VISITS.map((entry) => [entry.visit, entry] as const))('%s', (_name, entry) => {
+    const result = suggestCode(evaluate(entry.procedure, entry.answers));
+    const told = result.findings.map((finding) => finding.message);
+
     expect(asBilled(entry.procedure, entry.answers)).toEqual(entry.suggests);
-    if (entry.tells !== undefined) expect(messages(entry.procedure, entry.answers)).toContain(entry.tells);
+    if (entry.tells !== undefined) expect(told).toContain(entry.tells);
+    if (entry.doesNotTell !== undefined) expect(told).not.toContain(entry.doesNotTell);
+    if (entry.source !== undefined)
+      expect(result.findings.find((finding) => finding.message === entry.tells)?.source?.name).toBe(entry.source);
+    expect(asListed(result.outcome, 'possible')).toEqual(entry.possible);
+    expect(asListed(result.outcome, 'alsoPossible')).toEqual(entry.alsoPossible);
   });
 });
 
@@ -155,6 +184,24 @@ describe('billing safeguards', () => {
     );
   });
 
+  it('backs an add-on code with any of its Medicare base codes — 96361 beside 96374', () => {
+    const answers: FormAnswers = {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
+      ],
+    };
+    const billed: CptCodeRef[] = [
+      { code: '96374', display: '96374' },
+      { code: '96361', display: '96361' },
+    ];
+    const checked = defendCodes({ ...evaluate(INJECTION, answers), cptCodes: billed });
+    expect(checked.codeAssessments['96361']).toEqual({ kind: CodeAssessmentKind.Supported });
+    expect(checked.findings.map((f) => f.message)).not.toContain(
+      'The additional procedure code requires its corresponding base procedure code.'
+    );
+  });
+
   it('reads answers saved earlier, and treats a damaged saved value as absent', () => {
     expect(parseStructuredFacts(JSON.stringify({ count: 2 }))).toEqual({ count: 2 });
     expect(parseStructuredFacts('{bad')).toBeUndefined();
@@ -166,6 +213,7 @@ describe('coverage: no code the engine can suggest is left untested', () => {
   const everyExpectedCode = new Set(
     [
       ...ALL_VISITS.flatMap((entry) => entry.suggests),
+      ...ALL_VISITS.flatMap((entry) => entry.alsoPossible?.codes ?? []),
       ...SIMPLE_REPAIR.map(([, , code]) => code),
       ...INTERMEDIATE_REPAIR.map(([, , code]) => code),
       ...COMPLEX_REPAIR.flatMap(([, , codes]) => codes),

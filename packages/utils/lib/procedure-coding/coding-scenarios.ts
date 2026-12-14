@@ -16,7 +16,12 @@
  *    '13101 + 13102 x2' is written as two separate entries in the list.
  *
  *  When the system must NOT suggest a code, `suggests` is empty and `tells` holds the exact
- *  sentence the provider sees instead.
+ *  sentence the provider sees instead. `source` names the linked source shown under that sentence.
+ *
+ *  When the form cannot pick between codes, `possible` holds the "Possible codes" list the provider
+ *  sees: its summary line, the codes ('+' marks an add-on code), and the source named under it.
+ *  An empty code list is a range-only summary. `alsoPossible` is the "Also possible" list shown
+ *  under a suggested code.
  *
  *  TO CHECK A RULE: find the visit, read the answers, read the codes. If a line is wrong,
  *  the rule is wrong — feature.test.ts runs every line here and will say so.
@@ -53,6 +58,20 @@ export interface Visit {
   suggests: string[];
   /** The sentence shown to the provider when no code is suggested. */
   tells?: string;
+  /** A sentence that must NOT be shown. */
+  doesNotTell?: string;
+  /** The source named under `tells`. */
+  source?: string;
+  /** The "Possible codes" list: summary line, codes ('+' marks an add-on) and the source named under it. */
+  possible?: CodeList;
+  /** The "Also possible" list under a suggested code. */
+  alsoPossible?: CodeList;
+}
+
+export interface CodeList {
+  summary: string;
+  codes: string[];
+  source?: string;
 }
 
 export type FormAnswers = Record<
@@ -194,19 +213,40 @@ export const DRAINAGE_VISITS: Visit[] = [
     suggests: ['10180'],
   },
   {
-    visit: 'An infected surgical wound opened, but nothing complex was documented',
+    visit: 'An infected stitch line opened and drained, nothing complex documented — a simple abscess under the skin',
     procedure: DRAINAGE,
     answers: { 'Collection type': 'postoperative infection', 'Drainage method': 'incision' },
-    suggests: [],
-    tells:
-      "This case needs a coder's judgment — Complex drainage work is not documented for this postoperative wound infection.",
+    suggests: ['10060'],
   },
   {
-    visit: 'A blister opened with a cut — there is no code for that here',
+    visit: 'A large friction blister on the heel opened with a blade — drained by incision like a hematoma',
     procedure: DRAINAGE,
     answers: { 'Collection type': 'bulla', 'Drainage method': 'incision' },
-    suggests: [],
-    tells: "This case needs a coder's judgment — Incision of this collection type needs a different procedure code.",
+    suggests: ['10140'],
+  },
+  {
+    visit: 'A pilonidal cyst drained with a needle',
+    procedure: DRAINAGE,
+    answers: { 'Collection type': 'pilonidal cyst', 'Drainage method': 'needle' },
+    suggests: ['10160'],
+  },
+  {
+    visit: 'A pilonidal cyst opened and drained',
+    procedure: DRAINAGE,
+    answers: { 'Collection type': 'pilonidal cyst', 'Drainage method': 'incision' },
+    suggests: ['10080'],
+  },
+  {
+    visit: 'A pilonidal cyst opened and packed — packing makes it the complicated code',
+    procedure: DRAINAGE,
+    answers: { 'Collection type': 'pilonidal cyst', 'Drainage method': 'incision', Packing: true },
+    suggests: ['10081'],
+  },
+  {
+    visit: 'Two pilonidal collections opened — still one unit',
+    procedure: DRAINAGE,
+    answers: { 'Collection type': 'pilonidal cyst', 'Drainage method': 'incision', 'Distinct collections': 2 },
+    suggests: ['10080'],
   },
 ];
 
@@ -297,11 +337,14 @@ export const FOREIGN_BODY_VISITS: Visit[] = [
     suggests: ['65210-LT'],
   },
   {
-    visit: 'Something buried deeper than the fat under the skin',
+    visit: 'Something buried deeper than the fat under the skin — coded by body area and depth',
     procedure: FOREIGN_BODY,
     answers: { 'Foreign body location': 'deeper tissue', Side: 'left' },
     suggests: [],
-    tells: "This case needs a coder's judgment — Removal from deeper tissues uses a different code family.",
+    possible: {
+      summary: 'Foreign bodies in deeper tissue are coded by body area and depth.',
+      codes: ['20520', '20525', '23333', '24201', '25248', '27087', '27372', '28192', '28193'],
+    },
   },
 ];
 
@@ -426,6 +469,25 @@ export const SPLINT_VISITS: Visit[] = [
     tells: 'Prefabricated-device application has no separate application code.',
   },
   {
+    visit: 'An off-the-shelf brace put on as a dressing after a procedure — the dressing rule comes first',
+    procedure: SPLINT,
+    answers: {
+      Device: 'prefabricated orthotic',
+      'Body region': 'forearm',
+      'Care context': 'dressing after a procedure',
+      Side: 'left',
+    },
+    suggests: [],
+    tells: 'Dressing application is included in the preceding procedure.',
+  },
+  {
+    visit: 'An off-the-shelf brace after surgery on the same area — the surgery rule comes first',
+    procedure: SPLINT,
+    answers: { Device: 'prefabricated orthotic', 'Body region': 'forearm', 'Same-area surgery': true, Side: 'left' },
+    suggests: [],
+    tells: 'Application is included in surgery or uses a prefabricated device.',
+  },
+  {
     visit: 'The splint was part of setting a fracture, so the fracture code covers it',
     procedure: SPLINT,
     answers: {
@@ -436,8 +498,226 @@ export const SPLINT_VISITS: Visit[] = [
       Side: 'left',
     },
     suggests: [],
-    tells:
-      "This case needs a coder's judgment — Use the definitive fracture-treatment code; initial splint application is included.",
+    possible: {
+      summary:
+        'The cast or splint is included in the fracture treatment code. Use the closed fracture treatment code for the bone treated (21315–28665).',
+      codes: [],
+      source: 'NCCI Policy Manual, Ch. IV',
+    },
+  },
+  {
+    visit: 'A cast put on as definitive fracture care — the fracture code covers it',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'forearm', 'Care context': 'definitive fracture care', Side: 'left' },
+    suggests: [],
+    possible: {
+      summary:
+        'The cast or splint is included in the fracture treatment code. Use the closed fracture treatment code for the bone treated (21315–28665).',
+      codes: [],
+      source: 'NCCI Policy Manual, Ch. IV',
+    },
+  },
+  {
+    visit: 'An off-the-shelf brace as definitive fracture care — the fracture rule comes before the prefabricated one',
+    procedure: SPLINT,
+    answers: {
+      Device: 'prefabricated orthotic',
+      'Body region': 'forearm',
+      'Care context': 'definitive fracture care',
+      Side: 'left',
+    },
+    suggests: [],
+    possible: {
+      summary:
+        'The cast or splint is included in the fracture treatment code. Use the closed fracture treatment code for the bone treated (21315–28665).',
+      codes: [],
+      source: 'NCCI Policy Manual, Ch. IV',
+    },
+  },
+  {
+    visit: 'A forearm cast for a buckle fracture, initial stabilization — the short arm cast, gauntlet also possible',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'forearm', 'Care context': 'initial stabilization', Side: 'left' },
+    suggests: ['29075-LT'],
+    alsoPossible: {
+      summary: 'Also possible: 29085 if the cast covers only the hand and lower forearm.',
+      codes: ['29085'],
+    },
+  },
+  {
+    visit: 'A long arm cast',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'long arm', Side: 'right' },
+    suggests: ['29065-RT'],
+  },
+  {
+    visit: 'A cast on 2 fingers of the right hand — one unit per finger',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'finger', Side: 'right', 'Fingers treated': 2 },
+    suggests: ['29086-RT x2'],
+    tells: 'Identify each finger treated and the applicable digit modifier.',
+  },
+  {
+    visit: 'A long leg cast',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'long leg', Side: 'left' },
+    suggests: ['29345-LT'],
+  },
+  {
+    visit: 'A short leg cast — the walking cast is also possible',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'short leg', Side: 'left' },
+    suggests: ['29405-LT'],
+    alsoPossible: { summary: 'Also possible: 29425 if the cast is made to walk on.', codes: ['29425'] },
+  },
+  {
+    visit: 'An ankle/foot cast — coded like a short leg cast',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'ankle/foot', Side: 'right' },
+    suggests: ['29405-RT'],
+    alsoPossible: { summary: 'Also possible: 29425 if the cast is made to walk on.', codes: ['29425'] },
+  },
+  {
+    visit: 'A knee cast — the body region does not say which cast, so the arm and leg casts are listed',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'knee' },
+    suggests: [],
+    possible: {
+      summary: 'Casts are coded by cast type and body part.',
+      codes: ['29065', '29075', '29085', '29086', '29345', '29355', '29365', '29405', '29425'],
+      source: 'NCCI Policy Manual, Ch. IV',
+    },
+  },
+  {
+    visit: 'A hip cast — the body and shoulder/hip casts are listed too',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'hip' },
+    suggests: [],
+    possible: {
+      summary: 'Casts are coded by cast type and body part.',
+      codes: [
+        '29065',
+        '29075',
+        '29085',
+        '29086',
+        '29345',
+        '29355',
+        '29365',
+        '29405',
+        '29425',
+        '29035',
+        '29040',
+        '29044',
+        '29046',
+        '29055',
+        '29058',
+        '29305',
+        '29325',
+      ],
+      source: 'NCCI Policy Manual, Ch. IV',
+    },
+  },
+  {
+    visit: 'An Unna boot charted as a splint, not fabricated — still the Unna boot code',
+    procedure: SPLINT,
+    answers: { Device: 'splint', 'Body region': 'Unna boot', Side: 'left' },
+    suggests: ['29580-LT'],
+  },
+  {
+    visit: 'A plaster posterior splint on a sprained right ankle',
+    procedure: SPLINT,
+    answers: { Device: 'splint', 'Body region': 'ankle/foot', 'Fabricated from raw materials': true, Side: 'right' },
+    suggests: ['29515-RT'],
+  },
+  {
+    visit: 'A moulded knee splint — coded as a long leg splint',
+    procedure: SPLINT,
+    answers: { Device: 'splint', 'Body region': 'knee', 'Fabricated from raw materials': true, Side: 'left' },
+    suggests: ['29505-LT'],
+  },
+  {
+    visit: 'A moulded wrist splint — a wrist splint is a short arm splint',
+    procedure: SPLINT,
+    answers: { Device: 'splint', 'Body region': 'elbow/wrist', 'Fabricated from raw materials': true, Side: 'left' },
+    suggests: ['29125-LT'],
+  },
+  {
+    visit: 'A moulded shoulder splint — no splint code for this region',
+    procedure: SPLINT,
+    answers: { Device: 'splint', 'Body region': 'shoulder', 'Fabricated from raw materials': true, Side: 'left' },
+    suggests: [],
+    tells: 'No splint code for this region.',
+  },
+  {
+    visit: 'A dynamic splint on the left knee, moulded from raw materials — the unlisted code',
+    procedure: SPLINT,
+    answers: {
+      Device: 'splint',
+      'Body region': 'knee',
+      'Splint mobility': 'dynamic',
+      'Fabricated from raw materials': true,
+      Side: 'left',
+    },
+    suggests: ['29799-LT'],
+    tells: '29799 is an unlisted code. Payers need a description of the splint and a comparable code.',
+  },
+  {
+    visit: 'Dynamic splints on both knees — 29799 cannot take modifier 50, so one line with no modifier',
+    procedure: SPLINT,
+    answers: {
+      Device: 'splint',
+      'Body region': 'knee',
+      'Splint mobility': 'dynamic',
+      'Fabricated from raw materials': true,
+      Side: 'both',
+    },
+    suggests: ['29799'],
+    tells: '29799 is an unlisted code. Payers need a description of the splint and a comparable code.',
+  },
+  {
+    visit: 'A fabricated low back splint — the unlisted code, and the low back takes no side',
+    procedure: SPLINT,
+    answers: { Device: 'splint', 'Body region': 'low back', 'Fabricated from raw materials': true },
+    suggests: ['29799'],
+    tells: '29799 is an unlisted code. Payers need a description of the splint and a comparable code.',
+  },
+  {
+    visit: 'Low back strapping — not a covered application code',
+    procedure: SPLINT,
+    answers: { Device: 'strap', 'Body region': 'low back' },
+    suggests: [],
+    tells: 'Low-back strapping is not a covered application code.',
+  },
+  {
+    visit: 'Forearm strapping — the elbow/wrist strapping code',
+    procedure: SPLINT,
+    answers: { Device: 'strap', 'Body region': 'forearm', Side: 'left' },
+    suggests: ['29260-LT'],
+  },
+  {
+    visit: 'Long arm strapping — the elbow/wrist strapping code',
+    procedure: SPLINT,
+    answers: { Device: 'strap', 'Body region': 'long arm', Side: 'left' },
+    suggests: ['29260-LT'],
+  },
+  {
+    visit: 'Short leg strapping — the ankle/foot strapping code',
+    procedure: SPLINT,
+    answers: { Device: 'strap', 'Body region': 'short leg', Side: 'left' },
+    suggests: ['29540-LT'],
+  },
+  {
+    visit: 'Long leg strapping — the knee strapping code',
+    procedure: SPLINT,
+    answers: { Device: 'strap', 'Body region': 'long leg', Side: 'left' },
+    suggests: ['29530-LT'],
+  },
+  {
+    visit: 'Buddy taping 2 fingers of the left hand — one unit per hand, and no finger count asked',
+    procedure: SPLINT,
+    answers: { Device: 'strap', 'Body region': 'finger', Side: 'left', 'Fingers treated': 2 },
+    suggests: ['29280-LT'],
+    doesNotTell: 'Identify each finger treated and the applicable digit modifier.',
   },
 ];
 
@@ -682,17 +962,317 @@ export const INJECTION_VISITS: Visit[] = [
     tells: 'Fluid replacement shorter than 31 minutes is not reported separately.',
   },
   {
-    visit: 'Fluids and a medication drip in the same visit — a coder decides which one leads',
+    visit: 'Two bags of fluid at different times — one hydration of 100 minutes',
     procedure: INJECTION,
     answers: {
       Administrations: [
-        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '11:00' },
-        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '11:00', Stop: '12:00' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '10:00', Stop: '10:50' },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '12:00', Stop: '12:50' },
+      ],
+    },
+    suggests: ['96360', '96361'],
+  },
+  {
+    visit: 'Two litre bags running at the same time — the clock time counts once, each bag is billed',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '15:00',
+          'Normal saline volume': '1000 mL',
+        },
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'right arm',
+          Start: '14:00',
+          Stop: '15:00',
+          'Normal saline volume': '1000 mL',
+        },
+      ],
+    },
+    suggests: ['96360', 'J7030 x2'],
+  },
+  {
+    visit: 'A shot in the muscle and a medication pushed into a vein — the shot is a separate service',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IM/SC', Drug: 'ceftriaxone' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+      ],
+    },
+    suggests: ['96374', '96372-59'],
+    tells: 'Document each injection separately when billing multiple units.',
+  },
+  {
+    visit: 'Two drips of the same drug at the same site, not grouped — joined into one 95-minute infusion',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:00', Stop: '14:45' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '15:00', Stop: '15:50' },
+      ],
+    },
+    suggests: ['96365', '96366'],
+  },
+  {
+    visit: 'A push marked primary, then a 10-minute drip of another drug — a push-length drip is a push',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': 'left arm', Start: '14:05', Stop: '14:15' },
+      ],
+    },
+    suggests: ['96374', '96375'],
+  },
+  {
+    visit: 'The same drug pushed twice at the same site — the repeat has no practitioner code',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+      ],
+    },
+    suggests: ['96374'],
+  },
+  {
+    visit: '"Vancomycin" and "vancomycin " are the same drug',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'Vancomycin', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV push', Drug: 'vancomycin ', 'IV access site': 'left arm' },
+      ],
+    },
+    suggests: ['96374'],
+  },
+  {
+    visit: 'The same drug pushed at a different site — not joined, a coder decides',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'right arm' },
       ],
     },
     suggests: [],
     tells:
-      "This case needs a coder's judgment — Fluid replacement given alongside a medication in this visit needs a coder to assign the codes.",
+      "This case needs a coder's judgment — Additional intravenous administrations in this visit need a coder to assign their codes.",
+  },
+  {
+    visit: 'A drip of the same drug as the push that leads, at the same site — a coder decides',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV infusion', Drug: 'ondansetron', 'IV access site': 'left arm', Start: '14:00', Stop: '14:30' },
+      ],
+    },
+    suggests: [],
+    tells:
+      "This case needs a coder's judgment — Additional intravenous administrations in this visit need a coder to assign their codes.",
+  },
+  {
+    visit: 'A 30-minute drip marked primary, then a second drug for 100 minutes — sequential, with an extra hour',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV infusion',
+          Drug: 'ceftriaxone',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '14:30',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:10' },
+      ],
+    },
+    suggests: ['96365', '96367', '96366'],
+  },
+  {
+    visit: 'A drip marked primary and a second drug running at the same time — concurrent',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV infusion',
+          Drug: 'ceftriaxone',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '15:00',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:00' },
+      ],
+    },
+    suggests: ['96365', '96368'],
+  },
+  {
+    visit: 'A third drug also running at the same time — only one concurrent infusion is allowed',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV infusion',
+          Drug: 'ceftriaxone',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '15:00',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:00' },
+        { Route: 'IV infusion', Drug: 'metronidazole', 'IV access site': 'left arm', Start: '14:45', Stop: '15:15' },
+      ],
+    },
+    suggests: ['96365', '96368'],
+    tells: 'Medicare allows 1 concurrent infusion (96368) per day.',
+    source: 'Medicare MUE table',
+  },
+  {
+    visit:
+      'A push leads, then two drips overlap each other — the first is sequential, the overlap cannot be 96368 after a push',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:30', Stop: '16:00' },
+      ],
+    },
+    suggests: ['96374', '96367'],
+    tells: 'Medicare allows 96368 only with an initial infusion or hydration code.',
+    source: 'Medicare add-on code edits',
+  },
+  {
+    visit: 'A push marked primary and an hour of fluids — the fluids become the additional hydration hour',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm', 'Primary reason for visit': true },
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
+      ],
+    },
+    suggests: ['96374', '96361'],
+  },
+  {
+    visit: 'A dehydrated child: an hour of fluids marked primary and a push of medication',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '15:00',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+      ],
+    },
+    suggests: ['96360', '96375'],
+  },
+  {
+    visit: 'Twenty minutes of fluids marked primary and two pushes — the fluids are too short, so the first push leads',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '14:20',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm' },
+      ],
+    },
+    suggests: ['96374', '96375'],
+  },
+  {
+    visit: 'Fluids marked primary with a drug drip running during them — the drip is concurrent',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '15:30',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:30', Stop: '15:00' },
+      ],
+    },
+    suggests: ['96360', '96368'],
+  },
+  {
+    visit: 'Fluids marked primary, then a drug drip after they end — the drip is sequential',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '15:00',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '15:00', Stop: '15:30' },
+      ],
+    },
+    suggests: ['96360', '96367'],
+  },
+  {
+    visit:
+      'Fluids marked primary with two drug drips overlapping each other — the first is sequential, the other concurrent',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '16:00',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:30', Stop: '15:00' },
+        { Route: 'IV infusion', Drug: 'vancomycin', 'IV access site': 'left arm', Start: '14:45', Stop: '15:45' },
+      ],
+    },
+    suggests: ['96360', '96367', '96368'],
+  },
+  {
+    visit:
+      'Forty minutes of fluids marked primary, mostly under a drug drip — too little fluid time left, the drip leads',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        {
+          Route: 'IV hydration',
+          Drug: 'normal saline',
+          'IV access site': 'left arm',
+          Start: '14:00',
+          Stop: '14:40',
+          'Primary reason for visit': true,
+        },
+        { Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm', Start: '14:15', Stop: '14:45' },
+      ],
+    },
+    suggests: ['96365'],
   },
 ];
 
@@ -803,12 +1383,15 @@ export const BURN_VISITS: Visit[] = [
     suggests: ['16030'],
   },
   {
-    visit: 'A full-thickness burn — coded outside this set',
+    visit: 'A full-thickness burn — the escharotomy, debridement and graft-site codes are listed',
     procedure: BURN,
     answers: { 'Deepest burn degree treated': 'full thickness' },
     suggests: [],
-    tells:
-      "This case needs a coder's judgment — Treatment of a full-thickness burn is coded outside the local burn treatment codes.",
+    possible: {
+      summary:
+        '16020–16030 are for partial-thickness burns. Full-thickness care uses the codes below. Dressing-only care with referral has no burn code.',
+      codes: ['16035', '+16036', '11042', '+11045', '15002', '15004'],
+    },
   },
 ];
 
@@ -849,11 +1432,71 @@ export const OTHER_VISITS: Visit[] = [
     suggests: ['17111'],
   },
   {
-    visit: 'Skin tags removed — a different code family',
+    visit: 'One skin tag removed',
     procedure: LESION,
     answers: { 'Lesion category': 'skin tags' },
+    suggests: ['11200'],
+  },
+  {
+    visit: 'Twenty-two skin tags — the first 15, then one more band of 10',
+    procedure: LESION,
+    answers: { 'Lesion category': 'skin tags', 'Lesion count': 22 },
+    suggests: ['11200', '11201'],
+  },
+  {
+    visit: 'Thirty skin tags — two extra bands, one over the daily allowance',
+    procedure: LESION,
+    answers: { 'Lesion category': 'skin tags', 'Lesion count': 30 },
+    suggests: ['11200', '11201 x2'],
+    tells:
+      'Documented quantity 2 exceeds the usual daily allowance of 1. Review before billing; the quantity is unchanged.',
+  },
+  {
+    visit: 'One precancerous spot frozen off',
+    procedure: LESION,
+    answers: { 'Lesion category': 'premalignant' },
+    suggests: ['17000'],
+  },
+  {
+    visit: 'Five precancerous spots — the first, then one unit for each of the rest',
+    procedure: LESION,
+    answers: { 'Lesion category': 'premalignant', 'Lesion count': 5 },
+    suggests: ['17000', '17003 x4'],
+  },
+  {
+    visit: 'Fifteen precancerous spots — one code for all of them',
+    procedure: LESION,
+    answers: { 'Lesion category': 'premalignant', 'Lesion count': 15 },
+    suggests: ['17004'],
+  },
+  {
+    visit: 'A vascular lesion — coded by the area treated',
+    procedure: LESION,
+    answers: { 'Lesion category': 'vascular' },
     suggests: [],
-    tells: "This case needs a coder's judgment — Use the code family for this lesion category.",
+    possible: { summary: 'Vascular lesions are coded by area.', codes: ['17106', '17107', '17108'] },
+  },
+  {
+    visit: 'A malignant lesion — coded by site and diameter',
+    procedure: LESION,
+    answers: { 'Lesion category': 'malignant' },
+    suggests: [],
+    possible: {
+      summary:
+        'Malignant lesions are coded by site and diameter: trunk, arms or legs 17260–17266, scalp, neck, hands, feet or genitalia 17270–17276, face, ears, eyelids, nose, lips or mucous membrane 17280–17286.',
+      codes: [],
+    },
+  },
+  {
+    visit: 'An anogenital lesion — coded by site',
+    procedure: LESION,
+    answers: { 'Lesion category': 'anogenital' },
+    suggests: [],
+    possible: {
+      summary:
+        'Anogenital lesions are coded by site: anus 46900–46924, penis 54050–54065, vulva 56501 or 56515, vagina 57061 or 57065.',
+      codes: [],
+    },
   },
   {
     visit: 'A straight catheter passed and removed',
@@ -937,14 +1580,52 @@ export const OTHER_VISITS: Visit[] = [
     tells: 'Bleeding control is included in the procedure that caused it.',
   },
   {
-    visit: 'An endoscope was needed to control the bleeding',
+    visit: 'An endoscope was needed to control the bleeding on the left',
     procedure: NOSEBLEED,
     answers: {
       'Left anterior treatment': 'limited',
       'Bleeding control required an endoscope (not visualization alone)': true,
     },
+    suggests: ['31238-LT'],
+  },
+  {
+    visit: 'Stubborn left-sided bleeding that packing did not stop, controlled through an endoscope — no packing code',
+    procedure: NOSEBLEED,
+    answers: {
+      'Left anterior treatment': 'extensive',
+      'Bleeding control required an endoscope (not visualization alone)': true,
+    },
+    suggests: ['31238-LT'],
+    doesNotTell:
+      'Describe failed initial control, repeated cautery or layered/deeper packing; a tampon or balloon alone does not establish extensive treatment.',
+  },
+  {
+    visit: 'Both sides treated through an endoscope — one line, both sides',
+    procedure: NOSEBLEED,
+    answers: {
+      'Left anterior treatment': 'limited',
+      'Posterior treatment': 'first',
+      'Posterior side': 'right',
+      'Bleeding control required an endoscope (not visualization alone)': true,
+    },
+    suggests: ['31238-50'],
+  },
+  {
+    visit: 'Endoscopic control with no side treated on the form — no side modifier',
+    procedure: NOSEBLEED,
+    answers: { 'Bleeding control required an endoscope (not visualization alone)': true },
+    suggests: ['31238'],
+  },
+  {
+    visit: 'Endoscopic control of bleeding caused by another nasal procedure — still part of that one',
+    procedure: NOSEBLEED,
+    answers: {
+      'Left anterior treatment': 'limited',
+      'Bleeding caused by another nasal procedure': true,
+      'Bleeding control required an endoscope (not visualization alone)': true,
+    },
     suggests: [],
-    tells: "This case needs a coder's judgment — Endoscopic bleeding control needs a different procedure code.",
+    tells: 'Bleeding control is included in the procedure that caused it.',
   },
   {
     visit: "A child's pulled elbow put back",
@@ -953,11 +1634,19 @@ export const OTHER_VISITS: Visit[] = [
     suggests: ['24640'],
   },
   {
-    visit: 'A true dislocation or fracture, not a pulled elbow',
+    visit: 'The X-ray shows a fracture above the elbow — not a pulled elbow, chart the splint instead',
     procedure: ELBOW,
     answers: { Condition: 'true dislocation/fracture' },
     suggests: [],
-    tells: "This case needs a coder's judgment — The documented condition is not confirmed radial-head subluxation.",
+    tells:
+      "This isn't a nursemaid's elbow. Chart the fracture or dislocation care as Splint Application / Immobilization instead.",
+  },
+  {
+    visit: 'A toddler with arm pain, no confirmed pulled elbow and no reduction — bill the visit only',
+    procedure: ELBOW,
+    answers: { Condition: 'other/unconfirmed' },
+    suggests: [],
+    tells: 'No procedure code applies. 24640 is only for a reduced radial head subluxation. Bill the visit (E/M).',
   },
   {
     visit: 'Blood released from under one nail',
@@ -972,11 +1661,26 @@ export const OTHER_VISITS: Visit[] = [
     suggests: ['11740 x2'],
   },
   {
-    visit: 'The nail was taken off — a different code',
+    visit: 'A crushed fingertip: the nail was taken off to reach the blood — the nail codes, no drainage code',
     procedure: NAIL,
     answers: { 'Nail removed': true },
     suggests: [],
-    tells: "This case needs a coder's judgment — Nail removal or nail-bed repair uses other codes.",
+    possible: {
+      summary: 'Nail removal and nail bed repair have their own codes, and they include the drainage.',
+      codes: ['11730', '+11732', '11750', '11760', '11762'],
+      source: 'ACEP Now, nail procedures',
+    },
+  },
+  {
+    visit: 'The nail bed was repaired — the same nail codes',
+    procedure: NAIL,
+    answers: { 'Nail bed repaired': true },
+    suggests: [],
+    possible: {
+      summary: 'Nail removal and nail bed repair have their own codes, and they include the drainage.',
+      codes: ['11730', '+11732', '11750', '11760', '11762'],
+      source: 'ACEP Now, nail procedures',
+    },
   },
   {
     visit: 'One breathing treatment given',
@@ -1141,7 +1845,7 @@ export const WOUND_REPAIR_VISITS: Visit[] = [
     tells: 'No separate repair code for the documented closure.',
   },
   {
-    visit: 'A flap was deliberately created — that is reconstructive surgery, not a repair',
+    visit: 'A flap was deliberately created — the tissue transfer codes are listed, not a repair code',
     procedure: LACERATION,
     answers: {
       Wounds: [
@@ -1154,7 +1858,51 @@ export const WOUND_REPAIR_VISITS: Visit[] = [
       ],
     },
     suggests: [],
-    tells: "This case needs a coder's judgment — Use reconstructive tissue-transfer codes.",
+    possible: {
+      summary:
+        "The repair isn't coded with a tissue transfer for the same wound. Site and defect size (sq cm) pick the code.",
+      codes: ['14000', '14001', '14020', '14021', '14040', '14041', '14060', '14061', '14301', '+14302'],
+      source: 'NCCI Policy Manual, Ch. III',
+    },
+  },
+  {
+    visit:
+      'A stitched arm cut and a trunk wound closed with a flap — the arm cut keeps its code, the flap gets the list',
+    procedure: LACERATION,
+    answers: {
+      Wounds: [
+        { Site: 'arm', 'Length (cm)': 3, Closure: 'single layer' },
+        { Site: 'trunk', Closure: 'single layer', 'Deliberately developed adjacent tissue transfer': true },
+      ],
+    },
+    suggests: ['12002'],
+    possible: {
+      summary:
+        "The repair isn't coded with a tissue transfer for the same wound. Site and defect size (sq cm) pick the code.",
+      codes: ['14000', '14001', '14020', '14021', '14040', '14041', '14060', '14061', '14301', '+14302'],
+      source: 'NCCI Policy Manual, Ch. III',
+    },
+  },
+  {
+    visit:
+      'A second wound has complex findings but a single-layer repair — no wound is coded until the repair type is checked',
+    procedure: LACERATION,
+    answers: {
+      Wounds: [
+        { Site: 'trunk', 'Length (cm)': 2, Closure: 'single layer' },
+        {
+          Site: 'arm',
+          'Length (cm)': 2,
+          Closure: 'single layer',
+          'Exposed bone/cartilage/tendon/named neurovascular structure': true,
+          'Wound-edge debridement': true,
+        },
+      ],
+    },
+    suggests: [],
+    tells:
+      'Wound 2: Complex repair needs a layered repair or a contaminated wound, plus a complex finding. You documented Exposed bone/cartilage/tendon/named neurovascular structure and Wound-edge debridement with a simple repair. Check the repair type.',
+    source: 'ACEP Wound Repair FAQ',
   },
 ];
 
@@ -1214,6 +1962,28 @@ export const UNFINISHED_FORMS: { visit: string; procedure: string; answers: Form
     procedure: INJECTION,
     answers: { Administrations: [{ Route: 'IV infusion', Drug: 'ceftriaxone', 'IV access site': 'left arm' }] },
     asksFor: ['Administration 1: Start', 'Administration 1: Stop'],
+  },
+  {
+    visit: 'Two medications pushed and neither marked as the primary reason for the visit',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+        { Route: 'IV push', Drug: 'ketorolac', 'IV access site': 'left arm' },
+      ],
+    },
+    asksFor: ['Primary reason for visit'],
+  },
+  {
+    visit: 'Fluids and a medication push, neither marked as the primary reason for the visit',
+    procedure: INJECTION,
+    answers: {
+      Administrations: [
+        { Route: 'IV hydration', Drug: 'normal saline', 'IV access site': 'left arm', Start: '14:00', Stop: '15:00' },
+        { Route: 'IV push', Drug: 'ondansetron', 'IV access site': 'left arm' },
+      ],
+    },
+    asksFor: ['Primary reason for visit'],
   },
   {
     visit: 'The burn degree has not been chosen',
@@ -1519,6 +2289,79 @@ export const CODE_CHECKS: {
     visit: 'A code billed while the form is still unfinished — nothing is judged yet',
     procedure: LACERATION,
     answers: { Wounds: [{ Site: 'trunk', 'Length (cm)': 2 }] },
+    billed: { code: '12001' },
+    verdict: 'not checked',
+  },
+  {
+    visit:
+      'A left forearm cast, and the gauntlet cast from "Also possible" is billed with the side — checked like the suggestion',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'forearm', Side: 'left' },
+    billed: { code: '29085', modifiers: ['LT'] },
+    verdict: 'supported',
+  },
+  {
+    visit: 'A knee cast, and a cast code added from the "Possible codes" list — the form cannot judge it',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'knee' },
+    billed: { code: '29345' },
+    verdict: 'not checked',
+  },
+  {
+    visit: 'The same cast, but the gauntlet code was billed without the side',
+    procedure: SPLINT,
+    answers: { Device: 'cast', 'Body region': 'forearm', Side: 'left' },
+    billed: { code: '29085' },
+    verdict: 'not supported',
+    because: 'The answers support 29085 with modifier LT.',
+  },
+  {
+    visit: 'A stitched arm cut beside a flap wound — the arm cut’s code is still checked and supported',
+    procedure: LACERATION,
+    answers: {
+      Wounds: [
+        { Site: 'arm', 'Length (cm)': 3, Closure: 'single layer' },
+        { Site: 'trunk', Closure: 'single layer', 'Deliberately developed adjacent tissue transfer': true },
+      ],
+    },
+    billed: { code: '12002' },
+    verdict: 'supported',
+  },
+  {
+    visit: 'A tissue transfer code added from the "Possible codes" list — the form cannot judge it',
+    procedure: LACERATION,
+    answers: {
+      Wounds: [
+        { Site: 'arm', 'Length (cm)': 3, Closure: 'single layer' },
+        { Site: 'trunk', Closure: 'single layer', 'Deliberately developed adjacent tissue transfer': true },
+      ],
+    },
+    billed: { code: '14001' },
+    verdict: 'not checked',
+  },
+  {
+    visit: 'A nail removal code added from the "Possible codes" list — the form cannot judge it',
+    procedure: NAIL,
+    answers: { 'Nail removed': true },
+    billed: { code: '11730' },
+    verdict: 'not checked',
+  },
+  {
+    visit: 'An escharotomy code added from the "Possible codes" list — the form cannot judge it',
+    procedure: BURN,
+    answers: { 'Deepest burn degree treated': 'full thickness' },
+    billed: { code: '16035' },
+    verdict: 'not checked',
+  },
+  {
+    visit: 'A repair code billed while a wound still has complex findings with a simple repair — nothing is judged yet',
+    procedure: LACERATION,
+    answers: {
+      Wounds: [
+        { Site: 'trunk', 'Length (cm)': 2, Closure: 'single layer' },
+        { Site: 'arm', 'Length (cm)': 2, Closure: 'single layer', 'Wound-edge debridement': true },
+      ],
+    },
     billed: { code: '12001' },
     verdict: 'not checked',
   },

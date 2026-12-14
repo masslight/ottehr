@@ -1,7 +1,13 @@
 import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import { FC, ReactNode } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { CodeOutcome, CodeOutcomeKind, EvaluationResult } from 'utils/lib/procedure-coding/model.types';
+import {
+  CodeOutcome,
+  CodeOutcomeKind,
+  CodeSuggestion,
+  EvaluationResult,
+  requiredBaseCodes,
+} from 'utils/lib/procedure-coding/model.types';
 import { CPTCodeDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { CodeCandidateList } from './CodeCandidateList';
 import { CodeSuggestionRow } from './CodeSuggestionRow';
@@ -37,33 +43,54 @@ export const CodingAssistPanel: FC<CodingAssistPanelProps> = ({
 
   const outcomeContent = (outcome: CodeOutcome): ReactNode => {
     switch (outcome.kind) {
-      case CodeOutcomeKind.Suggestions:
-        return outcome.suggestions
-          .filter((suggestion) => !suggestion.requiresCode)
-          .map((suggestion, index) => (
-            <CodeSuggestionRow
-              key={index}
-              suggestion={{
-                ...suggestion,
-                addOns: outcome.suggestions
-                  .filter(
-                    (line) =>
-                      line.requiresCode === suggestion.code &&
-                      outcome.suggestions.find((base) => base.code === suggestion.code) === suggestion
-                  )
-                  .map((line) => ({
-                    code: line.code,
-                    display: line.display,
-                    units: line.units ?? 1,
-                    justification: line.justification,
-                  })),
-              }}
-              source={evaluation?.source}
-              isReadOnly={isReadOnly}
-              selectedCodes={selectedCodes}
-              onAddCodes={onAddCodes}
-            />
-          ));
+      case CodeOutcomeKind.Suggestions: {
+        // An add-on is folded under the first suggested line that is one of its base codes.
+        const baseLines = outcome.suggestions.filter((suggestion) => !suggestion.requiresCode);
+        const baseFor = (line: CodeSuggestion): CodeSuggestion | undefined =>
+          baseLines.find((base) => requiredBaseCodes(line).includes(base.code));
+        return (
+          <>
+            {baseLines.map((suggestion, index) => (
+              <CodeSuggestionRow
+                key={index}
+                suggestion={{
+                  ...suggestion,
+                  addOns: outcome.suggestions
+                    .filter((line) => baseFor(line) === suggestion)
+                    .map((line) => ({
+                      code: line.code,
+                      display: line.display,
+                      units: line.units ?? 1,
+                      justification: line.justification,
+                    })),
+                }}
+                source={evaluation?.source}
+                isReadOnly={isReadOnly}
+                selectedCodes={selectedCodes}
+                onAddCodes={onAddCodes}
+              />
+            ))}
+            {outcome.possible && (
+              <CodeCandidateList
+                label="Possible codes"
+                set={outcome.possible}
+                isReadOnly={isReadOnly}
+                selectedCodes={selectedCodes}
+                onAddCodes={onAddCodes}
+              />
+            )}
+            {outcome.alsoPossible && (
+              <CodeCandidateList
+                label="Also possible"
+                set={outcome.alsoPossible}
+                isReadOnly={isReadOnly}
+                selectedCodes={selectedCodes}
+                onAddCodes={onAddCodes}
+              />
+            )}
+          </>
+        );
+      }
       case CodeOutcomeKind.Determined:
         return (
           <CodeSuggestionRow
@@ -73,24 +100,6 @@ export const CodingAssistPanel: FC<CodingAssistPanelProps> = ({
             onAddCodes={onAddCodes}
           />
         );
-      case CodeOutcomeKind.DeterminedWithAlternates:
-        return (
-          <>
-            <CodeSuggestionRow
-              suggestion={outcome.suggestion}
-              isReadOnly={isReadOnly}
-              selectedCodes={selectedCodes}
-              onAddCodes={onAddCodes}
-            />
-            <CodeCandidateList
-              label="Also possible"
-              summary={outcome.alternatesSummary}
-              candidates={outcome.alternates}
-            />
-          </>
-        );
-      case CodeOutcomeKind.Open:
-        return <CodeCandidateList label="Possible codes" summary={outcome.summary} candidates={outcome.candidates} />;
       case CodeOutcomeKind.NotAssessed:
         return (
           <>

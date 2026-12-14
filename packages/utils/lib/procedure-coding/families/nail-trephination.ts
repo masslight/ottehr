@@ -5,10 +5,11 @@
  * https://www.cms.gov/files/document/03-chapter3-ncci-medicare-policy-manual-2026-final.pdf
  * Count-per-digit and route-out rules follow the reviewed specification; full CPT body verification is outstanding.
  */
-import { buildEvaluation, coder, missing, MueAdjudication } from '../cpt';
+import { buildEvaluation, candidate, missing, MueAdjudication } from '../cpt';
 import { NAIL_TREPHINATION_PTP_EDITS } from '../medicare-ptp';
 import { ProcedureFamilyModel } from '../model.types';
 import { PROCEDURE_NAMES } from '../procedure-names';
+import { CODING_SOURCES } from '../sources';
 import { readNumber } from '../structured-fields';
 
 const NAIL_TREPHINATION_CODES = {
@@ -29,7 +30,30 @@ export const nailTrephinationFamily: ProcedureFamilyModel<NailTrephinationCode> 
   ],
   codes: Object.values(NAIL_TREPHINATION_CODES),
   suggest: (facts) => {
-    if (facts.nailRemoved || facts.nailBedRepaired) return coder('Nail removal or nail-bed repair uses other codes.');
+    // Medicare bundles 11740 into nail removal (11730) and nail bed repair (11760, 11762), so no 11740 beside the list.
+    if (facts.nailRemoved || facts.nailBedRepaired)
+      return buildEvaluation({
+        possible: {
+          summary: 'Nail removal and nail bed repair have their own codes, and they include the drainage.',
+          source: CODING_SOURCES.AcepNowNailProcedures,
+          candidates: [
+            candidate('11730', 'Nail plate removal', 'Nail: plate removed (first nail)'),
+            candidate(
+              '11732',
+              'Nail plate removal, each additional',
+              'Nail: plate removed (each additional nail)',
+              '11730'
+            ),
+            candidate(
+              '11750',
+              'Permanent nail removal',
+              'Nail: nail and matrix (the tissue the nail grows from) removed for good'
+            ),
+            candidate('11760', 'Nail bed repair', 'Nail: nail bed repaired'),
+            candidate('11762', 'Nail bed reconstruction with graft', 'Nail: nail bed rebuilt with a graft'),
+          ],
+        },
+      });
 
     const count = readNumber(facts, 'count');
 
