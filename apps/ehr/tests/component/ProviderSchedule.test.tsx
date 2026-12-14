@@ -1063,13 +1063,17 @@ const typeTime = async (input: HTMLElement, time: string): Promise<void> => {
 };
 
 describe('Hours editor', () => {
-  it('disables Save until the times are fixed', async () => {
+  it('keeps Save enabled with bad times; clicking it saves nothing and turns the message red', async () => {
     const provider = fixtureResponse().providers[0];
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
     const starts = screen.getAllByLabelText('Start');
     await typeTime(starts[1], '11:00 AM');
-    expect(await screen.findByText(/Check the times/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    const message = (await screen.findByText(/Check the times/)).closest('[role="alert"]')!;
+    expect(message.className).toMatch(/Warning/);
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    await userEvent.click(save);
+    expect(message.className).toMatch(/Error/);
     expect(api.saveProviderHours).not.toHaveBeenCalled();
   });
 
@@ -1078,7 +1082,8 @@ describe('Hours editor', () => {
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
     await typeTime(screen.getAllByLabelText('Start')[0], '08:22 AM');
     expect(await screen.findByText(/Check the times/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(api.saveProviderHours).not.toHaveBeenCalled();
   });
 
   it('Not working saves the date as a change with no hours (an override, not a closure), like any other hours', async () => {
@@ -1382,13 +1387,19 @@ describe('Admin Schedule tab for a provider schedule', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('disables Save Changes while any weekday has bad times, even on another weekday', async () => {
-    renderTab();
+  it('saves nothing while any weekday has bad times, even on another weekday', async () => {
+    const update = renderTab();
     await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
     await typeTime(within(workingHours()).getByLabelText('End'), '08:00 AM');
     expect(within(workingHours()).getByText(/Check the times/)).toBeTruthy();
     await userEvent.click(screen.getByRole('tab', { name: 'Tuesday' }));
-    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    expect(await screen.findByText(/Check the times/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm schedule change' })).toBeNull();
+    expect(api.saveProviderHours).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 });
 

@@ -16,7 +16,6 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import { DateTime } from 'luxon';
@@ -50,6 +49,8 @@ export interface UpdateOverridesInput {
 
 /** The most days one provider override line may cover. */
 export const MAX_OVERRIDE_RANGE_DAYS = 366;
+const BAD_TIMES_MESSAGE =
+  "Check the times. Times go in 10-minute steps, each end must be after its start, and hours can't overlap.";
 
 /**
  * One line of a provider's overrides: a date, or a run of dates from `start` to `end` with the same hours.
@@ -117,8 +118,8 @@ interface ScheduleOverridesProps {
   setToastType: React.Dispatch<React.SetStateAction<AlertColor | undefined>>;
   setSnackbarOpen: React.Dispatch<React.SetStateAction<boolean>>;
   ownerType?: string;
-  /** Provider Working Hours have bad times: Save Changes is disabled until they're fixed. */
-  saveBlocked?: boolean;
+  /** Provider Working Hours have bad times: Save Changes warns instead of saving until they're fixed. */
+  badWorkingHours?: boolean;
 }
 
 export function ScheduleOverridesComponent({
@@ -129,7 +130,7 @@ export function ScheduleOverridesComponent({
   setToastType,
   setSnackbarOpen,
   ownerType,
-  saveBlocked,
+  badWorkingHours,
 }: ScheduleOverridesProps): ReactElement {
   const [isScheduleOverridesDialogOpen, setIsScheduleOverridesDialogOpen] = useState<boolean>(false);
   const [overridesOpen, setOverridesOpen] = React.useState<{ [index: string]: boolean }>({});
@@ -239,12 +240,11 @@ export function ScheduleOverridesComponent({
   };
 
   const validateLines = (): string | undefined => {
+    if (badWorkingHours) return BAD_TIMES_MESSAGE;
     if (lines.some((l) => !fromKey(l.start).isValid || (l.end !== undefined && !fromKey(l.end).isValid))) {
       return 'Please select a date for each schedule override';
     }
-    if (lines.some((l) => hasBadRanges(rowsOf(l.day)))) {
-      return "Check the times. Times go in 10-minute steps, each end must be after its start, and hours can't overlap.";
-    }
+    if (lines.some((l) => hasBadRanges(rowsOf(l.day)))) return BAD_TIMES_MESSAGE;
     if (lines.some((l) => lineLength(l) < 1)) return 'Override end date must not be before start date';
     if (lines.some((l) => lineLength(l) > MAX_OVERRIDE_RANGE_DAYS)) {
       return `An override can cover at most ${MAX_OVERRIDE_RANGE_DAYS} days`;
@@ -346,7 +346,6 @@ export function ScheduleOverridesComponent({
     <Button
       variant="contained"
       type="submit"
-      disabled={saveBlocked}
       sx={{
         borderRadius: '50px',
         textTransform: 'none',
@@ -647,15 +646,7 @@ export function ScheduleOverridesComponent({
             {!isProvider && <OfficeClosures closures={closures} setClosures={setClosures} />}
 
             {/* save changes and cancel buttons */}
-            <Box marginTop={5}>
-              {saveBlocked ? (
-                <Tooltip title="Fix the times first.">
-                  <span>{saveButton}</span>
-                </Tooltip>
-              ) : (
-                saveButton
-              )}
-            </Box>
+            <Box marginTop={5}>{saveButton}</Box>
           </Box>
         </form>
         <ScheduleOverridesDialog

@@ -446,7 +446,7 @@ export default function ScheduleComponent({
           setToastType={setToastType}
           setSnackbarOpen={setSnackbarOpen}
           ownerType={item.owner.type}
-          saveBlocked={isProvider && Object.values(weekEdits).some(hasBadRanges)}
+          badWorkingHours={isProvider && Object.values(weekEdits).some(hasBadRanges)}
         />
       )}
     </>

@@ -43,8 +43,9 @@ import {
 } from '../scheduleModel';
 import { HoursRangesEditor } from './HoursRangesEditor';
 
-const BAD_TIMES = (
-  <Alert severity="warning">
+// Save stays enabled: clicking it with bad times saves nothing and turns this message red.
+const badTimes = (tried: boolean): ReactElement => (
+  <Alert severity={tried ? 'error' : 'warning'}>
     <b>Check the times.</b> Times go in 10-minute steps, each end must be after its start, and hours can't overlap.
   </Alert>
 );
@@ -161,6 +162,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
   const changed = schedules.some((s) => dayOf(s, date)?.changed);
   const allDraft = mergeRanges(drafts.flat());
   const bad = drafts.some(hasBadRanges);
+  const [tried, setTried] = useState(false);
   const outside = visitsOutside(day.visits, allDraft);
   const normal = mergeRanges(schedules.flatMap((s) => normalOn(s, date)));
   const draftIsNormal = targets.every((group, i) => sameMinuteRanges(mergeRanges(drafts[i]), normalOn(group[0], date)));
@@ -181,6 +183,8 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
   );
 
   const onSave = async (): Promise<void> => {
+    setTried(true);
+    if (bad) return;
     try {
       for (let i = 0; i < targets.length; i++) {
         const current = rangesOn(targets[i][0], date);
@@ -240,7 +244,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
           </Button>
         </Box>
       )}
-      {bad && BAD_TIMES}
+      {bad && badTimes(tried)}
       {overlapAlert(overlaps)}
       {outside.length > 0 && (
         <Alert severity="warning">
@@ -261,19 +265,14 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
         {appliesNote(provider)}
       </Alert>
       <Stack direction="row" spacing={1} alignItems="center">
-        {disabledHint(
-          bad,
-          'Fix the times first.',
-          <Button
-            variant="contained"
-            disabled={bad}
-            loading={save.isPending}
-            onClick={() => void onSave()}
-            sx={{ borderRadius: 100, textTransform: 'none' }}
-          >
-            Save
-          </Button>
-        )}
+        <Button
+          variant="contained"
+          loading={save.isPending}
+          onClick={() => void onSave()}
+          sx={{ borderRadius: 100, textTransform: 'none' }}
+        >
+          Save
+        </Button>
         <Button onClick={onClose} sx={{ borderRadius: 100, textTransform: 'none' }}>
           Cancel
         </Button>
@@ -319,6 +318,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
   const days = dates.map((d) => buildProviderDay(scheduleProvider, d));
   const editableIdx = dates.map((_, i) => i).filter((i) => editable(schedule, dates[i]));
   const bad = editableIdx.some((i) => hasBadRanges(draft[i]));
+  const [tried, setTried] = useState(false);
   const outside = editableIdx.flatMap((i) => visitsOutside(days[i].visits, mergeRanges(draft[i])));
   const overlaps = editableIdx.flatMap((i) =>
     sameMinuteRanges(rangesOn(schedule, dates[i]), mergeRanges(draft[i]))
@@ -393,6 +393,8 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
   });
 
   const onSave = async (copyForwardWeeks?: number): Promise<void> => {
+    setTried(true);
+    if (bad) return;
     if (!editableIdx.length && !copyForwardWeeks) return;
     try {
       const response = await save.mutateAsync({
@@ -489,7 +491,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
           );
         })}
       </Box>
-      {bad && BAD_TIMES}
+      {bad && badTimes(tried)}
       {overlapAlert(overlaps)}
       {outside.length > 0 && (
         <Alert severity="warning">
@@ -506,11 +508,11 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
       </Alert>
       <Stack direction="row" spacing={1} alignItems="center">
         {disabledHint(
-          bad || !editableIdx.length,
-          bad ? 'Fix the times first.' : 'Every day of this week is past.',
+          !editableIdx.length,
+          'Every day of this week is past.',
           <Button
             variant="contained"
-            disabled={bad || !editableIdx.length}
+            disabled={!editableIdx.length}
             loading={save.isPending}
             onClick={() => void onSave()}
             sx={{ borderRadius: 100, textTransform: 'none' }}
@@ -575,19 +577,14 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         ))}
       </Box>
       <Box>
-        {disabledHint(
-          bad,
-          'Fix the times first.',
-          <Button
-            variant="outlined"
-            disabled={bad}
-            loading={save.isPending}
-            onClick={() => void onSave(copyWeeks)}
-            sx={{ borderRadius: 100, textTransform: 'none' }}
-          >
-            Save and copy to {copyWeeks} week{copyWeeks > 1 ? 's' : ''}
-          </Button>
-        )}
+        <Button
+          variant="outlined"
+          loading={save.isPending}
+          onClick={() => void onSave(copyWeeks)}
+          sx={{ borderRadius: 100, textTransform: 'none' }}
+        >
+          Save and copy to {copyWeeks} week{copyWeeks > 1 ? 's' : ''}
+        </Button>
       </Box>
     </PanelShell>
   );
