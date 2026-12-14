@@ -1,20 +1,7 @@
 import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
-import {
-  Claim,
-  ClaimItem,
-  CodeableConcept,
-  Coverage,
-  FhirResource,
-  HumanName,
-  Location,
-  Organization,
-  Practitioner,
-  Resource,
-} from 'fhir/r4b';
+import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, HumanName, Resource } from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
-import { FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { getNPI } from 'utils/lib/fhir/helpers';
 import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
 import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
 import {
@@ -71,7 +58,6 @@ import {
 import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
 import {
   ClaimSearchParam,
-  copySourceId,
   EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER,
   patientSearchParam,
   readClaimItemDrug,
@@ -126,8 +112,8 @@ export interface ClaimFilterPlan {
   // ANDed into every search.
   searchParams?: ClaimSearchParam[];
   // A choice one search can't express: one search per param set, whose matches are merged (see
-  // claimSearchBranches). E.g. billing providers picked as both Practitioners and Organizations:
-  // separate params AND together, so they need a search each.
+  // claimSearchBranches). E.g. a billing provider name, which may be a Practitioner's or an
+  // Organization's: separate params AND together, so they need a search each.
   searchAlternatives?: ClaimSearchParam[][];
   inMemory?: InMemoryClaimFilter;
 }
@@ -145,8 +131,10 @@ export type InMemoryClaimFilter =
 // Lookups: what the in-memory checks read beyond the claim, batched over every claim left
 // ---------------------------------------------------------------------------------------------------
 
-// Conditions on a claim field that points at a billing working copy, matched by the copy's source.
-export type ClaimSourceReferenceField = Extract<
+// Conditions on a provider or facility the claim points at, matched by the name on the working copy
+// the claim holds (not by the resource it was copied from: a copy may since have been edited into a
+// different provider).
+export type ClaimNamedReferenceField = Extract<
   ClaimSelectionFilterField,
   'billingProvider' | 'renderingProvider' | 'facility'
 >;
@@ -157,8 +145,8 @@ type PrimaryCoverageNeed = 'planType' | 'subscriber';
 
 // Per lookup: what each filter asks it for (`need`), and what it hands the filters' checks (`data`).
 interface ClaimLookupTypes {
-  // The ids each provider or facility reference stands for: its own, and its working copy's source.
-  sourceIds: { need: ClaimSourceReferenceField; data: Map<string, string[]> };
+  // The searchable names (lowercased) of each provider or facility reference.
+  referenceNames: { need: ClaimNamedReferenceField; data: Map<string, string[]> };
   // The claim's primary coverage, and (when a filter needs it) the coverage's subscriber.
   primaryCoverage: {
     need: PrimaryCoverageNeed;
@@ -202,13 +190,13 @@ const PRIMARY_COVERAGE_ELEMENTS: Record<PrimaryCoverageNeed, string[]> = {
 };
 
 const CLAIM_LOOKUPS: { [L in ClaimLookupName]: ClaimLookup<L> } = {
-  sourceIds: {
+  referenceNames: {
     read: ({ oystehr, claims, needs }) => {
       const fields = [...new Set(needs)];
       const references = new Set(
-        claims.flatMap((claim) => fields.flatMap((field) => sourceReferenceOf[field](claim) ?? []))
+        claims.flatMap((claim) => fields.flatMap((field) => namedReferenceOf[field](claim) ?? []))
       );
-      return resolveReferenceSourceIds(oystehr, [...references]);
+      return resolveReferenceNames(oystehr, [...references]);
     },
   },
   primaryCoverage: {
@@ -242,7 +230,7 @@ const CLAIM_LOOKUPS: { [L in ClaimLookupName]: ClaimLookup<L> } = {
   },
 };
 // Cheapest first: each lookup reads for the claims the checks before it kept.
-const CLAIM_LOOKUP_ORDER: ClaimLookupName[] = ['sourceIds', 'primaryCoverage', 'paymentAmounts'];
+const CLAIM_LOOKUP_ORDER: ClaimLookupName[] = ['referenceNames', 'primaryCoverage', 'paymentAmounts'];
 
 // ---------------------------------------------------------------------------------------------------
 // Matching helpers
@@ -348,24 +336,24 @@ export const claimRenderingProviderReference = (claim: Pick<Claim, 'careTeam'>):
     ) ?? claim.careTeam?.[0]
   )?.provider?.reference;
 
-const sourceReferenceOf: Record<ClaimSourceReferenceField, (claim: Claim) => string | undefined> = {
+const namedReferenceOf: Record<ClaimNamedReferenceField, (claim: Claim) => string | undefined> = {
   billingProvider: (claim) => claim.provider?.reference,
   renderingProvider: claimRenderingProviderReference,
   facility: (claim) => claim.facility?.reference,
 };
 // The Claim search parameter each field's reference is searched by, the types it may point at, and
 // the Claim element it's read from.
-const SOURCE_REFERENCE_SEARCH_PARAMS: Record<ClaimSourceReferenceField, string> = {
+const NAMED_REFERENCE_SEARCH_PARAMS: Record<ClaimNamedReferenceField, string> = {
   billingProvider: 'provider',
   renderingProvider: 'care-team',
   facility: 'facility',
 };
-const SOURCE_REFERENCE_TYPES: Record<ClaimSourceReferenceField, ('Practitioner' | 'Organization' | 'Location')[]> = {
+const NAMED_REFERENCE_TYPES: Record<ClaimNamedReferenceField, ('Practitioner' | 'Organization' | 'Location')[]> = {
   billingProvider: ['Practitioner', 'Organization'],
   renderingProvider: ['Practitioner', 'Organization'],
   facility: ['Location'],
 };
-const SOURCE_REFERENCE_ELEMENTS: Record<ClaimSourceReferenceField, string> = {
+const NAMED_REFERENCE_ELEMENTS: Record<ClaimNamedReferenceField, string> = {
   billingProvider: 'provider',
   renderingProvider: 'careTeam',
   facility: 'facility',
@@ -435,47 +423,41 @@ const tagFilter =
     searchParams: tagParams(systems, condition.op, conditionCodes(condition, trimCode)),
   });
 
-// Narrows a provider or facility search to the claims whose copy carries a picked source's NPI
-// (copies keep their source's identifiers): one alternative per resource type picked. None when a
-// picked source has no NPI: narrowing by name instead could miss claims whose copy kept a name since
-// changed.
-async function sourceNpiAlternatives(
-  oystehr: Oystehr,
-  field: ClaimSourceReferenceField,
-  ids: string[]
-): Promise<ClaimSearchParam[][]> {
-  const sources = (
-    await Promise.all(
-      SOURCE_REFERENCE_TYPES[field].map((resourceType) =>
-        getAllFhirSearchPages<Practitioner | Organization | Location>(
-          {
-            resourceType,
-            params: [
-              { name: '_id', value: ids.join(',') },
-              { name: '_elements', value: 'id,identifier' },
-            ],
-          },
-          oystehr,
-          ids.length
-        )
-      )
-    )
-  ).flat();
-  const sourceById = new Map(sources.map((source) => [source.id, source]));
-  const npisByType = new Map<string, Set<string>>();
-  for (const id of ids) {
-    const source = sourceById.get(id);
-    const npi = source ? getNPI(source) : undefined;
-    if (!source || !npi) return [];
-    npisByType.set(source.resourceType, (npisByType.get(source.resourceType) ?? new Set()).add(npi));
-  }
-  return [...npisByType].map(([resourceType, npis]) => [
-    param(
-      `${SOURCE_REFERENCE_SEARCH_PARAMS[field]}:${resourceType}.identifier`,
-      [...npis].map((npi) => `${FHIR_IDENTIFIER_NPI}|${npi}`).join(',')
-    ),
+// A FHIR search string value: \, $, | and , escaped, so a typed "Smith, John" stays one value rather
+// than two ORed ones.
+const escapeSearchValue = (value: string): string => value.replace(/[\\,$|]/g, (char) => `\\${char}`);
+
+// The names a provider or facility condition matches: what was typed (or a picked option's label),
+// never an id.
+const conditionNames = (condition: ClaimSelectionCondition): string[] => [
+  ...new Set(condition.values.map((value) => value.label.trim()).filter(Boolean)),
+];
+
+// One search per resource type the reference may point at, each matching any of the names on the
+// referenced copy (FHIR string search: a name or name part starting with it, case ignored).
+const namedReferenceAlternatives = (field: ClaimNamedReferenceField, names: string[]): ClaimSearchParam[][] =>
+  NAMED_REFERENCE_TYPES[field].map((resourceType) => [
+    param(`${NAMED_REFERENCE_SEARCH_PARAMS[field]}:${resourceType}.name`, names.map(escapeSearchValue).join(',')),
   ]);
+
+// The strings a FHIR `name` search matches on a Practitioner, Organization or Location, lowercased.
+function searchableNames(resource: FhirResource): string[] {
+  const strings: (string | undefined)[] = [];
+  if (resource.resourceType === 'Practitioner') {
+    (resource.name ?? []).forEach((name) =>
+      strings.push(name.text, name.family, ...(name.given ?? []), ...(name.prefix ?? []), ...(name.suffix ?? []))
+    );
+  } else if (resource.resourceType === 'Organization' || resource.resourceType === 'Location') {
+    strings.push(resource.name, ...(resource.alias ?? []));
+  }
+  return strings.flatMap((value) => (value?.trim() ? [value.trim().toLowerCase()] : []));
 }
+
+// As the FHIR search does it: one of the names starts with the typed name, case ignored.
+const nameMatches = (names: string[], typed: string): boolean => {
+  const wanted = typed.trim().toLowerCase();
+  return names.some((name) => name.startsWith(wanted));
+};
 
 // ---------------------------------------------------------------------------------------------------
 // How each field is applied
@@ -525,7 +507,7 @@ const patientFilter: ConditionCompiler<ClaimSelectionCondition> = async (conditi
     return {
       searchParams: [
         ...(ids.length ? [patientSearchParam([...linked])] : []),
-        ...(names.length ? [param('patient.name', names.join(','))] : []),
+        ...(names.length ? [param('patient.name', names.map(escapeSearchValue).join(','))] : []),
       ],
     };
   }
@@ -538,25 +520,29 @@ const patientFilter: ConditionCompiler<ClaimSelectionCondition> = async (conditi
   };
 };
 
-// A provider or facility is always checked in memory, by the source of the working copy the claim
-// points at. Including is also narrowed by the picked sources' NPIs, but only narrowed: an NPI may be
-// shared (several sites billed under one NPI).
-const sourceReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = async (condition, oystehr) => {
-  const field = condition.field as ClaimSourceReferenceField;
-  const { op } = condition;
-  const ids = conditionIds(condition);
-  return {
-    searchAlternatives: op === 'anyOf' ? await sourceNpiAlternatives(oystehr, field, ids) : undefined,
-    inMemory: {
-      kind: 'lookup',
-      lookup: 'sourceIds',
-      need: field,
-      elements: [SOURCE_REFERENCE_ELEMENTS[field]],
-      matches: (claim, idsByReference) => {
-        const reference = sourceReferenceOf[field](claim);
-        return matchesSelection(reference ? idsByReference.get(reference) ?? [] : [], op, ids);
-      },
+// A provider or facility matches by the name on the working copy the claim points at. Including is a
+// FHIR search, except for the rendering provider: `care-team` matches any care team member, so the
+// rendering one is then checked in memory. Excluding is in memory (FHIR has no :not on a chain).
+const namedReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
+  const field = condition.field as ClaimNamedReferenceField;
+  const names = conditionNames(condition);
+  const included = condition.op === 'anyOf';
+  const inMemory: InMemoryClaimFilter = {
+    kind: 'lookup',
+    lookup: 'referenceNames',
+    need: field,
+    elements: [NAMED_REFERENCE_ELEMENTS[field]],
+    matches: (claim, namesByReference) => {
+      const reference = namedReferenceOf[field](claim);
+      const have = reference ? namesByReference.get(reference) ?? [] : [];
+      const matched = names.some((name) => nameMatches(have, name));
+      return included ? matched : !matched;
     },
+  };
+  if (!included) return { inMemory };
+  return {
+    searchAlternatives: namedReferenceAlternatives(field, names),
+    ...(field === 'renderingProvider' ? { inMemory } : {}),
   };
 };
 
@@ -645,10 +631,11 @@ const SELECTION_FILTERS: Record<ClaimSelectionFilterField, ConditionCompiler<Cla
   // Search params when including, a claim check when excluding.
   payer: payerFilter,
   patient: patientFilter,
-  // Narrowing search params when including, and a lookup of the working copies' sources.
-  billingProvider: sourceReferenceFilter,
-  renderingProvider: sourceReferenceFilter,
-  facility: sourceReferenceFilter,
+  // Name search params when including, a lookup of the referenced copies' names when excluding (and
+  // for the rendering provider, to tell it from the rest of the care team).
+  billingProvider: namedReferenceFilter,
+  renderingProvider: namedReferenceFilter,
+  facility: namedReferenceFilter,
   // A lookup of the primary coverage.
   insuranceType: insuranceTypeFilter,
   responsibleParty: responsiblePartyFilter,
@@ -924,18 +911,14 @@ async function runLookup<L extends ClaimLookupName, T extends Claim>(
   return { claims: checked.filter((claim) => filters.every((filter) => filter.matches(claim, data))), incomplete };
 }
 
-const SOURCE_REFERENCE_CHUNK_SIZE = 100;
-const SOURCE_REFERENCE_CONCURRENCY = 4;
+const REFERENCE_READ_CHUNK_SIZE = 100;
+const REFERENCE_READ_CONCURRENCY = 4;
 
 /**
- * For each reference ("Practitioner/abc"), the ids it stands for: its own, and when it points at a
- * billing working copy, the id of the resource it was copied from. Claims snapshot their providers
- * and facility into working copies, so a provider picked from the list matches through its copies.
+ * For each reference ("Practitioner/abc"), the names a FHIR name search would match on the resource
+ * it points at, lowercased (see searchableNames). A reference that can't be read has none.
  */
-export async function resolveReferenceSourceIds(
-  oystehr: Oystehr,
-  references: string[]
-): Promise<Map<string, string[]>> {
+export async function resolveReferenceNames(oystehr: Oystehr, references: string[]): Promise<Map<string, string[]>> {
   const idsByType = new Map<string, Set<string>>();
   references.forEach((reference) => {
     const [type, id] = reference.split('/');
@@ -946,18 +929,18 @@ export async function resolveReferenceSourceIds(
   const chunks: { type: string; ids: string[] }[] = [];
   idsByType.forEach((ids, type) => {
     const list = [...ids];
-    for (let start = 0; start < list.length; start += SOURCE_REFERENCE_CHUNK_SIZE) {
-      chunks.push({ type, ids: list.slice(start, start + SOURCE_REFERENCE_CHUNK_SIZE) });
+    for (let start = 0; start < list.length; start += REFERENCE_READ_CHUNK_SIZE) {
+      chunks.push({ type, ids: list.slice(start, start + REFERENCE_READ_CHUNK_SIZE) });
     }
   });
   const resources = (
-    await mapWithConcurrency(chunks, SOURCE_REFERENCE_CONCURRENCY, ({ type, ids }) =>
+    await mapWithConcurrency(chunks, REFERENCE_READ_CONCURRENCY, ({ type, ids }) =>
       getAllFhirSearchPages<FhirResource>(
         {
           resourceType: type as FhirResource['resourceType'],
           params: [
             { name: '_id', value: ids.join(',') },
-            { name: '_elements', value: 'id,extension' },
+            { name: '_elements', value: type === 'Practitioner' ? 'id,name' : 'id,name,alias' },
           ],
         },
         oystehr,
@@ -966,19 +949,10 @@ export async function resolveReferenceSourceIds(
     )
   ).flat();
 
-  const sourceIdByReference = new Map<string, string | undefined>(
-    resources.map((resource) => [
-      `${resource.resourceType}/${resource.id}`,
-      'extension' in resource ? copySourceId(resource) : undefined,
-    ])
+  const namesByReference = new Map(
+    resources.map((resource) => [`${resource.resourceType}/${resource.id}`, searchableNames(resource)])
   );
-  return new Map(
-    references.map((reference) => {
-      const ownId = referenceId(reference) as string;
-      const sourceId = sourceIdByReference.get(reference);
-      return [reference, sourceId ? [ownId, sourceId] : [ownId]];
-    })
-  );
+  return new Map(references.map((reference) => [reference, namesByReference.get(reference) ?? []]));
 }
 
 async function fetchClaimPaymentAmounts(oystehr: Oystehr, claims: Claim[]): Promise<Map<string, PaymentAmounts>> {
@@ -1064,12 +1038,12 @@ export async function resolveCoverageSubscribers(
   const chunks: { type: 'Patient' | 'RelatedPerson'; ids: string[] }[] = [];
   idsByType.forEach((ids, type) => {
     const list = [...ids];
-    for (let start = 0; start < list.length; start += SOURCE_REFERENCE_CHUNK_SIZE) {
-      chunks.push({ type, ids: list.slice(start, start + SOURCE_REFERENCE_CHUNK_SIZE) });
+    for (let start = 0; start < list.length; start += REFERENCE_READ_CHUNK_SIZE) {
+      chunks.push({ type, ids: list.slice(start, start + REFERENCE_READ_CHUNK_SIZE) });
     }
   });
   const people = (
-    await mapWithConcurrency(chunks, SOURCE_REFERENCE_CONCURRENCY, ({ type, ids }) =>
+    await mapWithConcurrency(chunks, REFERENCE_READ_CONCURRENCY, ({ type, ids }) =>
       getAllFhirSearchPages<FhirResource>(
         {
           resourceType: type,

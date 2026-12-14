@@ -502,7 +502,7 @@ describe('search-billing-claims V2 filters', () => {
       handler(makeInput({ filters: [{ field: 'payer', op: 'allOf', values: [{ id: 'P1', label: 'Payer' }] }] }))
     ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining('allOf') });
     await expect(
-      handler(makeInput({ filters: [{ field: 'facility', op: 'anyOf', values: [{ label: 'Main St' }] }] }))
+      handler(makeInput({ filters: [{ field: 'payer', op: 'anyOf', values: [{ label: 'Main St' }] }] }))
     ).rejects.toMatchObject({
       code: APIErrorCode.INVALID_INPUT,
       message: expect.stringContaining('chosen from the list'),

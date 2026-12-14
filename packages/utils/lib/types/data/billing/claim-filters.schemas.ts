@@ -63,7 +63,8 @@ const nonEmptyString = z.string().trim().min(1);
 
 // One chosen value. `id` is the option picked from a list (a payer id, a patient id, a tag or a code);
 // a free-typed value has only its `label`. `label` is what the chip shows, kept so a saved filter can
-// be shown again without a lookup.
+// be shown again without a lookup. Providers and facilities are matched by name only: their `label`
+// is the name searched, and an `id` is ignored.
 export const ClaimFilterValueSchema = z.object({
   id: nonEmptyString.optional(),
   label: nonEmptyString,
@@ -86,15 +87,14 @@ export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
 ] as const satisfies readonly ClaimSelectionFilterField[];
 
 // Fields whose values must be chosen from the list (they match by id); the rest also take typed text.
-// Patient is the exception among the entities: a typed patient name is matched (see the claim
-// search), for the claim match search in the ERA dialogs.
+// Among the entities, a typed patient name is matched (for the claim match search in the ERA
+// dialogs), and rendering provider, billing provider and facility take a name only: claims hold
+// working copies of them, which may be edited away from the resource they were copied from, so the
+// name on the claim is what's matched.
 export const CLAIM_PICK_ONLY_FILTER_FIELDS = [
   'payer',
   'nonInsuranceOrg',
-  'renderingProvider',
-  'billingProvider',
   'orderingProvider',
-  'facility',
 ] as const satisfies readonly ClaimSelectionFilterField[];
 
 const SINGLE_VALUED_FIELDS: ReadonlySet<string> = new Set(CLAIM_SINGLE_VALUED_FILTER_FIELDS);
@@ -192,7 +192,8 @@ export const isClaimDateCondition = (condition: ClaimFilterCondition): condition
 // How the claim search applies a condition, for telling users which filters can be trusted at any
 // claim volume:
 //   - 'search': the FHIR search applies it, so it never makes a result partial;
-//   - 'narrowed': the FHIR search narrows to likely matches (when it can), then it's checked in memory;
+//   - 'narrowed': the FHIR search narrows to likely matches, or runs as several searches whose matches
+//     are merged, then it's checked in memory (so like 'memory', it's read up to the scan limit);
 //   - 'memory': checked in memory over the claims the searched conditions leave, of which the search
 //     reads at most CLAIM_SCAN_MATCH_LIMIT: when more match, the result is flagged incomplete.
 // The more searched conditions a filter set has, the fewer claims the in-memory ones run over.
@@ -210,12 +211,17 @@ const ALWAYS_SEARCHED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition
   'createdDate',
 ]);
 // Searched when matching ("includes any of"); FHIR has no :not for references, so excluding is in memory.
-const SEARCHED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>(['payer', 'patient']);
-// Narrowed by the picked providers' or facility's NPI when including; excluding is in memory.
+const SEARCHED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
+  'payer',
+  'patient',
+  'facility',
+]);
+// Searched by name when including, but not in one search: a billing provider is searched as a
+// Practitioner and as an Organization, the matches merged; a rendering provider likewise, through the
+// care team, then checked in memory to be the rendering member. Excluding is in memory.
 const NARROWED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
   'billingProvider',
   'renderingProvider',
-  'facility',
 ]);
 
 export function claimFilterApplication(condition: Pick<ClaimFilterCondition, 'field' | 'op'>): ClaimFilterApplication {

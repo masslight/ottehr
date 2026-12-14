@@ -72,7 +72,16 @@ describe('ClaimFilterConditionSchema', () => {
         false
       )
     );
-    ['patient', 'responsibleParty', 'tag', 'cptCode', 'diagnosisCode'].forEach((field) =>
+    [
+      'patient',
+      'responsibleParty',
+      'renderingProvider',
+      'billingProvider',
+      'facility',
+      'tag',
+      'cptCode',
+      'diagnosisCode',
+    ].forEach((field) =>
       expect(ClaimFilterConditionSchema.safeParse({ field, op: 'anyOf', values: [{ label: 'Smith' }] }).success).toBe(
         true
       )
@@ -202,14 +211,12 @@ describe('claimFilterApplication', () => {
     expect(claimFilterApplication({ field: 'createdDate', op: 'between' })).toBe('search');
     expect(claimFilterApplication({ field: 'payer', op: 'anyOf' })).toBe('search');
     expect(claimFilterApplication({ field: 'patient', op: 'anyOf' })).toBe('search');
+    expect(claimFilterApplication({ field: 'facility', op: 'anyOf' })).toBe('search');
   });
 
-  it('reports provider and facility inclusion as narrowed, then checked in memory', () => {
-    ['billingProvider', 'renderingProvider', 'facility'].forEach((field) =>
-      expect(claimFilterApplication({ field, op: 'anyOf' } as Parameters<typeof claimFilterApplication>[0])).toBe(
-        'narrowed'
-      )
-    );
+  it('reports billing and rendering provider inclusion as narrowed: merged searches, scanned', () => {
+    expect(claimFilterApplication({ field: 'billingProvider', op: 'anyOf' })).toBe('narrowed');
+    expect(claimFilterApplication({ field: 'renderingProvider', op: 'anyOf' })).toBe('narrowed');
   });
 
   it('reports exclusions on references and fields FHIR cannot search as in memory', () => {
