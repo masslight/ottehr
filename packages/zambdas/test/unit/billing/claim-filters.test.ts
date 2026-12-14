@@ -809,6 +809,61 @@ describe('applyInMemoryClaimFilters', () => {
     expect(await excluded('Clinic')).toEqual([]);
   });
 
+  it('matches every word of a name part that holds several, whether excluding or including', async () => {
+    // As create-billing-provider stores them: the first name typed as one given name.
+    const search = vi.fn(async ({ resourceType }: { resourceType: string; params: unknown[] }) =>
+      bundleOf(
+        resourceType === 'Practitioner'
+          ? ([
+              { resourceType, id: 'ann-marie', name: [{ family: 'Smith', given: ['Ann Marie'] }] },
+              { resourceType, id: 'van-der-berg', name: [{ family: 'Van Der Berg', given: ['Pat'] }] },
+            ] as FhirResource[])
+          : []
+      )
+    );
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
+    const careTeam = (reference: string): Claim['careTeam'] => [
+      {
+        sequence: 1,
+        provider: { reference },
+        role: { coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code: '82' }] },
+      },
+    ];
+    const claims = [
+      claim('by-ann-marie', {
+        provider: { reference: 'Practitioner/ann-marie' },
+        careTeam: careTeam('Practitioner/ann-marie'),
+      }),
+      claim('by-van-der-berg', {
+        provider: { reference: 'Practitioner/van-der-berg' },
+        careTeam: careTeam('Practitioner/van-der-berg'),
+      }),
+    ];
+    const kept = async (condition: ClaimFilterCondition): Promise<string[]> => {
+      const compiled = await compile([condition], oystehr);
+      const { claims: matched } = await applyInMemoryClaimFilters({ oystehr, claims, compiled });
+      return matched.map((c) => c.id as string);
+    };
+
+    expect(await kept({ field: 'billingProvider', op: 'noneOf', values: [typed('Smith, Ann Marie')] })).toEqual([
+      'by-van-der-berg',
+    ]);
+    expect(await kept({ field: 'billingProvider', op: 'noneOf', values: [typed('marie')] })).toEqual([
+      'by-van-der-berg',
+    ]);
+    expect(await kept({ field: 'billingProvider', op: 'noneOf', values: [typed('Pat Berg')] })).toEqual([
+      'by-ann-marie',
+    ]);
+    expect(await kept({ field: 'renderingProvider', op: 'anyOf', values: [typed('Ann Marie Smith')] })).toEqual([
+      'by-ann-marie',
+    ]);
+    expect(await kept({ field: 'renderingProvider', op: 'anyOf', values: [typed('der berg')] })).toEqual([
+      'by-van-der-berg',
+    ]);
+    // Every typed word still has to match: no part of either name starts with "jones".
+    expect(await kept({ field: 'renderingProvider', op: 'anyOf', values: [typed('Marie Jones')] })).toEqual([]);
+  });
+
   it('excludes plan types, keeping claims without a coverage', async () => {
     const search = vi.fn().mockResolvedValue(
       bundleOf([

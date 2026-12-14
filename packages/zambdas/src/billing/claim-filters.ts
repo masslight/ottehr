@@ -453,15 +453,17 @@ const nameWords = (text: string): string[] =>
     .split(/[\s,]+/)
     .filter(Boolean);
 
-// A person's name, given in parts (family, given names, ...): every typed word starts one of the
-// parts, case ignored, in any order, so "Smith, John", "John Smith" and "jo smi" all match John Smith.
-// This is what the search does with one `name` param per word (see namedReferenceAlternatives).
+// A person's name, given in parts (family, given names, ...): every typed word starts a word of one of
+// the parts, case ignored, in any order, so "Smith, John", "John Smith" and "jo smi" all match John
+// Smith. A part may hold several words (a given name stored as "Ann Marie", a family name as "Van Der
+// Berg"), so "Smith, Ann Marie" matches too. This is what the search does with one `name` param per
+// word (see namedReferenceSearch).
 const personNameMatcher =
   (parts: string[]): NameMatcher =>
   (typed) => {
-    const lowered = parts.map((part) => part.toLowerCase());
+    const stored = parts.flatMap(nameWords);
     const words = nameWords(typed);
-    return words.length > 0 && words.every((word) => lowered.some((part) => part.startsWith(word)));
+    return words.length > 0 && words.every((word) => stored.some((part) => part.startsWith(word)));
   };
 
 // An organization's or a place's name, one string: it starts with the typed name, case ignored, as
