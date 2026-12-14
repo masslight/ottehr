@@ -264,8 +264,8 @@ describe('lookup-ndc - performEffect for a catalog vaccine', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
   afterEach(() => {
-    expect(fetchMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   const MMR_PACKAGE = {
