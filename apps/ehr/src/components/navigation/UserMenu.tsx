@@ -25,6 +25,7 @@ import {
   useConnectPractitionerToERX,
   useEnrollPractitionerToERX,
 } from 'src/features/visits/shared/stores/appointment/appointment.queries';
+import { getErxPractitionerEnrollmentErrorMessage } from 'src/features/visits/shared/utils/erxErrors';
 import { getPractitionerMissingFields } from 'src/shared/utils/practitioner.helper';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { safelyCaptureMessage } from 'utils/lib/frontend/sentry';
@@ -57,8 +58,8 @@ export const UserMenu: FC = () => {
   });
 
   const { mutateAsync: enrollPractitioner, isPending: isEnrollingPractitioner } = useEnrollPractitionerToERX({
-    onError: () => {
-      enqueueSnackbar('Enrolling practitioner to eRx failed', { variant: 'error' });
+    onError: (error) => {
+      enqueueSnackbar(getErxPractitionerEnrollmentErrorMessage(error), { variant: 'error' });
     },
   });
 
