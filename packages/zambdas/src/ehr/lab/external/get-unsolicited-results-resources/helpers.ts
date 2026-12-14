@@ -8,6 +8,7 @@ import {
   Patient,
   Practitioner,
   ServiceRequest,
+  Task,
 } from 'fhir/r4b';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getTestItemCodeFromDr, getTestNameOrCodeFromDr } from 'utils/lib/helpers/labs/helpers';
@@ -25,7 +26,10 @@ import {
   UnsolicitedResultTaskRowDTO,
   UR_TASK_ACTION,
 } from 'utils/lib/types/data/labs/labs.types';
-import { EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED } from 'utils/lib/types/errors';
+import {
+  EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED,
+  EXTERNAL_LAB_UNSOLICITED_RESULTS_REJECTED,
+} from 'utils/lib/types/errors';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { getContainedPatientFromDiagnosticReport } from '../../shared/helpers';
 import {
@@ -101,6 +105,8 @@ export const handleUnsolicitedRequestMatch = async (
   const resourcesForDr = groupedResources[diagnosticReportId];
 
   if (!resourcesForDr) {
+    // the search above only returns the DR while it has an open task, so figure out why it has none
+    await throwIfUnsolicitedResultIsNoLongerMatchable(oystehr, diagnosticReportId);
     throw Error(`Error parsing resources for diagnostic report: ${diagnosticReportId}`);
   }
 
@@ -263,6 +269,58 @@ const taskIsLabRelated = (code: string): boolean => {
     LAB_ORDER_TASK.code.reviewPreliminaryResult,
   ];
   return relevantLabCodes.includes(code);
+};
+
+const REVIEW_TASK_CODES: string[] = [
+  LAB_ORDER_TASK.code.reviewCancelledResult,
+  LAB_ORDER_TASK.code.reviewCorrectedResult,
+  LAB_ORDER_TASK.code.reviewFinalResult,
+  LAB_ORDER_TASK.code.reviewPreliminaryResult,
+];
+
+const getLabTaskCode = (task: Task): string | undefined =>
+  task.code?.coding?.find((c) => c.system === LAB_ORDER_TASK.system)?.code;
+
+/**
+ * Called when an unsolicited result has no open tasks, so it cannot be matched.
+ * Throws an error saying why (rejected, reviewed or matched) when the DR's task history shows it.
+ */
+const throwIfUnsolicitedResultIsNoLongerMatchable = async (
+  oystehr: Oystehr,
+  diagnosticReportId: string
+): Promise<void> => {
+  const resources = await getUnsolicitedResultResourcesResourcesByDR(oystehr, [
+    { name: '_id', value: diagnosticReportId },
+    { name: '_revinclude', value: 'Task:based-on' },
+  ]);
+  const diagnosticReport = resources.find(
+    (r): r is DiagnosticReport => r.resourceType === 'DiagnosticReport' && r.id === diagnosticReportId
+  );
+  if (!diagnosticReport) return;
+
+  const tasks = resources.filter((r): r is Task => r.resourceType === 'Task');
+  const hasTask = (codes: string[], status: Task['status']): boolean =>
+    tasks.some((task) => {
+      const code = getLabTaskCode(task);
+      return task.status === status && !!code && codes.includes(code);
+    });
+
+  // rejecting a matched result removes the patient subject; rejecting an unmatched one leaves the contained patient
+  const isMatchedToPatient = !!diagnosticReport.subject?.reference?.startsWith('Patient/');
+
+  if (!isMatchedToPatient) {
+    if (hasTask([LAB_ORDER_TASK.code.matchUnsolicitedResult, ...REVIEW_TASK_CODES], 'cancelled')) {
+      throw EXTERNAL_LAB_UNSOLICITED_RESULTS_REJECTED('These results have been rejected.');
+    }
+    return;
+  }
+
+  if (hasTask(REVIEW_TASK_CODES, 'completed')) {
+    throw EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED('These results have already been reviewed.');
+  }
+  if (hasTask([LAB_ORDER_TASK.code.matchUnsolicitedResult], 'completed')) {
+    throw EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED('These results have already been matched.');
+  }
 };
 
 const formatResourcesForURMatchTaskResponse = (resources: AllResources): GetUnsolicitedResultsMatchDataOutput => {

@@ -39,6 +39,14 @@ import { UnsolicitedVisitMatchCard } from '../components/unsolicited-results/Uns
 
 type OystehrSdkError = Oystehr.OystehrSdkError;
 
+// the result was already matched, reviewed or rejected, so there is nothing left to match
+const isNoLongerMatchableError = (error: unknown): boolean => {
+  const code = (error as OystehrSdkError)?.code;
+  return (
+    code === APIErrorCode.UNSOLICITED_RESULTS_ALREADY_MATCHED || code === APIErrorCode.UNSOLICITED_RESULTS_REJECTED
+  );
+};
+
 export const UnsolicitedResultsMatch: React.FC = () => {
   const { diagnosticReportId } = useParams();
   const queryClient = useQueryClient();
@@ -144,7 +152,7 @@ export const UnsolicitedResultsMatch: React.FC = () => {
           },
           onError: (error) => {
             console.error('Matching unsolicited result failed:', error);
-            if ((error as OystehrSdkError)?.code !== APIErrorCode.UNSOLICITED_RESULTS_ALREADY_MATCHED) {
+            if (!isNoLongerMatchableError(error)) {
               enqueueSnackbar('An error occurred matching this result. Please try again.', { variant: 'error' });
             }
           },
@@ -188,23 +196,24 @@ export const UnsolicitedResultsMatch: React.FC = () => {
     </Link>
   );
 
-  if (resourceSearchError) {
-    const link =
-      (resourceSearchError as OystehrSdkError)?.code === APIErrorCode.UNSOLICITED_RESULTS_ALREADY_MATCHED
-        ? viewResultsLink
-        : undefined;
+  // already matched/reviewed results can still be viewed; rejected ones are no longer linked to a patient
+  const linkForError = (error: unknown): JSX.Element | undefined =>
+    (error as OystehrSdkError)?.code === APIErrorCode.UNSOLICITED_RESULTS_ALREADY_MATCHED ? viewResultsLink : undefined;
 
-    const errorMessageGeneral = 'There was an error loading the page, please try again.';
+  if (resourceSearchError) {
+    const errorMessageGeneral = isNoLongerMatchableError(resourceSearchError)
+      ? 'This result can no longer be matched.'
+      : 'There was an error loading the page, please try again.';
     const errorMessageAdditional = resourceSearchError?.message;
 
-    return renderPageError(errorMessageGeneral, errorMessageAdditional, link);
+    return renderPageError(errorMessageGeneral, errorMessageAdditional, linkForError(resourceSearchError));
   }
 
-  if (matchError && (matchError as OystehrSdkError)?.code === APIErrorCode.UNSOLICITED_RESULTS_ALREADY_MATCHED) {
+  if (matchError && isNoLongerMatchableError(matchError)) {
     const errorMessageGeneral = 'There was an error matching this result.';
     const errorMessageAdditional = matchError?.message;
 
-    return renderPageError(errorMessageGeneral, errorMessageAdditional, viewResultsLink);
+    return renderPageError(errorMessageGeneral, errorMessageAdditional, linkForError(matchError));
   }
 
   return (

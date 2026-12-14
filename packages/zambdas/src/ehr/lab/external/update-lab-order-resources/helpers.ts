@@ -23,7 +23,11 @@ import {
   SR_REVOKED_REASON_EXT,
 } from 'utils/lib/types/data/labs/labs.constants';
 import { DynamicAOEInput, SpecimenCollectionDateConfig } from 'utils/lib/types/data/labs/labs.types';
-import { EXTERNAL_LAB_ERROR, EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED } from 'utils/lib/types/errors';
+import {
+  EXTERNAL_LAB_ERROR,
+  EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED,
+  EXTERNAL_LAB_UNSOLICITED_RESULTS_REJECTED,
+} from 'utils/lib/types/errors';
 import { createOwnerReference } from '../../../../shared/tasks';
 import { populateQuestionnaireResponseItems } from '../../shared/labs';
 
@@ -267,6 +271,10 @@ export const handleMatchUnsolicitedRequest = async ({
 
   if (task.status === 'completed') {
     throw EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED('These results have already been matched.');
+  }
+
+  if (task.status === 'cancelled') {
+    throw EXTERNAL_LAB_UNSOLICITED_RESULTS_REJECTED('These results have been rejected.');
   }
 
   console.log('formatting fhir patch requests to handle matching unsolicited results');
