@@ -78,6 +78,7 @@ describe('ClaimFilterConditionSchema', () => {
       'renderingProvider',
       'billingProvider',
       'facility',
+      'orderingProvider',
       'tag',
       'cptCode',
       'diagnosisCode',

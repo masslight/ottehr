@@ -82,7 +82,7 @@ const line = ({
   pos?: string;
   ndc?: string;
   quantity?: number;
-  orderingProvider?: string;
+  orderingProvider?: { reference: string; display?: string };
 }): ClaimItem => ({
   sequence: 1,
   productOrService: { coding: [{ code: cpt }] },
@@ -100,7 +100,7 @@ const line = ({
       }
     : {}),
   ...(orderingProvider
-    ? { extension: [{ url: EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER, valueReference: { reference: orderingProvider } }] }
+    ? { extension: [{ url: EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER, valueReference: orderingProvider }] }
     : {}),
 });
 
@@ -401,14 +401,11 @@ describe('compileClaimFilters: refused', () => {
     }
   );
 
-  it.each(['payer', 'nonInsuranceOrg', 'orderingProvider'] as const)(
-    'refuses a typed %s name rather than ignoring it',
-    async (field) => {
-      await expect(compile([{ field, op: 'anyOf', values: [typed('Smith')] }])).rejects.toMatchObject({
-        message: expect.stringContaining('must be chosen from the list, not typed ("Smith")'),
-      });
-    }
-  );
+  it.each(['payer', 'nonInsuranceOrg'] as const)('refuses a typed %s name rather than ignoring it', async (field) => {
+    await expect(compile([{ field, op: 'anyOf', values: [typed('Smith')] }])).rejects.toMatchObject({
+      message: expect.stringContaining('must be chosen from the list, not typed ("Smith")'),
+    });
+  });
 
   it.each([{ from: 'not-a-date', to: '2026-01-31' }, { from: '2026-01-01', to: 'not-a-date' }, { from: 'not-a-date' }])(
     'refuses a service date range with an unreadable bound rather than dropping it: %o',
@@ -516,14 +513,40 @@ describe('compileClaimFilters: conditions matched over the claim', () => {
     expect(await matches([{ field: 'modifier', op: 'noneOf', values: [typed('qw')] }], subject)).toBe(false);
   });
 
-  it('matches the ordering provider picked, never a manually entered one', async () => {
+  it('matches the ordering provider by the name on the line, referenced or manually entered', async () => {
     const subject = claim('a', {
-      item: [line({ orderingProvider: 'Practitioner/doc-1' }), line({ orderingProvider: '#ordering-provider-1' })],
+      item: [
+        line({ cpt: '99213', orderingProvider: { reference: 'Practitioner/doc-1', display: 'Smith, Ann Marie' } }),
+        line({ cpt: '87880', orderingProvider: { reference: '#ordering-provider-1', display: 'Lee, Bo' } }),
+        line({ cpt: '99000' }),
+      ],
     });
-    expect(await matches([{ field: 'orderingProvider', op: 'anyOf', values: [value('doc-1')] }], subject)).toBe(true);
+    const ordering = (op: 'anyOf' | 'allOf' | 'noneOf', ...labels: string[]): ClaimFilterCondition => ({
+      field: 'orderingProvider',
+      op,
+      values: labels.map((label) => ({ label })),
+    });
+
+    // A name part, the whole name as written, or a manually entered provider; an id is ignored.
+    expect(await matches([ordering('anyOf', 'mar')], subject)).toBe(true);
+    expect(await matches([ordering('anyOf', 'Smith, Ann')], subject)).toBe(true);
+    expect(await matches([ordering('anyOf', 'LEE')], subject)).toBe(true);
+    expect(await matches([ordering('anyOf', 'Jones')], subject)).toBe(false);
     expect(
-      await matches([{ field: 'orderingProvider', op: 'anyOf', values: [value('Practitioner/doc-2')] }], subject)
+      await matches([{ field: 'orderingProvider', op: 'anyOf', values: [{ id: 'doc-1', label: 'Jones' }] }], subject)
     ).toBe(false);
+    // "Any of" holds on the line the other line checks hold on.
+    expect(
+      await matches([ordering('anyOf', 'Lee'), { field: 'cptCode', op: 'anyOf', values: [typed('87880')] }], subject)
+    ).toBe(true);
+    expect(
+      await matches([ordering('anyOf', 'Lee'), { field: 'cptCode', op: 'anyOf', values: [typed('99213')] }], subject)
+    ).toBe(false);
+    // "All of" may be spread over the lines; "none of" holds when no line has any.
+    expect(await matches([ordering('allOf', 'Smith', 'Lee')], subject)).toBe(true);
+    expect(await matches([ordering('allOf', 'Smith', 'Jones')], subject)).toBe(false);
+    expect(await matches([ordering('noneOf', 'Jones')], subject)).toBe(true);
+    expect(await matches([ordering('noneOf', 'Jones', 'lee')], subject)).toBe(false);
   });
 
   it('compares the billed amount in cents', async () => {

@@ -546,6 +546,40 @@ const namedReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = (condit
   };
 };
 
+// The names a service line's ordering provider goes by: the name written on the claim with it (the
+// reference's display, "Family, Given Middle", set for referenced and manually entered providers
+// alike), whole and in its parts, lowercased.
+function orderingProviderNames(line: ClaimItem): string[] {
+  const display = line.extension
+    ?.find((ext) => ext.url === EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER)
+    ?.valueReference?.display?.trim()
+    .toLowerCase();
+  if (!display) return [];
+  return [display, ...display.split(/[\s,]+/).filter(Boolean)];
+}
+
+// An ordering provider matches by name, as the other providers do. "Any of" holds on one line, with
+// the search's other line checks; "all of" may be spread over the lines; "none of" holds when no
+// line's ordering provider has any of the names.
+const orderingProviderFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
+  const names = conditionNames(condition);
+  const lineHas = (line: ClaimItem, name: string): boolean => nameMatches(orderingProviderNames(line), name);
+  if (condition.op === 'anyOf') {
+    return { inMemory: { kind: 'line', matches: (line) => names.some((name) => lineHas(line, name)) } };
+  }
+  const claimHas = (claim: Claim, name: string): boolean => (claim.item ?? []).some((line) => lineHas(line, name));
+  return {
+    inMemory: {
+      kind: 'claim',
+      elements: ['item'],
+      matches: (claim) =>
+        condition.op === 'allOf'
+          ? names.every((name) => claimHas(claim, name))
+          : !names.some((name) => claimHas(claim, name)),
+    },
+  };
+};
+
 const insuranceTypeFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
   const wanted = conditionCodes(condition, trimCode);
   return {
@@ -648,12 +682,7 @@ const SELECTION_FILTERS: Record<ClaimSelectionFilterField, ConditionCompiler<Cla
     const ndc = readClaimItemDrug(line)?.ndc;
     return ndc ? [normalizeNdc(ndc)] : [];
   }, lineCodes(normalizeNdc)),
-  orderingProvider: serviceLineFilter((line) => {
-    const reference = line.extension?.find((ext) => ext.url === EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER)?.valueReference
-      ?.reference;
-    // A manually entered ordering provider is contained in the claim ("#..."), with no id to pick.
-    return reference && !reference.startsWith('#') ? [referenceId(reference) as string] : [];
-  }, conditionIds),
+  orderingProvider: orderingProviderFilter,
 };
 
 // A comparison with one of the claim's payment amounts. An amount still unknown (the patient

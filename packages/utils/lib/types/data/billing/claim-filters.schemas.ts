@@ -88,13 +88,12 @@ export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
 
 // Fields whose values must be chosen from the list (they match by id); the rest also take typed text.
 // Among the entities, a typed patient name is matched (for the claim match search in the ERA
-// dialogs), and rendering provider, billing provider and facility take a name only: claims hold
-// working copies of them, which may be edited away from the resource they were copied from, so the
-// name on the claim is what's matched.
+// dialogs), and the providers and facility take a name only: claims hold working copies of them (or
+// manually entered ones), which may be edited away from the resource they came from, so the name on
+// the claim is what's matched.
 export const CLAIM_PICK_ONLY_FILTER_FIELDS = [
   'payer',
   'nonInsuranceOrg',
-  'orderingProvider',
 ] as const satisfies readonly ClaimSelectionFilterField[];
 
 const SINGLE_VALUED_FIELDS: ReadonlySet<string> = new Set(CLAIM_SINGLE_VALUED_FILTER_FIELDS);
