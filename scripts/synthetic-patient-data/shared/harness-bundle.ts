@@ -70,7 +70,7 @@ export async function prepareHarnessCommand(): Promise<HarnessCommand> {
       bundle: true,
       platform: 'node',
       format: 'cjs',
-      target: 'node18',
+      target: 'node26',
       external: ['@aws-sdk/*'],
       sourcemap: false,
       logLevel: 'warning',

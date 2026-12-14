@@ -83,8 +83,8 @@
     "resolve-slug-duplicates": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/resolve-slug-duplicates.ts"
   },
   "engines": {
-    "node": ">=22.0.0",
-    "npm": ">=10.0.0"
+    "node": ">=26.0.0",
+    "npm": ">=11.0.0"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.272.0",
@@ -123,7 +123,7 @@
     "express": "^4.21.2",
     "glob": "^11.1.0",
     "lodash": "^4.17.21",
-    "tsx": "^4.19.4",
+    "tsx": "^4.23.15",
     "yauzl": "^3.4.0"
   }
 }
