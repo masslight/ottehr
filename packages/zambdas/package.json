@@ -1,6 +1,6 @@
 {
   "name": "zambdas",
-  "version": "1.49.10",
+  "version": "1.49.11",
   "private": true,
   "sideEffects": false,
   "scripts": {
