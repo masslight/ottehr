@@ -188,17 +188,16 @@ export const buildJournalActions = (
     }
   );
   if (visit) {
-    // One visit with a note opens the dialog. With to-dos on several visits, it's the visit the side column shows
-    // (the one Progress Note opens). With no to-do on this journal's visits, it's the row's own visit.
+    // The addendum goes on the visit Progress Note opens and the side column shows. Without a note there, a single
+    // to-do visit with a note; with several and none shown, the side column.
     const noteVisits = itemVisits(row).filter((v) => v.hasProgressNote);
-    const target =
-      noteVisits.length === 0 && visit.hasProgressNote
-        ? visit
-        : noteVisits.length === 1
-        ? noteVisits[0]
-        : chartVisit?.hasProgressNote
-        ? chartVisit
-        : undefined;
+    const target = chartVisit?.hasProgressNote
+      ? chartVisit
+      : noteVisits.length === 1
+      ? noteVisits[0]
+      : noteVisits.length === 0 && visit.hasProgressNote
+      ? visit
+      : undefined;
     // Before intake nothing is charted yet, so there is nothing to add an addendum to.
     const anyNote = noteVisits.some((v) => v.hasProgressNote) || visit.hasProgressNote || !!row.visit?.hasProgressNote;
     actions.push({

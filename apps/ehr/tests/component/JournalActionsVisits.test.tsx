@@ -170,6 +170,11 @@ describe('journal row actions and the row visits', () => {
     byKey(actions('td', todayRow), 'addendum')?.onClick?.();
     expect(handlers.onAddendum).toHaveBeenCalledWith(todayRow, today);
     expect(handlers.onSelect).not.toHaveBeenCalled();
+    // Today's visit even when the only to-do is on an earlier one, as the side column's "+ Addendum".
+    const onlyOlder: JournalRow = { patient, visit: today, visits: [today, older], items: [todo('enc-older')] };
+    handlers.onAddendum.mockClear();
+    byKey(actions('td', onlyOlder), 'addendum')?.onClick?.();
+    expect(handlers.onAddendum).toHaveBeenCalledWith(onlyOlder, today);
   });
 
   it("gives a clinician's virtual Ready row Start Intake, as the tracking board does; the provider's opens the chart", () => {
