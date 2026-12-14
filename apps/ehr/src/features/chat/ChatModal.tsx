@@ -34,6 +34,7 @@ import { useApiClients } from '../../hooks/useAppClients';
 import useEvolveUser, { EvolveUser } from '../../hooks/useEvolveUser';
 import {
   buildQuickTextVariables,
+  CHAT_MESSAGES_POLL_MS,
   hasUnresolvedTokens,
   QuickTextsContext,
   resolveQuickText,
@@ -177,7 +178,8 @@ const ChatModal = memo(
         }
         // Polling also lands here, so this must not clear pendingMessageSend; the post-send refetch does that.
         _setMessages(messages);
-      }
+      },
+      CHAT_MESSAGES_POLL_MS
     );
 
     const [messages]: [MessageModel[]] = useMemo(() => {
@@ -192,25 +194,17 @@ const ChatModal = memo(
       })?.id;
     }, [messages]);
 
-    const hasUnreadMessages = model?.hasUnreadMessages;
-
     const markAllRead = async (): Promise<void> => {
       const unreadPatientMessageIds = messages.filter((m) => !m.isRead && m.isFromPatient).map((m) => m.id);
-      if (currentUser && oystehrZambda && hasUnreadMessages && unreadPatientMessageIds.length > 0) {
+      if (currentUser && oystehrZambda && unreadPatientMessageIds.length > 0) {
         onMarkAllRead();
         try {
           await markChatMessagesRead(oystehrZambda, {
             patientId: patientFromAppointment.id,
             messageIds: unreadPatientMessageIds,
           });
-          _setMessages(
-            messages.map((m) => {
-              return {
-                ...m,
-                isRead: true,
-              };
-            })
-          );
+          const markedIds = new Set(unreadPatientMessageIds);
+          _setMessages((current) => current.map((m) => (markedIds.has(m.id) ? { ...m, isRead: true } : m)));
         } catch (e) {
           console.error('failed to mark messages as read: ', e);
         } finally {

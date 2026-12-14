@@ -13,6 +13,7 @@ import { MessageModel } from './ChatModal';
 
 export const CHAT_MESSAGES_QUERY_KEY = 'chat-messages';
 export const PATIENT_CHAT_DATA_QUERY_KEY = 'patient-chat-data';
+export const CHAT_MESSAGES_POLL_MS = 10_000;
 
 export const useFetchChatMessagesQuery = (
   timezone: string,
