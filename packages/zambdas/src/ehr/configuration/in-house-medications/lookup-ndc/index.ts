@@ -10,6 +10,7 @@ import {
 } from 'utils/lib/types/api/config/in-house-medications';
 import { INVENTORY_STAFF_ROLES } from 'utils/lib/types/api/user.types';
 import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
@@ -39,21 +40,23 @@ export const performEffect = async (
   oystehr: Oystehr,
   { ndc, medicationId }: LookupNdcInput
 ): Promise<LookupNdcResponse> => {
-  const catalog = await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: medicationId });
+  const candidates = ndcPackageCandidates(ndc);
+  const [catalogResult, productResult] = await Promise.allSettled([
+    oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: medicationId }),
+    candidates.length > 0 ? fetchNdcProduct(candidates) : undefined,
+  ]);
+  const catalog = settledValueOrThrow(catalogResult);
   if (!isCatalogMedication(catalog)) throw FHIR_RESOURCE_NOT_FOUND('Medication');
 
-  const candidates = ndcPackageCandidates(ndc);
   if (candidates.length === 0) return { status: 'not-found' };
 
-  let product;
-  try {
-    product = await fetchNdcProduct(candidates);
-  } catch (error) {
+  if (productResult.status === 'rejected') {
     // An unavailable directory must not block receiving.
-    console.error('openFDA NDC lookup failed', error);
-    captureException(error);
+    console.error('openFDA NDC lookup failed', productResult.reason);
+    captureException(productResult.reason);
     return { status: 'unavailable' };
   }
+  const product = productResult.value;
   if (!product) return { status: 'not-found' };
 
   return { ...compareNdcProduct(product, catalog), product };

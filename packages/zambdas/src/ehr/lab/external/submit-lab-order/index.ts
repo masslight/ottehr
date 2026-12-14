@@ -11,6 +11,7 @@ import { externalLabOrderUsesFriendlyPatientId } from 'utils/lib/helpers/labs/he
 import { MANUAL_EXTERNAL_LAB_ORDER_CATEGORY_CODING } from 'utils/lib/types/data/labs/labs.constants';
 import { SubmitLabOrderOutput } from 'utils/lib/types/data/labs/labs.types';
 import { EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
@@ -41,12 +42,15 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
   const userToken = input.headers.Authorization.replace('Bearer ', '');
-  const currentUser = await userMe(userToken, secrets);
-
   const now = DateTime.now();
 
   console.log('getting resources needed for submit lab');
-  const bundledOrdersByOrderNumber = await getBundledOrderResources(oystehr, m2mToken, serviceRequestIDs, manualOrder);
+  const [currentUserResult, bundledOrdersByOrderNumberResult] = await Promise.allSettled([
+    userMe(userToken, secrets),
+    getBundledOrderResources(oystehr, m2mToken, serviceRequestIDs, manualOrder),
+  ]);
+  const currentUser = settledValueOrThrow(currentUserResult);
+  const bundledOrdersByOrderNumber = settledValueOrThrow(bundledOrdersByOrderNumberResult);
   console.log('successfully retrieved resources');
 
   const encounterIds = new Set(

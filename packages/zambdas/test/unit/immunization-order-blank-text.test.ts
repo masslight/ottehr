@@ -243,7 +243,10 @@ describe('administerImmunizationOrder - blank input', () => {
       })
     );
 
-    await administerImmunizationOrder(oystehr, validated, practitioner);
+    await administerImmunizationOrder(oystehr, validated, {
+      userPractitioner: practitioner,
+      medicationAdministration: order,
+    });
 
     const put = transaction.mock.calls[0][0].requests[0];
     expect(put.resource.effectiveDateTime).toBe('2026-10-27T10:00:00Z');
@@ -261,7 +264,10 @@ describe('administerImmunizationOrder - blank input', () => {
       })
     );
 
-    await administerImmunizationOrder(oystehr, validated, practitioner);
+    await administerImmunizationOrder(oystehr, validated, {
+      userPractitioner: practitioner,
+      medicationAdministration: order,
+    });
 
     const [put, post] = transaction.mock.calls[0][0].requests;
     const administration = put.resource as MedicationAdministration;
