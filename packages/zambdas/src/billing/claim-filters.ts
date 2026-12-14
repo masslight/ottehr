@@ -111,11 +111,21 @@ type LineMatcher = (line: ClaimItem) => boolean;
 export interface ClaimFilterPlan {
   // ANDed into every search.
   searchParams?: ClaimSearchParam[];
-  // A choice one search can't express: one search per param set, whose matches are merged (see
+  // A choice one search can't express: one search per alternative, whose matches are merged (see
   // claimSearchBranches). E.g. a billing provider name, which may be a Practitioner's or an
   // Organization's: separate params AND together, so they need a search each.
-  searchAlternatives?: ClaimSearchParam[][];
+  searchAlternatives?: SearchAlternatives;
   inMemory?: InMemoryClaimFilter;
+}
+
+// The alternatives of a plan, by key (a resource type), and the group whose plans choose together: a
+// claim's billing provider is one resource, so every billing provider condition's Practitioner params
+// go in one search and their Organization params in another. A search per combination would mostly
+// mix types no claim can match, and would double with each condition. An alternative not every plan
+// of its group has can match no claim, so it's dropped (see mergeClaimFilterPlans).
+export interface SearchAlternatives {
+  group: string;
+  byKey: Record<string, ClaimSearchParam[]>;
 }
 
 export type InMemoryClaimFilter =
@@ -488,23 +498,36 @@ function referenceNameMatcher(resource: FhirResource): NameMatcher {
   return noNameMatches;
 }
 
-// The searches for the claims whose reference has one of the names, one or more per resource type
-// the reference may point at (their matches are merged). A Practitioner's name is searched a word at
-// a time, ANDed, so each typed name of several words takes a search of its own; the one-word names
-// share one. An Organization's or a Location's name is searched whole.
-function namedReferenceAlternatives(field: ClaimNamedReferenceField, names: string[]): ClaimSearchParam[][] {
-  return NAMED_REFERENCE_TYPES[field].flatMap((resourceType) => {
+// The search for the claims whose reference has one of the names: one param set per resource type the
+// reference may point at (see SearchAlternatives), whatever the names. An Organization's or a
+// Location's name is searched whole, any of the names in one param. A Practitioner's is searched a
+// word at a time: one typed name exactly, a param per word, ANDed; several share one param, with the
+// longest word of each, which finds every claim the names match but may find others, so `exact` is
+// false and the in-memory check narrows them. A search per multi-word name instead would multiply
+// with each condition's.
+function namedReferenceSearch(
+  field: ClaimNamedReferenceField,
+  names: string[]
+): { byType: Record<string, ClaimSearchParam[]>; exact: boolean } {
+  const byType: Record<string, ClaimSearchParam[]> = {};
+  let exact = true;
+  NAMED_REFERENCE_TYPES[field].forEach((resourceType) => {
     const chain = `${NAMED_REFERENCE_SEARCH_PARAMS[field]}:${resourceType}.name`;
-    if (resourceType !== 'Practitioner') return [[param(chain, names.map(escapeSearchValue).join(','))]];
+    if (resourceType !== 'Practitioner') {
+      byType[resourceType] = [param(chain, names.map(escapeSearchValue).join(','))];
+      return;
+    }
     const wordsOfNames = names.map(nameWords).filter((words) => words.length > 0);
-    const oneWord = wordsOfNames.filter((words) => words.length === 1).map(([word]) => word);
-    return [
-      ...(oneWord.length ? [[param(chain, oneWord.map(escapeSearchValue).join(','))]] : []),
-      ...wordsOfNames
-        .filter((words) => words.length > 1)
-        .map((words) => words.map((word) => param(chain, escapeSearchValue(word)))),
-    ];
+    if (wordsOfNames.length === 0) return;
+    if (wordsOfNames.length === 1) {
+      byType[resourceType] = wordsOfNames[0].map((word) => param(chain, escapeSearchValue(word)));
+      return;
+    }
+    if (wordsOfNames.some((words) => words.length > 1)) exact = false;
+    const longest = (words: string[]): string => words.reduce((a, b) => (b.length > a.length ? b : a));
+    byType[resourceType] = [param(chain, [...new Set(wordsOfNames.map(longest))].map(escapeSearchValue).join(','))];
   });
+  return { byType, exact };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -570,8 +593,9 @@ const patientFilter: ConditionCompiler<ClaimSelectionCondition> = async (conditi
 
 // A provider or facility matches by the name on the working copy the claim points at (a person's by
 // every typed word, an organization's or place's whole; see referenceNameMatcher). Including is a
-// FHIR search, except for the rendering provider: `care-team` matches any care team member, so the
-// rendering one is then checked in memory. Excluding is in memory (FHIR has no :not on a chain).
+// FHIR search, checked again in memory when the search is wider than the names (see
+// namedReferenceSearch), and always for the rendering provider: `care-team` matches any care team
+// member. Excluding is in memory (FHIR has no :not on a chain).
 const namedReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
   const field = condition.field as ClaimNamedReferenceField;
   const names = conditionNames(condition);
@@ -589,9 +613,10 @@ const namedReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = (condit
     },
   };
   if (!included) return { inMemory };
+  const { byType, exact } = namedReferenceSearch(field, names);
   return {
-    searchAlternatives: namedReferenceAlternatives(field, names),
-    ...(field === 'renderingProvider' ? { inMemory } : {}),
+    searchAlternatives: { group: field, byKey: byType },
+    ...(field === 'renderingProvider' || !exact ? { inMemory } : {}),
   };
 };
 
@@ -855,7 +880,8 @@ async function legacyOnlyFilterPlans(
 export interface CompiledClaimFilters {
   // The search params (the sort first) every claim search with these filters starts from.
   searchParams: ClaimSearchParam[];
-  // Each entry is one plan's choice of param sets (see ClaimFilterPlan.searchAlternatives).
+  // Each entry is one group's choice of param sets (see SearchAlternatives): at most one per resource
+  // type a field may point at, however many conditions the group has.
   searchAlternatives: ClaimSearchParam[][][];
   // The Claim elements the in-memory checks read, beyond id and meta.
   elements: string[];
@@ -875,10 +901,13 @@ export function mergeClaimFilterPlans(plans: ClaimFilterPlan[], sort?: string): 
   };
   const elements = new Set<string>();
   const lineMatchers: LineMatcher[] = [];
-  for (const { searchParams = [], searchAlternatives = [], inMemory } of plans) {
+  const alternativesByGroup = new Map<string, Record<string, ClaimSearchParam[]>[]>();
+  for (const { searchParams = [], searchAlternatives, inMemory } of plans) {
     compiled.searchParams.push(...searchParams);
-    if (searchAlternatives.length === 1) compiled.searchParams.push(...searchAlternatives[0]);
-    else if (searchAlternatives.length > 1) compiled.searchAlternatives.push(searchAlternatives);
+    if (searchAlternatives) {
+      const { group, byKey } = searchAlternatives;
+      alternativesByGroup.set(group, [...(alternativesByGroup.get(group) ?? []), byKey]);
+    }
     switch (inMemory?.kind) {
       case 'claim':
         inMemory.elements.forEach((element) => elements.add(element));
@@ -893,6 +922,14 @@ export function mergeClaimFilterPlans(plans: ClaimFilterPlan[], sort?: string): 
         break;
     }
   }
+  // A group's plans AND together within each key; a key some plan lacks matches nothing. With no key
+  // left the group matches no claim, so it leaves no search (claimSearchBranches gives none).
+  alternativesByGroup.forEach((groupPlans) => {
+    const keys = Object.keys(groupPlans[0]).filter((key) => groupPlans.every((byKey) => key in byKey));
+    const alternatives = keys.map((key) => groupPlans.flatMap((byKey) => byKey[key]));
+    if (alternatives.length === 1) compiled.searchParams.push(...alternatives[0]);
+    else compiled.searchAlternatives.push(alternatives);
+  });
   if (lineMatchers.length) {
     elements.add('item');
     compiled.claimMatchers.push((claim) =>
