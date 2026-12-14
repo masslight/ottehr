@@ -25,7 +25,7 @@ import Oystehr from '@oystehr/sdk';
 import { FhirResource } from 'fhir/r4b';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Secrets } from 'utils';
+import { Secrets } from 'utils/lib/secrets';
 import { getAuth0Token } from '../shared/getAuth0Token';
 
 const ROOT = path.resolve(__dirname, '../../../..');
