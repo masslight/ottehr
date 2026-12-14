@@ -55,6 +55,7 @@ export const CodeSuggestionRow: FC<CodeSuggestionRowProps> = ({
       code: addOn.code,
       display: stripCodePrefix(officialDescriptions?.[addOn.code] ?? addOn.display, addOn.code),
       billableUnits: addOn.units,
+      ...(addOn.modifiers?.length ? { modifier: addOn.modifiers.map((code) => ({ code, display: code })) } : {}),
     })),
   ];
 
@@ -117,9 +118,11 @@ export const CodeSuggestionRow: FC<CodeSuggestionRowProps> = ({
           </Box>
         )}
       </Box>
-      {entries.slice(1).map((entry) => (
-        <Typography key={entry.code} sx={{ fontSize: '16px', color: 'text.primary' }}>
-          + {entry.code} × {entry.billableUnits ?? 1} — {entry.display}
+      {entries.slice(1).map((entry, index) => (
+        <Typography key={index} sx={{ fontSize: '16px', color: 'text.primary' }}>
+          + {entry.code}
+          {entry.modifier?.length ? `-${entry.modifier.map((m) => m.code).join('-')}` : ''} × {entry.billableUnits ?? 1}{' '}
+          — {entry.display}
         </Typography>
       ))}
       <Typography sx={{ fontSize: '15px', color: 'text.secondary' }}>{suggestion.justification}</Typography>

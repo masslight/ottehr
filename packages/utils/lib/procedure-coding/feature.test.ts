@@ -7,6 +7,8 @@ import {
   FormAnswers,
   INTERMEDIATE_REPAIR,
   LACERATION,
+  NAIL_REMOVAL_CAP_NOTE,
+  NAIL_REMOVAL_VISITS,
   SIMPLE_REPAIR,
   UNFINISHED_FORMS,
 } from './coding-scenarios';
@@ -153,6 +155,16 @@ describe('billing safeguards', () => {
     expect(messages(DRAINAGE, answers)).toContain(
       'Documented quantity 5 exceeds the usual daily allowance of 3. Review before billing; the quantity is unchanged.'
     );
+  });
+
+  it('stops suggesting 11732 after the fourth additional nail and says why', () => {
+    const [five, six] = NAIL_REMOVAL_VISITS.filter((entry) => /^(Five|Six) nails/.test(entry.visit)).map((entry) =>
+      suggestCode(evaluate(entry.procedure, entry.answers))
+    );
+    expect(five.payerNotes).toEqual([]);
+    expect(six.payerNotes).toEqual([NAIL_REMOVAL_CAP_NOTE]);
+    // The cap is reached, not exceeded, so the daily-allowance warning stays silent.
+    expect(six.findings.map((finding) => finding.message)).not.toContainEqual(expect.stringContaining('exceeds'));
   });
 
   it('reads answers saved earlier, and treats a damaged saved value as absent', () => {

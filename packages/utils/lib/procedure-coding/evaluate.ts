@@ -9,6 +9,7 @@ import { ivCatheterPlacementFamily } from './families/iv-catheter-placement';
 import { ivCatheterRemovalFamily } from './families/iv-catheter-removal';
 import { lacerationFamily } from './families/laceration';
 import { lesionDestructionFamily } from './families/lesion-destruction';
+import { nailRemovalFamily } from './families/nail-removal';
 import { nailTrephinationFamily } from './families/nail-trephination';
 import { nasalPackingFamily } from './families/nasal-packing';
 import { nebulizerFamily } from './families/nebulizer';
@@ -47,6 +48,7 @@ export const PROCEDURE_FAMILIES: ProcedureFamilyModel[] = [
   nebulizerFamily,
   ivCatheterPlacementFamily,
   ivCatheterRemovalFamily,
+  nailRemovalFamily,
 ];
 
 /** Routing accepts only the exact catalog display name. CPTs and clinical answers cannot select a family. */

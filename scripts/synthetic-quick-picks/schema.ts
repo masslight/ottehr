@@ -21,6 +21,7 @@ export const PROCEDURE_TYPES = [
   'burn-treatment',
   'foreign-body-removal',
   'nail-trephination',
+  'nail-removal',
   'tick-removal',
   'staple-removal',
   'iv-catheter-placement',

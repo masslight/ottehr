@@ -118,6 +118,7 @@ export const PROCEDURE_NAMES = {
     'Complex repair, face (30.1-45 cm)',
   ],
   'lesion-destruction': ['Wart / Benign Lesion Destruction', 'Wart Treatment (Cryotherapy with Liquid Nitrogen'],
+  'nail-removal': ['Nail Removal (Avulsion / Matrixectomy)'],
   'nail-trephination': [
     'Nail Trephination (Subungual Hematoma Drainage)',
     'Nail & Digit Procedures: Nail Trephination (Subungual Hematoma Drainage)',

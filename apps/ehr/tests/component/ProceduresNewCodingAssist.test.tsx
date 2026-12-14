@@ -287,6 +287,43 @@ describe('procedure coding assistance presentation', () => {
   });
 });
 
+describe('add-on lines with their own modifiers', () => {
+  it('shows and adds each additional nail with its digit modifier', async () => {
+    const user = userEvent.setup();
+    const { onAddCodes } = renderAssistance(
+      evaluation({
+        kind: CodeOutcomeKind.Suggestions,
+        suggestions: [
+          { code: '11730', modifiers: ['TA'], display: 'First nail', justification: 'First nail removed.' },
+          {
+            code: '11732',
+            modifiers: ['T1'],
+            requiresCode: '11730',
+            display: 'Each additional',
+            justification: 'Nail 2.',
+          },
+          {
+            code: '11732',
+            modifiers: ['T5'],
+            requiresCode: '11730',
+            display: 'Each additional',
+            justification: 'Nail 3.',
+          },
+        ],
+      })
+    );
+
+    expect(screen.getByText(/\+ 11732-T1 × 1/)).toBeInTheDocument();
+    expect(screen.getByText(/\+ 11732-T5 × 1/)).toBeInTheDocument();
+    await user.click(screen.getByTestId('cpt-code-quick-add-11730'));
+    expect(onAddCodes).toHaveBeenCalledWith([
+      expect.objectContaining({ code: '11730', modifier: [{ code: 'TA', display: 'TA' }] }),
+      expect.objectContaining({ code: '11732', billableUnits: 1, modifier: [{ code: 'T1', display: 'T1' }] }),
+      expect.objectContaining({ code: '11732', billableUnits: 1, modifier: [{ code: 'T5', display: 'T5' }] }),
+    ]);
+  });
+});
+
 describe('conditional coding fields', () => {
   const handlers = {
     onLengthChange: vi.fn(),
