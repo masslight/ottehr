@@ -337,7 +337,7 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
       return '';
     })();
     const dosLabel = eligibilityStatus?.dateISO
-      ? getDateOfServiceLabel(eligibilityStatus.servicedDate, eligibilityStatus.dateISO)
+      ? getDateOfServiceLabel(eligibilityStatus.servicedDate, eligibilityStatus.dateISO, timezone)
       : undefined;
     const lastCheckedTextSx = {
       fontFamily: 'Rubik',
@@ -961,6 +961,7 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
           eligibilityCheck={getCurrentEligibilityData()}
           simpleStatus={eligibilityStatus?.status}
           errorDetails={getErrorDetailsFromCoverageResponse(getCurrentEligibilityData())}
+          timezone={timezone}
         />
       )}
     </>
