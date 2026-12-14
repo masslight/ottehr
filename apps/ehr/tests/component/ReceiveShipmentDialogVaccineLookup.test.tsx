@@ -1,10 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import { Medication } from 'fhir/r4b';
+import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useState } from 'react';
 import { lookupNdc, receiveMedicationShipment } from 'src/api/api';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { LookupNdcResponse, VACCINE_DEFAULT_INVENTORY } from 'utils/lib/types/api/config/in-house-medications';
+import {
+  LookupNdcResponse,
+  ReceiveMedicationShipmentInput,
+  ReceiveMedicationShipmentResponse,
+  VACCINE_DEFAULT_INVENTORY,
+} from 'utils/lib/types/api/config/in-house-medications';
 import {
   CVX_CODE_SYSTEM_URL,
   INVENTORY_VACCINE_TYPE_CODE,
@@ -82,7 +88,10 @@ const renderDialog = (
       onClose={onClose}
       medication={vaccine}
       inventory={VACCINE_DEFAULT_INVENTORY}
-      locations={[{ id: 'loc-a', name: 'Main Street' }]}
+      locations={[
+        { id: 'loc-a', name: 'Main Street' },
+        { id: 'loc-b', name: 'Elm Street' },
+      ]}
     />
   );
   const { rerender } = render(dialog(medication));
@@ -92,7 +101,37 @@ const renderDialog = (
 const manufacturer = (): HTMLElement => screen.getByRole('combobox', { name: /Manufacturer/ });
 const ndcField = (): HTMLElement => screen.getByTestId(dataTestIds.receiveShipmentDialog.ndcField);
 const lotNumberField = (): HTMLElement => screen.getByTestId(dataTestIds.receiveShipmentDialog.lotNumberField);
+const quantityField = (): HTMLElement => screen.getByTestId(dataTestIds.receiveShipmentDialog.quantityField);
+const expirationField = (): HTMLElement => screen.getByLabelText(/Expiration Date/);
+const vendorField = (): HTMLElement => screen.getByLabelText('Vendor (optional)');
 const receiveButton = (): HTMLElement => screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton);
+const selectCombobox = (select: RegExp): HTMLElement => screen.getByRole('combobox', { name: select, hidden: true });
+const selectNatively = (select: RegExp, value: string): void => {
+  fireEvent.change(selectCombobox(select).parentElement!.querySelector('input')!, { target: { value } });
+};
+
+const CONFLICT: ReceiveMedicationShipmentResponse = {
+  expirationConflict: { lotId: 'lot-1', expirationDate: '2027-03-31', onHand: 5, unit: 'dose' },
+};
+const deferredReceipt = (): ((response: ReceiveMedicationShipmentResponse) => Promise<void>) => {
+  let answer: (response: ReceiveMedicationShipmentResponse) => void = () => undefined;
+  vi.mocked(receiveMedicationShipment).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  return (response) => act(async () => answer(response));
+};
+
+const SHIPMENT_CHANGES: [string, () => void, Partial<ReceiveMedicationShipmentInput>][] = [
+  ['lot number', () => fireEvent.change(lotNumberField(), { target: { value: 'Y0113' } }), { lotNumber: 'Y0113' }],
+  [
+    'expiration date',
+    () => fireEvent.change(expirationField(), { target: { value: '01/02/2028' } }),
+    { expirationDate: '2028-01-02' },
+  ],
+  ['quantity', () => fireEvent.change(quantityField(), { target: { value: '11' } }), { quantity: 11 }],
+  ['location', () => selectNatively(/Location/, 'loc-b'), { locationId: 'loc-b' }],
+  ['manufacturer', () => selectNatively(/Manufacturer/, 'MSD'), { mvx: 'MSD' }],
+  ['funding source', () => selectNatively(/Funding source/, 'private'), { fundingSource: 'private' }],
+  ['vendor', () => fireEvent.change(vendorField(), { target: { value: 'McKesson' } }), { vendor: 'McKesson' }],
+];
 
 const choose = async (user: User, select: RegExp, option: string): Promise<void> => {
   await user.click(screen.getByRole('combobox', { name: select }));
@@ -423,10 +462,7 @@ describe('Receive Shipment dialog: looking a vaccine package NDC up', () => {
   });
 
   describe('a confirmation already asked for', () => {
-    const askToConfirm = async (
-      user: User,
-      medication = TDAP
-    ): Promise<{ switchTo: (next: CatalogVaccine) => void }> => {
+    const askToConfirm = async (user: User, medication = TDAP): Promise<ReturnType<typeof renderDialog>> => {
       const rendered = renderDialog(medication);
       await choose(user, /Manufacturer/, 'Sanofi Pasteur');
       await user.type(ndcField(), MMR_NDC);
@@ -521,6 +557,100 @@ describe('Receive Shipment dialog: looking a vaccine package NDC up', () => {
       expect(receiveMedicationShipment).toHaveBeenCalledTimes(1);
     });
 
+    it.each(SHIPMENT_CHANGES)(
+      'is withdrawn when the %s changes, and receives the changed shipment only once asked again',
+      async (_field, change, changed) => {
+        vi.mocked(lookupNdc).mockResolvedValue(MMR_MISMATCH);
+        const user = userEvent.setup();
+        await askToConfirm(user);
+        const proceed = screen.getByTestId(dataTestIds.dialog.proceedButton);
+
+        change();
+        fireEvent.click(proceed);
+
+        expect(receiveMedicationShipment).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByText(CONFIRM_TEXT)).not.toBeInTheDocument());
+        await user.click(receiveButton());
+        expect(await screen.findByText(CONFIRM_TEXT)).toBeInTheDocument();
+        await user.click(screen.getByTestId(dataTestIds.dialog.proceedButton));
+        await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(receiveMedicationShipment).mock.calls[0][1]).toMatchObject(changed);
+      }
+    );
+
+    it('stays withdrawn once the shipment is changed back, and asks again before receiving', async () => {
+      vi.mocked(lookupNdc).mockResolvedValue(MMR_MISMATCH);
+      const user = userEvent.setup();
+      await askToConfirm(user);
+
+      fireEvent.change(lotNumberField(), { target: { value: 'Y0113' } });
+      await waitFor(() => expect(screen.queryByText(CONFIRM_TEXT)).not.toBeInTheDocument());
+      fireEvent.change(lotNumberField(), { target: { value: 'Y0112' } });
+
+      expect(screen.queryByText(CONFIRM_TEXT)).not.toBeInTheDocument();
+      await user.click(receiveButton());
+      expect(await screen.findByText(CONFIRM_TEXT)).toBeInTheDocument();
+      expect(receiveMedicationShipment).not.toHaveBeenCalled();
+    });
+
+    it.each(SHIPMENT_CHANGES)(
+      'withdraws the expiration conflict when the %s changes, and never sends the lot it showed',
+      async (_field, change, changed) => {
+        vi.mocked(lookupNdc).mockResolvedValue(MMR_MISMATCH);
+        vi.mocked(receiveMedicationShipment).mockResolvedValueOnce(CONFLICT);
+        const user = userEvent.setup();
+        await askToConfirm(user);
+        await user.click(screen.getByTestId(dataTestIds.dialog.proceedButton));
+        const correct = await screen.findByRole('button', { name: /Correct the Existing Lot/ });
+
+        change();
+        fireEvent.click(correct);
+
+        expect(receiveMedicationShipment).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(screen.queryByText('Lot already exists')).not.toBeInTheDocument());
+        await user.click(receiveButton());
+        expect(await screen.findByText(CONFIRM_TEXT)).toBeInTheDocument();
+        await user.click(screen.getByTestId(dataTestIds.dialog.proceedButton));
+        await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(2));
+        const sent = vi.mocked(receiveMedicationShipment).mock.calls[1][1];
+        expect(sent).toMatchObject(changed);
+        expect(sent.lotId).toBeUndefined();
+        expect(sent.expirationConflict).toBeUndefined();
+      }
+    );
+
+    it('locks the shipment while a confirmed shipment or a conflict choice is being received, and sends each once', async () => {
+      vi.mocked(lookupNdc).mockResolvedValue(MMR_MISMATCH);
+      const answerConfirmed = deferredReceipt();
+      const answerChoice = deferredReceipt();
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      const { onClose } = await askToConfirm(user);
+      const proceed = screen.getByTestId(dataTestIds.dialog.proceedButton);
+
+      await user.click(proceed);
+      await user.click(proceed);
+
+      expect(receiveMedicationShipment).toHaveBeenCalledTimes(1);
+      for (const field of [ndcField(), lotNumberField(), expirationField(), quantityField(), vendorField()]) {
+        expect(field).toBeDisabled();
+      }
+      for (const select of [/Manufacturer/, /Location/, /Funding source/]) {
+        expect(selectCombobox(select)).toHaveAttribute('aria-disabled', 'true');
+      }
+
+      await answerConfirmed(CONFLICT);
+      await user.click(await screen.findByRole('button', { name: 'Add as a Separate Lot' }));
+      await user.click(screen.getByRole('button', { name: /Correct the Existing Lot/ }));
+
+      expect(receiveMedicationShipment).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(receiveMedicationShipment).mock.calls[1][1]).toMatchObject({
+        expirationConflict: 'separate-lot',
+      });
+      await answerChoice({} as never);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(receiveMedicationShipment).toHaveBeenCalledTimes(2);
+    });
+
     it('is gone once the dialog is closed and opened again', async () => {
       vi.mocked(lookupNdc).mockResolvedValue(MMR_MISMATCH);
       let close: () => void = () => undefined;
@@ -554,6 +684,52 @@ describe('Receive Shipment dialog: looking a vaccine package NDC up', () => {
       expect(ndcField()).toHaveValue('');
       expect(screen.queryByText(CONFIRM_TEXT)).not.toBeInTheDocument();
       expect(receiveMedicationShipment).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a shipment being received', () => {
+    const receiveMmr = async (user: User): Promise<ReturnType<typeof renderDialog>> => {
+      const rendered = renderDialog(MMR);
+      await user.type(ndcField(), MMR_NDC);
+      await fillAllButNdc(user);
+      await screen.findByText('Matches this vaccine');
+      await user.click(receiveButton());
+      await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));
+      return rendered;
+    };
+
+    it('keeps the NDC as sent, and shows the expiration conflict the server answers for it', async () => {
+      vi.mocked(lookupNdc).mockResolvedValue(MMR_MATCH);
+      const answer = deferredReceipt();
+      const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+      await receiveMmr(user);
+
+      await user.type(ndcField(), '1');
+      await answer(CONFLICT);
+
+      expect(ndcField()).toHaveValue(MMR_NDC);
+      expect(await screen.findByText('Lot already exists')).toBeInTheDocument();
+    });
+
+    it('does not show the expiration conflict answered for a shipment whose lookup has changed since, and says nothing was received', async () => {
+      vi.mocked(enqueueSnackbar).mockClear();
+      vi.mocked(lookupNdc).mockResolvedValueOnce(MMR_MATCH).mockResolvedValue(MMR_MISMATCH);
+      const answer = deferredReceipt();
+      const user = userEvent.setup();
+      const { switchTo } = await receiveMmr(user);
+
+      switchTo(TDAP);
+      await answer(CONFLICT);
+
+      expect(screen.queryByText('Lot already exists')).not.toBeInTheDocument();
+      expect(enqueueSnackbar).toHaveBeenCalledWith(
+        'Shipment not received. Lot Y0112 at Main Street has a different expiration date, and the shipment details have changed. Review the details and try again.',
+        { variant: 'warning', autoHideDuration: 12000 }
+      );
+      await screen.findByText(MISMATCH_PANEL);
+      await user.click(receiveButton());
+      expect(await screen.findByText(CONFIRM_TEXT)).toBeInTheDocument();
+      expect(receiveMedicationShipment).toHaveBeenCalledTimes(1);
     });
   });
 });

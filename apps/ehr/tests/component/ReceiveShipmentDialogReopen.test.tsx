@@ -2,12 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Medication } from 'fhir/r4b';
+import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useState } from 'react';
 import { getMedicationInventory, lookupNdc, receiveMedicationShipment } from 'src/api/api';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import {
   GetMedicationInventoryResponse,
   InHouseMedicationInventory,
+  ReceiveMedicationShipmentResponse,
 } from 'utils/lib/types/api/config/in-house-medications';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ReceiveShipmentDialog from '../../src/features/admin/inventory/ReceiveShipmentDialog';
@@ -159,5 +161,62 @@ describe('Receive Shipment dialog reopened after a receipt', () => {
     await waitFor(() => expect(vendorField().value).toBe(NEW_LOT.vendor));
     expect(manufacturerField().value).toBe(NEW_LOT.manufacturer);
     expect(ndcField().value).toBe('33333-3333-33');
+  });
+});
+
+describe('Receive Shipment dialog filled from the last lot while a shipment is being received', () => {
+  it('does not show the expiration conflict answered for the shipment sent, and says nothing was received', async () => {
+    let lastLotResponse: (response: GetMedicationInventoryResponse) => void = () => undefined;
+    vi.mocked(getMedicationInventory)
+      .mockReset()
+      .mockReturnValue(new Promise((resolve) => (lastLotResponse = resolve)));
+    vi.mocked(lookupNdc).mockReset().mockResolvedValue({ status: 'unavailable' });
+    let answer: (response: ReceiveMedicationShipmentResponse) => void = () => undefined;
+    vi.mocked(receiveMedicationShipment)
+      .mockReset()
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce({
+        expirationConflict: { lotId: 'lot-new', expirationDate: '2027-03-31', onHand: 4, unit: 'vial' },
+      })
+      .mockResolvedValue({} as never);
+    vi.mocked(enqueueSnackbar).mockClear();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MedicationPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.type(ndcField(), NEW_LOT.ndc);
+    await user.type(screen.getByTestId(dataTestIds.receiveShipmentDialog.lotNumberField), NEW_LOT.lotNumber);
+    await user.click(screen.getByLabelText(/Expiration Date/));
+    await user.keyboard('01012028');
+    await user.type(screen.getByTestId(dataTestIds.receiveShipmentDialog.quantityField), '10');
+    await screen.findByText(/lookup unavailable/);
+    await user.click(screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton));
+    await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(receiveMedicationShipment).mock.calls[0][1].vendor).toBeUndefined();
+
+    await act(async () => lastLotResponse({ lastReceivedLot: OLD_LOT }));
+    await waitFor(() => expect(vendorField().value).toBe(OLD_LOT.vendor));
+    await act(async () =>
+      answer({ expirationConflict: { lotId: 'lot-new', expirationDate: '2027-03-31', onHand: 4, unit: 'vial' } })
+    );
+
+    expect(screen.queryByText('Lot already exists')).not.toBeInTheDocument();
+    expect(enqueueSnackbar).toHaveBeenCalledWith(
+      'Shipment not received. Lot NEW1 at Main Street has a different expiration date, and the shipment details have changed. Review the details and try again.',
+      { variant: 'warning', autoHideDuration: 12000 }
+    );
+    await user.click(screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton));
+    await user.click(await screen.findByRole('button', { name: /Correct the Existing Lot/ }));
+    await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(receiveMedicationShipment).mock.calls[2][1]).toMatchObject({
+      lotNumber: NEW_LOT.lotNumber,
+      manufacturer: OLD_LOT.manufacturer,
+      vendor: OLD_LOT.vendor,
+      expirationConflict: 'correct-existing',
+      lotId: 'lot-new',
+    });
   });
 });

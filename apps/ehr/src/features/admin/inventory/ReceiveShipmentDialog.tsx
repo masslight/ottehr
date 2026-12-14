@@ -19,7 +19,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { Medication } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { ReactElement, useEffect, useState } from 'react';
+import { ReactElement, useEffect, useRef, useState } from 'react';
 import { lookupNdc, receiveMedicationShipment } from 'src/api/api';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
@@ -68,6 +68,14 @@ interface ReceiveFormState {
 
 type LookupState = { status: 'idle' | 'loading' } | LookupNdcResponse;
 
+interface ShipmentContext {
+  lookup: LookupState;
+  shipment: string;
+}
+
+const sameShipment = (pending: ShipmentContext | undefined, current: ShipmentContext): boolean =>
+  pending?.lookup === current.lookup && pending.shipment === current.shipment;
+
 const NDC_LOOKUP_DEBOUNCE_MS = 600;
 
 const LOOKUP_MESSAGES: Partial<Record<LookupState['status'], (ndc: string) => string>> = {
@@ -105,8 +113,8 @@ export default function ReceiveShipmentDialog({
   const isVaccine = isVaccineCatalogMedication(medication);
   const [lookup, setLookup] = useState<LookupState>({ status: 'idle' });
   const [saving, setSaving] = useState(false);
-  const [conflictFor, setConflictFor] = useState<{ lookup: LookupState; conflict: ReceiveExpirationConflict }>();
-  const [confirmFor, setConfirmFor] = useState<LookupState>();
+  const [conflictFor, setConflictFor] = useState<ShipmentContext & { conflict: ReceiveExpirationConflict }>();
+  const [confirmFor, setConfirmFor] = useState<ShipmentContext>();
   // Field errors show only once Receive has been tried.
   const [attempted, setAttempted] = useState(false);
   const setField = <K extends keyof ReceiveFormState>(field: K, value: ReceiveFormState[K]): void =>
@@ -160,29 +168,48 @@ export default function ReceiveShipmentDialog({
   }, [form.ndc, oystehrZambda, medication.id, isVaccine]);
 
   const locationName = locations.find((location) => location.id === form.locationId)?.name ?? 'the location';
-  const conflict = conflictFor?.lookup === lookup ? conflictFor.conflict : undefined;
-  const confirmOpen = confirmFor === lookup;
+  const shipment: ReceiveMedicationShipmentInput | undefined =
+    form.expirationDate && (!isVaccine || (form.fundingSource && form.mvx))
+      ? {
+          medicationId: medication.id,
+          locationId: form.locationId,
+          lotNumber: form.lotNumber.trim(),
+          expirationDate: form.expirationDate.toISODate() ?? '',
+          quantity,
+          ndc: form.ndc.trim(),
+          vendor: form.vendor.trim() || undefined,
+          ...(isVaccine && form.fundingSource
+            ? { mvx: form.mvx, fundingSource: form.fundingSource }
+            : { manufacturer: form.manufacturer.trim() || undefined }),
+        }
+      : undefined;
+  const context: ShipmentContext = { lookup, shipment: JSON.stringify(shipment) };
+  const latestContext = useRef(context);
+  latestContext.current = context;
+  if (confirmFor && !sameShipment(confirmFor, context)) setConfirmFor(undefined);
+  if (conflictFor && !sameShipment(conflictFor, context)) setConflictFor(undefined);
+  const conflict = sameShipment(conflictFor, context) ? conflictFor?.conflict : undefined;
+  const confirmOpen = sameShipment(confirmFor, context);
 
   const receive = async (expirationConflict?: ReceiveMedicationShipmentInput['expirationConflict']): Promise<void> => {
-    if (!oystehrZambda || !form.expirationDate || (isVaccine && (!form.fundingSource || !form.mvx))) return;
+    if (!oystehrZambda || !shipment || (expirationConflict && !conflict)) return;
+    const submitted = context;
     setSaving(true);
     try {
       const result = await receiveMedicationShipment(oystehrZambda, {
-        medicationId: medication.id,
-        locationId: form.locationId,
-        lotNumber: form.lotNumber.trim(),
-        expirationDate: form.expirationDate.toISODate() ?? '',
-        quantity,
-        ndc: form.ndc.trim(),
-        vendor: form.vendor.trim() || undefined,
-        ...(isVaccine && form.fundingSource
-          ? { mvx: form.mvx, fundingSource: form.fundingSource }
-          : { manufacturer: form.manufacturer.trim() || undefined }),
+        ...shipment,
         expirationConflict,
         lotId: expirationConflict === 'correct-existing' ? conflict?.lotId : undefined,
       });
       if ('expirationConflict' in result) {
-        setConflictFor({ lookup, conflict: result.expirationConflict });
+        if (sameShipment(submitted, latestContext.current)) {
+          setConflictFor({ ...submitted, conflict: result.expirationConflict });
+        } else {
+          enqueueSnackbar(
+            `Shipment not received. Lot ${shipment.lotNumber} at ${locationName} has a different expiration date, and the shipment details have changed. Review the details and try again.`,
+            { variant: 'warning', autoHideDuration: 12000 }
+          );
+        }
         return;
       }
       setConflictFor(undefined);
@@ -232,14 +259,14 @@ export default function ReceiveShipmentDialog({
     setAttempted(true);
     if (Object.values(errors).some(Boolean)) return;
     // A wrong medication or an expired vaccine lot is confirmed before it is received.
-    if (mismatch || expired) setConfirmFor(lookup);
+    if (mismatch || expired) setConfirmFor(context);
     else void receive();
   };
   const product = 'product' in lookup ? lookup.product : undefined;
   const vaccine = 'vaccine' in lookup ? lookup.vaccine : undefined;
   const kind = isVaccine ? 'vaccine' : 'medication';
   const lookupSource = isVaccine ? 'CDC NDC crosswalk' : 'FDA NDC directory';
-  const packageNdc = vaccine?.displayNdc ?? product?.packageNdc ?? form.ndc.trim();
+  const displayNdc = vaccine?.displayNdc ?? product?.packageNdc ?? form.ndc.trim();
   const packageName = vaccine ? ndcVaccineName(vaccine) : product?.name ?? `a different ${kind}`;
   const packageLine = (
     vaccine ? [vaccine.name, getMvxManufacturer(vaccine.mvx)?.name] : [product?.name, product?.manufacturer]
@@ -271,7 +298,7 @@ export default function ReceiveShipmentDialog({
           }}
         >
           <Typography variant="body2">
-            NDC {packageNdc} is {packageName}, not {name}. Check the box before saving.
+            NDC {displayNdc} is {packageName}, not {name}. Check the box before saving.
           </Typography>
           {vaccine ? <Typography variant="body2">{packageLine}</Typography> : null}
         </Box>
@@ -324,6 +351,7 @@ export default function ReceiveShipmentDialog({
               required
               label="NDC From the Box"
               value={form.ndc}
+              disabled={saving}
               onChange={(e) => setField('ndc', e.target.value)}
               error={Boolean(shownError('ndc'))}
               helperText={shownError('ndc')}
@@ -332,7 +360,7 @@ export default function ReceiveShipmentDialog({
           </Grid>
           <Grid item xs={6}>
             {isVaccine ? (
-              <FormControl fullWidth required error={Boolean(shownError('mvx'))}>
+              <FormControl fullWidth required error={Boolean(shownError('mvx'))} disabled={saving}>
                 <InputLabel id="receive-manufacturer-label">Manufacturer</InputLabel>
                 <Select
                   labelId="receive-manufacturer-label"
@@ -354,6 +382,7 @@ export default function ReceiveShipmentDialog({
                 fullWidth
                 label="Manufacturer"
                 value={form.manufacturer}
+                disabled={saving}
                 onChange={(e) => setField('manufacturer', e.target.value)}
               />
             )}
@@ -369,6 +398,7 @@ export default function ReceiveShipmentDialog({
               required
               label="Lot Number"
               value={form.lotNumber}
+              disabled={saving}
               onChange={(e) => setField('lotNumber', e.target.value)}
               error={Boolean(shownError('lotNumber'))}
               helperText={shownError('lotNumber')}
@@ -381,6 +411,7 @@ export default function ReceiveShipmentDialog({
                 label="Expiration Date"
                 value={form.expirationDate}
                 onChange={(value) => setField('expirationDate', value)}
+                disabled={saving}
                 format={DISPLAY_DATE_FORMAT}
                 slotProps={{
                   textField: {
@@ -402,12 +433,13 @@ export default function ReceiveShipmentDialog({
               inputProps={{ min: 1, step: 1, 'data-testid': dataTestIds.receiveShipmentDialog.quantityField }}
               value={form.quantity}
               onChange={(e) => setField('quantity', e.target.value)}
+              disabled={saving}
               error={Boolean(shownError('quantity'))}
               helperText={shownError('quantity')}
             />
           </Grid>
           <Grid item xs={6}>
-            <FormControl fullWidth required error={Boolean(shownError('locationId'))}>
+            <FormControl fullWidth required error={Boolean(shownError('locationId'))} disabled={saving}>
               <InputLabel id="receive-location-label">Location</InputLabel>
               <Select
                 labelId="receive-location-label"
@@ -429,12 +461,13 @@ export default function ReceiveShipmentDialog({
               fullWidth
               label="Vendor (optional)"
               value={form.vendor}
+              disabled={saving}
               onChange={(e) => setField('vendor', e.target.value)}
             />
           </Grid>
           {isVaccine ? (
             <Grid item xs={3}>
-              <FormControl fullWidth required error={Boolean(shownError('fundingSource'))}>
+              <FormControl fullWidth required error={Boolean(shownError('fundingSource'))} disabled={saving}>
                 <InputLabel id="receive-funding-source-label">Funding source</InputLabel>
                 <Select
                   labelId="receive-funding-source-label"
@@ -482,7 +515,7 @@ export default function ReceiveShipmentDialog({
         }}
       >
         {mismatch
-          ? `The ${lookupSource} says NDC ${packageNdc} is ${packageName}, not ${name}.${
+          ? `The ${lookupSource} says NDC ${displayNdc} is ${packageName}, not ${name}.${
               expired ? ` ${expiredText}` : ''
             }`
           : expiredText}
