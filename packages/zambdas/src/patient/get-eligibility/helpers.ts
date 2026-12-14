@@ -1,5 +1,5 @@
 import Oystehr from '@oystehr/sdk';
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import {
   Coverage,
   CoverageEligibilityRequest,
@@ -8,13 +8,12 @@ import {
   Organization,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  ELIGIBILITY_BENEFIT_CODES,
-  InsuranceCheckStatusWithDate,
-  InsuranceEligibilityCheckStatus,
-  parseCoverageEligibilityResponse,
-  removeTimeFromDate,
-} from 'utils';
+import { parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
+import { findOrgMatchingReference, getPayerUrl, isCustomInsuranceOrgReferenceUrl } from 'utils/lib/helpers/helpers';
+import { ELIGIBILITY_BENEFIT_CODES } from 'utils/lib/telemed/constants';
+import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
+import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
+import { removeTimeFromDate } from 'utils/lib/utils/date';
 
 interface InsuranceIds {
   primary: string;
@@ -25,28 +24,12 @@ export const getInsurancePlansAndOrgs = async (
   planIds: InsuranceIds,
   oystehrClient: Oystehr
 ): Promise<Organization[]> => {
-  const orgs = (
-    await oystehrClient.fhir.search<Organization>({
-      resourceType: 'Organization',
-      params: [
-        {
-          name: '_id',
-          value: `${planIds.primary}${planIds.secondary ? `,${planIds.secondary}` : ''}`,
-        },
-      ],
-    })
-  ).unbundle();
+  const orgs = [
+    await oystehrClient.rcm.getPayer({ id: planIds.primary }),
+    ...(planIds.secondary ? [await oystehrClient.rcm.getPayer({ id: planIds.secondary })] : []),
+  ];
 
-  const sorted = orgs.sort((r1, r2) => {
-    if (r1.id === planIds.primary) {
-      return -1;
-    } else if (r2.id === planIds.secondary) {
-      return 1;
-    }
-    return 0;
-  });
-  console.log('sorted', JSON.stringify(sorted, null, 2));
-  return sorted;
+  return orgs;
 };
 
 export interface MakeCoverageEligibilityRequestInput {
@@ -54,20 +37,22 @@ export interface MakeCoverageEligibilityRequestInput {
   payorReference: string;
   providerReference: string;
   patientReference: string;
+  /** Date of service (yyyy-MM-dd) the benefits are checked for. Defaults to today. */
+  servicedDate?: string;
   contained?: DomainResource['contained'];
 }
 
 export const makeCoverageEligibilityRequest = (
   input: MakeCoverageEligibilityRequestInput
 ): CoverageEligibilityRequest => {
-  const { coverageReference, patientReference, payorReference, providerReference, contained } = input;
+  const { coverageReference, patientReference, payorReference, providerReference, servicedDate, contained } = input;
   const today = removeTimeFromDate(DateTime.now().toISO());
   const coverageEligibilityRequest: CoverageEligibilityRequest = {
     resourceType: 'CoverageEligibilityRequest',
     status: 'active',
     purpose: ['benefits'],
     created: today,
-    servicedDate: today,
+    servicedDate: servicedDate ?? today,
     contained,
     patient: {
       reference: patientReference,
@@ -124,11 +109,21 @@ export const parseEligibilityCheckResponsePromiseResult = async (
   }
 };
 
+// A custom insurance organization isn't in RCM's payer directory, so RCM can't check eligibility
+// against it; callers report such a coverage as not checked instead of building a request.
+export const coverageHasCustomInsuranceOrgPayor = (coverage: Coverage): boolean =>
+  coverage.payor.some((payorRef) => isCustomInsuranceOrgReferenceUrl(payorRef.reference));
+
 export const getPayorRef = (coverage: Coverage, orgs: Organization[]): string | undefined => {
-  const payor = orgs.find((org) => {
-    return coverage.payor.some((res) => {
-      return res.reference === `Organization/${org.id}`;
-    });
-  });
-  return payor ? `Organization/${payor.id}` : undefined;
+  let payor: Organization | undefined;
+  for (const payorRef of coverage.payor) {
+    // Never mint an RCM payer URL from a custom insurance organization's id.
+    if (isCustomInsuranceOrgReferenceUrl(payorRef.reference)) continue;
+    const match = findOrgMatchingReference(payorRef.reference, orgs);
+    if (match) {
+      payor = match;
+      break;
+    }
+  }
+  return payor ? getPayerUrl(payor.id!) : undefined;
 };

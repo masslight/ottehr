@@ -19,10 +19,13 @@ locals {
     local_sensitive_file.ehr_env.content_md5,
     base64encode(join("", [for k, v in module.ehr_src_dir.files : v.digests.md5])),
     base64encode(join("", [for k, v in module.ehr_public_dir.files : v.digests.md5])),
+    # The vaccine picker bundles the CVX list that the zambdas check orders against
+    filesha256("${path.module}/../../packages/utils/lib/types/data/immunization/cvx-vaccines.generated.ts"),
   ]
 }
 
 resource "terraform_data" "build_ehr" {
+  count            = var.is_local ? 0 : 1
   triggers_replace = local.ehr_build_triggers
   provisioner "local-exec" {
     command     = "npm run build:${var.environment}"
@@ -55,9 +58,24 @@ locals {
 }
 
 resource "terraform_data" "build_patient_portal" {
+  count            = var.is_local ? 0 : 1
   triggers_replace = local.patient_portal_build_triggers
   provisioner "local-exec" {
     command     = "npm run build:${var.environment}"
     working_dir = "${path.module}/../../apps/intake"
+  }
+}
+
+resource "local_sensitive_file" "zambda_secrets_for_local_server" {
+  count    = var.is_local ? 1 : 0
+  content  = jsonencode(var.zambda_secrets_for_local_server)
+  filename = "${path.module}/../../packages/zambdas/.env/zambda-secrets-${var.environment}.json"
+}
+
+resource "terraform_data" "zambda_secrets_for_local_server_format" {
+  count            = var.is_local ? 1 : 0
+  triggers_replace = local_sensitive_file.zambda_secrets_for_local_server[0].content_md5
+  provisioner "local-exec" {
+    command = "node -e \"const fs=require('fs'),f=process.argv[1];fs.writeFileSync(f,JSON.stringify(JSON.parse(fs.readFileSync(f,'utf8')),null,2))\" '${local_sensitive_file.zambda_secrets_for_local_server[0].filename}'"
   }
 }

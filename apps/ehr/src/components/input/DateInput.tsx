@@ -1,10 +1,10 @@
 import { Box, FormHelperText } from '@mui/material';
+import { DesktopDatePicker, LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { DesktopDatePicker, LocalizationProvider } from '@mui/x-date-pickers-pro';
 import { DateTime } from 'luxon';
 import React from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
-import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils';
+import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
 
 type Props = {
   name: string;
@@ -12,9 +12,11 @@ type Props = {
   required?: boolean;
   validate?: (value: string | undefined) => boolean | string;
   dataTestId?: string;
+  disabled?: boolean;
+  size?: 'small' | 'medium';
 };
 
-export const DateInput: React.FC<Props> = ({ name, label, required, validate, dataTestId }) => {
+export const DateInput: React.FC<Props> = ({ name, label, required, validate, dataTestId, disabled, size }) => {
   const { control } = useFormContext();
   return (
     <Controller
@@ -30,7 +32,7 @@ export const DateInput: React.FC<Props> = ({ name, label, required, validate, da
               slotProps={{
                 textField: {
                   style: { width: '100%' },
-                  size: 'small',
+                  size: size ?? 'small',
                   error: error != null,
                   inputProps: {
                     'data-testid': dataTestId,
@@ -39,6 +41,7 @@ export const DateInput: React.FC<Props> = ({ name, label, required, validate, da
               }}
               value={field.value ? DateTime.fromISO(field.value) : null}
               onChange={(val) => field.onChange(val ? val.toISODate() : null)}
+              disabled={disabled}
             />
           </LocalizationProvider>
           {error && <FormHelperText error={true}>{error?.message}</FormHelperText>}

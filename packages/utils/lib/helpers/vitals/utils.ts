@@ -2,16 +2,14 @@
 import { CodeableConcept, Observation } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
-  AlertRule,
-  AlertThreshold,
   FHIRObservationInterpretation,
   FHIRObservationInterpretationCodesMap,
-  GetVitalsResponseData,
   VitalAlertCriticality,
   VitalFieldNames,
-  VitalsDef,
-  VitalsObservationDTO,
-} from '../../types';
+} from '../../types/api/chart-data/chart-data.constants';
+import { VitalsObservationDTO } from '../../types/api/chart-data/chart-data.types';
+import { GetVitalsResponseData } from '../../types/api/chart-data/get-vitals.types';
+import { AlertRule, AlertThreshold, VitalsSchema } from './config-schema';
 
 export const convertVitalsListToMap = (list: VitalsObservationDTO[]): GetVitalsResponseData => {
   const vitalsMap: Partial<GetVitalsResponseData> = {};
@@ -76,12 +74,21 @@ interface CheckForAbnormalValueInput {
   patientDOB: string;
   patientSex: string | undefined; // optional, used for ageSexFunction rules
   vitalsObservation: VitalsObservationDTO;
-  configOverride?: any; // optional override for primarily for testing purposes
+  config: VitalsSchema;
+  asOfDate?: string;
 }
+
+const resolveAsOf = (asOfDate: string | undefined): DateTime => {
+  if (!asOfDate) return DateTime.now();
+  const parsed = DateTime.fromISO(asOfDate);
+  return parsed.isValid ? parsed : DateTime.now();
+};
+
 export const getVitalObservationAlertLevel = (input: CheckForAbnormalValueInput): VitalAlertCriticality | undefined => {
-  const { patientDOB: dob, patientSex, vitalsObservation, configOverride } = input;
+  const { patientDOB: dob, patientSex, vitalsObservation, config, asOfDate } = input;
   const vitalsKey = vitalsObservation.field;
-  const patientAgeInMonths = DateTime.fromISO(dob).diffNow('months').months * -1;
+  const asOf = resolveAsOf(asOfDate);
+  const patientAgeInMonths = asOf.diff(DateTime.fromISO(dob), 'months').months;
 
   const getVitalCriticalityFromAlertLevels = (
     alertLevels: FHIRObservationInterpretation[]
@@ -104,7 +111,7 @@ export const getVitalObservationAlertLevel = (input: CheckForAbnormalValueInput)
     return undefined;
   };
 
-  const rulesOrComponents = findRulesForVitalsKeyAndDOB(vitalsKey as VitalFieldNames, dob, configOverride);
+  const rulesOrComponents = findRulesForVitalsKeyAndDOB(vitalsKey as VitalFieldNames, dob, config, asOf);
 
   const { type } = rulesOrComponents;
   if (type === 'rules') {
@@ -140,10 +147,11 @@ export const getVitalObservationAlertLevel = (input: CheckForAbnormalValueInput)
 export const getVitalObservationFhirInterpretations = (
   input: CheckForAbnormalValueInput
 ): CodeableConcept[] | undefined => {
-  const { patientDOB: dob, patientSex, vitalsObservation, configOverride } = input;
+  const { patientDOB: dob, patientSex, vitalsObservation, config, asOfDate } = input;
   const vitalsKey = vitalsObservation.field;
-  const patientAgeInMonths = DateTime.fromISO(dob).diffNow('months').months * -1;
-  const rulesOrComponents = findRulesForVitalsKeyAndDOB(vitalsKey as VitalFieldNames, dob, configOverride);
+  const asOf = resolveAsOf(asOfDate);
+  const patientAgeInMonths = asOf.diff(DateTime.fromISO(dob), 'months').months;
+  const rulesOrComponents = findRulesForVitalsKeyAndDOB(vitalsKey as VitalFieldNames, dob, config, asOf);
   // console.log('rules for', vitalsKey, rulesOrComponents.length);
   const { type } = rulesOrComponents;
   console.log('vitals key:', vitalsKey, 'type:', type, patientSex);
@@ -164,10 +172,12 @@ export const getVitalObservationFhirInterpretations = (
 export const getVitalObservationFhirComponentInterpretations = (
   input: CheckForAbnormalValueInput
 ): { [componentName: string]: CodeableConcept[] } | undefined => {
-  const { patientDOB: dob, patientSex, vitalsObservation, configOverride } = input;
+  const { patientDOB: dob, patientSex, vitalsObservation, config, asOfDate } = input;
   const vitalsKey = vitalsObservation.field;
-  const patientAgeInMonths = DateTime.fromISO(dob).diffNow('months').months * -1;
-  const rulesOrComponents = findRulesForVitalsKeyAndDOB(vitalsKey as VitalFieldNames, dob, configOverride);
+
+  const asOf = resolveAsOf(asOfDate);
+  const patientAgeInMonths = asOf.diff(DateTime.fromISO(dob), 'months').months;
+  const rulesOrComponents = findRulesForVitalsKeyAndDOB(vitalsKey as VitalFieldNames, dob, config, asOf);
   const { type } = rulesOrComponents;
   if (type === 'components') {
     const { components } = rulesOrComponents;
@@ -209,45 +219,49 @@ const getAlertLevelsFromInterpretations = (alertLevels: FHIRObservationInterpret
 const findRulesForVitalsKeyAndDOB = (
   key: VitalFieldNames,
   dob: string,
-  configOverride?: any // optional override for primarily for testing purposes
+  config: VitalsSchema,
+  asOf: DateTime = DateTime.now()
 ):
   | { type: 'rules'; rules: AlertRule[] }
   | { type: 'components'; components: { [componentName: string]: AlertRule[] } } => {
+  if (key === 'vital-last-menstrual-period' || key === 'vital-bmi') {
+    return { type: 'rules', rules: [] };
+  }
+
   const dateOfBirth = DateTime.fromISO(dob);
-  const now = DateTime.now();
-  const alertThresholds: AlertThreshold[] = VitalsDef(configOverride)[key]?.alertThresholds ?? [];
+  const alertThresholds: AlertThreshold[] = config[key]?.alertThresholds ?? [];
   const alertComponents: { [componentName: string]: AlertRule[] } = {};
   if (key === 'vital-blood-pressure' || key === 'vital-vision') {
     // For blood pressure, we need to check components
-    const components = VitalsDef(configOverride)[key]?.components;
+    const components = config[key]?.components;
     if (components) {
       Object.entries(components).forEach(([name, component]) => {
-        alertComponents[name] = getRulesForPatientDOB(component.alertThresholds ?? [], dateOfBirth, now);
+        alertComponents[name] = getRulesForPatientDOB(component.alertThresholds ?? [], dateOfBirth, asOf);
       });
     }
     return { type: 'components', components: alertComponents };
   }
-  return { type: 'rules', rules: getRulesForPatientDOB(alertThresholds, dateOfBirth, now) };
+  return { type: 'rules', rules: getRulesForPatientDOB(alertThresholds, dateOfBirth, asOf) };
 };
 
 const getRulesForPatientDOB = (
   alertThresholds: AlertThreshold[],
   dateOfBirth: DateTime,
-  now: DateTime
+  asOf: DateTime
 ): AlertRule[] => {
   const rules = alertThresholds
     .filter((threshold) => {
       const { minAge, maxAge } = threshold;
-      if (!minAge && !maxAge) return true;
+      let inRange = true;
       if (minAge) {
-        const minAgeDOB = now.minus({ [minAge.unit]: minAge.value });
-        if (dateOfBirth > minAgeDOB) return false;
+        const patientAge = asOf.diff(dateOfBirth, minAge.unit)[minAge.unit];
+        inRange &&= patientAge >= minAge.value;
       }
       if (maxAge) {
-        const maxAgeDOB = now.minus({ [maxAge.unit]: maxAge.value });
-        if (dateOfBirth < maxAgeDOB) return false;
+        const patientAge = asOf.diff(dateOfBirth, maxAge.unit)[maxAge.unit];
+        inRange &&= patientAge < maxAge.value;
       }
-      return true;
+      return inRange;
     })
     .flatMap((threshold) => threshold.rules ?? []);
   return rules;
@@ -263,10 +277,13 @@ interface AlertableValuesInput {
 
 const getAlertLevels = (input: AlertableValuesInput): FHIRObservationInterpretation[] => {
   const { observation, rules, patientAgeInMonths, patientSex, componentName } = input;
-  let value: number | undefined = observation.value;
+  if (observation.field === VitalFieldNames.VitalLastMenstrualPeriod) {
+    return [];
+  }
   if (observation.field === VitalFieldNames.VitalVision) {
     return [];
   }
+  let value: number | undefined = observation.value;
   if (observation.field === VitalFieldNames.VitalBloodPressure) {
     // do a blood pressure-specific check on components
     if (componentName === 'systolic-pressure') {
@@ -332,7 +349,7 @@ const getAlertLevel = (input: EvalRuleProps): FHIRObservationInterpretation => {
 
   const ruleCriticality = rule.criticality;
   if (rule.type === 'min') {
-    if (value < thresholdValue) {
+    if (value <= thresholdValue) {
       if (ruleCriticality === VitalAlertCriticality.Critical) {
         return FHIRObservationInterpretation.CriticalLow;
       }
@@ -342,7 +359,7 @@ const getAlertLevel = (input: EvalRuleProps): FHIRObservationInterpretation => {
     }
   }
   if (rule.type === 'max') {
-    if (value > thresholdValue) {
+    if (value >= thresholdValue) {
       if (ruleCriticality === VitalAlertCriticality.Critical) {
         return FHIRObservationInterpretation.CriticalHigh;
       }

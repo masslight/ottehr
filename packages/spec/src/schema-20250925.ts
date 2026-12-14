@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Schema, SpecFile } from './schema';
+import { escapeTerraformTemplateSyntax } from './escape-terraform';
+import { Schema, SpecFile, withConfigLocals } from './schema';
 
 export const VAR_REGEX = /#\{var\/([^}]+)\}/g;
 export const REF_REGEX = /#\{ref\/([^}/]+)\/([^}/]+)\/([^}]+)\}/g;
@@ -192,7 +193,7 @@ export class Schema20250925 implements Schema<Spec20250925> {
       }
     }
     if (Object.keys(appResources.resource.oystehr_application).length) {
-      await fs.writeFile(appOutFile, JSON.stringify(appResources, null, 2));
+      await fs.writeFile(appOutFile, JSON.stringify(withConfigLocals(appResources), null, 2));
     } else {
       await fs.rm(appOutFile, { force: true });
     }
@@ -201,10 +202,27 @@ export class Schema20250925 implements Schema<Spec20250925> {
     const bucketResources: { resource: { oystehr_z3_bucket: { [key: string]: any } } } = {
       resource: { oystehr_z3_bucket: {} },
     };
+    if (Object.keys(this.resources.buckets).length && !this.vars.ENVIRONMENT) {
+      throw new Error('ENVIRONMENT must be set to resolve bucket removal policies');
+    }
     for (const [bucketName, bucket] of Object.entries(this.resources.buckets)) {
+      if ('removalPolicy' in bucket) {
+        throw new Error(
+          `Bucket "${bucketName}" uses the removed "removalPolicy" field; use "retainInEnvironments" instead`
+        );
+      }
+      const rawRetain: unknown = bucket.retainInEnvironments ?? [];
+      if (!Array.isArray(rawRetain) || rawRetain.some((env) => typeof env !== 'string')) {
+        throw new Error(
+          `Bucket "${bucketName}" has an invalid "retainInEnvironments"; expected an array of environment name strings`
+        );
+      }
+      const retainInEnvironments: string[] = rawRetain;
+      const shouldRetain = retainInEnvironments.includes(this.vars.ENVIRONMENT);
       bucketResources.resource.oystehr_z3_bucket[bucketName] = {
         name: this.getValue(bucket.name, this.resources),
-        removal_policy: this.getValue(bucket.removalPolicy, this.resources),
+        removal_policy: shouldRetain ? 'retain' : 'delete',
+        force_destroy: shouldRetain ? undefined : true,
       };
     }
     if (Object.keys(bucketResources.resource.oystehr_z3_bucket).length) {
@@ -253,6 +271,21 @@ export class Schema20250925 implements Schema<Spec20250925> {
       labRoutesResources.resource.oystehr_lab_route[routeName] = {
         account_number: this.getValue(route.accountNumber, this.resources),
         lab_id: this.getValue(route.labId, this.resources),
+        primary_name: this.getValue(route.primaryName, this.resources),
+        primary_phone: this.getValue(route.primaryPhone, this.resources),
+        primary_address: route.primaryAddress
+          ? {
+              address1: this.getValue(route.primaryAddress.address1, this.resources),
+              address2: this.getValue(route.primaryAddress.address2, this.resources),
+              city: this.getValue(route.primaryAddress.city, this.resources),
+              state_province_code: this.getValue(route.primaryAddress.stateProvinceCode, this.resources),
+              postal_code: this.getValue(route.primaryAddress.postalCode, this.resources),
+            }
+          : undefined,
+        client_site_id: this.getValue(route.clientSiteId, this.resources),
+        eula_version: this.getValue(route.eulaVersion, this.resources),
+        eula_accepter_full_name: this.getValue(route.eulaAccepterFullName, this.resources),
+        eula_acceptance_date_time_utc: this.getValue(route.eulaAcceptanceDateTimeUtc, this.resources),
       };
     }
     if (Object.keys(labRoutesResources.resource.oystehr_lab_route).length) {
@@ -342,10 +375,14 @@ export class Schema20250925 implements Schema<Spec20250925> {
     // There are 3 kinds of outputs: explicit outputs from spec files, implicit outputs from resource references,
     // and implicit outputs of all resource IDs.
     const outputsOutFile = path.join(this.outputPath, 'outputs.tf.json');
-    const outputDirectives: { output: { [key: string]: { value: any } } } = { output: {} };
+    const outputDirectives: { locals: { [key: string]: { value: any } }; output: { [key: string]: { value: any } } } = {
+      locals: {},
+      output: {},
+    };
     // Explicit outputs from spec files:
     for (const [outputName, output] of Object.entries(this.resources.outputs)) {
-      outputDirectives.output[outputName] = { value: this.getValue(output.value, this.resources) };
+      outputDirectives.locals[outputName] = { value: this.getValue(output.value, this.resources) };
+      outputDirectives.output[outputName] = { value: `\${local.${outputName}.value}` };
     }
     // Implicit outputs from resource references:
     const refMatches = [...JSON.stringify(this.resources).matchAll(REF_REGEX)];
@@ -360,7 +397,8 @@ export class Schema20250925 implements Schema<Spec20250925> {
       if (tfRef) {
         console.log(`Reference ${fullMatch} resolved to ${tfRef}`);
         const tfOutputName = this.getTerraformResourceOutputName(fullMatch);
-        outputDirectives.output[tfOutputName] = { value: `\${${tfRef}}` };
+        outputDirectives.locals[tfOutputName] = { value: `\${${tfRef}}` };
+        outputDirectives.output[tfOutputName] = { value: `\${local.${tfOutputName}.value}` };
       } else {
         console.log('Warning: could not resolve reference', fullMatch);
       }
@@ -377,10 +415,27 @@ export class Schema20250925 implements Schema<Spec20250925> {
           );
           if (tfRef) {
             const tfOutputName = this.getTerraformResourceOutputName(tfRef);
-            outputDirectives.output[tfOutputName] = { value: `\${${tfRef}}` };
+            outputDirectives.locals[tfOutputName] = { value: `\${${tfRef}}` };
+            outputDirectives.output[tfOutputName] = { value: `\${local.${tfOutputName}.value}` };
           }
         }
       }
+    }
+    if (Object.keys(this.resources.secrets).length) {
+      const staticSecretRefs = Object.entries(this.resources.secrets)
+        .map(([key, secret]) => `"${this.getValue(secret.name, this.resources)}": oystehr_secret.${key}.value`)
+        .join(', ');
+      const zambdaSecretsExpr = `\${merge({for k, v in ${
+        outputsOutFile.includes('oystehr/') ? 'oystehr_secret.sendgrid_template_ids' : '{}'
+      } : k => v.value}, ${
+        outputsOutFile.includes('oystehr/')
+          ? 'length(oystehr_secret.sendgrid_send_email_api_key) > 0 ? {"SENDGRID_SEND_EMAIL_API_KEY": one(oystehr_secret.sendgrid_send_email_api_key[*].value)} : {}'
+          : '{}'
+      }, {${staticSecretRefs}})}`;
+      outputDirectives.locals['zambda_secrets_for_local_server'] = { value: zambdaSecretsExpr };
+      outputDirectives.output['zambda_secrets_for_local_server'] = {
+        value: '${local.zambda_secrets_for_local_server.value}',
+      };
     }
     // Write out outputs if we have any
     if (Object.keys(outputDirectives.output).length) {
@@ -410,7 +465,8 @@ export class Schema20250925 implements Schema<Spec20250925> {
         return match;
       }
     );
-    return refReplacedValue;
+    // Escape Terraform template syntax in literal values
+    return escapeTerraformTemplateSyntax(refReplacedValue);
   }
 
   replaceVariableWithValue(value: string): string {

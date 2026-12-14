@@ -13,29 +13,38 @@ import {
   Typography,
 } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
-import { FC, useMemo, useState } from 'react';
+import { FC, useCallback, useMemo, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { DeleteIconButton } from 'src/components/DeleteIconButton';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { sortByLastUpdated } from 'src/helpers';
-import { IcdSearchResponse, MedicalConditionDTO } from 'utils';
+import { sortByRecencyAndStatus } from 'src/helpers';
+import { useCommandPaletteSource } from 'src/hooks/useCommandPaletteSource';
+import { useMergedMedicalConditionQuickPicks } from 'src/hooks/useMergedQuickPicks';
+import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
+import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { MedicalConditionDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { IcdSearchResponse } from 'utils/lib/types/api/icd-search/icd-search.types';
+import { MedicalConditionQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { useChartData } from '../../../hooks/useChartData';
 import { useChartDataArrayValue } from '../../../hooks/useChartDataArrayValue';
 import { useGetAppointmentAccessibility } from '../../../hooks/useGetAppointmentAccessibility';
 import { useICD10SearchNew } from '../../../stores/appointment/appointment.queries';
 import {
   ChartDataState,
-  useChartData,
+  useAppointmentData,
   useDeleteChartData,
   useSaveChartData,
 } from '../../../stores/appointment/appointment.store';
-import { useAppFlags } from '../../../stores/contexts/useAppFlags';
 import { ProviderSideListSkeleton } from '../../ProviderSideListSkeleton';
+import { QuickPicksButton } from '../../QuickPicksButton';
+
+type IcdSearchResponseOptionalCode = Pick<IcdSearchResponse['codes'][number], 'display'> & { code: string | undefined };
 
 export const MedicalConditionsProviderColumn: FC = () => {
   const { chartData, isLoading: isChartDataLoading } = useChartData();
+  const { appointment } = useAppointmentData();
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
-  const featureFlags = useAppFlags();
-  const conditions = sortByLastUpdated(chartData?.conditions ?? []);
+  const conditions = sortByRecencyAndStatus(chartData?.conditions ?? []);
   const length = conditions.length;
 
   return (
@@ -61,7 +70,7 @@ export const MedicalConditionsProviderColumn: FC = () => {
         </Box>
       )}
 
-      {conditions.length === 0 && isReadOnly && !isChartDataLoading && !featureFlags.isInPerson && (
+      {conditions.length === 0 && isReadOnly && !isChartDataLoading && isTelemedAppointment(appointment) && (
         <Typography color="secondary.light">Missing. Patient input must be reconciled by provider</Typography>
       )}
 
@@ -93,14 +102,13 @@ const MedicalConditionListItem: FC<{ value: MedicalConditionDTO; index: number; 
 }) => {
   const [note, setNote] = useState(value.note || '');
   const areNotesEqual = note.trim() === (value.note || '');
-  const featureFlags = useAppFlags();
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
   const { mutate: updateChartData, isPending: isUpdateLoading } = useSaveChartData();
   const { mutate: deleteChartData, isPending: isDeleteLoading } = useDeleteChartData();
   const isLoading = isUpdateLoading || isDeleteLoading;
   const isLoadingOrAwaiting = isLoading || !areNotesEqual;
   const isAlreadySaved = !!value.resourceId;
-  const { chartDataSetState } = useChartData();
+  const { chartDataSetState } = useChartData({ refetchOnMount: false });
 
   const updateNote = useMemo(
     () =>
@@ -149,25 +157,35 @@ const MedicalConditionListItem: FC<{ value: MedicalConditionDTO; index: number; 
   };
 
   const deleteCondition = (): void => {
+    // Optimistic update
+    chartDataSetState(
+      (prevState) => ({
+        chartData: {
+          ...prevState.chartData!,
+          conditions: prevState.chartData?.conditions?.filter((condition) => condition.resourceId !== value.resourceId),
+        },
+      }),
+      { invalidateQueries: false }
+    );
     deleteChartData(
       {
         conditions: [value],
       },
       {
         onSuccess: () => {
-          chartDataSetState((prevState) => ({
-            chartData: {
-              ...prevState.chartData!,
-              conditions: prevState.chartData?.conditions?.filter(
-                (condition) => condition.resourceId !== value.resourceId
-              ),
-            },
-          }));
+          // No need to update again, optimistic update already applied
         },
         onError: () => {
           enqueueSnackbar('An error has occurred while deleting medical condition. Please try again.', {
             variant: 'error',
           });
+          // Rollback to previous state
+          chartDataSetState((prevState) => ({
+            chartData: {
+              ...prevState.chartData!,
+              conditions: [...(prevState.chartData?.conditions || []), value],
+            },
+          }));
         },
       }
     );
@@ -181,38 +199,39 @@ const MedicalConditionListItem: FC<{ value: MedicalConditionDTO; index: number; 
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography
           sx={{
-            color: (theme) => (!value.current && featureFlags.isInPerson ? theme.palette.text.secondary : undefined),
+            color: (theme) => (!value.current ? theme.palette.text.secondary : undefined),
           }}
         >
           {value.code} {value.display}
-          {featureFlags.isInPerson &&
-            isReadOnly &&
+          {isReadOnly &&
             ` | ${value.current ? 'Current' : 'Inactive now'}${value.note ? ' | Note: ' + value.note : ''}`}
         </Typography>
 
         {!isReadOnly && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            {featureFlags.isInPerson && (
-              <FormControlLabel
-                control={<Switch checked={value.current} onChange={(e) => updateCurrent(e.target.checked)} />}
-                label={value.current ? 'Current' : 'Inactive now'}
-                disabled={isLoadingOrAwaiting || !isAlreadySaved}
-                labelPlacement="start"
-                sx={{
-                  '& .MuiFormControlLabel-label': {
-                    marginRight: 1,
-                    textAlign: 'right',
-                    color: (theme) => (!value.current ? theme.palette.text.secondary : undefined),
-                  },
-                }}
-              />
-            )}
-            <DeleteIconButton disabled={isLoadingOrAwaiting || !isAlreadySaved} onClick={deleteCondition} />
+            <FormControlLabel
+              control={<Switch checked={value.current} onChange={(e) => updateCurrent(e.target.checked)} />}
+              label={value.current ? 'Current' : 'Inactive now'}
+              disabled={isLoadingOrAwaiting || !isAlreadySaved}
+              labelPlacement="start"
+              sx={{
+                '& .MuiFormControlLabel-label': {
+                  marginRight: 1,
+                  textAlign: 'right',
+                  color: (theme) => (!value.current ? theme.palette.text.secondary : undefined),
+                },
+              }}
+            />
+            <DeleteIconButton
+              disabled={isLoadingOrAwaiting || !isAlreadySaved}
+              onClick={deleteCondition}
+              dataTestId={dataTestIds.deleteOutlinedIcon}
+            />
           </Box>
         )}
       </Box>
 
-      {!value.current && !isReadOnly && featureFlags.isInPerson && (
+      {!value.current && !isReadOnly && (
         <TextField
           value={note}
           onChange={(e) => {
@@ -222,6 +241,7 @@ const MedicalConditionListItem: FC<{ value: MedicalConditionDTO; index: number; 
           disabled={(isLoading && areNotesEqual) || !isAlreadySaved}
           size="small"
           fullWidth
+          multiline
           label="Notes for inactive condition"
           InputProps={{
             endAdornment: !areNotesEqual && (
@@ -239,7 +259,9 @@ const MedicalConditionListItem: FC<{ value: MedicalConditionDTO; index: number; 
 };
 
 const AddMedicalConditionField: FC = () => {
-  const { isChartDataLoading } = useChartData();
+  const { quickPicks: conditionQuickPicks, loading: conditionQuickPicksLoading } =
+    useMergedMedicalConditionQuickPicks();
+  const { chartData, isChartDataLoading, setPartialChartData } = useChartData();
   const { onSubmit, isLoading } = useChartDataArrayValue('conditions');
 
   const methods = useForm<{ value: IcdSearchResponse['codes'][number] | null }>({
@@ -255,21 +277,27 @@ const AddMedicalConditionField: FC = () => {
   const debouncedHandleInputChange = useMemo(
     () =>
       debounce((data) => {
-        console.log(data);
         setDebouncedSearchTerm(data);
       }, 800),
     []
   );
 
-  const handleSelectOption = async (data: IcdSearchResponse['codes'][number] | null): Promise<void> => {
+  const handleSelectOption = async (data: IcdSearchResponseOptionalCode | null): Promise<void> => {
     if (data) {
       const newValue = {
         code: data.code,
         display: data.display,
         current: true,
+        lastUpdated: new Date().toISOString(),
       };
 
       try {
+        setPartialChartData(
+          {
+            conditions: [...(chartData?.conditions || []), newValue],
+          },
+          { invalidateQueries: false }
+        );
         await onSubmit(newValue);
         reset({ value: null });
       } catch {
@@ -277,6 +305,34 @@ const AddMedicalConditionField: FC = () => {
       }
     }
   };
+
+  const handleQuickPickSelect = async (quickPick: (typeof conditionQuickPicks)[number]): Promise<void> => {
+    const quickPickAsIcdCode: IcdSearchResponseOptionalCode = {
+      code: quickPick.code,
+      display: quickPick.display,
+    };
+    await handleSelectOption(quickPickAsIcdCode);
+  };
+
+  const handleQuickPickSelectRef = useRef(handleQuickPickSelect);
+  handleQuickPickSelectRef.current = handleQuickPickSelect;
+
+  const commandPaletteItems = useMemo(
+    () =>
+      conditionQuickPicks.map((quickPick) => ({
+        id: `condition-${quickPick.id ?? quickPick.code ?? quickPick.display}`,
+        label: `${quickPick.code ? `${quickPick.code} ` : ''}${quickPick.display}`,
+        category: 'Add Medical Condition',
+        onSelect: () => void handleQuickPickSelectRef.current(quickPick),
+      })),
+    [conditionQuickPicks]
+  );
+  useCommandPaletteSource('medical-condition-quick-picks', commandPaletteItems);
+
+  const handlePendingQuickPick = useCallback((payload: MedicalConditionQuickPickData) => {
+    void handleQuickPickSelectRef.current(payload as (typeof conditionQuickPicks)[number]);
+  }, []);
+  usePendingQuickPick('medical-conditions', handlePendingQuickPick);
 
   if (isChartDataLoading) {
     return <Skeleton variant="rectangular" width="100%" height={56} />;
@@ -294,6 +350,16 @@ const AddMedicalConditionField: FC = () => {
         gap: 2,
       }}
     >
+      <QuickPicksButton
+        quickPicks={conditionQuickPicks}
+        loading={conditionQuickPicksLoading}
+        getLabel={(quickPick) => {
+          const code = quickPick.code ? `${quickPick.code} ` : '';
+          return `${code}${quickPick.display}`;
+        }}
+        onSelect={handleQuickPickSelect}
+        disabled={isChartDataLoading || isLoading}
+      />
       <Controller
         name="value"
         control={control}

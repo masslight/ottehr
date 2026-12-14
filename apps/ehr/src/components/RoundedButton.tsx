@@ -1,5 +1,4 @@
-import { LoadingButton } from '@mui/lab';
-import { ButtonProps, styled } from '@mui/material';
+import { Button, ButtonProps, styled } from '@mui/material';
 import { Link } from 'react-router-dom';
 
 export const RoundedButton = styled(
@@ -10,14 +9,16 @@ export const RoundedButton = styled(
       loading?: boolean;
       loadingPosition?: 'start' | 'end' | 'center';
       state?: any;
+      'data-testid'?: string;
     }
   ) => (
-    <LoadingButton
+    <Button
       variant="outlined"
       size="large"
       loadingPosition={props.loadingPosition || 'center'}
       {...props}
       {...(props.to ? { component: Link, to: props.to, target: props.target, state: props.state } : {})}
+      data-testid={props['data-testid']}
     />
   )
 )(() => ({

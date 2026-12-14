@@ -1,10 +1,15 @@
 import { sentryEsbuildPlugin } from '@sentry/esbuild-plugin';
-import archiver from 'archiver';
+import dotenv from 'dotenv';
 import * as esbuild from 'esbuild';
-import { copy } from 'esbuild-plugin-copy';
 import { type Options } from 'execa';
 import fs from 'fs';
-import ottehrSpec from '../../config/oystehr/ottehr-spec.json';
+import path from 'path';
+import billingZambdasSpec from '../../config/billing-app-core/zambdas.json';
+import zambdasSpec from '../../config/oystehr-core/zambdas.json';
+import { assetsRequiredBy, listAssetFiles } from './bundle-assets';
+import { zipZambda } from './bundle-zip';
+
+dotenv.config({ path: path.join(process.cwd(), '.env.sentry-build-plugin') });
 
 interface ZambdaSpec {
   name: string;
@@ -14,59 +19,134 @@ interface ZambdaSpec {
   zip: string;
 }
 
-const zambdasList = (): ZambdaSpec[] => {
-  return Object.entries(ottehrSpec.zambdas).map(([_key, spec]) => {
-    return spec;
-  });
+interface ZambdasJson {
+  'schema-version': string;
+  zambdas: Record<string, ZambdaSpec>;
+}
+
+const loadEnvZambdas = (env: string): ZambdaSpec[] => {
+  const envConfigPath = path.resolve(__dirname, `../../config/oystehr/env/${env}/zambdas.json`);
+  try {
+    if (fs.existsSync(envConfigPath)) {
+      const envSpec = JSON.parse(fs.readFileSync(envConfigPath, 'utf-8')) as ZambdasJson;
+      console.log(`Loading env-specific zambdas from: ${envConfigPath}`);
+      return Object.values(envSpec.zambdas);
+    }
+  } catch (error) {
+    console.warn(`Failed to load env-specific zambdas from ${envConfigPath}:`, error);
+  }
+  return [];
 };
 
-const build = async (
-  zambdas: ZambdaSpec[],
-  assetsFrom: string[],
-  assetsTo: string[],
-  outdir: string
-): Promise<void> => {
-  const sources = zambdas.map((zambda) => `${zambda.src}.ts`);
-  await esbuild
-    .build({
-      entryPoints: sources,
+const zambdasList = (): ZambdaSpec[] => {
+  const baseZambdas = Object.entries({ ...zambdasSpec.zambdas, ...billingZambdasSpec.zambdas }).map(
+    ([_key, spec]) => spec
+  );
+  const env = process.env.ENV || '';
+  if (env) {
+    const envZambdas = loadEnvZambdas(env);
+    return [...baseZambdas, ...envZambdas];
+  }
+  return baseZambdas;
+};
+
+const BUNDLE_CHUNK_SIZE = 35;
+const ZIP_CHUNK_SIZE = 20;
+
+const chunkArray = <T>(array: T[], chunkSize: number): T[][] => {
+  const chunks: T[][] = [];
+  for (let i = 0; i < array.length; i += chunkSize) {
+    chunks.push(array.slice(i, i + chunkSize));
+  }
+  return chunks;
+};
+
+const getSentryPlugins = (isSentryEnabled: boolean): esbuild.Plugin[] => {
+  if (!isSentryEnabled) return [];
+  return [
+    sentryEsbuildPlugin({
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      sourcemaps: {
+        // if enabled, creates unstable js builds, so we will add debug IDs using CLI
+        // see this issue for more information https://github.com/getsentry/sentry-javascript-bundler-plugins/issues/500
+        disable: true,
+      },
+      release: {
+        // if enabled, creates unstable js builds, so we will create releases using CLI
+        inject: false,
+      },
+    }),
+  ];
+};
+
+const buildZambdaChunk = async (zambdas: ZambdaSpec[], outdir: string, isSentryEnabled: boolean): Promise<void> => {
+  try {
+    await esbuild.build({
+      entryPoints: zambdas.map((z) => ({
+        in: `${z.src}.ts`,
+        out: z.src.substring('src/'.length),
+      })),
       bundle: true,
       outdir,
-      sourcemap: true,
+      sourcemap: isSentryEnabled,
       platform: 'node',
       external: ['@aws-sdk/*'],
       treeShaking: true,
-      plugins: [
-        copy({
-          resolveFrom: 'cwd',
-          assets: {
-            from: assetsFrom,
-            to: assetsTo,
-          },
-        }),
-        sentryEsbuildPlugin({
-          authToken: process.env.SENTRY_AUTH_TOKEN,
-          org: process.env.SENTRY_ORG,
-          project: process.env.SENTRY_PROJECT,
-          sourcemaps: {
-            // if enabled, creates unstable js builds, so we will add debug IDs using CLI
-            // see this issue for more information https://github.com/getsentry/sentry-javascript-bundler-plugins/issues/500
-            disable: true,
-          },
-          release: {
-            // if enabled, creates unstable js builds, so we will create releases using CLI
-            inject: false,
-          },
-        }),
-      ],
-    })
-    .catch((error) => {
-      console.log(error);
-      process.exit(1);
+      minify: true,
+      plugins: getSentryPlugins(isSentryEnabled),
+      preserveSymlinks: true,
     });
+  } catch (error) {
+    console.log('Error bundling zambdas:', error);
+    process.exit(1);
+  }
 };
 
-const injectSourceMaps = async (): Promise<void> => {
+const buildAllZambdas = async (zambdas: ZambdaSpec[], outdir: string, isSentryEnabled: boolean): Promise<void> => {
+  const chunks = chunkArray(zambdas, BUNDLE_CHUNK_SIZE);
+  console.log(`Bundling ${zambdas.length} zambdas in ${chunks.length} chunks of up to ${BUNDLE_CHUNK_SIZE}...`);
+  for (let i = 0; i < chunks.length; i++) {
+    console.log(`Bundling chunk ${i + 1}/${chunks.length} (${chunks[i].length} zambdas)...`);
+    await buildZambdaChunk(chunks[i], outdir, isSentryEnabled);
+  }
+};
+
+const formatMB = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+const copyAssets = async (from: string, to: string): Promise<void> => {
+  if (!fs.existsSync(from)) {
+    console.warn(`Assets directory ${from} does not exist, skipping copy`);
+    return;
+  }
+
+  const { $ } = await import('execa');
+  try {
+    await $`cp -r ${from} ${to}`;
+  } catch (error) {
+    console.error(`Failed to copy assets from ${from} to ${to}:`, error);
+    throw error;
+  }
+};
+
+const runSentryCommandWithRetry = async (label: string, runCommand: () => Promise<unknown>): Promise<boolean> => {
+  try {
+    await runCommand();
+    return true;
+  } catch (error) {
+    console.warn(`Sentry CLI command failed (${label}), retrying once...`, error);
+  }
+  try {
+    await runCommand();
+    return true;
+  } catch (error) {
+    console.warn(`Sentry CLI command failed (${label}) after retry; skipping remaining Sentry steps:`, error);
+    return false;
+  }
+};
+
+const injectSourceMaps = async (zambdas: ZambdaSpec[]): Promise<void> => {
   if (!process.env.SENTRY_ORG || !process.env.SENTRY_PROJECT || !process.env.SENTRY_AUTH_TOKEN) {
     console.warn('Sentry environment variables are not set');
     return;
@@ -85,76 +165,123 @@ const injectSourceMaps = async (): Promise<void> => {
   };
   const revParse = await $`git rev-parse --verify HEAD`;
   const releaseName = revParse.stdout;
-  await $(shellConfig)`sentry-cli releases new ${releaseName}`;
-  await $(shellConfig)`sentry-cli sourcemaps inject .dist --quiet --log-level error`;
-  await $(shellConfig)`sentry-cli sourcemaps upload --strict --release ${releaseName} .dist`;
-  await $(shellConfig)`sentry-cli releases finalize ${releaseName}`;
-};
-
-const zipZambda = async (
-  sourceFilePath: string,
-  assetsDir: string,
-  assetsPath: string,
-  outPath: string
-): Promise<void> => {
-  const archive = archiver('zip', { zlib: { level: 9 } });
-  const stream = fs.createWriteStream(outPath);
-
-  return new Promise((resolve, reject) => {
-    let result = archive;
-    result = result.file(sourceFilePath, { name: 'index.js', date: new Date('2025-01-01') });
-    result = result.directory(assetsDir, assetsPath, { date: new Date('2025-01-01') });
-    result.on('error', (err) => reject(err)).pipe(stream);
-
-    stream.on('close', () => resolve());
-    void archive.finalize();
-  });
-};
-
-const zip = async (zambdas: ZambdaSpec[], assetsDir: string, assetsPath: string): Promise<void> => {
-  const zipsDir = '.dist/zips';
-  if (!fs.existsSync(zipsDir)) {
-    fs.mkdirSync(zipsDir);
+  if (
+    !(await runSentryCommandWithRetry(
+      `releases new ${releaseName}`,
+      () => $(shellConfig)`sentry-cli releases new ${releaseName}`
+    ))
+  ) {
+    return;
   }
 
-  await Promise.all(
-    zambdas.map((zambda) => {
-      const sourceDir = `.dist/${zambda.src.substring('src/'.length)}.js`;
-      return zipZambda(sourceDir, assetsDir, assetsPath, zambda.zip);
-    })
+  const zambdaDirs = zambdas.map((z) => path.dirname(`.dist/${z.src.substring('src/'.length)}.js`));
+
+  console.log(`Injecting source maps for ${zambdas.length} zambdas...`);
+  if (
+    !(await runSentryCommandWithRetry(
+      'sourcemaps inject',
+      () => $(shellConfig)`sentry-cli sourcemaps inject ${zambdaDirs} --quiet --log-level error`
+    ))
+  ) {
+    return;
+  }
+
+  console.log(`Uploading source maps for ${zambdas.length} zambdas...`);
+  if (
+    !(await runSentryCommandWithRetry(
+      'sourcemaps upload',
+      () => $(shellConfig)`sentry-cli sourcemaps upload --strict --release ${releaseName} ${zambdaDirs}`
+    ))
+  ) {
+    return;
+  }
+
+  await runSentryCommandWithRetry(
+    `releases finalize ${releaseName}`,
+    () => $(shellConfig)`sentry-cli releases finalize ${releaseName}`
+  );
+};
+
+const zipInChunks = async (zambdas: ZambdaSpec[], assetsDir: string, assetsPath: string): Promise<void> => {
+  const chunks = chunkArray(zambdas, ZIP_CHUNK_SIZE);
+  console.log(`Zipping ${zambdas.length} zambdas in ${chunks.length} chunks of up to ${ZIP_CHUNK_SIZE}...`);
+
+  const allAssets = listAssetFiles(assetsDir);
+  const assetBytes = Object.fromEntries(allAssets.map((file) => [file, fs.statSync(path.join(assetsDir, file)).size]));
+  // The whole tree is at most a couple of MB and every zip draws from it, so
+  // read each asset once instead of once per zip.
+  const assetContents = new Map<string, Buffer>();
+  const contentsOf = (file: string): Buffer => {
+    let contents = assetContents.get(file);
+    if (!contents) {
+      contents = fs.readFileSync(path.join(assetsDir, file));
+      assetContents.set(file, contents);
+    }
+    return contents;
+  };
+  const fullTreeBytes = allAssets.reduce((sum, file) => sum + assetBytes[file], 0);
+  let includedBytes = 0;
+  let zambdasWithoutAssets = 0;
+  let zambdasWithFullTree = 0;
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    console.log(`Zipping chunk ${i + 1}/${chunks.length} (${chunk.length} zambdas)...`);
+    await Promise.all(
+      chunk.map((zambda) => {
+        const sourceDir = `.dist/${zambda.src.substring('src/'.length)}.js`;
+        const required = assetsRequiredBy(fs.readFileSync(sourceDir, 'utf-8'), allAssets);
+        includedBytes += required.reduce((sum, file) => sum + assetBytes[file], 0);
+        if (required.length === 0) zambdasWithoutAssets++;
+        if (required.length === allAssets.length) zambdasWithFullTree++;
+        const assets = required.map((file) => ({ name: file, contents: contentsOf(file) }));
+        return zipZambda(sourceDir, assetsPath, assets, zambda.zip);
+      })
+    );
+  }
+
+  const wouldHaveBeen = fullTreeBytes * zambdas.length;
+  console.log(
+    `Assets: ${formatMB(includedBytes)} shipped across ${zambdas.length} zips, down from ${formatMB(wouldHaveBeen)} ` +
+      `if every zip carried the whole ${formatMB(fullTreeBytes)} tree ` +
+      `(${zambdasWithoutAssets} need none, ${zambdasWithFullTree} need all).`
   );
 };
 
 const main = async (): Promise<void> => {
   console.log('Starting to bundle and zip Zambdas...');
   const { $ } = await import('execa');
+
   await $({ stdio: 'inherit' })`rm -rf ./.dist`;
+  await fs.promises.mkdir('.dist/zips', { recursive: true });
+
   const zambdas = zambdasList();
   console.log('Bundling...');
   console.time('Bundle time');
 
-  const zambdasWithIcd10Search = ['icd-10-search', 'radiology-create-order'];
-  const icd10AssetDir = '.dist/icd-10-cm-tabular';
-
-  const icd10SearchZambda = zambdas.filter((zambda) => zambda.name === 'icd-10-search');
-  await build(icd10SearchZambda, ['icd-10-cm-tabular/*'], [icd10AssetDir], '.dist/ehr/icd-10-search');
-
-  const radiologyCreateOrderZambda = zambdas.filter((zambda) => zambda.name === 'radiology-create-order');
-  await build(radiologyCreateOrderZambda, ['icd-10-cm-tabular/*'], [icd10AssetDir], '.dist/ehr/radiology/create-order');
-
-  const mostZambdas = zambdas.filter((zambda) => !zambdasWithIcd10Search.includes(zambda.name));
   const assetsDir = '.dist/assets';
-  await build(mostZambdas, ['assets/*'], [assetsDir], '.dist');
+
+  const isSentryEnabled =
+    !['local', 'e2e', 'e2e2', 'e2e3', 'e2e4', 'e2e5'].includes(process.env.ENV || '') &&
+    Boolean(process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT);
+
+  await buildAllZambdas(zambdas, '.dist', isSentryEnabled);
+
+  console.log('Copying assets...');
+  await copyAssets('assets', assetsDir);
+
   console.timeEnd('Bundle time');
-  console.log('Source maps...');
-  console.time('Source maps time');
-  await injectSourceMaps();
-  console.timeEnd('Source maps time');
+  if (isSentryEnabled) {
+    console.log('Source maps...');
+    console.time('Source maps time');
+    await injectSourceMaps(zambdas);
+    console.timeEnd('Source maps time');
+  }
   console.log('Zipping...');
   console.time('Zip time');
-  await zip(icd10SearchZambda, icd10AssetDir, 'icd-10-cm-tabular');
-  await zip(radiologyCreateOrderZambda, icd10AssetDir, 'icd-10-cm-tabular');
-  await zip(mostZambdas, assetsDir, 'assets');
+
+  await zipInChunks(zambdas, assetsDir, 'assets');
+
   console.timeEnd('Zip time');
   console.log('Zambdas successfully bundled and zipped into .dist/zips');
 };

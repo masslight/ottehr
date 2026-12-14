@@ -1,22 +1,47 @@
+import { FormFieldItemRecord } from 'config-types/config/form-fields';
 import { FC } from 'react';
-import { useFormContext } from 'react-hook-form';
-import { FormTextField } from 'src/components/form';
-import { Row, Section } from 'src/components/layout';
-import { FormFields } from 'src/constants';
+import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import PatientRecordFormField from './PatientRecordFormField';
+import PatientRecordFormSection, { usePatientRecordFormSection } from './PatientRecordFormSection';
+import { SectionSaveButton } from './SectionSaveButton';
 
-const fields = FormFields.preferredPharmacy;
+const preferredPharmacySection = PATIENT_RECORD_CONFIG.FormFields.preferredPharmacy;
 
-export const PharmacyContainer: FC<{ isLoading: boolean }> = ({ isLoading }) => {
-  const { control } = useFormContext();
+// Recursively collect keys so group sub-fields (e.g. pharmacy-places-id) are tracked for dirty state.
+const collectFieldKeys = (items: FormFieldItemRecord): string[] =>
+  Object.values(items).flatMap((item) =>
+    item.type === 'group' ? [item.key, ...collectFieldKeys(item.items)] : [item.key]
+  );
 
+const FIELD_KEYS = collectFieldKeys(preferredPharmacySection.items);
+
+interface PharmacyContainerProps {
+  isLoading: boolean;
+  patientId?: string;
+  encounterId?: string;
+}
+
+export const PharmacyContainer: FC<PharmacyContainerProps> = ({ isLoading, patientId, encounterId }) => {
+  const {
+    items: fields,
+    hiddenFields,
+    requiredFields,
+  } = usePatientRecordFormSection({ formSection: preferredPharmacySection });
   return (
-    <Section title="Preferred pharmacy">
-      <Row label={fields.name.label} inputId={fields.name.key}>
-        <FormTextField name={fields.name.key} control={control} id={fields.name.key} disabled={isLoading} />
-      </Row>
-      <Row label={fields.address.label} inputId={fields.address.key}>
-        <FormTextField name={fields.address.key} control={control} id={fields.address.key} disabled={isLoading} />
-      </Row>
-    </Section>
+    <PatientRecordFormSection
+      formSection={preferredPharmacySection}
+      titleWidget={<SectionSaveButton fieldKeys={FIELD_KEYS} patientId={patientId} encounterId={encounterId} />}
+    >
+      {Object.values(fields).map((item) => (
+        <PatientRecordFormField
+          key={item.key}
+          item={item}
+          isLoading={isLoading}
+          hiddenFormFields={hiddenFields}
+          requiredFormFields={requiredFields}
+          omitRowWrapper={item.type === 'group' || item.type === 'boolean'}
+        />
+      ))}
+    </PatientRecordFormSection>
   );
 };

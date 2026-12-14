@@ -1,8 +1,18 @@
-# Configuration
+# Config
 
 This directory holds Infrastructure-as-Code (IaC) configuration files for resources used by Ottehr. Structuring required resources as static configuration files allows us to use IaC tools like [Terraform](https://developer.hashicorp.com/terraform) to ensure deployed environments match what is expected by the application. It also consolidates the source of resource setup down to a single location and separates resource declaration from [deployment](/deploy/README.md).
 
 All Oystehr resources are defined in the `oystehr/` subdirectory. The files are in JSON format and must adhere to one of the schema versions defined in [the Schema package](/packages/spec/README.md).
+
+## Per-environment configuration
+
+Per-environment configuration is specified by JSON files in the .env directory. Learn how to configure your .env JSON files in the [.env README](./.env/README.md).
+
+## Overriding core resources
+
+Resources the application itself needs (apps, roles, M2M clients, zambdas and so on) are defined in the `oystehr-core/` subdirectory. To change one for a deployment, define a resource of the same type with the same key in `oystehr/`, or in `oystehr/env/<env>/` to change it in a single environment. It replaces the whole core resource, so copy the core definition and edit it. Core resources with other keys are left as they are.
+
+For example, to turn on MFA for the EHR application in `staging` only, copy the `OTTEHR_EHR` app from `oystehr-core/apps.json` into `oystehr/env/staging/apps.json` and add `"mfaEnabled": true`.
 
 ## Canonical FHIR Resources
 

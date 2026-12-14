@@ -1,17 +1,24 @@
-import { ottehrAiIcon } from '@ehrTheme/icons';
+import { aiIcon } from '@ehrTheme/icons';
 import { Box, Container, Stack, Typography } from '@mui/material';
 import Oystehr from '@oystehr/sdk';
 import { DocumentReference, Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import React from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
-import { useApiClients } from 'src/hooks/useAppClients';
-import { AiObservationField, ObservationTextFieldDTO, PUBLIC_EXTENSION_BASE_URL } from 'utils';
+import {
+  DOCUMENT_REFERENCE_SUMMARY_FROM_AUDIO,
+  DOCUMENT_REFERENCE_SUMMARY_FROM_CHAT,
+  PUBLIC_EXTENSION_BASE_URL,
+} from 'utils/lib/fhir/constants';
+import { getSelectors } from 'utils/lib/store';
+import { AiObservationField } from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { ObservationTextFieldDTO } from 'utils/lib/types/data/screening-questions/types';
 import AiSuggestion from '../../in-person/components/AiSuggestion';
 import { PlayRecord } from '../../in-person/components/progress-note/PlayRecord';
-import { useAppointmentData, useChartData } from '../stores/appointment/appointment.store';
+import { useChartData } from '../hooks/useChartData';
+import { useAiResourcesPollingStore } from '../stores/aiResourcesPolling.store';
+import { useAppointmentData } from '../stores/appointment/appointment.store';
 import { Loader } from './Loader';
-import { useAiResourcesPolling } from './useAiResourcesPolling';
 
 const AI_OBSERVATION_FIELDS = {
   [AiObservationField.HistoryOfPresentIllness]: 'History of Present Illness (HPI)',
@@ -25,6 +32,7 @@ const AI_OBSERVATION_FIELDS = {
   [AiObservationField.Labs]: 'Labs',
   [AiObservationField.eRX]: 'eRX',
   [AiObservationField.Procedures]: 'Procedures',
+  [AiObservationField.MechanismOfInjury]: 'Mechanism of Injury (MOI)',
 };
 
 interface OttehrAiProps {
@@ -33,9 +41,9 @@ interface OttehrAiProps {
 const DATE_TIME_FORMAT = 'MM/dd/yyyy hh:mm a';
 
 export function getDocumentReferenceSource(documentReference: DocumentReference): 'audio' | 'chat' | undefined {
-  if (documentReference.description === 'Summary of visit from audio recording') {
+  if (documentReference.description === DOCUMENT_REFERENCE_SUMMARY_FROM_AUDIO) {
     return 'audio';
-  } else if (documentReference.description === 'Summary of visit from chat') {
+  } else if (documentReference.description === DOCUMENT_REFERENCE_SUMMARY_FROM_CHAT) {
     return 'chat';
   }
   return undefined;
@@ -70,21 +78,15 @@ export const OttehrAi: React.FC<OttehrAiProps> = () => {
     visitState: { appointment },
     isAppointmentLoading,
     appointmentError,
-    encounter,
   } = useAppointmentData();
 
-  const { isChartDataLoading, chartDataError, chartData, refetch: refetchChartData } = useChartData();
-  const { oystehr } = useApiClients();
+  const { isChartDataLoading, chartDataError, chartData } = useChartData();
 
-  const chartDataHasResources = (chartData?.aiChat?.documents?.length ?? 0) > 0;
-
-  const { isPolling, pollingExhausted, hasInterviewWithoutResources } = useAiResourcesPolling({
-    appointment,
-    encounter,
-    oystehr,
-    chartDataHasResources,
-    onRefetch: refetchChartData,
-  });
+  const { isPolling, hasPendingAiSource, pollingExhausted } = getSelectors(useAiResourcesPollingStore, [
+    'isPolling',
+    'hasPendingAiSource',
+    'pollingExhausted',
+  ]);
 
   const isLoading = isAppointmentLoading || isChartDataLoading;
   const error = chartDataError || appointmentError;
@@ -96,8 +98,6 @@ export const OttehrAi: React.FC<OttehrAiProps> = () => {
   if (pollingExhausted) {
     return <Typography>No AI data available</Typography>;
   }
-
-  const aiPotentialDiagnoses = chartData?.aiPotentialDiagnosis ?? [];
 
   const observations: { [key: string]: ObservationTextFieldDTO[] } = {};
   chartData?.observations?.forEach((observation) => {
@@ -113,7 +113,7 @@ export const OttehrAi: React.FC<OttehrAiProps> = () => {
   });
 
   const aiDocuments = chartData?.aiChat?.documents;
-  const shouldShowLoader = hasInterviewWithoutResources && (isLoading || isPolling);
+  const shouldShowLoader = hasPendingAiSource && (isLoading || isPolling);
 
   return (
     <Stack spacing={1}>
@@ -137,7 +137,7 @@ export const OttehrAi: React.FC<OttehrAiProps> = () => {
                 alignItems: 'center',
               }}
             >
-              <img src={ottehrAiIcon} style={{ width: '30px', marginRight: '8px' }} />
+              <img src={aiIcon} style={{ width: '30px', marginRight: '8px' }} />
               <Typography variant="subtitle2" style={{ fontWeight: 700, fontSize: '14px' }}>
                 OYSTEHR AI SUGGESTIONS
               </Typography>
@@ -171,28 +171,6 @@ export const OttehrAi: React.FC<OttehrAiProps> = () => {
                 </Container>
               );
             })}
-            {aiPotentialDiagnoses.length > 0 ? (
-              <Box
-                style={{
-                  background: '#E1F5FECC',
-                  borderRadius: '8px',
-                  padding: '8px',
-                }}
-              >
-                <Typography variant="body1" style={{ fontWeight: 700, marginBottom: '8px' }}>
-                  Potential Diagnoses with ICD-10 Codes
-                </Typography>
-                <ul>
-                  {aiPotentialDiagnoses.map((diagnosis) => {
-                    return (
-                      <li key={diagnosis.code}>
-                        <Typography variant="body1">{diagnosis.code + ': ' + diagnosis.display}</Typography>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Box>
-            ) : undefined}
           </Stack>
         </AccordionCard>
       </>

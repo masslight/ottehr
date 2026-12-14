@@ -1,7 +1,7 @@
 // cSpell:ignore RFRT
 import {
+  Communication,
   Coverage,
-  DocumentReference,
   Encounter,
   Location,
   Organization,
@@ -10,11 +10,30 @@ import {
   QuestionnaireResponseItem,
   Reference,
 } from 'fhir/r4b';
-import { DiagnosisDTO, LAB_DR_TYPE_TAG, Pagination } from '../..';
+import { DateTime } from 'luxon';
+import { z } from 'zod';
+import { DiagnosisDTO } from '../../api/chart-data/chart-data.types';
+import { CPTCodeOption, LabelConfig } from '../../common';
+import { Pagination } from '../pagination.types';
+import { LabelPdf } from '../printing';
+import { ExternalLabSetDTO, LabSetDTO } from './lab-set.schema';
+import { LAB_DR_TYPE_TAG } from './labs.constants';
 
+// todo labs team - we should do some assessing of all our type files, our types feel a bit unorganized and as a result i think we have some redundancy
 export interface OrderableItemSearchResult {
   item: OrderableItem;
   lab: OrderableItemLab;
+}
+
+export interface ExternalLabListItem {
+  display: string; // {test name / filler lab name}
+  itemCode: string;
+  labGuid: string;
+}
+
+export interface InHouseLabListItem {
+  display: string;
+  activityDefinitionId: string;
 }
 
 export interface sampleDTO {
@@ -24,11 +43,11 @@ export interface sampleDTO {
 
 // todo: maybe rename to OrderableItemSpecimenDefinition to fit the FHIR terms
 export interface OrderableItemSpecimen {
-  container: string;
-  volume: string;
-  minimumVolume: string;
-  storageRequirements: string;
-  collectionInstructions: string;
+  container: string | null;
+  volume: string | null;
+  minimumVolume: string | null;
+  storageRequirements: string | null;
+  collectionInstructions: string | null;
 }
 
 export interface OrderableItemComponent {
@@ -42,7 +61,7 @@ export interface OrderableItemComponent {
 
 export interface OrderableItemCptCode {
   cptCode: string;
-  serviceUnitsCount: number;
+  serviceUnitsCount: number | null;
 }
 
 export interface OrderableItem {
@@ -54,7 +73,7 @@ export interface OrderableItem {
   specimens: OrderableItemSpecimen[];
   components: OrderableItemComponent[];
   cptCodes: OrderableItemCptCode[];
-  aoe: Questionnaire;
+  aoe: Questionnaire | null;
 }
 
 export interface OrderableItemLab {
@@ -80,7 +99,7 @@ export enum ExternalLabsStatus {
 }
 
 export type LabOrderUnreceivedHistoryRow = {
-  action: 'created' | 'performed' | 'ready' | 'ordered' | 'cancelled by lab' | 'rejected abn';
+  action: 'created' | 'performed' | 'ready' | 'ordered' | 'cancelled by lab' | 'rejected abn' | 'deleted';
   performer: string;
   date: string;
 };
@@ -97,7 +116,7 @@ export type LabOrderHistoryRow = LabOrderUnreceivedHistoryRow | LabOrderReceived
 export type LabOrderResultDetails = {
   testItem: string;
   testType: 'ordered' | LabDrTypeTagCode;
-  resultType: 'final' | 'preliminary' | 'cancelled';
+  resultType: 'final' | 'preliminary' | 'cancelled' | 'corrected';
   labStatus: ExternalLabsStatus;
   diagnosticReportId: string;
   taskId: string;
@@ -105,7 +124,7 @@ export type LabOrderResultDetails = {
   reviewedDate: string | null;
   resultPdfUrl: string | null;
   alternatePlacerId: string | undefined; // DR.identifier (system ==== OYSTEHR_LABS_ADDITIONAL_PLACER_ID_SYSTEM)
-  labGeneratedResultUrl?: string;
+  labGeneratedResultUrls?: string[];
 };
 
 export type QuestionnaireData = {
@@ -118,7 +137,8 @@ export type QuestionnaireData = {
 // todo maybe to improve - why do we have diagnosesDTO & diagnoses
 export type LabOrderListPageDTO = {
   serviceRequestId: string; // ServiceRequest.id
-  testItem: string; // ServiceRequest.contained[0](ActivityDefinition).title
+  testItem: string; // ServiceRequest.contained[0](ActivityDefinition).coding.display
+  testItemCode: string; // ServiceRequest.contained[0](ActivityDefinition).coding.code
   fillerLab: string; // ServiceRequest.contained[0](ActivityDefinition).publisher
   orderAddedDate: string; // Task PST authoredOn
   orderSubmittedDate: string | undefined; // Prov.recorded where activity.coding === PROVENANCE_ACTIVITY_CODING_ENTITY.submit
@@ -127,14 +147,20 @@ export type LabOrderListPageDTO = {
   diagnoses: string; // SR.reasonCode joins
   orderStatus: ExternalLabsStatus; // Derived from SR, Tasks and DiagnosticReports based on the mapping table
   isPSC: boolean; // Derived from SR.orderDetail
+  isStat: boolean; // SR.priority === 'stat'
   appointmentId: string;
   visitDate: string; // based on appointment
   lastResultReceivedDate: string; // the most recent Task RFRT.authoredOn
   accessionNumbers: string[]; // DiagnosticReport.identifier (identifier assigned to a sample when it arrives at a laboratory)
   encounterTimezone: string | undefined; // used to format dates correctly on the front end
   orderNumber: string | undefined; // ServiceRequest.identifier.value (system === OYSTEHR_LAB_ORDER_PLACER_ID_SYSTEM)
-  abnPdfUrl: string | undefined; // DocRef containing OYSTEHR_LAB_DOC_CATEGORY_CODING and related to SR (only for labCorp + quest)
+  abnPdfUrl: string | undefined; // DocRef containing OYSTEHR_ABN_DOC_CATEGORY_CODING and related to SR (only for labCorp + quest)
+  orderPdfUrl: string | undefined; // will exist after order is submitted, DocRef containing LAB_ORDER_DOC_REF_CODING_CODE type
   location: Location | undefined; // Location that ordered the test. Was previously not required for lab orders, so can be undefined
+  orderLevelNoteByUser: string | undefined; // communication where cat === LAB_ORDER_LEVEL_NOTE_CATEGORY and sr is referenced in basedOn
+  clinicalInfoNoteByUser: string | undefined; // communication where cat === LAB_ORDER_CLINICAL_INFO_COMM_CATEGORY and sr is referenced in basedOn (these notes should be one to one with SRs)
+  hasCptCodes: boolean; // true when the contained ActivityDefinition has at least one CPT code in its code.coding
+  billingType: LabPaymentMethod | undefined; // unsolicited results will be undefined. Labs todo: We should be able to derive it for reflex but not necessary at the moment
 };
 
 export type LabOrderDetailedPageDTO = LabOrderListPageDTO & {
@@ -144,7 +170,7 @@ export type LabOrderDetailedPageDTO = LabOrderListPageDTO & {
   questionnaire: QuestionnaireData[];
   samples: sampleDTO[];
   labelPdfUrl?: string; // will exist after test is marked ready
-  orderPdfUrl?: string; // will exist after order is submitted
+  isGenericOrder: boolean;
 };
 
 export type UnsolicitedLabListPageDTO = {
@@ -174,6 +200,11 @@ export type DiagnosticReportLabDetailPageDTO = Omit<
   | 'orderPdfUrl'
   | 'abnPdfUrl'
   | 'location'
+  | 'orderLevelNoteByUser'
+  | 'clinicalInfoNoteByUser'
+  | 'isGenericOrder'
+  | 'hasCptCodes'
+  | 'billingType'
 >;
 
 export type DiagnosticReportDrivenResultDTO = DiagnosticReportLabDetailPageDTO & {
@@ -184,10 +215,6 @@ export type DiagnosticReportDrivenResultDTO = DiagnosticReportLabDetailPageDTO &
 
 export type ReflexLabDTO = DiagnosticReportDrivenResultDTO & {
   drCentricResultType: 'reflex';
-};
-
-export type PdfAttachmentDTO = DiagnosticReportDrivenResultDTO & {
-  drCentricResultType: 'pdfAttachment';
 };
 
 // todo labs can probably leverage drCentricResultType here as well
@@ -206,13 +233,15 @@ export type PaginatedResponse<RequestParameters extends GetLabOrdersParameters =
   data: LabOrderDTO<RequestParameters>[];
   pagination: Pagination;
   patientLabItems?: PatientLabItem[];
-  drDrivenResults: (ReflexLabDTO | PdfAttachmentDTO)[];
+  drDrivenResults: ReflexLabDTO[];
 };
 
 type orderBundleDTO = {
   bundleName: string;
+  bundleNote: string | undefined;
   abnPdfUrl: string | undefined;
-  orders: (LabOrderListPageDTO | ReflexLabDTO | PdfAttachmentDTO)[];
+  orderPdfUrl: string | undefined;
+  orders: (LabOrderListPageDTO | ReflexLabDTO)[];
 };
 export type LabOrderListPageDTOGrouped = {
   pendingActionOrResults: Record<string, orderBundleDTO>;
@@ -244,10 +273,17 @@ export enum LabType {
   // do not change the following values as they are linked to LAB_DR_TYPE_TAG which is defined in oystehr
   unsolicited = 'unsolicited', // external but has less fhir resources available since it did not originate from ottehr
   reflex = 'reflex', // external but has less fhir resources available since it did not originate from ottehr
-  pdfAttachment = 'pdfAttachment', // external but has less fhir resources available since it did not originate from ottehr
 }
+
+export const LabTypeDisplay: Record<LabType, string> = {
+  [LabType.external]: 'External',
+  [LabType.inHouse]: 'In-House',
+  [LabType.unsolicited]: 'Unsolicited',
+  [LabType.reflex]: 'Reflex',
+};
+
 /**
- * 'unsolicited', 'reflex', 'pdfAttachment'
+ * 'unsolicited', 'reflex'
  */
 export type LabDrTypeTagCode = (typeof LAB_DR_TYPE_TAG.code)[keyof typeof LAB_DR_TYPE_TAG.code];
 
@@ -264,7 +300,7 @@ export type SubmitLabOrderInput = {
 
 export type SubmitLabOrderOutput = {
   orderPdfUrls: string[]; // if any abn was generated its presigned url will also be included
-  failedOrdersByOrderNumber?: string[];
+  failedOrdersByOrderNumber?: { [orderNumber: string]: string };
 };
 
 export type CreateLabCoverageInfo = { coverageName: string; coverageId: string; isPrimary: boolean };
@@ -285,34 +321,47 @@ type SelfPayResource = {
   type: LabPaymentMethod.SelfPay;
   coverage?: Coverage;
 };
-export type PaymentResources = InsurancePaymentResource | ClientBillResource | SelfPayResource;
+type WorkersCompResource = {
+  type: LabPaymentMethod.WorkersComp;
+  coverageAndOrgs: CoverageOrgRank[];
+};
+export type PaymentResources = InsurancePaymentResource | ClientBillResource | SelfPayResource | WorkersCompResource;
 
 export enum LabPaymentMethod {
   Insurance = 'insurance',
   SelfPay = 'selfPay',
   ClientBill = 'clientBill',
+  WorkersComp = 'workersComp',
 }
-export type CreateLabPaymentMethod =
-  | LabPaymentMethod.Insurance
-  | LabPaymentMethod.SelfPay
-  | LabPaymentMethod.ClientBill;
+
+export const CreateLabPaymentMethodSchema = z.enum([
+  LabPaymentMethod.Insurance,
+  LabPaymentMethod.SelfPay,
+  LabPaymentMethod.ClientBill,
+  LabPaymentMethod.WorkersComp,
+]);
+
+export type CreateLabPaymentMethod = z.infer<typeof CreateLabPaymentMethodSchema>;
 
 export type CreateLabOrderParameters = {
   dx: DiagnosisDTO[];
   encounter: Encounter;
-  orderableItem: OrderableItemSearchResult;
+  orderableItems: OrderableItemSearchResult[];
   psc: boolean;
   orderingLocation: ModifiedOrderingLocation;
   selectedPaymentMethod: CreateLabPaymentMethod;
+  clinicalInfoNoteByUser?: string;
+  isStat: boolean;
 };
 
 export type CreateLabOrderZambdaOutput = Record<string, never>;
 
 export type GetCreateLabOrderResources = {
   patientId?: string;
+  encounterId?: string;
   search?: string;
-  selectedOfficeId?: string;
   labOrgIdsString?: string;
+  selectedLabSet?: ExternalLabSetDTO;
 };
 
 export type ModifiedOrderingLocation = {
@@ -321,6 +370,8 @@ export type ModifiedOrderingLocation = {
   enabledLabs: {
     accountNumber: string;
     labOrgRef: string;
+    labGuid?: string;
+    labName?: string;
   }[];
 };
 
@@ -332,6 +383,9 @@ export type ExternalLabOrderingLocations = {
 export type LabOrderResourcesRes = {
   coverages?: CreateLabCoverageInfo[];
   labs: OrderableItemSearchResult[];
+  appointmentIsWorkersComp: boolean;
+  cptCodesToAddPerEncounter?: CPTCodeOption[]; // does not apply to psc orders and only once per encounter
+  labSets: LabSetDTO[] | undefined;
 } & ExternalLabOrderingLocations;
 
 export type PatientLabItem = {
@@ -346,6 +400,8 @@ export const LAB_ORDER_UPDATE_RESOURCES_EVENTS = {
   cancelUnsolicitedResultTask: 'cancelUnsolicitedResultTask', // match or review tasks
   matchUnsolicitedResult: 'matchUnsolicitedResult',
   rejectedAbn: 'rejectedAbn',
+  addOrderLevelNote: 'addOrderLevelNote',
+  updateOrderLevelNote: 'updateOrderLevelNote',
 } as const;
 
 export type TaskReviewedParameters = {
@@ -370,6 +426,7 @@ export type SaveOrderCollectionData = {
   serviceRequestId: string;
   data: DynamicAOEInput;
   specimenCollectionDates?: SpecimenCollectionDateConfig;
+  userTimezone: string;
 };
 
 export type CancelMatchUnsolicitedResultTask = {
@@ -391,46 +448,62 @@ export type UpdateLabOrderResourcesInput =
   | (SaveOrderCollectionData & { event: typeof LAB_ORDER_UPDATE_RESOURCES_EVENTS.saveOrderCollectionData })
   | CancelMatchUnsolicitedResultTask
   | FinalizeUnsolicitedResultMatch
-  | { serviceRequestId: string; event: typeof LAB_ORDER_UPDATE_RESOURCES_EVENTS.rejectedAbn };
+  | { serviceRequestId: string; event: typeof LAB_ORDER_UPDATE_RESOURCES_EVENTS.rejectedAbn }
+  | {
+      requisitionNumber: string;
+      note: string;
+      event:
+        | typeof LAB_ORDER_UPDATE_RESOURCES_EVENTS.addOrderLevelNote
+        | typeof LAB_ORDER_UPDATE_RESOURCES_EVENTS.updateOrderLevelNote;
+    };
 
 export type DeleteLabOrderZambdaInput = {
   serviceRequestId: string;
 };
 
 export type DeleteLabOrderZambdaOutput = Record<string, never>;
-export interface LabelConfig {
-  heightInches: number;
-  widthInches: number;
-  marginTopInches: number;
-  marginBottomInches: number;
-  marginLeftInches: number;
-  marginRightInches: number;
-  printerDPI: number;
-}
+
 export interface GetLabelPdfParameters {
   contextRelatedReference: Reference;
   searchParams: { name: string; value: string }[];
 }
-export interface LabDocument {
-  type: 'abn' | 'lab-generated-result';
-  documentReference: DocumentReference;
-  presignedURL: string;
+export interface LabDocumentByRequisition {
+  [requisitionNumber: string]: LabDocument;
 }
-export interface LabelPdf {
-  documentReference: DocumentReference;
-  presignedURL: string;
+export enum LabDocumentType {
+  labGeneratedResult = 'lab-generated-result',
+  ottehrGeneratedResult = 'ottehr-generated-result',
+  abn = 'abn',
+  orderPdf = 'order-pdf',
+  label = 'label',
 }
-
-export type LabOrderPDF = {
-  presignedURL: string;
-  serviceRequestId: string;
+export interface LabDocumentBase {
   docRefId: string;
-};
-
-export type LabResultPDF = {
   presignedURL: string;
-  diagnosticReportId: string;
-};
+}
+export interface LabDocumentRelatedToDiagnosticReport extends LabDocumentBase {
+  type: LabDocumentType.ottehrGeneratedResult | LabDocumentType.labGeneratedResult;
+  diagnosticReportIds: string[]; // lab generated results are one doc ref to many diagnostic reports
+}
+export interface LabDocumentRelatedToServiceRequest extends LabDocumentBase {
+  type: LabDocumentType.abn | LabDocumentType.orderPdf;
+  serviceRequestIds: string[]; // one order pdf doc ref to many service requests
+}
+
+export type LabDocument = LabDocumentRelatedToDiagnosticReport | LabDocumentRelatedToServiceRequest | LabelPdf;
+
+export interface ExternalLabDocuments {
+  labelPDF: LabelPdf | undefined; // only ever returned for the detail page atm
+  labGeneratedResults: LabDocumentRelatedToDiagnosticReport[] | undefined; // only ever returned for the detail page atm
+  resultPDFs: LabDocumentRelatedToDiagnosticReport[] | undefined; // only ever returned for the detail page atm
+  orderPDFsByRequisitionNumber: LabDocumentByRequisition | undefined;
+  abnPDFsByRequisitionNumber: LabDocumentByRequisition | undefined;
+}
+
+export interface ExternalLabCommunications {
+  orderLevelNotesByUser: Communication[];
+  clinicalInfoNotesByUser: Communication[];
+}
 
 export enum UnsolicitedResultsRequestType {
   UNSOLICITED_RESULTS_ICON = 'unsolicited-results-icon',
@@ -537,3 +610,53 @@ export type LabsTableColumn =
   | 'status'
   | 'detail'
   | 'actions';
+
+export interface ExternalLabsLabelContent {
+  patientLastName: string;
+  patientFirstName: string;
+  patientId: string;
+  patientDateOfBirth: DateTime | undefined;
+  sampleCollectionDateAndTimezone: { sampleCollectionDate: DateTime; timezone: string | undefined } | undefined;
+  accountNumber: string; // this is the lab provided account number. Same one used to submit the order
+  orderNumber: string; // number generated by oystehr submit labs on order submit
+}
+
+export interface ExternalLabsLabelConfig {
+  labelConfig: LabelConfig;
+  content: ExternalLabsLabelContent;
+  type: 'external-lab';
+}
+// ADMIN GET LAB SET API TYPES
+export type AdminGetLabSetListOutput = {
+  labSetDTO: LabSetDTO[];
+};
+
+export type AdminGetLabSetDetailInput = {
+  labSetId: string;
+};
+export type AdminGetLabSetDetailOutput = {
+  labSetDTO: LabSetDTO;
+};
+
+// ADMIN ADD LAB SET API TYPES
+export type AdminAddLabSetInput = {
+  labSetFormInput: LabSetDTO;
+};
+export type AdminAddLabSetOutput = {
+  labSetId: string;
+};
+
+// ADMIN UPDATE LAB SET API TYPES
+export type AdminUpdateLabSetStatus = {
+  updateType: 'toggle-status';
+  data: {
+    labSetId: string;
+  };
+};
+
+export type AdminEditLabSet = {
+  updateType: 'edit';
+  data: LabSetDTO;
+};
+
+export type AdminUpdateLabSetInput = AdminEditLabSet | AdminUpdateLabSetStatus;

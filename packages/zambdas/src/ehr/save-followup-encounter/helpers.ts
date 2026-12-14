@@ -2,12 +2,14 @@ import Oystehr from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
 import { CodeableConcept, Coding, Encounter, EncounterParticipant, Location, Reference } from 'fhir/r4b';
 import {
+  buildFollowupEncounterType,
   FOLLOWUP_SYSTEMS,
   FollowupReason,
   formatFhirEncounterToPatientFollowupDetails,
-  PatientFollowupDetails,
-  PRACTITIONER_CODINGS,
-} from 'utils';
+} from 'utils/lib/fhir/encounter';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { PatientFollowupDetails } from 'utils/lib/types/api/encounter.types';
+import { PRACTITIONER_CODINGS } from 'utils/lib/types/data/appointments/appointments.types';
 
 export async function createEncounterResource(
   encounterDetails: PatientFollowupDetails,
@@ -28,7 +30,7 @@ export async function createEncounterResource(
       start: encounterDetails.start,
       end: encounterDetails?.end,
     },
-    type: createEncounterType(encounterDetails.followupType),
+    type: buildFollowupEncounterType(encounterDetails.followupSubtype || 'annotation', encounterDetails.followupType),
   };
 
   if (encounterDetails.location) {
@@ -109,7 +111,7 @@ export async function updateEncounterResource(
 
   const curFhirEncounter = fhirResources.find((resource) => resource.resourceType === 'Encounter') as Encounter;
   const curFhirLocation = fhirResources.find((resource) => resource.resourceType === 'Location') as Location;
-  const patientId = curFhirEncounter?.subject?.reference?.split('/')[1];
+  const patientId = getIdFromReference(curFhirEncounter?.subject?.reference);
   if (!curFhirEncounter || !patientId)
     throw new Error('Could not find the encounter or patient id when updating the follow up encounter');
   const curEncounterDetails = formatFhirEncounterToPatientFollowupDetails(curFhirEncounter, patientId, curFhirLocation);
@@ -140,7 +142,10 @@ export async function updateEncounterResource(
     operations.push({
       op: 'replace',
       path: '/type',
-      value: createEncounterType(encounterDetails.followupType),
+      value: buildFollowupEncounterType(
+        encounterDetails.followupSubtype || 'annotation',
+        encounterDetails.followupType
+      ),
     });
   }
 
@@ -321,21 +326,6 @@ export async function updateEncounterResource(
     return curFhirEncounter;
   }
 }
-
-const createEncounterType = (type: string): Encounter['type'] => {
-  return [
-    {
-      coding: [
-        {
-          system: FOLLOWUP_SYSTEMS.type.url,
-          code: FOLLOWUP_SYSTEMS.type.code,
-          display: type,
-        },
-      ],
-      text: type,
-    },
-  ];
-};
 
 const createEncounterReasonCode = (reason: FollowupReason, otherReason?: string): Encounter['reasonCode'] => {
   return [

@@ -1,7 +1,6 @@
 import { otherColors } from '@ehrTheme/colors';
 import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
 import InfoIcon from '@mui/icons-material/InfoOutlined';
-import { LoadingButton } from '@mui/lab';
 import { Box, Button, Divider, Stack, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
@@ -9,7 +8,7 @@ import { FC } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GET_TASKS_KEY } from 'src/features/visits/in-person/hooks/useTasks';
 import { useCancelMatchUnsolicitedResultTask } from 'src/features/visits/shared/stores/appointment/appointment.queries';
-import { ExternalLabsStatus, LAB_ORDER_UPDATE_RESOURCES_EVENTS } from 'utils';
+import { ExternalLabsStatus, LAB_ORDER_UPDATE_RESOURCES_EVENTS } from 'utils/lib/types/data/labs/labs.types';
 
 interface FinalCardViewProps {
   isUnsolicited: boolean;
@@ -18,7 +17,7 @@ interface FinalCardViewProps {
   onMarkAsReviewed: () => void;
   loading: boolean;
   taskId?: string; // only for unsolicited
-  labGeneratedResultUrl?: string;
+  labGeneratedResultUrls?: string[];
 }
 
 export const FinalCardView: FC<FinalCardViewProps> = ({
@@ -28,7 +27,7 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
   onMarkAsReviewed,
   loading,
   taskId,
-  labGeneratedResultUrl,
+  labGeneratedResultUrls,
 }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -41,7 +40,7 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
 
   // todo later, this function is pretty much duplicated from /external-labs/pages/UnsolicitedResultsMatch.tsx
   // we should deduplicate
-  const handleReject = (): void => {
+  const handleRejectUnsolicitedResult = (): void => {
     if (taskId) {
       cancelTask(
         {
@@ -50,10 +49,10 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
         },
         {
           onSuccess: async () => {
-            await queryClient.invalidateQueries({
-              queryKey: [GET_TASKS_KEY],
-              exact: false,
-            });
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: [GET_TASKS_KEY], exact: false }),
+              queryClient.invalidateQueries({ queryKey: ['get unsolicited results resources'], exact: false }),
+            ]);
             navigate('/tasks');
           },
           onError: (error) => {
@@ -108,11 +107,11 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
         >
           View Results
         </Button>
-        {labGeneratedResultUrl && (
+        {labGeneratedResultUrls && (
           <Button
             variant="outlined"
             startIcon={<BiotechOutlinedIcon />}
-            onClick={() => openPdf(labGeneratedResultUrl)}
+            onClick={async () => await Promise.all(labGeneratedResultUrls.map((pdfUrl) => openPdf(pdfUrl)))}
             sx={{ borderRadius: '50px', textTransform: 'none', ml: '8px' }}
           >
             View Lab Generated Results
@@ -138,7 +137,7 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
             </Box>
 
             {isUnsolicited && (
-              <LoadingButton
+              <Button
                 loading={isCancelling}
                 variant="outlined"
                 sx={{
@@ -152,13 +151,13 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
                 }}
                 color="error"
                 size={'medium'}
-                onClick={handleReject}
+                onClick={handleRejectUnsolicitedResult}
               >
                 Reject
-              </LoadingButton>
+              </Button>
             )}
 
-            <LoadingButton
+            <Button
               loading={loading}
               variant="contained"
               onClick={onMarkAsReviewed}
@@ -169,7 +168,7 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
               color="primary"
             >
               {isUnsolicited ? 'Mark as Reviewed & Accept' : 'Mark as Reviewed'}
-            </LoadingButton>
+            </Button>
           </Box>
         </>
       ) : null}

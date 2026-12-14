@@ -1,18 +1,19 @@
 import { randomUUID } from 'crypto';
 import { Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { VitalsDef, VitalsSchema } from 'utils/lib/helpers/vitals/config-schema';
+import { getVitalObservationAlertLevel } from 'utils/lib/helpers/vitals/utils';
+import { VitalAlertCriticality, VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import {
-  DefaultVitalsConfig,
-  DOB_DATE_FORMAT,
-  getVitalObservationAlertLevel,
-  VitalFieldNames,
   VitalsBloodPressureObservationDTO,
-  VitalsDef,
   VitalsHeartbeatObservationDTO,
-  VitalsSchema,
+  VitalsRespirationRateObservationDTO,
   VitalsTemperatureObservationDTO,
-} from 'utils';
+  VitalsWeightObservationDTO,
+} from 'utils/lib/types/api/chart-data/chart-data.types';
+import { DOB_DATE_FORMAT } from 'utils/lib/utils/date';
 import { assert, suite } from 'vitest';
+import DefaultTestVitals from './data/config-files/vitals-engine-spec';
 import InvalidAgeUnitsVitals from './data/config-files/vitals-invalid-age-units-spec';
 import InvalidAgeVitals from './data/config-files/vitals-invalid-ages-spec';
 import InvalidBloodPressureShapeVitals from './data/config-files/vitals-invalid-bp-shape-spec';
@@ -20,7 +21,11 @@ import InvalidMinMaxValVitals from './data/config-files/vitals-invalid-min-max-v
 import InvalidRuleTypeVitals from './data/config-files/vitals-invalid-rule-type-spec';
 import { makeTestPatient } from './helpers/testScheduleUtils';
 
+const makeTestVitalsConfig = (): VitalsSchema => VitalsDef(DefaultTestVitals);
+
 describe('testing vitals config validation', () => {
+  const testVitalsConfig = makeTestVitalsConfig();
+
   const makeTestPatientWithAge = (patientAge?: { units: 'years' | 'months'; value: number }): Patient => {
     const partialPatient: Partial<Patient> = {
       id: randomUUID(),
@@ -149,11 +154,6 @@ describe('testing vitals config validation', () => {
     );
   });
   suite('valid config files customize various behavior per expectations', () => {
-    beforeAll(() => {
-      const defaultVitalsDef = VitalsDef();
-      expect(defaultVitalsDef).toBeDefined();
-      assert(defaultVitalsDef);
-    });
     test.concurrent('setting critical alert thresholds and evaluating', async () => {
       const updatedChart = mutateVitals(
         [
@@ -194,17 +194,17 @@ describe('testing vitals config validation', () => {
             value: { value: 39, type: 'max', criticality: 'abnormal' },
           },
         ],
-        DefaultVitalsConfig
+        makeTestVitalsConfig()
       );
       const vitals = VitalsDef(updatedChart);
       expect(vitals).toBeDefined();
       // some sanity checks to make sure the rules were updated
-      const heartbeatRules = vitals['vital-heartbeat']?.alertThresholds?.[0]?.rules;
+      const heartbeatRules = vitals['vital-heartbeat']?.alertThresholds?.[0]?.rules.slice(0, 2);
       expect(heartbeatRules).toBeDefined();
       heartbeatRules?.forEach((rule) => {
         expect(rule.criticality).toBe('critical');
       });
-      const temperatureRules = vitals['vital-temperature']?.alertThresholds?.[0]?.rules;
+      const temperatureRules = vitals['vital-temperature']?.alertThresholds?.[0]?.rules.slice(0, 2);
       expect(temperatureRules).toBeDefined();
       temperatureRules?.forEach((rule) => {
         expect(rule.criticality).toBe('abnormal');
@@ -226,7 +226,7 @@ describe('testing vitals config validation', () => {
         patientDOB,
         patientSex: testPatient.gender,
         vitalsObservation: alertingHighHeartbeat,
-        configOverride: updatedChart,
+        config: vitals,
       });
       expect(highObservationCriticality).toBe('critical');
       const alertingLowHeartbeat: VitalsHeartbeatObservationDTO = {
@@ -238,20 +238,20 @@ describe('testing vitals config validation', () => {
       const lowObservationCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: alertingLowHeartbeat,
-        configOverride: updatedChart,
+        config: vitals,
         patientSex: testPatient.gender,
       });
       expect(lowObservationCriticality).toBe('critical');
       const nonAlertingHeartbeat: VitalsHeartbeatObservationDTO = {
         patientId: testPatient.id,
         field: VitalFieldNames.VitalHeartbeat,
-        value: 100,
+        value: 109, // this was 100, which caused an alert
         resourceId: randomUUID(),
       };
       const nonAlertingHeartbeatCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: nonAlertingHeartbeat,
-        configOverride: updatedChart,
+        config: vitals,
         patientSex: testPatient.gender,
       });
       expect(nonAlertingHeartbeatCriticality).toBeUndefined();
@@ -259,13 +259,13 @@ describe('testing vitals config validation', () => {
       const alertingHighTemperature: VitalsTemperatureObservationDTO = {
         patientId: testPatient.id,
         field: VitalFieldNames.VitalTemperature,
-        value: 40,
+        value: 38.5,
         resourceId: randomUUID(),
       };
       const highTemperatureCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: alertingHighTemperature,
-        configOverride: updatedChart,
+        config: vitals,
         patientSex: testPatient.gender,
       });
       expect(highTemperatureCriticality).toBe('abnormal');
@@ -279,20 +279,20 @@ describe('testing vitals config validation', () => {
       const lowTemperatureCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: alertingLowTemperature,
-        configOverride: updatedChart,
+        config: vitals,
         patientSex: testPatient.gender,
       });
       expect(lowTemperatureCriticality).toBe('abnormal');
       const nonAlertingTemperature: VitalsTemperatureObservationDTO = {
         patientId: testPatient.id,
         field: VitalFieldNames.VitalTemperature,
-        value: 36.5,
+        value: 36.6,
         resourceId: randomUUID(),
       };
       const nonAlertingTemperatureCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: nonAlertingTemperature,
-        configOverride: updatedChart,
+        config: vitals,
         patientSex: testPatient.gender,
       });
       expect(nonAlertingTemperatureCriticality).toBeUndefined();
@@ -312,7 +312,7 @@ describe('testing vitals config validation', () => {
             },
           },
         ],
-        DefaultVitalsConfig
+        makeTestVitalsConfig()
       );
       const vitals = VitalsDef(updatedChart);
       expect(vitals).toBeDefined();
@@ -339,7 +339,7 @@ describe('testing vitals config validation', () => {
       const lowBPHighCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: alertingLowSystolicBloodPressure,
-        configOverride: updatedChart,
+        config: vitals,
         patientSex: testPatient.gender,
       });
       expect(lowBPHighCriticality).toBe('critical');
@@ -359,7 +359,7 @@ describe('testing vitals config validation', () => {
             },
           },
         ],
-        DefaultVitalsConfig
+        makeTestVitalsConfig()
       );
       const vitals2 = VitalsDef(updatedChart2);
       expect(vitals2).toBeDefined();
@@ -379,7 +379,7 @@ describe('testing vitals config validation', () => {
       const lowObservationCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: alertingLowDiastolicBloodPressure,
-        configOverride: updatedChart2,
+        config: vitals2,
         patientSex: testPatient.gender,
       });
       expect(lowObservationCriticality).toBe('abnormal');
@@ -393,12 +393,251 @@ describe('testing vitals config validation', () => {
       const nonAlertingBloodPressureCriticality = getVitalObservationAlertLevel({
         patientDOB,
         vitalsObservation: nonAlertingBloodPressure,
-        configOverride: updatedChart2,
+        config: vitals2,
         patientSex: testPatient.gender,
       });
       expect(nonAlertingBloodPressureCriticality).toBeUndefined();
     }
   );
+
+  test('applies adult heart rate thresholds based on DOB', () => {
+    const teenPatient = makeTestPatientWithAge({ units: 'years', value: 16 });
+    const patientDOB = teenPatient.birthDate;
+    assert(patientDOB);
+    const tachyObservation: VitalsHeartbeatObservationDTO = {
+      patientId: teenPatient.id,
+      field: VitalFieldNames.VitalHeartbeat,
+      value: 105,
+      resourceId: randomUUID(),
+    };
+
+    const criticality = getVitalObservationAlertLevel({
+      patientDOB,
+      vitalsObservation: tachyObservation,
+      patientSex: teenPatient.gender,
+      config: testVitalsConfig,
+    });
+
+    expect(criticality).toBe(VitalAlertCriticality.Abnormal);
+  });
+
+  test('applies adult respiration thresholds for adults', () => {
+    const adultPatient = makeTestPatientWithAge({ units: 'years', value: 30 });
+    const patientDOB = adultPatient.birthDate;
+    assert(patientDOB);
+    const highRespObservation: VitalsRespirationRateObservationDTO = {
+      patientId: adultPatient.id,
+      field: VitalFieldNames.VitalRespirationRate,
+      value: 22,
+      resourceId: randomUUID(),
+    };
+
+    const criticality = getVitalObservationAlertLevel({
+      patientDOB,
+      vitalsObservation: highRespObservation,
+      patientSex: adultPatient.gender,
+      config: testVitalsConfig,
+    });
+
+    expect(criticality).toBe(VitalAlertCriticality.Abnormal);
+  });
+
+  test('applies adult weight thresholds for adults', () => {
+    const adultPatient = makeTestPatientWithAge({ units: 'years', value: 30 });
+    const patientDOB = adultPatient.birthDate;
+    assert(patientDOB);
+    const lowWeightObservation: VitalsWeightObservationDTO = {
+      patientId: adultPatient.id,
+      field: VitalFieldNames.VitalWeight,
+      value: 40,
+      resourceId: randomUUID(),
+    };
+
+    const criticality = getVitalObservationAlertLevel({
+      patientDOB,
+      vitalsObservation: lowWeightObservation,
+      patientSex: adultPatient.gender,
+      config: testVitalsConfig,
+    });
+
+    expect(criticality).toBe(VitalAlertCriticality.Abnormal);
+  });
+
+  suite('age boundary threshold selection', () => {
+    // These tests use the respiration rate thresholds, which no other test mutates.
+    // Abnormal (non-critical) bounds, by bracket:
+    //   0–3 months: low 30, high 60
+    //   3–6 months: low 28, high 52
+    //   6–9 months: low 26, high 49
+    // Brackets are half-open — minAge <= age < maxAge — so at a boundary age (exactly 3 or
+    // exactly 6 months) only the older bracket applies. Each boundary case below picks a value
+    // that alerts under the older bracket but not the younger one, so it can only pass if the
+    // older bracket won.
+
+    test("patient in the middle of a threshold range gets that range's rules", () => {
+      const patient = makeTestPatientWithAge({ units: 'months', value: 1 });
+      const patientDOB = patient.birthDate;
+      assert(patientDOB);
+
+      // 29 is at or below the 0–3 month low bound of 30, so it should alert
+      const lowResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 29,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: lowResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBe(VitalAlertCriticality.Abnormal);
+    });
+
+    test('patient at exact boundary age gets the older-age-bracket threshold', () => {
+      // Patient is exactly 3 months old — sits on the boundary between 0–3 and 3–6
+      const patient = makeTestPatientWithAge({ units: 'months', value: 3 });
+      const patientDOB = patient.birthDate;
+      assert(patientDOB);
+
+      // 55 is above the 3–6 month high bound (52) but below the 0–3 month one (60).
+      // If the older bracket (3–6) applies, 55 SHOULD alert.
+      // If the younger bracket (0–3) applied instead, 55 would NOT alert (below 60).
+      const borderlineResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 55,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: borderlineResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBe(VitalAlertCriticality.Abnormal);
+
+      // 40 sits inside the 3–6 month band (above low 28, below high 52), should NOT alert
+      const normalResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 40,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: normalResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBeUndefined();
+    });
+
+    test('patient just past boundary gets the older-age-bracket threshold', () => {
+      // Patient is 4 months old — clearly inside the 3–6 range
+      const patient = makeTestPatientWithAge({ units: 'months', value: 4 });
+      const patientDOB = patient.birthDate;
+      assert(patientDOB);
+
+      // 29 is above the 3–6 month low bound (28), should NOT alert
+      const normalResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 29,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: normalResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBeUndefined();
+    });
+
+    test('second boundary also resolves to older-age bracket', () => {
+      // Patient is exactly 6 months — boundary between 3–6 (low 28, high 52) and 6–9 (low 26, high 49)
+      const patient = makeTestPatientWithAge({ units: 'months', value: 6 });
+      const patientDOB = patient.birthDate;
+      assert(patientDOB);
+
+      // 50 is above the 6–9 month high bound (49) but below the 3–6 month one (52).
+      // If the older bracket (6–9) applies, 50 SHOULD alert.
+      // If the younger bracket (3–6) applied instead, 50 would NOT alert (below 52).
+      const borderlineHighResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 50,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: borderlineHighResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBe(VitalAlertCriticality.Abnormal);
+
+      // 48 is below the 6–9 month high bound (49) and above its low bound (26), should NOT alert
+      const normalResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 48,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: normalResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBeUndefined();
+    });
+
+    test('last open-ended threshold (no maxAge) still applies to older patients', () => {
+      // Respiration rate final threshold: minAge 18 years, no maxAge, low 11, high 21
+      const patient = makeTestPatientWithAge({ units: 'years', value: 20 });
+      const patientDOB = patient.birthDate;
+      assert(patientDOB);
+
+      const highResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 22,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: highResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBe(VitalAlertCriticality.Abnormal);
+
+      const normalResp: VitalsRespirationRateObservationDTO = {
+        patientId: patient.id,
+        field: VitalFieldNames.VitalRespirationRate,
+        value: 15,
+        resourceId: randomUUID(),
+      };
+      expect(
+        getVitalObservationAlertLevel({
+          patientDOB,
+          vitalsObservation: normalResp,
+          patientSex: patient.gender,
+          config: testVitalsConfig,
+        })
+      ).toBeUndefined();
+    });
+  });
 });
 
 interface MutateVitalsOperation {

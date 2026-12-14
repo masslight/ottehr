@@ -13,38 +13,37 @@ import {
   Schedule,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { getConsentAndRelatedDocRefsForAppointment } from 'utils/lib/fhir/appointments';
+import { isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
+import { getAttestedConsentFromEncounter } from 'utils/lib/fhir/helpers';
+import { getEmailForIndividual, getFullestAvailableName } from 'utils/lib/fhir/patient';
+import { selectIntakeQuestionnaireResponse } from 'utils/lib/fhir/questionnaires';
+import { getNameFromScheduleResource } from 'utils/lib/helpers/helpers';
+import { Secrets } from 'utils/lib/secrets';
+import { ScheduleOwnerFhirResource } from 'utils/lib/types/api/schedules';
+import { PersistedFhirResource, Timezone } from 'utils/lib/types/common';
+import { TIMEZONES } from 'utils/lib/types/constants';
+import { flattenQuestionnaireAnswers } from 'utils/lib/types/data/paperwork/paperwork.types';
+import { StandaloneFormDTO } from 'utils/lib/types/data/practice-managed-questionnaires/practice-managed-questionnaire.types';
+import { ConsentDetails, EHRVisitDetails } from 'utils/lib/types/data/visit-details.types';
 import {
-  ConsentDetails,
-  DISPLAY_DATE_FORMAT,
-  EHRVisitDetails,
   FHIR_RESOURCE_NOT_FOUND,
-  flattenQuestionnaireAnswers,
-  getAttestedConsentFromEncounter,
-  getConsentAndRelatedDocRefsForAppointment,
-  getEmailForIndividual,
-  getFullestAvailableName,
-  getNameFromScheduleResource,
-  getSecret,
-  getTimezone,
   INVALID_RESOURCE_ID_ERROR,
-  isValidUUID,
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
-  PersistedFhirResource,
-  ScheduleOwnerFhirResource,
-  Secrets,
-  SecretsKeys,
-  selectIntakeQuestionnaireResponse,
-  Timezone,
-  TIMEZONES,
-} from 'utils';
+} from 'utils/lib/types/errors';
+import { DISPLAY_DATE_FORMAT } from 'utils/lib/utils/dateUtils';
+import { getLocalDateOfService, getTimezone } from 'utils/lib/utils/scheduleUtils';
+import { isValidUUID } from 'utils/lib/validation/helper';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
 import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  topLevelCatch,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+  getIntakePaperworkFlowForms,
+  getStandaloneForms,
+  makeQuestionnaireLoader,
+} from '../../../shared/practice-forms';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 import { getAccountAndCoverageResourcesForPatient } from '../../shared/harvest';
 
 const ZAMBDA_NAME = 'get-visit-details';
@@ -52,34 +51,38 @@ const ZAMBDA_NAME = 'get-visit-details';
 let m2mToken: string;
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  try {
-    console.group('validateRequestParameters');
-    const validatedParameters = validateRequestParameters(input);
-    console.groupEnd();
-    console.debug('validateRequestParameters success', JSON.stringify(validatedParameters));
-    const { secrets } = validatedParameters;
-    m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-    const oystehr = createOystehrClient(m2mToken, secrets);
+  console.group('validateRequestParameters');
+  const validatedParameters = validateRequestParameters(input);
+  console.groupEnd();
+  const { secrets } = validatedParameters;
+  m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-    const effectInput = await complexValidation(validatedParameters, oystehr);
-    console.debug('complexValidation success', JSON.stringify(effectInput));
+  const effectInput = await complexValidation(validatedParameters, oystehr, secrets);
 
-    const resources = performEffect(effectInput);
+  const resources = performEffect(effectInput);
 
-    return {
-      statusCode: 200,
-      body: JSON.stringify(resources),
-    };
-  } catch (error: any) {
-    console.log('Error: ', JSON.stringify(error.message));
-    const ENVIRONMENT = getSecret(SecretsKeys.ENVIRONMENT, input.secrets);
-    return topLevelCatch(ZAMBDA_NAME, error, ENVIRONMENT);
-  }
+  return {
+    statusCode: 200,
+    body: JSON.stringify(resources),
+  };
 });
 
 const performEffect = (input: EffectInput): EHRVisitDetails => {
-  const { appointment, patient, encounter, flags, consents, qr, location, schedule, scheduleOwner, guarantorResource } =
-    input;
+  const {
+    appointment,
+    patient,
+    encounter,
+    flags,
+    consents,
+    qr,
+    location,
+    schedule,
+    scheduleOwner,
+    guarantorResource,
+    standAloneForms,
+    intakePaperworkFlowForms,
+  } = input;
 
   const firstConsent = consents && consents.length > 0 ? consents[0] : undefined;
 
@@ -110,9 +113,12 @@ const performEffect = (input: EffectInput): EHRVisitDetails => {
     consentDetails: firstConsent ? makeConsentDetails(firstConsent, visitTimezone, qr) : null,
     qrId: qr.id,
     visitLocationId: location?.id,
+    dateOfService: appointment.start ? getLocalDateOfService(appointment.start, location) : undefined,
     responsiblePartyName,
     responsiblePartyEmail,
     consentIsAttested,
+    standAloneForms,
+    intakePaperworkFlowForms,
   };
 
   if (schedule) {
@@ -140,9 +146,11 @@ interface EffectInput {
   scheduleOwner?: ScheduleOwnerFhirResource;
   location?: Location;
   guarantorResource?: Patient | RelatedPerson | undefined;
+  standAloneForms?: StandaloneFormDTO[];
+  intakePaperworkFlowForms?: StandaloneFormDTO[];
 }
 
-const complexValidation = async (input: Input, oystehr: Oystehr): Promise<EffectInput> => {
+const complexValidation = async (input: Input, oystehr: Oystehr, secrets: Secrets | null): Promise<EffectInput> => {
   const { appointmentId } = input;
 
   const searchResults = (
@@ -179,7 +187,9 @@ const complexValidation = async (input: Input, oystehr: Oystehr): Promise<Effect
   ).unbundle();
   const appointment = searchResults.find((resource) => resource.resourceType === 'Appointment') as Appointment;
   const patient = searchResults.find((resource) => resource.resourceType === 'Patient') as Patient;
-  const encounter = searchResults.find((resource) => resource.resourceType === 'Encounter') as Encounter;
+  const encounter = searchResults.find(
+    (resource) => resource.resourceType === 'Encounter' && !isAnnotationFollowupEncounter(resource as Encounter)
+  ) as Encounter;
   const location = searchResults.find((resource) => resource.resourceType === 'Location') as Location | undefined;
   const flags = searchResults.filter((resource) => resource.resourceType === 'Flag') as Flag[];
   const qr = selectIntakeQuestionnaireResponse(searchResults) as PersistedFhirResource<QuestionnaireResponse>;
@@ -209,7 +219,8 @@ const complexValidation = async (input: Input, oystehr: Oystehr): Promise<Effect
     }
   }
 
-  const [docRefsAndConsents, accountResources] = await Promise.all([
+  const loadQuestionnaire = makeQuestionnaireLoader(oystehr);
+  const [docRefsAndConsents, accountResources, standAloneForms, intakePaperworkFlowForms] = await Promise.all([
     getConsentAndRelatedDocRefsForAppointment(
       {
         appointmentId,
@@ -218,6 +229,11 @@ const complexValidation = async (input: Input, oystehr: Oystehr): Promise<Effect
       oystehr
     ),
     getAccountAndCoverageResourcesForPatient(patient.id, oystehr),
+    getStandaloneForms(
+      searchResults.filter((r): r is QuestionnaireResponse => r.resourceType === 'QuestionnaireResponse'),
+      loadQuestionnaire
+    ),
+    getIntakePaperworkFlowForms(qr, loadQuestionnaire, secrets),
   ]);
   const { guarantorResource } = accountResources;
   return {
@@ -231,6 +247,8 @@ const complexValidation = async (input: Input, oystehr: Oystehr): Promise<Effect
     scheduleOwner,
     guarantorResource,
     ...docRefsAndConsents,
+    standAloneForms,
+    intakePaperworkFlowForms,
   };
 };
 
@@ -245,10 +263,6 @@ const makeConsentDetails = (
   const relationshipToPatient = flattenedPaperwork.find(
     (question) => question.linkId === 'consent-form-signer-relationship'
   )?.answer?.[0]?.valueString;
-
-  const ipAddress = questionnaireResponse?.extension?.find(
-    (e) => e.url === 'https://fhir.zapehr.com/r4/StructureDefinitions/ip-address'
-  )?.valueString;
 
   // todo: check if consent has contained signer data  https://github.com/masslight/ottehr/issues/4376
 
@@ -265,7 +279,6 @@ const makeConsentDetails = (
       fullName,
       relationshipToPatient,
       date,
-      ipAddress,
     };
   }
 
@@ -291,7 +304,6 @@ const validateRequestParameters = (input: ZambdaInput): Input => {
     throw new Error('user token unexpectedly missing');
   }
 
-  console.log('input', JSON.stringify(input, null, 2));
   const { secrets } = input;
   const { appointmentId } = JSON.parse(input.body);
 

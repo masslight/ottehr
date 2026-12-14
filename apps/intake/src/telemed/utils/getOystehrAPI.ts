@@ -1,7 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { useMemo } from 'react';
 import { useClient } from 'src/providers/intakeOysterClientProvider';
-import { getOystehrAPI } from 'ui-components';
+import { getOystehrAPI } from 'ui-components/lib/data/oystehrApi';
 
 const VITE_APP_IS_LOCAL = import.meta.env.VITE_APP_IS_LOCAL;
 
@@ -25,6 +25,8 @@ const makeOystehrAPI = (zambdaClient: Oystehr): ReturnType<typeof getOystehrAPI>
       getEligibilityZambdaID: 'get-eligibility',
       getVisitDetailsZambdaID: 'get-visit-details',
       getAnswerOptionsZambdaID: 'get-answer-options',
+      getPatientInsuranceOptionsZambdaID: 'get-patient-insurance-payers',
+      getAllInsuranceOptionsZambdaID: 'get-all-insurance-payers',
       getPaperworkZambdaID: 'get-paperwork',
       getPatientsZambdaID: 'telemed-get-patients',
       getPaymentMethodsZambdaID: 'payment-methods-list',

@@ -1,6 +1,8 @@
 import { BrowserContext, Page, test } from '@playwright/test';
 import { DateTime } from 'luxon';
-import { formatDOB } from 'utils';
+import { FRIENDLY_PATIENT_ID_SYSTEM_BASE } from 'utils/lib/fhir/constants';
+import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import { formatDOB } from 'utils/lib/utils/dateUtils';
 import {
   PATIENT_BIRTH_DATE_SHORT,
   PATIENT_BIRTHDAY,
@@ -19,9 +21,22 @@ import {
 import { expectPatientInformationPage, PatientInformationPage } from '../page/PatientInformationPage';
 import { expectPatientsPage } from '../page/PatientsPage';
 
+const patientSummary = PATIENT_RECORD_CONFIG.FormFields.patientSummary.items;
+
 // We may create new instances for the tests with mutable operations, and keep parallel tests isolated
 const PROCESS_ID = `patients.spec.ts-${DateTime.now().toMillis()}`;
 const resourceHandler = new ResourceHandler(PROCESS_ID);
+
+const getFriendlyPatientId = (): string => {
+  const system = `${FRIENDLY_PATIENT_ID_SYSTEM_BASE}/${process.env.PROJECT_ID}`;
+  const friendlyId = resourceHandler.patient.identifier?.find((ident) => ident.system === system)?.value;
+
+  if (!friendlyId) {
+    throw new Error('Friendly patient ID not found on test patient resource');
+  }
+
+  return friendlyId;
+};
 
 test.beforeAll(async () => {
   await resourceHandler.setResources({ skipPaperwork: true });
@@ -105,6 +120,17 @@ test.describe('Patient search', { tag: '@flaky' }, () => {
     await patientsPage.clickSearchButton();
     await patientsPage.verifyPatientPresent({
       email: PATIENT_EMAIL,
+    });
+  });
+
+  test('Search by PID', async ({ page }) => {
+    await page.goto('/patients');
+
+    const patientsPage = await expectPatientsPage(page);
+    await patientsPage.searchByPid(getFriendlyPatientId());
+    await patientsPage.clickSearchButton();
+    await patientsPage.verifyPatientPresent({
+      lastName: PATIENT_LAST_NAME,
     });
   });
 
@@ -209,16 +235,16 @@ test.describe('Patient header tests', () => {
 
   test('Check header info', async () => {
     const patientHeader = patientInformationPage.getPatientHeader();
-    await patientHeader.verifyHeaderPatientID('PID: ' + resourceHandler.patient.id);
+    await patientHeader.verifyHeaderPatientID('PID: ' + getFriendlyPatientId());
     await patientHeader.verifyHeaderPatientName(HEADER_PATIENT_NAME);
     await patientHeader.verifyHeaderPatientBirthSex(HEADER_PATIENT_GENDER);
     await patientHeader.verifyHeaderPatientBirthday(HEADER_PATIENT_BIRTHDAY);
   });
 
   test('Check patient info', async () => {
-    await patientInformationPage.verifyPatientLastName(PATIENT_LAST_NAME);
-    await patientInformationPage.verifyPatientFirstName(PATIENT_FIRST_NAME);
-    await patientInformationPage.verifyPatientDateOfBirth(PATIENT_BIRTH_DATE_SHORT);
-    await patientInformationPage.verifyPatientBirthSex(PATIENT_GENDER);
+    await patientInformationPage.verifyTextFieldValue(patientSummary.lastName.key, PATIENT_LAST_NAME);
+    await patientInformationPage.verifyTextFieldValue(patientSummary.firstName.key, PATIENT_FIRST_NAME);
+    await patientInformationPage.verifyDateFieldValue(patientSummary.birthDate.key, PATIENT_BIRTH_DATE_SHORT);
+    await patientInformationPage.verifySelectFieldValue(patientSummary.birthSex.key, PATIENT_GENDER);
   });
 });

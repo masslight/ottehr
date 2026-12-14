@@ -1,4 +1,4 @@
-import { Button, Grid, styled, Typography, useTheme } from '@mui/material';
+import { Button, GridLegacy as Grid, styled, Typography, useTheme } from '@mui/material';
 import { Slot } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 
@@ -44,9 +44,14 @@ export function SelectSlot({
         return (
           <Grid key={idx} item>
             <AppointmentSlotButton
-              sx={{ width: '110px', borderColor: theme.palette.divider, fontWeight: isSelected ? 700 : 400 }}
+              sx={{
+                width: '110px',
+                borderColor: theme.palette.divider,
+                fontWeight: isSelected ? 700 : 400,
+                bgcolor: isSelected ? theme.palette.primary.main : undefined,
+                color: isSelected ? theme.palette.primary.contrastText : theme.palette.text.primary,
+              }}
               variant={isSelected ? 'contained' : 'outlined'}
-              color="secondary"
               onClick={() => handleSlotSelected(slot)}
               className="time-button"
             >

@@ -1,4 +1,5 @@
-import { AppointmentType, ServiceMode } from 'utils';
+import { AppointmentType } from 'utils/lib/types/api/appointment.types';
+import { ServiceMode } from 'utils/lib/types/common';
 
 export const formatLabelValue = (
   value: string | undefined,
@@ -6,7 +7,8 @@ export const formatLabelValue = (
   keepPlaceholderIfValueFulfilled = false,
   emptyValuePlaceholder = 'N/A'
 ): string => {
-  const prefix = !value || (keepPlaceholderIfValueFulfilled && value) ? `${placeholder}: ` : '';
+  const shouldAddPrefix = !!placeholder && (!value || (keepPlaceholderIfValueFulfilled && value));
+  const prefix = shouldAddPrefix ? `${placeholder}: ` : '';
   return prefix + (value || emptyValuePlaceholder);
 };
 

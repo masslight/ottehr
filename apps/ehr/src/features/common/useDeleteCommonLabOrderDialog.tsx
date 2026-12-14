@@ -1,14 +1,8 @@
-import {
-  Box,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
-} from '@mui/material';
+import { Typography } from '@mui/material';
 import { ReactElement, useCallback, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { ExternalLabsStatus } from 'utils/lib/types/data/labs/labs.types';
 
 interface UseDeleteCommonLabOrderDialogProps {
   deleteOrder: ({
@@ -17,7 +11,7 @@ interface UseDeleteCommonLabOrderDialogProps {
   }: {
     serviceRequestId: string;
     testItemName: string;
-  }) => Promise<boolean>;
+  }) => Promise<{ success: boolean; errorMsg?: string }>;
   locales?: typeof defaultLocalesConstants;
 }
 
@@ -26,27 +20,39 @@ const defaultLocalesConstants = {
   failedToDeleteLabOrder: 'Failed to delete lab order',
   errorOccurredDuringDeletion: 'An error occurred during deletion',
   errorConfirmingDelete: 'Error confirming delete:',
-  deleteOrderDialogTitle: 'Delete Lab Order',
-  deleteOrderDialogContent: (testItemName: string) => (
+  deleteOrderDialogTitle: 'Delete lab order',
+  deleteOrderDialogContent: (testItemName: string, testItemStatus: ExternalLabsStatus | undefined) => (
     <>
       Are you sure you want to delete this order <strong>{testItemName}</strong>?
       <br />
       <br />
-      Deleting this order will also remove any additional associated diagnoses.
+      Any results associated with this order will also be deleted. Deleting this order will not remove any associated
+      diagnoses; please review the Assessment.
+      {testItemStatus && ['sent', 'received', 'reviewed'].includes(testItemStatus) && (
+        <>
+          <br />
+          <br />
+          <strong>{`This lab is already ${testItemStatus}. Are you sure you want to delete the electronic record of it?`}</strong>
+        </>
+      )}
+      <br />
+      <br />
+      <strong>This action is final and cannot be undone.</strong>
     </>
   ),
-  deleteOrderDialogKeepButton: 'Keep',
+  deleteOrderDialogKeepButton: 'Cancel',
   deleteOrderDialogDeleteButton: 'Delete Order',
-  deleteOrderDialogDeletingButton: 'Deleting Order...',
 };
 
 interface UseDeleteCommonLabOrderDialogResult {
   showDeleteLabOrderDialog: ({
     serviceRequestId,
     testItemName,
+    testItemStatus,
   }: {
     serviceRequestId: string;
     testItemName: string;
+    testItemStatus?: ExternalLabsStatus;
   }) => void;
   DeleteOrderDialog: ReactElement | null;
 }
@@ -60,13 +66,23 @@ export const useDeleteCommonLabOrderDialog = ({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [serviceRequestIdToDelete, setServiceRequestIdToDelete] = useState<string>('');
   const [testItemNameToDelete, setTestItemNameToDelete] = useState<string>('');
+  const [testItemToDeleteStatus, setTestItemToDeleteStatus] = useState<ExternalLabsStatus | undefined>(undefined);
 
   const showDeleteLabOrderDialog = useCallback(
-    ({ serviceRequestId, testItemName }: { serviceRequestId: string; testItemName: string }): void => {
+    ({
+      serviceRequestId,
+      testItemName,
+      testItemStatus,
+    }: {
+      serviceRequestId: string;
+      testItemName: string;
+      testItemStatus?: ExternalLabsStatus;
+    }): void => {
       setServiceRequestIdToDelete(serviceRequestId);
       setTestItemNameToDelete(testItemName);
       setIsDeleteDialogOpen(true);
       setDeleteError(null);
+      setTestItemToDeleteStatus(testItemStatus);
     },
     []
   );
@@ -85,15 +101,17 @@ export const useDeleteCommonLabOrderDialog = ({
     setIsDeleting(true);
 
     try {
-      const success = await deleteOrder({
+      const response = await deleteOrder({
         serviceRequestId: serviceRequestIdToDelete,
         testItemName: testItemNameToDelete,
       });
 
-      if (success) {
+      if (response.success) {
         setIsDeleteDialogOpen(false);
       } else {
-        setDeleteError(locales.failedToDeleteLabOrder);
+        let errorMsg = locales.failedToDeleteLabOrder;
+        if (response.errorMsg) errorMsg += `: ${response.errorMsg}`;
+        setDeleteError(errorMsg);
       }
     } catch (err) {
       console.error(locales.errorConfirmingDelete, err);
@@ -105,48 +123,27 @@ export const useDeleteCommonLabOrderDialog = ({
   }, [serviceRequestIdToDelete, testItemNameToDelete, deleteOrder, locales]);
 
   const DeleteOrderDialog = isDeleteDialogOpen ? (
-    <Dialog open={isDeleteDialogOpen} onClose={closeDeleteDialog} maxWidth="sm" fullWidth>
-      <form
-        style={{ padding: '10px' }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void confirmDeleteOrder();
-        }}
-      >
-        <DialogTitle variant="h5" color="primary.dark">
-          {locales.deleteOrderDialogTitle}
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText>{locales.deleteOrderDialogContent(testItemNameToDelete)}</DialogContentText>
-          {deleteError && (
-            <Box sx={{ mt: 2, color: 'error.main' }}>
-              <DialogContentText color="error">{deleteError}</DialogContentText>
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, width: '100%', display: 'flex', justifyContent: 'space-between' }}>
-          <Button
-            variant="outlined"
-            onClick={closeDeleteDialog}
-            color="primary"
-            disabled={isDeleting}
-            sx={{ borderRadius: '50px', textTransform: 'none' }}
-          >
-            {locales.deleteOrderDialogKeepButton}
-          </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            color="error"
-            disabled={isDeleting}
-            startIcon={isDeleting ? <CircularProgress size={16} color="inherit" /> : null}
-            sx={{ borderRadius: '50px', textTransform: 'none' }}
-          >
-            {isDeleting ? locales.deleteOrderDialogDeletingButton : locales.deleteOrderDialogDeleteButton}
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <AppDialog
+      variant="destructive"
+      data-testid={dataTestIds.commonLabOrder.deleteDialog}
+      open={isDeleteDialogOpen}
+      onClose={closeDeleteDialog}
+      title={locales.deleteOrderDialogTitle}
+      dismiss={{ label: locales.deleteOrderDialogKeepButton }}
+      primary={{
+        label: locales.deleteOrderDialogDeleteButton,
+        onClick: confirmDeleteOrder,
+        loading: isDeleting,
+        'data-testid': dataTestIds.commonLabOrder.deleteDialogButton,
+      }}
+    >
+      {locales.deleteOrderDialogContent(testItemNameToDelete, testItemToDeleteStatus)}
+      {deleteError && (
+        <Typography color="error" sx={{ mt: 2, fontSize: 'inherit' }}>
+          {deleteError}
+        </Typography>
+      )}
+    </AppDialog>
   ) : null;
 
   return {

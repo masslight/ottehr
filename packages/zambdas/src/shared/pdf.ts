@@ -3,9 +3,11 @@ import { remove as removeDiacritics } from 'diacritics';
 import { Patient } from 'fhir/r4b';
 import fs from 'fs';
 import { Color, PageSizes, PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from 'pdf-lib';
-import { ConsentSigner, formatDateTimeToLocaleString, getSecret, Secrets } from 'utils';
+import { getSecret, Secrets } from 'utils/lib/secrets';
+import { ConsentSigner } from 'utils/lib/types/common';
+import { formatDateTimeToLocaleString } from 'utils/lib/utils/date';
 import { triggerSlackAlarm } from './lambda';
-import { getPdfLogo } from './pdf/pdf-utils';
+import { getPdfLogo, getPdfLogoDimensions } from './pdf/pdf-utils';
 
 type PdfInfo = { uploadURL: string; copyFromPath: string; formTitle: string; resourceTitle: string };
 type SectionDetail = { label: string; value: string; valueFont?: PDFFont };
@@ -24,7 +26,6 @@ interface DrawFirstPageParams {
   patient: Patient;
   consentSigner: ConsentSigner;
   dateTime: string;
-  ipAddress: string;
   pdfDoc: PDFDocument;
   pdfInfo: PdfInfo;
   numPages: number;
@@ -58,7 +59,6 @@ async function drawFirstPage({
   patient,
   consentSigner,
   dateTime,
-  ipAddress,
   pdfDoc,
   pdfInfo,
   numPages,
@@ -229,7 +229,6 @@ async function drawFirstPage({
   if (facilityName) {
     additionalDetails.push({ label: 'Facility name', value: facilityName });
   }
-  additionalDetails.push({ label: 'IP address', value: ipAddress });
 
   const sections: Section[] = [
     { header: 'Patient Details', body: patientDetails },
@@ -246,7 +245,7 @@ async function drawFirstPage({
   const logoBuffer = await getPdfLogo();
   if (logoBuffer) {
     const img = await pdfDoc.embedPng(new Uint8Array(logoBuffer));
-    const imgDimensions = img.scale(0.3);
+    const imgDimensions = getPdfLogoDimensions(img);
     currYPos -= imgDimensions.height / 2;
     if (img)
       page.drawImage(img, {
@@ -300,7 +299,6 @@ export async function createPdfBytes(
   patient: Patient,
   consentSigner: ConsentSigner,
   dateTime: string,
-  ipAddress: string,
   pdfInfo: PdfInfo,
   secrets: Secrets | null,
   timezone?: string,
@@ -317,14 +315,12 @@ export async function createPdfBytes(
     patient.id,
     JSON.stringify(consentSigner),
     dateTime,
-    ipAddress,
     facilityName
   );
   await drawFirstPage({
     patient,
     consentSigner,
     dateTime,
-    ipAddress,
     pdfDoc: newPdf,
     pdfInfo,
     numPages: document.getPageCount(),

@@ -1,5 +1,4 @@
 import {
-  QueryKey,
   RefetchOptions,
   useMutation,
   UseMutationResult,
@@ -12,61 +11,57 @@ import {
   DocumentReference,
   Encounter,
   FhirResource,
+  HealthcareService,
   Location,
   Patient,
   Practitioner,
   QuestionnaireResponse,
 } from 'fhir/r4b';
 import { useCallback, useEffect, useMemo } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { APPOINTMENT_REFRESH_INTERVAL, CHART_DATA_QUERY_KEY, CHART_FIELDS_QUERY_KEY } from 'src/constants';
-import { useExamObservations } from 'src/features/visits/telemed/hooks/useExamObservations';
+import { useParams, useSearchParams } from 'react-router-dom';
 import {
-  createRefreshableAppointmentData,
-  extractPhotoUrlsFromAppointmentData,
-  extractReviewAndSignAppointmentData,
+  extractPatientConditionPhotoRefsFromAppointmentData,
+  PatientConditionPhotoRef,
 } from 'src/features/visits/telemed/utils/appointments';
 import { useApiClients } from 'src/hooks/useAppClients';
-import useEvolveUser from 'src/hooks/useEvolveUser';
+import { isLocationInPerson, isLocationVirtual } from 'utils/lib/fhir/location';
+import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
+import { AllChartValues, NOTE_TYPE, RequestedFields } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { DeleteChartDataRequest } from 'utils/lib/types/api/chart-data/delete-chart-data.types';
+import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
+import { SaveChartDataRequest } from 'utils/lib/types/api/chart-data/save-chart-data.types';
+import { PromiseReturnType } from 'utils/lib/types/common';
 import {
-  AllChartValues,
-  ChartDataRequestedFields,
-  GetChartDataResponse,
-  isLocationVirtual,
-  ObservationDTO,
-  PromiseReturnType,
-  RefreshableAppointmentData,
-  RequestedFields,
-  ReviewAndSignData,
-  SaveChartDataRequest,
   SCHOOL_WORK_NOTE_CODE,
   SCHOOL_WORK_NOTE_TEMPLATE_CODE,
-  SchoolWorkNoteExcuseDocFileDTO,
-  useErrorQuery,
-  useSuccessQuery,
-} from 'utils';
+} from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { create } from 'zustand';
 import { OystehrTelemedAPIClient } from '../../api/oystehrApi';
+import { invalidateChart } from '../../hooks/chartSectionCache';
 import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
 import { useOystehrAPIClient } from '../../hooks/useOystehrAPIClient';
-import { getEncounterValues } from './parser/extractors';
+import { getAppointmentValues, getEncounterValues } from './parser/extractors';
 import { parseBundle } from './parser/parser';
 import { VisitMappedData, VisitResources } from './parser/types';
+import { resetExamObservationsStore } from './reset-exam-observations';
+import { resetRosObservationsStore } from './reset-ros-observations';
 
 export type AppointmentTelemedState = {
   appointment: Appointment | undefined;
   patient: Patient | undefined;
   location: Location | undefined;
   locationVirtual: Location | undefined;
-  practitioner?: Practitioner;
+  locations: Location[];
+  practitioners?: Practitioner[];
+  group?: HealthcareService;
   followUpOriginEncounter: Encounter;
   encounter: Encounter;
   followupEncounters?: Encounter[];
   selectedEncounterId: string | undefined;
   questionnaireResponse: QuestionnaireResponse | undefined;
-  patientPhotoUrls: string[];
+  patientConditionPhotos: PatientConditionPhotoRef[];
   schoolWorkNoteUrls: string[];
-  reviewAndSignData: ReviewAndSignData | undefined;
 };
 
 type AppointmentStateUpdater = {
@@ -110,9 +105,12 @@ type ReactQueryState = {
   isPending: boolean;
 };
 
-type ChartDataResponse = Omit<
+export type ChartDataResponse = Omit<
   GetChartDataResponse,
-  Exclude<RequestedFields, 'medications' | 'inhouseMedications' | 'observations'>
+  Exclude<
+    RequestedFields,
+    'medications' | 'inhouseMedications' | 'observations' | 'procedures' | 'patientHasPreviousVisits' | 'aiChat'
+  >
 >;
 
 export type ChartDataState = {
@@ -122,28 +120,20 @@ export type ChartDataState = {
   isChartDataLoading: boolean;
 };
 
-interface ChartDataStateUpdater {
-  setPartialChartData: (value: Partial<GetChartDataResponse>) => void;
-  updateObservation: (observation: ObservationDTO) => void;
-  chartDataSetState: (updater: Partial<ChartDataState> | ((state: ChartDataState) => Partial<ChartDataState>)) => void;
-  chartDataRefetch: () => any;
-  chartDataError: any;
-}
-
 const APPOINTMENT_INITIAL: AppointmentTelemedState & AppointmentRawResourcesState & InPersonAppointmentState = {
   appointment: undefined,
   patient: undefined,
   location: undefined,
   locationVirtual: undefined,
-  practitioner: undefined,
+  locations: [],
+  practitioners: [],
   followUpOriginEncounter: {} as Encounter,
   encounter: {} as Encounter,
   followupEncounters: [],
   selectedEncounterId: undefined,
   questionnaireResponse: undefined,
-  patientPhotoUrls: [],
+  patientConditionPhotos: [],
   schoolWorkNoteUrls: [],
-  reviewAndSignData: undefined,
   rawResources: [],
 
   // todo: remove and use selectors/utils or something else, keep in store derived data is not a good decision
@@ -170,8 +160,7 @@ export const useAppointmentData = (
   AppointmentStateUpdater &
   ReactQueryState => {
   const { id: appointmentIdFromUrl } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const appointmentId = appointmentIdFromProps || appointmentIdFromUrl;
   const queryClient = useQueryClient();
   const { data: currentState, isLoading, isFetching, refetch, error, isPending } = useGetAppointment({ appointmentId });
@@ -218,19 +207,44 @@ export const useAppointmentData = (
   );
 
   useEffect(() => {
+    const encounterIdFromUrl = searchParams.get('encounterId');
+    if (!encounterIdFromUrl) {
+      return;
+    }
+
+    const state = currentState || APPOINTMENT_INITIAL;
+    if (state.selectedEncounterId === encounterIdFromUrl) {
+      return;
+    }
+
     if (isLoading || isPending) {
       return;
     }
-    const encounterIdFromLocation = (
-      location.state as {
-        encounterId?: string;
-      }
-    )?.encounterId;
-    if (encounterIdFromLocation && !isLoading && !isPending) {
-      setSelectedEncounter(encounterIdFromLocation);
-      navigate('.', { replace: true });
+
+    const allEncounters = [state.followUpOriginEncounter, ...(state.followupEncounters || [])].filter(Boolean);
+    const encounterExists = allEncounters.some((enc) => enc.id === encounterIdFromUrl);
+
+    if (!encounterExists) {
+      queryClient.setQueryData(
+        [TELEMED_APPOINTMENT_QUERY_KEY, appointmentId],
+        (prevData: (AppointmentTelemedState & AppointmentRawResourcesState & InPersonAppointmentState) | undefined) => {
+          const currentData = prevData || state;
+          return {
+            ...currentData,
+            selectedEncounterId: encounterIdFromUrl,
+          };
+        }
+      );
+
+      void queryClient.invalidateQueries({
+        queryKey: [TELEMED_APPOINTMENT_QUERY_KEY, appointmentId],
+        exact: false,
+      });
+      return;
     }
-  }, [isLoading, isPending, location.state, navigate, setSelectedEncounter]);
+
+    setSelectedEncounter(encounterIdFromUrl);
+  }, [isLoading, isPending, searchParams, setSelectedEncounter, currentState, queryClient, appointmentId]);
 
   const getSelectedEncounter = useCallback(() => {
     const state = currentState || APPOINTMENT_INITIAL;
@@ -246,15 +260,44 @@ export const useAppointmentData = (
     const selectedEncounter = getSelectedEncounter();
     const encounterToUse = selectedEncounter || state.followUpOriginEncounter;
 
+    let appointmentToUse = state.appointment;
+    if (encounterToUse?.appointment?.[0]?.reference) {
+      const encApptId = encounterToUse.appointment[0].reference.replace('Appointment/', '');
+      if (encApptId !== appointmentToUse?.id) {
+        const matchingAppointment = state.rawResources?.find(
+          (r): r is Appointment => r.resourceType === 'Appointment' && r.id === encApptId
+        );
+        if (matchingAppointment) {
+          appointmentToUse = matchingAppointment;
+        }
+      }
+    }
+
+    let questionnaireResponseToUse = state.questionnaireResponse;
+    if (encounterToUse?.id) {
+      const matchingQR = state.rawResources?.find(
+        (r): r is QuestionnaireResponse =>
+          r.resourceType === 'QuestionnaireResponse' && r.encounter?.reference === `Encounter/${encounterToUse.id}`
+      );
+      if (matchingQR) {
+        questionnaireResponseToUse = matchingQR;
+      }
+    }
+
     return {
       ...state,
+      appointment: appointmentToUse,
       encounter: encounterToUse,
+      questionnaireResponse: questionnaireResponseToUse,
       visitState: {
         ...state.visitState,
+        appointment: appointmentToUse,
         encounter: encounterToUse,
+        questionnaireResponse: questionnaireResponseToUse,
       },
       resources: {
         ...state.resources,
+        appointment: getAppointmentValues(appointmentToUse),
         encounter: getEncounterValues(encounterToUse),
       },
       isAppointmentLoading: isLoading,
@@ -289,32 +332,64 @@ export type AppointmentResources =
   | DocumentReference
   | Encounter
   | Location
+  | HealthcareService
+  | Practitioner
   | Patient
   | QuestionnaireResponse;
 
 const selectAppointmentData = (
   data: AppointmentResources[] | undefined,
-  preserveSelectedEncounterId?: string
+  preserveSelectedEncounterId?: string,
+  appointmentId?: string
 ): (AppointmentTelemedState & InPersonAppointmentState & AppointmentRawResourcesState) | null => {
   if (!data) return null;
 
-  const questionnaireResponse = data?.find(
-    (resource: FhirResource) => resource.resourceType === 'QuestionnaireResponse'
-  ) as QuestionnaireResponse;
-
   const parsed = parseBundle(data);
-  const appointment = data?.find((resource: FhirResource) => resource.resourceType === 'Appointment') as Appointment;
+  const appointments = data.filter(
+    (resource: FhirResource) => resource.resourceType === 'Appointment'
+  ) as Appointment[];
+  const allEncountersForSelection = data.filter(
+    (resource: FhirResource) => resource.resourceType === 'Encounter'
+  ) as Encounter[];
+  const appointment = (
+    appointmentId
+      ? appointments.find((resource) => resource.id === appointmentId)
+      : appointments.find((apt) =>
+          allEncountersForSelection.some(
+            (enc) => !enc.partOf && enc.appointment?.some((ref) => ref.reference === `Appointment/${apt.id}`)
+          )
+        ) ?? appointments[0]
+  ) as Appointment;
   const patient = data?.find((resource: FhirResource) => resource.resourceType === 'Patient') as Patient;
-  const location = (data?.filter((resource: FhirResource) => resource.resourceType === 'Location') as Location[]).find(
-    (location) => !isLocationVirtual(location)
+
+  const appointmentLocationRef = appointment?.participant?.find((p) => p.actor?.reference?.startsWith('Location/'))
+    ?.actor?.reference;
+  const appointmentLocationId = appointmentLocationRef?.split('/')?.pop();
+  const location = data.find(
+    (resource): resource is Location =>
+      resource.resourceType === 'Location' &&
+      resource.id === appointmentLocationId &&
+      // Already scoped to the appointment's own Location; accept it as the physical
+      // location when it's in-person (including dual-mode Locations that are also virtual).
+      isLocationInPerson(resource)
   );
 
-  const followUpOriginEncounter = data?.find(
-    (resource: FhirResource) => resource.resourceType === 'Encounter' && !resource.partOf
+  const allEncountersRaw = data?.filter(
+    (resource: FhirResource) => resource.resourceType === 'Encounter'
+  ) as Encounter[];
+  const appointmentRef = `Appointment/${appointment?.id}`;
+  let followUpOriginEncounter = allEncountersRaw?.find(
+    (e) => !e.partOf && e.appointment?.some((encAppointmentRef) => encAppointmentRef.reference === appointmentRef)
   ) as Encounter;
-  const followupEncounters = data?.filter(
-    (resource: FhirResource) => resource.resourceType === 'Encounter' && resource.partOf
-  ) as Encounter[] | undefined;
+  const followupEncounters = allEncountersRaw?.filter((e) => e.partOf) as Encounter[] | undefined;
+
+  // For scheduled follow-up appointments, the encounter has partOf set.
+  // If no non-partOf encounter exists, use the encounter that references this appointment.
+  if (!followUpOriginEncounter && allEncountersRaw?.length > 0) {
+    followUpOriginEncounter = allEncountersRaw.find(
+      (e) => e.appointment?.some((encAppointmentRef) => encAppointmentRef.reference === appointmentRef)
+    ) as Encounter;
+  }
 
   // Preserve the selected encounter ID if it exists and is valid, otherwise default to main encounter
   const allEncounters = [followUpOriginEncounter, ...(followupEncounters || [])].filter(Boolean);
@@ -322,24 +397,30 @@ const selectAppointmentData = (
     preserveSelectedEncounterId && allEncounters.some((enc) => enc.id === preserveSelectedEncounterId)
       ? preserveSelectedEncounterId
       : followUpOriginEncounter?.id;
+  const selectedEncounter = allEncounters.find((enc) => enc.id === validSelectedEncounterId) ?? followUpOriginEncounter;
+  const questionnaireResponse = data
+    ?.filter((resource: FhirResource) => resource.resourceType === 'QuestionnaireResponse')
+    .find(
+      (resource) =>
+        (resource as QuestionnaireResponse).encounter?.reference === `Encounter/${selectedEncounter?.id}` ||
+        (resource as QuestionnaireResponse).encounter?.reference === `Encounter/${followUpOriginEncounter?.id}`
+    ) as QuestionnaireResponse;
 
   return {
     rawResources: data,
     appointment,
     patient,
     location,
-    locationVirtual: (
-      data?.filter((resource: FhirResource) => resource.resourceType === 'Location') as Location[]
-    ).find(isLocationVirtual),
-    practitioner: data?.find(
-      (resource: FhirResource) => resource.resourceType === 'Practitioner'
-    ) as unknown as Practitioner,
+    locationVirtual: (data?.filter((resource) => resource.resourceType === 'Location') || []).find(isLocationVirtual),
+    locations: data?.filter((resource): resource is Location => resource.resourceType === 'Location'),
+    practitioners: data?.filter((resource): resource is Practitioner => resource.resourceType === 'Practitioner'),
+    group: data?.find((resource): resource is HealthcareService => resource.resourceType === 'HealthcareService'),
     followUpOriginEncounter,
     encounter: followUpOriginEncounter, // Default to main encounter, will be updated by hook
     followupEncounters,
     selectedEncounterId: validSelectedEncounterId,
     questionnaireResponse,
-    patientPhotoUrls: extractPhotoUrlsFromAppointmentData(data),
+    patientConditionPhotos: extractPatientConditionPhotoRefsFromAppointmentData(data),
     schoolWorkNoteUrls:
       (data
         ?.filter(
@@ -351,7 +432,6 @@ const selectAppointmentData = (
         )
         .flatMap((docRef: FhirResource) => (docRef as DocumentReference).content.map((cnt) => cnt.attachment.url))
         .filter(Boolean) as string[]) || [],
-    reviewAndSignData: extractReviewAndSignAppointmentData(data),
     resources: parsed.resources,
     mappedData: parsed.mappedData,
 
@@ -406,6 +486,14 @@ const useGetAppointment = (
                 value: 'Appointment:location',
               },
               {
+                name: '_include',
+                value: 'Appointment:practitioner',
+              },
+              {
+                name: '_include',
+                value: 'Appointment:actor:HealthcareService',
+              },
+              {
                 name: '_include:iterate',
                 value: 'Encounter:participant:Practitioner',
               },
@@ -414,8 +502,16 @@ const useGetAppointment = (
                 value: 'Encounter:appointment',
               },
               {
+                name: '_include:iterate',
+                value: 'Encounter:location',
+              },
+              {
                 name: '_revinclude:iterate',
                 value: 'Encounter:part-of',
+              },
+              {
+                name: '_include:iterate',
+                value: 'Encounter:appointment',
               },
               {
                 name: '_revinclude:iterate',
@@ -433,7 +529,59 @@ const useGetAppointment = (
               resource.questionnaire?.includes('https://ottehr.com/FHIR/Questionnaire/intake-paperwork-virtual')
           );
 
-        return selectAppointmentData(data, currentSelectedEncounterId);
+        // For scheduled follow-ups: the encounter has partOf referencing a parent encounter.
+        // We need to fetch the parent encounter's full tree to show all encounters in the sidebar.
+        const scheduledFollowupEncounter = data.find(
+          (r) => r.resourceType === 'Encounter' && (r as Encounter).partOf
+        ) as Encounter | undefined;
+
+        if (scheduledFollowupEncounter?.partOf?.reference) {
+          const parentEncounterId = scheduledFollowupEncounter.partOf.reference.replace('Encounter/', '');
+          // Fetch the parent encounter to find its appointment, then fetch the full tree
+          const parentEncounter = await oystehr.fhir.get<Encounter>({
+            resourceType: 'Encounter',
+            id: parentEncounterId,
+          });
+          const parentAppointmentId = parentEncounter.appointment?.[0]?.reference?.replace('Appointment/', '');
+
+          if (parentAppointmentId && parentAppointmentId !== appointmentId) {
+            const parentData = (
+              await oystehr.fhir.search<AppointmentResources>({
+                resourceType: 'Appointment',
+                params: [
+                  { name: '_id', value: parentAppointmentId },
+                  { name: '_revinclude:iterate', value: 'Encounter:appointment' },
+                  { name: '_revinclude:iterate', value: 'Encounter:part-of' },
+                  { name: '_include:iterate', value: 'Encounter:appointment' },
+                  { name: '_revinclude:iterate', value: 'QuestionnaireResponse:encounter' },
+                ],
+              })
+            ).unbundle();
+
+            // Merge parent tree data, avoiding duplicates
+            const existingIds = new Set(data.map((r) => `${r.resourceType}/${r.id}`));
+            for (const resource of parentData) {
+              const key = `${resource.resourceType}/${resource.id}`;
+              if (!existingIds.has(key)) {
+                data.push(resource);
+                existingIds.add(key);
+              }
+            }
+          }
+        }
+
+        // Only fall back to the scheduled follow-up encounter when the URL actually targets it.
+        // Otherwise, on a main-appointment URL the bundle's child follow-up encounter would hijack
+        // the selection and vitals would get saved against the follow-up's id.
+        const hasMainEncounterForRequestedAppt = data.some(
+          (r) =>
+            r.resourceType === 'Encounter' &&
+            !(r as Encounter).partOf &&
+            (r as Encounter).appointment?.some((ref) => ref.reference === `Appointment/${appointmentId}`)
+        );
+        const fallbackEncounterId = hasMainEncounterForRequestedAppt ? undefined : scheduledFollowupEncounter?.id;
+
+        return selectAppointmentData(data, currentSelectedEncounterId || fallbackEncounterId, appointmentId);
       }
       throw new Error('fhir client not defined or appointmentId not provided');
     },
@@ -447,74 +595,6 @@ const useGetAppointment = (
   return query;
 };
 
-export const useRefreshableAppointmentData = (
-  {
-    appointmentId,
-    isEnabled,
-  }: {
-    appointmentId: string | undefined;
-    isEnabled: boolean;
-  },
-  onSuccess: (data: RefreshableAppointmentData) => void
-): UseQueryResult<AppointmentResources[], unknown> => {
-  return useGetTelemedAppointmentPeriodicRefresh(
-    {
-      appointmentId: appointmentId,
-      isEnabled: isEnabled,
-      refreshIntervalMs: APPOINTMENT_REFRESH_INTERVAL,
-    },
-    (originalData) => {
-      if (!originalData || !onSuccess) {
-        return;
-      }
-      const refreshedData = createRefreshableAppointmentData(originalData);
-      onSuccess(refreshedData);
-    }
-  );
-};
-
-export const useGetTelemedAppointmentPeriodicRefresh = (
-  {
-    appointmentId,
-    isEnabled,
-    refreshIntervalMs,
-  }: {
-    appointmentId: string | undefined;
-    isEnabled: boolean;
-    refreshIntervalMs: number | undefined;
-  },
-  onSuccess: (data: AppointmentResources[] | null) => void
-): UseQueryResult<AppointmentResources[], unknown> => {
-  const { oystehr } = useApiClients();
-  const refetchOptions = refreshIntervalMs ? { refetchInterval: refreshIntervalMs } : {};
-
-  const queryResult = useQuery({
-    queryKey: ['telemed-appointment-periodic-refresh', appointmentId],
-
-    queryFn: async () => {
-      if (oystehr && appointmentId) {
-        return (
-          await oystehr.fhir.search<AppointmentResources>({
-            resourceType: 'Appointment',
-            params: [
-              { name: '_id', value: appointmentId },
-              { name: '_revinclude', value: 'DocumentReference:related' },
-            ],
-          })
-        ).unbundle();
-      }
-      throw new Error('fhir client not defined or appointmentId not provided');
-    },
-
-    ...refetchOptions,
-    enabled: isEnabled && Boolean(appointmentId) && Boolean(oystehr),
-  });
-
-  useSuccessQuery(queryResult.data, onSuccess);
-
-  return queryResult;
-};
-
 export const useSaveChartData = (): UseMutationResult<
   PromiseReturnType<ReturnType<OystehrTelemedAPIClient['saveChartData']>>,
   Error,
@@ -526,9 +606,21 @@ export const useSaveChartData = (): UseMutationResult<
 
   return useMutation({
     mutationFn: (chartDataFields: Omit<SaveChartDataRequest, 'encounterId'>) => {
-      // disabled saving chart data in read only mode except addendum note
-      if (isReadOnly && Object.keys(chartDataFields).some((key) => (key as keyof AllChartValues) !== 'addendumNote')) {
-        throw new Error('update disabled in read only mode');
+      // disabled saving chart data in read only mode except addendum note (legacy single-string field
+      // and the per-author `notes` array entries of type ADDENDUM, which providers can still append
+      // after the visit is signed and the claim is created)
+      if (isReadOnly) {
+        const onlyAddendumChanges = Object.keys(chartDataFields).every((key) => {
+          const field = key as keyof AllChartValues;
+          if (field === 'addendumNote') return true;
+          if (field === 'notes') {
+            return (chartDataFields.notes ?? []).every((n) => n.type === NOTE_TYPE.ADDENDUM);
+          }
+          return false;
+        });
+        if (!onlyAddendumChanges) {
+          throw new Error('update disabled in read only mode');
+        }
       }
 
       if (apiClient && encounter?.id) {
@@ -546,13 +638,14 @@ export const useSaveChartData = (): UseMutationResult<
 export const useDeleteChartData = (): UseMutationResult<
   PromiseReturnType<ReturnType<OystehrTelemedAPIClient['deleteChartData']>>,
   Error,
-  AllChartValues & { schoolWorkNotes?: SchoolWorkNoteExcuseDocFileDTO[] }
+  Omit<DeleteChartDataRequest, 'encounterId'>
 > => {
   const apiClient = useOystehrAPIClient();
   const { encounter } = useAppointmentData();
+  const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (chartDataFields: AllChartValues & { schoolWorkNotes?: SchoolWorkNoteExcuseDocFileDTO[] }) => {
+    mutationFn: (chartDataFields: Omit<DeleteChartDataRequest, 'encounterId'>) => {
       if (apiClient && encounter?.id) {
         return apiClient.deleteChartData({
           encounterId: encounter.id,
@@ -561,211 +654,16 @@ export const useDeleteChartData = (): UseMutationResult<
       }
       throw new Error('api client not defined or encounterId not provided');
     },
+    onError: async (error) => {
+      if ((error as any).code === APIErrorCode.FHIR_RESOURCE_IS_GONE) {
+        // Usually this happens due to an attempt to delete an already deleted resource. Thus full state refresh is required.
+        resetExamObservationsStore();
+        resetRosObservationsStore();
+        await invalidateChart(queryClient, encounter.id);
+      }
+    },
     retry: 2,
   });
-};
-
-export const useChartData = ({
-  appointmentId,
-  shouldUpdateExams,
-  onSuccess,
-  onError,
-  enabled = true,
-  refetchInterval,
-  encounterId: paramEncounterId,
-}: {
-  appointmentId?: string;
-  onSuccess?: (data: ChartDataResponse | null) => void;
-  onError?: (error: any) => void;
-  enabled?: boolean;
-  shouldUpdateExams?: boolean; // todo: migrate this to the separate hook
-  refetchInterval?: number;
-  encounterId?: string;
-} = {}): {
-  refetch: () => Promise<void>;
-  isLoading: boolean;
-  isFetching: boolean;
-  error: any;
-  queryKey: QueryKey;
-  isFetched: boolean;
-} & ChartDataState &
-  ChartDataStateUpdater &
-  ReactQueryState => {
-  const apiClient = useOystehrAPIClient();
-  const { update: updateExamObservations } = useExamObservations();
-  const { id: appointmentIdFromUrl } = useParams();
-  const { encounter } = useAppointmentData(appointmentId || appointmentIdFromUrl);
-  const encounterId = encounter?.id ?? paramEncounterId;
-  const queryClient = useQueryClient();
-
-  const {
-    error: chartDataError,
-    isLoading,
-    isFetching,
-    data: chartDataResponse,
-    queryKey,
-    isFetched,
-    isPending,
-  } = useGetChartData(
-    { apiClient, encounterId, enabled, refetchInterval, requestKey: CHART_DATA_QUERY_KEY },
-    (data) => {
-      if (!data) {
-        return;
-      }
-
-      onSuccess?.(data);
-      if (shouldUpdateExams) {
-        updateExamObservations(data.examObservations, true);
-      }
-    },
-    (error) => {
-      onError?.(error);
-    }
-  );
-
-  const setQueryCache = useCallback(
-    (updater: Partial<ChartDataState> | ((state: ChartDataState) => Partial<ChartDataState>)) => {
-      queryClient.setQueryData(queryKey, (prevData: ChartDataResponse | null) => {
-        const currentState = {
-          chartData: prevData || chartDataResponse || undefined,
-          isChartDataLoading: isLoading,
-        };
-
-        const newData = typeof updater === 'function' ? updater(currentState) : updater;
-        return newData.chartData || prevData;
-      });
-
-      // Force invalidate all related queries to update the UI
-      void queryClient.invalidateQueries({
-        queryKey: [CHART_DATA_QUERY_KEY, encounterId],
-        exact: false,
-        refetchType: 'active',
-      });
-    },
-    [queryClient, queryKey, chartDataResponse, isLoading, encounterId]
-  );
-
-  const setPartialChartData = useCallback(
-    (data: Partial<ChartDataResponse>) => {
-      setQueryCache((state) => ({
-        chartData: { ...state.chartData, patientId: state.chartData?.patientId || '', ...data },
-      }));
-    },
-    [setQueryCache]
-  );
-
-  const updateObservation = useCallback(
-    (newObservation: ObservationDTO) => {
-      setQueryCache((state) => {
-        const currentObservations = state.chartData?.observations || [];
-        const updatedObservations: ObservationDTO[] = [...currentObservations];
-
-        const existingObservationIndex = updatedObservations.findIndex(
-          (observation) => observation.field === newObservation.field
-        );
-
-        if (existingObservationIndex !== -1 && 'value' in newObservation) {
-          const updatedObservation = { ...updatedObservations[existingObservationIndex] };
-
-          if (!('note' in newObservation) && 'note' in updatedObservation) {
-            delete updatedObservation.note;
-          }
-
-          updatedObservations[existingObservationIndex] = {
-            ...updatedObservation,
-            value: newObservation.value,
-            ...('note' in newObservation && { note: newObservation.note }),
-          } as ObservationDTO;
-        } else {
-          updatedObservations.push(newObservation);
-        }
-
-        return {
-          chartData: {
-            ...state.chartData!,
-            observations: updatedObservations,
-          },
-        };
-      });
-    },
-    [setQueryCache]
-  );
-
-  const chartDataRefetch = useCallback(async (): Promise<void> => {
-    await queryClient.invalidateQueries({
-      queryKey: [CHART_DATA_QUERY_KEY, encounter?.id],
-      exact: false,
-    });
-  }, [queryClient, encounter.id]);
-
-  return {
-    refetch: chartDataRefetch,
-    chartDataRefetch: chartDataRefetch,
-    chartData: chartDataResponse || undefined,
-    isLoading,
-    isChartDataLoading: isLoading,
-    error: chartDataError,
-    queryKey,
-    isFetching,
-    isFetched,
-    setPartialChartData,
-    updateObservation,
-    chartDataSetState: setQueryCache,
-    chartDataError,
-    isPending,
-  };
-};
-
-export const useGetChartData = (
-  {
-    apiClient,
-    encounterId,
-    requestedFields,
-    enabled,
-    refetchInterval,
-    requestKey,
-  }: {
-    apiClient: OystehrTelemedAPIClient | null;
-    encounterId?: string;
-    requestedFields?: ChartDataRequestedFields;
-    enabled?: boolean;
-    refetchInterval?: number;
-    requestKey: typeof CHART_DATA_QUERY_KEY | typeof CHART_FIELDS_QUERY_KEY;
-  },
-  onSuccess?: (data: PromiseReturnType<ReturnType<OystehrTelemedAPIClient['getChartData']>> | null) => void,
-  onError?: (error: any) => void
-  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-) => {
-  const user = useEvolveUser();
-  const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
-  const key = [requestKey, encounterId, requestedFields, isReadOnly]; // TODO: check if isReadOnly is needed (it causes duplicate requests because it's unstable and has not isLoading state)
-
-  const query = useQuery({
-    queryKey: key,
-
-    queryFn: () => {
-      if (apiClient && encounterId) {
-        return apiClient.getChartData({
-          encounterId,
-          requestedFields,
-        });
-      }
-      throw new Error('api client not defined or encounterId not provided');
-    },
-
-    enabled: !!apiClient && !!encounterId && !!user && enabled,
-    staleTime: 0, // TODO: screening note is not refreshed after saving on the progress note screen, fix this and similar cases and add staleTime with default QUERY_STALE_TIME
-    refetchInterval: refetchInterval || false,
-  });
-
-  useSuccessQuery(query.data, onSuccess);
-
-  useErrorQuery(query.error, onError);
-
-  return {
-    ...query,
-    queryKey: key,
-  };
 };
 
 export const TELEMED_APPOINTMENT_QUERY_KEY = 'telemed-appointment';

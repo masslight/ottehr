@@ -6,12 +6,12 @@ import {
   DiagnosticReport,
   DocumentReference,
   Encounter,
-  List,
   Location,
   Observation,
   Patient,
   Practitioner,
   Provenance,
+  Quantity,
   Reference,
   Schedule,
   ServiceRequest,
@@ -20,37 +20,42 @@ import {
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { Color, PDFImage } from 'pdf-lib';
+import { BUCKET_NAMES } from 'utils/lib/fhir/constants';
+import { createFilesDocumentReferences } from 'utils/lib/fhir/helpers';
+import { getFullestAvailableName, getNPIIdentifier, getPatientFriendlyId } from 'utils/lib/fhir/patient';
+import { formatPhoneNumberDisplay, formatZipcodeForDisplay } from 'utils/lib/helpers/helpers';
+import { convertActivityDefinitionToDataEntryTestItem, quantityRangeFormat } from 'utils/lib/helpers/in-house-labs';
 import {
-  BUCKET_NAMES,
-  compareDates,
-  convertActivityDefinitionToTestItem,
-  createFilesDocumentReferences,
-  EXTERNAL_LAB_RESULT_PDF_BASE_NAME,
-  formatPhoneNumberDisplay,
-  formatZipcodeForDisplay,
   getAdditionalPlacerId,
-  getFullestAvailableName,
   getOrderNumber,
   getOrderNumberFromDr,
-  getPractitionerNPIIdentifier,
-  getTimezone,
-  IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG,
-  IN_HOUSE_LAB_RESULT_PDF_BASE_NAME,
-  IN_HOUSE_LAB_TASK,
+  getPatientIdForLabOrder,
+  getTestItemCodeFromDr,
   isPSCOrder,
+} from 'utils/lib/helpers/labs/helpers';
+import { uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { Secrets } from 'utils/lib/secrets';
+import {
+  IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG,
+  IN_HOUSE_OBS_DEF_ID_SYSTEM,
+  OBSERVATION_CODES,
+  OBSERVATION_INTERPRETATION_SYSTEM,
+} from 'utils/lib/types/data/in-house/in-house.constants';
+import {
+  EXTERNAL_LAB_RESULT_PDF_BASE_NAME,
+  IN_HOUSE_LAB_RESULT_PDF_BASE_NAME,
   LAB_OBS_VALUE_WITH_PRECISION_EXT,
   LAB_ORDER_DOC_REF_CODING_CODE,
   LAB_ORDER_TASK,
   LAB_RESULT_DOC_REF_CODING_CODE,
   LABCORP_SNOMED_CODE_SYSTEM,
-  LabDrTypeTagCode,
-  LabType,
   ObsContentType,
   OYSTEHR_EXTERNAL_LABS_ATTACHMENT_EXT_SYSTEM,
-  OYSTEHR_LAB_OI_CODE_SYSTEM,
   OYSTEHR_LABS_ADDITIONAL_LAB_CODE_SYSTEM,
   OYSTEHR_LABS_CLINICAL_INFO_EXT_URL,
   OYSTEHR_LABS_FASTING_STATUS_EXT_URL,
+  OYSTEHR_LABS_OBSERVATION_RATIO_SEPARATOR_EXT_URL,
   OYSTEHR_LABS_PATIENT_VISIT_NOTE_EXT_URL,
   OYSTEHR_LABS_RESULT_ORDERING_PROVIDER_EXT_URL,
   OYSTEHR_LABS_RESULT_SPECIMEN_COLLECTION_VOLUME_SYSTEM,
@@ -60,29 +65,33 @@ import {
   OYSTEHR_OBS_CONTENT_TYPES,
   PERFORMING_PHYSICIAN_EXTENSION_URLS,
   PERFORMING_SITE_INFO_EXTENSION_URLS,
-  PROJECT_NAME,
-  quantityRangeFormat,
-  Secrets,
   SupportedObsImgAttachmentTypes,
-  TestItemComponent,
-} from 'utils';
-import { fetchResultResourcesForRepeatServiceRequest } from '../../ehr/shared/in-house-labs';
+} from 'utils/lib/types/data/labs/labs.constants';
+import { LabDrTypeTagCode, LabType } from 'utils/lib/types/data/labs/labs.types';
+import { compareDates } from 'utils/lib/utils/dateUtils';
+import { formatDateTimeForLabs, formatStringTimestampForLabs, getTimezoneForLabs } from '../../ehr/lab/shared/helpers';
 import {
+  fetchResultResourcesForRelatedServiceRequest,
+  provenanceIsInHouseLabResultEntry,
+} from '../../ehr/lab/shared/in-house-labs';
+import {
+  extractResultSpecimensFromDr,
   getExternalLabOrderResourcesViaDiagnosticReport,
   getExternalLabOrderResourcesViaServiceRequest,
   isLabDrTypeTagCode,
-} from '../../ehr/shared/labs';
-import { LABS_DATE_STRING_FORMAT } from '../../ehr/submit-lab-order/helpers';
-import { makeZ3Url } from '../presigned-file-urls';
-import { createPresignedUrl, uploadObjectToZ3 } from '../z3Utils';
+} from '../../ehr/lab/shared/labs';
+import { makeZ3Url } from '../presigned-file-urls/helpers';
+import { createPresignedUrl } from '../z3Utils';
 import {
   drawFieldLine,
   drawFieldLineRight,
   drawFourColumnText,
+  getLabListResource,
   getPdfClientForLabsPDFs,
   LAB_PDF_STYLES,
   LABS_PDF_LEFT_INDENTATION_XPOS,
   LabsPDFTextStyleConfig,
+  makeLabResultDocRefMeta,
 } from './lab-pdf-utils';
 import { ICON_STYLE, STANDARD_FONT_SIZE, STANDARD_NEW_LINE } from './pdf-consts';
 import { calculateAge, PdfInfo, SEPARATED_LINE_STYLE } from './pdf-utils';
@@ -104,25 +113,28 @@ import {
 
 interface CommonDataConfigResources {
   location: Location | undefined;
-  timezone: string | undefined;
+  timezone: string;
   serviceRequest: ServiceRequest;
   patient: Patient;
   diagnosticReport: DiagnosticReport;
   providerName: string | undefined;
   providerNPI: string | undefined;
   testName: string | undefined;
+  testItemCode: string | undefined;
 }
 
 type ExternalLabSpecificResources = {
   externalLabResults: ExternalLabResult[];
-  collectionDate: string;
+  collectionDateInTz: string;
+  specimenReceivedDateTimeInTz: string;
   orderSubmitDate: string;
   reviewed: boolean;
   reviewingProvider: Practitioner | undefined;
-  reviewDate: string | undefined;
-  resultsReceivedDate: string;
+  reviewDateInTz: string | undefined;
+  resultsReceivedDateInTz: string;
   resultInterpretations: string[];
   attachments: ExternalLabResultAttachments;
+  timezone: string;
 };
 
 type LabTypeSpecificResources =
@@ -135,8 +147,10 @@ type LabTypeSpecificResources =
       type: LabDrTypeTagCode;
       specificResources: Omit<ExternalLabSpecificResources, 'orderSubmitDate'> & {
         testName: string | undefined;
+        testItemCode: string | undefined;
         patient: Patient;
         diagnosticReport: DiagnosticReport;
+        serviceRequest?: ServiceRequest;
       };
     };
 
@@ -153,16 +167,20 @@ const getResultDataConfigForDrResources = (
 
   const {
     testName,
+    testItemCode,
     diagnosticReport,
     patient,
     externalLabResults,
     reviewed,
     reviewingProvider,
-    reviewDate,
-    resultsReceivedDate,
+    reviewDateInTz,
+    resultsReceivedDateInTz,
     resultInterpretations,
     attachments,
-    collectionDate,
+    collectionDateInTz,
+    specimenReceivedDateTimeInTz,
+    serviceRequest,
+    timezone,
   } = specificResources;
 
   const baseData: LabResultsData = {
@@ -183,15 +201,16 @@ const getResultDataConfigForDrResources = (
     patientPhone: formatPhoneNumberDisplay(
       patient.telecom?.find((telecomTemp) => telecomTemp.system === 'phone')?.value || ''
     ),
-    todayDate: now.setZone().toFormat(LABS_DATE_STRING_FORMAT),
+    todayDate: formatDateTimeForLabs(now, timezone),
     dateIncludedInFileName: diagnosticReport.effectiveDateTime || '',
     orderPriority: '',
     testName: testName || '',
+    testItemCode: testItemCode || '',
     orderAssessments: [],
     resultStatus: diagnosticReport.status.toUpperCase(),
     isPscOrder: false,
     accountNumber: getAccountNumberFromDr(diagnosticReport) || '',
-    resultSpecimenInfo: getResultSpecimenFromDr(diagnosticReport),
+    resultSpecimenInfo: getResultSpecimenInfoFromDr(diagnosticReport),
     patientVisitNote: diagnosticReport.extension?.find((ext) => ext.url === OYSTEHR_LABS_PATIENT_VISIT_NOTE_EXT_URL)
       ?.valueString,
     clinicalInfo: diagnosticReport.extension?.find((ext) => ext.url === OYSTEHR_LABS_CLINICAL_INFO_EXT_URL)
@@ -205,31 +224,54 @@ const getResultDataConfigForDrResources = (
     alternatePlacerId: getAdditionalPlacerId(diagnosticReport),
     reviewed,
     reviewingProvider,
-    reviewDate,
+    reviewDateInTz,
     resultInterpretations,
     attachments,
     externalLabResults,
-    testItemCode:
-      diagnosticReport.code.coding?.find((temp) => temp.system === OYSTEHR_LAB_OI_CODE_SYSTEM)?.code ||
-      diagnosticReport.code.coding?.find((temp) => temp.system === 'http://loinc.org')?.code ||
-      '',
-    resultsReceivedDate,
-    collectionDate,
+    resultsReceivedDateInTz,
+    collectionDateInTz,
+    specimenReceivedDateTimeInTz,
   };
 
-  if (type === LabType.reflex || type === LabType.pdfAttachment) {
-    console.log('reflex or pdf attachment result pdf to be made');
+  // need to determine for each DR based result type whether or not to use the friendly patient id.
+  // in both cases, if there is a ServiceRequest, it will dictate whether we use it or not
+  // in the unsolicited case, if there is no ServiceRequest, we will just use either the patient.id or the friendly id if it exists
+  // NOTE: the ServiceRequest for the reflex result is not necessarily its true parent test. It is an SR from the same bundle, which is sufficient to determine friendly id status
+  if (type === LabType.reflex) {
+    console.log('reflex result pdf to be made');
     const orderNumber = getOrderNumberFromDr(diagnosticReport) || '';
+
+    const patientIdForOrder = serviceRequest ? getPatientIdForLabOrder(serviceRequest, patient) : baseData.patientId;
+    console.log('this is patientIdForOrder for the reflex test, using SR', patientIdForOrder, serviceRequest?.id ?? '');
+
     const reflexResultData: Omit<ReflexExternalLabResultsData, keyof LabResultsData> = {
       ...unsolicitedResultData,
       orderNumber,
     };
-    const data = { ...baseData, ...reflexResultData };
+    const data = {
+      ...baseData,
+      ...reflexResultData,
+      patientId: patientIdForOrder,
+    };
     const config: ResultDataConfig = { type, data };
     return config;
   } else if (type === LabType.unsolicited) {
     console.log('unsolicited result pdf to be made');
-    const data: UnsolicitedExternalLabResultsData = { ...baseData, ...unsolicitedResultData };
+
+    const getPatientIdForUnsolicited = (): string => {
+      if (serviceRequest) {
+        // if the unsolicited result was matched to an SR, we should let that original SR dictate whether we display the friendly id
+        return getPatientIdForLabOrder(serviceRequest, patient);
+      } else {
+        return getPatientFriendlyId(patient) || baseData.patientId;
+      }
+    };
+
+    const data: UnsolicitedExternalLabResultsData = {
+      ...baseData,
+      ...unsolicitedResultData,
+      patientId: getPatientIdForUnsolicited(),
+    };
     const config: ResultDataConfig = { type, data };
     return config;
   }
@@ -245,9 +287,20 @@ const getResultDataConfig = (
   let config: ResultDataConfig | undefined;
   const now = DateTime.now();
 
-  const { location, timezone, serviceRequest, patient, diagnosticReport, providerName, providerNPI, testName } =
-    commonResourceConfig;
+  const {
+    location,
+    timezone,
+    serviceRequest,
+    patient,
+    diagnosticReport,
+    providerName,
+    providerNPI,
+    testName,
+    testItemCode,
+  } = commonResourceConfig;
   const { type, specificResources } = specificResourceConfig;
+
+  const patientIdForOrder = getPatientIdForLabOrder(serviceRequest, patient);
 
   const baseData: LabResultsData = {
     locationName: location?.name,
@@ -265,14 +318,15 @@ const getResultDataConfig = (
     patientLastName: patient.name?.[0].family || '',
     patientSex: patient.gender || '',
     patientDOB: patient.birthDate ? DateTime.fromFormat(patient.birthDate, 'yyyy-MM-dd').toFormat('MM/dd/yyyy') : '',
-    patientId: patient.id || '',
+    patientId: patientIdForOrder,
     patientPhone: formatPhoneNumberDisplay(
       patient.telecom?.find((telecomTemp) => telecomTemp.system === 'phone')?.value || ''
     ),
-    todayDate: now.setZone().toFormat(LABS_DATE_STRING_FORMAT),
+    todayDate: formatDateTimeForLabs(now, timezone),
     dateIncludedInFileName: serviceRequest.authoredOn || '',
     orderPriority: serviceRequest.priority || '',
     testName: testName || '',
+    testItemCode: testItemCode || '',
     orderAssessments:
       serviceRequest?.reasonCode?.map((code) => ({
         code: code.coding?.[0].code || '',
@@ -281,7 +335,7 @@ const getResultDataConfig = (
     resultStatus: diagnosticReport.status.toUpperCase(),
     isPscOrder: isPSCOrder(serviceRequest),
     accountNumber: getAccountNumberFromDr(diagnosticReport) || '',
-    resultSpecimenInfo: getResultSpecimenFromDr(diagnosticReport),
+    resultSpecimenInfo: getResultSpecimenInfoFromDr(diagnosticReport),
     patientVisitNote: diagnosticReport.extension?.find((ext) => ext.url === OYSTEHR_LABS_PATIENT_VISIT_NOTE_EXT_URL)
       ?.valueString,
     clinicalInfo: diagnosticReport.extension?.find((ext) => ext.url === OYSTEHR_LABS_CLINICAL_INFO_EXT_URL)
@@ -292,9 +346,7 @@ const getResultDataConfig = (
 
   if (type === LabType.inHouse) {
     const { inHouseLabResults } = specificResources;
-    const orderCreateDate = serviceRequest.authoredOn
-      ? DateTime.fromISO(serviceRequest.authoredOn).setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT)
-      : '';
+    const orderCreateDate = formatStringTimestampForLabs(serviceRequest.authoredOn, timezone);
     const inHouseData: Omit<InHouseLabResultsData, keyof LabResultsData> = {
       inHouseLabResults,
       timezone,
@@ -308,12 +360,13 @@ const getResultDataConfig = (
   if (type === LabType.external) {
     const {
       externalLabResults,
-      collectionDate,
+      collectionDateInTz,
+      specimenReceivedDateTimeInTz,
       orderSubmitDate,
       reviewed,
       reviewingProvider,
-      reviewDate,
-      resultsReceivedDate,
+      reviewDateInTz,
+      resultsReceivedDateInTz,
       resultInterpretations,
       attachments,
     } = specificResources;
@@ -326,19 +379,16 @@ const getResultDataConfig = (
       orderNumber,
       alternatePlacerId: getAdditionalPlacerId(diagnosticReport),
       accessionNumber: diagnosticReport.identifier?.find((item) => item.type?.coding?.[0].code === 'FILL')?.value || '',
-      collectionDate,
+      collectionDateInTz,
+      specimenReceivedDateTimeInTz,
       orderSubmitDate,
       reviewed,
       reviewingProvider,
-      reviewDate,
+      reviewDateInTz,
       resultInterpretations,
       attachments,
       externalLabResults,
-      testItemCode:
-        diagnosticReport.code.coding?.find((temp) => temp.system === OYSTEHR_LAB_OI_CODE_SYSTEM)?.code ||
-        diagnosticReport.code.coding?.find((temp) => temp.system === 'http://loinc.org')?.code ||
-        '',
-      resultsReceivedDate,
+      resultsReceivedDateInTz,
     };
     const data: ExternalLabResultsData = { ...baseData, ...externalLabData };
     config = { type: LabType.external, data };
@@ -412,46 +462,48 @@ export async function createExternalLabResultPDFBasedOnDr(
   secrets: Secrets | null,
   token: string
 ): Promise<void> {
-  const { patient, diagnosticReport, observations, schedule } = await getExternalLabOrderResourcesViaDiagnosticReport(
-    oystehr,
-    diagnosticReportID
-  );
+  // we expect reflex tests to have a servicerequest, and we expect unsolicited results matched to a patient AND test to have it as well
+  const { patient, labOrganization, diagnosticReport, observations, schedule, serviceRequest } =
+    await getExternalLabOrderResourcesViaDiagnosticReport(oystehr, diagnosticReportID, type);
 
   if (!patient.id) throw new Error('patient.id is undefined');
 
+  const timezone = getTimezoneForLabs(schedule);
+
   const {
     reviewingProvider,
-    reviewDate,
+    reviewDateInTz,
     externalLabResults,
-    resultsReceivedDate,
+    resultsReceivedDateInTz,
     resultInterpretationDisplays,
     obsAttachments,
-  } = await getResultsDetailsForPDF(oystehr, diagnosticReport, observations);
+  } = await getResultsDetailsForPDF(oystehr, diagnosticReport, observations, timezone);
 
-  let timezone;
-  if (schedule) {
-    timezone = getTimezone(schedule);
-  }
+  const { collectedDateTime: collectionTimeFromDr, specimenReceivedDateTime } =
+    getResultSpecimenInfoFromDr(diagnosticReport) ?? {};
 
-  const collectionTimeFromDr = getResultSpecimenFromDr(diagnosticReport)?.collectedDateTime;
-  const collectionDate = collectionTimeFromDr
-    ? DateTime.fromISO(collectionTimeFromDr).setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT)
-    : '';
+  const collectionDateInTz = formatStringTimestampForLabs(collectionTimeFromDr, timezone);
+
+  const specimenReceivedDateTimeInTz = formatStringTimestampForLabs(specimenReceivedDateTime, timezone);
 
   const externalSpecificResources: LabTypeSpecificResources = {
     type,
     specificResources: {
-      testName: diagnosticReport.code.coding?.[0].display,
+      testName: diagnosticReport.code.coding?.[0]?.display,
+      testItemCode: getTestItemCodeFromDr(diagnosticReport),
       patient,
       diagnosticReport,
       externalLabResults,
       reviewed,
       reviewingProvider,
-      reviewDate: reviewDate?.toFormat(LABS_DATE_STRING_FORMAT),
-      resultsReceivedDate,
+      reviewDateInTz,
+      resultsReceivedDateInTz,
       resultInterpretations: resultInterpretationDisplays,
       attachments: obsAttachments,
-      collectionDate,
+      collectionDateInTz,
+      specimenReceivedDateTimeInTz,
+      serviceRequest,
+      timezone,
     },
   };
 
@@ -460,14 +512,20 @@ export async function createExternalLabResultPDFBasedOnDr(
 
   await makeLabPdfDocumentReference({
     oystehr,
+    secrets,
     type,
     pdfInfo: pdfDetail,
-    patientID: patient.id,
+    patientUuid: patient.id,
     encounterID: undefined,
-    related: makeRelatedForLabsPDFDocRef({ diagnosticReportId: diagnosticReportID }),
-    diagnosticReportID,
+    related: makeRelatedForLabsPDFDocRef({ diagnosticReportIds: [diagnosticReportID] }),
+    labDetails: {
+      type: dataConfig.type,
+      testName: dataConfig.data.testName,
+      testItemCode: dataConfig.data.testItemCode,
+      fillerLab: labOrganization?.name ?? '',
+    },
+    diagnosticReportIds: [diagnosticReportID],
     reviewed,
-    listResources: [],
   });
 }
 
@@ -492,6 +550,10 @@ export async function createExternalLabResultPDF(
   } = await getExternalLabOrderResourcesViaServiceRequest(oystehr, serviceRequestID);
 
   const locationID = serviceRequest.locationReference?.[0].reference?.replace('Location/', '');
+  const activityDef = serviceRequest.contained?.find(
+    (resource) => resource.resourceType === 'ActivityDefinition'
+  ) as ActivityDefinition;
+  const fillerLab = activityDef?.publisher;
 
   let location: Location | undefined;
   if (locationID) {
@@ -500,22 +562,21 @@ export async function createExternalLabResultPDF(
       id: locationID,
     });
   }
-  let timezone;
-  if (schedule) {
-    timezone = getTimezone(schedule);
-  }
+
+  const timezone = getTimezoneForLabs(schedule);
 
   if (!encounter.id) throw new Error('encounter id is undefined');
   if (!patient.id) throw new Error('patient.id is undefined');
   if (!diagnosticReport.id) throw new Error('diagnosticReport id is undefined');
 
+  // orderSubmitDate comes back in whatever timezone was initially recorded, so probably utc
   const { reviewDate: orderSubmitDate } = await getTaskCompletedByAndWhen(oystehr, pstTask);
 
   const {
     reviewingProvider,
-    reviewDate,
+    reviewDateInTz,
     externalLabResults,
-    resultsReceivedDate,
+    resultsReceivedDateInTz,
     resultInterpretationDisplays,
     obsAttachments,
   } = await getResultsDetailsForPDF(oystehr, diagnosticReport, observations, timezone);
@@ -534,22 +595,26 @@ export async function createExternalLabResultPDF(
     }
   }
 
-  const collectionDate = specimenCollectionDate
-    ? DateTime.fromISO(specimenCollectionDate).setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT)
-    : '';
+  const collectionDateInTz = formatStringTimestampForLabs(specimenCollectionDate, timezone);
+
+  // the received date comes from the contained specimen on DiagnosticReport
+  const specimenReceivedDateTime = getResultSpecimenInfoFromDr(diagnosticReport)?.specimenReceivedDateTime ?? '';
+  const specimenReceivedDateTimeInTz = formatStringTimestampForLabs(specimenReceivedDateTime, timezone);
 
   const externalSpecificResources: LabTypeSpecificResources = {
     type: LabType.external,
     specificResources: {
       externalLabResults,
-      collectionDate,
-      orderSubmitDate: orderSubmitDate.setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT),
+      collectionDateInTz,
+      specimenReceivedDateTimeInTz,
+      orderSubmitDate: formatDateTimeForLabs(orderSubmitDate, timezone),
       reviewed,
       reviewingProvider,
-      reviewDate: reviewDate?.setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT),
-      resultsReceivedDate,
+      reviewDateInTz,
+      resultsReceivedDateInTz,
       resultInterpretations: resultInterpretationDisplays,
       attachments: obsAttachments,
+      timezone,
     },
   };
   const commonResources: CommonDataConfigResources = {
@@ -559,22 +624,29 @@ export async function createExternalLabResultPDF(
     patient,
     diagnosticReport,
     providerName: getFullestAvailableName(provider),
-    providerNPI: getPractitionerNPIIdentifier(provider)?.value,
+    providerNPI: getNPIIdentifier(provider)?.value,
     testName: diagnosticReport.code.coding?.[0].display,
+    testItemCode: getTestItemCodeFromDr(diagnosticReport),
   };
   const dataConfig = getResultDataConfig(commonResources, externalSpecificResources);
   const pdfDetail = await createLabsResultsFormPDF(dataConfig, patient.id, secrets, token);
 
   await makeLabPdfDocumentReference({
     oystehr,
+    secrets,
     type: 'results',
     pdfInfo: pdfDetail,
-    patientID: patient.id,
+    patientUuid: patient.id,
     encounterID: encounter.id,
-    related: makeRelatedForLabsPDFDocRef({ diagnosticReportId: diagnosticReport.id }),
-    diagnosticReportID: diagnosticReport.id,
+    related: makeRelatedForLabsPDFDocRef({ diagnosticReportIds: [diagnosticReport.id] }),
+    labDetails: {
+      type: dataConfig.type,
+      testName: dataConfig.data.testName,
+      testItemCode: dataConfig.data.testItemCode,
+      fillerLab,
+    },
+    diagnosticReportIds: [diagnosticReport.id],
     reviewed,
-    listResources: [],
   });
 }
 
@@ -587,40 +659,36 @@ export async function createInHouseLabResultPDF(
   schedule: Schedule,
   attendingPractitioner: Practitioner,
   attendingPractitionerName: string | undefined,
-  inputRequestTask: Task,
+  provenance: Provenance,
   observations: Observation[],
   diagnosticReport: DiagnosticReport,
   secrets: Secrets | null,
   token: string,
   activityDefinition: ActivityDefinition,
-  serviceRequestsRelatedViaRepeat: ServiceRequest[] | undefined,
+  relatedServiceRequests: ServiceRequest[] | undefined,
   specimen: Specimen
 ): Promise<void> {
   console.log('starting create in-house lab result pdf');
   if (!encounter.id) throw new Error('encounter id is undefined');
   if (!patient.id) throw new Error('patient.id is undefined');
 
-  // todo will probably need to update to accommodate a more resilient method of fetching timezone
-  let timezone = undefined;
-  if (schedule) {
-    timezone = getTimezone(schedule);
-  }
+  const timezone = getTimezoneForLabs(schedule);
 
   const inHouseLabResults = await getFormattedInHouseLabResults(
-    oystehr,
     activityDefinition,
     observations,
     specimen,
-    inputRequestTask,
-    timezone
+    provenance,
+    timezone,
+    diagnosticReport
   );
 
   let additionalResultsForRelatedSrs: InHouseLabResultConfig[] = [];
-  if (serviceRequestsRelatedViaRepeat) {
-    console.log('configuring additional results for related repeat tests');
-    additionalResultsForRelatedSrs = await getAdditionalResultsForRepeats(
+  if (relatedServiceRequests) {
+    console.log('configuring additional results for related tests');
+    additionalResultsForRelatedSrs = await getAdditionalResultsForRelated(
       oystehr,
-      serviceRequestsRelatedViaRepeat,
+      relatedServiceRequests,
       activityDefinition,
       timezone
     );
@@ -642,23 +710,33 @@ export async function createInHouseLabResultPDF(
     patient,
     diagnosticReport,
     providerName: attendingPractitionerName,
-    providerNPI: getPractitionerNPIIdentifier(attendingPractitioner)?.value,
+    providerNPI: getNPIIdentifier(attendingPractitioner)?.value,
     testName: activityDefinition.title,
+    testItemCode: undefined, // we don't care about the codes for in house labs
   };
   const dataConfig = getResultDataConfig(commonResources, inHouseSpecificResources);
 
   const pdfDetail = await createLabsResultsFormPDF(dataConfig, patient.id, secrets, token);
 
+  const diagnosticReportIdSet = new Set(allResultsSorted.map((resultConfig) => resultConfig.diagnosticReportId));
+  const diagnosticReportIds = [...diagnosticReportIdSet];
+
   await makeLabPdfDocumentReference({
     oystehr,
+    secrets,
     type: 'results',
     pdfInfo: pdfDetail,
-    patientID: patient.id,
+    patientUuid: patient.id,
     encounterID: encounter.id,
-    related: makeRelatedForLabsPDFDocRef({ diagnosticReportId: diagnosticReport.id || '' }),
-    diagnosticReportID: diagnosticReport.id,
+    related: makeRelatedForLabsPDFDocRef({ diagnosticReportIds }),
+    labDetails: {
+      type: dataConfig.type,
+      testName: dataConfig.data.testName,
+      testItemCode: dataConfig.data.testItemCode, // we don't care about in house lab item codes
+      fillerLab: undefined,
+    }, // no placerLab because inhouse
+    diagnosticReportIds,
     reviewed: false,
-    listResources: [], // this needs to be passed so the helper returns docRefs
   });
 }
 
@@ -666,11 +744,11 @@ async function getResultsDetailsForPDF(
   oystehr: Oystehr,
   diagnosticReport: DiagnosticReport,
   observations: Observation[],
-  timezone?: string | undefined
+  timezone: string
 ): Promise<{
   reviewingProvider: Practitioner | undefined;
-  reviewDate: DateTime | undefined;
-  resultsReceivedDate: string;
+  reviewDateInTz: string | undefined;
+  resultsReceivedDateInTz: string;
   externalLabResults: ExternalLabResult[];
   resultInterpretationDisplays: string[];
   obsAttachments: ExternalLabResultAttachments;
@@ -710,18 +788,16 @@ async function getResultsDetailsForPDF(
   const latestReviewTask = sortedCompletedFinalOrCorrected[0];
   console.log(`>>> in labs-results-form-pdf, this is the latestReviewTask`, latestReviewTask?.id);
 
-  let reviewDate: DateTime | undefined = undefined,
+  let reviewDateTime: DateTime | undefined = undefined,
     reviewingProvider = undefined;
 
   if (latestReviewTask) {
     if (latestReviewTask.status === 'completed') {
-      ({ reviewingProvider, reviewDate } = await getTaskCompletedByAndWhen(oystehr, latestReviewTask));
+      ({ reviewingProvider, reviewDate: reviewDateTime } = await getTaskCompletedByAndWhen(oystehr, latestReviewTask));
     }
   }
 
-  const resultsReceivedDate = diagnosticReport.effectiveDateTime
-    ? DateTime.fromISO(diagnosticReport.effectiveDateTime).setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT)
-    : '';
+  const resultsReceivedDateInTz = formatStringTimestampForLabs(diagnosticReport.effectiveDateTime, timezone);
 
   const resultInterpretationDisplays: string[] = [];
   const externalLabResults: ExternalLabResult[] = [];
@@ -744,8 +820,8 @@ async function getResultsDetailsForPDF(
 
   return {
     reviewingProvider,
-    reviewDate,
-    resultsReceivedDate,
+    reviewDateInTz: reviewDateTime ? formatDateTimeForLabs(reviewDateTime, timezone) : undefined,
+    resultsReceivedDateInTz,
     externalLabResults,
     resultInterpretationDisplays,
     obsAttachments,
@@ -785,12 +861,7 @@ async function createLabsResultsFormPdfBytes(dataConfig: ResultDataConfig): Prom
   const { type, data } = dataConfig;
 
   let pdfBytes: Uint8Array | undefined;
-  if (
-    type === LabType.unsolicited ||
-    type === LabType.reflex ||
-    type === LabType.external ||
-    type === LabType.pdfAttachment
-  ) {
+  if (type === LabType.unsolicited || type === LabType.reflex || type === LabType.external) {
     console.log('Getting pdf bytes for general external lab results');
     pdfBytes = await setUpAndDrawAllExternalLabResultTypesFormPdfBytes(dataConfig);
   } else if (type === LabType.inHouse) {
@@ -838,7 +909,10 @@ async function drawCommonLabsElements(
   console.log(
     `Drawing location name. xPos is ${pdfClient.getX()}. yPos is ${pdfClient.getY()}. current page idx is ${pdfClient.getCurrentPageIndex()} of ${pdfClient.getTotalPages()}`
   );
-  pdfClient.drawText(`${PROJECT_NAME ? PROJECT_NAME + ' ' : ''}${data.locationName || ''}`, textStyles.textBoldRight);
+  pdfClient.drawText(
+    `${BRANDING_CONFIG.projectName ? BRANDING_CONFIG.projectName + ' ' : ''}${data.locationName || ''}`,
+    textStyles.textBoldRight
+  );
   pdfClient.newLine(STANDARD_NEW_LINE);
 
   const locationCityStateZip = `${data.locationCity?.toUpperCase() || ''}${data.locationCity ? ', ' : ''}${
@@ -960,10 +1034,11 @@ async function drawCommonExternalLabElements(
   }
 
   if (data.resultSpecimenInfo) {
-    console.log('Drawing result specimen info');
-    sectionHasContent = true;
+    console.log('Drawing result specimen info', JSON.stringify(data.resultSpecimenInfo));
+    if (data.resultSpecimenInfo.quantityString || data.resultSpecimenInfo.bodySite) sectionHasContent = true;
 
     if (data.resultSpecimenInfo.quantityString) {
+      console.log('Drawing specimen quantity/volume info');
       pdfClient = drawFieldLine(
         pdfClient,
         textStyles,
@@ -976,12 +1051,13 @@ async function drawCommonExternalLabElements(
     }
 
     if (data.resultSpecimenInfo.bodySite) {
+      console.log('Drawing specimen bodysite info');
       pdfClient = drawFieldLine(pdfClient, textStyles, 'Specimen Source:', data.resultSpecimenInfo.bodySite);
       pdfClient.newLine(STANDARD_NEW_LINE);
     }
   }
 
-  if (data.fastingStatus || data.resultSpecimenInfo) {
+  if ((data.fastingStatus || data.resultSpecimenInfo) && sectionHasContent) {
     pdfClient.newLine(STANDARD_NEW_LINE);
   }
 
@@ -1085,22 +1161,22 @@ async function setUpAndDrawAllExternalLabResultTypesFormPdfBytes(
 
     drawRowHelper({
       col1: `Sex: ${data.patientSex}`,
-      col2: `Collected Date & Time: ${data.collectionDate ? data.collectionDate : ''}`,
+      col2: `Collected Date & Time: ${data.collectionDateInTz ? data.collectionDateInTz : ''}`,
     });
 
     drawRowHelper({
       col1: `Patient ID: ${data.patientId}`,
-      col2: `Result Status: ${data.resultStatus}`,
+      col2: `Received Date & Time: ${data.specimenReceivedDateTimeInTz ? data.specimenReceivedDateTimeInTz : ''}`,
     });
 
     drawRowHelper({
       col1: `Ordering Phys.: ${data.providerName}`,
-      col2: `Reported Date & Time: ${data.resultsReceivedDate}`,
+      col2: `Result Status: ${data.resultStatus}`,
     });
 
     drawRowHelper({
       col1: `NPI: ${data.providerNPI}`,
-      col2: '',
+      col2: `Reported Date & Time: ${data.resultsReceivedDateInTz}`,
     });
 
     pdfClient.drawSeparatedLine({ ...SEPARATED_LINE_STYLE, thickness: 2, color: LAB_PDF_STYLES.color.purple });
@@ -1122,8 +1198,8 @@ async function setUpAndDrawAllExternalLabResultTypesFormPdfBytes(
   if (type === LabType.external) {
     console.log('Getting pdf bytes for external lab results');
     return await createExternalLabsResultsFormPdfBytes(pdfClient, textStyles, data);
-  } else if (type === LabType.unsolicited || type === LabType.reflex || type === LabType.pdfAttachment) {
-    console.log('Getting pdf bytes for unsolicited/reflex/attachment external lab results');
+  } else if (type === LabType.unsolicited || type === LabType.reflex) {
+    console.log('Getting pdf bytes for unsolicited or reflex external lab results');
     return await createDiagnosticReportExternalLabsResultsFormPdfBytes(pdfClient, textStyles, data);
   } else {
     // this is an issue
@@ -1165,7 +1241,7 @@ async function createDiagnosticReportExternalLabsResultsFormPdfBytes(
     pdfClient.drawSeparatedLine(SEPARATED_LINE_STYLE);
     pdfClient.newLine(STANDARD_NEW_LINE);
     const name = data.reviewingProvider ? getFullestAvailableName(data.reviewingProvider) : '';
-    pdfClient = drawFieldLine(pdfClient, textStyles, `Reviewed: ${data.reviewDate} by`, name || '');
+    pdfClient = drawFieldLine(pdfClient, textStyles, `Reviewed: ${data.reviewDateInTz} by`, name || '');
   }
 
   const { pdfAttachments, pngAttachments, jpgAttachments } = data.attachments;
@@ -1225,7 +1301,7 @@ async function createExternalLabsResultsFormPdfBytes(
     pdfClient.drawSeparatedLine(SEPARATED_LINE_STYLE);
     pdfClient.newLine(STANDARD_NEW_LINE);
     const name = data.reviewingProvider ? getFullestAvailableName(data.reviewingProvider) : '';
-    pdfClient = drawFieldLine(pdfClient, textStyles, `Reviewed: ${data.reviewDate} by`, name || '');
+    pdfClient = drawFieldLine(pdfClient, textStyles, `Reviewed: ${data.reviewDateInTz} by`, name || '');
   }
 
   const { pdfAttachments, pngAttachments, jpgAttachments } = data.attachments;
@@ -1280,7 +1356,7 @@ async function createInHouseLabsResultsFormPdfBytes(data: InHouseLabResultsData)
   pdfClient.newLine(30);
 
   for (const labResult of data.inHouseLabResults) {
-    pdfClient.drawText(data.testName.toUpperCase(), textStyles.header);
+    pdfClient.drawText(labResult.testName.toUpperCase(), textStyles.header);
 
     pdfClient = drawFieldLine(pdfClient, textStyles, 'Specimen source:', labResult.specimenSource);
     pdfClient.newLine(STANDARD_FONT_SIZE);
@@ -1292,7 +1368,7 @@ async function createInHouseLabsResultsFormPdfBytes(data: InHouseLabResultsData)
     pdfClient = drawFourColumnText(
       pdfClient,
       textStyles,
-      { name: 'NAME', startXPos: 0 },
+      { name: 'NAME', startXPos: pdfClient.getLeftBound() },
       { name: 'VALUE', startXPos: 230 },
       { name: resultHasUnits ? 'UNITS' : '', startXPos: 350 },
       { name: 'REFERENCE RANGE', startXPos: 410 }
@@ -1314,7 +1390,7 @@ async function createInHouseLabsResultsFormPdfBytes(data: InHouseLabResultsData)
       pdfClient = drawFourColumnText(
         pdfClient,
         textStyles,
-        { name: resultDetail.name, startXPos: 0 },
+        { name: resultDetail.name, startXPos: pdfClient.getLeftBound() },
         { name: valueStringToWrite || '', startXPos: 230 },
         { name: resultDetail.units || '', startXPos: 350 },
         { name: resultRange, startXPos: 410 },
@@ -1323,15 +1399,16 @@ async function createInHouseLabsResultsFormPdfBytes(data: InHouseLabResultsData)
       pdfClient.newLine(STANDARD_NEW_LINE);
       pdfClient.drawSeparatedLine(SEPARATED_LINE_STYLE);
     }
+    pdfClient.newLine(3);
     pdfClient = drawFieldLineRight(pdfClient, textStyles, 'Collection Date:', labResult.collectionDate);
     pdfClient.newLine(STANDARD_FONT_SIZE + 3);
     pdfClient = drawFieldLineRight(
       pdfClient,
       textStyles,
       'Results Date:',
-      labResult.finalResultDateTime.setZone(data.timezone).toFormat(LABS_DATE_STRING_FORMAT)
+      formatDateTimeForLabs(labResult.finalResultDateTime, data.timezone)
     );
-    pdfClient.newLine(24);
+    pdfClient.newLine(30);
   }
 
   pdfClient.numberPages(textStyles.pageNumber);
@@ -1361,23 +1438,12 @@ function getResultRowDisplayColor(resultInterpretations: string[]): Color {
 }
 
 function getInHouseResultRowDisplayColor(labResult: InHouseLabResult): Color {
-  console.log('>>>in getInHouseResultRowDisplayColor, this is the result value ', labResult.value);
-  if (
-    (labResult.value && labResult.rangeString?.includes(labResult.value)) ||
-    labResult.value === IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG.valueCode
-  ) {
-    return LAB_PDF_STYLES.color.black;
-  } else if (labResult.type === 'Quantity') {
-    if (labResult.value && labResult.rangeQuantity) {
-      const value = parseFloat(labResult.value);
-      const { low, high } = labResult.rangeQuantity.normalRange;
-      if (value >= low && value <= high) {
-        return LAB_PDF_STYLES.color.black;
-      }
-    }
+  console.log('>>>in getInHouseResultRowDisplayColor, this is the result', labResult);
+  const { interpretationCoding } = labResult;
+  if (interpretationCoding?.code === OBSERVATION_CODES.ABNORMAL) {
     return LAB_PDF_STYLES.color.red;
   }
-  return LAB_PDF_STYLES.color.red;
+  return LAB_PDF_STYLES.color.black;
 }
 
 async function uploadPDF(pdfBytes: Uint8Array, token: string, baseFileUrl: string): Promise<void> {
@@ -1387,7 +1453,7 @@ async function uploadPDF(pdfBytes: Uint8Array, token: string, baseFileUrl: strin
 
 async function createLabsResultsFormPDF(
   dataConfig: ResultDataConfig,
-  patientID: string,
+  patientUuid: string,
   secrets: Secrets | null,
   token: string
 ): Promise<PdfInfo> {
@@ -1400,12 +1466,7 @@ async function createLabsResultsFormPDF(
   const bucketName = BUCKET_NAMES.LABS;
   let fileName = undefined;
   const { type, data } = dataConfig;
-  if (
-    type === LabType.external ||
-    type === LabType.unsolicited ||
-    type === LabType.reflex ||
-    type === LabType.pdfAttachment
-  ) {
+  if (type === LabType.external || type === LabType.unsolicited || type === LabType.reflex) {
     fileName = generateLabResultFileName(
       type,
       dataConfig.data.testName,
@@ -1421,7 +1482,7 @@ async function createLabsResultsFormPDF(
     throw new Error(`lab type is unexpected ${type}`);
   }
   console.log('Creating base file url');
-  const baseFileUrl = makeZ3Url({ secrets, fileName, bucketName, patientID });
+  const baseFileUrl = makeZ3Url({ secrets, fileName, bucketName, patientID: patientUuid });
   console.log('Uploading file to bucket');
   await uploadPDF(pdfBytes, token, baseFileUrl).catch((error) => {
     throw new Error('failed uploading pdf to z3: ' + error.message);
@@ -1462,24 +1523,26 @@ function generateLabResultFileName(
 
 export async function makeLabPdfDocumentReference({
   oystehr,
+  secrets,
   type,
   pdfInfo,
-  patientID,
+  patientUuid,
   encounterID,
   related,
-  listResources,
-  diagnosticReportID,
+  labDetails,
+  diagnosticReportIds,
   reviewed,
 }: {
   oystehr: Oystehr;
+  secrets: Secrets | null;
   type: 'order' | 'results' | LabDrTypeTagCode;
   pdfInfo: PdfInfo;
-  patientID: string;
+  patientUuid: string;
   encounterID: string | undefined; // will be undefined for unsolicited results;
   related: Reference[];
-  listResources?: List[] | undefined;
-  diagnosticReportID?: string;
+  diagnosticReportIds?: string[];
   reviewed?: boolean;
+  labDetails?: { type: LabType; testName: string; testItemCode: string | undefined; fillerLab: string | undefined }; // will only be passed in for results (not orders)
 }): Promise<DocumentReference> {
   const typeIsLabDrTypeTagCode = isLabDrTypeTagCode(type);
   if (!typeIsLabDrTypeTagCode && !encounterID) {
@@ -1501,7 +1564,9 @@ export async function makeLabPdfDocumentReference({
     throw new Error('Invalid type of lab document');
   }
   // this function is also called for creating order pdfs which will not have a DR
-  const searchParams = diagnosticReportID ? [{ name: 'related', value: `DiagnosticReport/${diagnosticReportID}` }] : [];
+  const searchParams = diagnosticReportIds
+    ? [{ name: 'related', value: `${diagnosticReportIds.map((drId) => `DiagnosticReport/${drId}`).join(',')}` }]
+    : [{ name: 'subject', value: `Patient/${patientUuid}` }];
 
   const docRefContext: DocumentReference['context'] = {
     related,
@@ -1509,6 +1574,8 @@ export async function makeLabPdfDocumentReference({
   if (encounterID) {
     docRefContext.encounter = [{ reference: `Encounter/${encounterID}` }];
   }
+
+  const labListResource = await getLabListResource(oystehr, patientUuid, secrets, pdfInfo.title);
 
   const { docRefs } = await createFilesDocumentReferences({
     files: [
@@ -1520,7 +1587,7 @@ export async function makeLabPdfDocumentReference({
     type: docType,
     references: {
       subject: {
-        reference: `Patient/${patientID}`,
+        reference: `Patient/${patientUuid}`,
       },
       context: docRefContext,
     },
@@ -1528,50 +1595,76 @@ export async function makeLabPdfDocumentReference({
     dateCreated: DateTime.now().setZone('UTC').toISO() ?? '',
     oystehr,
     generateUUID: randomUUID,
+    meta: labDetails ? makeLabResultDocRefMeta(labDetails) : undefined,
     searchParams,
-    listResources,
+    listResources: labListResource ? [labListResource] : [], // when passed as empty, the doc will not be added to the patient labs folder
   });
+
+  console.log(
+    'Got these lab DocRefs back from createFilesDocumentReferences: ',
+    docRefs.map((dr) => `DocumentReference/${dr.id}`)
+  );
   return docRefs[0];
 }
 
-type LabDocRelatedReferenceInput = { serviceRequestIds: string[] } | { diagnosticReportId: string };
+type LabDocRelatedReferenceInput = { serviceRequestIds: string[] } | { diagnosticReportIds: string[] };
 export const makeRelatedForLabsPDFDocRef = (input: LabDocRelatedReferenceInput): Reference[] => {
   if ('serviceRequestIds' in input) {
     return input.serviceRequestIds.map((id) => ({
       reference: `ServiceRequest/${id}`,
     }));
   } else {
-    return [
-      {
-        reference: `DiagnosticReport/${input.diagnosticReportId}`,
-      },
-    ];
+    return input.diagnosticReportIds.map((drId) => ({ reference: `DiagnosticReport/${drId}` }));
   }
 };
 
 const getFormattedInHouseLabResults = async (
-  oystehr: Oystehr,
   activityDefinition: ActivityDefinition,
   observations: Observation[],
   specimen: Specimen,
-  task: Task,
-  timezone: string | undefined
+  provenance: Provenance,
+  timezone: string,
+  diagnosticReport: DiagnosticReport
 ): Promise<InHouseLabResultConfig> => {
+  if (!diagnosticReport.id) {
+    throw new Error(`This diagnostic report is misconfigured: ${JSON.stringify(diagnosticReport)}`);
+  }
   if (!specimen?.collection?.collectedDateTime) {
     throw new Error('in-house lab collection date is not defined');
   }
 
-  const specimenSource = specimen?.collection?.bodySite?.coding?.map((coding) => coding.display).join(', ') || '';
-  const { reviewDate: finalResultDateTime } = await getTaskCompletedByAndWhen(oystehr, task);
+  const specimenSource =
+    specimen?.collection?.bodySite?.coding?.map((coding) => coding.display).join(', ') || 'Not provided';
+  const finalResultDateTime = DateTime.fromISO(provenance.recorded);
 
-  const collectionDate = DateTime.fromISO(specimen?.collection?.collectedDateTime)
-    .setZone(timezone)
-    .toFormat(LABS_DATE_STRING_FORMAT);
+  const collectionDate = formatStringTimestampForLabs(specimen.collection.collectedDateTime, timezone);
 
   const results: InHouseLabResult[] = [];
-  const components = convertActivityDefinitionToTestItem(activityDefinition, observations).components;
-  const componentsAll: TestItemComponent[] = [...components.radioComponents, ...components.groupedComponents];
+  const components = convertActivityDefinitionToDataEntryTestItem(activityDefinition, observations).components;
+  const componentsAll = components.type === 'grouped' || components.type === 'radio' ? components.components : [];
+  const interpretationByComponentIdMap = new Map<string, Coding | undefined>(
+    observations
+      .map((ob) => {
+        const componentId = ob.extension
+          ?.find((ext) => ext.url === IN_HOUSE_OBS_DEF_ID_SYSTEM && ext.valueString)
+          ?.valueString?.replace(/^#/, '');
+
+        console.log('this is the componentId for the map', componentId);
+
+        if (!componentId) return undefined;
+
+        const interpretationCoding = ob.interpretation
+          ?.flatMap((interp) => interp.coding ?? [])
+          .find((coding) => coding.system === OBSERVATION_INTERPRETATION_SYSTEM);
+
+        return [componentId, interpretationCoding];
+      })
+      .filter((entry): entry is [string, Coding | undefined] => entry !== undefined)
+  );
+
   componentsAll.forEach((item) => {
+    const interpretationFromObs = interpretationByComponentIdMap.get(item.observationDefinitionId);
+    console.log('this is the interpretationFromObs for componentName', item.componentName, interpretationFromObs);
     if (item.dataType === 'CodeableConcept') {
       results.push({
         name: item.componentName,
@@ -1581,6 +1674,7 @@ const getFormattedInHouseLabResults = async (
         rangeString: item.valueSet
           .filter((value) => !item.abnormalValues.map((val) => val.code).includes(value.code))
           .map((value) => value.display),
+        interpretationCoding: interpretationFromObs,
       });
     } else if (item.dataType === 'Quantity') {
       results.push({
@@ -1589,6 +1683,14 @@ const getFormattedInHouseLabResults = async (
         value: item.result?.entry,
         units: item.unit,
         rangeQuantity: item,
+        interpretationCoding: interpretationFromObs,
+      });
+    } else if (item.dataType === 'string') {
+      results.push({
+        name: item.componentName,
+        type: item.dataType,
+        value: item.result?.entry,
+        interpretationCoding: interpretationFromObs,
       });
     }
   });
@@ -1598,43 +1700,73 @@ const getFormattedInHouseLabResults = async (
     finalResultDateTime,
     specimenSource,
     results,
+    testName: activityDefinition.title || '',
+    diagnosticReportId: diagnosticReport.id,
   };
 
   return resultConfig;
 };
 
-const getAdditionalResultsForRepeats = async (
+const getAdditionalResultsForRelated = async (
   oystehr: Oystehr,
-  repeatTestingSrs: ServiceRequest[],
+  relatedSRs: ServiceRequest[],
   activityDefinition: ActivityDefinition,
-  timezone: string | undefined
+  timezone: string
 ): Promise<InHouseLabResultConfig[]> => {
-  const { srResourceMap } = await fetchResultResourcesForRepeatServiceRequest(oystehr, repeatTestingSrs);
+  const { additionalActivityDefinitions, srResourceMap } = await fetchResultResourcesForRelatedServiceRequest(
+    oystehr,
+    relatedSRs
+  );
   const configs: InHouseLabResultConfig[] = [];
 
   for (const [srId, resources] of Object.entries(srResourceMap)) {
-    const { observations, tasks, specimens } = resources;
-    const inputRequestTask = tasks.find(
-      (task) => task.code?.coding?.some((c) => c.code === IN_HOUSE_LAB_TASK.code.inputResultsTask)
-    );
+    const { diagnosticReports, observations, specimens, relatedAdUrlCanonicalUrl, provenances } = resources;
+
+    const resultEntryProvenances = provenances.filter((provenance) => provenanceIsInHouseLabResultEntry(provenance));
+    const mostRecentResultEntryProvenance = resultEntryProvenances.sort(
+      (a, b) => DateTime.fromISO(b.recorded).toMillis() - DateTime.fromISO(a.recorded).toMillis()
+    )[0];
+
     const specimen = specimens[0];
-    if (!inputRequestTask || !specimen) {
-      throw new Error(`issue getting inputRequestTask or specimen for repeat service request: ${srId}`);
+
+    if (!mostRecentResultEntryProvenance || !specimen) {
+      throw new Error(`issue getting resultEntryProvenance or specimen for repeat service request: ${srId}`);
     }
+
+    let relatedAd = activityDefinition;
+    if (relatedAdUrlCanonicalUrl) {
+      if (relatedAdUrlCanonicalUrl !== `${activityDefinition.url}|${activityDefinition.version}`) {
+        additionalActivityDefinitions.forEach((AD) => {
+          const canonicalUrl = `${AD.url}|${AD.version}`;
+          if (relatedAdUrlCanonicalUrl === canonicalUrl) {
+            relatedAd = AD;
+          }
+        });
+      }
+    }
+
+    if (diagnosticReports.length !== 1) {
+      throw new Error(
+        `There is an unexpected number of diagnostic reports for ServiceRequest/${srId}. DRs: ${diagnosticReports
+          .map((dr) => `DiagnosticReport/${dr.id}`)
+          .join(' ')}`
+      );
+    }
+
     const config = await getFormattedInHouseLabResults(
-      oystehr,
-      activityDefinition,
+      relatedAd,
       observations,
       specimen,
-      inputRequestTask,
-      timezone
+      mostRecentResultEntryProvenance,
+      timezone,
+      diagnosticReports[0]
     );
     configs.push(config);
   }
   return configs;
 };
 
-const parseObservationForPDF = (
+export const parseObservationForPDF = (
   observation: Observation,
   oystehr: Oystehr
 ): {
@@ -1644,6 +1776,7 @@ const parseObservationForPDF = (
   base64PngAttachment?: string;
   base64JpgAttachment?: string;
 } => {
+  console.log('parsing observation for pdf', observation.id);
   const base64PdfAttachment = checkObsForAttachment(observation, OYSTEHR_OBS_CONTENT_TYPES.pdf);
   const base64PngAttachment = checkObsForAttachment(observation, OYSTEHR_OBS_CONTENT_TYPES.image, ['PNG']);
   const base64JpgAttachment = checkObsForAttachment(observation, OYSTEHR_OBS_CONTENT_TYPES.image, ['JPG', 'JPEG']);
@@ -1681,10 +1814,66 @@ const parseObservationForPDF = (
         observation.valueQuantity?.code || ''
       }`;
     }
+
+    // Some labs like Quest send comparators for their quantity values, like >100
+    const comparator = observation.valueQuantity.comparator;
+    if (comparator) value = `${comparator}${value}`;
   } else if (observation.valueString) {
     value = observation.valueString;
   } else if (observation.valueCodeableConcept) {
-    value = observation.valueCodeableConcept.coding?.map((coding) => coding.display).join(', ') || '';
+    // when it's a codeable concept, oystehr writes OBX-5 in coding.code, and then if there was also a note, we stick it in display as well as in observation.note
+    // so as a result, you end up with duplicated info. so we'll split it out based on whether or not there's a note
+    if (observation.note?.length) {
+      value = observation.valueCodeableConcept.coding?.find((coding) => coding.code)?.code || '';
+    } else {
+      value = observation.valueCodeableConcept.coding?.map((coding) => coding.display).join(', ') || '';
+    }
+  } else if (observation.valueRange) {
+    // some labs like Quest send values like "4-6" as a range
+    const formatRangeValue = (rangeVal: Quantity | undefined): string => {
+      if (!rangeVal) return '';
+      return `${rangeVal.value ?? ''}${rangeVal.code ? `${rangeVal.code}` : ''}`;
+    };
+
+    const rangeLow = observation.valueRange.low;
+    const rangeHigh = observation.valueRange.high;
+    if (!rangeLow) console.warn(`Observation/${observation.id} had a missing valueRange.low`);
+    if (!rangeHigh) console.warn(`Observation/${observation.id} had a missing valueRange.high`);
+
+    value = `${formatRangeValue(rangeLow)}-${formatRangeValue(rangeHigh)}`;
+  } else if (observation.valueRatio) {
+    // some labs like Quest send ratios this way. We could get a value like 1:180 for a titer, or something like 7/8.
+    // check the extension for the separator
+
+    const formatRatioValue = (ratioVal: Quantity | undefined, includeUnit: boolean): string => {
+      if (!ratioVal) return '';
+      return `${ratioVal.value?.toString() ?? 'Unknown'}${includeUnit && ratioVal.code ? ` ${ratioVal.code}` : ''}`;
+    };
+
+    const separator = observation.valueRatio.extension?.find(
+      (ext) => ext.url === OYSTEHR_LABS_OBSERVATION_RATIO_SEPARATOR_EXT_URL && ext.valueCode
+    )?.valueCode;
+    const numerator = observation.valueRatio.numerator;
+    const numeratorComparator = observation.valueRatio.numerator?.comparator;
+    const denominator = observation.valueRatio.denominator;
+    if (!numerator) console.warn(`Observation/${observation.id} had a missing valueRatio.numerator`);
+    if (!denominator) console.warn(`Observation/${observation.id} had a missing valueRatio.denominator`);
+
+    // if the units are the same, we will consolidate them.
+    // Otherwise we'll render the unit for both the numerator and denominator
+    const includeUnitOnEach = numerator?.code !== denominator?.code;
+
+    // if the units are the same, can just grab one to consolidate
+    // we consolidate the unit because otherwise you end up with "1 titer : 180 titer" which isn't correct
+    const consolidatedUnit = numerator?.code;
+
+    value = `${numeratorComparator ?? ''}${formatRatioValue(numerator, includeUnitOnEach)}${
+      separator ?? ' '
+    }${formatRatioValue(denominator, includeUnitOnEach)}${
+      !includeUnitOnEach && consolidatedUnit ? ` ${consolidatedUnit}` : ''
+    }`;
+  } else if (!isObrNoteObs(observation)) {
+    console.error(`Observation/${observation.id} has an unrecognized value type`);
   }
 
   const referenceRangeText = observation.referenceRange
@@ -2014,52 +2203,39 @@ const getAccountNumberFromDr = (diagnosticReport: DiagnosticReport): string | un
   return accountNumber;
 };
 
-const getResultSpecimenFromDr = (diagnosticReport: DiagnosticReport): ResultSpecimenInfo | undefined => {
-  console.log('Extracting results specimen from DR');
-  if (!diagnosticReport.specimen || !diagnosticReport.specimen.length) {
-    console.log('No specimen found on DiagnosticReport');
+const getResultSpecimenInfoFromDr = (diagnosticReport: DiagnosticReport): ResultSpecimenInfo | undefined => {
+  const specimens = extractResultSpecimensFromDr(diagnosticReport);
+  if (!specimens.length) return undefined;
+
+  // Assumption: if there are multiple specimens on the DR, we are assuming they will have the same site and collection info
+  // this may change in the future. But Ottehr does not currently handle multi-specimen setups
+  const specimen = specimens[0];
+
+  if (!specimen.collection && !specimen.receivedTime) {
+    console.warn('No specimen collection info found, or no received time');
     return undefined;
   }
 
-  // We'll assume for now that all of these specimens will be contained because that is what Oystehr is doing
-  const specimenRef = diagnosticReport.specimen.find((sp) => sp.reference !== undefined)?.reference;
+  const specimenInfo: ResultSpecimenInfo = {};
 
-  // this could happen if no specimen info is sent in the hl7
-  if (!specimenRef) return undefined;
+  if (specimen.collection) {
+    const quantity = specimen.collection.quantity;
+    if (quantity !== undefined && quantity.system === OYSTEHR_LABS_RESULT_SPECIMEN_COLLECTION_VOLUME_SYSTEM) {
+      specimenInfo.quantityString = quantity.code;
+      specimenInfo.unit = quantity.unit;
+    }
 
-  const specimen = diagnosticReport.contained?.find(
-    (res): res is Specimen => res.id === specimenRef.replace('#', '') && res.resourceType === 'Specimen'
-  );
-
-  if (!specimen) {
-    console.warn(
-      `DiagnosticReport/${diagnosticReport.id} has a specimen reference ${specimenRef} but not matching contained resource`
-    );
-    return undefined;
+    if (specimen.collection.bodySite) {
+      specimenInfo.bodySite = specimen.collection.bodySite.coding?.find(
+        (coding) => coding.system === OYSTEHR_LABS_RESULT_SPECIMEN_SOURCE_SYSTEM
+      )?.display;
+    }
+    specimenInfo.collectedDateTime = specimen.collection.collectedDateTime;
   }
 
-  if (!specimen.collection) {
-    console.warn('No specimen collection info found');
-    return undefined;
-  }
+  specimenInfo.specimenReceivedDateTime = specimen.receivedTime;
 
-  const collectionInfo: ResultSpecimenInfo = {};
-
-  const quantity = specimen.collection.quantity;
-  if (quantity && quantity.system === OYSTEHR_LABS_RESULT_SPECIMEN_COLLECTION_VOLUME_SYSTEM) {
-    collectionInfo.quantityString = quantity.code;
-    collectionInfo.unit = quantity.unit;
-  }
-
-  if (specimen.collection.bodySite) {
-    collectionInfo.bodySite = specimen.collection.bodySite.coding?.find(
-      (coding) => coding.system === OYSTEHR_LABS_RESULT_SPECIMEN_SOURCE_SYSTEM
-    )?.display;
-  }
-
-  collectionInfo.collectedDateTime = specimen.collection.collectedDateTime;
-
-  return Object.keys(collectionInfo).length ? collectionInfo : undefined;
+  return Object.keys(specimenInfo).length ? specimenInfo : undefined;
 };
 
 function getProviderNameAndNpiFromDr(diagnosticReport: DiagnosticReport): {
@@ -2091,7 +2267,7 @@ function getProviderNameAndNpiFromDr(diagnosticReport: DiagnosticReport): {
   }
 
   providerDetails.providerName = getFullestAvailableName(containedProvider) ?? '';
-  providerDetails.providerNPI = getPractitionerNPIIdentifier(containedProvider)?.value ?? '';
+  providerDetails.providerNPI = getNPIIdentifier(containedProvider)?.value ?? '';
 
   return providerDetails;
 }

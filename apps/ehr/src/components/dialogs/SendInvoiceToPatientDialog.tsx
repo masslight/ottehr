@@ -1,18 +1,25 @@
-import LoadingButton from '@mui/lab/LoadingButton';
-import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Grid, TextField } from '@mui/material';
-import { Task } from 'fhir/r4b';
+import { Alert, Box, GridLegacy as Grid, Skeleton, TextField, Typography } from '@mui/material';
+import { useEditor } from '@tiptap/react';
+import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { ReactElement, useEffect, useState } from 'react';
+import { ReactElement, useEffect, useMemo, useRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { isPhoneNumberValid, parseInvoiceTaskInput, PrefilledInvoiceInfo, REQUIRED_FIELD_ERROR_MESSAGE } from 'utils';
-import { z } from 'zod';
-import { BasicDatePicker } from '../form';
-import InputMask from '../InputMask';
+import { BasicDatePicker } from 'src/components/form/DatePicker';
+import { TemplateEditorField, textToTiptapContent } from 'src/components/template-editor-field/TemplateEditorField';
+import { useGetInvoiceConfigQuery } from 'src/rcm/state/invoice-config/invoice-config.queries';
+import { buildInvoicePlaceholders, parseInvoiceConfigFromQR } from 'utils/lib/helpers/rcm/invoice-config';
+import { parseInvoiceTaskInput } from 'utils/lib/helpers/tasks/invoices-tasks';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { InvoiceablePatientReport, InvoiceTaskInput } from 'utils/lib/types/api/invoicing.types';
+import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
+import { AppDialog } from './AppDialog';
+
+// ---------------------------------------------------------------------------
+// Form types
+// ---------------------------------------------------------------------------
 
 export interface SendInvoiceFormData {
-  recipientName: string;
-  recipientEmail: string;
-  recipientPhoneNumber: string;
+  amount: number;
   dueDate: string;
   memo: string;
   smsTextMessage: string;
@@ -22,10 +29,14 @@ interface SendInvoiceToPatientDialogProps {
   title: string;
   modalOpen: boolean;
   handleClose: () => void;
-  onSubmit: (taskId: string, prefilledInvoiceInfo: PrefilledInvoiceInfo) => Promise<void>;
+  onSubmit: (taskId: string, prefilledInvoiceInfo: InvoiceTaskInput) => Promise<void>;
   submitButtonName: string;
-  invoiceTask?: Task;
+  report?: InvoiceablePatientReport;
 }
+
+// ---------------------------------------------------------------------------
+// Main dialog
+// ---------------------------------------------------------------------------
 
 export default function SendInvoiceToPatientDialog({
   title,
@@ -33,31 +44,13 @@ export default function SendInvoiceToPatientDialog({
   handleClose,
   onSubmit,
   submitButtonName,
-  invoiceTask,
+  report,
 }: SendInvoiceToPatientDialogProps): ReactElement {
-  const emailValidator = z.string().email();
-  const [disableAllFields, setDisableAllFields] = useState(true);
-
-  const handleSubmitWrapped = (data: SendInvoiceFormData): void => {
-    if (invoiceTask && invoiceTask?.id) {
-      setDisableAllFields(true);
-      const invoiceTaskInput = parseInvoiceTaskInput(invoiceTask);
-      if (invoiceTaskInput) {
-        // getting disabled fields from initial input
-        void onSubmit(invoiceTask?.id, {
-          recipientName: invoiceTaskInput.recipientName,
-          recipientEmail: invoiceTaskInput.recipientEmail,
-          recipientPhoneNumber: invoiceTaskInput.recipientPhoneNumber,
-          dueDate: data.dueDate,
-          memo: data.memo,
-          smsTextMessage: data.smsTextMessage,
-        });
-      }
-    } else enqueueSnackbar('Error sending invoice', { variant: 'error' });
-  };
+  const { data: configData } = useGetInvoiceConfigQuery();
 
   const {
     control,
+    watch,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
@@ -65,177 +58,239 @@ export default function SendInvoiceToPatientDialog({
     mode: 'onBlur',
   });
 
+  const { visitDate, location, patient, task, responsibleParty } = report ?? {};
+
+  const smsEditorRef = useRef<ReturnType<typeof useEditor> | null>(null);
+  const memoEditorRef = useRef<ReturnType<typeof useEditor> | null>(null);
+
+  const previewValues = useMemo<Record<string, string>>(() => {
+    const amount = watch('amount');
+    const dueDate = watch('dueDate');
+    const PLACEHOLDER_FALLBACKS: Record<string, string> = {
+      'patient-full-name': '[Patient Name]',
+      location: '[Location]',
+      'visit-date': '[Visit Date]',
+      'due-date': '[Due Date]',
+      amount: '[Amount]',
+      'invoice-link': 'https://example.com/invoice-link',
+      'patient-portal-link': 'https://example.com/patient-portal',
+    };
+    return buildInvoicePlaceholders(
+      {
+        patientFullName: patient?.fullName,
+        clinic: BRANDING_CONFIG.projectName,
+        location: location ?? undefined,
+        visitDate: visitDate ?? undefined,
+        dueDate: dueDate ?? undefined,
+        amountCents: amount ? Math.round(Number(amount) * 100) : undefined,
+      },
+      PLACEHOLDER_FALLBACKS
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patient?.fullName, location, visitDate, watch('amount'), watch('dueDate')]);
+
   useEffect(() => {
-    if (invoiceTask) {
-      setDisableAllFields(false);
-      const invoiceTaskInput = parseInvoiceTaskInput(invoiceTask);
-      if (invoiceTaskInput) {
-        reset({
-          recipientName: invoiceTaskInput.recipientName,
-          recipientEmail: invoiceTaskInput.recipientEmail,
-          recipientPhoneNumber: invoiceTaskInput.recipientPhoneNumber,
-          dueDate: invoiceTaskInput.dueDate,
-          memo: invoiceTaskInput.memo,
-          smsTextMessage: invoiceTaskInput.smsTextMessage,
-        });
-      }
+    if (!task) {
+      reset();
+      return;
     }
-  }, [invoiceTask, reset]);
+    try {
+      const invoiceTaskInput = parseInvoiceTaskInput(task);
+      if (!invoiceTaskInput) return;
+
+      const config = parseInvoiceConfigFromQR(configData?.questionnaireResponse);
+
+      const { amountCents } = invoiceTaskInput;
+      const dueDays = config.dueDaysFromGeneration;
+      const dueDate = DateTime.now().plus({ days: dueDays }).toISODate();
+      const smsTemplate = config.defaultSmsTemplate;
+      const memoTemplate = config.defaultInvoiceMemo;
+
+      reset({
+        amount: (amountCents ?? 0) / 100,
+        dueDate: dueDate,
+        memo: memoTemplate,
+        smsTextMessage: smsTemplate,
+      });
+
+      // Sync Tiptap editors
+      smsEditorRef.current?.commands.setContent(textToTiptapContent(smsTemplate));
+      memoEditorRef.current?.commands.setContent(textToTiptapContent(memoTemplate));
+    } catch {
+      /* empty */
+    }
+  }, [task, reset, configData]);
+
+  const handleSubmitWrapped = async (data: SendInvoiceFormData): Promise<void> => {
+    if (task && task?.id) {
+      await onSubmit(task.id, {
+        dueDate: data.dueDate,
+        memo: data.memo,
+        smsTextMessage: data.smsTextMessage,
+        amountCents: Math.round(data.amount * 100),
+      });
+    } else enqueueSnackbar('Error sending invoice', { variant: 'error' });
+  };
 
   return (
-    <Dialog open={modalOpen}>
-      <Grid container direction="column" sx={{ marginBottom: 2 }} spacing={0.5}>
-        <DialogTitle variant="h4" color="primary.dark">
-          {title}
-        </DialogTitle>
-
-        <DialogContent sx={{ overflow: 'auto' }}>
-          <Box component="form" id="send-invoice-form" onSubmit={handleSubmit(handleSubmitWrapped)} sx={{ mt: 2 }}>
-            <Controller
-              name="recipientName"
-              control={control}
-              disabled
-              rules={{
-                required: REQUIRED_FIELD_ERROR_MESSAGE,
-              }}
-              render={({ field }) => (
-                <TextField
-                  {...field}
-                  fullWidth
-                  label="Recipient full name"
-                  error={!!errors.recipientName}
-                  helperText={errors.recipientName?.message}
-                  required
-                  sx={{ mb: 2 }}
-                />
-              )}
-            />
-
-            <Controller
-              name="recipientEmail"
-              control={control}
-              disabled
-              rules={{
-                required: REQUIRED_FIELD_ERROR_MESSAGE,
-                validate: (value) => {
-                  const result = emailValidator.safeParse(value);
-                  return result.success || 'Invalid email format';
-                },
-              }}
-              render={({ field }) => (
-                <TextField
-                  {...field}
-                  fullWidth
-                  label="Email address"
-                  type="email"
-                  error={!!errors.recipientEmail}
-                  helperText={errors.recipientEmail?.message}
-                  required
-                  sx={{ mb: 2 }}
-                />
-              )}
-            />
-
-            <Controller
-              name="recipientPhoneNumber"
-              control={control}
-              disabled
-              rules={{
-                validate: (value: string) => {
-                  if (!value) return true;
-                  return (
-                    isPhoneNumberValid(value) ||
-                    'Phone number must be 10 digits in the format (xxx) xxx-xxxx and a valid number'
-                  );
-                },
-                required: REQUIRED_FIELD_ERROR_MESSAGE,
-              }}
-              render={({ field }) => (
-                <TextField
-                  {...field}
-                  fullWidth
-                  inputProps={{ mask: '(000) 000-0000' }}
-                  InputProps={{
-                    inputComponent: InputMask as any,
-                  }}
-                  label="Phone number"
-                  error={!!errors.recipientPhoneNumber}
-                  helperText={errors.recipientPhoneNumber?.message}
-                  sx={{ mb: 2 }}
-                />
-              )}
-            />
-
-            <Box sx={{ mb: 2 }}>
-              <BasicDatePicker
-                name="dueDate"
-                label="Due date"
-                variant="outlined"
-                control={control}
-                rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-                component="Picker"
-                disabled={disableAllFields}
-              />
+    <AppDialog
+      variant="form"
+      size="m"
+      open={modalOpen}
+      onClose={handleClose}
+      // This dialog never closed on Esc or a backdrop click, which would discard what was entered.
+      disableOutsideClose
+      title={title}
+      // The fields' own rules report what is missing or invalid, under each field.
+      onSubmit={(e) => void handleSubmit(handleSubmitWrapped)(e)}
+      primary={{
+        label: submitButtonName,
+        loading: isSubmitting,
+        // Cannot be fixed here: the responsible party has no email on file (the alert below says so).
+        disabled: !responsibleParty?.email,
+      }}
+    >
+      {report !== undefined ? (
+        <Box>
+          <Box>
+            <Typography variant="subtitle2" color="text.secondary">
+              Patient
+            </Typography>
+            <Typography sx={{ fontWeight: 600, mb: 0.5 }}>{patient?.fullName}</Typography>
+            <Box sx={{ flexDirection: 'row', display: 'flex' }}>
+              <Typography variant="body2">{patient?.dob}</Typography>
+              <Typography variant="body2" sx={{ pl: 2 }}>
+                {patient?.gender}
+              </Typography>
+              <Typography variant="body2" sx={{ pl: 2 }}>
+                {patient?.phoneNumber}
+              </Typography>
             </Box>
-
-            <Controller
-              name="memo"
-              control={control}
-              rules={{
-                required: REQUIRED_FIELD_ERROR_MESSAGE,
-              }}
-              disabled={disableAllFields}
-              render={({ field }) => (
-                <TextField
-                  {...field}
-                  fullWidth
-                  label="Memo"
-                  error={!!errors.memo}
-                  helperText={errors.memo?.message}
-                  required
-                  sx={{ mb: 2 }}
-                />
-              )}
-            />
-
-            <Controller
-              name="smsTextMessage"
-              control={control}
-              rules={{
-                required: REQUIRED_FIELD_ERROR_MESSAGE,
-              }}
-              disabled={disableAllFields}
-              render={({ field }) => (
-                <TextField
-                  {...field}
-                  fullWidth
-                  label="Sms text"
-                  error={!!errors.smsTextMessage}
-                  helperText={errors.smsTextMessage?.message}
-                  required
-                  sx={{ mb: 2 }}
-                />
-              )}
-            />
           </Box>
-        </DialogContent>
 
-        <DialogActions>
-          <Button variant="text" onClick={handleClose} size="medium" disabled={disableAllFields}>
-            Cancel
-          </Button>
-          <LoadingButton
-            disabled={disableAllFields}
-            loading={isSubmitting}
-            form="send-invoice-form"
-            type="submit"
-            variant="contained"
-            color="primary"
-          >
-            {submitButtonName}
-          </LoadingButton>
-        </DialogActions>
+          <Box sx={{ mt: 2, mb: 3 }}>
+            <Typography variant="subtitle2" color="text.secondary">
+              Responsible party name
+            </Typography>
+            <Typography sx={{ fontWeight: 600, mb: 0.5 }}>{responsibleParty?.fullName}</Typography>
+            <Box sx={{ flexDirection: 'row', display: 'flex' }}>
+              {responsibleParty?.email ? (
+                <Typography variant="body2">{responsibleParty.email}</Typography>
+              ) : (
+                <Typography variant="body2" color="text.disabled">
+                  Doesn&apos;t have email
+                </Typography>
+              )}
+              <Typography variant="body2" sx={{ pl: 2 }}>
+                {responsibleParty?.phoneNumber}
+              </Typography>
+            </Box>
+          </Box>
+        </Box>
+      ) : (
+        <Skeleton variant="rectangular" animation="wave" />
+      )}
+
+      <Grid container spacing={2}>
+        <Grid item xs={12} sm={6}>
+          <Controller
+            name="amount"
+            control={control}
+            rules={{
+              required: REQUIRED_FIELD_ERROR_MESSAGE,
+              min: { value: 0.01, message: 'Amount must be greater than 0' },
+            }}
+            render={({ field }) => (
+              <TextField
+                {...field}
+                fullWidth
+                type="number"
+                label="Amount, $"
+                error={!!errors.amount}
+                helperText={errors.amount?.message}
+                required
+                disabled={isSubmitting}
+              />
+            )}
+          />
+        </Grid>
+
+        <Grid item xs={12} sm={6}>
+          <BasicDatePicker
+            name="dueDate"
+            label="Due date"
+            variant="outlined"
+            control={control}
+            rules={{
+              required: REQUIRED_FIELD_ERROR_MESSAGE,
+              validate: (value: string) => {
+                if (!value) return true;
+                return (
+                  DateTime.fromISO(value).startOf('day') > DateTime.now().startOf('day') ||
+                  'Invoice Due Date must be in the future'
+                );
+              },
+            }}
+            component="Picker"
+            disabled={isSubmitting}
+            minDate={DateTime.now().plus({ days: 1 }).toISODate() ?? undefined}
+          />
+        </Grid>
+
+        <Grid item xs={12}>
+          <Controller
+            name="smsTextMessage"
+            control={control}
+            rules={{
+              required: REQUIRED_FIELD_ERROR_MESSAGE,
+              validate: (value) => !!value?.trim() || REQUIRED_FIELD_ERROR_MESSAGE,
+            }}
+            render={({ field, fieldState }) => (
+              <TemplateEditorField
+                label="SMS message"
+                value={field.value ?? ''}
+                onChange={field.onChange}
+                editorRef={smsEditorRef}
+                previewValues={previewValues}
+                disabled={isSubmitting}
+                required
+                error={!!fieldState.error}
+                helperText={fieldState.error?.message}
+              />
+            )}
+          />
+        </Grid>
+
+        <Grid item xs={12}>
+          <Controller
+            name="memo"
+            control={control}
+            rules={{
+              required: REQUIRED_FIELD_ERROR_MESSAGE,
+              validate: (value) => !!value?.trim() || REQUIRED_FIELD_ERROR_MESSAGE,
+            }}
+            render={({ field, fieldState }) => (
+              <TemplateEditorField
+                label="Invoice memo"
+                value={field.value ?? ''}
+                onChange={field.onChange}
+                editorRef={memoEditorRef}
+                previewValues={previewValues}
+                disabled={isSubmitting}
+                required
+                error={!!fieldState.error}
+                helperText={fieldState.error?.message}
+              />
+            )}
+          />
+        </Grid>
       </Grid>
-    </Dialog>
+
+      {!responsibleParty?.email && (
+        <Alert severity="error" sx={{ mt: 2 }}>
+          Invoice cannot be sent — the responsible party does not have an email address on file.
+        </Alert>
+      )}
+    </AppDialog>
   );
 }

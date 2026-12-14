@@ -1,0 +1,111 @@
+import type { APIGatewayProxyResult } from 'aws-lambda';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ZambdaInput } from '../../src/shared/types/common';
+
+const { search } = vi.hoisted(() => ({ search: vi.fn() }));
+
+vi.mock('../../src/shared/getAuth0Token', () => ({ getAuth0Token: vi.fn().mockResolvedValue('mock-token') }));
+vi.mock('../../src/shared/helpers', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createClinicalOystehrClient: () => ({ fhir: { search } }),
+}));
+vi.mock('../../src/shared/sentry', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  wrapHandler: (_name: string, fn: (...args: unknown[]) => unknown) => fn,
+}));
+
+import { index } from '../../src/ehr/get-conversation';
+
+const handler = index as (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
+
+const sms = (id: string, sent: string, text: string, sender: string): object => ({
+  resourceType: 'Communication',
+  id,
+  sent,
+  sender: { reference: sender },
+  payload: [{ contentString: text }],
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('get-conversation', () => {
+  it('returns the SMS thread oldest first, naming each sender and dropping per-RelatedPerson copies', async () => {
+    search.mockImplementation(async ({ resourceType, params }) => {
+      if (resourceType === 'RelatedPerson') {
+        return {
+          unbundle: () => [
+            { resourceType, id: 'rp-1' },
+            { resourceType, id: 'rp-2' },
+          ],
+        };
+      }
+      const toPatient = params.some(({ name }: { name: string }) => name === 'recipient');
+      return {
+        unbundle: () =>
+          toPatient
+            ? [
+                sms('sent-3', '2026-01-03T14:00:00.000Z', 'Call us', 'Practitioner/gone'),
+                sms('sent-2', '2026-01-02T14:00:00.000Z', 'Reminder', 'Device/d-1'),
+                sms('sent-1', '2026-01-01T15:00:00.000Z', 'Your invoice is ready', 'Practitioner/pr-1'),
+                sms('sent-1-copy', '2026-01-01T15:00:00.200Z', 'Your invoice is ready', 'Practitioner/pr-1'),
+                { resourceType: 'Practitioner', id: 'pr-1', name: [{ given: ['Jane'], family: 'Doe' }] },
+                { resourceType: 'Device', id: 'd-1' },
+              ]
+            : [
+                sms('received-1', '2026-01-01T16:30:00.000Z', 'Thanks', 'RelatedPerson/rp-1'),
+                { resourceType: 'RelatedPerson', id: 'rp-1', patient: { reference: 'Patient/p-1' } },
+                { resourceType: 'Patient', id: 'p-1', name: [{ given: ['Katie'], family: 'Smith' }] },
+              ],
+      };
+    });
+
+    const result = await handler({
+      headers: null,
+      body: JSON.stringify({ patientId: 'p-1', timezone: 'America/New_York' }),
+      secrets: {},
+    });
+
+    // Node separates the time from AM/PM with a narrow no-break space
+    expect(JSON.parse(result.body.replace(/\u202f/g, ' '))).toEqual([
+      {
+        id: 'sent-1',
+        content: 'Your invoice is ready',
+        sender: 'Jane Doe',
+        sentDay: '1/1/26',
+        sentTime: '10:00 AM',
+        isRead: true,
+        isFromPatient: false,
+      },
+      {
+        id: 'received-1',
+        content: 'Thanks',
+        sender: 'Katie Smith',
+        sentDay: '1/1/26',
+        sentTime: '11:30 AM',
+        isRead: false,
+        isFromPatient: true,
+      },
+      {
+        id: 'sent-2',
+        content: 'Reminder',
+        sender: 'Automated Message',
+        sentDay: '1/2/26',
+        sentTime: '9:00 AM',
+        isRead: true,
+        isFromPatient: false,
+      },
+      {
+        id: 'sent-3',
+        content: 'Call us',
+        sender: `${BRANDING_CONFIG.projectName} Team`,
+        sentDay: '1/3/26',
+        sentTime: '9:00 AM',
+        isRead: true,
+        isFromPatient: false,
+      },
+    ]);
+  });
+});

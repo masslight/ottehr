@@ -1,17 +1,19 @@
 import ArrowBackIcon from '@mui/icons-material/ChevronLeft';
 import ArrowForwardIcon from '@mui/icons-material/ChevronRight';
-import { LoadingButton } from '@mui/lab';
 import { alpha, Box, Button, useTheme } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import React from 'react';
 import { usePractitionerActions } from 'src/features/visits/shared/hooks/usePractitioner';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
-import { PRACTITIONER_CODINGS } from 'utils';
+import { PRACTITIONER_CODINGS } from 'utils/lib/types/data/appointments/appointments.types';
+import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { useInPersonNavigationContext } from '../context/InPersonNavigationContext';
+import { useCompleteIntake } from '../hooks/useCompleteIntake';
+import { ROUTER_PATH } from '../routing/routesInPerson';
 
 export const BottomNavigation = (): JSX.Element => {
-  const { visitState: appointmentData, appointmentRefetch } = useAppointmentData();
-  const { encounter } = appointmentData;
+  const { visitState: appointmentData } = useAppointmentData();
+  const { appointment, encounter } = appointmentData;
   const theme = useTheme();
 
   const {
@@ -23,19 +25,28 @@ export const BottomNavigation = (): JSX.Element => {
     interactionMode,
     isNavigationDisabled,
     nextButtonText,
+    currentRoute,
   } = useInPersonNavigationContext();
 
   const practitionerTypeFromMode =
-    interactionMode === 'intake' ? PRACTITIONER_CODINGS.Admitter : PRACTITIONER_CODINGS.Attender;
+    interactionMode === 'main' ? PRACTITIONER_CODINGS.Admitter : PRACTITIONER_CODINGS.Attender;
 
   const { isEncounterUpdatePending } = usePractitionerActions(encounter, 'end', practitionerTypeFromMode);
+  const { handleCompleteIntake } = useCompleteIntake();
   const [nextButtonLoading, setNextButtonLoading] = React.useState<boolean>(false);
+
+  const status = appointment && encounter ? getInPersonVisitStatus(appointment, encounter) : undefined;
+  const shouldCompleteIntake =
+    currentRoute === ROUTER_PATH.HOSPITALIZATION && interactionMode === 'main' && status === 'intake';
 
   const handleNextPage = async (): Promise<void> => {
     try {
       setNextButtonLoading(true);
+      if (shouldCompleteIntake) {
+        const ok = await handleCompleteIntake();
+        if (!ok) return;
+      }
       goToNext();
-      await appointmentRefetch();
     } catch (error: any) {
       console.log(error.message);
       enqueueSnackbar('An error occurred trying to complete intake. Please try again.', { variant: 'error' });
@@ -85,8 +96,8 @@ export const BottomNavigation = (): JSX.Element => {
         >
           Back
         </Button>
-        <LoadingButton
-          disabled={isNavigationDisabled || isEncounterUpdatePending || (isLastPage && interactionMode === 'provider')}
+        <Button
+          disabled={isNavigationDisabled || isEncounterUpdatePending || (isLastPage && interactionMode === 'main')}
           loading={nextButtonLoading}
           endIcon={<ArrowForwardIcon sx={{ width: '32px', height: '32px' }} />}
           onClick={handleNextPage}
@@ -107,7 +118,7 @@ export const BottomNavigation = (): JSX.Element => {
           }}
         >
           {nextButtonText}
-        </LoadingButton>
+        </Button>
       </Box>
     </Box>
   );

@@ -10,51 +10,52 @@ import {
   Reference,
 } from 'fhir/r4b';
 import {
-  ExtendedMedicationDataForResponse,
+  getCptCodesFromMA,
   getCurrentOrderedByProviderId,
   getDosageUnitsAndRouteOfMedication,
-  getFullestAvailableName,
-  getLocationCodeFromMedicationAdministration,
+  getLocationFromMedicationAdministration,
+  getMedicationFromMA,
   getMedicationInteractions,
   getMedicationName,
-  GetMedicationOrdersInput,
-  GetMedicationOrdersResponse,
+  getNdcCodeFromMedication,
   getPractitionerIdThatOrderedMedication,
   getProviderIdAndDateMedicationWasAdministered,
   getReasonAndOtherReasonForNotAdministeredOrder,
-  getSecret,
   mapFhirToOrderStatus,
-  MEDICATION_ADMINISTRATION_IN_PERSON_RESOURCE_CODE,
+} from 'utils/lib/fhir/medication-administration';
+import { getOrderCatalogMedicationId, getOrderInventoryLotId } from 'utils/lib/fhir/medication-inventory';
+import { getFullestAvailableName } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { isDeletedMedicationOrder } from 'utils/lib/helpers/order-status.helper';
+import { MEDICATION_ADMINISTRATION_IN_PERSON_RESOURCE_CODE } from 'utils/lib/types/api/medication-administration.constants';
+import {
+  ExtendedMedicationDataForResponse,
+  GetMedicationOrdersInput,
+  GetMedicationOrdersInputSchema,
+  GetMedicationOrdersResponse,
   OrderPackage,
-  SecretsKeys,
-} from 'utils';
-import { createOystehrClient, topLevelCatch, wrapHandler } from '../../shared';
-import { ZambdaInput } from '../../shared';
-import { checkOrCreateM2MClientToken } from '../../shared';
-import { getMedicationFromMA } from '../create-update-medication-order/helpers';
-import { validateRequestParameters } from './validateRequestParameters';
+} from 'utils/lib/types/api/medication-administration.types';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
+import { validateWithSchema } from '../../shared/validation';
+
 let m2mToken: string;
 const ZAMBDA_NAME = 'get-medication-orders';
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  try {
-    const validatedParameters = validateRequestParameters(input);
+  const validatedParameters = validateWithSchema(GetMedicationOrdersInputSchema, input);
 
-    m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
-    const oystehr = createOystehrClient(m2mToken, validatedParameters.secrets);
-    console.log('Created zapToken, fhir and clients.');
+  m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
+  console.log('Created zapToken, fhir and clients.');
 
-    const response = await getMedicationOrders(oystehr, validatedParameters);
-    return {
-      statusCode: 200,
-      body: JSON.stringify(response),
-    };
-  } catch (error: any) {
-    console.log('Error: ', error);
-    console.log('Stringified error: ', JSON.stringify(error));
-    const ENVIRONMENT = getSecret(SecretsKeys.ENVIRONMENT, input.secrets);
-    return topLevelCatch(ZAMBDA_NAME, error, ENVIRONMENT);
-  }
+  const response = await getMedicationOrders(oystehr, validatedParameters);
+  return {
+    statusCode: 200,
+    body: JSON.stringify(response),
+  };
 });
 
 export async function getMedicationOrders(
@@ -62,13 +63,18 @@ export async function getMedicationOrders(
   validatedParameters: GetMedicationOrdersInput
 ): Promise<GetMedicationOrdersResponse> {
   const orderPackages = await getOrderPackages(oystehr, validatedParameters.searchBy);
-  const result = orderPackages?.map((pkg) => mapMedicalAdministrationToDTO(pkg));
+  const allOrders = orderPackages?.map((pkg) => mapMedicalAdministrationToDTO(pkg)) ?? [];
+
+  const orders = allOrders.filter((med) => !isDeletedMedicationOrder(med));
+  const cancelledOrders = allOrders.filter((med) => isDeletedMedicationOrder(med));
+
   return {
-    orders: result ?? [],
+    orders,
+    cancelledOrders,
   };
 }
 
-function mapMedicalAdministrationToDTO(orderPackage: OrderPackage): ExtendedMedicationDataForResponse {
+export function mapMedicalAdministrationToDTO(orderPackage: OrderPackage): ExtendedMedicationDataForResponse {
   const {
     medicationAdministration,
     providerCreatedOrder,
@@ -95,6 +101,8 @@ function mapMedicalAdministrationToDTO(orderPackage: OrderPackage): ExtendedMedi
     encounterId: medicationAdministration.context?.reference?.replace('Encounter/', '') ?? '',
     medicationId: medication?.id,
     medicationName: (medication && getMedicationName(medication)) ?? '',
+    catalogMedicationId: getOrderCatalogMedicationId(medication),
+    inventoryLotId: getOrderInventoryLotId(medication),
     dose: dosageUnitsRoute.dose ?? -1,
     route: dosageUnitsRoute.route ?? '',
     units: dosageUnitsRoute.units,
@@ -105,7 +113,7 @@ function mapMedicalAdministrationToDTO(orderPackage: OrderPackage): ExtendedMedi
       ?.find((res) => res.reference)
       ?.reference?.replace('Condition/', ''),
     manufacturer: medication?.manufacturer?.display,
-    location: getLocationCodeFromMedicationAdministration(medicationAdministration),
+    location: getLocationFromMedicationAdministration(medicationAdministration),
     dateTimeCreated: medicationAdministration.effectiveDateTime ?? '',
     providerCreatedTheOrderId: getPractitionerIdThatOrderedMedication(medicationAdministration) || '',
     providerCreatedTheOrder: providerCreatedOrderName ?? '',
@@ -115,6 +123,7 @@ function mapMedicalAdministrationToDTO(orderPackage: OrderPackage): ExtendedMedi
 
     // scanning part
     lotNumber: medication?.batch?.lotNumber,
+    ndc: medication ? getNdcCodeFromMedication(medication) : undefined,
     expDate: medication?.batch?.expirationDate,
 
     // administrating
@@ -123,6 +132,9 @@ function mapMedicalAdministrationToDTO(orderPackage: OrderPackage): ExtendedMedi
     administeredProvider: providerAdministeredOrderName,
 
     interactions: getMedicationInteractions(medicationRequest),
+
+    // CPT/HCPCS codes (with optional billing unit data) stored on the MedicationAdministration
+    cptCodes: getCptCodesFromMA(medicationAdministration),
 
     /**
      * @deprecated Use effectiveDateTime instead. This field is kept for backward compatibility.
@@ -196,42 +208,52 @@ async function getOrderPackages(
       .join(',\n')}`
   );
 
-  const resultPackages: OrderPackage[] = [];
-  medicationAdministrations.forEach((ma) => {
-    const patient = resources.find((res) => res.id === ma.subject.reference?.replace('Patient/', '')) as Patient;
-    if (!patient) throw new Error(`No patient was found for order: ${ma.id}`);
+  return medicationAdministrations.map((ma) => buildOrderPackage(ma, resources, medicationStatements));
+}
 
-    const idOfProviderCreatedOrder = getPractitionerIdThatOrderedMedication(ma);
-    const providerCreatedOrder = resources.find((res) => res.id === idOfProviderCreatedOrder) as Practitioner;
-    if (!providerCreatedOrder) throw new Error(`No practitioner was found for order: ${ma.id}`);
+/**
+ * Assembles one MedicationAdministration with the related resources its DTO mapper reads. Throws when the
+ * patient or the ordering practitioner is missing, as the search-based path always has; callers that pool
+ * many encounters (the tracking board) catch per order so one bad order does not drop the rest.
+ */
+export function buildOrderPackage(
+  ma: MedicationAdministration,
+  resources: FhirResource[],
+  medicationStatements: MedicationStatement[] = resources.filter(
+    (res): res is MedicationStatement => res.resourceType === 'MedicationStatement'
+  )
+): OrderPackage {
+  const patient = resources.find((res) => res.id === ma.subject.reference?.replace('Patient/', '')) as Patient;
+  if (!patient) throw new Error(`No patient was found for order: ${ma.id}`);
 
-    const idOfProviderAdministeredOrder = getProviderIdAndDateMedicationWasAdministered(ma)?.administeredProviderId;
-    const providerAdministeredOrder = resources.find((res) => res.id === idOfProviderAdministeredOrder) as Practitioner;
+  const idOfProviderCreatedOrder = getPractitionerIdThatOrderedMedication(ma);
+  const providerCreatedOrder = resources.find((res) => res.id === idOfProviderCreatedOrder) as Practitioner;
+  if (!providerCreatedOrder) throw new Error(`No practitioner was found for order: ${ma.id}`);
 
-    const idOfProviderOrderedBy = getCurrentOrderedByProviderId(ma);
-    const providerOrderedBy = idOfProviderOrderedBy
-      ? (resources.find((res) => res.id === idOfProviderOrderedBy) as Practitioner)
-      : undefined;
+  const idOfProviderAdministeredOrder = getProviderIdAndDateMedicationWasAdministered(ma)?.administeredProviderId;
+  const providerAdministeredOrder = resources.find((res) => res.id === idOfProviderAdministeredOrder) as Practitioner;
 
-    const medicationRequestId = ma.request?.reference?.split('/')[1];
-    const medicationRequest = resources.find(
-      (resource) => resource.resourceType === 'MedicationRequest' && resource.id === medicationRequestId
-    ) as MedicationRequest;
+  const idOfProviderOrderedBy = getCurrentOrderedByProviderId(ma);
+  const providerOrderedBy = idOfProviderOrderedBy
+    ? (resources.find((res) => res.id === idOfProviderOrderedBy) as Practitioner)
+    : undefined;
 
-    const relatedMedicationStatement = medicationStatements.find(
-      (ms) => ms.partOf?.some((partOf: Reference) => partOf.reference === `MedicationAdministration/${ma.id}`)
-    );
+  const medicationRequestId = getIdFromReference(ma.request?.reference);
+  const medicationRequest = resources.find(
+    (resource) => resource.resourceType === 'MedicationRequest' && resource.id === medicationRequestId
+  ) as MedicationRequest;
 
-    resultPackages.push({
-      medicationAdministration: ma,
-      patient,
-      providerCreatedOrder,
-      providerAdministeredOrder,
-      providerOrderedBy,
-      medicationRequest,
-      medicationStatement: relatedMedicationStatement,
-    });
-  });
+  const relatedMedicationStatement = medicationStatements.find(
+    (ms) => ms.partOf?.some((partOf: Reference) => partOf.reference === `MedicationAdministration/${ma.id}`)
+  );
 
-  return resultPackages;
+  return {
+    medicationAdministration: ma,
+    patient,
+    providerCreatedOrder,
+    providerAdministeredOrder,
+    providerOrderedBy,
+    medicationRequest,
+    medicationStatement: relatedMedicationStatement,
+  };
 }

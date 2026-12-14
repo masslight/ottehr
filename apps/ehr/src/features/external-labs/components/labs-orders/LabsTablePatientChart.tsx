@@ -1,24 +1,33 @@
 import { Box, Button, Pagination, Typography } from '@mui/material';
 import { ReactElement } from 'react';
-import { LabOrdersSearchBy, LabsTableColumn } from 'utils';
+import {
+  GetLabOrdersParameters,
+  LabOrderListPageDTO,
+  LabsTableColumn,
+  ReflexLabDTO,
+} from 'utils/lib/types/data/labs/labs.types';
 import { LabOrderLoading } from './LabOrderLoading';
 import { LabsTableContainer } from './LabsTableContainer';
 import { usePatientLabOrders } from './usePatientLabOrders';
 
-type LabsTablePatientChartProps<SearchBy extends LabOrdersSearchBy> = {
+type LabsTablePatientChartProps<SearchBy extends GetLabOrdersParameters> = {
   searchBy: SearchBy;
   columns: LabsTableColumn[];
   allowDelete: boolean;
   allowSubmit: boolean;
   onCreateOrder?: () => void;
+  onRowClick: (labOrderData: LabOrderListPageDTO) => void;
+  onDrDrivenRowClick: (result: ReflexLabDTO) => void;
 };
 
-export const LabsTablePatientChart = <SearchBy extends LabOrdersSearchBy>({
+export const LabsTablePatientChart = <SearchBy extends GetLabOrdersParameters>({
   searchBy,
   columns,
   allowDelete,
   allowSubmit,
   onCreateOrder,
+  onRowClick,
+  onDrDrivenRowClick,
 }: LabsTablePatientChartProps<SearchBy>): ReactElement => {
   const {
     groupedLabOrdersForChartTable, // includes reflex
@@ -79,35 +88,43 @@ export const LabsTablePatientChart = <SearchBy extends LabOrdersSearchBy>({
           </Box>
         ) : (
           <>
-            {Object.values(groupedLabOrdersForChartTable.pendingActionOrResults).map((orderBundle, idx) => (
-              <LabsTableContainer
-                key={`order-bundle-${idx}`}
-                labOrders={orderBundle.orders}
-                orderBundleName={orderBundle.bundleName}
-                abnPdfUrl={orderBundle.abnPdfUrl}
-                searchBy={searchBy}
-                columns={columns}
-                allowDelete={allowDelete}
-                allowSubmit={allowSubmit}
-                fetchLabOrders={fetchLabOrders}
-                showDeleteLabOrderDialog={showDeleteLabOrderDialog}
-                DeleteOrderDialog={DeleteOrderDialog}
-                handleRejectedAbn={handleRejectedAbn}
-              />
-            ))}
+            {Object.entries(groupedLabOrdersForChartTable.pendingActionOrResults).map(
+              ([requisitionNumber, orderBundle], idx) => (
+                <LabsTableContainer
+                  key={`order-bundle-${idx}`}
+                  labOrders={orderBundle.orders}
+                  orderBundleName={orderBundle.bundleName}
+                  requisitionNumber={requisitionNumber}
+                  orderBundleNote={orderBundle.bundleNote}
+                  abnPdfUrl={orderBundle.abnPdfUrl}
+                  orderPdfUrl={orderBundle.orderPdfUrl}
+                  searchBy={searchBy}
+                  columns={columns}
+                  allowDelete={allowDelete}
+                  allowSubmit={allowSubmit}
+                  fetchLabOrders={fetchLabOrders}
+                  showDeleteLabOrderDialog={showDeleteLabOrderDialog}
+                  handleRejectedAbn={handleRejectedAbn}
+                  onRowClick={onRowClick}
+                  onDrDrivenRowClick={onDrDrivenRowClick}
+                />
+              )
+            )}
             {bundlesWithResults.length > 0 && (
               <LabsTableContainer
                 key={`orders-with-results`}
                 labOrders={bundlesWithResults}
                 orderBundleName="Results"
                 abnPdfUrl={undefined}
+                orderPdfUrl={undefined}
                 searchBy={searchBy}
                 columns={columns}
-                allowDelete={false}
+                allowDelete={allowDelete}
                 allowSubmit={false}
                 fetchLabOrders={fetchLabOrders}
                 showDeleteLabOrderDialog={showDeleteLabOrderDialog}
-                DeleteOrderDialog={DeleteOrderDialog}
+                onRowClick={onRowClick}
+                onDrDrivenRowClick={onDrDrivenRowClick}
               />
             )}
             {showPagination && totalPages > 1 && (
@@ -130,6 +147,7 @@ export const LabsTablePatientChart = <SearchBy extends LabOrdersSearchBy>({
           </>
         )}
       </Box>
+      {DeleteOrderDialog}
     </>
   );
 };

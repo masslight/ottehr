@@ -1,4 +1,16 @@
-import { ASQObservationDTO, ObservationBooleanFieldDTO, SaveableDTO, VitalsObservationDTO } from '../../api';
+// Backwards compatibility aliases for existing code
+import type {
+  ScreeningField,
+  ScreeningFieldOption,
+  ScreeningFieldType,
+  ScreeningNoteField,
+} from 'config-types/config/screening-questions';
+import {
+  ASQObservationDTO,
+  ObservationBooleanFieldDTO,
+  SaveableDTO,
+  VitalsObservationDTO,
+} from '../../api/chart-data/chart-data.types';
 import {
   HISTORY_OBTAINED_FROM_FIELD,
   HistorySourceKeys,
@@ -8,59 +20,24 @@ import {
   SEEN_IN_LAST_THREE_YEARS_FIELD,
 } from './constants';
 
-export interface ScreeningQuestionsConfig {
-  title: string;
-  fields: Field[];
-}
-
-export type FieldType = 'radio' | 'text' | 'textarea' | 'select' | 'dateRange';
-
-export interface Option {
-  value: string;
-  label: string;
-  fhirValue: string;
-}
-
-export interface NoteField {
-  id: string;
-  label: string;
-  type: 'text' | 'textarea';
-  placeholder?: string;
-  fhirField: string;
-  conditionalValue?: string; // Additional behavior for noteField - what parent field value activates noteField
-}
-
-export interface Field {
-  id: string;
-  type: FieldType;
-  question: string;
-  required?: boolean;
-  options?: Option[];
-  placeholder?: string;
-  fhirField: string;
-  noteField?: NoteField;
-
-  // Behavioral flags
-  debounced?: boolean; // Use debounce (default: false)
-  canDelete?: boolean; // Can delete if value is empty (default: false)
-  conditionalSave?: {
-    // Conditional save - don't save immediately if certain value is selected
-    waitForNote: string; // Value that triggers waiting for note
-  };
-  existsInQuestionnaire?: boolean; // Whether this field exists in the patient questionnaire; field may exist in telemed questionnaire only
-}
+export type Field = ScreeningField;
+export type FieldType = ScreeningFieldType;
+export type Option = ScreeningFieldOption;
+export type NoteField = ScreeningNoteField;
 
 export type ObservationDTO =
   | ObservationTextFieldDTO
   | ObservationBooleanFieldDTO
   | VitalsObservationDTO
+  | ObservationDateFieldDTO
   | ObservationDateRangeFieldDTO;
 
 export type ObservationTextFieldDTO =
   | ObservationHistoryObtainedFromDTO
   | ObservationSeenInLastThreeYearsDTO
   | ASQObservationDTO
-  | PatientVaccinationDTO;
+  | PatientVaccinationDTO
+  | ObservationDateFieldDTO;
 
 export type ObservationHistoryObtainedFromDTO =
   | CustomOptionObservationHistoryObtainedFromDTO
@@ -86,6 +63,18 @@ export type PatientVaccinationDTO = {
   field: typeof PATIENT_VACCINATION_STATUS;
   value: PatientVaccinationKeys;
   note?: string;
+} & SaveableDTO;
+
+export interface AiSuggestionItem {
+  display: string;
+  searchTerms: string[];
+}
+
+export type ObservationDateFieldDTO = {
+  field: string;
+  value: string;
+  note?: string;
+  items?: AiSuggestionItem[];
 } & SaveableDTO;
 
 export type ObservationDateRangeFieldDTO = {

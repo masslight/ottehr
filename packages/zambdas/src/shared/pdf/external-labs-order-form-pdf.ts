@@ -2,21 +2,25 @@ import Oystehr from '@oystehr/sdk';
 import { Address, Coverage, FhirResource, HumanName, Patient, RelatedPerson } from 'fhir/r4b';
 import { min } from 'lodash';
 import { DateTime } from 'luxon';
+import { BUCKET_NAMES, FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
+import { getFullestAvailableName } from 'utils/lib/fhir/patient';
+import { formatPhoneNumberDisplay, formatZipcodeForDisplay } from 'utils/lib/helpers/helpers';
+import { getPatientIdForLabOrder } from 'utils/lib/helpers/labs/helpers';
+import { uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { Secrets } from 'utils/lib/secrets';
 import {
-  BUCKET_NAMES,
-  CoverageOrgRank,
-  FHIR_IDENTIFIER_NPI,
-  formatPhoneNumberDisplay,
-  getFullestAvailableName,
   LAB_CLIENT_BILL_COVERAGE_TYPE_CODING,
-  LabPaymentMethod,
   ORDER_ITEM_UNKNOWN,
-  PaymentResources,
-  Secrets,
-} from 'utils';
-import { LABS_DATE_STRING_FORMAT, resourcesForOrderForm } from '../../ehr/submit-lab-order/helpers';
-import { makeZ3Url } from '../presigned-file-urls';
-import { createPresignedUrl, uploadObjectToZ3 } from '../z3Utils';
+  STATIC_COMPENDIUM_ACCOUNT_NUMBER,
+} from 'utils/lib/types/data/labs/labs.constants';
+import { CoverageOrgRank, LabPaymentMethod, PaymentResources } from 'utils/lib/types/data/labs/labs.types';
+import { APIError, EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
+import { resourcesForOrderForm } from '../../ehr/lab/external/submit-lab-order/helpers';
+import { formatDateTimeForLabs, LABS_DATE_STRING_FORMAT } from '../../ehr/lab/shared/helpers';
+import { makeZ3Url } from '../presigned-file-urls/helpers';
+import { createPresignedUrl } from '../z3Utils';
 import { drawFieldLineBoldHeader, getPdfClientForLabsPDFs, LabsPDFTextStyleConfig } from './lab-pdf-utils';
 import { getLabFileName } from './labs-results-form-pdf';
 import { ICON_STYLE, STANDARD_NEW_LINE, SUB_HEADER_FONT_SIZE } from './pdf-consts';
@@ -59,7 +63,7 @@ export async function createExternalLabsOrderFormPDF(
   return { title: fileName, uploadURL: baseFileUrl };
 }
 
-async function createExternalLabsOrderFormPdfBytes(data: ExternalLabOrderFormData): Promise<Uint8Array> {
+export async function createExternalLabsOrderFormPdfBytes(data: ExternalLabOrderFormData): Promise<Uint8Array> {
   console.log('drawing pdf for ', data.orderNumber);
 
   let pdfClient: PdfClient;
@@ -96,7 +100,7 @@ async function createExternalLabsOrderFormPdfBytes(data: ExternalLabOrderFormDat
   const yPosAtStartOfLocation = pdfClient.getY();
   let yPosAtEndOfLocation = yPosAtStartOfLocation;
   if (
-    data.clientOrgName ||
+    data.brandingProjectName ||
     data.locationName ||
     data.locationStreetAddress ||
     data.locationCity ||
@@ -105,8 +109,8 @@ async function createExternalLabsOrderFormPdfBytes(data: ExternalLabOrderFormDat
     data.locationPhone ||
     data.locationFax
   ) {
-    if (data.clientOrgName) {
-      pdfClient.drawTextSequential(data.clientOrgName, textStyles.textBold, leftColumnBounds);
+    if (data.brandingProjectName) {
+      pdfClient.drawTextSequential(data.brandingProjectName, textStyles.textBold, leftColumnBounds);
       pdfClient.newLine(STANDARD_NEW_LINE);
     }
     if (data.locationName) {
@@ -130,9 +134,9 @@ async function createExternalLabsOrderFormPdfBytes(data: ExternalLabOrderFormDat
 
     if (data.locationCity || data.locationState || data.locationZip) {
       pdfClient.drawTextSequential(
-        `${data.locationCity ? data.locationCity + ', ' : ''}${data.locationState ? data.locationState + ' ' : ''}${
-          data.locationZip || ''
-        }`.toUpperCase(),
+        `${data.locationCity ? data.locationCity + ', ' : ''}${
+          data.locationState ? data.locationState + ' ' : ''
+        }${formatZipcodeForDisplay(data.locationZip || '')}`.toUpperCase(),
         textStyles.text,
         {
           leftBound: xPosAfterImage,
@@ -243,6 +247,12 @@ async function createExternalLabsOrderFormPdfBytes(data: ExternalLabOrderFormDat
   pdfClient = drawFieldLineBoldHeader(pdfClient, textStyles, 'Bill Class:', data.billClass);
   pdfClient.newLine(STANDARD_NEW_LINE);
 
+  console.log('Determining is workers comp line. Is workers comp', data.isWorkersCompOrder);
+  if (data.isWorkersCompOrder) {
+    pdfClient = drawFieldLineBoldHeader(pdfClient, textStyles, "Worker's Comp Order:", 'Yes');
+    pdfClient.newLine(STANDARD_NEW_LINE);
+  }
+
   if (data.insuranceDetails) {
     // sort these by rank asc just to be sure
     const sortedDetails = data.insuranceDetails.sort((a, b) => a.insuranceRank - b.insuranceRank);
@@ -260,7 +270,7 @@ async function createExternalLabsOrderFormPdfBytes(data: ExternalLabOrderFormDat
   data.testDetails.forEach((detail, idx) => {
     const lastTest = idx + 1 === data.testDetails.length;
 
-    pdfClient.drawTextSequential(detail.testName.toUpperCase(), {
+    pdfClient.drawTextSequential(`(${detail.testItemCode}) ${detail.testName.toUpperCase()}`, {
       ...textStyles.textBold,
       fontSize: SUB_HEADER_FONT_SIZE,
     });
@@ -341,13 +351,15 @@ export function getOrderFormDataConfig(
     isManualOrder,
     isPscOrder,
     paymentResources,
-    clientOrganization,
   } = resources;
 
   // this is the same logic we use in oystehr to determine PV1-20
   const getBillClass = (paymentResources: PaymentResources): string => {
     let coverage: Coverage | undefined;
-    if (paymentResources.type === LabPaymentMethod.Insurance) {
+    if (
+      paymentResources.type === LabPaymentMethod.Insurance ||
+      paymentResources.type === LabPaymentMethod.WorkersComp
+    ) {
       coverage = paymentResources.coverageAndOrgs[0].coverage;
     } else {
       // client bill or self pay
@@ -366,9 +378,22 @@ export function getOrderFormDataConfig(
   const billClass = getBillClass(paymentResources);
 
   const insuranceDetails =
-    paymentResources.type === LabPaymentMethod.Insurance
+    paymentResources.type === LabPaymentMethod.Insurance || paymentResources.type === LabPaymentMethod.WorkersComp
       ? getInsuranceDetails(paymentResources.coverageAndOrgs, patient, oystehr)
       : undefined;
+
+  const brandingProjectName = BRANDING_CONFIG.projectName;
+
+  let patientIdForOrder = patient.id!;
+  try {
+    patientIdForOrder = getPatientIdForLabOrder(resources.serviceRequest, patient);
+  } catch (e) {
+    console.error(
+      `Unable to make order form for ServiceRequest/${resources.serviceRequest.id}. Order submitted with friendly patient id, but no friendly id found on patient`,
+      e
+    );
+    throw EXTERNAL_LAB_ERROR((e as APIError).message);
+  }
 
   const dataConfig: ExternalLabOrderFormData = {
     locationName: location?.name,
@@ -379,8 +404,8 @@ export function getOrderFormDataConfig(
     locationPhone: location?.telecom?.find((t) => t.system === 'phone')?.value,
     locationFax: location?.telecom?.find((t) => t.system === 'fax')?.value,
     labOrganizationName: labOrganization?.name || ORDER_ITEM_UNKNOWN,
-    clientOrgName: clientOrganization.name,
-    accountNumber,
+    brandingProjectName,
+    accountNumber: accountNumber === STATIC_COMPENDIUM_ACCOUNT_NUMBER ? 'N/A' : accountNumber,
     orderNumber: orderNumber || ORDER_ITEM_UNKNOWN,
     providerName: getFullestAvailableName(provider) || ORDER_ITEM_UNKNOWN,
     providerNPI: provider.identifier?.find((id) => id?.system === FHIR_IDENTIFIER_NPI)?.value,
@@ -391,11 +416,13 @@ export function getOrderFormDataConfig(
     patientDOB: patient.birthDate
       ? DateTime.fromFormat(patient.birthDate, 'yyyy-MM-dd').toFormat('MM/dd/yyyy')
       : ORDER_ITEM_UNKNOWN,
-    patientId: patient.id || ORDER_ITEM_UNKNOWN,
-    patientAddress: patient.address?.[0] ? oystehr.fhir.formatAddress(patient.address[0]) : ORDER_ITEM_UNKNOWN,
+    patientId: patientIdForOrder,
+    patientAddress: patient.address?.[0]
+      ? formatZipcodeForDisplay(oystehr.fhir.formatAddress(patient.address[0]))
+      : ORDER_ITEM_UNKNOWN,
     patientPhone: patient.telecom?.find((temp) => temp.system === 'phone')?.value || ORDER_ITEM_UNKNOWN,
-    todayDate: now.setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT),
-    orderSubmitDate: now.setZone(timezone).toFormat(LABS_DATE_STRING_FORMAT),
+    todayDate: formatDateTimeForLabs(now, timezone),
+    orderSubmitDate: formatDateTimeForLabs(now, timezone),
     dateIncludedInFileName: testDetails[0].serviceRequestCreatedDate,
     orderPriority: testDetails[0].testPriority || ORDER_ITEM_UNKNOWN, // used for file name
     billClass,
@@ -403,12 +430,13 @@ export function getOrderFormDataConfig(
     testDetails,
     isManualOrder,
     isPscOrder,
+    isWorkersCompOrder: paymentResources.type === LabPaymentMethod.WorkersComp,
   };
 
   return dataConfig;
 }
 
-function getInsuranceDetails(
+export function getInsuranceDetails(
   insuranceCoveragesAndOrgs: CoverageOrgRank[] | undefined,
   patient: Patient,
   oystehr: Oystehr
@@ -418,7 +446,7 @@ function getInsuranceDetails(
   const insuranceInfo: OrderFormInsuranceInfo[] = [];
   insuranceCoveragesAndOrgs.forEach((covAndOrg) => {
     const { coverage, payorOrg: insuranceOrganization, coverageRank } = covAndOrg;
-    const { insuredName, insuredAddress } = getInsuredInfoFromCoverageSubscriber(coverage, patient);
+    const { insuredName, insuredBirthDate, insuredAddress } = getInsuredInfoFromCoverageSubscriber(coverage, patient);
     insuranceInfo.push({
       insuranceName: insuranceOrganization?.name,
       insuranceAddress: insuranceOrganization?.address
@@ -426,6 +454,8 @@ function getInsuranceDetails(
         : undefined,
       insuranceSubNum: coverage?.subscriberId,
       insuredName: insuredName && insuredName.length ? oystehr.fhir.formatHumanName(insuredName[0]) : undefined,
+      insuredDOB: formatDateForDisplay(insuredBirthDate) || undefined,
+      relationToInsured: coverage.relationship?.coding?.[0]?.display,
       insuredAddress:
         insuredAddress && insuredAddress.length ? oystehr.fhir.formatAddress(insuredAddress[0]) : undefined,
       insuranceRank: coverageRank,
@@ -440,6 +470,7 @@ function getInsuredInfoFromCoverageSubscriber(
   patient: Patient
 ): {
   insuredName: HumanName[] | undefined;
+  insuredBirthDate: string | undefined;
   insuredAddress: Address[] | undefined;
 } {
   const subscriberRef = coverage.subscriber?.reference;
@@ -449,6 +480,7 @@ function getInsuredInfoFromCoverageSubscriber(
     console.log(`Coverage reference matched Patient/${patient.id}. Setting insuredName and address to patient info`);
     return {
       insuredName: patient.name,
+      insuredBirthDate: patient.birthDate,
       insuredAddress: patient.address,
     };
   }
@@ -457,7 +489,7 @@ function getInsuredInfoFromCoverageSubscriber(
     `Coverage reference did not match Patient/${patient.id}. Checking for contained RelatedPerson subscriber`
   );
 
-  const emptyResponse = { insuredName: undefined, insuredAddress: undefined };
+  const emptyResponse = { insuredName: undefined, insuredBirthDate: undefined, insuredAddress: undefined };
   // for the moment always assume we're going to get the subscriber as a contained resource
   if (!subscriberRef || !subscriberRef.startsWith('#')) return emptyResponse;
 
@@ -472,6 +504,7 @@ function getInsuredInfoFromCoverageSubscriber(
 
   return {
     insuredName: subscriber.name,
+    insuredBirthDate: subscriber.birthDate,
     insuredAddress: subscriber.address,
   };
 }
@@ -481,8 +514,16 @@ function drawInsuranceDetail(
   textStyles: LabsPDFTextStyleConfig,
   insuranceDetail: OrderFormInsuranceInfo
 ): PdfClient {
-  const { insuranceRank, insuredName, insuredAddress, insuranceName, insuranceAddress, insuranceSubNum } =
-    insuranceDetail;
+  const {
+    insuranceRank,
+    insuredName,
+    insuredDOB,
+    relationToInsured,
+    insuredAddress,
+    insuranceName,
+    insuranceAddress,
+    insuranceSubNum,
+  } = insuranceDetail;
 
   const rankToLabel = (rank: number | undefined): string => {
     switch (rank) {
@@ -497,35 +538,22 @@ function drawInsuranceDetail(
     }
   };
 
-  if (insuranceName) {
-    pdfClient = drawFieldLineBoldHeader(
-      pdfClient,
-      textStyles,
-      `${rankToLabel(insuranceRank)} Insurance Name:`,
-      insuranceName
-    );
-    pdfClient.newLine(STANDARD_NEW_LINE);
-  }
-  if (insuranceAddress) {
-    pdfClient = drawFieldLineBoldHeader(pdfClient, textStyles, 'Insurance Address:', insuranceAddress.toUpperCase());
-    pdfClient.newLine(STANDARD_NEW_LINE);
-  }
-  if (insuranceSubNum) {
-    pdfClient = drawFieldLineBoldHeader(pdfClient, textStyles, 'Subscriber Number:', insuranceSubNum);
-    pdfClient.newLine(STANDARD_NEW_LINE);
-  }
-  if (insuredName) {
-    pdfClient = drawFieldLineBoldHeader(pdfClient, textStyles, 'Insured Name:', insuredName);
-    pdfClient.newLine(STANDARD_NEW_LINE);
-  }
-  if (insuredAddress) {
-    pdfClient = drawFieldLineBoldHeader(pdfClient, textStyles, 'Address:', insuredAddress);
-    pdfClient.newLine(STANDARD_NEW_LINE);
-  }
+  const fields: [string, string | undefined][] = [
+    [`${rankToLabel(insuranceRank)} Insurance Name:`, insuranceName],
+    ['Insurance Address:', insuranceAddress && formatZipcodeForDisplay(insuranceAddress.toUpperCase())],
+    ['Subscriber Number:', insuranceSubNum],
+    ['Subscriber Name:', insuredName],
+    ['Subscriber DOB:', insuredDOB],
+    ['Relation to Subscriber:', relationToInsured],
+    ['Address:', insuredAddress && formatZipcodeForDisplay(insuredAddress)],
+  ];
+  const drawnFields = fields.filter((field): field is [string, string] => !!field[1]);
 
-  if (insuredName || insuredAddress || insuranceName || insuranceAddress || insuranceSubNum) {
+  drawnFields.forEach(([label, value]) => {
+    pdfClient = drawFieldLineBoldHeader(pdfClient, textStyles, label, value);
     pdfClient.newLine(STANDARD_NEW_LINE);
-  }
+  });
+  if (drawnFields.length) pdfClient.newLine(STANDARD_NEW_LINE);
 
   return pdfClient;
 }

@@ -1,117 +1,50 @@
-import { Box, FormControl, Grid, InputLabel, MenuItem, Select, Typography } from '@mui/material';
-import { enqueueSnackbar } from 'notistack';
-import React, { ChangeEvent, JSX, useCallback, useState } from 'react';
+import ClearIcon from '@mui/icons-material/Clear';
+import { Box, Button, FormControl, GridLegacy as Grid, InputLabel, MenuItem, Select, Typography } from '@mui/material';
+import React, { JSX, useCallback, useState } from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { DoubleColumnContainer } from 'src/components/DoubleColumnContainer';
 import { RoundedButton } from 'src/components/RoundedButton';
-import {
-  toVitalBloodPressureObservationMethod,
-  VitalBloodPressureObservationMethod,
-  VitalFieldNames,
-  VitalsBloodPressureObservationDTO,
-} from 'utils';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { VitalBloodPressureObservationMethod } from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { VitalsBloodPressureObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { useGetAppointmentAccessibility } from '../../../hooks/useGetAppointmentAccessibility';
 import VitalsHistoryContainer from '../components/VitalsHistoryContainer';
 import VitalHistoryElement from '../components/VitalsHistoryEntry';
 import { VitalsTextInputFiled } from '../components/VitalsTextInputFiled';
+import { VITALS_FORM_BORDER_TRANSITION, VITALS_FORM_ERROR_BORDER } from '../constants';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
+import { useVitalsSaveOnEnter } from '../hooks/useVitalsSaveOnEnter';
 import { VitalsCardProps } from '../types';
-import { textToBloodPressureNumber } from './helpers';
 
 type VitalsBloodPressureCardProps = VitalsCardProps<VitalsBloodPressureObservationDTO>;
 
-const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({
-  handleSaveVital,
-  handleDeleteVital,
-  currentObs,
-  historicalObs,
-}): JSX.Element => {
-  const [systolicValueText, setSystolicValueText] = useState('');
-  const [diastolicValueText, setDiastolicValueText] = useState('');
+const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({ field }): JSX.Element => {
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
-
-  // the method how this Blood pressure observation has been acquired
-  const [observationQualifier, setObservationsQualifier] = useState<string>('');
-
-  const [isSystolicValidationError, setSystolicValidationError] = useState<boolean>(false);
-  const [isDiastolicValidationError, setDiastolicValidationError] = useState<boolean>(false);
-
-  const [isSaving, setIsSaving] = useState(false);
+  const { isLargeScreen } = useScreenDimensions();
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const handleSectionCollapse = useCallback(() => {
     setIsCollapsed((prevCollapseState) => !prevCollapseState);
   }, [setIsCollapsed]);
 
-  const { isLargeScreen } = useScreenDimensions();
-
-  const isDisabledAddButton =
-    !systolicValueText || !diastolicValueText || isSystolicValidationError || isDiastolicValidationError;
-
   const latestPressureValueLabel = (() => {
-    const latestHistoryEntry = currentObs[0];
+    const latestHistoryEntry = field.current[0];
     if (!latestHistoryEntry) return;
     return `${latestHistoryEntry.systolicPressure}/${latestHistoryEntry.diastolicPressure}`;
   })();
 
-  const handleSavePressureObservation = async (
-    systolicPressureText: string,
-    diastolicValueText: string
-  ): Promise<void> => {
-    const systolicValueNum = textToBloodPressureNumber(systolicPressureText);
-    if (!systolicValueNum) return;
+  const { localState } = field;
 
-    const diastolicValueNum = textToBloodPressureNumber(diastolicValueText);
-    if (!diastolicValueNum) return;
-
-    const observationMethod = toVitalBloodPressureObservationMethod(observationQualifier);
-    try {
-      setIsSaving(true);
-      const vitalObs: VitalsBloodPressureObservationDTO = {
-        field: VitalFieldNames.VitalBloodPressure,
-        systolicPressure: systolicValueNum,
-        diastolicPressure: diastolicValueNum,
-        observationMethod: observationMethod,
-      };
-      await handleSaveVital(vitalObs);
-      setSystolicValueText('');
-      setDiastolicValueText('');
-      setObservationsQualifier('');
-    } catch {
-      enqueueSnackbar('Error saving Blood Pressure vital data', { variant: 'error' });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleSystolicTextInputChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-      const systolicAsText = e.target.value;
-      setSystolicValueText(systolicAsText);
-      if (systolicAsText.length === 0) {
-        setSystolicValidationError(false);
-      }
-    },
-    [setSystolicValidationError, setSystolicValueText]
-  );
-
-  const handleDiastolicTextInputChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-      const diastolicAsText = e.target.value;
-      setDiastolicValueText(diastolicAsText);
-      if (diastolicAsText.length === 0) {
-        setDiastolicValidationError(false);
-      }
-    },
-    [setDiastolicValidationError, setDiastolicValueText]
-  );
+  const { handleKeyDown } = useVitalsSaveOnEnter({
+    onSave: field.save,
+  });
 
   const renderBloodPressureQualifierDropdown = (): JSX.Element => {
     return (
-      <FormControl size="small" fullWidth sx={{ backgroundColor: 'white' }} disabled={isSaving}>
+      <FormControl size="small" fullWidth sx={{ backgroundColor: 'white' }} disabled={field.isSaving}>
         <InputLabel id="qualifier-label">Qualifier</InputLabel>
         <Select
-          value={observationQualifier}
+          value={localState.observationQualifier}
           label="Qualifier"
           labelId="qualifier-label"
           variant="outlined"
@@ -120,7 +53,7 @@ const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({
           onChange={(event) => {
             const eventValue = event.target.value;
             const selectedQualifier = eventValue && eventValue.length > 0 ? eventValue : '';
-            setObservationsQualifier(selectedQualifier);
+            localState.handleQualifierChange(selectedQualifier);
           }}
         >
           <MenuItem key="default_obs_method" value={''}>
@@ -143,15 +76,16 @@ const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({
   const renderRightColumn = (): JSX.Element => {
     return (
       <VitalsHistoryContainer
-        currentEncounterObs={currentObs}
-        historicalObs={historicalObs}
+        currentEncounterObs={field.current}
+        historicalObs={field.historical}
         isLoading={false}
         historyElementCreator={(historyEntry) => {
-          const isCurrent = currentObs.some((obs) => obs.resourceId === historyEntry.resourceId);
+          const isCurrent = field.current.some((obs) => obs.resourceId === historyEntry.resourceId);
           return (
             <VitalHistoryElement
               historyEntry={historyEntry}
-              onDelete={isCurrent && !isReadOnly ? handleDeleteVital : undefined}
+              onDelete={isCurrent && !isReadOnly ? field.delete : undefined}
+              dataTestId={dataTestIds.vitalsPage.bloodPressureItem}
             />
           );
         }}
@@ -160,11 +94,27 @@ const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({
   };
 
   return (
-    <Box sx={{ mt: 3 }}>
+    <Box>
       <AccordionCard
         label={`BP (mm Hg) ${latestPressureValueLabel ?? ''}`}
         collapsed={isCollapsed}
         onSwitch={handleSectionCollapse}
+        dataTestId={dataTestIds.vitalsPage.bloodPressureHeader}
+        headerItem={
+          field.hasData && !isReadOnly ? (
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<ClearIcon fontSize="small" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                field.onClearForm?.();
+              }}
+            >
+              Clear draft
+            </Button>
+          ) : undefined
+        }
       >
         {isReadOnly ? (
           renderRightColumn()
@@ -183,6 +133,8 @@ const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({
                   mx: 2,
                   py: 2,
                   px: 2,
+                  border: field.localState.validationError ? VITALS_FORM_ERROR_BORDER : 'none',
+                  transition: VITALS_FORM_BORDER_TRANSITION,
                 }}
               >
                 {/* Systolic / Diastolic pressure Input Field column */}
@@ -195,21 +147,25 @@ const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({
                   >
                     <VitalsTextInputFiled
                       label="Systolic"
-                      value={systolicValueText}
-                      disabled={isSaving}
-                      isInputError={isSystolicValidationError}
-                      onChange={handleSystolicTextInputChange}
+                      value={localState.systolicValue}
+                      disabled={field.isSaving}
+                      isInputError={localState.isSystolicInvalid && localState.validationError}
+                      onChange={localState.handleSystolicChange}
+                      onKeyDown={handleKeyDown}
+                      data-testid={dataTestIds.vitalsPage.bloodPressureSystolicInput}
                     />
                     <Typography fontSize={25} sx={{ ml: 1 }}>
                       /
                     </Typography>
                     <VitalsTextInputFiled
                       label="Diastolic"
-                      value={diastolicValueText}
-                      disabled={isSaving}
-                      isInputError={isDiastolicValidationError}
-                      onChange={handleDiastolicTextInputChange}
+                      value={localState.diastolicValue}
+                      disabled={field.isSaving}
+                      isInputError={localState.isDiastolicInvalid && localState.validationError}
+                      onChange={localState.handleDiastolicChange}
+                      onKeyDown={handleKeyDown}
                       sx={{ ml: 1 }}
+                      data-testid={dataTestIds.vitalsPage.bloodPressureDiastolicInput}
                     />
                   </Box>
                 </Grid>
@@ -247,15 +203,16 @@ const VitalsBloodPressureCard: React.FC<VitalsBloodPressureCardProps> = ({
                 >
                   <RoundedButton
                     size="small"
-                    disabled={isDisabledAddButton}
-                    loading={isSaving}
-                    onClick={() => handleSavePressureObservation(systolicValueText, diastolicValueText)}
+                    disabled={localState.isDisabled}
+                    loading={field.isSaving}
+                    onClick={field.save}
                     color="primary"
                     sx={{
                       height: '40px',
                       px: 2,
                       ml: 1,
                     }}
+                    data-testid={dataTestIds.vitalsPage.bloodPressureAddButton}
                   >
                     Add
                   </RoundedButton>

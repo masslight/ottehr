@@ -1,6 +1,8 @@
+import { QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { patientScreeningQuestionsConfig } from '../../configuration/questionnaire';
-import { Field } from '../../types/data/screening-questions';
+import { patientScreeningQuestionsConfig } from '../../ottehr-config/screening-questions';
+import { Field } from '../../types/data/screening-questions/types';
+import { getQuestionnaireResponseByLinkId } from '../paperwork/paperwork-response';
 
 /**
  * Format field value for display based on field configuration
@@ -37,20 +39,28 @@ export function formatScreeningQuestionValue(fieldId: string, rawValue: any): st
       }
       return String(rawValue);
 
+    case 'date':
+      if (typeof rawValue === 'string') {
+        // Date is stored as YYYY-MM-DD (date-only format) in FHIR valueDateTime
+        const dateTime = DateTime.fromISO(rawValue);
+        if (dateTime.isValid) {
+          return dateTime.toFormat('MM/dd/yyyy');
+        }
+      }
+      return String(rawValue);
+
     case 'dateRange':
       if (Array.isArray(rawValue) && rawValue.length === 2) {
         const [start, end] = rawValue;
         const formatDate = (dateStr: string): string => {
           if (!dateStr) return 'N/A';
 
-          // Handle ISO date strings using Luxon
+          // Date is stored as YYYY-MM-DD (date-only format) in FHIR effectivePeriod
           const dateTime = DateTime.fromISO(dateStr);
           if (dateTime.isValid) {
-            // Format as MM/dd/yyyy to match DateRangePicker format
             return dateTime.toFormat('MM/dd/yyyy');
           }
 
-          // If Luxon can't parse it, return as-is
           return dateStr;
         };
         return `${formatDate(start)} - ${formatDate(end)}`;
@@ -104,6 +114,18 @@ export function formatScreeningQuestionWithNote(fieldId: string, observation: an
  */
 export function shouldDisplayScreeningQuestion(rawValue: any): boolean {
   return rawValue !== null && rawValue !== undefined;
+}
+
+export function getPaperworkScreeningAnswer(
+  fhirField: string,
+  questionnaireResponse: QuestionnaireResponse | undefined
+): string | null {
+  const response = getQuestionnaireResponseByLinkId(fhirField, questionnaireResponse);
+  const stringAnswer = response?.answer?.[0]?.valueString;
+
+  if (!shouldDisplayScreeningQuestion(stringAnswer)) return null;
+
+  return formatScreeningQuestionValue(fhirField, stringAnswer);
 }
 
 /**

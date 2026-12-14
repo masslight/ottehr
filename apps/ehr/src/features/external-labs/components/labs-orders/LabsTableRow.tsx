@@ -5,21 +5,22 @@ import { Box, Button, TableCell, TableRow, Tooltip, Typography, useTheme } from 
 import Oystehr from '@oystehr/sdk';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useState } from 'react';
-import DeleteDialog from 'src/components/dialogs/DeleteDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { PSC_LOCALE } from 'utils/lib/types/data/labs/labs.constants';
 import {
-  formatDateForLabs,
   LabOrderListPageDTO,
   LabsTableColumn,
-  PdfAttachmentDTO,
-  PSC_LOCALE,
   ReflexLabDTO,
   UnsolicitedLabListPageDTO,
-} from 'utils';
+} from 'utils/lib/types/data/labs/labs.types';
+import { formatDateForLabs } from 'utils/lib/utils/dateUtils';
+import { configBundleRowTestId } from '../../utils/test-ids';
 import { LabsOrderStatusChip } from '../ExternalLabsStatusChip';
 
 interface LabsTableRowProps {
   columns: LabsTableColumn[];
-  labOrderData: LabOrderListPageDTO | ReflexLabDTO | UnsolicitedLabListPageDTO | PdfAttachmentDTO;
+  labOrderData: LabOrderListPageDTO | ReflexLabDTO | UnsolicitedLabListPageDTO;
   handleRejectedAbn?: (serviceRequestId: string) => Promise<void>;
   onDeleteOrder?: () => void;
   allowDelete?: boolean;
@@ -74,7 +75,7 @@ export const LabsTableRow = ({
     }
   };
 
-  const getLabDetail = (lab: ReflexLabDTO | UnsolicitedLabListPageDTO | PdfAttachmentDTO): string => {
+  const getLabDetail = (lab: ReflexLabDTO | UnsolicitedLabListPageDTO): string => {
     if ('isUnsolicited' in lab) {
       return 'UNS';
     } else if ('drCentricResultType' in lab) {
@@ -85,13 +86,15 @@ export const LabsTableRow = ({
 
   const renderCellContentForLabWithoutSR = (
     column: LabsTableColumn,
-    lab: ReflexLabDTO | UnsolicitedLabListPageDTO | PdfAttachmentDTO
+    lab: ReflexLabDTO | UnsolicitedLabListPageDTO
   ): React.ReactNode => {
     switch (column) {
       case 'testType':
         return (
           <Box>
-            <Box sx={{ fontWeight: 'bold' }}>{lab.testItem}</Box>
+            <Box data-testid={dataTestIds.externalLabs.labsTable.bundleRowCellTestType} sx={{ fontWeight: 'bold' }}>
+              {lab.testItem}
+            </Box>
           </Box>
         );
       case 'visit':
@@ -126,7 +129,9 @@ export const LabsTableRow = ({
       case 'testType':
         return (
           <Box>
-            <Box sx={{ fontWeight: 'bold' }}>{lab.testItem}</Box>
+            <Box data-testid={dataTestIds.externalLabs.labsTable.bundleRowCellTestType} sx={{ fontWeight: 'bold' }}>
+              ({lab.testItemCode}) {lab.testItem}
+            </Box>
           </Box>
         );
       case 'visit':
@@ -174,9 +179,36 @@ export const LabsTableRow = ({
       case 'detail':
         return lab.isPSC ? PSC_LOCALE : '';
       case 'actions':
-        if (allowDelete && (lab.orderStatus === 'pending' || lab.orderStatus === 'ready')) {
+        if (allowAbnRejection && lab.orderStatus === 'sent') {
+          return (
+            <Box display="flex">
+              <Button
+                onClick={handleRejectAbnClick}
+                sx={{
+                  textTransform: 'none',
+                  borderRadius: 28,
+                  fontWeight: 'bold',
+                }}
+              >
+                <CancelOutlinedIcon sx={{ color: otherColors.priorityHighText }} />
+              </Button>
+              <Button
+                data-testid={dataTestIds.externalLabs.labsTable.bundleRowDeleteBtn}
+                onClick={handleDeleteClick}
+                sx={{
+                  textTransform: 'none',
+                  borderRadius: 28,
+                  fontWeight: 'bold',
+                }}
+              >
+                <DeleteIcon sx={{ color: otherColors.priorityHighText }} />
+              </Button>
+            </Box>
+          );
+        } else if (allowDelete) {
           return (
             <Button
+              data-testid={dataTestIds.externalLabs.labsTable.bundleRowDeleteBtn}
               onClick={handleDeleteClick}
               sx={{
                 textTransform: 'none',
@@ -185,19 +217,6 @@ export const LabsTableRow = ({
               }}
             >
               <DeleteIcon sx={{ color: otherColors.priorityHighText }} />
-            </Button>
-          );
-        } else if (allowAbnRejection && lab.orderStatus === 'sent') {
-          return (
-            <Button
-              onClick={handleRejectAbnClick}
-              sx={{
-                textTransform: 'none',
-                borderRadius: 28,
-                fontWeight: 'bold',
-              }}
-            >
-              <CancelOutlinedIcon sx={{ color: otherColors.priorityHighText }} />
             </Button>
           );
         }
@@ -226,6 +245,7 @@ export const LabsTableRow = ({
   return (
     <>
       <TableRow
+        data-testid={configBundleRowTestId(labOrderData.testItem)}
         sx={{
           '&:hover': { backgroundColor: '#f5f5f5' },
           cursor: 'pointer',
@@ -240,16 +260,15 @@ export const LabsTableRow = ({
           )
         )}
       </TableRow>
-      <DeleteDialog
+      <AppDialog
+        variant="destructive"
         open={rejectAbnDialogOpen}
-        handleClose={() => setRejectAbnDialogOpen(false)}
-        title="Mark as Rejected ABN"
-        description={rejectAbnDialogDescription}
-        closeButtonText="Keep"
-        handleDelete={rejectAbn}
-        deleteButtonText={'Mark as Rejected ABN'}
-        loadingDelete={rejectingAbn}
-      ></DeleteDialog>
+        onClose={() => setRejectAbnDialogOpen(false)}
+        title="Mark as rejected ABN"
+        primary={{ label: 'Mark as Rejected ABN', onClick: rejectAbn, loading: rejectingAbn }}
+      >
+        {rejectAbnDialogDescription}
+      </AppDialog>
     </>
   );
 };

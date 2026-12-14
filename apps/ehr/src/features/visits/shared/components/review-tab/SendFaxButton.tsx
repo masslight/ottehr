@@ -1,53 +1,47 @@
 import FaxOutlinedIcon from '@mui/icons-material/FaxOutlined';
-import { Box, FormControl, FormHelperText, InputLabel, OutlinedInput, Tooltip, Typography } from '@mui/material';
-import { Appointment, Encounter } from 'fhir/r4b';
+import { Box, FormControl, FormHelperText, InputLabel, OutlinedInput } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { phone } from 'phone';
-import { FC, useMemo, useState } from 'react';
-import InputMask from 'src/components/InputMask';
+import { FC, useEffect, useRef, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { getInPersonVisitStatus, isPhoneNumberValid, TelemedAppointmentStatusEnum } from 'utils';
-import { ConfirmationDialog } from '../../../../../components/ConfirmationDialog';
+import { InputMask } from 'ui-components/lib/components/InputMask';
+import { isPhoneNumberValid } from 'utils/lib/helpers/helpers';
 import { RoundedButton } from '../../../../../components/RoundedButton';
-import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
-import { useOystehrAPIClient } from '../../hooks/useOystehrAPIClient';
 
 interface SendFaxButtonProps {
-  appointment?: Appointment;
-  encounter?: Encounter;
-  inPerson: boolean;
+  /** Performs the send. Should throw on failure so the error snackbar is shown. */
+  onSend: (faxNumber: string) => Promise<void>;
+  /** Optional prefill (10 digits); synced into the field if it resolves asynchronously. */
+  initialFaxNumber?: string;
 }
 
-export const SendFaxButton: FC<SendFaxButtonProps> = ({ appointment, encounter, inPerson }: SendFaxButtonProps) => {
-  const apiClient = useOystehrAPIClient();
-  const [openTooltip, setOpenTooltip] = useState(false);
-
-  const inPersonStatus = useMemo(
-    () => appointment && encounter && getInPersonVisitStatus(appointment, encounter),
-    [appointment, encounter]
-  );
-  const appointmentAccessibility = useGetAppointmentAccessibility();
-
-  const [faxNumber, setFaxNumber] = useState('');
+/**
+ * Single-number fax button used by the radiology and DME order flows.
+ *
+ * Visit documents are sent from the encounter header ("Send Documents") instead — see `features/send-documents`.
+ */
+export const SendFaxButton: FC<SendFaxButtonProps> = ({ onSend, initialFaxNumber }) => {
+  const [faxNumber, setFaxNumber] = useState(initialFaxNumber ?? '');
   const [faxError, setFaxError] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  // Set by a Send click with no number; a malformed number is already flagged as it is typed.
+  const [showRequiredError, setShowRequiredError] = useState(false);
+  const requiredError = showRequiredError && faxNumber === '';
 
-  const errorMessage = useMemo(() => {
-    if (
-      appointmentAccessibility.visitType === 'follow-up'
-        ? encounter?.status === 'in-progress'
-        : (inPerson && inPersonStatus && !['intake', 'completed'].includes(inPersonStatus)) ||
-          appointmentAccessibility.status !== TelemedAppointmentStatusEnum.complete
-    ) {
-      return "Once the visit note has been signed, you will have the option to fax a copy to the patient's Primary Care Physician.";
+  const closeDialog = (): void => {
+    setDialogOpen(false);
+    setShowRequiredError(false);
+  };
+  // Once the user types a number, a late-arriving prefill must not overwrite it — the user could
+  // miss the swap and fax PHI to the prefilled number instead of the one they entered.
+  const userEditedFaxNumber = useRef(false);
+
+  useEffect(() => {
+    if (initialFaxNumber && !userEditedFaxNumber.current) {
+      setFaxNumber(initialFaxNumber);
     }
-    return null;
-  }, [
-    appointmentAccessibility.visitType,
-    appointmentAccessibility.status,
-    encounter?.status,
-    inPerson,
-    inPersonStatus,
-  ]);
+  }, [initialFaxNumber]);
 
   const handleSendFax = async (): Promise<void> => {
     if (faxError) {
@@ -55,15 +49,8 @@ export const SendFaxButton: FC<SendFaxButtonProps> = ({ appointment, encounter, 
       return;
     }
 
-    if (!apiClient || !appointment?.id) {
-      throw new Error('api client not defined or appointment ID is missing');
-    }
-
     try {
-      await apiClient.sendFax({
-        appointmentId: appointment.id,
-        faxNumber,
-      });
+      await onSend(faxNumber);
       enqueueSnackbar('Fax sent.', { variant: 'success' });
     } catch (error: any) {
       console.error('Error sending fax:', error);
@@ -73,73 +60,67 @@ export const SendFaxButton: FC<SendFaxButtonProps> = ({ appointment, encounter, 
 
   return (
     <Box sx={{ display: 'flex', justifyContent: 'end' }}>
-      <Tooltip
-        placement="top"
-        open={openTooltip && errorMessage !== null}
-        onClose={() => setOpenTooltip(false)}
-        onOpen={() => setOpenTooltip(true)}
-        title={<Typography>{errorMessage !== null && errorMessage}</Typography>}
+      <RoundedButton
+        variant="outlined"
+        onClick={() => setDialogOpen(true)}
+        startIcon={<FaxOutlinedIcon color="inherit" />}
+        data-testid={dataTestIds.progressNotePage.sendFaxButton}
       >
-        <Box>
-          <ConfirmationDialog
-            title="Send Fax"
-            description={
-              <FormControl variant="outlined" fullWidth error={faxError} sx={{ mt: 2, mb: -2 }}>
-                <InputLabel shrink required htmlFor="fax-number">
-                  Fax number
-                </InputLabel>
-                <OutlinedInput
-                  id="fax-number"
-                  label="Fax number"
-                  notched
-                  required
-                  type="tel"
-                  placeholder="(XXX) XXX-XXXX"
-                  value={faxNumber}
-                  inputMode="numeric"
-                  inputComponent={InputMask as any}
-                  inputProps={{
-                    mask: '(000) 000-0000',
-                  }}
-                  onChange={(e) => {
-                    const number = e.target.value.replace(/\D/g, '');
-                    setFaxNumber(number);
-                    if (isPhoneNumberValid(number) && phone(number).isValid) {
-                      setFaxError(false);
-                    } else {
-                      setFaxError(true);
-                    }
-                  }}
-                />
-                <FormHelperText error sx={{ visibility: faxError ? 'visible' : 'hidden' }}>
-                  Fax number must be 10 digits in the format (xxx) xxx-xxxx and a valid number
-                </FormHelperText>
-              </FormControl>
+        Send Fax
+      </RoundedButton>
+      <AppDialog
+        variant="form"
+        size="s"
+        open={dialogOpen}
+        onClose={closeDialog}
+        title="Send fax"
+        primary={{
+          label: 'Send',
+          // Closes whether or not the send succeeded, as before; the snackbar carries the result.
+          onClick: () => {
+            if (faxNumber === '' || faxError) {
+              setShowRequiredError(true);
+              return;
             }
-            response={handleSendFax}
-            actionButtons={{
-              proceed: {
-                text: 'Send',
-                disabled: faxNumber === '' || faxError,
-              },
-              back: { text: 'Cancel' },
-              reverse: true,
+            return handleSendFax().then(closeDialog);
+          },
+        }}
+      >
+        <FormControl variant="outlined" fullWidth error={faxError || requiredError} sx={{ mt: 1 }}>
+          <InputLabel shrink required htmlFor="fax-number">
+            Fax number
+          </InputLabel>
+          <OutlinedInput
+            id="fax-number"
+            label="Fax number"
+            notched
+            required
+            type="tel"
+            placeholder="(XXX) XXX-XXXX"
+            value={faxNumber}
+            inputMode="numeric"
+            inputComponent={InputMask as any}
+            inputProps={{
+              mask: '(000) 000-0000',
             }}
-          >
-            {(showDialog) => (
-              <RoundedButton
-                disabled={errorMessage !== null}
-                variant="outlined"
-                onClick={showDialog}
-                startIcon={<FaxOutlinedIcon color="inherit" />}
-                data-testid={dataTestIds.progressNotePage.sendFaxButton}
-              >
-                Send Fax
-              </RoundedButton>
-            )}
-          </ConfirmationDialog>
-        </Box>
-      </Tooltip>
+            onChange={(e) => {
+              userEditedFaxNumber.current = true;
+              const number = e.target.value.replace(/\D/g, '');
+              setFaxNumber(number);
+              if (isPhoneNumberValid(number) && phone(number).isValid) {
+                setFaxError(false);
+              } else {
+                setFaxError(true);
+              }
+            }}
+          />
+          <FormHelperText error sx={{ visibility: faxError || requiredError ? 'visible' : 'hidden' }}>
+            {requiredError
+              ? 'Fax number is required'
+              : 'Fax number must be 10 digits in the format (xxx) xxx-xxxx and a valid number'}
+          </FormHelperText>
+        </FormControl>
+      </AppDialog>
     </Box>
   );
 };

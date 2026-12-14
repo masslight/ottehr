@@ -1,20 +1,27 @@
 import { Box, FormControl, FormGroup, FormLabel, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
-import { FC } from 'react';
-import { FormProvider, useForm } from 'react-hook-form';
+import { FC, useEffect, useRef } from 'react';
+import { FormProvider, useForm, useWatch } from 'react-hook-form';
 import useEvolveUser from 'src/hooks/useEvolveUser';
-import { getPatientName } from 'src/shared/utils';
-import { BRANDING_CONFIG, getAllPractitionerCredentials, getQuestionnaireResponseByLinkId } from 'utils';
+import { getPatientName } from 'src/shared/utils/getPatientName';
+import { buildAppointmentStartMap, getEncounterDateTime } from 'utils/lib/fhir/encounter';
+import { getAllPractitionerCredentials } from 'utils/lib/fhir/helpers';
+import { getFullestAvailableName } from 'utils/lib/fhir/patient';
+import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
+import { getQuestionnaireResponseByLinkId } from 'utils/lib/helpers/paperwork/paperwork-response';
 import {
+  buildHeaderNote,
   ExcuseFormValues,
   getDefaultExcuseFormValues,
   mapExcuseFieldsToLabels,
   mapExcuseTypeToFields,
   mapValuesToExcuse,
 } from '../../../../telemed/utils/school-work-excuse.helper';
-import { useAppointmentData, useChartData, useSaveChartData } from '../../../stores/appointment/appointment.store';
+import { useChartData } from '../../../hooks/useChartData';
+import { useAppointmentData, useSaveChartData } from '../../../stores/appointment/appointment.store';
 import { ControlledExcuseCheckbox } from './ControlledExcuseCheckbox';
 import { ControlledExcuseDatePicker } from './ControlledExcuseDatePicker';
+import { ControlledExcuseDropdown } from './ControlledExcuseDropdown';
 import { ControlledExcuseTextField } from './ControlledExcuseTextField';
 import { GenerateExcuseDialogContainer } from './GenerateExcuseDialogContainer';
 
@@ -23,16 +30,26 @@ type GenerateExcuseDialogExtendedProps = {
   onClose: () => void;
   type: keyof typeof mapExcuseTypeToFields;
   generate: ReturnType<typeof useSaveChartData>['mutate'];
+  supportPhoneNumber?: string;
 };
 
 export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (props) => {
-  const { open, onClose, type, generate } = props;
+  const { open, onClose, type, generate, supportPhoneNumber } = props;
   const fields = mapExcuseTypeToFields[type];
   const isSchool = ['schoolTemplate', 'schoolFree'].includes(type);
   const isTemplate = ['schoolTemplate', 'workTemplate'].includes(type);
-  const { patient, questionnaireResponse } = useAppointmentData();
+  const { patient, questionnaireResponse, encounter, practitioners, appointment } = useAppointmentData();
+  const visitStart =
+    encounter && getEncounterDateTime(encounter, buildAppointmentStartMap(appointment ? [appointment] : []));
   const { setPartialChartData, chartData } = useChartData();
   const user = useEvolveUser();
+
+  const assignedProviderId = encounter ? getAttendingPractitionerId(encounter) : undefined;
+  const assignedProvider = assignedProviderId
+    ? practitioners?.find((practitioner) => practitioner.id === assignedProviderId)
+    : undefined;
+  const signingProvider = assignedProvider ?? user?.profileResource;
+  const signingProviderName = (signingProvider && getFullestAvailableName(signingProvider)) || user?.userName;
 
   const responsibleParty = {
     firstName: getQuestionnaireResponseByLinkId('responsible-party-first-name', questionnaireResponse)?.answer?.[0]
@@ -48,18 +65,50 @@ export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (prop
     ['Parent', 'Legal Guardian'].includes(responsibleParty.relationship ?? '')
       ? `${responsibleParty.firstName} ${responsibleParty.lastName}`
       : '';
+  const patientName = getPatientName(patient?.name).firstLastName;
   const methods = useForm<ExcuseFormValues>({
     defaultValues: getDefaultExcuseFormValues({
       isSchool,
       isTemplate,
-      patientName: getPatientName(patient?.name).firstLastName,
+      patientName,
       parentName: fullParentName,
-      providerName: user?.userName,
-      suffix: user?.profileResource?.name?.[0]?.suffix?.join(' '),
-      phoneNumber: BRANDING_CONFIG.email.supportPhoneNumber,
+      providerName: signingProviderName,
+      phoneNumber: supportPhoneNumber,
+      patientOrRelatedPerson: 'patient',
+      visitStart,
     }),
   });
-  const { handleSubmit, getValues, setValue } = methods;
+  const { handleSubmit, getValues, setValue, control } = methods;
+
+  const patientOrRelatedPerson = useWatch({ control, name: 'patientOrRelatedPerson' });
+  const isFirstRun = useRef(true);
+  useEffect(() => {
+    if (isFirstRun.current) {
+      isFirstRun.current = false;
+      return;
+    }
+    setValue(
+      'headerNote',
+      buildHeaderNote({
+        patientName,
+        parentName: fullParentName,
+        patientOrRelatedPerson,
+        isSchool,
+        isTemplate,
+        phoneNumber: supportPhoneNumber,
+        visitStart,
+      })
+    );
+  }, [
+    patientOrRelatedPerson,
+    patientName,
+    fullParentName,
+    isSchool,
+    isTemplate,
+    supportPhoneNumber,
+    visitStart,
+    setValue,
+  ]);
 
   const onSubmit = (values: ExcuseFormValues): void => {
     const excuse = mapValuesToExcuse(values, {
@@ -67,8 +116,8 @@ export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (prop
       isSchool,
       isTemplate,
       patientName: getPatientName(patient?.name).firstLastName,
-      providerName: user?.userName,
-      suffix: user?.profileResource ? getAllPractitionerCredentials(user?.profileResource).join(' ') : undefined,
+      providerName: signingProviderName,
+      suffix: signingProvider ? getAllPractitionerCredentials(signingProvider).join(' ') : undefined,
     });
     generate(
       { newSchoolWorkNote: excuse },
@@ -96,7 +145,7 @@ export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (prop
       open={open}
       onSubmit={handleSubmit(onSubmit)}
       onClose={onClose}
-      label={isSchool ? 'School Excuse' : 'Work excuse'}
+      label={isSchool ? 'School excuse' : 'Work excuse'}
     >
       <FormProvider {...methods}>
         <Box
@@ -118,6 +167,11 @@ export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (prop
               <FormGroup>
                 {fields.includes('workFields') && (
                   <>
+                    <ControlledExcuseDropdown
+                      name="patientOrRelatedPerson"
+                      label={mapExcuseFieldsToLabels['patientOrRelatedPerson']}
+                      sx={{ alignSelf: 'flex-start', mx: 0, mb: 1, gap: 1 }}
+                    />
                     <ControlledExcuseCheckbox
                       name="wereWithThePatientAtTheTimeOfTheVisit"
                       label={mapExcuseFieldsToLabels['wereWithThePatientAtTheTimeOfTheVisit']}
@@ -170,11 +224,33 @@ export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (prop
                         }}
                       />
                     </Box>
+
+                    <Box>
+                      <ControlledExcuseCheckbox
+                        name="workMayReturnToWorkOn"
+                        label={mapExcuseFieldsToLabels['workMayReturnToWorkOn']}
+                      />
+
+                      <ControlledExcuseDatePicker
+                        name="workMayReturnToWorkOnDate"
+                        validate={(value) => {
+                          if (getValues('workMayReturnToWorkOn') && !value) {
+                            return 'Field is required';
+                          }
+                          return;
+                        }}
+                      />
+                    </Box>
                   </>
                 )}
 
                 {fields.includes('schoolFields') && (
                   <>
+                    <ControlledExcuseDropdown
+                      name="patientOrRelatedPerson"
+                      label={mapExcuseFieldsToLabels['patientOrRelatedPerson']}
+                      sx={{ alignSelf: 'flex-start', mx: 0, mb: 1, gap: 1 }}
+                    />
                     <Box sx={{ display: 'flex' }}>
                       <ControlledExcuseCheckbox
                         name="excusedFromSchoolFromTo"
@@ -211,6 +287,22 @@ export const GenerateExcuseDialog: FC<GenerateExcuseDialogExtendedProps> = (prop
                         name="excusedFromSchoolOnDate"
                         validate={(value) => {
                           if (getValues('excusedFromSchoolOn') && !value) {
+                            return 'Field is required';
+                          }
+                          return;
+                        }}
+                      />
+                    </Box>
+
+                    <Box>
+                      <ControlledExcuseCheckbox
+                        name="schoolMayReturnToSchoolOn"
+                        label={mapExcuseFieldsToLabels['schoolMayReturnToSchoolOn']}
+                      />
+                      <ControlledExcuseDatePicker
+                        name="schoolMayReturnToSchoolOnDate"
+                        validate={(value) => {
+                          if (getValues('schoolMayReturnToSchoolOn') && !value) {
                             return 'Field is required';
                           }
                           return;

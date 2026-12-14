@@ -1,11 +1,9 @@
 import Oystehr from '@oystehr/sdk';
 import { Appointment, Encounter, RelatedPerson } from 'fhir/r4b';
-import { DateTime } from 'luxon';
-import { getSecret, Secrets, SecretsKeys } from 'utils';
-import { getAuth0Token } from '../../shared';
+import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { getPatientFromAppointment } from '../../shared/appointment/helpers';
-import { getVideoRoomResourceExtension } from '../../shared/helpers';
-import { getRelatedPersonForPatient } from '../../shared/patients';
+import { getAuth0Token } from '../../shared/getAuth0Token';
 import { CreateTelemedVideoRoomResponse } from '../../shared/types/telemed/video-room.types';
 
 export const createVideoRoom = async (
@@ -18,26 +16,40 @@ export const createVideoRoom = async (
   if (!patientId) {
     throw new Error(`Patient id not defined on appointment ${appointment.id}`);
   }
-  const relatedPerson = await getRelatedPersonForPatient(patientId, oystehr);
+  const relatedPersons = await getRelatedPersonsForPatient(patientId, oystehr);
 
-  const updatedEncounter = updateVideoRoomEncounter(currentVideoEncounter, relatedPerson);
-  const videoRoomEncounterResource = await execCreateVideoRoomRequest(secrets, updatedEncounter);
+  const updatedEncounter = updateVideoRoomEncounter(currentVideoEncounter, relatedPersons);
+  const videoRoomEncounterResource = await execCreateVideoRoomRequest(secrets, updatedEncounter, oystehr);
 
   return videoRoomEncounterResource as CreateTelemedVideoRoomResponse['encounter'];
 };
 
 const execCreateVideoRoomRequest = async (
   secrets: Secrets | null,
-  encounter: Encounter
+  encounter: Encounter,
+  oystehr: Oystehr
 ): Promise<CreateTelemedVideoRoomResponse['encounter']> => {
   const token = await getAuth0Token(secrets);
   const response = await fetch(`${getSecret(SecretsKeys.PROJECT_API, secrets)}/telemed/v2/meeting`, {
-    body: JSON.stringify({ encounter: encounter }),
+    // recordAudio enables Oystehr's telemed audio recording. When the recording is ready Oystehr stores an
+    // audio/mp4 file in Z3 and creates a DocumentReference (LOINC 56444-3) on the Encounter, which the
+    // process-telemed-recording subscription picks up to power the Ambient Scribe AI chart recommendations.
+    body: JSON.stringify({ encounter: encounter, recordAudio: true }),
     headers: {
       Authorization: `Bearer ${token}`,
     },
     method: 'POST',
   });
+  // A 409 Conflict means a meeting already exists for this encounter. Oystehr does not replace an active
+  // room, so this fires when another init-telemed-session call provisioned it first: a double-click, a
+  // reconnect, or two provider tabs/sessions racing before the encounter's addressString was set. The
+  // existing room is still alive, so reuse it instead of failing the whole request — re-read the encounter
+  // (now carrying the live addressString) and let the caller join that meeting. This keeps
+  // init-telemed-session idempotent and avoids tearing down a call that may already be in progress.
+  if (response.status === 409) {
+    console.log('Telemed video room already exists for this encounter; reusing the existing meeting');
+    return getExistingVideoRoomEncounter(oystehr, encounter.id);
+  }
   if (!response.ok) {
     throw new Error(`Request failed to create a telemed video room: ${response.statusText}`);
   }
@@ -45,43 +57,34 @@ const execCreateVideoRoomRequest = async (
   return responseData.encounter;
 };
 
-const updateVideoRoomEncounter = (
-  encounter: Encounter,
-  relatedPerson?: RelatedPerson,
-  startTime: DateTime = DateTime.now()
-): Encounter => {
-  encounter.status = 'in-progress';
-  const startTimeIso = startTime.toUTC().toISO()!;
-
-  encounter.statusHistory ??= [];
-
-  const previousStatus = encounter.statusHistory?.[encounter.statusHistory?.length - 1];
-  if (previousStatus) {
-    previousStatus.period = {
-      ...previousStatus.period,
-      end: startTimeIso!,
-    };
+const getExistingVideoRoomEncounter = async (
+  oystehr: Oystehr,
+  encounterId: Encounter['id']
+): Promise<CreateTelemedVideoRoomResponse['encounter']> => {
+  if (!encounterId) {
+    throw new Error('Cannot reuse an existing telemed video room without the video encounter id');
   }
+  const encounter = await oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId });
+  return encounter as CreateTelemedVideoRoomResponse['encounter'];
+};
 
-  encounter.statusHistory?.push({
-    status: encounter.status,
-    period: {
-      start: startTimeIso!,
-    },
-  });
-
+const updateVideoRoomEncounter = (encounter: Encounter, relatedPersons: RelatedPerson[]): Encounter => {
   encounter.participant ??= [];
 
-  if (relatedPerson) {
-    encounter.participant?.push({
-      individual: {
-        reference: `RelatedPerson/${relatedPerson?.id}`,
-      },
-    });
+  const existingRefs = new Set(
+    encounter.participant.map((p) => p.individual?.reference).filter((r): r is string => !!r)
+  );
+  for (const rp of relatedPersons) {
+    if (!rp.id) {
+      console.warn('Skipping RelatedPerson without id when adding to video encounter participant list');
+      continue;
+    }
+    const ref = `RelatedPerson/${rp.id}`;
+    if (!existingRefs.has(ref)) {
+      encounter.participant.push({ individual: { reference: ref } });
+      existingRefs.add(ref);
+    }
   }
-
-  const videoRoomExt = getVideoRoomResourceExtension(encounter);
-  encounter.extension = encounter.extension?.filter((ext) => ext !== videoRoomExt);
 
   return encounter;
 };

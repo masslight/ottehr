@@ -1,12 +1,11 @@
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
   Button,
   Collapse,
   FormControl,
-  Grid,
+  GridLegacy as Grid,
   IconButton,
   MenuItem,
   Paper,
@@ -17,19 +16,16 @@ import {
 } from '@mui/material';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getOrCreateVisitLabel } from 'src/api/api';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
+import { usePrintVisitLabel } from 'src/features/visits/shared/hooks/usePrintVisitLabel';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import useEvolveUser from 'src/hooks/useEvolveUser';
-import {
-  getFormattedDiagnoses,
-  InHouseOrderDetailPageItemDTO,
-  LoadingState,
-  MarkAsCollectedData,
-  PageName,
-} from 'utils';
+import { getFormattedDiagnoses } from 'utils/lib/helpers/in-house-labs';
+import { LoadingState, PageName } from 'utils/lib/types/data/in-house/in-house.constants';
+import { InHouseOrderDetailPageItemDTO, MarkAsCollectedData } from 'utils/lib/types/data/in-house/in-house.types';
 import { useApiClients } from '../../../../hooks/useAppClients';
 import { InHouseLabsDetailsCard } from './InHouseLabsDetailsCard';
 
@@ -46,7 +42,6 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
   onSubmit,
   setLoadingState,
 }) => {
-  console.log('Props', testDetails);
   const [showSampleCollection, setShowSampleCollection] = useState(true);
   const [sourceType, setSourceType] = useState('');
   const [collectedById, setCollectedById] = useState('');
@@ -61,7 +56,9 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
   const { encounter } = useAppointmentData();
   const currentUser = useEvolveUser();
   const [loading, setLoading] = useState(false);
+  const isSubmitting = useRef(false);
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
+  const { printVisitLabel } = usePrintVisitLabel();
 
   // set default collected by to current user if no choice made
   useEffect(() => {
@@ -84,11 +81,15 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
   };
 
   const handleMarkAsCollected = async (): Promise<void> => {
+    if (isSubmitting.current) return;
+    isSubmitting.current = true;
     setLoading(true);
     setError('');
     const isoDate = date.toISO();
     if (!isoDate) {
       setError('Issue parsing date');
+      setLoading(false);
+      isSubmitting.current = false;
       return;
     }
     try {
@@ -105,6 +106,7 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
       setError(sdkError.message);
     } finally {
       setLoading(false);
+      isSubmitting.current = false;
     }
   };
 
@@ -120,7 +122,8 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
       }
 
       const labelPdf = labelPdfs[0];
-      window.open(labelPdf.presignedURL, '_blank');
+
+      await printVisitLabel({ pdfPresignedUrl: labelPdf?.presignedURL ?? '', encounterId: encounter.id });
       setLabelButtonLoading(false);
     }
   };
@@ -445,12 +448,12 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
                 Re-Print Label
               </Button>
 
-              <LoadingButton
+              <Button
                 data-testid={dataTestIds.collectSamplePage.markCollectedButton}
                 loading={loading}
                 variant="contained"
                 onClick={handleMarkAsCollected}
-                disabled={!sourceType || !collectedById || !date.isValid || isReadOnly}
+                disabled={!collectedById || !date.isValid || isReadOnly || loading}
                 sx={{
                   borderRadius: '20px',
                   px: 3,
@@ -471,7 +474,7 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
                 }}
               >
                 Mark as Collected
-              </LoadingButton>
+              </Button>
             </Stack>
 
             {!!error && (

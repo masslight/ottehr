@@ -1,0 +1,389 @@
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import SchoolIcon from '@mui/icons-material/School';
+import { Box, Checkbox, CircularProgress, FormControlLabel, Link, Tooltip, Typography } from '@mui/material';
+import { DocumentReference } from 'fhir/r4b';
+import { enqueueSnackbar } from 'notistack';
+import { FC, useCallback, useEffect, useRef, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { useApiClients } from 'src/hooks/useAppClients';
+import { getPresignedURL } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { CommunicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { PatientEducationLanguage } from 'utils/lib/types/data/patient-education.types';
+import { AccordionCard } from '../../../../../components/AccordionCard';
+import { ActionsList } from '../../../../../components/ActionsList';
+import { DeleteIconButton } from '../../../../../components/DeleteIconButton';
+import { RoundedButton } from '../../../../../components/RoundedButton';
+import { useChartData } from '../../hooks/useChartData';
+import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
+import {
+  clearEducationPdfUrl,
+  EducationSection,
+  getEducationPdfUrl,
+  usePatientEducation,
+} from '../../hooks/usePatientEducation';
+import { useDeleteChartData } from '../../stores/appointment/appointment.store';
+import { PatientEducationLanguageSelector } from '../PatientEducationLanguageSelector';
+import { PatientEducationSectionsEditor } from '../PatientEducationSectionsEditor';
+
+export const PatientEducationCard: FC = () => {
+  const [collapsed, setCollapsed] = useState(false);
+  const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
+  const [educationModalOpen, setEducationModalOpen] = useState(false);
+  const [selectedDiagnoses, setSelectedDiagnoses] = useState<string[]>([]);
+  // Set by a Generate click with nothing selected; cleared when the dialog is opened or closed.
+  const [showSelectionError, setShowSelectionError] = useState(false);
+  const selectionError = showSelectionError && selectedDiagnoses.length === 0;
+  const {
+    prefetchAllDiagnoses,
+    generateDiagnoses,
+    saveFromSections,
+    generatedSections,
+    clearGeneratedSections,
+    isLoading: isEducationLoading,
+    isSaving: isEducationSaving,
+    error: educationError,
+    progress: educationProgress,
+    allDiagnoses,
+    approvedFor,
+    defaultLanguage,
+  } = usePatientEducation();
+  // Language the clinician chose for this generate run; seeded from the patient's preferred language
+  // each time the dialog opens (never auto-generates — the clinician still clicks Generate).
+  const [language, setLanguage] = useState<PatientEducationLanguage>(defaultLanguage);
+  const [editableSections, setEditableSections] = useState<EducationSection[]>([]);
+  const draftSectionsRef = useRef<Record<string, EducationSection>>({});
+  const { chartData, setPartialChartData } = useChartData();
+  const { mutate: deleteChartData } = useDeleteChartData();
+  const educationItems = (chartData?.instructions || []).filter((item) => item.educationDocRefId);
+  const { oystehr } = useApiClients();
+
+  useEffect(() => {
+    if (!generatedSections) return;
+
+    setEditableSections(
+      generatedSections.map((section) => {
+        return draftSectionsRef.current[section.icdCode] ?? section;
+      })
+    );
+  }, [generatedSections]);
+
+  const resetEducationFlow = useCallback(() => {
+    setShowSelectionError(false);
+    draftSectionsRef.current = {};
+    setEditableSections([]);
+    setSelectedDiagnoses([]);
+    clearGeneratedSections();
+  }, [clearGeneratedSections]);
+
+  const openEducationPdf = useCallback(
+    async (docRefId: string) => {
+      // Open the tab synchronously inside the click handler so the browser treats it as
+      // a user-initiated popup (otherwise the await chain below can trip popup blockers).
+      const newTab = window.open('', '_blank');
+
+      const cachedUrl = getEducationPdfUrl(docRefId);
+      if (cachedUrl) {
+        if (newTab) newTab.location.href = cachedUrl;
+        else window.open(cachedUrl, '_blank');
+        return;
+      }
+      if (!oystehr) {
+        newTab?.close();
+        return;
+      }
+      try {
+        const docRef = await oystehr.fhir.get<DocumentReference>({
+          resourceType: 'DocumentReference',
+          id: docRefId,
+        });
+        const z3Url = docRef.content?.[0]?.attachment?.url;
+        if (!z3Url) {
+          newTab?.close();
+          enqueueSnackbar('Could not find PDF attachment.', { variant: 'error' });
+          return;
+        }
+        const accessToken = oystehr.config.accessToken;
+        if (!accessToken) {
+          newTab?.close();
+          enqueueSnackbar('Auth token unavailable.', { variant: 'error' });
+          return;
+        }
+        const presignedUrl = await getPresignedURL(z3Url, accessToken);
+        if (newTab) newTab.location.href = presignedUrl;
+        else window.open(presignedUrl, '_blank');
+      } catch (err) {
+        newTab?.close();
+        console.error('Failed to open education PDF:', err);
+        enqueueSnackbar('Failed to open education PDF.', { variant: 'error' });
+      }
+    },
+    [oystehr]
+  );
+
+  const onDelete = (value: CommunicationDTO): void => {
+    const prevInstructions = chartData?.instructions || [];
+    setPartialChartData(
+      {
+        instructions: prevInstructions.filter((item) => item.resourceId !== value.resourceId),
+      },
+      { invalidateQueries: false }
+    );
+    deleteChartData(
+      {
+        instructions: [value],
+      },
+      {
+        onSuccess: () => {
+          if (value.educationDocRefId) clearEducationPdfUrl(value.educationDocRefId);
+        },
+        onError: () => {
+          enqueueSnackbar('An error has occurred while deleting patient education. Please try again.', {
+            variant: 'error',
+          });
+          setPartialChartData({ instructions: prevInstructions });
+        },
+      }
+    );
+  };
+
+  return (
+    <>
+      <AccordionCard
+        label="Patient Education"
+        collapsed={collapsed}
+        onSwitch={() => setCollapsed((prevState) => !prevState)}
+      >
+        <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {!isReadOnly && (
+            <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+              <Tooltip
+                title={
+                  allDiagnoses.length === 0
+                    ? 'Add at least one diagnosis on the Assessment tab to generate patient education.'
+                    : ''
+                }
+              >
+                <span>
+                  <RoundedButton
+                    onClick={() => {
+                      resetEducationFlow();
+                      setSelectedDiagnoses(allDiagnoses.map((d) => d.code));
+                      setLanguage(defaultLanguage);
+                      prefetchAllDiagnoses(defaultLanguage);
+                      setEducationModalOpen(true);
+                    }}
+                    disabled={allDiagnoses.length === 0 || isEducationLoading}
+                    startIcon={isEducationLoading ? <CircularProgress size={16} /> : <SchoolIcon />}
+                  >
+                    Patient Education
+                  </RoundedButton>
+                </span>
+              </Tooltip>
+              {(educationError || educationProgress) && (
+                <Typography color={educationError ? 'error' : 'text.secondary'} variant="body2">
+                  {educationError || educationProgress}
+                </Typography>
+              )}
+            </Box>
+          )}
+
+          {educationItems.length > 0 && (
+            <ActionsList
+              data={educationItems}
+              getKey={(value, index) => value.resourceId || index}
+              renderItem={(value) => (
+                <Link
+                  component="button"
+                  onClick={() => openEducationPdf(value.educationDocRefId!)}
+                  sx={{ display: 'flex', alignItems: 'center', gap: 0.5, textAlign: 'left' }}
+                >
+                  <PictureAsPdfIcon fontSize="small" color="error" />
+                  <Typography fontWeight={600} color="primary">
+                    {value.title || 'Patient Education'}
+                  </Typography>
+                </Link>
+              )}
+              renderActions={
+                isReadOnly
+                  ? undefined
+                  : (value) => <DeleteIconButton disabled={!value.resourceId} onClick={() => onDelete(value)} />
+              }
+              divider
+              gap={1}
+            />
+          )}
+
+          {educationItems.length === 0 && isReadOnly && (
+            <Typography color="secondary.light">No patient education provided</Typography>
+          )}
+        </Box>
+      </AccordionCard>
+
+      <AppDialog
+        variant="form"
+        size="s"
+        open={educationModalOpen && !generatedSections}
+        onClose={() => {
+          setShowSelectionError(false);
+          setEducationModalOpen(false);
+        }}
+        busy={isEducationLoading}
+        title="Generate patient education materials"
+        primary={{
+          label: `Generate (${selectedDiagnoses.length})`,
+          // Not returned: the button keeps its own disabled + spinner-icon state, as before.
+          onClick: () => {
+            if (selectedDiagnoses.length === 0) {
+              setShowSelectionError(true);
+              return;
+            }
+            void (async () => {
+              const selected = selectedDiagnoses
+                .map((code) => allDiagnoses.find((diagnosis) => diagnosis.code === code))
+                .filter((diagnosis): diagnosis is NonNullable<typeof diagnosis> => !!diagnosis);
+              const outcome = await generateDiagnoses(selected, language);
+              if (outcome === 'completed') {
+                resetEducationFlow();
+                setEducationModalOpen(false);
+              }
+            })();
+          },
+          disabled: isEducationLoading || isEducationSaving,
+          startIcon: isEducationLoading || isEducationSaving ? <CircularProgress size={16} /> : <SchoolIcon />,
+        }}
+      >
+        {allDiagnoses.length > 0 && (
+          <Box sx={{ mb: 2 }}>
+            <PatientEducationLanguageSelector
+              value={language}
+              onChange={(next) => {
+                setLanguage(next);
+                // Warm the cache for the newly-selected language so Generate is fast.
+                prefetchAllDiagnoses(next);
+              }}
+              disabled={isEducationLoading}
+              showPreferredSpanishHint={defaultLanguage === 'es'}
+            />
+          </Box>
+        )}
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Select the diagnoses to include in the patient education document.
+        </Typography>
+        {allDiagnoses.length === 0 ? (
+          <Typography color="text.secondary">
+            No diagnoses on this visit. Add diagnoses in the Assessment tab first.
+          </Typography>
+        ) : (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+            {allDiagnoses.map((diagnosis) => (
+              <FormControlLabel
+                key={diagnosis.code}
+                control={
+                  <Checkbox
+                    checked={selectedDiagnoses.includes(diagnosis.code)}
+                    onChange={(e) => {
+                      setSelectedDiagnoses((prev) => {
+                        const next = e.target.checked
+                          ? prev.includes(diagnosis.code)
+                            ? prev
+                            : [...prev, diagnosis.code]
+                          : prev.filter((code) => code !== diagnosis.code);
+                        // Keep selection in the picker's display order so a previously-edited
+                        // diagnosis stays at the same position in the review step when it is
+                        // toggled off and back on. Otherwise the re-checked diagnosis jumps to
+                        // the end and clinicians perceive their edits as lost.
+                        const positionByCode = new Map(allDiagnoses.map((d, i) => [d.code, i]));
+                        return [...next].sort((a, b) => (positionByCode.get(a) ?? 0) - (positionByCode.get(b) ?? 0));
+                      });
+                    }}
+                    disabled={isEducationLoading}
+                  />
+                }
+                label={
+                  <Typography variant="body2">
+                    <strong>{diagnosis.code}</strong> — {diagnosis.display}
+                    {diagnosis.isPrimary && (
+                      <Typography component="span" variant="caption" color="primary" sx={{ ml: 1 }}>
+                        (Primary)
+                      </Typography>
+                    )}
+                    {approvedFor(diagnosis.code, language) && (
+                      <Typography component="span" variant="caption" color="success.main" sx={{ ml: 1 }}>
+                        (Pre-approved PDF)
+                      </Typography>
+                    )}
+                  </Typography>
+                }
+              />
+            ))}
+          </Box>
+        )}
+        {selectionError && (
+          <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+            Select at least one diagnosis
+          </Typography>
+        )}
+        {educationProgress && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 2 }}>
+            <CircularProgress size={16} />
+            <Typography variant="body2" color="text.secondary">
+              {educationProgress}
+            </Typography>
+          </Box>
+        )}
+      </AppDialog>
+
+      <AppDialog
+        variant="form"
+        size="m"
+        open={!!generatedSections}
+        // ✕, Esc and the backdrop step back to the diagnosis picker, as before; Cancel leaves the flow.
+        onClose={() => clearGeneratedSections()}
+        busy={isEducationSaving}
+        title="Review patient education materials"
+        dismiss={{
+          onClick: () => {
+            resetEducationFlow();
+            setEducationModalOpen(false);
+          },
+        }}
+        actions={[
+          {
+            label: 'Back',
+            onClick: () => {
+              clearGeneratedSections();
+            },
+            disabled: isEducationSaving,
+          },
+        ]}
+        primary={{
+          label: 'Create PDF',
+          onClick: () => {
+            void (async () => {
+              const sections = editableSections.length > 0 ? editableSections : generatedSections ?? [];
+              const didSave = await saveFromSections(sections, language);
+              if (didSave) {
+                resetEducationFlow();
+                setEducationModalOpen(false);
+              }
+            })();
+          },
+          disabled: isEducationSaving,
+          startIcon: isEducationSaving ? <CircularProgress size={16} /> : <PictureAsPdfIcon />,
+        }}
+      >
+        <PatientEducationSectionsEditor
+          sections={editableSections.length > 0 ? editableSections : generatedSections ?? []}
+          onSectionsChange={(nextSections) => {
+            setEditableSections(nextSections);
+            nextSections.forEach((section) => {
+              draftSectionsRef.current[section.icdCode] = section;
+            });
+          }}
+          disabled={isEducationSaving}
+          errorMessage={educationError}
+        />
+      </AppDialog>
+    </>
+  );
+};

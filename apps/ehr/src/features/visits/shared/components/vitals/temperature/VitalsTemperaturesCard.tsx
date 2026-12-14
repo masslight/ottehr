@@ -1,109 +1,52 @@
-import { Box, FormControl, Grid, InputLabel, MenuItem, Select, Typography } from '@mui/material';
-import { enqueueSnackbar } from 'notistack';
-import React, { ChangeEvent, JSX, useCallback, useState } from 'react';
+import ClearIcon from '@mui/icons-material/Clear';
+import { Box, Button, FormControl, GridLegacy as Grid, InputLabel, MenuItem, Select, Typography } from '@mui/material';
+import React, { JSX, useCallback, useState } from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { DoubleColumnContainer } from 'src/components/DoubleColumnContainer';
 import { RoundedButton } from 'src/components/RoundedButton';
-import {
-  celsiusToFahrenheit,
-  fahrenheitToCelsius,
-  toVitalTemperatureObservationMethod,
-  VitalFieldNames,
-  VitalsTemperatureObservationDTO,
-  VitalTemperatureObservationMethod,
-} from 'utils';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { roundTemperatureValue } from 'utils/lib/helpers/vitals/vitals-temperature.helper';
+import { VitalTemperatureObservationMethod } from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { VitalsTemperatureObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { useGetAppointmentAccessibility } from '../../../hooks/useGetAppointmentAccessibility';
 import VitalsHistoryContainer from '../components/VitalsHistoryContainer';
 import VitalHistoryElement from '../components/VitalsHistoryEntry';
 import { VitalsTextInputFiled } from '../components/VitalsTextInputFiled';
-import { HISTORY_ELEMENT_SKELETON_TEXT, VitalsCardProps } from '../types';
-import { textToTemperatureNumber } from './helpers';
+import { VitalsUnitInputRow } from '../components/VitalsUnitInputRow';
+import { HISTORY_ELEMENT_SKELETON_TEXT, VITALS_FORM_BORDER_TRANSITION, VITALS_FORM_ERROR_BORDER } from '../constants';
+import { useVitalsSaveOnEnter } from '../hooks/useVitalsSaveOnEnter';
+import { useVitalsUnitInputOrder } from '../hooks/useVitalsUnitInputOrder';
+import { VitalsCardProps } from '../types';
 
 type VitalsTemperatureCardProps = VitalsCardProps<VitalsTemperatureObservationDTO>;
 const VitalsTemperaturesCard: React.FC<VitalsTemperatureCardProps> = ({
-  handleSaveVital,
-  handleDeleteVital,
-  currentObs,
-  historicalObs,
+  field,
   historyElementSkeletonText = HISTORY_ELEMENT_SKELETON_TEXT,
 }): JSX.Element => {
-  const [temperatureValueText, setTemperatureValueText] = useState('');
-  const [temperatureValueTextFahrenheit, setTemperatureValueTextFahrenheit] = useState('');
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
-
-  // the method how this Temperature observation has been acquired
-  const [observationQualifier, setObservationsQualifier] = useState<string>('');
-
-  const [isTemperatureValidationError, setTemperatureValidationError] = useState<boolean>(false);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const handleSectionCollapse = useCallback(() => {
     setIsCollapsed((prevCollapseState) => !prevCollapseState);
   }, [setIsCollapsed]);
 
-  const [isSaving, setIsSaving] = useState(false);
+  const latestTemperatureValue = field.current[0]?.value;
+  const { localState } = field;
+  const unitInputOrder = useVitalsUnitInputOrder();
 
-  const isDisabledAddButton = !temperatureValueText || isTemperatureValidationError;
-
-  const latestTemperatureValue = currentObs[0]?.value;
-
-  const handleSaveTemperatureObservation = async (temperatureValueText: string): Promise<void> => {
-    // console.log(`handleSaveTemperatureObservation() value=[${temperatureValueText}]`);
-
-    const temperatureValueNumber = textToTemperatureNumber(temperatureValueText);
-    if (!temperatureValueNumber) return;
-
-    const observationMethod = toVitalTemperatureObservationMethod(observationQualifier);
-    try {
-      setIsSaving(true);
-      const vitalObs: VitalsTemperatureObservationDTO = {
-        field: VitalFieldNames.VitalTemperature,
-        value: temperatureValueNumber,
-        observationMethod: observationMethod,
-      };
-      await handleSaveVital(vitalObs);
-      setTemperatureValueText('');
-      setTemperatureValueTextFahrenheit('');
-      setObservationsQualifier('');
-    } catch {
-      enqueueSnackbar('Error saving Temperature data', { variant: 'error' });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleTextInputChange = useCallback((e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-    const tempAsText = e.target.value;
-    setTemperatureValueText(tempAsText);
-    const tempAsNumber = textToTemperatureNumber(tempAsText);
-    setTemperatureValueTextFahrenheit(tempAsNumber ? celsiusToFahrenheit(tempAsNumber).toString() : '');
-    if (tempAsText.length === 0) {
-      setTemperatureValidationError(false);
-    }
-  }, []);
-
-  const handleTextInputChangeFahrenheit = useCallback(
-    (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-      const tempAsText = e.target.value;
-      setTemperatureValueTextFahrenheit(tempAsText);
-      const tempAsNumber = textToTemperatureNumber(tempAsText);
-      setTemperatureValueText(tempAsNumber ? fahrenheitToCelsius(tempAsNumber).toString() : '');
-      if (tempAsText.length === 0) {
-        setTemperatureValidationError(false);
-      }
-    },
-    []
-  );
+  const { handleKeyDown } = useVitalsSaveOnEnter({
+    onSave: field.save,
+  });
 
   // if (!vitalsEntities.length && isLoading)
   //   return <InPersonLoader height="80px" marginTop="20px" backgroundColor={theme.palette.background.paper} />;
 
   const renderTempQualifierDropdown = (): JSX.Element => {
     return (
-      <FormControl fullWidth sx={{ backgroundColor: 'white' }} size="small" disabled={isSaving}>
+      <FormControl fullWidth sx={{ backgroundColor: 'white' }} size="small" disabled={field.isSaving}>
         <InputLabel id="qualifier-label">Qualifier</InputLabel>
         <Select
-          value={observationQualifier}
+          value={localState.observationQualifier}
           label="Qualifier"
           labelId="qualifier-label"
           variant="outlined"
@@ -112,7 +55,7 @@ const VitalsTemperaturesCard: React.FC<VitalsTemperatureCardProps> = ({
           onChange={(event) => {
             const eventValue = event.target.value;
             const selectedQualifier = eventValue && eventValue.length > 0 ? eventValue : '';
-            setObservationsQualifier(selectedQualifier);
+            localState.handleQualifierChange(selectedQualifier);
           }}
         >
           <MenuItem key="default_obs_method" value={''}>
@@ -135,16 +78,17 @@ const VitalsTemperaturesCard: React.FC<VitalsTemperatureCardProps> = ({
   const renderRightColumn = (): JSX.Element => {
     return (
       <VitalsHistoryContainer
-        currentEncounterObs={currentObs}
-        historicalObs={historicalObs}
+        currentEncounterObs={field.current}
+        historicalObs={field.historical}
         isLoading={false}
         historyElementSkeletonText={historyElementSkeletonText}
         historyElementCreator={(historyEntry) => {
-          const isCurrent = currentObs.some((obs) => obs.resourceId === historyEntry.resourceId);
+          const isCurrent = field.current.some((obs) => obs.resourceId === historyEntry.resourceId);
           return (
             <VitalHistoryElement
               historyEntry={historyEntry}
-              onDelete={isCurrent && !isReadOnly ? handleDeleteVital : undefined}
+              onDelete={isCurrent && !isReadOnly ? field.delete : undefined}
+              dataTestId={dataTestIds.vitalsPage.temperatureItem}
             />
           );
         }}
@@ -153,11 +97,27 @@ const VitalsTemperaturesCard: React.FC<VitalsTemperatureCardProps> = ({
   };
 
   return (
-    <Box sx={{ mt: 3 }}>
+    <Box>
       <AccordionCard
-        label={`Temp (C) ${latestTemperatureValue ?? ''}`}
+        label={`Temp (C) ${latestTemperatureValue != null ? roundTemperatureValue(latestTemperatureValue) : ''}`}
         collapsed={isCollapsed}
         onSwitch={handleSectionCollapse}
+        dataTestId={dataTestIds.vitalsPage.temperatureHeader}
+        headerItem={
+          field.hasData && !isReadOnly ? (
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<ClearIcon fontSize="small" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                field.onClearForm?.();
+              }}
+            >
+              Clear draft
+            </Button>
+          ) : undefined
+        }
       >
         {isReadOnly ? (
           renderRightColumn()
@@ -176,35 +136,38 @@ const VitalsTemperaturesCard: React.FC<VitalsTemperatureCardProps> = ({
                   p: 2,
                   pt: 1,
                   pl: 1,
+                  border: field.localState.validationError ? VITALS_FORM_ERROR_BORDER : 'none',
+                  transition: VITALS_FORM_BORDER_TRANSITION,
                 }}
                 rowSpacing={1}
                 columnSpacing={1}
               >
                 {/* Temperature Input Field column */}
                 <Grid item xs={12} sm={6} md={6} lg={6} order={{ xs: 1, sm: 1, md: 1 }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      flexDirection: 'row',
-                      gap: 1,
-                    }}
-                  >
-                    <VitalsTextInputFiled
-                      label="Temp (C)"
-                      value={temperatureValueText}
-                      disabled={isSaving}
-                      isInputError={isTemperatureValidationError}
-                      onChange={handleTextInputChange}
-                    />
-                    <Typography fontSize={25}>=</Typography>
-                    <VitalsTextInputFiled
-                      label="Temp (F)"
-                      value={temperatureValueTextFahrenheit}
-                      disabled={isSaving}
-                      isInputError={isTemperatureValidationError}
-                      onChange={handleTextInputChangeFahrenheit}
-                    />
-                  </Box>
+                  <VitalsUnitInputRow
+                    order={unitInputOrder}
+                    metricInput={
+                      <VitalsTextInputFiled
+                        label="Temp (C)"
+                        value={localState.valueCelsius}
+                        disabled={field.isSaving}
+                        isInputError={localState.isCelsiusInvalid && localState.validationError}
+                        onChange={localState.handleCelsiusChange}
+                        onKeyDown={handleKeyDown}
+                        data-testid={dataTestIds.vitalsPage.temperatureInput}
+                      />
+                    }
+                    imperialInput={
+                      <VitalsTextInputFiled
+                        label="Temp (F)"
+                        value={localState.valueFahrenheit}
+                        disabled={field.isSaving}
+                        isInputError={localState.isFahrenheitInvalid && localState.validationError}
+                        onChange={localState.handleFahrenheitChange}
+                        onKeyDown={handleKeyDown}
+                      />
+                    }
+                  />
                 </Grid>
 
                 {/* Qualifier/method dropdown column */}
@@ -215,15 +178,16 @@ const VitalsTemperaturesCard: React.FC<VitalsTemperatureCardProps> = ({
                 {/* Add Button column */}
                 <Grid item xs={12} sm={3} md={3} lg={2} order={{ xs: 3, sm: 3, md: 3, lg: 3 }}>
                   <RoundedButton
-                    disabled={isDisabledAddButton}
-                    loading={isSaving}
+                    disabled={localState.isDisabled}
+                    loading={field.isSaving}
                     size="small"
-                    onClick={() => handleSaveTemperatureObservation(temperatureValueText)}
+                    onClick={field.save}
                     color="primary"
                     sx={{
                       height: '40px',
                       px: 2,
                     }}
+                    data-testid={dataTestIds.vitalsPage.temperatureAddButton}
                   >
                     Add
                   </RoundedButton>

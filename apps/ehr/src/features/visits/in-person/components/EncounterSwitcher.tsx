@@ -1,9 +1,20 @@
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import { Box, Button, Collapse, List, ListItem, ListItemButton, ListItemText, Typography } from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
 import { Encounter } from 'fhir/r4b';
-import { FC, useState } from 'react';
+import { DateTime } from 'luxon';
+import { FC, useMemo, useState } from 'react';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
+import {
+  buildAppointmentStartMap,
+  getEncounterDateTime,
+  getEncounterDisplayName,
+  getInteractionModeForEncounter,
+} from 'utils/lib/fhir/encounter';
+import { invalidateChart } from '../../shared/hooks/chartSectionCache';
 import { useAppointmentData } from '../../shared/stores/appointment/appointment.store';
+import { resetExamObservationsStore } from '../../shared/stores/appointment/reset-exam-observations';
+import { resetRosObservationsStore } from '../../shared/stores/appointment/reset-ros-observations';
 import { useInPersonNavigationContext } from '../context/InPersonNavigationContext';
 
 type EncounterSwitcherProps = {
@@ -11,31 +22,34 @@ type EncounterSwitcherProps = {
 };
 
 export const EncounterSwitcher: FC<EncounterSwitcherProps> = ({ open }) => {
-  const { followUpOriginEncounter, followupEncounters, selectedEncounterId, setSelectedEncounter } =
+  const { followUpOriginEncounter, followupEncounters, selectedEncounterId, setSelectedEncounter, rawResources } =
     useAppointmentData();
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(true);
   const { setInteractionMode } = useInPersonNavigationContext();
+  const queryClient = useQueryClient();
 
-  const allEncounters = [followUpOriginEncounter, ...(followupEncounters || [])].filter(Boolean) as Encounter[];
+  const appointmentStartMap = useMemo(() => buildAppointmentStartMap(rawResources ?? []), [rawResources]);
+
+  const sortedFollowupEncounters = [...(followupEncounters || [])].filter(Boolean).sort((a, b) => {
+    return DateTime.fromISO(getEncounterDateTime(a, appointmentStartMap) ?? '').diff(
+      DateTime.fromISO(getEncounterDateTime(b, appointmentStartMap) ?? ''),
+      'milliseconds'
+    ).milliseconds;
+  });
+
+  const allEncounters = [followUpOriginEncounter, ...sortedFollowupEncounters].filter(Boolean) as Encounter[];
 
   const handleEncounterSelect = (encounterId: string): void => {
+    // Reset exam observations and invalidate chart data cache so it refetches
+    // and repopulates the exam store for the new encounter
+    resetExamObservationsStore();
+    resetRosObservationsStore();
+    void invalidateChart(queryClient, encounterId);
     setSelectedEncounter(encounterId);
-    if (encounterId === followUpOriginEncounter?.id) {
-      setInteractionMode('provider', true);
-    } else {
-      setInteractionMode('follow-up', true);
+    const selectedEnc = allEncounters.find((e) => e.id === encounterId);
+    if (selectedEnc) {
+      setInteractionMode(getInteractionModeForEncounter(selectedEnc, followUpOriginEncounter?.id), true);
     }
-  };
-
-  const getEncounterDisplayName = (encounter: Encounter): string => {
-    if (!encounter.partOf) {
-      return 'Main Visit';
-    }
-
-    const typeText = encounter.type?.[0]?.text || 'Follow-up';
-    const date = encounter.period?.start ? formatISOStringToDateAndTime(encounter.period.start) : '';
-
-    return `${typeText}${date ? ` - ${date}` : ''}`;
   };
 
   if (allEncounters.length <= 1) {
@@ -95,7 +109,7 @@ export const EncounterSwitcher: FC<EncounterSwitcherProps> = ({ open }) => {
                 }}
               >
                 <ListItemText
-                  primary={getEncounterDisplayName(enc)}
+                  primary={getEncounterDisplayName(enc, appointmentStartMap, formatISOStringToDateAndTime)}
                   primaryTypographyProps={{
                     variant: 'body2',
                     fontSize: '0.875rem',

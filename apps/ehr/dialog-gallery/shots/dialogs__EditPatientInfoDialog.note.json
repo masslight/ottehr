@@ -1,0 +1,75 @@
+{
+  "id": "dialogs/EditPatientInfoDialog.note",
+  "status": "ok",
+  "title": "Update current tracking board note",
+  "source": "apps/ehr/src/components/dialogs/EditPatientInfoDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit details page → \"Current tracking board note\" card → pencil icon",
+  "notes": "EditPatientInfoDialog as a real caller uses it (AppointmentNotesHistory passes the title, a multiline Note field and the \"Update note\" label). The note is mock data.",
+  "shot": "dialogs__EditPatientInfoDialog.note.png",
+  "full": "dialogs__EditPatientInfoDialog.note.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 216,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Update current tracking board note",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Update Note"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Update Note",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 459
+      }
+    ]
+  },
+  "unmatched": []
+}

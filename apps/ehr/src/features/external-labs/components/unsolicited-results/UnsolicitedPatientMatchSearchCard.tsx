@@ -1,8 +1,7 @@
 import SearchIcon from '@mui/icons-material/Search';
-import { LoadingButton } from '@mui/lab';
-import { Box, FormControl, TextField } from '@mui/material';
+import { Box, Button, FormControl, TextField } from '@mui/material';
 import { DateTime } from 'luxon';
-import { FC } from 'react';
+import { FC, useState } from 'react';
 import DateSearch from 'src/components/DateSearch';
 import { SearchResultParsedPatient } from 'src/features/visits/shared/components/patients-search/types';
 import { usePatientsSearch } from 'src/features/visits/shared/components/patients-search/usePatientsSearch';
@@ -20,10 +19,12 @@ export const UnsolicitedPatientMatchSearchCard: FC<UnsolicitedPatientMatchSearch
 }) => {
   const { searchResult, arePatientsLoading, searchOptions, setSearchField, search } = usePatientsSearch();
   const searchFilters = searchOptions.filters;
+  const [hasSearched, setHasSearched] = useState(false);
 
   const handlePatientSearch = (e: React.FormEvent<HTMLFormElement>): void => {
     e.preventDefault();
     setSelectedPatient(undefined);
+    setHasSearched(true);
     search({ pagination: { pageSize: 5, offset: 0 } });
   };
 
@@ -57,7 +58,7 @@ export const UnsolicitedPatientMatchSearchCard: FC<UnsolicitedPatientMatchSearch
       </Box>
 
       <Box sx={{ mb: 2, display: 'flex', justifyContent: 'end', gap: 3 }}>
-        <LoadingButton
+        <Button
           loading={arePatientsLoading}
           variant="contained"
           color="primary"
@@ -66,7 +67,7 @@ export const UnsolicitedPatientMatchSearchCard: FC<UnsolicitedPatientMatchSearch
           sx={{ mr: 1, borderRadius: 28 }}
         >
           Search
-        </LoadingButton>
+        </Button>
       </Box>
       <UnsolicitedPatientSearchResults
         search={search}
@@ -76,6 +77,7 @@ export const UnsolicitedPatientMatchSearchCard: FC<UnsolicitedPatientMatchSearch
         selectedPatient={selectedPatient}
         setSelectedPatient={setSelectedPatient}
         handleConfirmPatientMatch={handleConfirmPatientMatch}
+        hasSearched={hasSearched}
       />
     </FormControl>
   );

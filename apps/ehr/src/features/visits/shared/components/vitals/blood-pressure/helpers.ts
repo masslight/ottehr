@@ -1,8 +1,8 @@
-import { roundNumberToDecimalPlaces, textToNumericValue } from 'utils';
+import { roundNumberToDecimalPlaces, textToNumericValue } from 'utils/lib/utils/convert';
 
 export const textToBloodPressureNumber = (text: string): number | undefined => {
   const bpVal = textToNumericValue(text);
-  if (!bpVal) return;
+  if (bpVal === undefined) return;
   return roundPressureValue(bpVal);
 };
 

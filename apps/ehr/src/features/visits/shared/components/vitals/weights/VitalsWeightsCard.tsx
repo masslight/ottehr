@@ -1,25 +1,36 @@
-import { Box, Grid, Typography } from '@mui/material';
-import { enqueueSnackbar } from 'notistack';
-import React, { ChangeEvent, JSX, useCallback, useState } from 'react';
+import ClearIcon from '@mui/icons-material/Clear';
+import {
+  Box,
+  Button,
+  Checkbox,
+  FormControlLabel,
+  GridLegacy as Grid,
+  lighten,
+  Typography,
+  useTheme,
+} from '@mui/material';
+import React, { JSX, useCallback, useState } from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { DoubleColumnContainer } from 'src/components/DoubleColumnContainer';
 import { RoundedButton } from 'src/components/RoundedButton';
-import { kgToLbs, textToWeightNumber, VitalFieldNames, VitalsWeightObservationDTO } from 'utils';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { vitalsConfig } from 'utils/lib/helpers/vitals/config-schema';
+import { formatWeight, formatWeightKg, formatWeightLbs } from 'utils/lib/helpers/vitals/vitals-weight.helper';
+import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { VitalsWeightObservationDTO, VitalsWeightOption } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { useGetAppointmentAccessibility } from '../../../hooks/useGetAppointmentAccessibility';
 import VitalsHistoryContainer from '../components/VitalsHistoryContainer';
 import VitalHistoryElement from '../components/VitalsHistoryEntry';
 import { VitalsTextInputFiled } from '../components/VitalsTextInputFiled';
+import { VitalsUnitInputRow } from '../components/VitalsUnitInputRow';
+import { VITALS_FORM_BORDER_TRANSITION, VITALS_FORM_ERROR_BORDER } from '../constants';
+import { useVitalsSaveOnEnter } from '../hooks/useVitalsSaveOnEnter';
+import { useVitalsUnitInputOrder } from '../hooks/useVitalsUnitInputOrder';
 import { VitalsCardProps } from '../types';
 
 type VitalsWeightsCardProps = VitalsCardProps<VitalsWeightObservationDTO>;
-const VitalsWeightsCard: React.FC<VitalsWeightsCardProps> = ({
-  handleSaveVital,
-  handleDeleteVital,
-  currentObs,
-  historicalObs,
-}): JSX.Element => {
-  const [weightValueText, setWeightValueText] = useState('');
-  const [weightValueTextLbs, setWeightValueTextLbs] = useState('');
+const VitalsWeightsCard: React.FC<VitalsWeightsCardProps> = ({ field }): JSX.Element => {
+  const theme = useTheme();
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
@@ -27,48 +38,45 @@ const VitalsWeightsCard: React.FC<VitalsWeightsCardProps> = ({
     setIsCollapsed((prevCollapseState) => !prevCollapseState);
   }, [setIsCollapsed]);
 
-  const latestWeightValue = currentObs[0]?.value;
+  const latestWeightKg = field.current[0]?.value;
+  const isPatientRefused = field.current[0]?.extraWeightOptions?.includes('patient_refused');
+  const { localState } = field;
+  const unitInputOrder = useVitalsUnitInputOrder();
 
-  const [isSaving, setIsSaving] = useState(false);
+  const handleWeightOptionChanged = useCallback(
+    async (isChecked: boolean, weightOption: VitalsWeightOption): Promise<void> => {
+      if (weightOption !== 'patient_refused') return;
 
-  const handleSaveWeightObservation = async (weightValueText: string): Promise<void> => {
-    const weightValueNumber = textToWeightNumber(weightValueText);
-    if (!weightValueNumber) return;
-    try {
-      setIsSaving(true);
+      localState.handlePatientRefusedChange(isChecked, weightOption);
+
+      if (!isChecked) return;
+
       const vitalObs: VitalsWeightObservationDTO = {
         field: VitalFieldNames.VitalWeight,
-        value: weightValueNumber,
+        extraWeightOptions: ['patient_refused'],
       };
-      await handleSaveVital(vitalObs);
-      setWeightValueText('');
-      setWeightValueTextLbs('');
-    } catch {
-      enqueueSnackbar('Error saving Weight data', { variant: 'error' });
-    } finally {
-      setIsSaving(false);
-    }
-  };
+      await field.saveWithDto?.(vitalObs);
+    },
+    [field, localState]
+  );
 
-  const handleTextInputChange = useCallback((e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-    const weightAsText = e.target.value;
-    setWeightValueText(weightAsText);
-    const weightAsNumber = textToWeightNumber(weightAsText);
-    setWeightValueTextLbs(weightAsNumber ? kgToLbs(weightAsNumber).toString() : '');
-  }, []);
+  const { handleKeyDown } = useVitalsSaveOnEnter({
+    onSave: field.save,
+  });
 
   const renderRightColumn = (): JSX.Element => {
     return (
       <VitalsHistoryContainer
-        historicalObs={historicalObs}
-        currentEncounterObs={currentObs}
+        historicalObs={field.historical}
+        currentEncounterObs={field.current}
         isLoading={false}
         historyElementCreator={(historyEntry) => {
-          const isCurrent = currentObs.some((obs) => obs.resourceId === historyEntry.resourceId);
+          const isCurrent = field.current.some((obs) => obs.resourceId === historyEntry.resourceId);
           return (
             <VitalHistoryElement
               historyEntry={historyEntry}
-              onDelete={isCurrent && !isReadOnly ? handleDeleteVital : undefined}
+              onDelete={isCurrent && !isReadOnly ? field.delete : undefined}
+              dataTestId={dataTestIds.vitalsPage.weightItem}
             />
           );
         }}
@@ -76,12 +84,36 @@ const VitalsWeightsCard: React.FC<VitalsWeightsCardProps> = ({
     );
   };
 
+  const title =
+    `Weight (${vitalsConfig['vital-weight'].unit}) ` +
+    (isPatientRefused
+      ? 'Patient Refused'
+      : latestWeightKg
+      ? formatWeight(latestWeightKg, vitalsConfig['vital-weight'].unit)
+      : '');
+
   return (
-    <Box sx={{ mt: 3 }}>
+    <Box>
       <AccordionCard
-        label={`Weight (kg) ${latestWeightValue ?? ''}`}
+        label={title}
         collapsed={isCollapsed}
         onSwitch={handleSectionCollapse}
+        dataTestId={dataTestIds.vitalsPage.weightHeader}
+        headerItem={
+          field.hasData && !isReadOnly ? (
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<ClearIcon fontSize="small" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                field.onClearForm?.();
+              }}
+            >
+              Clear draft
+            </Button>
+          ) : undefined
+        }
       >
         {isReadOnly ? (
           renderRightColumn()
@@ -100,33 +132,36 @@ const VitalsWeightsCard: React.FC<VitalsWeightsCardProps> = ({
                   mx: 2,
                   py: 2,
                   px: 2,
+                  border: field.localState.validationError ? VITALS_FORM_ERROR_BORDER : 'none',
+                  transition: VITALS_FORM_BORDER_TRANSITION,
                 }}
               >
                 {/* Weight Input Field column */}
                 <Grid item xs={12} sm={8} md={8} lg={8} order={{ xs: 1, sm: 1, md: 1 }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      flexDirection: 'row',
-                      gap: 1,
-                    }}
-                  >
-                    <VitalsTextInputFiled
-                      label="Weight (kg)"
-                      value={weightValueText}
-                      disabled={isSaving}
-                      isInputError={false}
-                      onChange={handleTextInputChange}
-                    />
-                    <Typography fontSize={25}>=</Typography>
-                    <VitalsTextInputFiled
-                      label="Weight (lbs)"
-                      value={weightValueTextLbs}
-                      disabled={true}
-                      isInputError={false}
-                      onChange={() => {}}
-                    />
-                  </Box>
+                  <VitalsUnitInputRow
+                    order={unitInputOrder}
+                    metricInput={
+                      <VitalsTextInputFiled
+                        label="Weight (kg)"
+                        value={localState.weightKg ? formatWeightKg(localState.weightKg) : ''}
+                        disabled={field.isSaving || localState.isPatientRefusedSelected}
+                        isInputError={localState.validationError}
+                        onChange={localState.handleKgInput}
+                        onKeyDown={handleKeyDown}
+                        data-testid={dataTestIds.vitalsPage.weightInput}
+                      />
+                    }
+                    imperialInput={
+                      <VitalsTextInputFiled
+                        label="Weight (lbs)"
+                        value={localState.weightKg ? formatWeightLbs(localState.weightKg) : ''}
+                        disabled={field.isSaving || localState.isPatientRefusedSelected}
+                        isInputError={localState.validationError}
+                        onChange={localState.handleLbsInput}
+                        onKeyDown={handleKeyDown}
+                      />
+                    }
+                  />
                 </Grid>
 
                 {/* Add Button column */}
@@ -142,18 +177,61 @@ const VitalsWeightsCard: React.FC<VitalsWeightsCardProps> = ({
                 >
                   <RoundedButton
                     size="small"
-                    disabled={!weightValueText}
-                    loading={isSaving}
-                    onClick={() => handleSaveWeightObservation(weightValueText)}
+                    disabled={localState.isDisabled || field.isSaving}
+                    loading={field.isSaving}
+                    onClick={field.save}
                     color="primary"
                     sx={{
                       height: '40px',
                       px: 2,
                       ml: 1,
                     }}
+                    data-testid={dataTestIds.vitalsPage.weightAddButton}
                   >
                     Add
                   </RoundedButton>
+                </Grid>
+                <Grid item xs={12} sm={12} md={12} lg={12} order={{ xs: 5, sm: 5, md: 5, lg: 5 }} sx={{ mt: 1, ml: 1 }}>
+                  <Box sx={{ display: 'flex', flexDirection: 'row' }}>
+                    {/* Patient refused checkbox option */}
+                    <FormControlLabel
+                      sx={{
+                        backgroundColor: 'transparent',
+                        pr: 0,
+                      }}
+                      control={
+                        <Checkbox
+                          size="small"
+                          sx={{
+                            color: theme.palette.primary.main,
+                            '&.Mui-checked': {
+                              color: theme.palette.primary.main,
+                            },
+                            '&.Mui-disabled': {
+                              color: lighten(theme.palette.primary.main, 0.4),
+                            },
+                          }}
+                          disabled={field.isSaving}
+                          checked={localState.isPatientRefusedSelected}
+                          onChange={(e) => handleWeightOptionChanged(e.target.checked, 'patient_refused')}
+                          data-testid={dataTestIds.vitalsPage.weightPatientRefusedCheckbox}
+                        />
+                      }
+                      label={
+                        <Typography
+                          sx={{
+                            fontSize: '16px',
+                            fontWeight: 500,
+                            color: field.isSaving
+                              ? lighten(theme.palette.text.primary, 0.4)
+                              : theme.palette.text.primary,
+                          }}
+                        >
+                          Patient Refused
+                        </Typography>
+                      }
+                    />
+                  </Box>
                 </Grid>
               </Grid>
             }

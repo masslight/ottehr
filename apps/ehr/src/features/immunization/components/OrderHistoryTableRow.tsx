@@ -5,7 +5,7 @@ import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CustomDialog } from 'src/components/dialogs';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { OrderStatusChip } from 'src/features/immunization/components/OrderStatusChip';
 import {
@@ -17,20 +17,35 @@ import {
   getImmunizationOrderEditUrl,
   getImmunizationVaccineDetailsUrl,
 } from 'src/features/visits/in-person/routing/helpers';
-import { ImmunizationOrder, searchRouteByCode } from 'utils';
+import { searchRouteByCode } from 'utils/lib/fhir/medication-administration';
+import { ImmunizationOrder } from 'utils/lib/types/data/immunization/types';
+import { enqueueOrderDeleteWarnings } from '../../visits/shared/utils/orderDeleteWarnings';
 
 interface Props {
   order: ImmunizationOrder;
   showActions: boolean;
+  showGiven?: boolean;
+  onEditOrder?: (orderId: string) => void;
+  onShowDetails?: (orderId: string) => void;
 }
 
-export const OrderHistoryTableRow: React.FC<Props> = ({ order, showActions }) => {
+export const OrderHistoryTableRow: React.FC<Props> = ({
+  order,
+  showActions,
+  showGiven = true,
+  onEditOrder,
+  onShowDetails,
+}) => {
   const theme = useTheme();
   const navigate = useNavigate();
   const { id: appointmentId } = useParams();
   const [isDeleteDialogOpened, setIsDeleteDialogOpened] = useState(false);
 
   const navigateToEditOrder = (): void => {
+    if (onEditOrder) {
+      onEditOrder(order.id);
+      return;
+    }
     if (!appointmentId) {
       enqueueSnackbar('navigation error', { variant: 'error' });
       return;
@@ -38,15 +53,15 @@ export const OrderHistoryTableRow: React.FC<Props> = ({ order, showActions }) =>
     navigate(getImmunizationOrderEditUrl(appointmentId, order.id));
   };
 
-  const { mutateAsync: cancelOrder, isPending: isDeleting } = useCancelImmunizationOrder();
+  const { mutateAsync: cancelOrder, isPending: isDeleting } = useCancelImmunizationOrder(order.encounterId);
 
   const handleConfirmDelete = async (): Promise<void> => {
     try {
-      await cancelOrder({
+      const response = await cancelOrder({
         orderId: order.id,
       });
-    } catch (error) {
-      console.error('Error deleting vaccine order:', error);
+      enqueueOrderDeleteWarnings(response);
+    } catch {
       enqueueSnackbar('An error occurred while deleting the vaccine order. Please try again.', { variant: 'error' });
     } finally {
       setIsDeleteDialogOpened(false);
@@ -54,20 +69,28 @@ export const OrderHistoryTableRow: React.FC<Props> = ({ order, showActions }) =>
   };
 
   const isPending = order.status === 'pending';
+  const isCancelled = order.status === 'cancelled';
 
-  const handleRowClick = (): void => {
-    if (!isPending || !showActions) {
+  const navigateToDetails = (): void => {
+    if (onShowDetails) {
+      onShowDetails(order.id);
       return;
     }
+    if (!appointmentId) return;
     requestAnimationFrame(() => {
-      navigate(`${getImmunizationVaccineDetailsUrl(appointmentId!)}?scrollTo=${order.id}`);
+      navigate(`${getImmunizationVaccineDetailsUrl(appointmentId)}?scrollTo=${order.id}`);
     });
+  };
+
+  const handleRowClick = (): void => {
+    if (!showActions) return;
+    navigateToDetails();
   };
 
   return (
     <TableRow
       sx={{
-        ...(isPending && showActions
+        ...(showActions
           ? {
               '&:hover': {
                 backgroundColor: alpha(theme.palette.primary.main, 0.04),
@@ -78,7 +101,7 @@ export const OrderHistoryTableRow: React.FC<Props> = ({ order, showActions }) =>
           : { cursor: 'default' }),
       }}
       onClick={handleRowClick}
-      data-testid={dataTestIds.immunizationPage.marTableRow}
+      data-testid={dataTestIds.immunizationPage.marTableRow(order.id)}
     >
       <TableCell data-testid={dataTestIds.immunizationPage.marTableVaccineCell}>
         {order.details.medication.name}
@@ -100,41 +123,51 @@ export const OrderHistoryTableRow: React.FC<Props> = ({ order, showActions }) =>
           {grayText(order.details.orderedProvider.name)}
         </span>
       </TableCell>
-      <TableCell>
-        <span data-testid={dataTestIds.immunizationPage.marTableGivenDateCell}>
-          {formatDateTime(order.administrationDetails?.administeredDateTime)}
-        </span>
-        <span data-testid={dataTestIds.immunizationPage.marTableGivenPersonCell}>
-          {grayText(order.administrationDetails?.administeredProvider?.name)}
-        </span>
-      </TableCell>
+      {showGiven && (
+        <TableCell>
+          {(order.status === 'administered-partly' || order.status === 'administered') && (
+            <>
+              <span data-testid={dataTestIds.immunizationPage.marTableGivenDateCell}>
+                {formatDateTime(order.administrationDetails?.administeredDateTime)}
+              </span>
+              <span data-testid={dataTestIds.immunizationPage.marTableGivenPersonCell}>
+                {grayText(order.administrationDetails?.administeredProvider?.name)}
+              </span>
+            </>
+          )}
+        </TableCell>
+      )}
       <TableCell>
         <Stack direction="row" justifyContent="space-between">
           <Stack>
             <OrderStatusChip status={order.status} dataTestId={dataTestIds.immunizationPage.marTableStatusCell} />
             <span data-testid={dataTestIds.immunizationPage.marTableReasonCell}>
-              {reasonListValues[order.reason as ReasonListCodes] ?? order.reason}
+              {!isCancelled && (reasonListValues[order.reason as ReasonListCodes] ?? order.reason)}
             </span>
           </Stack>
-          {showActions && order.status === 'pending' ? (
+          {showActions ? (
             <Stack direction="row" onClick={(e) => e.stopPropagation()}>
-              <IconButton size="small" aria-label="edit" onClick={navigateToEditOrder}>
+              <IconButton size="small" aria-label="edit" onClick={isPending ? navigateToEditOrder : navigateToDetails}>
                 <EditIcon sx={{ color: theme.palette.primary.dark }} />
               </IconButton>
-              <IconButton size="small" aria-label="delete" onClick={() => setIsDeleteDialogOpened(true)}>
-                <DeleteIcon sx={{ color: theme.palette.warning.dark }} />
-              </IconButton>
-              <CustomDialog
-                open={isDeleteDialogOpened}
-                handleClose={() => setIsDeleteDialogOpened(false)}
-                title="Delete vaccine order"
-                description={`Are you sure you want to delete the vaccine order?`}
-                closeButtonText="Cancel"
-                closeButton={false}
-                handleConfirm={handleConfirmDelete}
-                confirmText={isDeleting ? 'Deleting...' : 'Delete'}
-                confirmLoading={isDeleting}
-              />
+              {!isCancelled && (
+                <>
+                  <IconButton size="small" aria-label="delete" onClick={() => setIsDeleteDialogOpened(true)}>
+                    <DeleteIcon sx={{ color: theme.palette.error.main }} />
+                  </IconButton>
+                  <AppDialog
+                    variant="destructive"
+                    open={isDeleteDialogOpened}
+                    onClose={() => setIsDeleteDialogOpened(false)}
+                    title="Delete immunization order"
+                    primary={{ label: 'Delete Order', onClick: handleConfirmDelete, loading: isDeleting }}
+                  >
+                    <span data-testid={dataTestIds.dialog.message}>
+                      Are you sure you want to delete the immunization order?
+                    </span>
+                  </AppDialog>
+                </>
+              )}
             </Stack>
           ) : null}
         </Stack>
@@ -147,7 +180,7 @@ function formatDateTime(dateTime: string | undefined): string | undefined {
   if (!dateTime) {
     return undefined;
   }
-  return DateTime.fromISO(dateTime)?.toFormat('MM/dd/yyyy HH:mm a');
+  return DateTime.fromISO(dateTime)?.toFormat('MM/dd/yyyy hh:mm a');
 }
 
 function grayText(text: string | undefined): ReactElement {

@@ -18,32 +18,33 @@ import { t } from 'i18next';
 import { FC, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { useGetPaymentMethods, useSetupPaymentMethod } from 'src/telemed/features/paperwork';
+import ottehrApi from 'src/api/ottehrApi';
+import { PageContainer } from 'src/components/CustomContainer';
+import { usePaperworkComponentHelpers } from 'src/hooks/usePaperworkComponentHelpers';
+import { useGetPaymentMethods, useSetupPaymentMethod } from 'src/telemed/features/paperwork/paperwork.queries';
+import { PaperworkContext } from 'ui-components/lib/components/paperwork/context';
+import { usePaperworkContext } from 'ui-components/lib/components/paperwork/context';
+import PagedQuestionnaire, {
+  PagedQuestionnaireSubmitExtras,
+} from 'ui-components/lib/components/paperwork/PagedQuestionnaire';
+import { getIntakeFormPageSubtitle } from 'utils/lib/config-helpers/intake-paperwork';
+import { convertQRItemToLinkIdMap, convertQuestionnaireItemToQRLinkIdMap } from 'utils/lib/helpers/paperwork/paperwork';
+import { evalComplexValidationTrigger, evalEnableWhen, isPageHidden } from 'utils/lib/helpers/paperwork/validation';
+import { getSelectors } from 'utils/lib/store';
 import {
-  APIError,
   ComplexValidationResult,
   ComplexValidationResultFailureCase,
-  convertQRItemToLinkIdMap,
-  convertQuestionnaireItemToQRLinkIdMap,
-  evalComplexValidationTrigger,
-  evalEnableWhen,
   findQuestionnaireResponseItemLinkId,
   flattenIntakeQuestionnaireItems,
-  getSelectors,
   IntakeQuestionnaireItem,
-  isApiError,
-  NO_READ_ACCESS_TO_PATIENT_ERROR,
   QuestionnaireFormFields,
   UCGetPaperworkResponse,
-  uuidRegex,
-} from 'utils';
+} from 'utils/lib/types/data/paperwork/paperwork.types';
+import { APIError, isApiError, NO_READ_ACCESS_TO_PATIENT_ERROR } from 'utils/lib/types/errors';
+import { uuidRegex } from 'utils/lib/validation/regex';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { ottehrApi } from '../api';
 import api from '../api/ottehrApi';
-import { PageContainer } from '../components';
-import { PaperworkContext, usePaperworkContext } from '../features/paperwork';
-import PagedQuestionnaire from '../features/paperwork/PagedQuestionnaire';
 import useAppointmentNotFoundInformation from '../helpers/information';
 import { useGetFullName } from '../hooks/useGetFullName';
 import { useUCZambdaClient, ZambdaClient } from '../hooks/useUCZambdaClient';
@@ -59,12 +60,16 @@ type PaperworkState = {
   updateTimestamp: number | undefined;
   paperworkInProgress: { [pageId: string]: QuestionnaireFormFields };
   paperworkResponse: UCGetPaperworkResponse | undefined;
+  // The appointment `paperworkInProgress` belongs to (see setResponse).
+  paperworkAppointmentId: string | undefined;
+  continueLabel: string | undefined;
 };
 
 interface PaperworkStateActions {
-  setResponse: (response: UCGetPaperworkResponse) => void;
+  setResponse: (response: UCGetPaperworkResponse, appointmentId: string) => void;
   saveProgress: (pageId: string, responses: any) => void;
   patchCompletedPaperwork: (QR: QuestionnaireResponse) => void;
+  setContinueLabel: (label: string | undefined) => void;
   clear: () => void;
 }
 
@@ -72,19 +77,25 @@ const PAPERWORK_STATE_INITIAL: PaperworkState = {
   updateTimestamp: undefined,
   paperworkInProgress: {},
   paperworkResponse: undefined,
+  paperworkAppointmentId: undefined,
+  continueLabel: undefined,
 };
 
 export const usePaperworkStore = create<PaperworkState & PaperworkStateActions>()(
   persist(
     (set) => ({
       ...PAPERWORK_STATE_INITIAL,
-      setResponse: (response: UCGetPaperworkResponse) => {
+      setResponse: (response: UCGetPaperworkResponse, appointmentId: string) => {
         set((state) => {
-          // console.log('response.paperwork', response.paperwork);
-          // console.log('state.paperwork', state.paperwork);
+          // Drop persisted in-progress answers when the appointment changes so a prior
+          // interrupted session can't override this appointment's server answers; the
+          // same appointment (e.g. a mid-paperwork refresh) keeps its progress.
+          const appointmentChanged = state.paperworkAppointmentId !== appointmentId;
           return {
             ...state,
             paperworkResponse: response,
+            paperworkAppointmentId: appointmentId,
+            paperworkInProgress: appointmentChanged ? {} : state.paperworkInProgress,
           };
         });
       },
@@ -108,6 +119,12 @@ export const usePaperworkStore = create<PaperworkState & PaperworkStateActions>(
           paperworkInProgress: {},
         }));
       },
+      setContinueLabel: (label: string | undefined) => {
+        set((state) => ({
+          ...state,
+          continueLabel: label,
+        }));
+      },
       clear: () => {
         set(PAPERWORK_STATE_INITIAL);
       },
@@ -124,12 +141,10 @@ export const PaperworkHome: FC = () => {
   const [authedFetchState, setAuthedFetchState] = useState(AuthedLoadingState.initial);
   const [saveButtonDisabled, setSaveButtonDisabled] = useState(false);
 
-  const { paperworkInProgress, paperworkResponse, updateTimestamp, setResponse } = getSelectors(usePaperworkStore, [
-    'paperworkInProgress',
-    'setResponse',
-    'paperworkResponse',
-    'updateTimestamp',
-  ]);
+  const { paperworkInProgress, paperworkResponse, updateTimestamp, setResponse, setContinueLabel } = getSelectors(
+    usePaperworkStore,
+    ['paperworkInProgress', 'setResponse', 'paperworkResponse', 'updateTimestamp', 'setContinueLabel']
+  );
 
   const { allItems, questionnaireResponse, appointment, patient } = useMemo(() => {
     if (paperworkResponse === undefined) {
@@ -157,7 +172,7 @@ export const PaperworkHome: FC = () => {
         const paperworkResponse = await ottehrApi.getPaperwork(zambdaClient, {
           appointmentID: apptId,
         });
-        setResponse(paperworkResponse);
+        setResponse(paperworkResponse, apptId);
         setAuthedFetchState(AuthedLoadingState.complete);
       } catch (e) {
         if (isApiError(e)) {
@@ -202,12 +217,18 @@ export const PaperworkHome: FC = () => {
   }, [questionnaireResponse?.item]);
 
   const pages = useMemo(() => {
+    // hidden pages (readOnly + disabled-display hidden) are never navigated to or listed for review. their items
+    // still count towards calculated values, which read from allItems and the questionnaire response
     return (allItems ?? []).filter((item) => {
-      return item.linkId;
+      return item.linkId && !isPageHidden(item);
     });
   }, [allItems]);
 
-  const { data: stripeSetupData, isFetching: isSetupDataLoading } = useSetupPaymentMethod(patient?.id);
+  const {
+    data: stripeSetupData,
+    isFetching: isSetupDataLoading,
+    refetch: refetchSetupData,
+  } = useSetupPaymentMethod(patient?.id, appointmentId);
 
   const {
     data: cardData,
@@ -215,8 +236,11 @@ export const PaperworkHome: FC = () => {
     refetch: refetchPaymentMethods,
   } = useGetPaymentMethods({
     beneficiaryPatientId: patient?.id,
+    appointmentId,
     setupCompleted: Boolean(stripeSetupData),
   });
+
+  const paperworkComponentHelpers = usePaperworkComponentHelpers();
 
   const outletContext: PaperworkContext = useMemo(() => {
     return {
@@ -235,11 +259,14 @@ export const PaperworkHome: FC = () => {
       paymentMethodStateInitializing:
         (stripeSetupData === undefined && isSetupDataLoading) || (cardData?.cards.length === 0 && cardsAreLoading),
       stripeSetupData,
+      setContinueLabel,
       refetchPaymentMethods,
+      refetchSetupData,
       setSaveButtonDisabled,
       findAnswerWithLinkId: (linkId: string): QuestionnaireResponseItem | undefined => {
         return findQuestionnaireResponseItemLinkId(linkId, completedPaperwork);
       },
+      paperworkComponentHelpers,
     };
   }, [
     appointment,
@@ -255,7 +282,10 @@ export const PaperworkHome: FC = () => {
     cardData?.cards,
     stripeSetupData,
     isSetupDataLoading,
+    setContinueLabel,
     refetchPaymentMethods,
+    refetchSetupData,
+    paperworkComponentHelpers,
   ]);
 
   const redirectTarget = useMemo(() => {
@@ -288,7 +318,6 @@ export const PaperworkHome: FC = () => {
     );
   }
   if (redirectTarget) {
-    // console.log('redirecting...', redirectTarget);
     return <Navigate to={redirectTarget} replace={true} />;
   }
   return <Outlet context={{ ...outletContext }} />;
@@ -316,11 +345,10 @@ export const PaperworkPage: FC = () => {
     patient: paperworkPatient,
     questionnaireResponse,
     allItems,
+    setContinueLabel,
   } = usePaperworkContext();
 
   const questionnaireResponseId = questionnaireResponse?.id;
-  // this is just for avoiding duplicates in the mixpanel tracking
-  const [lastLoggedPageName, setLastLoggedPageName] = useState<string>();
 
   const patientFullName = useGetFullName(paperworkPatient);
 
@@ -367,13 +395,14 @@ export const PaperworkPage: FC = () => {
     [allItems, currentIndex, paperworkPages, questionnaireResponse]
   );
 
-  useEffect(() => {
-    if (pageName !== lastLoggedPageName) {
-      setLastLoggedPageName(pageName);
-    }
-  }, [lastLoggedPageName, pageName]);
-
   const [loading, setLoading] = useState<boolean>(false);
+  // when the page changes, update continue label
+  useEffect(() => {
+    if (!setContinueLabel) {
+      return;
+    }
+    setContinueLabel(undefined);
+  }, [setContinueLabel, pageName]);
 
   const controlButtons = useMemo(
     () => ({
@@ -400,7 +429,7 @@ export const PaperworkPage: FC = () => {
   }, [completedPaperwork, currentPage, paperworkInProgress]);
 
   const finishPaperworkPage = useCallback(
-    async (data: QuestionnaireFormFields): Promise<void> => {
+    async (data: QuestionnaireFormFields, { calculatedAnswers }: PagedQuestionnaireSubmitExtras): Promise<void> => {
       if (data && appointmentID && zambdaClient && currentPage && questionnaireResponseId && paperworkPatient) {
         const pageLinkIds = extractPageLinkIds(currentPage.item ?? []);
         const raw = (Object.values(data) ?? []) as QuestionnaireResponseItem[];
@@ -429,11 +458,15 @@ export const PaperworkPage: FC = () => {
             setLoading(true);
             const updatedPaperwork = await api.patchPaperwork(zambdaClient, {
               answers: { linkId: currentPage.linkId, item },
+              // hidden pages are never saved themselves, so their calculated values ride along with this page's save
+              calculatedAnswers: calculatedAnswers.length > 0 ? calculatedAnswers : undefined,
               questionnaireResponseId,
+              appointmentId: appointmentID,
             });
             patchCompletedPaperwork(updatedPaperwork);
             saveProgress(currentPage.linkId, undefined);
             const nextPage = getNextPage(updatedPaperwork);
+
             navigate(
               `/paperwork/${appointmentID}/${nextPage !== undefined ? slugFromLinkId(nextPage.linkId) : 'review'}`
             );
@@ -522,12 +555,7 @@ export const PaperworkPage: FC = () => {
   );
 
   return (
-    <PageContainer
-      title={pageName ?? ''}
-      patientFullName={
-        pageName === 'Photo ID' && patientFullName ? `Adult Guardian for ${patientFullName}` : patientFullName
-      }
-    >
+    <PageContainer>
       {empty ? (
         <Box sx={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <CircularProgress />
@@ -537,6 +565,8 @@ export const PaperworkPage: FC = () => {
           <PagedQuestionnaire
             onSubmit={finishPaperworkPage}
             pageId={currentPage?.linkId ?? ''}
+            pageItem={currentPage}
+            pageSubtitle={getIntakeFormPageSubtitle(currentPage?.linkId ?? '', patientFullName ?? '')}
             options={{ controlButtons }}
             items={questionnaireItems}
             defaultValues={paperworkGroupDefaults}
@@ -547,6 +577,7 @@ export const PaperworkPage: FC = () => {
                 saveProgress(pageId, data);
               }
             }}
+            skipValidation={false}
           />
           <ComplexValidationRoadblock
             open={validationRoadblockConfig !== undefined}
@@ -628,6 +659,7 @@ const ComplexValidationRoadblock: FC<ValidationRoadblockProps> = ({
           key="validation-roadblock-retry-button"
           data-testid="validation-roadblock-retry-button"
           variant={onContinueClick ? 'outlined' : 'contained'}
+          color="secondary"
           onClick={onRetryClick}
           size={isMobile ? 'small' : 'large'}
           sx={{
@@ -644,6 +676,7 @@ const ComplexValidationRoadblock: FC<ValidationRoadblockProps> = ({
           key="validation-roadblock-continue-button'"
           data-testid="validation-roadblock-continue-button"
           variant="contained"
+          color="secondary"
           onClick={onContinueClick}
           size={isMobile ? 'small' : 'large'}
           sx={{

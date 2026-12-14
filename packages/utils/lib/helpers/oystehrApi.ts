@@ -1,5 +1,5 @@
 import Oystehr, { ZambdaExecuteResult } from '@oystehr/sdk';
-import { APIError, isApiError } from '../types';
+import { APIError, isApiError } from '../types/errors';
 
 export const getOystehrApiHelpers = <T extends Record<string, string>>(
   oystehr: Oystehr,
@@ -77,6 +77,22 @@ export const apiErrorToThrow = (error: any): APIError => {
     return InternalError;
   }
 };
+
+/**
+ * Extracts the error message from an API error with fallback to default message.
+ */
+export const getApiError = ({ error, defaultError }: { error: any; defaultError: string }): string => {
+  // Errors from Oystehr SDK can have nested structure: { output: { message, code } }
+  if (error?.output?.message) {
+    return error.output.message;
+  }
+  if (error?.message) {
+    return error.message;
+  }
+  return defaultError;
+};
+
+export const getApiErrorCode = (error: any): unknown => error?.output?.code ?? error?.code;
 
 export function NotFoundAppointmentErrorHandler(error: any): void {
   if (error.message === 'Appointment is not found') {

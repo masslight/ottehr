@@ -1,16 +1,12 @@
 import Oystehr from '@oystehr/sdk';
 import { Coding, DocumentReference, Extension, Organization, Practitioner, Questionnaire } from 'fhir/r4b';
-import {
-  CanonicalUrl,
-  getCanonicalQuestionnaire,
-  OtherParticipantsExtension,
-  PatientAccountResponse,
-  ServiceMode,
-  TELEMED_VIDEO_ROOM_CODE,
-} from 'utils';
-import ehrInsuranceUpdateQuestionnaireJson from '../../../../../config/oystehr/ehr-insurance-update-questionnaire.json' assert { type: 'json' };
-import inPersonIntakeQuestionnaireJson from '../../../../../config/oystehr/in-person-intake-questionnaire.json' assert { type: 'json' };
-import virtualIntakeQuestionnaireJson from '../../../../../config/oystehr/virtual-intake-questionnaire.json' assert { type: 'json' };
+import { getCanonicalQuestionnaire } from 'utils/lib/fhir/questionnaires';
+import { IN_PERSON_INTAKE_PAPERWORK_CANONICAL } from 'utils/lib/ottehr-config/intake-paperwork';
+import { VIRTUAL_INTAKE_PAPERWORK_CANONICAL } from 'utils/lib/ottehr-config/intake-paperwork-virtual';
+import { PatientAccountResponse } from 'utils/lib/types/api/patient-account';
+import { CanonicalUrl, ServiceMode } from 'utils/lib/types/common';
+import { TELEMED_VIDEO_ROOM_CODE } from 'utils/lib/types/constants';
+import { OtherParticipantsExtension } from 'utils/lib/types/data/oystehr-api.types.ts/telemed.types';
 import { getAccountAndCoverageResourcesForPatient, PATIENT_CONTAINED_PHARMACY_ID } from '../../ehr/shared/harvest';
 export const getCurrentQuestionnaireForServiceType = async (
   serviceMode: ServiceMode,
@@ -21,51 +17,14 @@ export const getCurrentQuestionnaireForServiceType = async (
 };
 
 export const getCanonicalUrlForPrevisitQuestionnaire = (serviceMode: ServiceMode): CanonicalUrl => {
-  let url = '';
-  let version = '';
-  if (serviceMode === 'in-person') {
-    const questionnaire = Object.values(inPersonIntakeQuestionnaireJson.fhirResources).find(
-      (q) =>
-        q.resource.resourceType === 'Questionnaire' &&
-        q.resource.status === 'active' &&
-        q.resource.url.includes('intake-paperwork-inperson')
-    );
-    url = questionnaire?.resource.url || '';
-    version = questionnaire?.resource.version || '';
-  } else if (serviceMode === 'virtual') {
-    const questionnaire = Object.values(virtualIntakeQuestionnaireJson.fhirResources).find(
-      (q) =>
-        q.resource.resourceType === 'Questionnaire' &&
-        q.resource.status === 'active' &&
-        q.resource.url.includes('intake-paperwork-virtual')
-    );
-    url = questionnaire?.resource.url || '';
-    version = questionnaire?.resource.version || '';
+  switch (serviceMode) {
+    case ServiceMode['in-person']:
+      return IN_PERSON_INTAKE_PAPERWORK_CANONICAL;
+    case ServiceMode.virtual:
+      return VIRTUAL_INTAKE_PAPERWORK_CANONICAL;
+    default:
+      throw new Error(`Unsupported service mode for previsit questionnaire: ${serviceMode}`);
   }
-  if (!url || !version) {
-    throw new Error('Questionnaire url missing or malformed');
-  }
-  return {
-    url,
-    version,
-  };
-};
-
-export const getCanonicalUrlForInsuranceUpdateQuestionnaire = (): CanonicalUrl => {
-  const questionnaire = Object.values(ehrInsuranceUpdateQuestionnaireJson.fhirResources).find(
-    (q) =>
-      q.resource.resourceType === 'Questionnaire' &&
-      q.resource.status === 'active' &&
-      q.resource.url.includes('ehr-insurance-update-questionnaire')
-  );
-  const { url, version } = questionnaire?.resource || {};
-  if (!url || !version) {
-    throw new Error('Questionnaire url missing or malformed');
-  }
-  return {
-    url,
-    version,
-  };
 };
 
 export const getTelemedRequiredAppointmentEncounterExtensions = (
@@ -166,8 +125,10 @@ export async function getRelatedResources(
       getAccountAndCoverageResourcesForPatient(patientId, oystehr),
     ]);
 
+    const pcpReference = insuranceResponse.patient?.generalPractitioner?.[0]?.reference;
     const primaryCarePhysician = insuranceResponse.patient?.contained?.find(
-      (resource) => resource.resourceType === 'Practitioner' && resource.active === true
+      (resource) =>
+        resource.resourceType === 'Practitioner' && `#${resource.id}` === pcpReference && resource.active !== false
     ) as Practitioner;
     const pharmacy = insuranceResponse.patient?.contained?.find(
       (resource) => resource.resourceType === 'Organization' && resource.id === PATIENT_CONTAINED_PHARMACY_ID

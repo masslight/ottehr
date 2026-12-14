@@ -1,18 +1,16 @@
 import { useCallback, useMemo } from 'react';
+import { shouldDisplayScreeningQuestion } from 'utils/lib/helpers/screening-questions/screening-questions-formatting.helper';
+import { patientScreeningQuestionsConfig } from 'utils/lib/ottehr-config/screening-questions';
+import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
+import { Field, NoteField, ObservationDTO } from 'utils/lib/types/data/screening-questions/types';
 import {
-  Field,
-  GetChartDataResponse,
   getFhirValueOrFallback,
   getFieldById,
   getNoteFieldById,
   getUiValueOrFallback,
   isNoteFieldConditional,
-  NoteField,
-  ObservationDTO,
-  patientScreeningQuestionsConfig,
-  shouldDisplayScreeningQuestion,
   shouldWaitForNote,
-} from 'utils';
+} from 'utils/lib/types/data/screening-questions/utils';
 
 type FieldValue = string | boolean | [string | null, string | null] | null;
 
@@ -107,7 +105,7 @@ export const useScreeningQuestionsHandler = (
       const currentObs = getUiData(noteField.fhirField);
       console.log('🔍 Current observation:', currentObs);
 
-      if (!value && parentField.canDelete) {
+      if (!value.trim() && parentField.canDelete) {
         if (currentObs) {
           await deleteObservation(currentObs, noteField.id);
         }
@@ -117,18 +115,16 @@ export const useScreeningQuestionsHandler = (
       const parentFieldValue = deps.currentFormValues[parentField.id];
       const correctFhirValue = getFhirValueOrFallback(parentField, parentFieldValue as string);
 
-      const observation = noteField.conditionalValue
-        ? ({
-            ...currentObs,
-            field: noteField.fhirField,
-            value: correctFhirValue,
-            note: value,
-          } as ObservationPayload)
-        : ({
-            ...currentObs,
-            field: noteField.fhirField,
-            note: value,
-          } as ObservationPayload);
+      // Always include the parent's current value from form state, not just when
+      // noteField.conditionalValue is set. Otherwise, when the parent value's save is still
+      // in flight (debounce race), getUiData returns a stale observation without `value`,
+      // and the resulting `{ field, note }` DTO is rejected by the server.
+      const observation = {
+        ...currentObs,
+        field: noteField.fhirField,
+        value: correctFhirValue,
+        note: value.trim() ? value : undefined,
+      } as ObservationPayload;
 
       await saveObservation(observation as ObservationDTO, noteField.id);
     },
@@ -139,21 +135,24 @@ export const useScreeningQuestionsHandler = (
     async (fieldId: string, value: FieldValue): Promise<void> => {
       const field = getFieldById(fieldId);
       const noteFieldInfo = getNoteFieldById(fieldId);
-      const mainFieldId = field?.id || noteFieldInfo?.field?.id; // used in debounce because base field and its note are connected and share debounce key
 
-      if (!mainFieldId) {
+      if (!field && !noteFieldInfo) {
         console.warn(`Field not found in config: ${fieldId}`);
         return;
       }
 
       if (field) {
-        const shouldDebounce = field.noteField !== undefined;
+        const shouldDebounce = field.noteField !== undefined || field.debounced === true;
 
         if (shouldDebounce) {
           const saveAction = (): Promise<void> => {
             return handleMainFieldChange(field, value);
           };
-          debounce(saveAction, mainFieldId);
+          // Debounce key must be unique to this field. A parent radio/select and its noteField
+          // serialize to the same FHIR observation but as independent saves (value vs note),
+          // so they need independent debounce timers — otherwise typing in the noteField
+          // within the debounce window cancels the pending parent-value save.
+          debounce(saveAction, field.id);
         } else {
           const executeMainFieldChange = async (): Promise<void> => {
             await handleMainFieldChange(field, value);
@@ -164,7 +163,7 @@ export const useScreeningQuestionsHandler = (
         const saveAction = (): Promise<void> => {
           return processNoteFieldChange(noteFieldInfo.field, noteFieldInfo.noteField, value as string);
         };
-        debounce(saveAction, mainFieldId);
+        debounce(saveAction, noteFieldInfo.noteField.id);
       }
     },
     [debounce, handleMainFieldChange, processNoteFieldChange]

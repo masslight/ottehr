@@ -3,11 +3,12 @@ import { Autocomplete, Box, Chip, FormControl, SelectProps, TextField, Typograph
 import { FC, ReactNode, useContext, useState } from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { IntakeThemeContext, usePageFormContext } from '../../contexts';
-import { SelectInputOption } from '../../types';
-import { BoldPurpleInputLabel } from './BoldPurpleInputLabel';
+import { IntakeThemeContext } from 'src/contexts/IntakeThemeContext';
+import { usePageFormContext } from 'src/contexts/PageFormContext';
+import { BoldPurpleInputLabel } from 'ui-components/lib/components/paperwork/form-components/BoldPurpleInputLabel';
+import { LightToolTip } from 'ui-components/lib/components/paperwork/form-components/LightToolTip';
+import { SelectInputOption } from 'ui-components/lib/components/paperwork/types';
 import { InputHelperText } from './InputHelperText';
-import { LightToolTip } from './LightToolTip';
 import { VirtualizedListboxComponent } from './VirtualizedListboxComponent';
 
 type FreeMultiSelectOptions = string[] | SelectInputOption[];
@@ -86,7 +87,7 @@ const FreeMultiSelectInput: FC<FreeMultiSelectInputProps> = ({
               freeSolo={freeSolo}
               fullWidth
               {...field}
-              ListboxComponent={virtualization ? VirtualizedListboxComponent : undefined}
+              slotProps={virtualization ? { listbox: { component: VirtualizedListboxComponent } } : undefined}
               defaultValue={defaultOrBlank}
               // Bringing this in breaks the component for some reason
               // {...otherProps}

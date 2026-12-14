@@ -1,12 +1,13 @@
-import { Alert, Box } from '@mui/material';
-import { enqueueSnackbar } from 'notistack';
+import { Alert, Box, Button } from '@mui/material';
+import { closeSnackbar, enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { PendingErxEnrollmentDialog } from 'src/components/dialogs/PendingErxEnrollmentDialog';
 import useEvolveUser from 'src/hooks/useEvolveUser';
-import { getPractitionerMissingFields } from 'src/shared/utils';
-import { VitalFieldNames } from 'utils';
-import { safelyCaptureException } from 'utils/lib/frontend/sentry';
-import { createVitalsSearchConfig } from 'utils/lib/helpers/visit-note/create-vitals-search-config.helper';
-import { useChartFields } from '../hooks/useChartFields';
+import { getPractitionerMissingFields } from 'src/shared/utils/practitioner.helper';
+import { safelyCaptureException, safelyCaptureMessage } from 'utils/lib/frontend/sentry';
+import { RoleType } from 'utils/lib/types/api/user.types';
+import { useErxPatientVitals } from '../hooks/useErxPatientVitals';
 import {
   useCheckPractitionerEnrollment,
   useConnectPractitionerToERX,
@@ -14,8 +15,8 @@ import {
   useSyncERXPatient,
 } from '../stores/appointment/appointment.queries';
 import { useAppointmentData } from '../stores/appointment/appointment.store';
+import { getErxPatientSyncErrorMessage } from '../utils/erxErrors';
 import { ERXDialog } from './ERXDialog';
-
 export enum ERXStatus {
   INITIAL,
   LOADING,
@@ -31,6 +32,7 @@ export const ERX: FC<{
   const phoneNumber = patient?.telecom?.find((telecom) => telecom.system === 'phone')?.value;
   const user = useEvolveUser();
   const practitioner = user?.profileResource;
+  const navigate = useNavigate();
 
   const [alertMessage, setAlertMessage] = useState<string | null>(
     showDefaultAlert ? 'If something goes wrong - please reload the page.' : null
@@ -41,35 +43,10 @@ export const ERX: FC<{
   }, [practitioner]);
 
   const [isTimeout, setIsTimeout] = useState<boolean>(false);
+  const [pendingErxEnrollmentDialogOpen, setPendingErxEnrollmentDialogOpen] = useState<boolean>(false);
 
   // Step 1: Get patient vitals
-  const heightSearchConfig = createVitalsSearchConfig(VitalFieldNames.VitalHeight, 'patient', 1);
-  const weightSearchConfig = createVitalsSearchConfig(VitalFieldNames.VitalWeight, 'patient', 1);
-
-  const {
-    data: heightVitalObservationResponse,
-    isLoading: isHeightLoading,
-    isFetched: isHeightFetched,
-  } = useChartFields({
-    requestedFields: { [heightSearchConfig.fieldName]: heightSearchConfig.searchParams },
-    enabled: Boolean(encounter?.id),
-  });
-
-  const {
-    data: weightVitalObservationResponse,
-    isLoading: isWeightLoading,
-    isFetched: isWeightFetched,
-  } = useChartFields({
-    requestedFields: { [weightSearchConfig.fieldName]: weightSearchConfig.searchParams },
-    enabled: Boolean(encounter?.id),
-  });
-
-  const hasVitals = Boolean(
-    heightVitalObservationResponse?.vitalsObservations?.find((obs) => obs.field === VitalFieldNames.VitalHeight) &&
-      weightVitalObservationResponse?.vitalsObservations?.find((obs) => obs.field === VitalFieldNames.VitalWeight)
-  );
-  const isVitalsLoading = isHeightLoading || isWeightLoading;
-  const isVitalsFetched = isHeightFetched && isWeightFetched;
+  const { hasVitals, isVitalsLoading, isVitalsFetched, missingVitalsMessage } = useErxPatientVitals();
 
   // Step 2: Check practitioner enrollment
   const {
@@ -82,31 +59,52 @@ export const ERX: FC<{
 
   useEffect(() => {
     if (practitionerMissingFields.length > 0) {
+      const isAdmin = Boolean(user?.hasRole([RoleType.Administrator]));
+      const employeeProfileLink = user?.id ? `/admin/employee/${user.id}` : undefined;
+
+      enqueueSnackbar(
+        `Please complete your profile to be able to enroll in eRX or ask your administrator to complete it for you. Missing fields: ${practitionerMissingFields.join(
+          ', '
+        )}`,
+        {
+          variant: 'error',
+          persist: true,
+          preventDuplicate: true,
+          key: 'erx-practitioner-missing-fields',
+          action: (snackbarId) => (
+            <>
+              {isAdmin && employeeProfileLink && (
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => {
+                    closeSnackbar(snackbarId);
+                    navigate(employeeProfileLink);
+                  }}
+                >
+                  Go to profile
+                </Button>
+              )}
+              <Button color="inherit" size="small" onClick={() => closeSnackbar(snackbarId)}>
+                Dismiss
+              </Button>
+            </>
+          ),
+        }
+      );
       onStatusChanged(ERXStatus.ERROR);
     }
-  }, [onStatusChanged, practitionerMissingFields]);
+  }, [onStatusChanged, practitionerMissingFields, navigate, user]);
 
   // Step 3: Sync patient
   const { isFetched: isPatientSynced, isLoading: isPatientSyncing } = useSyncERXPatient({
     patient: patient!,
-    encounterId: encounter.id!,
+    encounter,
     enabled: Boolean(practitionerEnrollmentStatus?.confirmed && hasVitals && encounter?.id),
     onError: (error) => {
       console.log(error);
       safelyCaptureException(error);
-      let errorMsg = 'Something went wrong while trying to sync patient to eRx';
-
-      if (error.code === '4006') {
-        if (error.message?.toLowerCase()?.includes('phone')) {
-          errorMsg = `Patient has specified some wrong phone number: ${phoneNumber}. Please provide a real patient's phone number`;
-        } else if (error.message?.includes('eRx service is not configured')) {
-          errorMsg = `eRx service is not configured. Please contact support.`;
-        } else {
-          errorMsg = `Something is wrong with patient data.`;
-        }
-      }
-
-      enqueueSnackbar(errorMsg, { variant: 'error' });
+      enqueueSnackbar(getErxPatientSyncErrorMessage(error, phoneNumber), { variant: 'error' });
       onStatusChanged(ERXStatus.ERROR);
     },
   });
@@ -173,13 +171,10 @@ export const ERX: FC<{
   // Handle vitals validation
   useEffect(() => {
     if (isVitalsFetched && !hasVitals) {
-      enqueueSnackbar(
-        "Patient doesn't have height or weight vital specified. Please specify it first on the `Vitals` tab",
-        { variant: 'error' }
-      );
+      enqueueSnackbar(missingVitalsMessage, { variant: 'error' });
       onStatusChanged(ERXStatus.ERROR);
     }
-  }, [isVitalsFetched, hasVitals, onStatusChanged]);
+  }, [isVitalsFetched, hasVitals, missingVitalsMessage, onStatusChanged]);
 
   // Handle practitioner enrollment
   useEffect(() => {
@@ -223,6 +218,27 @@ export const ERX: FC<{
 
   // Handle practitioner connection for confirmation
   useEffect(() => {
+    if (practitionerEnrollmentStatus?.registered && !practitionerEnrollmentStatus.confirmed) {
+      setPendingErxEnrollmentDialogOpen(true);
+
+      safelyCaptureMessage('DoseSpot enrollment pending review', {
+        level: 'warning',
+        tags: {
+          system: 'erx',
+          providerEnrollment: 'pending-review',
+        },
+        extra: {
+          source: 'erx-module',
+          practitionerId: practitioner?.id,
+          registered: practitionerEnrollmentStatus?.registered,
+          confirmed: practitionerEnrollmentStatus?.confirmed,
+          identityVerified: practitionerEnrollmentStatus?.identityVerified,
+        },
+      });
+
+      return;
+    }
+
     if (
       practitionerEnrollmentStatus?.registered &&
       (!practitionerEnrollmentStatus?.confirmed || !practitionerEnrollmentStatus?.identityVerified) &&
@@ -237,6 +253,7 @@ export const ERX: FC<{
     isConnectingPractitionerForConfirmation,
     isPractitionerConnectedForConfirmation,
     practitionerEnrollmentStatus,
+    practitioner,
   ]);
 
   // Handle ready state
@@ -247,11 +264,16 @@ export const ERX: FC<{
   }, [onStatusChanged, isPractitionerConnected, isPatientSynced]);
 
   useEffect(() => {
+    // A missing-fields profile is a terminal error state; don't let an in-flight
+    // vitals/sync query flip the status back to LOADING (which would leave the
+    // button stuck on "Loading eRx" after the ERX panel is unmounted).
+    if (practitionerMissingFields.length > 0) {
+      return;
+    }
     if (isTimeout && !isPractitionerConnected) {
       onStatusChanged(ERXStatus.ERROR);
     } else if (
-      isHeightLoading ||
-      isWeightLoading ||
+      isVitalsLoading ||
       isPatientSyncing ||
       isEnrollingPractitioner ||
       isConnectingPractitioner ||
@@ -260,8 +282,7 @@ export const ERX: FC<{
       onStatusChanged(ERXStatus.LOADING);
     }
   }, [
-    isHeightLoading,
-    isWeightLoading,
+    isVitalsLoading,
     isPatientSyncing,
     onStatusChanged,
     isEnrollingPractitioner,
@@ -269,6 +290,7 @@ export const ERX: FC<{
     isConnectingPractitionerForConfirmation,
     isTimeout,
     isPractitionerConnected,
+    practitionerMissingFields,
   ]);
 
   // Timeout after 30 seconds
@@ -290,6 +312,10 @@ export const ERX: FC<{
           (alertMessage && <Alert severity="info">{alertMessage}</Alert>)}
         {(ssoLink || ssoLinkForEnrollment) && <ERXDialog ssoLink={ssoLink || ssoLinkForEnrollment || ''} />}
       </Box>
+      <PendingErxEnrollmentDialog
+        open={pendingErxEnrollmentDialogOpen}
+        handleClose={() => setPendingErxEnrollmentDialogOpen(false)}
+      />
     </>
   );
 };

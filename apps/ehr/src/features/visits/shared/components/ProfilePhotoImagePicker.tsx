@@ -1,28 +1,18 @@
 import './ProfilePhotoImagePicker.css';
-import AddAPhotoOutlinedIcon from '@mui/icons-material/AddAPhotoOutlined';
-import CloseIcon from '@mui/icons-material/Close';
-import DeleteForeverOutlinedIcon from '@mui/icons-material/DeleteForeverOutlined';
-import { LoadingButton } from '@mui/lab';
-import {
-  Box,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Grid,
-  IconButton,
-  Typography,
-} from '@mui/material';
+import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined';
+import { Box, ButtonBase, CircularProgress, Typography } from '@mui/material';
 import { styled } from '@mui/material';
 import { Attachment, Patient } from 'fhir/r4b';
-import React, { ChangeEvent, FC, ReactElement, useCallback, useState } from 'react';
+import { DateTime } from 'luxon';
+import React, { ChangeEvent, FC, useCallback, useRef, useState } from 'react';
 import Cropper from 'react-easy-crop';
 import { Area, Point } from 'react-easy-crop';
-import { MIME_TYPES } from 'utils';
+import { AppDialog, AppDialogAction, AppDialogPrimary } from 'src/components/dialogs/AppDialog';
+import { MIME_TYPES } from 'utils/lib/utils/file';
 import { uploadPatientProfilePhoto } from '../../../../api/api';
 import { getCroppedImg, ImageCropResult } from '../../../../helpers/canvasUtils';
 import { useApiClients } from '../../../../hooks/useAppClients';
+import { otherColors } from '../../../../themes/ottehr/colors';
 import {
   useEditPatientProfilePhotoMutation,
   useGetSignedPatientProfilePhotoUrlQuery,
@@ -60,6 +50,9 @@ const VisuallyHiddenInput = styled('input')({
   width: 1,
 });
 
+// The dialog is wider than the photo needs; the body keeps the width it had before.
+const BODY_MAX_WIDTH = 432;
+
 const ProfilePhotoImagePicker: FC<ProfilePhotoImageProps> = ({ open, setOpen, patient, onUpdate }) => {
   const { oystehrZambda } = useApiClients();
   const { appointmentRefetch } = useAppointmentData();
@@ -78,6 +71,9 @@ const ProfilePhotoImagePicker: FC<ProfilePhotoImageProps> = ({ open, setOpen, pa
   const [isSavingError, setSavingError] = useState(false);
 
   const hasAttachedPhoto = !!currentProfileImage;
+  const photoLastObtained = patient?.photo?.[0]?.creation
+    ? DateTime.fromISO(patient.photo[0].creation).toFormat('M/d/yyyy')
+    : undefined;
 
   const patientPhotoUrlUnsigned = patient?.photo?.at(0)?.url;
 
@@ -111,6 +107,7 @@ const ProfilePhotoImagePicker: FC<ProfilePhotoImageProps> = ({ open, setOpen, pa
           ? [
               {
                 contentType: MIME_TYPES.JPEG,
+                creation: DateTime.now().toISO(),
                 url: profilePhotoUrl,
               },
             ]
@@ -235,170 +232,67 @@ const ProfilePhotoImagePicker: FC<ProfilePhotoImageProps> = ({ open, setOpen, pa
     }
   }, [currentProfileImage, croppedAreaPixels, updatePatientRecordWithPhotoUrl, patient, oystehrZambda]);
 
-  const onCropComplete = useCallback((croppedArea: any, croppedAreaPixels: Area) => {
-    setCroppedAreaPixels(croppedAreaPixels);
+  const onCropComplete = useCallback((_: Area, areaPixels: Area) => {
+    setCroppedAreaPixels(areaPixels);
   }, []);
 
-  // Dialog's control buttons bar
-  const renderControlButtons = (): ReactElement => {
-    if (!hasAttachedPhoto) {
-      return (
-        <Button
-          variant="outlined"
-          component="label"
-          disabled={false}
-          color="primary"
-          sx={{
-            borderRadius: '16px',
-            textTransform: 'none',
-            mt: 2,
-            fontWeight: 'bold',
-          }}
-          startIcon={<AddAPhotoOutlinedIcon fontSize="small" />}
-        >
-          Take photo
-          <VisuallyHiddenInput
-            onChange={(e) => handleInputChange(e)}
-            type="file"
-            capture="environment"
-            accept="image/*"
-          />
-        </Button>
-      );
-    }
+  const updatePhotoInputRef = useRef<HTMLInputElement>(null);
 
-    if (
-      photoProcessingState === PhotoProcessingState.cropping ||
-      photoProcessingState === PhotoProcessingState.uploading
-    ) {
-      return (
-        <LoadingButton
-          loading={isSavingImage}
-          variant="contained"
-          onClick={() => handlePhotoSaveClicked()}
-          sx={{
-            fontWeight: 'bold',
-            borderRadius: '16px',
-            textTransform: 'none',
-          }}
-        >
-          Save
-        </LoadingButton>
-      );
-    }
+  const isCropping = photoProcessingState === PhotoProcessingState.cropping;
+  const isSaveStep = isCropping || photoProcessingState === PhotoProcessingState.uploading;
 
-    return (
-      <>
-        <Button
-          variant="outlined"
-          component="label"
-          disabled={false}
-          color="primary"
-          sx={{
-            borderRadius: '16px',
-            textTransform: 'none',
-            mt: 2,
-            fontWeight: 'bold',
-          }}
-          startIcon={<AddAPhotoOutlinedIcon fontSize="small" />}
-        >
-          Retake photo
-          <VisuallyHiddenInput
-            onChange={(e) => handleInputChange(e)}
-            type="file"
-            capture="environment"
-            accept="image/*"
-          />
-        </Button>
+  // No photo: nothing to act on, ✕ closes. Picked photo: Save. Stored photo: update or remove it.
+  let primary: AppDialogPrimary | undefined;
+  let actions: AppDialogAction[] | undefined;
+  if (hasAttachedPhoto && isSaveStep) {
+    primary = { label: 'Save', onClick: () => void handlePhotoSaveClicked(), loading: isSavingImage };
+  } else if (hasAttachedPhoto) {
+    actions = [
+      { label: 'Update Photo', onClick: () => updatePhotoInputRef.current?.click() },
+      { label: 'Remove Photo', tone: 'error', onClick: () => void handleRemovePhotoClick() },
+    ];
+  }
 
-        <Button
-          onClick={handleRemovePhotoClick}
-          variant="outlined"
-          component="label"
-          disabled={false}
-          color="error"
-          sx={{
-            borderRadius: '16px',
-            textTransform: 'none',
-            mt: 2,
-            ml: 3,
-            fontWeight: 'bold',
-          }}
-          startIcon={<DeleteForeverOutlinedIcon fontSize="small" />}
-        >
-          Remove photo
-        </Button>
-      </>
-    );
-  };
+  const handleClose = (): void => setOpen(false);
 
   return (
-    <Dialog
+    <AppDialog
+      variant="form"
+      size={isSaveStep ? 's' : 'm'}
       open={open}
-      onClose={() => {
-        setOpen(false);
-      }}
-      PaperProps={{
-        style: {
-          backgroundColor: 'white',
-          boxShadow: 'none',
-          maxWidth: '900px',
-        },
-      }}
+      onClose={handleClose}
+      title={isCropping ? 'Please crop the image' : 'Patient photo'}
+      primary={primary}
+      actions={actions}
+      dismiss={primary ? {} : actions ? { label: 'Close' } : undefined}
     >
-      <DialogTitle marginBottom={0}>
-        <Grid
-          container
-          alignItems="center"
-          justifyContent="space-between"
-          sx={{ width: '100%', border: 1, borderColor: 'white' }}
-        >
-          <Grid item xs />
-          <Grid item>
-            {photoProcessingState === PhotoProcessingState.cropping && (
-              <Typography variant="h6" align="center">
-                Please crop the image
-              </Typography>
-            )}
-            {isSavingError && (
-              <Typography color="error" variant="h6" align="center">
-                There was an error updating photo, please try again.
-              </Typography>
-            )}
-          </Grid>
-          <Grid item xs container justifyContent="flex-end">
-            <IconButton
-              onClick={() => {
-                setOpen(false);
-              }}
-            >
-              <CloseIcon sx={{ color: '#938B7D' }} />
-            </IconButton>
-          </Grid>
-        </Grid>
-      </DialogTitle>
+      <VisuallyHiddenInput ref={updatePhotoInputRef} onChange={handleInputChange} type="file" accept="image/*" />
+
+      {isSavingError && (
+        <Typography color="error" sx={{ mb: 2 }}>
+          There was an error updating photo, please try again.
+        </Typography>
+      )}
 
       <Box
         sx={{
-          minWidth: '500px',
           width: '100%',
-          height: '50vh',
-          overflow: 'hidden',
-          position: 'relative',
+          maxWidth: BODY_MAX_WIDTH,
+          mx: 'auto',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
-          '& img': {
-            paddingX: '32px',
-            width: '100%',
-            height: '100%',
-            objectFit: 'contain',
-          },
         }}
       >
         {/* Show cropper to give ability to modify the image */}
         {currentProfileImage && photoProcessingState === PhotoProcessingState.cropping && (
-          <Box mt={2} textAlign="center">
+          <Box
+            sx={{
+              width: '100%',
+              height: 420,
+              position: 'relative',
+            }}
+          >
             <Cropper
               image={currentProfileImage?.url}
               crop={crop}
@@ -411,36 +305,61 @@ const ProfilePhotoImagePicker: FC<ProfilePhotoImageProps> = ({ open, setOpen, pa
           </Box>
         )}
 
-        {!hasAttachedPhoto && isPhotoLoading && (
-          <Box sx={{ justifyContent: 'center', display: 'flex' }}>
-            <CircularProgress />
-          </Box>
-        )}
+        {!hasAttachedPhoto && isPhotoLoading && <CircularProgress />}
 
         {!hasAttachedPhoto && !isPhotoLoading && (
-          <Typography
-            variant="h6"
-            color="primary.dark"
+          <ButtonBase
+            component="label"
+            aria-label="Upload patient photo"
             sx={{
+              width: '100%',
+              aspectRatio: '3 / 4',
+              border: '1px dashed',
+              borderColor: 'primary.main',
+              borderRadius: 2,
+              backgroundColor: otherColors.cardBackground,
               display: 'flex',
               alignItems: 'center',
-              gap: 1,
+              justifyContent: 'center',
+              gap: 1.5,
+              color: 'primary.main',
             }}
           >
-            Please take the photo
-          </Typography>
+            <VisuallyHiddenInput onChange={handleInputChange} type="file" accept="image/*" />
+            <PhotoLibraryOutlinedIcon />
+            <Typography variant="h6" sx={{ fontWeight: 600 }}>
+              Upload Patient Photo
+            </Typography>
+          </ButtonBase>
         )}
 
         {/* Preview for the cropped image */}
-        {croppedImageResult?.imageUrl && <img src={croppedImageResult.imageUrl} alt={currentProfileImage?.alt} />}
+        {croppedImageResult?.imageUrl && (
+          <Box sx={{ width: '100%' }}>
+            <Box
+              sx={{
+                aspectRatio: '3 / 4',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                '& img': {
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                },
+              }}
+            >
+              <img src={croppedImageResult.imageUrl} alt={currentProfileImage?.alt} />
+            </Box>
+            {photoProcessingState !== PhotoProcessingState.cropping && photoLastObtained && (
+              <Typography sx={{ mt: 2, color: 'text.secondary', fontSize: 16 }}>
+                Photo last obtained: {photoLastObtained}
+              </Typography>
+            )}
+          </Box>
+        )}
       </Box>
-
-      <DialogContent style={{ overflow: 'hidden' }}>
-        <Box alignItems="center" display="flex" sx={{ mb: 1 }}>
-          {renderControlButtons()}
-        </Box>
-      </DialogContent>
-    </Dialog>
+    </AppDialog>
   );
 };
 

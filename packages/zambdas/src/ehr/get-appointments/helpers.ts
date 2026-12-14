@@ -1,21 +1,83 @@
 import Oystehr, { Bundle, SearchParam } from '@oystehr/sdk';
+import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Extension, FhirResource, HealthcareService, Location, Practitioner } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { ScheduleStrategy } from 'utils/lib/fhir/constants';
+import { scheduleStrategyForHealthcareService } from 'utils/lib/fhir/helpers';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { getProviderType } from 'utils/lib/helpers/helpers';
+import { ProviderTypeCode } from 'utils/lib/types/api/practitioner.types';
 import {
   AppointmentParticipants,
-  getProviderType,
-  OTTEHR_MODULE,
   ParticipantInfo,
   PRACTITIONER_CODINGS,
-  ProviderTypeCode,
-  ScheduleStrategy,
-  scheduleStrategyForHealthcareService,
-} from 'utils';
+} from 'utils/lib/types/data/appointments/appointments.types';
 
 const parseParticipantInfo = (practitioner: Practitioner): ParticipantInfo => ({
   firstName: practitioner.name?.[0]?.given?.[0] ?? '',
   lastName: practitioner.name?.[0]?.family ?? '',
 });
+
+export const APPOINTMENT_SEARCH_PAGE_SIZE = 100;
+
+// Lambda refuses to return a result whose JSON exceeds 6 MiB (6,291,456 bytes); this keeps headroom below it.
+export const MAX_RESPONSE_BYTES = 6_000_000;
+
+export const lambdaResultBytes = (result: APIGatewayProxyResult): number => Buffer.byteLength(JSON.stringify(result));
+
+// WARNING: this list must cover every field read from resources returned by the appointment search bundle.
+// If you access a new field on any of these resource types downstream (including via utils helpers),
+// you MUST add it here — otherwise the server strips it via _elements and it arrives as undefined.
+export const APPOINTMENT_SEARCH_ELEMENTS = [
+  'Appointment.id',
+  'Appointment.start',
+  'Appointment.status',
+  'Appointment.participant',
+  'Appointment.appointmentType',
+  'Appointment.description',
+  'Appointment.comment',
+  'Appointment.cancelationReason',
+  'Appointment.meta',
+  'Appointment.extension',
+  'Appointment.serviceCategory',
+  'Patient.id',
+  'Patient.identifier',
+  'Patient.name',
+  'Patient.gender',
+  'Patient.birthDate',
+  'Patient.telecom',
+  'Patient.contact',
+  'Patient.address',
+  'Encounter.id',
+  'Encounter.appointment',
+  'Encounter.participant',
+  'Encounter.status',
+  'Encounter.statusHistory',
+  'Encounter.extension',
+  'Encounter.location',
+  'Encounter.partOf',
+  'Encounter.type',
+  'QuestionnaireResponse.id',
+  'QuestionnaireResponse.questionnaire',
+  'QuestionnaireResponse.encounter',
+  'QuestionnaireResponse.subject',
+  'QuestionnaireResponse.authored',
+  'QuestionnaireResponse.item',
+  'RelatedPerson.id',
+  'RelatedPerson.patient',
+  'RelatedPerson.relationship',
+  'RelatedPerson.telecom',
+  'Person.id',
+  'Person.link',
+  'Person.telecom',
+  'Practitioner.id',
+  'Practitioner.name',
+  'Practitioner.extension',
+  'Location.id',
+  'Location.name',
+  'Location.extension',
+  'Location.telecom',
+].join(',');
 
 export const parseEncounterParticipants = (
   encounter: Encounter,
@@ -92,24 +154,7 @@ export const getMergedResourcesFromBundles = <T extends FhirResource>(bundles: B
   return mergeResources(allResources);
 };
 
-export const makeResourceCacheKey = ({
-  resourceId,
-  resourceType,
-}: {
-  resourceId: string;
-  resourceType: 'Location' | 'Practitioner' | 'HealthcareService';
-}): string => {
-  const time = DateTime.now().setZone('UTC').startOf('day').toISO();
-  return `${resourceType}|${resourceId}|${time}`;
-};
-
 export const timezoneMap: Map<string, string> = new Map(); // key: Location id | Group id | Provider id, value: timezone
-
-/**
- * Encounters ids for previous day and older are cached, and if that response didn't
- * return any encounters (cache value is a null in that case), we can skip the search for this date
- */
-export const encounterIdMap: Map<string, string | null> = new Map(); // key: cache key, value: encounter ids
 
 export const getTimezone = async ({
   oystehr,
@@ -138,7 +183,11 @@ export const getTimezone = async ({
       } else {
         console.error(`timezone not set for ${resourceId}`);
       }
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.code === 404 || e?.code === 410) {
+        console.log(`resource "${resourceType}/${resourceId}" not found`, e);
+        return undefined;
+      }
       console.log('error getting location', JSON.stringify(e));
       throw new Error('location is not found');
     }
@@ -156,18 +205,14 @@ export const getAppointmentQueryInput = async (input: {
   oystehr: Oystehr;
   resourceId: string;
   resourceType: 'Location' | 'Practitioner' | 'HealthcareService';
-  searchDate: string;
+  searchDateFrom: string;
+  searchDateTo: string;
+  timezone: string;
 }): Promise<AppointmentQueryInput> => {
-  const { oystehr, resourceId, resourceType, searchDate } = input;
-  const timezone = await getTimezone({
-    oystehr,
-    resourceType,
-    resourceId,
-  });
+  const { searchDateFrom, searchDateTo, timezone } = input;
 
-  const searchDateInTargetTimezone = DateTime.fromISO(searchDate, { zone: timezone });
-  const startDay = searchDateInTargetTimezone.startOf('day').toUTC().toISO();
-  const endDay = searchDateInTargetTimezone.endOf('day').toUTC().toISO();
+  const startDay = DateTime.fromISO(searchDateFrom, { zone: timezone }).startOf('day').toUTC().toISO();
+  const endDay = DateTime.fromISO(searchDateTo, { zone: timezone }).endOf('day').toUTC().toISO();
 
   const { actorParams, healthcareService } = await getActorParamsForAppointmentQueryInput(input);
 
@@ -190,7 +235,8 @@ export const getAppointmentQueryInput = async (input: {
         name: '_sort',
         value: 'date',
       },
-      { name: '_count', value: '1000' },
+      { name: '_count', value: `${APPOINTMENT_SEARCH_PAGE_SIZE}` },
+      { name: '_elements', value: APPOINTMENT_SEARCH_ELEMENTS },
       {
         name: '_include',
         value: 'Appointment:patient',
@@ -204,10 +250,6 @@ export const getAppointmentQueryInput = async (input: {
         value: 'Person:link',
       },
       {
-        name: '_revinclude:iterate',
-        value: 'Encounter:participant',
-      },
-      {
         name: '_include',
         value: 'Appointment:location',
       },
@@ -215,7 +257,6 @@ export const getAppointmentQueryInput = async (input: {
         name: '_revinclude:iterate',
         value: 'Encounter:appointment',
       },
-      { name: '_revinclude:iterate', value: 'DocumentReference:patient' },
       { name: '_revinclude:iterate', value: 'QuestionnaireResponse:encounter' },
       { name: '_include', value: 'Appointment:actor' },
       ...actorParams,
@@ -328,68 +369,20 @@ export const getTimezoneResourceIdFromAppointment = (appointment: Appointment): 
   const locationRef = appointment.participant.find((p) => p.actor?.reference?.startsWith('Location/'))?.actor
     ?.reference;
   if (locationRef) {
-    return locationRef.split('/')[1];
+    return getIdFromReference(locationRef, 'Location');
   }
 
   const practitionerRef = appointment.participant.find((p) => p.actor?.reference?.startsWith('Practitioner/'))?.actor
     ?.reference;
   if (practitionerRef) {
-    return practitionerRef.split('/')[1];
+    return getIdFromReference(practitionerRef, 'Practitioner');
   }
 
   const healthcareServiceRef = appointment.participant.find((p) => p.actor?.reference?.startsWith('HealthcareService/'))
     ?.actor?.reference;
   if (healthcareServiceRef) {
-    return healthcareServiceRef.split('/')[1];
+    return getIdFromReference(healthcareServiceRef, 'HealthcareService');
   }
 
   return undefined;
-};
-
-export const makeEncounterBaseSearchParams = (): SearchParam[] => [
-  { name: '_count', value: '1000' },
-  { name: '_sort', value: '-date' },
-  { name: '_include', value: 'Encounter:appointment' },
-  { name: '_include', value: 'Encounter:participant' },
-  { name: 'appointment._tag', value: OTTEHR_MODULE.IP },
-  { name: 'status:not', value: 'planned' },
-  { name: 'status:not', value: 'finished' },
-  { name: 'status:not', value: 'cancelled' },
-];
-
-export const makeEncounterSearchParams = async ({
-  resourceId,
-  resourceType,
-  cacheKey,
-  oystehr,
-}: {
-  resourceId: string;
-  resourceType: 'Location' | 'Practitioner' | 'HealthcareService';
-  cacheKey: string;
-  oystehr: Oystehr;
-}): Promise<SearchParam[] | null> => {
-  const cachedEncounterIds = encounterIdMap.get(cacheKey);
-
-  const timezone = await getTimezone({
-    oystehr,
-    resourceType,
-    resourceId,
-  });
-
-  const startDay = DateTime.now().setZone(timezone).startOf('day').toUTC().toISO();
-
-  if (cachedEncounterIds !== null) {
-    return [
-      ...makeEncounterBaseSearchParams(),
-      { name: 'appointment.date', value: `lt${startDay}` },
-      ...(cachedEncounterIds ? [{ name: '_id', value: cachedEncounterIds }] : []),
-      ...(resourceType === 'Location' ? [{ name: 'appointment.location', value: `Location/${resourceId}` }] : []),
-      ...(resourceType === 'Practitioner' ? [{ name: 'appointment.actor', value: `Practitioner/${resourceId}` }] : []),
-      ...(resourceType === 'HealthcareService'
-        ? [{ name: 'appointment.actor', value: `HealthcareService/${resourceId}` }]
-        : []),
-    ];
-  }
-
-  return null;
 };

@@ -1,18 +1,82 @@
 import Oystehr from '@oystehr/sdk';
 import { Appointment, CodeableConcept, Consent, DocumentReference, Encounter } from 'fhir/r4b';
-import { DateTime } from 'luxon';
+import { CODE_SYSTEM_SERVICE_CATEGORY_CODES } from '../helpers/rcm/constants';
+import { AppointmentAttendanceType, AppointmentType } from '../types/api/appointment.types';
+import { REASON_FOR_VISIT_SEPARATOR, TELEMED_VIDEO_ROOM_CODE } from '../types/constants';
+import { EncounterVirtualServiceExtension } from '../types/data/oystehr-api.types.ts/telemed.types';
+import { PAPERWORK_CONSENT_CODE_UNIQUE } from '../types/data/paperwork/paperwork.constants';
 import {
-  AppointmentType,
-  diffInMinutes,
-  EncounterVirtualServiceExtension,
   FHIR_APPOINTMENT_TYPE_MAP,
-  PAPERWORK_CONSENT_CODE_UNIQUE,
+  FHIR_ZAPEHR_URL,
   PUBLIC_EXTENSION_BASE_URL,
-  REASON_FOR_VISIT_SEPARATOR,
-  TELEMED_VIDEO_ROOM_CODE,
-  TelemedAppointmentStatusEnum,
-  TelemedStatusHistoryElement,
-} from 'utils';
+  ROOM_EXTENSION_URL,
+  SERVICE_CATEGORY_SYSTEM,
+} from './constants';
+import { getCoding } from './helpers';
+import { OTTEHR_MODULE } from './moduleIdentification';
+
+export function getAppointmentRoom(appointment: Appointment): string | undefined {
+  return appointment.extension?.find((ext) => ext.url === ROOM_EXTENSION_URL)?.valueString;
+}
+
+export async function updateAppointmentRoom(
+  appointment: Appointment,
+  room: string | undefined,
+  oystehr: Oystehr
+): Promise<Appointment> {
+  if (!appointment.id) {
+    throw new Error('Appointment resource missing id');
+  }
+
+  const existingExtension = appointment.extension ?? [];
+
+  if (!room) {
+    const updatedExtension = existingExtension.filter((ext) => ext.url !== ROOM_EXTENSION_URL);
+    if (updatedExtension.length === existingExtension.length) {
+      return appointment;
+    }
+    if (updatedExtension.length === 0) {
+      return oystehr.fhir.patch<Appointment>({
+        resourceType: 'Appointment',
+        id: appointment.id,
+        operations: [{ op: 'remove', path: '/extension' }],
+      });
+    }
+    return oystehr.fhir.patch<Appointment>({
+      resourceType: 'Appointment',
+      id: appointment.id,
+      operations: [{ op: 'replace', path: '/extension', value: updatedExtension }],
+    });
+  }
+
+  const roomExtensionIndex = existingExtension.findIndex((ext) => ext.url === ROOM_EXTENSION_URL);
+
+  if (roomExtensionIndex !== -1) {
+    const updatedExtension = [...existingExtension];
+    updatedExtension[roomExtensionIndex] = { url: ROOM_EXTENSION_URL, valueString: room };
+    return oystehr.fhir.patch<Appointment>({
+      resourceType: 'Appointment',
+      id: appointment.id,
+      operations: [{ op: 'replace', path: '/extension', value: updatedExtension }],
+    });
+  }
+
+  if (existingExtension.length === 0) {
+    return oystehr.fhir.patch<Appointment>({
+      resourceType: 'Appointment',
+      id: appointment.id,
+      operations: [{ op: 'add', path: '/extension', value: [{ url: ROOM_EXTENSION_URL, valueString: room }] }],
+    });
+  }
+
+  const updatedExtension = [...existingExtension];
+  updatedExtension.push({ url: ROOM_EXTENSION_URL, valueString: room });
+  return oystehr.fhir.patch<Appointment>({
+    resourceType: 'Appointment',
+    id: appointment.id,
+    operations: [{ op: 'replace', path: '/extension', value: updatedExtension }],
+  });
+}
 
 export async function cancelAppointmentResource(
   appointment: Appointment,
@@ -47,27 +111,6 @@ export async function cancelAppointmentResource(
     throw new Error(`Failed to cancel Appointment: ${JSON.stringify(error)}`);
   }
 }
-
-export const getAppointmentWaitingTime = (statuses?: TelemedStatusHistoryElement[]): number | undefined => {
-  if (!statuses) {
-    return undefined;
-  }
-
-  const onVideoIndex = statuses?.findIndex((status) => status.status === TelemedAppointmentStatusEnum['on-video']);
-
-  const statusesToWait = onVideoIndex === -1 ? statuses : statuses.slice(0, onVideoIndex);
-
-  const start = statusesToWait.at(0)?.start;
-  const end = statusesToWait.at(-1)?.end;
-
-  if (!start)
-    throw new Error(
-      `Can't getAppointmentWaitingTime because start time of ${JSON.stringify(statusesToWait.at(0))} status is empty`
-    );
-  return end
-    ? diffInMinutes(DateTime.fromISO(end), DateTime.fromISO(start))
-    : diffInMinutes(DateTime.now(), DateTime.fromISO(start));
-};
 
 export async function getAppointmentResourceById(
   appointmentID: string,
@@ -124,6 +167,16 @@ export const appointmentTypeForAppointment = (appointment: Appointment): Appoint
   return appointment.appointmentType?.text
     ? FHIR_APPOINTMENT_TYPE_MAP[appointment.appointmentType?.text] || 'walk-in'
     : 'walk-in';
+};
+
+export const appointmentAttendanceTypeAppointment = (
+  appointment: Appointment
+): AppointmentAttendanceType | undefined => {
+  return appointment.meta?.tag?.find((tag) => tag.code === OTTEHR_MODULE.IP)
+    ? 'in-person'
+    : appointment.meta?.tag?.find((tag) => tag.code === OTTEHR_MODULE.TM)
+    ? 'virtual'
+    : undefined;
 };
 
 interface GetConsentAndRelatedDocRefsForAppointmentParams {
@@ -197,6 +250,7 @@ export const getReasonForVisitAndAdditionalDetailsFromAppointment = (
     return {};
   }
   const complaints = (appointment?.description ?? '').split(REASON_FOR_VISIT_SEPARATOR);
+
   return {
     reasonForVisit: complaints[0]?.trim(),
     additionalDetails: complaints[1]
@@ -205,4 +259,43 @@ export const getReasonForVisitAndAdditionalDetailsFromAppointment = (
       .map((complaint) => complaint.trim())
       .join(', '),
   };
+};
+
+/** Code of the appointment's service category under SERVICE_CATEGORY_SYSTEM, if it carries one. */
+export const getServiceCategoryCodeFromAppointment = (appointment?: Appointment): string | undefined =>
+  getCoding(appointment?.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.code;
+
+export const isAppointmentWorkersComp = (appointment: Appointment): boolean =>
+  getServiceCategoryCodeFromAppointment(appointment) === CODE_SYSTEM_SERVICE_CATEGORY_CODES['workers-comp'];
+
+export const isAppointmentOccupationalMedicine = (appointment: Appointment): boolean =>
+  getServiceCategoryCodeFromAppointment(appointment) === CODE_SYSTEM_SERVICE_CATEGORY_CODES['occupational-medicine'];
+
+export const isAppointmentPreOp = (appointment: Appointment): boolean =>
+  getServiceCategoryCodeFromAppointment(appointment) === CODE_SYSTEM_SERVICE_CATEGORY_CODES['pre-op'];
+
+export const isAppointmentUrgentCare = (appointment: Appointment): boolean =>
+  getServiceCategoryCodeFromAppointment(appointment) === CODE_SYSTEM_SERVICE_CATEGORY_CODES['urgent-care'];
+
+export const isAppointmentAutoAccident = (appointment: Appointment): boolean => {
+  const { reasonForVisit } = getReasonForVisitAndAdditionalDetailsFromAppointment(appointment);
+  return isAppointmentUrgentCare(appointment) && reasonForVisit === 'Auto accident';
+};
+
+export const getCancellationReasonDisplay = (appointment?: Appointment): string | undefined => {
+  if (!appointment?.cancelationReason?.coding?.[0]) {
+    return undefined;
+  }
+
+  const coding = appointment.cancelationReason.coding[0];
+  const baseDisplay = coding.display;
+  const additionalInfo = coding.extension?.find(
+    (ext) => ext.url === `${FHIR_ZAPEHR_URL}/StructureDefinition/cancellation-reason-additional-info`
+  )?.valueString;
+
+  if (additionalInfo) {
+    return `${baseDisplay} - ${additionalInfo}`;
+  }
+
+  return baseDisplay;
 };

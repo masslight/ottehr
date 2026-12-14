@@ -1,0 +1,132 @@
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import { Stack, TextField, Typography } from '@mui/material';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { enqueueSnackbar } from 'notistack';
+import { FC, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { RoundedButton } from 'src/components/RoundedButton';
+import { useApiClients } from 'src/hooks/useAppClients';
+import { getApiError } from 'utils/lib/helpers/oystehrApi';
+import { createFormTemplateWithPdf } from './form-templates.api';
+import { FORM_TEMPLATES_QUERY_KEY } from './useFormTemplates';
+
+type DialogProps = {
+  open: boolean;
+  onClose: () => void;
+  /** Present when editing. Editing changes metadata only — the PDF itself is not replaceable here. */
+};
+
+export const FormTemplateDialog: FC<DialogProps> = ({ open, onClose }) => {
+  const { oystehrZambda } = useApiClients();
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (!oystehrZambda) throw new Error('API client not available');
+
+      if (!file) throw new Error('A PDF file is required');
+      return createFormTemplateWithPdf(oystehrZambda, {
+        title: title.trim(),
+        description: description.trim() || undefined,
+        fileName: file.name,
+        file,
+      });
+    },
+    onSuccess: ({ analysis }) => {
+      const mappable = analysis.fields.filter((field) => field.mappable).length;
+      enqueueSnackbar(
+        analysis.status === 'printable'
+          ? 'Uploaded as a draft. This PDF has no fillable fields, so it can be shared but not prefilled.'
+          : `Uploaded as a draft with ${mappable} mappable field${mappable === 1 ? '' : 's'}.`,
+        { variant: 'success' }
+      );
+      void queryClient.invalidateQueries({ queryKey: [FORM_TEMPLATES_QUERY_KEY] });
+      onClose();
+    },
+    onError: (err) => {
+      setErrorMsg(getApiError({ error: err, defaultError: 'Failed to save the form template.' }));
+    },
+  });
+
+  const isBusy = saveMutation.isPending;
+  const titleError = submitAttempted && !title.trim() ? 'This field is required' : undefined;
+  const fileError = submitAttempted && !file ? 'A PDF file is required' : undefined;
+
+  const handleSubmit = (): void => {
+    setSubmitAttempted(true);
+    if (!title.trim()) return;
+    if (!file) return;
+    saveMutation.mutate();
+  };
+
+  return (
+    <AppDialog
+      variant="form"
+      size="s"
+      open={open}
+      onClose={onClose}
+      busy={isBusy}
+      title="New form template"
+      primary={{
+        label: 'Upload',
+        onClick: handleSubmit,
+        // Without the API client there is nothing the user can do here to make the upload work.
+        disabled: !oystehrZambda,
+        loading: isBusy,
+        startIcon: <UploadFileIcon />,
+      }}
+    >
+      <Stack spacing={2} sx={{ mt: 1 }}>
+        <TextField
+          label="Title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          disabled={isBusy}
+          required
+          error={!!titleError}
+          helperText={titleError ?? 'Shown to providers in the patient chart.'}
+          fullWidth
+        />
+        <TextField
+          label="Description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          disabled={isBusy}
+          multiline
+          minRows={2}
+          fullWidth
+        />
+
+        <RoundedButton component="label" variant="outlined" startIcon={<UploadFileIcon />} disabled={isBusy}>
+          {file ? file.name : 'Choose PDF'}
+          <input
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+        </RoundedButton>
+        {fileError && (
+          <Typography color="error" variant="body2">
+            {fileError}
+          </Typography>
+        )}
+
+        <Typography variant="body2" color="text.secondary">
+          New templates are saved as drafts. Publish a template to make it available in the patient chart.
+        </Typography>
+
+        {errorMsg && (
+          <Typography color="error" variant="body2">
+            {errorMsg}
+          </Typography>
+        )}
+      </Stack>
+    </AppDialog>
+  );
+};

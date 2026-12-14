@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   Card,
+  Checkbox,
   debounce,
   FormControlLabel,
   Radio,
@@ -12,55 +13,71 @@ import {
   Typography,
 } from '@mui/material';
 import { DateTimePicker } from '@mui/x-date-pickers';
+import { LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { LocalizationProvider } from '@mui/x-date-pickers-pro';
 import { ErxSearchMedicationsResponse } from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { FC, useCallback, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { useMedicationHistory } from 'src/features/visits/in-person/hooks/useMedicationHistory';
-import { MedicationDTO } from 'utils';
-import { useChartDataArrayValue } from '../../../hooks/useChartDataArrayValue';
+import { useCommandPaletteSource } from 'src/hooks/useCommandPaletteSource';
+import { useMergedMedicationHistoryQuickPicks } from 'src/hooks/useMergedQuickPicks';
+import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
+import { MedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { MedicationHistoryQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { useChartData } from '../../../hooks/useChartData';
 import { useGetAppointmentAccessibility } from '../../../hooks/useGetAppointmentAccessibility';
 import { ExtractObjectType, useGetMedicationsSearch } from '../../../stores/appointment/appointment.queries';
-import { useChartData } from '../../../stores/appointment/appointment.store';
 import { ProviderSideListSkeleton } from '../../ProviderSideListSkeleton';
+import { QuickPicksButton } from '../../QuickPicksButton';
 import { CurrentMedicationGroup } from './CurrentMedicationGroup';
+import { ExternalMedicationSelection } from './ExternalRxSuggestions';
 
 interface CurrentMedicationsProviderColumnForm {
   medication: ExtractObjectType<ErxSearchMedicationsResponse> | null;
   type: MedicationDTO['type'];
   date: DateTime | null;
+  lastFilledDate: DateTime | null;
+  refills: string | null;
   dose: string | null;
+  patientCouldNotConfirmDosage: boolean;
 }
 
-export const CurrentMedicationsProviderColumn: FC = () => {
+const REFILLS_PATTERN = /^\d{1,2}$/;
+
+export interface MedicationDataProps {
+  medications: MedicationDTO[];
+  isLoading: boolean;
+  onRemove: (resourceId: string) => Promise<void>;
+}
+
+interface CurrentMedicationsProviderColumnProps {
+  medicationData: MedicationDataProps;
+  onAddMedication: (selection: ExternalMedicationSelection) => Promise<boolean>;
+}
+
+export const CurrentMedicationsProviderColumn: FC<CurrentMedicationsProviderColumnProps> = ({
+  medicationData,
+  onAddMedication,
+}) => {
+  const { medications, isLoading, onRemove } = medicationData;
+
   const methods = useForm<CurrentMedicationsProviderColumnForm>({
-    defaultValues: { medication: null, dose: null, date: null, type: 'scheduled' },
+    defaultValues: {
+      medication: null,
+      dose: null,
+      date: null,
+      lastFilledDate: null,
+      refills: null,
+      type: 'scheduled',
+      patientCouldNotConfirmDosage: false,
+    },
   });
   const { isLoading: isChartDataLoading } = useChartData();
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
 
-  const { control, reset, handleSubmit } = methods;
-
-  const { refetchHistory } = useMedicationHistory();
-
-  const {
-    isLoading,
-    onSubmit,
-    onRemove,
-    values: medications,
-  } = useChartDataArrayValue(
-    'medications',
-    undefined,
-    {
-      _sort: '-_lastUpdated',
-      _include: 'MedicationStatement:source',
-      status: { type: 'token', value: 'active' },
-    },
-    refetchHistory
-  );
+  const { control, reset, handleSubmit, setValue, watch } = methods;
+  const isScheduled = watch('type') === 'scheduled';
 
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
 
@@ -87,23 +104,74 @@ export const CurrentMedicationsProviderColumn: FC = () => {
   );
 
   const handleFormSubmitted = async (data: CurrentMedicationsProviderColumnForm): Promise<void> => {
-    if (data) {
-      const success = await onSubmit({
-        name: `${data.medication?.name}${data.medication?.strength ? ` (${data.medication?.strength})` : ''}`,
-        id: data.medication?.id?.toString(),
+    if (data && data.medication) {
+      const scheduled = data.type === 'scheduled';
+      const refills = data.refills?.trim();
+      const success = await onAddMedication({
+        medication: data.medication,
+        dose: data.dose,
+        directions: null,
         type: data.type,
-        intakeInfo: {
-          date: data.date?.toUTC().toString(),
-          dose: data.dose ?? undefined,
-        },
-        status: 'active',
+        date: data.date?.toUTC().toString(),
+        patientCouldNotConfirmDosage: data.patientCouldNotConfirmDosage,
+        lastFilledDate: scheduled ? data.lastFilledDate?.toUTC().toString() : undefined,
+        refills: scheduled && refills ? Number(refills) : undefined,
       });
       if (success) {
-        reset({ medication: null, date: null, dose: null, type: 'scheduled' });
-        void refetchHistory();
+        reset({
+          medication: null,
+          date: null,
+          lastFilledDate: null,
+          refills: null,
+          dose: null,
+          type: 'scheduled',
+          patientCouldNotConfirmDosage: false,
+        });
       }
     }
   };
+
+  const { quickPicks: medicationHistoryQuickPicks, loading: medicationHistoryQuickPicksLoading } =
+    useMergedMedicationHistoryQuickPicks();
+
+  const handleQuickPickSelect = useCallback(
+    (quickPick: { name: string; strength?: string; medicationId?: number }): void => {
+      const quickPickAsMedication: ExtractObjectType<ErxSearchMedicationsResponse> = {
+        name: quickPick.name,
+        strength: quickPick.strength,
+        id: quickPick.medicationId,
+      } as ExtractObjectType<ErxSearchMedicationsResponse>;
+
+      setValue('medication', quickPickAsMedication);
+    },
+    [setValue]
+  );
+
+  const commandPaletteItems = useMemo(
+    () =>
+      isReadOnly
+        ? []
+        : medicationHistoryQuickPicks.map((quickPick) => ({
+            id: `medication-${quickPick.id ?? `${quickPick.name}-${quickPick.strength ?? ''}`}`,
+            label: `${quickPick.name}${quickPick.strength ? ` (${quickPick.strength})` : ''}`,
+            category: 'Add Medication',
+            onSelect: () => handleQuickPickSelect(quickPick),
+          })),
+    [handleQuickPickSelect, isReadOnly, medicationHistoryQuickPicks]
+  );
+  useCommandPaletteSource('medication-quick-picks', commandPaletteItems);
+
+  const handlePendingQuickPick = useCallback(
+    (payload: MedicationHistoryQuickPickData) => {
+      if (isReadOnly) {
+        return;
+      }
+
+      handleQuickPickSelect(payload);
+    },
+    [handleQuickPickSelect, isReadOnly]
+  );
+  usePendingQuickPick('medications', handlePendingQuickPick);
 
   return (
     <Box>
@@ -163,6 +231,13 @@ export const CurrentMedicationsProviderColumn: FC = () => {
               gap: 2,
             }}
           >
+            <QuickPicksButton
+              quickPicks={medicationHistoryQuickPicks}
+              loading={medicationHistoryQuickPicksLoading}
+              getLabel={(quickPick) => `${quickPick.name}${quickPick.strength ? ` (${quickPick.strength})` : ''}`}
+              onSelect={handleQuickPickSelect}
+              disabled={isLoading || isChartDataLoading}
+            />
             <Controller
               name="type"
               control={control}
@@ -213,6 +288,7 @@ export const CurrentMedicationsProviderColumn: FC = () => {
                     onChange={(_e, data) => {
                       onChange(data);
                     }}
+                    sx={{ gridColumn: 'span 2' }}
                     renderInput={(params) => (
                       <TextField
                         {...params}
@@ -250,6 +326,23 @@ export const CurrentMedicationsProviderColumn: FC = () => {
                 )}
               ></Controller>
               <Controller
+                name="patientCouldNotConfirmDosage"
+                control={control}
+                render={({ field: { value, onChange } }) => (
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={!!value}
+                        onChange={(e) => onChange(e.target.checked)}
+                        disabled={isLoading || isChartDataLoading}
+                        size="small"
+                      />
+                    }
+                    label="Patient could not confirm dosage"
+                  />
+                )}
+              />
+              <Controller
                 name="date"
                 control={control}
                 rules={{
@@ -282,6 +375,69 @@ export const CurrentMedicationsProviderColumn: FC = () => {
                   </Box>
                 )}
               ></Controller>
+              {isScheduled && (
+                <>
+                  <Controller
+                    name="lastFilledDate"
+                    control={control}
+                    rules={{
+                      validate: (val) => {
+                        if (val && !val.isValid) {
+                          return val.invalidExplanation ?? 'Provide valid date time';
+                        }
+                        return true;
+                      },
+                    }}
+                    render={({ field: { value, onChange }, fieldState: { error } }) => (
+                      <Box
+                        sx={{ gridColumn: 'span 2' }}
+                        data-testid={dataTestIds.telemedEhrFlow.hpiCurrentMedicationsLastFilledInput}
+                      >
+                        <LocalizationProvider dateAdapter={AdapterLuxon}>
+                          <DateTimePicker
+                            onChange={onChange}
+                            value={value || null}
+                            label="Prescription Last Filled"
+                            slotProps={{
+                              textField: {
+                                sx: { width: '100%' },
+                                InputLabelProps: { shrink: true },
+                                InputProps: { size: 'small', error: !!error },
+                              },
+                            }}
+                          ></DateTimePicker>
+                        </LocalizationProvider>
+                      </Box>
+                    )}
+                  ></Controller>
+                  <Controller
+                    name="refills"
+                    control={control}
+                    rules={{
+                      validate: (val) => {
+                        const trimmed = val?.trim();
+                        if (trimmed && !REFILLS_PATTERN.test(trimmed)) {
+                          return 'Enter a whole number from 0 to 99';
+                        }
+                        return true;
+                      },
+                    }}
+                    render={({ field: { value, onChange }, fieldState: { error } }) => (
+                      <TextField
+                        value={value || ''}
+                        onChange={onChange}
+                        data-testid={dataTestIds.telemedEhrFlow.hpiCurrentMedicationsRefillsInput}
+                        size="small"
+                        InputLabelProps={{ shrink: true }}
+                        inputProps={{ inputMode: 'numeric', maxLength: 2 }}
+                        label="Number of Refills"
+                        error={!!error}
+                        helperText={error?.message}
+                      />
+                    )}
+                  ></Controller>
+                </>
+              )}
             </Box>
             <Button
               variant="outlined"

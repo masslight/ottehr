@@ -1,4 +1,5 @@
 import { BatchInputRequest } from '@oystehr/sdk';
+import { ProcedureModifier } from 'candidhealth/api';
 import { Command } from 'commander';
 import {
   ActivityDefinition,
@@ -8,31 +9,42 @@ import {
   ObservationDefinitionQualifiedInterval,
   ObservationDefinitionQuantitativeDetails,
   Reference,
+  RelatedArtifact,
   ValueSet,
 } from 'fhir/r4b';
 import fs from 'fs';
 import path from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { LOINC_SYSTEM } from 'utils/lib/fhir/vitals';
+import { hasQuantityRange } from 'utils/lib/helpers/in-house-labs';
+import { CODE_SYSTEM_CPT } from 'utils/lib/helpers/rcm/constants';
 import {
+  DEFAULT_OBSERVATION_DEFINITION_CODING,
+  IN_HOUSE_LAB_LATEST_TAG_DEFINITION,
   IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG,
-  IN_HOUSE_PARTICIPANT_ROLE_SYSTEM,
   IN_HOUSE_RESULTS_VALUESET_SYSTEM,
   IN_HOUSE_TAG_DEFINITION,
   IN_HOUSE_TEST_CODE_SYSTEM,
   IN_HOUSE_UNIT_OF_MEASURE_SYSTEM,
-  LabComponentValueSetConfig,
   OD_DISPLAY_CONFIG,
+  OD_VALUE_VALIDATION_CONFIG,
+  REFLEX_ARTIFACT_DISPLAY,
+  REFLEX_TEST_ALERT_URL,
+  REFLEX_TEST_CONDITION_LANGUAGES,
+  REFLEX_TEST_CONDITION_URL,
+  REFLEX_TEST_LOGIC_URL,
+  REFLEX_TEST_TO_RUN_NAME_URL,
+  REFLEX_TEST_TO_RUN_URL,
   REPEATABLE_TEXT_EXTENSION_CONFIG,
-} from 'utils';
-import { createOystehrClient, getAuth0Token } from '../../shared';
+} from 'utils/lib/types/data/in-house/in-house.constants';
+import { LabComponentValueSetConfig, QuantityRange, Validation } from 'utils/lib/types/data/in-house/in-house.types';
+import { getParticipant, sanitizeForId } from '../../ehr/lab/shared/in-house-labs';
+import { makeCptModifierExtension } from '../../shared/candid';
+import { getAuth0Token } from '../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../shared/helpers';
 import { testItems as baseTestItems } from '../data/base-in-house-lab-seed-data';
 
 const AD_CANONICAL_URL_BASE = 'https://ottehr.com/FHIR/InHouseLab/ActivityDefinition';
-
-const sanitizeForId = (str: string): string => {
-  /* eslint-disable-next-line  no-useless-escape */
-  return str.replace(/[ ()\/\\]/g, '');
-};
 
 const valueSetConfigDiff = (
   a: Set<LabComponentValueSetConfig>,
@@ -95,15 +107,16 @@ const makeQuantitativeDetails = (item: QuantityComponent): ObservationDefinition
   };
 };
 
-const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval => {
+const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval | undefined => {
   if (!item.normalRange) {
     throw new Error(`Cannot make QualifiedInterval for ${JSON.stringify(item)}`);
   }
+  if (!hasQuantityRange(item.normalRange)) return undefined;
   return {
     category: 'reference',
     range: {
-      low: item.normalRange.low !== undefined ? { value: item.normalRange.low } : undefined,
-      high: item.normalRange.high !== undefined ? { value: item.normalRange.high } : undefined,
+      low: { value: item.normalRange.low },
+      high: { value: item.normalRange.high },
     },
   };
 };
@@ -116,19 +129,92 @@ const makeObsDefExtension = (item: TestItemComponent): Extension[] => {
     valueString: display,
   };
   const extension: Extension[] = [displayExt];
-  if (item.display?.nullOption) {
+
+  if (item.dataType === 'string') {
+    // handle at least the string validation
+    if (item.display.validations) {
+      for (const [key, val] of Object.entries(item.display.validations)) {
+        if (key === 'format') {
+          extension.push({
+            url: OD_VALUE_VALIDATION_CONFIG.url,
+            valueCoding: {
+              system: OD_VALUE_VALIDATION_CONFIG.formatValidation.url,
+              code: val.value,
+              display: val.display,
+            },
+          });
+        }
+      }
+    }
+  } else if (item.display?.nullOption) {
     extension.push(IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG);
   }
 
   return extension;
 };
 
-const makeActivityDefinitionRepeatableExtension = (item: TestItem): Extension[] | undefined => {
+const makeRelatedArtifact = (item: TestItem): RelatedArtifact[] | undefined => {
+  const parentTestUrls: string[] = [];
+  item.components.forEach((component) => {
+    if (component.reflexLogic) {
+      if ('parentTestUrl' in component.reflexLogic) parentTestUrls.push(component.reflexLogic.parentTestUrl);
+    }
+  });
+  if (parentTestUrls.length === 0) return;
+
+  const artifacts: RelatedArtifact[] = [];
+  parentTestUrls.forEach((url) => {
+    const artifact: RelatedArtifact = {
+      resource: url,
+      type: 'depends-on',
+      display: REFLEX_ARTIFACT_DISPLAY,
+    };
+    artifacts.push(artifact);
+  });
+  return artifacts;
+};
+
+const makeActivityExtension = (item: TestItem): Extension[] | undefined => {
   const extension: Extension[] = [];
   if (item.repeatTest) {
     extension.push({
       url: REPEATABLE_TEXT_EXTENSION_CONFIG.url,
       valueString: REPEATABLE_TEXT_EXTENSION_CONFIG.valueString,
+    });
+  }
+  const reflexLogics: ReflexLogic[] = [];
+  item.components.forEach((component) => {
+    if (component.reflexLogic) {
+      if ('testToRun' in component.reflexLogic) reflexLogics.push(component.reflexLogic);
+    }
+  });
+  if (reflexLogics.length) {
+    reflexLogics.forEach((logic) => {
+      extension.push({
+        url: REFLEX_TEST_LOGIC_URL,
+        extension: [
+          {
+            url: REFLEX_TEST_TO_RUN_URL,
+            valueCanonical: logic.testToRun.testCanonicalUrl,
+          },
+          {
+            url: REFLEX_TEST_TO_RUN_NAME_URL,
+            valueString: logic.testToRun.testName,
+          },
+          {
+            url: REFLEX_TEST_ALERT_URL,
+            valueString: logic.triggerAlert,
+          },
+          {
+            url: REFLEX_TEST_CONDITION_URL,
+            valueExpression: {
+              description: logic.condition.description,
+              language: logic.condition.language,
+              expression: logic.condition.expression,
+            },
+          },
+        ],
+      });
     });
   }
 
@@ -153,11 +239,11 @@ const getComponentObservationDefinition = (
     )}-component-${item.dataType.toLowerCase()}-observationDef-id`,
     resourceType: 'ObservationDefinition',
     code: {
-      coding: [
-        ...item.loincCode.map((loincCode) => {
-          return { system: 'http://loinc.org', code: loincCode };
-        }),
-      ],
+      coding: item.loincCode.length
+        ? item.loincCode.map((loincCode) => {
+            return { system: LOINC_SYSTEM, code: loincCode };
+          })
+        : [DEFAULT_OBSERVATION_DEFINITION_CODING],
       text: componentName,
     },
     permittedDataType: [item.dataType],
@@ -213,16 +299,23 @@ const getComponentObservationDefinition = (
     }
 
     contained.push(validValueSet, abnormalValueSet, refRangeValueSet, obsDef);
-  } else {
+  } else if (item.dataType === 'Quantity') {
     if (!item.normalRange) {
       throw new Error(`No normalRange for quantity type component ${componentName} ${JSON.stringify(item)}`);
     }
 
     obsDef.quantitativeDetails = makeQuantitativeDetails(item);
-    obsDef.qualifiedInterval = [makeQualifiedInterval(item)];
+    const qualifiedInterval = makeQualifiedInterval(item);
+    if (qualifiedInterval) obsDef.qualifiedInterval = [qualifiedInterval];
     obsDef.extension = makeObsDefExtension(item);
     contained.push(obsDef);
+  } else if (item.dataType === 'string') {
+    obsDef.extension = makeObsDefExtension(item);
+    contained.push(obsDef);
+  } else {
+    throw new Error(`Got unrecognized component item: ${JSON.stringify(item)}`);
   }
+
   return {
     obsDef,
     contained,
@@ -264,8 +357,77 @@ const getUrlAndVersion = (
   const nameForUrl = item.name.split(' ').join('');
   const url = `${AD_CANONICAL_URL_BASE}/${nameForUrl}`;
   const curVersion = adUrlVersionMap[url];
-  const updatedVersion = curVersion ? parseInt(curVersion) + 1 : 1;
-  return { url, version: updatedVersion.toString() };
+  return { url, version: curVersion ? bumpPatchVersion(curVersion) : '1.0.0' };
+};
+
+// bumps the patch segment of a semver version; legacy integer versions (e.g. '3') are treated as '3.0.0'
+const bumpPatchVersion = (version: string): string => {
+  const [major = 0, minor = 0, patch = 0] = version.split('.').map((part) => parseInt(part, 10));
+  if ([major, minor, patch].some((part) => Number.isNaN(part))) {
+    throw new Error(`Cannot bump non-semver version: ${version}`);
+  }
+  return `${major}.${minor}.${patch + 1}`;
+};
+
+/**
+ * Builds the in-house lab ActivityDefinition resources from test-item definitions.
+ * Shared by the `make-in-house-test-items` loader (destructive re-sync) and the
+ * `recreate-in-house-labs` one-shot seed. Versions default to 1.0.0; pass a populated
+ * `adUrlVersionMap` (canonical url -> current version) to bump versions of tests
+ * that already exist.
+ */
+export const buildInHouseLabActivityDefinitions = (
+  testItems: TestItem[],
+  adUrlVersionMap: { [url: string]: string } = {}
+): ActivityDefinition[] => {
+  const activityDefinitions: ActivityDefinition[] = [];
+
+  for (const testItem of testItems) {
+    const { obsDefReferences, contained } = getObservationRequirement(testItem);
+
+    // this will default to version 1.0.0 at the onset which is fine, but if running in API mode, we need to figure out the current version and increment
+    const { url: activityDefUrl, version: activityDefVersion } = getUrlAndVersion(testItem, adUrlVersionMap);
+
+    const activityDef: ActivityDefinition = {
+      resourceType: 'ActivityDefinition',
+      status: 'active',
+      kind: 'ServiceRequest',
+      code: {
+        coding: [
+          {
+            system: IN_HOUSE_TEST_CODE_SYSTEM,
+            code: testItem.name,
+          },
+          ...testItem.cptCode.map((cptCode: CptCode) => {
+            return {
+              system: CODE_SYSTEM_CPT,
+              code: cptCode.code,
+              display: cptCode.display,
+              ...(cptCode.modifier ? { extension: [makeCptModifierExtension(cptCode.modifier)] } : {}),
+            };
+          }),
+          ...testItem.loincCode.map((code) => ({ system: LOINC_SYSTEM, code })),
+        ],
+      },
+      title: testItem.name,
+      name: testItem.name,
+      participant: getParticipant(testItem.methods, testItem.device),
+      // specimenRequirement -- nothing in the test requirements describes this
+      observationRequirement: obsDefReferences,
+      contained: contained,
+      url: activityDefUrl,
+      version: activityDefVersion,
+      meta: {
+        tag: [IN_HOUSE_TAG_DEFINITION, IN_HOUSE_LAB_LATEST_TAG_DEFINITION],
+      },
+      relatedArtifact: makeRelatedArtifact(testItem),
+      extension: makeActivityExtension(testItem),
+    };
+
+    activityDefinitions.push(activityDef);
+  }
+
+  return activityDefinitions;
 };
 
 async function loadData(filePath: string): Promise<TestItem[]> {
@@ -327,7 +489,7 @@ async function main(): Promise<void> {
 
   let envConfig: any;
   try {
-    envConfig = JSON.parse(fs.readFileSync(`.env/${ENV}.json`, 'utf8'));
+    envConfig = JSON.parse(fs.readFileSync(`../../config/.env/${ENV}.json`, 'utf8'));
   } catch (e) {
     console.error(`Unable to read env file. Error: ${JSON.stringify(e)}`);
     process.exit(3);
@@ -349,73 +511,12 @@ async function main(): Promise<void> {
 
   console.log(`Creating ActivityDefinitions on ${ENV} environment\n`);
 
-  const oystehrClient = createOystehrClient(token, envConfig);
+  const oystehrClient = createClinicalOystehrClient(token, envConfig);
 
   const requests: BatchInputRequest<ActivityDefinition>[] = [];
   const adUrlVersionMap: { [url: string]: string } = {};
 
-  const activityDefinitions: ActivityDefinition[] = [];
-
-  for (const testItem of testItems) {
-    const { obsDefReferences, contained } = getObservationRequirement(testItem);
-
-    // this will default to version 1 at the onset which is fine, but if running in API mode, we need to figure out the current version and increment
-    const { url: activityDefUrl, version: activityDefVersion } = getUrlAndVersion(testItem, adUrlVersionMap);
-
-    const activityDef: ActivityDefinition = {
-      resourceType: 'ActivityDefinition',
-      status: 'active',
-      kind: 'ServiceRequest',
-      code: {
-        coding: [
-          {
-            system: IN_HOUSE_TEST_CODE_SYSTEM,
-            code: testItem.name,
-          },
-          ...testItem.cptCode.map((cptCode: string) => {
-            return {
-              system: 'http://www.ama-assn.org/go/cpt',
-              code: cptCode,
-            };
-          }),
-        ],
-      },
-      title: testItem.name,
-      name: testItem.name,
-      participant: [
-        {
-          type: 'device',
-          role: {
-            coding: [
-              ...Object.entries(testItem.methods)
-                .filter((entry): entry is [string, { device: string }] => entry[1] !== undefined)
-                .map(([key, value]) => ({
-                  system: IN_HOUSE_PARTICIPANT_ROLE_SYSTEM,
-                  code: key,
-                  display: value.device,
-                })),
-            ],
-          },
-        },
-      ],
-      // specimenRequirement -- nothing in the test requirements describes this
-      observationRequirement: obsDefReferences,
-      contained: contained,
-      url: activityDefUrl,
-      version: activityDefVersion,
-      meta: {
-        tag: [
-          {
-            system: IN_HOUSE_TAG_DEFINITION.system,
-            code: IN_HOUSE_TAG_DEFINITION.code,
-          },
-        ],
-      },
-      extension: makeActivityDefinitionRepeatableExtension(testItem),
-    };
-
-    activityDefinitions.push(activityDef);
-  }
+  const activityDefinitions: ActivityDefinition[] = buildInHouseLabActivityDefinitions(testItems, adUrlVersionMap);
 
   console.log('ActivityDefinitions: ', JSON.stringify(activityDefinitions, undefined, 2));
 
@@ -489,26 +590,41 @@ async function main(): Promise<void> {
   console.error(`write mode not recognized: ${writeMode}`);
 }
 
-main().catch((error) => {
-  console.error('Script failed:', error);
-  process.exit(1);
-});
+// Only run as a CLI when this file is the entry point, so importing the shared
+// builder (e.g. from recreate-in-house-labs.ts) does not trigger the loader's CLI.
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main().catch((error) => {
+    console.error('Script failed:', error);
+    process.exit(1);
+  });
+}
 
 // types - there are separated types and seed object which is used for the creation script only:
-interface QuantityRange {
-  low: number;
-  high: number;
-  unit: string;
-  precision?: number;
-}
 interface TestItemMethods {
   manual?: { device: string };
   analyzer?: { device: string };
   machine?: { device: string };
 }
+
+interface ReflexLogic {
+  // you may want to generate the AD for the reflex test first to be sure they match
+  // these need to match the reflex test activity definition
+  testToRun: {
+    testName: string;
+    testCanonicalUrl: string;
+  };
+  // this what will be shown on the front end when conditions are met
+  triggerAlert: string;
+  condition: {
+    description: string; // human readable description of what is being evaluated, purely informational
+    language: typeof REFLEX_TEST_CONDITION_LANGUAGES.fhirPath; // the only language we are set up to handle at the moment, code changes are needed if we want to handle something else
+    expression: string; // should be something that fhirPath can accept
+  };
+}
 interface BaseComponent {
   componentName: string;
   loincCode: string[];
+  reflexLogic?: ReflexLogic | { parentTestUrl: string };
 }
 
 export interface CodeableConceptComponent extends BaseComponent {
@@ -531,13 +647,24 @@ interface QuantityComponent extends BaseComponent {
   };
 }
 
-type TestItemComponent = CodeableConceptComponent | QuantityComponent;
+// labs todo: may want to add units or a reference range in the future
+interface StringComponent extends BaseComponent {
+  dataType: 'string';
+  display: {
+    type: 'Free Text';
+    validations?: Validation;
+  };
+}
+
+type TestItemComponent = CodeableConceptComponent | QuantityComponent | StringComponent;
+
+type CptCode = { code: string; display: string; modifier?: { code: ProcedureModifier; display: string }[] };
 export interface TestItem {
   name: string;
   methods: TestItemMethods;
   method: string;
   device: string;
-  cptCode: string[];
+  cptCode: CptCode[];
   loincCode: string[];
   repeatTest: boolean;
   components: TestItemComponent[];

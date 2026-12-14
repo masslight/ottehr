@@ -18,13 +18,18 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridToolbarContainer, GridToolbarExport } from '@mui/x-data-grid-pro';
 import { Location } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { DailyPaymentsReportZambdaOutput, PaymentItem, PaymentMethodSummary } from 'utils';
-import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
+import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
+import type {
+  DailyPaymentsReportZambdaOutput,
+  PaymentItem,
+  PaymentMethodSummary,
+} from 'utils/lib/types/api/daily-payments-report.types';
 import { getDailyPaymentsReport } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import PageContainer from '../../layout/PageContainer';
@@ -37,6 +42,8 @@ export default function DailyPayments(): React.ReactElement {
   const [reportData, setReportData] = useState<DailyPaymentsReportZambdaOutput | null>(null);
   const [dateFilter, setDateFilter] = useState<string>('today');
   const [customDate, setCustomDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
+  const [customStartDate, setCustomStartDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
+  const [customEndDate, setCustomEndDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
   const [locations, setLocations] = useState<Location[]>([]);
   const [loadingLocations, setLoadingLocations] = useState<boolean>(true);
   const [selectedLocationId, setSelectedLocationId] = useState<string>('all');
@@ -72,47 +79,58 @@ export default function DailyPayments(): React.ReactElement {
     void fetchLocations();
   }, [oystehr]);
 
-  const getDateRange = useCallback((filter: string, selectedDate?: string): { start: string; end: string } => {
-    const now = DateTime.now().setZone('America/New_York');
+  const getDateRange = useCallback(
+    (filter: string, selectedDate?: string): { start: string; end: string } => {
+      const now = DateTime.now().setZone('America/New_York');
 
-    switch (filter) {
-      case 'today':
-        return {
-          start: now.startOf('day').toISO() ?? '',
-          end: now.endOf('day').toISO() ?? '',
-        };
-      case 'yesterday': {
-        const yesterday = now.minus({ days: 1 });
-        return {
-          start: yesterday.startOf('day').toISO() ?? '',
-          end: yesterday.endOf('day').toISO() ?? '',
-        };
+      switch (filter) {
+        case 'today':
+          return {
+            start: now.startOf('day').toISO() ?? '',
+            end: now.endOf('day').toISO() ?? '',
+          };
+        case 'yesterday': {
+          const yesterday = now.minus({ days: 1 });
+          return {
+            start: yesterday.startOf('day').toISO() ?? '',
+            end: yesterday.endOf('day').toISO() ?? '',
+          };
+        }
+        case 'last7days':
+          return {
+            start: now.minus({ days: 6 }).startOf('day').toISO() ?? '',
+            end: now.endOf('day').toISO() ?? '',
+          };
+        case 'last30days':
+          return {
+            start: now.minus({ days: 29 }).startOf('day').toISO() ?? '',
+            end: now.endOf('day').toISO() ?? '',
+          };
+        case 'custom': {
+          if (!selectedDate) return { start: '', end: '' };
+          const customDateTime = DateTime.fromISO(selectedDate).setZone('America/New_York');
+          return {
+            start: customDateTime.startOf('day').toISO() ?? '',
+            end: customDateTime.endOf('day').toISO() ?? '',
+          };
+        }
+        case 'customRange': {
+          const startDateTime = DateTime.fromISO(customStartDate).setZone('America/New_York');
+          const endDateTime = DateTime.fromISO(customEndDate).setZone('America/New_York');
+          return {
+            start: startDateTime.startOf('day').toISO() ?? '',
+            end: endDateTime.endOf('day').toISO() ?? '',
+          };
+        }
+        default:
+          return {
+            start: now.startOf('day').toISO() ?? '',
+            end: now.endOf('day').toISO() ?? '',
+          };
       }
-      case 'last7days':
-        return {
-          start: now.minus({ days: 6 }).startOf('day').toISO() ?? '',
-          end: now.endOf('day').toISO() ?? '',
-        };
-      case 'last30days':
-        return {
-          start: now.minus({ days: 29 }).startOf('day').toISO() ?? '',
-          end: now.endOf('day').toISO() ?? '',
-        };
-      case 'custom': {
-        if (!selectedDate) return { start: '', end: '' };
-        const customDateTime = DateTime.fromISO(selectedDate).setZone('America/New_York');
-        return {
-          start: customDateTime.startOf('day').toISO() ?? '',
-          end: customDateTime.endOf('day').toISO() ?? '',
-        };
-      }
-      default:
-        return {
-          start: now.startOf('day').toISO() ?? '',
-          end: now.endOf('day').toISO() ?? '',
-        };
-    }
-  }, []);
+    },
+    [customStartDate, customEndDate]
+  );
 
   const fetchReport = useCallback(
     async (filter: string): Promise<void> => {
@@ -215,21 +233,34 @@ export default function DailyPayments(): React.ReactElement {
   );
 
   useEffect(() => {
-    void fetchReport(dateFilter);
+    // Only auto-fetch for preset date filters (today, yesterday, etc.)
+    // Custom date/range selections require the user to click Refresh
+    if (dateFilter !== 'custom' && dateFilter !== 'customRange') {
+      void fetchReport(dateFilter);
+    }
   }, [dateFilter, fetchReport, customDate, selectedLocationId]);
 
   const handleDateFilterChange = (event: SelectChangeEvent<string>): void => {
     const newFilter = event.target.value;
     setDateFilter(newFilter);
-    void fetchReport(newFilter);
+    if (newFilter === 'custom' || newFilter === 'customRange') {
+      setReportData(null);
+    }
   };
 
   const handleCustomDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
     const newDate = event.target.value;
     setCustomDate(newDate);
-    if (dateFilter === 'custom') {
-      void fetchReport('custom');
-    }
+  };
+
+  const handleCustomStartDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    const newDate = event.target.value;
+    setCustomStartDate(newDate);
+  };
+
+  const handleCustomEndDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    const newDate = event.target.value;
+    setCustomEndDate(newDate);
   };
 
   const handleLocationFilterChange = (event: SelectChangeEvent<string>): void => {
@@ -256,6 +287,10 @@ export default function DailyPayments(): React.ReactElement {
         return 'Last 30 days';
       case 'custom':
         return `Custom date (${DateTime.fromISO(customDate).toFormat('MMM dd, yyyy')})`;
+      case 'customRange':
+        return `Custom range (${DateTime.fromISO(customStartDate).toFormat('MMM dd')} - ${DateTime.fromISO(
+          customEndDate
+        ).toFormat('MMM dd, yyyy')})`;
       default:
         return 'Today';
     }
@@ -275,24 +310,15 @@ export default function DailyPayments(): React.ReactElement {
     return payments;
   }, [reportData]);
 
-  // Custom toolbar component with export functionality
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'daily-payments-report' }} />
-      </GridToolbarContainer>
-    );
-  };
-
-  // DataGrid column definitions
-  const paymentColumns: GridColDef[] = [
+  // Table column definitions
+  const paymentColumns: DataTableColumn[] = [
     {
       field: 'createdDate',
       headerName: 'Date',
       width: 160,
-      valueFormatter: (params) => {
-        if (!params.value) return 'N/A';
-        return DateTime.fromISO(params.value as string).toFormat('MM/dd/yyyy HH:mm');
+      valueFormatter: (value?: string) => {
+        if (!value) return 'N/A';
+        return DateTime.fromISO(value).toFormat('MM/dd/yyyy HH:mm');
       },
     },
     {
@@ -301,7 +327,7 @@ export default function DailyPayments(): React.ReactElement {
       width: 120,
       align: 'right',
       headerAlign: 'right',
-      valueFormatter: (params) => formatCurrency(params.value as number),
+      valueFormatter: (value: number) => formatCurrency(value),
     },
     {
       field: 'paymentMethod',
@@ -342,6 +368,7 @@ export default function DailyPayments(): React.ReactElement {
               <MenuItem value="last7days">Last 7 days</MenuItem>
               <MenuItem value="last30days">Last 30 days</MenuItem>
               <MenuItem value="custom">Custom Date</MenuItem>
+              <MenuItem value="customRange">Custom Date Range</MenuItem>
             </Select>
           </FormControl>
 
@@ -356,6 +383,33 @@ export default function DailyPayments(): React.ReactElement {
                 shrink: true,
               }}
             />
+          )}
+
+          {dateFilter === 'customRange' && (
+            <>
+              <TextField
+                type="date"
+                size="small"
+                label="Start Date"
+                value={customStartDate}
+                onChange={handleCustomStartDateChange}
+                sx={{ minWidth: 160 }}
+                InputLabelProps={{
+                  shrink: true,
+                }}
+              />
+              <TextField
+                type="date"
+                size="small"
+                label="End Date"
+                value={customEndDate}
+                onChange={handleCustomEndDateChange}
+                sx={{ minWidth: 160 }}
+                InputLabelProps={{
+                  shrink: true,
+                }}
+              />
+            </>
           )}
 
           <FormControl size="small" sx={{ minWidth: 200 }}>
@@ -464,7 +518,8 @@ export default function DailyPayments(): React.ReactElement {
                 Individual Payments
               </Typography>
               <Box sx={{ height: 600, width: '100%', maxWidth: 800 }}>
-                <DataGridPro
+                <DataTable
+                  columnMenu
                   rows={allPayments}
                   columns={paymentColumns}
                   getRowId={(row) => row.id}
@@ -475,15 +530,12 @@ export default function DailyPayments(): React.ReactElement {
                       sortModel: [{ field: 'createdDate', sort: 'desc' }],
                     },
                   }}
-                  slots={{
-                    toolbar: CustomToolbar,
-                  }}
-                  disableRowSelectionOnClick
+                  toolbar={{ columns: true, filters: true, csvExport: { fileName: 'daily-payments-report' } }}
                   sx={{
-                    '& .MuiDataGrid-cell': {
+                    '& .DataTable-cell': {
                       borderBottom: '1px solid #f0f0f0',
                     },
-                    '& .MuiDataGrid-columnHeaders': {
+                    '& .DataTable-columnHeaders': {
                       backgroundColor: '#f5f5f5',
                       borderBottom: '2px solid #e0e0e0',
                     },

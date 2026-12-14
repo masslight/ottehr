@@ -16,7 +16,6 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGrid, GridColDef, GridToolbarContainer, GridToolbarExport } from '@mui/x-data-grid';
 import {
   BarElement,
   CategoryScale,
@@ -29,16 +28,23 @@ import {
   Tooltip,
 } from 'chart.js';
 import { DateTime } from 'luxon';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import pLimit from 'p-limit';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 import { useNavigate } from 'react-router-dom';
-import type { VisitsOverviewReportZambdaOutput } from 'utils';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
+import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
+import { mergeVisitsOverviewReports } from 'utils/lib/helpers/visits-overview-report';
+import type { VisitsOverviewReportZambdaOutput } from 'utils/lib/types/api/visits-overview-report.types';
 import { getVisitsOverviewReport } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import PageContainer from '../../layout/PageContainer';
 
 // Register ChartJS components
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Title, Tooltip, Legend);
+
+const MAX_CONCURRENT_BATCH_REQUESTS = 10;
 
 export default function VisitsOverview(): React.ReactElement {
   const navigate = useNavigate();
@@ -50,6 +56,7 @@ export default function VisitsOverview(): React.ReactElement {
   const [customDate, setCustomDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
   const [customStartDate, setCustomStartDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
   const [customEndDate, setCustomEndDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
+  const latestRequestId = useRef(0);
 
   const handleBack = (): void => {
     navigate('/reports');
@@ -57,7 +64,7 @@ export default function VisitsOverview(): React.ReactElement {
 
   const getDateRange = useCallback(
     (filter: string, selectedDate?: string): { start: string; end: string } => {
-      const now = DateTime.now().setZone('America/New_York');
+      const now = DateTime.now();
 
       switch (filter) {
         case 'today':
@@ -84,15 +91,15 @@ export default function VisitsOverview(): React.ReactElement {
           };
         case 'custom': {
           if (!selectedDate) return { start: '', end: '' };
-          const customDateTime = DateTime.fromISO(selectedDate).setZone('America/New_York');
+          const customDateTime = DateTime.fromISO(selectedDate);
           return {
             start: customDateTime.startOf('day').toISO() ?? '',
             end: customDateTime.endOf('day').toISO() ?? '',
           };
         }
         case 'customRange': {
-          const startDateTime = DateTime.fromISO(customStartDate).setZone('America/New_York');
-          const endDateTime = DateTime.fromISO(customEndDate).setZone('America/New_York');
+          const startDateTime = DateTime.fromISO(customStartDate);
+          const endDateTime = DateTime.fromISO(customEndDate);
           return {
             start: startDateTime.startOf('day').toISO() ?? '',
             end: endDateTime.endOf('day').toISO() ?? '',
@@ -110,8 +117,12 @@ export default function VisitsOverview(): React.ReactElement {
 
   const fetchReport = useCallback(
     async (filter: string): Promise<void> => {
+      const requestId = ++latestRequestId.current;
       setLoading(true);
       setError(null);
+      setReportData(null);
+
+      const limit = pLimit(MAX_CONCURRENT_BATCH_REQUESTS);
 
       try {
         const { start, end } = getDateRange(filter, customDate);
@@ -119,53 +130,62 @@ export default function VisitsOverview(): React.ReactElement {
           throw new Error('Oystehr client not available');
         }
 
-        const response = await getVisitsOverviewReport(oystehrZambda, {
-          dateRange: { start, end },
-        });
+        const splitBatches = splitDateRangeIntoBatches(start, end, DEFAULT_BATCH_DAYS);
+        const batches = splitBatches.length > 0 ? splitBatches : [{ start, end }];
 
-        setReportData(response);
+        if (batches.length > 1) {
+          console.log(`Splitting date range into ${batches.length} batches of up to ${DEFAULT_BATCH_DAYS} days each`);
+        }
+
+        const batchResponses = await Promise.all(
+          batches.map((batch) => limit(() => getVisitsOverviewReport(oystehrZambda, { dateRange: batch })))
+        );
+
+        if (requestId !== latestRequestId.current) return;
+        setReportData(mergeVisitsOverviewReports(batchResponses, { start, end }));
       } catch (err) {
+        limit.clearQueue();
+        if (requestId !== latestRequestId.current) return;
         console.error('Error fetching visits overview report:', err);
         setError('Failed to load visits overview report. Please try again.');
       } finally {
-        setLoading(false);
+        if (requestId === latestRequestId.current) {
+          setLoading(false);
+        }
       }
     },
     [getDateRange, oystehrZambda, customDate]
   );
 
   useEffect(() => {
-    void fetchReport(dateFilter);
+    // Only auto-fetch for preset date filters (today, yesterday, etc.)
+    // Custom date/range selections require the user to click Refresh
+    if (dateFilter !== 'custom' && dateFilter !== 'customRange') {
+      void fetchReport(dateFilter);
+    }
   }, [dateFilter, fetchReport]);
 
   const handleDateFilterChange = (event: SelectChangeEvent<string>): void => {
     const newFilter = event.target.value;
     setDateFilter(newFilter);
-    void fetchReport(newFilter);
+    if (newFilter === 'custom' || newFilter === 'customRange') {
+      setReportData(null);
+    }
   };
 
   const handleCustomDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
     const newDate = event.target.value;
     setCustomDate(newDate);
-    if (dateFilter === 'custom') {
-      void fetchReport('custom');
-    }
   };
 
   const handleCustomStartDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
     const newDate = event.target.value;
     setCustomStartDate(newDate);
-    if (dateFilter === 'customRange') {
-      void fetchReport('customRange');
-    }
   };
 
   const handleCustomEndDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
     const newDate = event.target.value;
     setCustomEndDate(newDate);
-    if (dateFilter === 'customRange') {
-      void fetchReport('customRange');
-    }
   };
 
   const getDateRangeLabel = useCallback(
@@ -321,16 +341,7 @@ export default function VisitsOverview(): React.ReactElement {
     [dateFilter, getDateRangeLabel]
   );
 
-  // Custom toolbar component with export functionality
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'visits-by-provider-report' }} />
-      </GridToolbarContainer>
-    );
-  };
-
-  const practitionerColumns: GridColDef[] = useMemo(
+  const practitionerColumns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'practitionerName',
@@ -379,6 +390,58 @@ export default function VisitsOverview(): React.ReactElement {
       inPerson: practitioner.inPerson,
       telemed: practitioner.telemed,
       total: practitioner.total,
+    }));
+  }, [reportData]);
+
+  const visitsByTypeColumns: DataTableColumn[] = useMemo(
+    () => [
+      {
+        field: 'location',
+        headerName: 'Location',
+        width: 200,
+        sortable: true,
+      },
+      {
+        field: 'serviceCategory',
+        headerName: 'Service Category',
+        width: 150,
+        sortable: true,
+      },
+      {
+        field: 'inPerson',
+        headerName: 'In-Person',
+        width: 120,
+        sortable: true,
+        type: 'number',
+      },
+      {
+        field: 'telemed',
+        headerName: 'Telemed',
+        width: 120,
+        sortable: true,
+        type: 'number',
+      },
+      {
+        field: 'total',
+        headerName: 'Total',
+        width: 100,
+        sortable: true,
+        type: 'number',
+      },
+    ],
+    []
+  );
+
+  const visitsByTypeRows = useMemo(() => {
+    if (!reportData?.visitsByTypeCount) return [];
+
+    return reportData.visitsByTypeCount.map((row) => ({
+      id: `${row.locationId}-${row.serviceCategory}`,
+      location: row.locationName,
+      serviceCategory: row.serviceCategory,
+      inPerson: row.inPerson,
+      telemed: row.telemed,
+      total: row.total,
     }));
   }, [reportData]);
 
@@ -549,7 +612,8 @@ export default function VisitsOverview(): React.ReactElement {
                     Visits by Provider
                   </Typography>
                   <Box sx={{ height: 400, width: '100%' }}>
-                    <DataGrid
+                    <DataTable
+                      columnMenu
                       rows={practitionerRows}
                       columns={practitionerColumns}
                       initialState={{
@@ -561,16 +625,49 @@ export default function VisitsOverview(): React.ReactElement {
                         },
                       }}
                       pageSizeOptions={[5, 10, 25]}
-                      slots={{
-                        toolbar: CustomToolbar,
-                      }}
-                      disableRowSelectionOnClick
+                      toolbar={{ columns: true, filters: true, csvExport: { fileName: 'visits-by-provider-report' } }}
                       sx={{
-                        '& .MuiDataGrid-cell': {
+                        '& .DataTable-cell': {
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                         },
-                        '& .MuiDataGrid-columnHeaderTitle': {
+                        '& .DataTable-columnHeaderTitle': {
+                          fontWeight: 600,
+                        },
+                      }}
+                    />
+                  </Box>
+                </CardContent>
+              </Card>
+            )}
+
+            {visitsByTypeRows.length > 0 && (
+              <Card sx={{ mb: 4 }}>
+                <CardContent>
+                  <Typography variant="h6" sx={{ mb: 3 }}>
+                    Visits by Type
+                  </Typography>
+                  <Box sx={{ height: 400, width: '100%' }}>
+                    <DataTable
+                      columnMenu
+                      rows={visitsByTypeRows}
+                      columns={visitsByTypeColumns}
+                      initialState={{
+                        pagination: {
+                          paginationModel: { pageSize: 10 },
+                        },
+                        sorting: {
+                          sortModel: [{ field: 'total', sort: 'desc' }],
+                        },
+                      }}
+                      pageSizeOptions={[5, 10, 25]}
+                      toolbar={{ columns: true, filters: true, csvExport: { fileName: 'visits-by-provider-report' } }}
+                      sx={{
+                        '& .DataTable-cell': {
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        },
+                        '& .DataTable-columnHeaderTitle': {
                           fontWeight: 600,
                         },
                       }}

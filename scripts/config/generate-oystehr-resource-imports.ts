@@ -15,6 +15,7 @@ import {
 } from 'fhir/r4b';
 import { SpecFile } from '../../packages/spec/src/schema';
 import { Schema20250925, Spec20250925 } from '../../packages/spec/src/schema-20250925';
+import { createClinicalOystehrClient } from '../../packages/zambdas/src/shared/helpers';
 
 interface GenerateResourcesArgs {
   configDir: string;
@@ -29,7 +30,7 @@ const zambdasDirPath = path.resolve(__dirname, '../../packages/zambdas');
 
 async function generate(input: GenerateResourcesArgs): Promise<void> {
   const { configDir, env, projectId, accessToken } = input;
-  const varFile = path.resolve(__dirname, `../../packages/zambdas/.env/${env}.json`);
+  const varFile = path.resolve(__dirname, `../../config/.env/${env}.json`);
   await generateOystehrResourceImports({ configDir: `${configDir}/oystehr`, varFile, projectId, accessToken });
 }
 
@@ -60,13 +61,18 @@ async function generateOystehrResourceImports(input: {
   // Read all spec files from the config directory
   const specFiles = await fs.readdir(configDir, { withFileTypes: true });
   const jsonSpecFiles = specFiles
-    .filter((file) => file.isFile() && file.name.endsWith('.json'))
+    .filter((file) => file.name.endsWith('.json'))
     .map((file) => path.join(configDir, file.name));
 
   const specs: SpecFile[] = await Promise.all(
     jsonSpecFiles.map(async (file) => {
       const content = await fs.readFile(file, 'utf-8');
-      return { path: file, spec: JSON.parse(content) as { [key: string]: unknown } };
+      try {
+        const jsonContent = JSON.parse(content) as { [key: string]: unknown };
+        return { path: file, spec: jsonContent };
+      } catch (err) {
+        throw new Error(`Error parsing JSON file ${file}: ${err}`);
+      }
     })
   );
 
@@ -81,15 +87,23 @@ async function generateOystehrResourceImports(input: {
     throw new Error('All spec files must have the same schema version.');
   }
 
-  const vars = JSON.parse(await fs.readFile(varFile, 'utf-8'));
+  let vars: any;
+  try {
+    vars = JSON.parse(await fs.readFile(varFile, 'utf-8'));
+  } catch (err) {
+    throw new Error(`Error parsing variable file ${varFile}: ${err}`);
+  }
   if (!isObject(vars)) {
     throw new Error(`Variable file ${varFile} is not a valid JSON map.`);
   }
 
-  const oystehr = new Oystehr({
+  const oystehr = createClinicalOystehrClient(
     accessToken,
-    projectId,
-  });
+    {},
+    {
+      projectId,
+    }
+  );
 
   const { $ } = await import('execa');
   const execaOpts: Options = {

@@ -1,13 +1,18 @@
 import { Page, test } from '@playwright/test';
+import { Appointment, Slot } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { waitForResponseWithData } from 'test-utils';
-import { unpackFhirResponse } from 'utils';
-import { CreateAppointmentResponse } from 'utils/lib/types/api/prebook-create-appointment';
+import { addProcessIdMetaTagToAppointment } from 'test-utils/lib/e2e/clean-appointment';
+import { waitForResponseWithData } from 'test-utils/lib/e2e/response-utils';
+import { getReasonForVisitOptionsForServiceCategory } from 'utils/lib/config-helpers/booking';
+import { unpackFhirResponse } from 'utils/lib/fhir/helpers';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
+import { CreateAppointmentResponse } from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
 import { ENV_LOCATION_NAME } from '../../e2e-utils/resource/constants';
 import {
   PATIENT_BIRTH_DATE_LONG,
   PATIENT_BIRTH_DATE_SHORT,
-  PATIENT_EMAIL,
+  // PATIENT_EMAIL,
   PATIENT_FIRST_NAME,
   PATIENT_LAST_NAME,
   PATIENT_PHONE_NUMBER,
@@ -18,11 +23,12 @@ import { expectAddPatientPage } from '../page/AddPatientPage';
 import { expectVisitsPage } from '../page/VisitsPage';
 
 const PATIENT_PREFILL_NAME = PATIENT_FIRST_NAME + ' ' + PATIENT_LAST_NAME;
+const RUN_SUFFIX = DateTime.now().toMillis().toString(36);
 
 // todo: remove hardcoded values, use constants from resource-handler
-const NEW_PATIENT_1_LAST_NAME = 'new_1' + PATIENT_LAST_NAME;
-const NEW_PATIENT_2_LAST_NAME = 'new_2' + PATIENT_LAST_NAME;
-const NEW_PATIENT_3_LAST_NAME = 'new_3' + PATIENT_LAST_NAME;
+const NEW_PATIENT_1_LAST_NAME = `new_1_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
+const NEW_PATIENT_2_LAST_NAME = `new_2_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
+const NEW_PATIENT_3_LAST_NAME = `new_3_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
 const PATIENT_INPUT_GENDER = 'Male';
 
 const VISIT_TYPES = {
@@ -31,12 +37,31 @@ const VISIT_TYPES = {
   POST_TELEMED: 'Post Telemed lab Only',
 };
 
+// Which visit types the EHR "Add Visit" dropdown actually offers is per-instance config
+// (BOOKING_CONFIG.ehrBookingOptions). Some instances are walk-in only, so a test that selects a
+// visit type the instance doesn't offer can never pass. Skip such a test rather than fail it.
+const offeredVisitTypeLabels = new Set(BOOKING_CONFIG.ehrBookingOptions.map((option) => option.label));
+
 const PROCESS_ID = `addPatientPage.spec.ts-${DateTime.now().toMillis()}`;
 
 const resourceHandler = new ResourceHandler(PROCESS_ID);
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/visits/add');
+  page.on('response', async (response) => {
+    if (response.url().includes('/create-appointment/')) {
+      const { appointmentId } = chooseJson(await response.json()) as CreateAppointmentResponse;
+      const oystehr = await ResourceHandler.getOystehr();
+      const appointment = await oystehr.fhir.get<Appointment>({
+        resourceType: 'Appointment',
+        id: appointmentId,
+      });
+      await oystehr.fhir.update(addProcessIdMetaTagToAppointment(appointment, PROCESS_ID));
+    }
+  });
+});
+test.afterAll(async () => {
+  await resourceHandler.cleanupResources();
 });
 
 // Note: Simple validation tests have been migrated to component tests
@@ -50,6 +75,10 @@ test.describe('For new patient', () => {
       tag: '@skipOnIntegration',
     },
     async ({ page }) => {
+      test.skip(
+        !offeredVisitTypeLabels.has(VISIT_TYPES.WALK_IN),
+        'Walk-in in-person visits are not offered by this instance'
+      );
       const { appointmentId } = await createAppointment(page, VISIT_TYPES.WALK_IN, false, NEW_PATIENT_1_LAST_NAME);
 
       const visitsPage = await expectVisitsPage(page);
@@ -60,7 +89,11 @@ test.describe('For new patient', () => {
   );
 
   test('Add pre-book visit for new patient', async ({ page }) => {
-    const { appointmentId, slotTime } = await createAppointment(
+    test.skip(
+      !offeredVisitTypeLabels.has(VISIT_TYPES.PRE_BOOK),
+      'Pre-booked in-person visits are not offered by this instance'
+    );
+    const { appointmentId, appointmentStart } = await createAppointment(
       page,
       VISIT_TYPES.PRE_BOOK,
       false,
@@ -69,8 +102,11 @@ test.describe('For new patient', () => {
 
     const visitsPage = await expectVisitsPage(page);
     await visitsPage.selectLocation(ENV_LOCATION_NAME!);
+    // The first available slot is often on another day than the board's default: after closing it
+    // rolls to tomorrow, and from 8 PM New York time it is already tomorrow for a UTC browser.
+    await visitsPage.selectDateOf(appointmentStart);
     await visitsPage.clickPrebookedTab();
-    await visitsPage.verifyVisitPresent(appointmentId, slotTime);
+    await visitsPage.verifyVisitPresent(appointmentId);
   });
 
   test.skip('Add post-telemed visit for new patient', { tag: '@flaky' }, async ({ page }) => {
@@ -137,11 +173,17 @@ async function createAppointment(
   visitType: (typeof VISIT_TYPES)[keyof typeof VISIT_TYPES],
   existingPatient = false,
   lastName?: string
-): Promise<{ appointmentId: string; slotTime: string | undefined }> {
+): Promise<{ appointmentId: string; slotTime: string | undefined; appointmentStart: string }> {
   const addPatientPage = await expectAddPatientPage(page);
+  await addPatientPage.selectVisitType(visitType);
+  await addPatientPage.selectServiceCategory(BOOKING_CONFIG.serviceCategories[0].category.display);
+  const serviceCategoryCode = BOOKING_CONFIG.serviceCategories[0].category.code;
   await addPatientPage.selectOffice(ENV_LOCATION_NAME!);
   await addPatientPage.enterMobilePhone(PATIENT_PHONE_NUMBER);
   await addPatientPage.clickSearchForPatientsButton();
+
+  const reasonForVisitOptions = getReasonForVisitOptionsForServiceCategory(serviceCategoryCode);
+  const reasonForVisit = reasonForVisitOptions[0]?.label || PATIENT_REASON_FOR_VISIT;
 
   if (existingPatient) {
     await addPatientPage.selectExistingPatient(PATIENT_PREFILL_NAME);
@@ -150,29 +192,32 @@ async function createAppointment(
     await addPatientPage.verifyPrefilledPatientName(PATIENT_PREFILL_NAME);
     await addPatientPage.verifyPrefilledPatientBirthday(PATIENT_BIRTH_DATE_LONG);
     await addPatientPage.verifyPrefilledPatientBirthSex(PATIENT_INPUT_GENDER);
-    await addPatientPage.verifyPrefilledPatientEmail(PATIENT_EMAIL);
-    await addPatientPage.selectReasonForVisit(PATIENT_REASON_FOR_VISIT);
+    // await addPatientPage.verifyPrefilledPatientEmail(PATIENT_EMAIL); // this has been removed
+    await addPatientPage.selectReasonForVisit(reasonForVisit);
   } else {
     await addPatientPage.clickPatientNotFoundButton();
     await addPatientPage.enterFirstName(PATIENT_FIRST_NAME);
     await addPatientPage.enterLastName(lastName || '');
     await addPatientPage.enterDateOfBirth(PATIENT_BIRTH_DATE_SHORT);
     await addPatientPage.selectSexAtBirth(PATIENT_INPUT_GENDER);
-    await addPatientPage.selectReasonForVisit(PATIENT_REASON_FOR_VISIT);
+    await addPatientPage.selectReasonForVisit(reasonForVisit);
   }
 
   let slotTime: string | undefined;
-  await addPatientPage.selectVisitType(visitType);
   if (visitType !== VISIT_TYPES.WALK_IN) {
-    slotTime = await addPatientPage.selectFirstAvailableSlot();
+    const slot = await addPatientPage.selectFirstAvailableSlot();
+    slotTime = slot.time;
   }
 
+  const slotCreationResponse = waitForResponseWithData(page, /\/create-slot\//);
   const appointmentCreationResponse = waitForResponseWithData(page, /\/create-appointment\//);
   await addPatientPage.clickAddButton();
+  const slot = await unpackFhirResponse<Slot>(await slotCreationResponse);
   const response = await unpackFhirResponse<CreateAppointmentResponse>(await appointmentCreationResponse);
 
   if (!response.appointmentId) {
     throw new Error('Appointment ID should be present in the response');
   }
-  return { appointmentId: response.appointmentId, slotTime };
+
+  return { appointmentId: response.appointmentId, slotTime, appointmentStart: slot.start };
 }

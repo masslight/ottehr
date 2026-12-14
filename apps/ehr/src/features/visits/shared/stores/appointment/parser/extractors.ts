@@ -9,7 +9,9 @@ import {
   Patient,
   QuestionnaireResponse,
 } from 'fhir/r4b';
-import { getPaymentVariantFromEncounter, getQuestionnaireResponseByLinkId, isLocationVirtual } from 'utils';
+import { getPaymentVariantFromEncounter } from 'utils/lib/fhir/encounter';
+import { isLocationInPerson, isLocationVirtual } from 'utils/lib/fhir/location';
+import { getQuestionnaireResponseByLinkId } from 'utils/lib/helpers/paperwork/paperwork-response';
 import { WEIGHT_EXTENSION_URL, WEIGHT_LAST_UPDATED_EXTENSION_URL } from './constants';
 import {
   AppointmentValues,
@@ -192,8 +194,17 @@ export const extractUrlsFromAppointmentData = (resourceBundle: FhirResource[], d
     );
 };
 
+const findMainAppointment = (appointments: Appointment[], encounters: Encounter[]): Appointment | undefined => {
+  return (
+    appointments.find((apt) =>
+      encounters.some((enc) => !enc.partOf && enc.appointment?.some((ref) => ref.reference === `Appointment/${apt.id}`))
+    ) ?? appointments[0]
+  );
+};
+
 export const getResources = (
-  resourceBundle: FhirResource[] | null
+  resourceBundle: FhirResource[] | null,
+  context?: { appointmentId?: string; encounterId?: string }
 ): Partial<{
   appointment: Appointment;
   patient: Patient;
@@ -208,16 +219,35 @@ export const getResources = (
     resourceBundle.filter((resource: FhirResource) => resource.resourceType === resourceType) as T[] | undefined;
 
   const locations = findResources<Location>('Location');
+  const appointments = findResources<Appointment>('Appointment') ?? [];
+  const encounters = findResources<Encounter>('Encounter') ?? [];
+  const questionnaireResponses = findResources<QuestionnaireResponse>('QuestionnaireResponse') ?? [];
   const virtualLocation = locations?.find(isLocationVirtual);
-  const physicalLocation = locations?.find((location) => !isLocationVirtual(location));
+  // A dual-mode Location (virtual AND in-person) must still resolve as the
+  // physical location — using `isLocationInPerson` rather than `!isLocationVirtual`
+  // keeps it from vanishing here on in-person visits.
+  const physicalLocation = locations?.find((location) => isLocationInPerson(location));
+  const appointment = context?.appointmentId
+    ? appointments.find((resource) => resource.id === context.appointmentId)
+    : findMainAppointment(appointments, encounters);
+  const encounter = context?.encounterId
+    ? encounters.find((resource) => resource.id === context.encounterId)
+    : encounters.find(
+        (resource) =>
+          !resource.partOf &&
+          resource.appointment?.some((appointmentRef) => appointmentRef.reference === `Appointment/${appointment?.id}`)
+      ) ?? encounters.find((resource) => !resource.partOf);
+  const questionnaireResponse =
+    questionnaireResponses.find((resource) => resource.encounter?.reference === `Encounter/${encounter?.id}`) ??
+    questionnaireResponses[0];
 
   return {
-    appointment: findResources<Appointment>('Appointment')?.[0],
+    appointment,
     patient: findResources<Patient>('Patient')?.[0],
     location: physicalLocation,
     locationVirtual: virtualLocation,
-    encounter: findResources<Encounter>('Encounter')?.find((encounter) => !encounter.partOf),
-    questionnaireResponse: findResources<QuestionnaireResponse>('QuestionnaireResponse')?.[0],
+    encounter,
+    questionnaireResponse,
   };
 };
 

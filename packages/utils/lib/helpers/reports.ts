@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
  * The default number of days per batch when splitting date ranges
  * to prevent backend responses from exceeding size limits
  */
-export const DEFAULT_BATCH_DAYS = 5;
+export const DEFAULT_BATCH_DAYS = 1;
 
 /**
  * Splits a date range into batches of maximum days each.
@@ -33,7 +33,6 @@ export function splitDateRangeIntoBatches(
   let currentStart = startDate;
 
   while (currentStart < endDate) {
-    // Calculate the end of the current batch (maxDays from start, or the final end date)
     const currentEnd = DateTime.min(currentStart.plus({ days: maxDays }).minus({ milliseconds: 1 }), endDate);
 
     batches.push({
@@ -41,7 +40,6 @@ export function splitDateRangeIntoBatches(
       end: currentEnd.toISO() ?? '',
     });
 
-    // Move to the next batch
     currentStart = currentEnd.plus({ milliseconds: 1 });
   }
 

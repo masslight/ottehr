@@ -1,18 +1,35 @@
 import { Patient } from 'fhir/r4b';
-import { DateTime } from 'luxon';
-import { Option } from 'src/components/input/Option';
-import { DOB_DATE_FORMAT, getFullName, IN_HOUSE_LAB_TASK, LAB_ORDER_TASK, MANUAL_TASK } from 'utils';
+import { getFullName } from 'utils/lib/fhir/patient';
+import { DME_TASK } from 'utils/lib/types/api/dme.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
+import { IN_HOUSE_LAB_TASK } from 'utils/lib/types/data/in-house/in-house.constants';
+import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
+import {
+  ERX_TASK,
+  FAX_TASK,
+  MANUAL_TASK,
+  PATIENT_REQUEST_TASK,
+  RADIOLOGY_TASK,
+} from 'utils/lib/types/data/tasks/types';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
+import { useDmeOrders } from '../dme/dme.queries';
 import { usePatientLabOrders } from '../external-labs/components/labs-orders/usePatientLabOrders';
 import { useInHouseLabOrders } from '../in-house-labs/components/orders/useInHouseLabOrders';
 import { useGetNursingOrders } from '../nursing-orders/components/orders/useNursingOrders';
 import { usePatientRadiologyOrders } from '../radiology/components/usePatientRadiologyOrders';
+import { useGetImmunizationOrders } from '../visits/in-person/hooks/useImmunization';
+import { useChartData } from '../visits/shared/hooks/useChartData';
 import { useGetMedicationOrders } from '../visits/shared/stores/appointment/appointment.queries';
-import { useChartData } from '../visits/shared/stores/appointment/appointment.store';
 
 export const TASK_CATEGORY_LABEL: Record<string, string> = {
   [LAB_ORDER_TASK.category]: 'External Lab',
   [IN_HOUSE_LAB_TASK.category]: 'In-house Lab',
+  [RADIOLOGY_TASK.category]: 'Radiology',
+  [ERX_TASK.category]: 'eRX',
+  [DME_TASK.category]: 'DME',
+  [MANUAL_TASK.category.dme]: 'DME',
   [MANUAL_TASK.category.externalLab]: 'External Lab',
+  [MANUAL_TASK.category.immunization]: 'Immunization',
   [MANUAL_TASK.category.inHouseLab]: 'In-house Lab',
   [MANUAL_TASK.category.inHouseMedications]: 'In-House Medications',
   [MANUAL_TASK.category.nursingOrders]: 'Nursing Orders',
@@ -23,39 +40,55 @@ export const TASK_CATEGORY_LABEL: Record<string, string> = {
   [MANUAL_TASK.category.charting]: 'Charting',
   [MANUAL_TASK.category.coding]: 'Coding',
   [MANUAL_TASK.category.billing]: 'Billing',
+  [FAX_TASK.category]: 'Fax',
+  [REFERRAL_TASK.category]: 'Referrals',
+  [PATIENT_REQUEST_TASK.category]: 'Patient Request',
   [MANUAL_TASK.category.other]: 'Other',
 };
 
-export function useInHouseLabOrdersOptions(encounterId: string): {
+export interface Order {
+  id: string;
+  label: string;
+}
+
+export function useInHouseLabOrdersOptions(
+  encounterId: string,
+  refreshKey?: number
+): {
   inHouseLabOrdersLoading: boolean;
-  inHouseLabOrdersOptions: Option[];
+  inHouseLabOrdersOptions: Order[];
 } {
   const { labOrders, loading } = useInHouseLabOrders({
     searchBy: {
       field: 'encounterId',
       value: encounterId,
     },
+    refreshKey,
   });
   return {
     inHouseLabOrdersLoading: loading,
     inHouseLabOrdersOptions: labOrders.map((order) => {
       return {
+        id: order.serviceRequestId,
         label: order.testItemName,
-        value: order.serviceRequestId,
       };
     }),
   };
 }
 
-export function useExternalLabOrdersOptions(encounterId: string): {
+export function useExternalLabOrdersOptions(
+  encounterId: string,
+  refreshKey?: number
+): {
   externalLabOrdersLoading: boolean;
-  externalLabOrdersOptions: Option[];
+  externalLabOrdersOptions: Order[];
 } {
   const { groupedLabOrdersForChartTable, loading } = usePatientLabOrders({
     searchBy: {
       field: 'encounterId',
       value: encounterId,
     },
+    refreshKey,
   });
   return {
     externalLabOrdersLoading: loading,
@@ -66,44 +99,52 @@ export function useExternalLabOrdersOptions(encounterId: string): {
       .flatMap((orderBundle) => orderBundle.orders)
       .map((order) => {
         return {
+          id: 'drCentricResultType' in order ? order.resultsDetails?.[0].diagnosticReportId : order.serviceRequestId,
           label: order.testItem,
-          value: 'drCentricResultType' in order ? order.resultsDetails?.[0].diagnosticReportId : order.serviceRequestId,
         };
       }),
   };
 }
 
-export function useNursingOrdersOptions(encounterId: string): {
+export function useNursingOrdersOptions(
+  encounterId: string,
+  refreshKey?: number
+): {
   nursingOrdersLoading: boolean;
-  nursingOrdersOptions: Option[];
+  nursingOrdersOptions: Order[];
 } {
   const { nursingOrders, loading } = useGetNursingOrders({
     searchBy: { field: 'encounterId', value: encounterId },
+    refreshKey,
   });
   return {
     nursingOrdersLoading: loading,
     nursingOrdersOptions: nursingOrders.map((order) => {
       return {
+        id: order.serviceRequestId,
         label: order.note,
-        value: order.serviceRequestId,
       };
     }),
   };
 }
 
-export function useRadiologyOrdersOptions(encounterId: string): {
+export function useRadiologyOrdersOptions(
+  encounterId: string,
+  refreshKey?: number
+): {
   radiologyOrdersLoading: boolean;
-  radiologyOrdersOptions: Option[];
+  radiologyOrdersOptions: Order[];
 } {
   const { orders, loading } = usePatientRadiologyOrders({
     encounterIds: encounterId,
+    refreshKey,
   });
   return {
     radiologyOrdersLoading: loading,
     radiologyOrdersOptions: orders.map((order) => {
       return {
+        id: order.serviceRequestId,
         label: order.studyType,
-        value: order.serviceRequestId,
       };
     }),
   };
@@ -111,15 +152,15 @@ export function useRadiologyOrdersOptions(encounterId: string): {
 
 export function useProceduresOptions(encounterId: string): {
   proceduresLoading: boolean;
-  proceduresOptions: Option[];
+  proceduresOptions: Order[];
 } {
   const { chartData, isLoading } = useChartData({ encounterId });
   return {
     proceduresLoading: isLoading,
     proceduresOptions: (chartData?.procedures ?? []).map((procedure) => {
       return {
+        id: procedure.resourceId ?? '',
         label: procedure.procedureType ?? '',
-        value: procedure.resourceId ?? '',
       };
     }),
   };
@@ -127,7 +168,7 @@ export function useProceduresOptions(encounterId: string): {
 
 export function useInHouseMedicationsOptions(encounterId: string): {
   inHouseMedicationsLoading: boolean;
-  inHouseMedicationsOptions: Option[];
+  inHouseMedicationsOptions: Order[];
 } {
   const { data, isLoading } = useGetMedicationOrders({
     field: 'encounterId',
@@ -137,16 +178,48 @@ export function useInHouseMedicationsOptions(encounterId: string): {
     inHouseMedicationsLoading: isLoading,
     inHouseMedicationsOptions: (data?.orders ?? []).map((order) => {
       return {
+        id: order.id ?? '',
         label: order.medicationName,
-        value: order.id ?? '',
+      };
+    }),
+  };
+}
+
+export function useImmunizationOrdersOptions(encounterId: string): {
+  immunizationOrdersLoading: boolean;
+  immunizationOrdersOptions: Order[];
+} {
+  const { data, isLoading } = useGetImmunizationOrders({ encounterIds: encounterId ? [encounterId] : undefined });
+  return {
+    immunizationOrdersLoading: isLoading,
+    immunizationOrdersOptions: (data?.orders ?? [])
+      .filter((order) => order.status !== 'cancelled')
+      .map((order) => {
+        return {
+          id: order.id,
+          label: order.details.medication.name,
+        };
+      }),
+  };
+}
+
+export function useDmeOrdersOptions(encounterId: string): {
+  dmeOrdersLoading: boolean;
+  dmeOrdersOptions: Order[];
+} {
+  const { data, isLoading } = useDmeOrders(encounterId);
+  return {
+    dmeOrdersLoading: isLoading,
+    dmeOrdersOptions: (data ?? []).map((order) => {
+      return {
+        id: order.id,
+        label: order.itemName,
       };
     }),
   };
 }
 
 export function getPatientLabel(patient: Patient): string {
-  return (
-    getFullName(patient) +
-    (patient.birthDate ? ` (${DateTime.fromISO(patient.birthDate).toFormat(DOB_DATE_FORMAT)})` : '')
-  );
+  const birthDate = formatDateForDisplay(patient.birthDate);
+  return getFullName(patient) + (birthDate ? ` (${birthDate})` : '');
 }

@@ -1,152 +1,60 @@
-import { Box, Grid, Typography } from '@mui/material';
-import { enqueueSnackbar } from 'notistack';
-import React, { ChangeEvent, JSX, useCallback, useState } from 'react';
+import ClearIcon from '@mui/icons-material/Clear';
+import { Box, Button, GridLegacy as Grid, Typography } from '@mui/material';
+import React, { JSX, useCallback, useState } from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { DoubleColumnContainer } from 'src/components/DoubleColumnContainer';
 import { RoundedButton } from 'src/components/RoundedButton';
-import { VitalFieldNames, VitalsHeightObservationDTO } from 'utils';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { HEIGHT_CM_DISPLAY_PRECISION, HeightMeasurement } from 'utils/lib/helpers/vitals/vitals-height.helper';
+import { VitalsHeightObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { useGetAppointmentAccessibility } from '../../../hooks/useGetAppointmentAccessibility';
 import VitalsHistoryContainer from '../components/VitalsHistoryContainer';
 import VitalHistoryElement from '../components/VitalsHistoryEntry';
 import { VitalsTextInputFiled } from '../components/VitalsTextInputFiled';
+import { VitalsUnitInputRow } from '../components/VitalsUnitInputRow';
+import { VITALS_FORM_BORDER_TRANSITION, VITALS_FORM_ERROR_BORDER } from '../constants';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
+import { useVitalsSaveOnEnter } from '../hooks/useVitalsSaveOnEnter';
+import { useVitalsUnitInputOrder } from '../hooks/useVitalsUnitInputOrder';
 import { VitalsCardProps } from '../types';
-import {
-  heightCmToFeetText,
-  heightCmToInchesText,
-  textToHeightNumber,
-  textToHeightNumberFromFeet,
-  textToHeightNumberFromInches,
-} from './helpers';
 
 type VitalsHeightCardProps = VitalsCardProps<VitalsHeightObservationDTO>;
 
-const VitalsHeightCard: React.FC<VitalsHeightCardProps> = ({
-  handleSaveVital,
-  handleDeleteVital,
-  currentObs,
-  historicalObs,
-}): JSX.Element => {
-  const [heightValueTextCm, setHeightValueTextCm] = useState('');
-  const [heightValueTextInches, setHeightValueTextInches] = useState('');
-  const [heightValueTextFeet, setHeightValueTextFeet] = useState('');
+const VitalsHeightCard: React.FC<VitalsHeightCardProps> = ({ field }): JSX.Element => {
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
-
-  const [isHeightValidationError, setHeightValidationError] = useState<boolean>(false);
   const { isLargeScreen } = useScreenDimensions();
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+
   const handleSectionCollapse = useCallback(() => {
     setIsCollapsed((prevCollapseState) => !prevCollapseState);
   }, [setIsCollapsed]);
 
-  const [isSaving, setIsSaving] = useState(false);
+  const latestHeightCm = field.current[0]?.value;
 
-  const isDisabledAddButton =
-    (!heightValueTextCm && !heightValueTextInches && !heightValueTextFeet) || isHeightValidationError;
+  const latestHeightValue =
+    latestHeightCm === undefined ? '' : HeightMeasurement.fromCm(latestHeightCm).getCm(HEIGHT_CM_DISPLAY_PRECISION);
 
-  const latestHeightValue = currentObs[0]?.value;
+  const { localState } = field;
+  const unitInputOrder = useVitalsUnitInputOrder();
 
-  const handleSaveHeightObservation = async (): Promise<void> => {
-    let heightValueNumber: number | undefined;
-
-    if (heightValueTextCm) {
-      heightValueNumber = textToHeightNumber(heightValueTextCm);
-    } else if (heightValueTextInches) {
-      heightValueNumber = textToHeightNumberFromInches(heightValueTextInches);
-    } else if (heightValueTextFeet) {
-      heightValueNumber = textToHeightNumberFromFeet(heightValueTextFeet);
-    }
-
-    if (!heightValueNumber) return;
-
-    try {
-      setIsSaving(true);
-      const vitalObs: VitalsHeightObservationDTO = {
-        field: VitalFieldNames.VitalHeight,
-        value: heightValueNumber,
-      };
-      await handleSaveVital(vitalObs);
-      setHeightValueTextCm('');
-      setHeightValueTextInches('');
-      setHeightValueTextFeet('');
-    } catch {
-      enqueueSnackbar('Error saving Height vital record', { variant: 'error' });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleTextInputChangeCm = useCallback((e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-    const cmAsText = e.target.value;
-    setHeightValueTextCm(cmAsText);
-    const heightCm = textToHeightNumber(cmAsText);
-    if (heightCm) {
-      const inchesText = heightCmToInchesText(heightCm);
-      setHeightValueTextInches(inchesText);
-
-      const feetText = heightCmToFeetText(heightCm);
-      setHeightValueTextFeet(feetText);
-    } else {
-      setHeightValueTextInches('');
-      setHeightValueTextFeet('');
-    }
-    if (cmAsText.length === 0) {
-      setHeightValidationError(false);
-    }
-  }, []);
-
-  const handleTextInputChangeInches = useCallback((e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-    const inchesAsText = e.target.value;
-    setHeightValueTextInches(inchesAsText);
-    const heightCm = textToHeightNumberFromInches(inchesAsText);
-    if (heightCm) {
-      setHeightValueTextCm(heightCm.toString());
-
-      const feetText = heightCmToFeetText(heightCm);
-      setHeightValueTextFeet(feetText);
-    } else {
-      setHeightValueTextCm('');
-      setHeightValueTextFeet('');
-    }
-    if (inchesAsText.length === 0) {
-      setHeightValidationError(false);
-    }
-  }, []);
-
-  const handleTextInputChangeFeet = useCallback((e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-    const feetAsText = e.target.value;
-    setHeightValueTextFeet(feetAsText);
-
-    const heightCm = textToHeightNumberFromFeet(feetAsText);
-
-    if (heightCm) {
-      setHeightValueTextCm(heightCm.toString());
-
-      const inchesText = heightCmToInchesText(heightCm);
-      setHeightValueTextInches(inchesText);
-    } else {
-      setHeightValueTextCm('');
-      setHeightValueTextInches('');
-    }
-
-    if (feetAsText.length === 0) {
-      setHeightValidationError(false);
-    }
-  }, []);
+  const { handleKeyDown } = useVitalsSaveOnEnter({
+    onSave: field.save,
+  });
 
   const renderRightColumn = (): JSX.Element => {
     return (
       <VitalsHistoryContainer
-        currentEncounterObs={currentObs}
-        historicalObs={historicalObs}
+        currentEncounterObs={field.current}
+        historicalObs={field.historical}
         isLoading={false}
         historyElementCreator={(historyEntry) => {
-          const isCurrent = currentObs.some((obs) => obs.resourceId === historyEntry.resourceId);
+          const isCurrent = field.current.some((obs) => obs.resourceId === historyEntry.resourceId);
           return (
             <VitalHistoryElement
               historyEntry={historyEntry}
-              onDelete={isCurrent && !isReadOnly ? handleDeleteVital : undefined}
+              onDelete={isCurrent && !isReadOnly ? field.delete : undefined}
+              dataTestId={dataTestIds.vitalsPage.heightItem}
             />
           );
         }}
@@ -155,11 +63,27 @@ const VitalsHeightCard: React.FC<VitalsHeightCardProps> = ({
   };
 
   return (
-    <Box sx={{ mt: 3 }}>
+    <Box>
       <AccordionCard
         label={`Height (cm) ${latestHeightValue ?? ''}`}
         collapsed={isCollapsed}
         onSwitch={handleSectionCollapse}
+        dataTestId={dataTestIds.vitalsPage.heightHeader}
+        headerItem={
+          field.hasData && !isReadOnly ? (
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<ClearIcon fontSize="small" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                field.onClearForm?.();
+              }}
+            >
+              Clear draft
+            </Button>
+          ) : undefined
+        }
       >
         {isReadOnly ? (
           renderRightColumn()
@@ -178,41 +102,60 @@ const VitalsHeightCard: React.FC<VitalsHeightCardProps> = ({
                   mx: 2,
                   py: 2,
                   px: 2,
+                  border: field.localState.validationError ? VITALS_FORM_ERROR_BORDER : 'none',
+                  transition: VITALS_FORM_BORDER_TRANSITION,
                 }}
               >
                 {/* Height Input Field column */}
                 <Grid item xs={12} sm={10} md={10} lg={10} order={{ xs: 1, sm: 1, md: 1 }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      flexDirection: 'row',
-                      gap: 1,
-                    }}
-                  >
-                    <VitalsTextInputFiled
-                      label="Height (cm)"
-                      value={heightValueTextCm}
-                      disabled={isSaving}
-                      isInputError={isHeightValidationError}
-                      onChange={handleTextInputChangeCm}
-                    />
-                    <Typography fontSize={25}>=</Typography>
-                    <VitalsTextInputFiled
-                      label="Height (inch)"
-                      value={heightValueTextInches}
-                      disabled={isSaving}
-                      isInputError={isHeightValidationError}
-                      onChange={handleTextInputChangeInches}
-                    />
-                    <Typography fontSize={25}>=</Typography>
-                    <VitalsTextInputFiled
-                      label="Height (ft)"
-                      value={heightValueTextFeet}
-                      disabled={isSaving}
-                      isInputError={isHeightValidationError}
-                      onChange={handleTextInputChangeFeet}
-                    />
-                  </Box>
+                  <VitalsUnitInputRow
+                    order={unitInputOrder}
+                    metricInput={
+                      <VitalsTextInputFiled
+                        label="cm"
+                        value={localState.valueCm}
+                        disabled={field.isSaving}
+                        isInputError={localState.validationError}
+                        onChange={localState.handleCmChange}
+                        onKeyDown={handleKeyDown}
+                        data-testid={dataTestIds.vitalsPage.heightInput}
+                      />
+                    }
+                    imperialInput={
+                      // Imperial group: total inches ≈ ft/in. Kept as one node so its internal order
+                      // is preserved regardless of the configured metric/imperial order.
+                      <Box sx={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 1 }}>
+                        <VitalsTextInputFiled
+                          label="total inches"
+                          value={localState.valueInches}
+                          disabled={field.isSaving}
+                          isInputError={localState.validationError}
+                          onChange={localState.handleInchesChange}
+                          onKeyDown={handleKeyDown}
+                          data-testid={dataTestIds.vitalsPage.heightTotalInchesInput}
+                        />
+                        <Typography fontSize={25}>≈</Typography>
+                        <VitalsTextInputFiled
+                          label="ft"
+                          value={localState.valueFeet}
+                          disabled={field.isSaving}
+                          isInputError={localState.validationError}
+                          onChange={localState.handleFeetChange}
+                          onKeyDown={handleKeyDown}
+                          data-testid={dataTestIds.vitalsPage.heightFeetInput}
+                        />
+                        <VitalsTextInputFiled
+                          label="inches"
+                          value={localState.valueInchRemainder}
+                          disabled={field.isSaving}
+                          isInputError={localState.validationError}
+                          onChange={localState.handleInchRemainderChange}
+                          onKeyDown={handleKeyDown}
+                          data-testid={dataTestIds.vitalsPage.heightInchRemainderInput}
+                        />
+                      </Box>
+                    }
+                  />
                 </Grid>
 
                 {/* Add Button column */}
@@ -227,15 +170,16 @@ const VitalsHeightCard: React.FC<VitalsHeightCardProps> = ({
                 >
                   <RoundedButton
                     size="small"
-                    disabled={isDisabledAddButton}
-                    onClick={handleSaveHeightObservation}
-                    loading={isSaving}
+                    disabled={localState.isDisabled}
+                    onClick={field.save}
+                    loading={field.isSaving}
                     color="primary"
                     sx={{
                       height: '40px',
                       px: 2,
                       ml: 1,
                     }}
+                    data-testid={dataTestIds.vitalsPage.heightAddButton}
                   >
                     Add
                   </RoundedButton>

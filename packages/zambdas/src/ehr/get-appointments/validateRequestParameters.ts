@@ -1,89 +1,65 @@
-import { ZambdaInput } from '../../shared';
+import { getAppointmentSearchDateRangeError } from 'utils/lib/helpers/appointment-search';
+import { AppointmentTypeOptions } from 'utils/lib/types/api/appointment.types';
+import { ServiceMode } from 'utils/lib/types/common';
+import { MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
+import { z } from 'zod';
+import { ZambdaInput } from '../../shared/types/common';
+import { safeValidate } from '../../shared/validation';
 import { GetAppointmentsZambdaInputValidated } from '.';
+
+const visitTypeOptions = (
+  [
+    ...Object.values(ServiceMode).flatMap((mode) => AppointmentTypeOptions.map((type) => `${mode}-${type}`)),
+    'in-person-scheduled-follow-up',
+  ] as string[]
+).slice() as [string, ...string[]];
+
+const GetAppointmentsBodySchema = z
+  .object({
+    searchDateFrom: z.string().date(),
+    searchDateTo: z.string().date(),
+    timezone: z.string(),
+    locationIds: z.array(z.string().uuid()).optional(),
+    providerIds: z.array(z.string().uuid()).optional(),
+    serviceCategories: z.array(z.string()).optional(),
+    visitType: z.array(z.enum(visitTypeOptions)),
+    supervisorApprovalEnabled: z.boolean().default(false),
+  })
+  .superRefine((data, ctx) => {
+    const rangeError = getAppointmentSearchDateRangeError(data.searchDateFrom, data.searchDateTo);
+    if (rangeError) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['searchDateTo'], message: rangeError });
+    }
+  })
+  .refine((data) => data.locationIds || data.providerIds || data.serviceCategories, {
+    message: 'Either "locationIds" or "providerIds" or "serviceCategories" is required',
+  });
 
 export function validateRequestParameters(input: ZambdaInput): GetAppointmentsZambdaInputValidated {
   if (!input.body) {
-    throw new Error('No request body provided');
+    throw MISSING_REQUEST_BODY;
   }
 
-  // Parse and validate the JSON body
-  let parsedBody: unknown;
-  try {
-    parsedBody = JSON.parse(input.body);
-  } catch {
-    throw new Error('Invalid JSON in request body');
-  }
-
-  // Validate that the parsed body is an object
-  if (!parsedBody || typeof parsedBody !== 'object') {
-    throw new Error('Request body must be a valid JSON object');
-  }
-
-  const body = parsedBody as Record<string, unknown>;
-
-  // Safely extract and validate searchDate (required string)
-  if (typeof body.searchDate !== 'string') {
-    throw new Error('searchDate is required and must be a string');
-  }
-  const searchDate = body.searchDate;
-
-  // Safely extract and validate locationID (optional string)
-  let locationID: string | undefined;
-  if (body.locationID !== undefined) {
-    if (typeof body.locationID !== 'string') {
-      throw new Error('locationID must be a string if provided');
-    }
-    locationID = body.locationID;
-  }
-
-  // Safely extract and validate providerIDs (optional string array)
-  let providerIDs: string[] | undefined;
-  if (body.providerIDs !== undefined) {
-    if (!Array.isArray(body.providerIDs)) {
-      throw new Error('providerIDs must be an array if provided');
-    }
-    if (!body.providerIDs.every((id): id is string => typeof id === 'string')) {
-      throw new Error('All providerIDs must be strings');
-    }
-    providerIDs = body.providerIDs;
-  }
-
-  // Safely extract and validate groupIDs (optional string array)
-  let groupIDs: string[] | undefined;
-  if (body.groupIDs !== undefined) {
-    if (!Array.isArray(body.groupIDs)) {
-      throw new Error('groupIDs must be an array if provided');
-    }
-    if (!body.groupIDs.every((id): id is string => typeof id === 'string')) {
-      throw new Error('All groupIDs must be strings');
-    }
-    groupIDs = body.groupIDs;
-  }
-
-  // Safely extract and validate visitType (required string array)
-  if (!Array.isArray(body.visitType)) {
-    throw new Error('visitType is required and must be an array');
-  }
-  if (!body.visitType.every((type): type is string => typeof type === 'string')) {
-    throw new Error('All visitType values must be strings');
-  }
-  const visitType = body.visitType;
-
-  // Validate business logic constraints
-  if (locationID === undefined && providerIDs === undefined && groupIDs === undefined) {
-    throw new Error('Either "locationID" or "providerIDs" or "groupIDs" is required');
-  }
-
-  const supervisorApprovalEnabled =
-    typeof body.supervisorApprovalEnabled === 'boolean' ? body.supervisorApprovalEnabled : false;
-
-  return {
-    searchDate,
-    locationID,
-    providerIDs,
-    groupIDs,
+  const {
+    searchDateFrom,
+    searchDateTo,
+    timezone,
+    locationIds,
+    providerIds,
+    serviceCategories,
     visitType,
     supervisorApprovalEnabled,
+  } = safeValidate(GetAppointmentsBodySchema, JSON.parse(input.body));
+
+  return {
+    searchDateFrom,
+    searchDateTo,
+    timezone,
+    locationIds,
+    providerIds,
+    serviceCategories,
+    visitType,
+    supervisorApprovalEnabled: supervisorApprovalEnabled ?? false,
     secrets: input.secrets,
   };
 }

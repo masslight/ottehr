@@ -10,7 +10,7 @@ terraform {
 ##### EHR Bucket #####
 
 resource "aws_s3_bucket" "ehr_bucket" {
-  bucket        = "ottehr-${var.project_id}-ehr.ottehr.com"
+  bucket        = var.ehr_bucket_name == null ? "ottehr-${var.project_id}-ehr.ottehr.com" : var.ehr_bucket_name
   force_destroy = true
   lifecycle {
     prevent_destroy = true
@@ -102,17 +102,32 @@ resource "aws_cloudfront_distribution" "ehr_cf" {
     }
   }
   aliases = var.ehr_domain == null ? [] : [var.ehr_domain]
+  ordered_cache_behavior {
+    path_pattern           = "index.html"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    target_origin_id       = "ottehr-ehr-${var.project_id}"
+    viewer_protocol_policy = "allow-all"
+    compress               = true
+    cache_policy_id        = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # CachingDisabled
+  }
   default_cache_behavior {
     allowed_methods        = ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
     target_origin_id       = "ottehr-ehr-${var.project_id}"
     viewer_protocol_policy = "allow-all"
-    forwarded_values {
-      query_string = false
-      cookies {
-        forward = "none"
-      }
-    }
+    compress               = true
+    cache_policy_id        = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+  }
+  custom_error_response {
+    error_code         = 404
+    response_code      = 200
+    response_page_path = "/index.html"
+  }
+  custom_error_response {
+    error_code         = 403
+    response_code      = 200
+    response_page_path = "/index.html"
   }
   restrictions {
     geo_restriction {
@@ -133,7 +148,7 @@ resource "aws_cloudfront_distribution" "ehr_cf" {
 ##### Patient Portal Bucket #####
 
 resource "aws_s3_bucket" "patient_portal_bucket" {
-  bucket        = "ottehr-${var.project_id}-patient-portal"
+  bucket        = var.patient_portal_bucket_name == null ? "ottehr-${var.project_id}-intake.ottehr.com" : var.patient_portal_bucket_name
   force_destroy = true
   lifecycle {
     prevent_destroy = true
@@ -224,17 +239,32 @@ resource "aws_cloudfront_distribution" "patient_portal_cf" {
     }
   }
   aliases = var.patient_portal_domain == null ? [] : [var.patient_portal_domain]
+  ordered_cache_behavior {
+    path_pattern           = "index.html"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    target_origin_id       = "ottehr-patient-portal-${var.project_id}"
+    viewer_protocol_policy = "allow-all"
+    compress               = true
+    cache_policy_id        = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # CachingDisabled
+  }
   default_cache_behavior {
     allowed_methods        = ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
     target_origin_id       = "ottehr-patient-portal-${var.project_id}"
     viewer_protocol_policy = "allow-all"
-    forwarded_values {
-      query_string = false
-      cookies {
-        forward = "none"
-      }
-    }
+    compress               = true
+    cache_policy_id        = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+  }
+  custom_error_response {
+    error_code         = 404
+    response_code      = 200
+    response_page_path = "/index.html"
+  }
+  custom_error_response {
+    error_code         = 403
+    response_code      = 200
+    response_page_path = "/index.html"
   }
   restrictions {
     geo_restriction {

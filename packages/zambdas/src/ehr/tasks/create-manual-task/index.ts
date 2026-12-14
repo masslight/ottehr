@@ -1,138 +1,113 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Practitioner } from 'fhir/r4b';
+import { Practitioner, Reference } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  CreateManualTaskRequest,
-  getFullName,
-  getSecret,
-  MANUAL_TASK,
-  SecretsKeys,
-  TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
-} from 'utils';
-import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  getMyPractitionerId,
-  topLevelCatch,
-  validateJsonBody,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+import { TASK_ASSIGNED_DATE_TIME_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { getFullName } from 'utils/lib/fhir/patient';
+import { CreateManualTaskRequestSchema, MANUAL_TASK } from 'utils/lib/types/data/tasks/types';
+import { checkOrCreateM2MClientToken, getM2MClientId, isM2MClient } from '../../../shared/auth';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { getMyPractitionerId } from '../../../shared/practitioners';
+import { wrapHandler } from '../../../shared/sentry';
 import { createTask } from '../../../shared/tasks';
+import { ZambdaInput } from '../../../shared/types/common';
+import { validateWithSchema } from '../../../shared/validation';
 
 let m2mToken: string;
 
 const ZAMBDA_NAME = 'create-manual-task';
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  try {
-    const params = validateRequestParameters(input);
-    m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
-    const oystehr = createOystehrClient(m2mToken, params.secrets);
-    const userToken = input.headers.Authorization.replace('Bearer ', '');
-    const oystehrCurrentUser = createOystehrClient(userToken, params.secrets);
-    const userPractitionerId = await getMyPractitionerId(oystehrCurrentUser);
-    const currentUserPractitioner = await oystehrCurrentUser.fhir.get<Practitioner>({
+  const params = validateWithSchema(CreateManualTaskRequestSchema, input);
+  m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, params.secrets);
+  const token = input.headers.Authorization.replace('Bearer ', '');
+  const isM2M = isM2MClient(token);
+  let createdBy: string;
+  let requester: Reference | undefined;
+  if (isM2M) {
+    createdBy = params.createdBy ?? `M2M Client ${getM2MClientId(token)}`;
+  } else {
+    const userPractitionerId = await getMyPractitionerId(token, params.secrets);
+    const currentUserPractitioner = await oystehr.fhir.get<Practitioner>({
       resourceType: 'Practitioner',
       id: userPractitionerId,
     });
+    createdBy = getFullName(currentUserPractitioner);
+    requester = { reference: 'Practitioner/' + userPractitionerId, display: createdBy };
+  }
 
-    const taskToCreate = createTask({
-      category: params.category,
-      location: {
-        id: params.location.id,
-        name: params.location.name,
+  const taskBasedOn =
+    params.category === MANUAL_TASK.category.radiology && params.orderId
+      ? [`ServiceRequest/${params.orderId}`]
+      : undefined;
+
+  const taskToCreate = createTask({
+    category: params.category,
+    title: params.taskTitle,
+    encounterId: params.encounterId,
+    location: params.location,
+    input: [
+      {
+        type: MANUAL_TASK.input.title,
+        valueString: params.taskTitle,
       },
-      input: [
+      {
+        type: MANUAL_TASK.input.details,
+        valueString: params.taskDetails,
+      },
+      {
+        type: MANUAL_TASK.input.providerName,
+        valueString: createdBy,
+      },
+      {
+        type: MANUAL_TASK.input.appointmentId,
+        valueString: params.appointmentId,
+      },
+      {
+        type: MANUAL_TASK.input.orderId,
+        valueString: params.orderId,
+      },
+      {
+        type: MANUAL_TASK.input.progressNoteSection,
+        valueString: params.progressNoteSection,
+      },
+      {
+        type: MANUAL_TASK.input.encounterId,
+        valueString: params.encounterId,
+      },
+      {
+        type: MANUAL_TASK.input.patient,
+        valueReference: params.patient
+          ? {
+              reference: 'Patient/' + params.patient.id,
+              display: params.patient.name,
+            }
+          : undefined,
+      },
+    ],
+    basedOn: taskBasedOn,
+  });
+
+  taskToCreate.requester = requester;
+
+  if (params.assignee) {
+    taskToCreate.owner = {
+      reference: 'Practitioner/' + params.assignee.id,
+      display: params.assignee.name,
+      extension: [
         {
-          type: MANUAL_TASK.input.title,
-          valueString: params.taskTitle,
-        },
-        {
-          type: MANUAL_TASK.input.details,
-          valueString: params.taskDetails,
-        },
-        {
-          type: MANUAL_TASK.input.providerName,
-          valueString: getFullName(currentUserPractitioner),
-        },
-        {
-          type: MANUAL_TASK.input.appointmentId,
-          valueString: params.appointmentId,
-        },
-        {
-          type: MANUAL_TASK.input.orderId,
-          valueString: params.orderId,
-        },
-        {
-          type: MANUAL_TASK.input.patient,
-          valueReference: params.patient
-            ? {
-                reference: 'Patient/' + params.patient.id,
-                display: params.patient.name,
-              }
-            : undefined,
+          url: TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
+          valueDateTime: DateTime.now().toISO(),
         },
       ],
-    });
-
-    if (params.assignee) {
-      taskToCreate.owner = {
-        reference: 'Practitioner/' + params.assignee.id,
-        display: params.assignee.name,
-        extension: [
-          {
-            url: TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
-            valueDateTime: DateTime.now().toISO(),
-          },
-        ],
-      };
-      taskToCreate.status = 'in-progress';
-    }
-
-    const createdTask = await oystehr.fhir.create(taskToCreate);
-
-    return {
-      statusCode: 200,
-      body: JSON.stringify(createdTask),
     };
-  } catch (error: any) {
-    console.log('Error: ', JSON.stringify(error.message));
-    return topLevelCatch(ZAMBDA_NAME, error, getSecret(SecretsKeys.ENVIRONMENT, input.secrets));
+    taskToCreate.status = 'in-progress';
   }
-});
 
-export function validateRequestParameters(input: ZambdaInput): CreateManualTaskRequest & Pick<ZambdaInput, 'secrets'> {
-  const { category, appointmentId, orderId, taskTitle, taskDetails, assignee, location, patient } =
-    validateJsonBody(input);
-
-  const missingFields: string[] = [];
-  if (!category) missingFields.push('category');
-  if (!taskTitle) missingFields.push('taskTitle');
-  if (!location) missingFields.push('location');
-  if (location) {
-    if (!location.id) missingFields.push('location.id');
-    if (!location.name) missingFields.push('location.name');
-  }
-  if (assignee) {
-    if (!assignee.id) missingFields.push('assignee.id');
-    if (!assignee.name) missingFields.push('assignee.name');
-  }
-  if (patient) {
-    if (!patient.id) missingFields.push('patient.id');
-    if (!patient.name) missingFields.push('patient.name');
-  }
-  if (missingFields.length > 0) throw new Error(`Missing required fields [${missingFields.join(', ')}]`);
+  const createdTask = await oystehr.fhir.create(taskToCreate);
 
   return {
-    category,
-    appointmentId,
-    orderId,
-    taskTitle,
-    taskDetails,
-    assignee,
-    location,
-    patient,
-    secrets: input.secrets,
+    statusCode: 200,
+    body: JSON.stringify(createdTask),
   };
-}
+});

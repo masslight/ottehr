@@ -20,7 +20,7 @@ export class AdministeredDialogue {
 
   async verifyVaccine(vaccineInfo: { vaccine: string; dose: string; units: string; route: string }): Promise<void> {
     await expect(this.#page.getByTestId(dataTestIds.administrationConfirmationDialog.vaccine)).toHaveText(
-      'Vaccine: ' + vaccineInfo.vaccine + ' / ' + vaccineInfo.dose + vaccineInfo.units + ' / ' + vaccineInfo.route
+      'Immunization: ' + vaccineInfo.vaccine + ' / ' + vaccineInfo.dose + vaccineInfo.units + ' / ' + vaccineInfo.route
     );
   }
 
@@ -30,7 +30,10 @@ export class AdministeredDialogue {
 
   async selectReason(reason: string): Promise<void> {
     await this.#page.getByTestId(dataTestIds.administrationConfirmationDialog.reasonField).click();
-    await this.#page.getByText(reason, { exact: true }).click();
+    // Scope to the listbox option: the same reason text also appears in MAR reason cells for orders
+    // left by earlier tests on a shared appointment, so a page-wide getByText would match several
+    // elements and trip strict mode.
+    await this.#page.getByRole('option', { name: reason, exact: true }).click();
   }
 
   async clickMarkAsAdministeredButton(): Promise<AdministeredDialogue> {

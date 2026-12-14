@@ -1,57 +1,103 @@
-import { Box } from '@mui/material';
+import AccessibleOutlinedIcon from '@mui/icons-material/AccessibleOutlined';
+import { Badge, Box } from '@mui/material';
 import { Link } from 'react-router-dom';
+import { MappedStatusChip } from 'src/components/MappedStatusChip';
+import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { OrdersToolTip } from 'src/features/common/OrdersToolTip';
+import { DmeStatusChip } from 'src/features/dme/components/DmeStatusChip';
 import { LabsOrderStatusChip } from 'src/features/external-labs/components/ExternalLabsStatusChip';
+import { OrderStatusChip } from 'src/features/immunization/components/OrderStatusChip';
 import { InHouseLabsStatusChip } from 'src/features/in-house-labs/components/InHouseLabsStatusChip';
 import { NursingOrdersStatusChip } from 'src/features/nursing-orders/components/NursingOrdersStatusChip';
 import { RadiologyTableStatusChip } from 'src/features/radiology/components/RadiologyTableStatusChip';
 import { MedicationStatusChip } from 'src/features/visits/in-person/components/medication-administration/statuses/MedicationStatusChip';
 import {
+  getDmeOrderDetailsUrl,
+  getDmeOrdersUrl,
+  getErxUrl,
   getExternalLabOrderEditUrl,
   getExternalLabOrdersUrl,
+  getImmunizationMARUrl,
+  getImmunizationVaccineDetailsUrl,
   getInHouseLabOrderDetailsUrl,
   getInHouseLabsUrl,
   getInHouseMedicationDetailsUrl,
   getInHouseMedicationMARUrl,
   getNursingOrderDetailsUrl,
   getNursingOrdersUrl,
+  getProcedureDetailsUrl,
+  getProceduresUrl,
+  getRadiologyExternalOrderDetailsUrl,
   getRadiologyOrderEditUrl,
   getRadiologyUrl,
 } from 'src/features/visits/in-person/routing/helpers';
-import { sidebarMenuIcons } from 'src/features/visits/shared/components/Sidebar';
+import { sidebarMenuIcons } from 'src/features/visits/shared/components/sidebarMenuIcons';
 import { hasAtLeastOneOrder } from 'src/helpers';
-import {
-  InPersonAppointmentInformation,
-  NursingOrdersStatus,
-  OrdersForTrackingBoardRow,
-  OrderToolTipConfig,
-} from 'utils';
+import { DmeOrderStatus } from 'utils/lib/types/api/dme.types';
+import { MedicationOrderStatuses } from 'utils/lib/types/api/medication-administration.types';
+import { RadiologyOrderStatus } from 'utils/lib/types/api/radiology';
+import { InPersonAppointmentInformation } from 'utils/lib/types/data/appointments/appointments.types';
+import { TestStatus } from 'utils/lib/types/data/in-house/in-house.types';
+import { ExternalLabsStatus } from 'utils/lib/types/data/labs/labs.types';
+import { NursingOrdersStatus } from 'utils/lib/types/data/orders/constants';
+import { OrdersForTrackingBoardRow, OrderToolTipConfig } from 'utils/lib/types/data/orders/types';
 import { GenericToolTip } from '../../../../components/GenericToolTip';
+import { medicationStatusMapper } from './plan-tab/ERxContainer';
 
 interface OrdersIconsToolTipProps {
   appointment: InPersonAppointmentInformation;
   orders: OrdersForTrackingBoardRow;
 }
+
+const EXTERNAL_LAB_ORDERS_PENDING_BADGE_STATUSES = [ExternalLabsStatus.pending, ExternalLabsStatus.ready];
+const IN_HOUSE_LAB_ORDERS_PENDING_BADGE_STATUSES: TestStatus[] = ['ORDERED', 'COLLECTED'];
+const NURSING_ORDERS_PENDING_BADGE_STATUSES = [NursingOrdersStatus.pending];
+const FILTERED_IN_HOUSE_MEDICATIONS_PENDING_BADGE_STATUSES = [MedicationOrderStatuses.pending];
+const RADIOLOGY_ORDERS_PENDING_BADGE_STATUSES = [RadiologyOrderStatus.pending];
+const DME_ORDERS_PENDING_BADGE_STATUSES = [DmeOrderStatus.pending];
+
 export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointment, orders }) => {
   const ordersExistForAppointment = hasAtLeastOneOrder(orders);
   if (!ordersExistForAppointment) return null;
 
-  const { externalLabOrders, inHouseLabOrders, nursingOrders, inHouseMedications, radiologyOrders } = orders;
+  const navAppointmentId = appointment.parentAppointmentId || appointment.id;
+
+  const {
+    externalLabOrders,
+    inHouseLabOrders,
+    nursingOrders,
+    inHouseMedications,
+    radiologyOrders,
+    erxOrders,
+    procedures,
+    immunizationOrders,
+    dmeOrders,
+  } = orders;
 
   const filteredInHouseMedications = inHouseMedications?.filter((med) => med?.status !== 'cancelled');
 
   const orderConfigs: OrderToolTipConfig[] = [];
 
+  const withEncounter = (url: string): string => {
+    if (!appointment.encounterId) return url;
+    const separator = url.includes('?') ? '&' : '?';
+    return `${url}${separator}encounterId=${appointment.encounterId}`;
+  };
+
   if (externalLabOrders?.length) {
     const externalLabOrderConfig: OrderToolTipConfig = {
       icon: sidebarMenuIcons['External Labs'],
       title: 'External Labs',
-      tableUrl: getExternalLabOrdersUrl(appointment.id),
+      tableUrl: withEncounter(getExternalLabOrdersUrl(navAppointmentId)),
+      unreadBadge: Boolean(
+        externalLabOrders.find((ord) => EXTERNAL_LAB_ORDERS_PENDING_BADGE_STATUSES.includes(ord.orderStatus))
+      ),
       orders: externalLabOrders.map((order) => ({
         fhirResourceId: order.serviceRequestId,
         itemDescription: order.testItem,
-        detailPageUrl: getExternalLabOrderEditUrl(appointment.id, order.serviceRequestId),
+        detailPageUrl: withEncounter(getExternalLabOrderEditUrl(navAppointmentId, order.serviceRequestId)),
         statusChip: <LabsOrderStatusChip status={order.orderStatus} />,
+        unreadBadge: EXTERNAL_LAB_ORDERS_PENDING_BADGE_STATUSES.includes(order.orderStatus),
       })),
     };
     orderConfigs.push(externalLabOrderConfig);
@@ -61,13 +107,18 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
     const inHouseLabOrderConfig: OrderToolTipConfig = {
       icon: sidebarMenuIcons['In-House Labs'],
       title: 'In-House Labs',
-      tableUrl: getInHouseLabsUrl(appointment.id),
+      tableUrl: withEncounter(getInHouseLabsUrl(navAppointmentId)),
+      unreadBadge: Boolean(
+        inHouseLabOrders.find((ord) => IN_HOUSE_LAB_ORDERS_PENDING_BADGE_STATUSES.includes(ord.status))
+      ),
       orders: inHouseLabOrders.map((order) => ({
         fhirResourceId: order.serviceRequestId,
         itemDescription: order.testItemName,
-        detailPageUrl: getInHouseLabOrderDetailsUrl(appointment.id, order.serviceRequestId),
+        detailPageUrl: withEncounter(getInHouseLabOrderDetailsUrl(navAppointmentId, order.serviceRequestId)),
         statusChip: <InHouseLabsStatusChip status={order.status} />,
+        unreadBadge: IN_HOUSE_LAB_ORDERS_PENDING_BADGE_STATUSES.includes(order.status),
       })),
+      includeTableNavButton: true,
     };
     orderConfigs.push(inHouseLabOrderConfig);
   }
@@ -76,14 +127,16 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
     const nursingOrdersConfig: OrderToolTipConfig = {
       icon: sidebarMenuIcons['Nursing Orders'],
       title: 'Nursing Orders',
-      tableUrl: getNursingOrdersUrl(appointment.id),
+      tableUrl: withEncounter(getNursingOrdersUrl(navAppointmentId)),
+      unreadBadge: Boolean(nursingOrders.find((ord) => NURSING_ORDERS_PENDING_BADGE_STATUSES.includes(ord.status))),
       orders: nursingOrders
         .filter((order) => order.status !== NursingOrdersStatus.cancelled)
         .map((order) => ({
           fhirResourceId: order.serviceRequestId,
           itemDescription: order.note,
-          detailPageUrl: getNursingOrderDetailsUrl(appointment.id, order.serviceRequestId),
+          detailPageUrl: withEncounter(getNursingOrderDetailsUrl(navAppointmentId, order.serviceRequestId)),
           statusChip: <NursingOrdersStatusChip status={order.status} />,
+          unreadBadge: NURSING_ORDERS_PENDING_BADGE_STATUSES.includes(order.status),
         })),
     };
     if (nursingOrdersConfig.orders.length > 0) orderConfigs.push(nursingOrdersConfig);
@@ -93,18 +146,26 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
     const inHouseMedicationConfig: OrderToolTipConfig = {
       icon: sidebarMenuIcons['Med. Administration'],
       title: 'In-House Medications',
-      tableUrl: getInHouseMedicationMARUrl(appointment.id),
+      tableUrl: withEncounter(getInHouseMedicationMARUrl(navAppointmentId)),
+      unreadBadge: Boolean(
+        filteredInHouseMedications.find((ord) =>
+          FILTERED_IN_HOUSE_MEDICATIONS_PENDING_BADGE_STATUSES.includes(ord.status as MedicationOrderStatuses)
+        )
+      ),
       orders: filteredInHouseMedications.map((med) => {
         const isPending = med.status === 'pending';
         const targetUrl = isPending
-          ? `${getInHouseMedicationDetailsUrl(appointment.id)}?scrollTo=${med.id}`
-          : `${getInHouseMedicationMARUrl(appointment.id)}?scrollTo=${med.id}`;
+          ? `${getInHouseMedicationDetailsUrl(navAppointmentId)}?scrollTo=${med.id}`
+          : `${getInHouseMedicationMARUrl(navAppointmentId)}?scrollTo=${med.id}`;
 
         return {
           fhirResourceId: med.id,
           itemDescription: med.medicationName,
-          detailPageUrl: targetUrl,
+          detailPageUrl: withEncounter(targetUrl),
           statusChip: <MedicationStatusChip medication={med} />,
+          unreadBadge: FILTERED_IN_HOUSE_MEDICATIONS_PENDING_BADGE_STATUSES.includes(
+            med.status as MedicationOrderStatuses
+          ),
         };
       }),
     };
@@ -115,40 +176,146 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
     const radiologyOrdersConfig: OrderToolTipConfig = {
       icon: sidebarMenuIcons['Radiology'],
       title: 'Radiology Orders',
-      tableUrl: getRadiologyUrl(appointment.id),
+      tableUrl: withEncounter(getRadiologyUrl(navAppointmentId)),
+      unreadBadge: Boolean(radiologyOrders.find((ord) => RADIOLOGY_ORDERS_PENDING_BADGE_STATUSES.includes(ord.status))),
       orders: radiologyOrders.map((order) => ({
         fhirResourceId: order.serviceRequestId,
         itemDescription: order.studyType,
-        detailPageUrl: getRadiologyOrderEditUrl(appointment.id, order.serviceRequestId),
+        detailPageUrl: withEncounter(
+          order.external
+            ? getRadiologyExternalOrderDetailsUrl(navAppointmentId, order.serviceRequestId)
+            : getRadiologyOrderEditUrl(navAppointmentId, order.serviceRequestId)
+        ),
         statusChip: <RadiologyTableStatusChip status={order.status} />,
+        unreadBadge: RADIOLOGY_ORDERS_PENDING_BADGE_STATUSES.includes(order.status),
       })),
     };
     orderConfigs.push(radiologyOrdersConfig);
   }
 
+  if (erxOrders?.length) {
+    const ordersConfig: OrderToolTipConfig = {
+      icon: sidebarMenuIcons['eRX'],
+      title: 'eRx',
+      tableUrl: withEncounter(getErxUrl(navAppointmentId)),
+      orders: erxOrders.map((order) => ({
+        fhirResourceId: order.resourceId ?? '',
+        itemDescription: order.name ?? '',
+        detailPageUrl: withEncounter(getErxUrl(navAppointmentId)),
+        statusChip: <MappedStatusChip status={order.status ?? 'unknown'} mapper={medicationStatusMapper} />,
+      })),
+    };
+    orderConfigs.push(ordersConfig);
+  }
+
+  if (procedures?.length) {
+    const proceduresConfig: OrderToolTipConfig = {
+      icon: sidebarMenuIcons['Procedures'],
+      title: 'Procedures',
+      tableUrl: withEncounter(getProceduresUrl(navAppointmentId)),
+      orders: procedures.map((procedure) => ({
+        fhirResourceId: procedure.resourceId ?? '',
+        itemDescription: procedure.procedureType ?? '',
+        detailPageUrl: withEncounter(
+          procedure.resourceId
+            ? getProcedureDetailsUrl(navAppointmentId, procedure.resourceId)
+            : getProceduresUrl(navAppointmentId)
+        ),
+        statusChip: <></>,
+      })),
+    };
+    orderConfigs.push(proceduresConfig);
+  }
+
+  if (immunizationOrders?.length) {
+    const config: OrderToolTipConfig = {
+      icon: sidebarMenuIcons['Immunization'],
+      title: 'Immunizations',
+      tableUrl: withEncounter(getImmunizationMARUrl(navAppointmentId)),
+      orders: immunizationOrders
+        .filter((order) => order.status !== 'cancelled')
+        .map((order) => {
+          const isPending = order.status === 'pending';
+          const targetUrl = isPending
+            ? `${getImmunizationVaccineDetailsUrl(navAppointmentId)}?scrollTo=${order.id}`
+            : `${getImmunizationMARUrl(navAppointmentId)}?scrollTo=${order.id}`;
+          return {
+            fhirResourceId: order.id ?? '',
+            itemDescription: order.details.medication.name,
+            detailPageUrl: withEncounter(targetUrl),
+            statusChip: <OrderStatusChip status={order.status} />,
+            unreadBadge: order.status === 'pending',
+          };
+        }),
+    };
+    config.unreadBadge = config.orders.find((order) => order.unreadBadge) != null;
+    if (config.orders.length > 0) orderConfigs.push(config);
+  }
+
+  if (FEATURE_FLAGS.DME_ORDERS_ENABLED && dmeOrders?.length) {
+    orderConfigs.push({
+      icon: <AccessibleOutlinedIcon fontSize="small" />,
+      title: 'DME',
+      tableUrl: withEncounter(getDmeOrdersUrl(navAppointmentId)),
+      unreadBadge: dmeOrders.some((order) => DME_ORDERS_PENDING_BADGE_STATUSES.includes(order.status)),
+      orders: dmeOrders.map((order) => ({
+        fhirResourceId: order.id,
+        itemDescription: order.itemName,
+        detailPageUrl: withEncounter(getDmeOrderDetailsUrl(navAppointmentId, order.id)),
+        statusChip: <DmeStatusChip status={order.status} />,
+        unreadBadge: DME_ORDERS_PENDING_BADGE_STATUSES.includes(order.status),
+      })),
+    });
+  }
+
   return (
     <GenericToolTip title={<OrdersToolTip orderConfigs={orderConfigs} />} customWidth="none" placement="top">
-      <Box sx={{ display: 'flex', width: '100%' }}>
-        {orderConfigs.map((config) => (
-          <Link to={config.tableUrl} style={{ textDecoration: 'none' }} key={`${config.title}-icon-indicator`}>
-            <Box
-              sx={{
-                display: 'flex',
-                gap: 0,
-                color: '#0F347C',
-                backgroundColor: '#2169F514',
-                borderRadius: '50%',
-                width: '28px',
-                height: '28px',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginRight: '8px',
-              }}
-            >
-              {config.icon}
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, auto)', gap: 1 }}>
+        {orderConfigs.map((config) => {
+          const button = (
+            <Link to={config.tableUrl} style={{ textDecoration: 'none' }}>
+              <Box
+                sx={{
+                  display: 'flex',
+                  gap: 0,
+                  color: '#0F347C',
+                  backgroundColor: '#2169F514',
+                  borderRadius: '50%',
+                  width: '28px',
+                  height: '28px',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {config.icon}
+              </Box>
+            </Link>
+          );
+          return (
+            <Box key={`${config.title}-icon-indicator`}>
+              {config.unreadBadge ? (
+                <Badge
+                  variant="dot"
+                  color="warning"
+                  sx={{
+                    '& .MuiBadge-badge': {
+                      width: '9px',
+                      height: '9px',
+                      borderRadius: '50%',
+                      top: '4px',
+                      right: '11px',
+                      zIndex: 'auto',
+                    },
+                  }}
+                >
+                  {button}
+                </Badge>
+              ) : (
+                button
+              )}
             </Box>
-          </Link>
-        ))}
+          );
+        })}
       </Box>
     </GenericToolTip>
   );

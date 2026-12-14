@@ -1,13 +1,11 @@
+import type { ExamCardComponent } from 'config-types/config/examination';
 import { CodeableConcept, QuestionnaireResponse } from 'fhir/r4b';
-import {
-  convertToBoolean,
-  ExamCardComponent,
-  examConfig,
-  ExamObservationDTO,
-  getQuestionnaireResponseByLinkId,
-  ObservationDTO,
-  patientScreeningQuestionsConfig,
-} from 'utils';
+import { getQuestionnaireResponseByLinkId } from 'utils/lib/helpers/paperwork/paperwork-response';
+import { examConfig } from 'utils/lib/ottehr-config/examination';
+import { patientScreeningQuestionsConfig } from 'utils/lib/ottehr-config/screening-questions';
+import { ExamObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { ObservationDTO } from 'utils/lib/types/data/screening-questions/types';
+import { convertToBoolean } from 'utils/lib/utils/convert';
 
 export const createAdditionalQuestions = (questionnaireResponse: QuestionnaireResponse): ObservationDTO[] => {
   const questionnaireFields = patientScreeningQuestionsConfig.fields.filter((field) => field.existsInQuestionnaire);
@@ -53,12 +51,12 @@ export const createAdditionalQuestions = (questionnaireResponse: QuestionnaireRe
     });
 };
 
-export function createExamObservations(isInPersonAppointment?: boolean): (ExamObservationDTO & {
+export function getAllExamFieldsMetadata(): (ExamObservationDTO & {
   code?: CodeableConcept;
   bodySite?: CodeableConcept;
   label?: string;
 })[] {
-  const config = examConfig[isInPersonAppointment ? 'inPerson' : 'telemed'].default.components;
+  const config = examConfig.default.components;
 
   const observations: (ExamObservationDTO & {
     code?: CodeableConcept;
@@ -118,6 +116,14 @@ export function createExamObservations(isInPersonAppointment?: boolean): (ExamOb
             bodySite: option.bodySite,
           });
         });
+      } else if (component.type === 'checkbox-with-modal') {
+        observations.push({
+          field: fieldName,
+          value: component.defaultValue || false,
+          label: component.label,
+          code: component.code,
+          bodySite: component.bodySite,
+        });
       }
     });
   };
@@ -130,10 +136,95 @@ export function createExamObservations(isInPersonAppointment?: boolean): (ExamOb
   return observations;
 }
 
-export const createExamObservationComments = (
-  isInPersonAppointment?: boolean
-): (ObservationDTO & { label: string })[] => {
-  const config = examConfig[isInPersonAppointment ? 'inPerson' : 'telemed'].default.components;
+export function createExamObservations(): (ExamObservationDTO & {
+  code?: CodeableConcept;
+  bodySite?: CodeableConcept;
+  label?: string;
+})[] {
+  const config = examConfig.default.components;
+
+  const observations: (ExamObservationDTO & {
+    code?: CodeableConcept;
+    bodySite?: CodeableConcept;
+    label: string;
+  })[] = [];
+
+  const extractObservationsFromComponents = (
+    components: Record<string, ExamCardComponent>,
+    section: 'normal' | 'abnormal' | 'comment'
+  ): void => {
+    Object.entries(components).forEach(([fieldName, component]) => {
+      if (component.type === 'checkbox') {
+        if (component.defaultValue === true) {
+          observations.push({
+            field: fieldName,
+            value: true,
+            label: component.label,
+            code: component.code,
+            bodySite: component.bodySite,
+          });
+        }
+      } else if (component.type === 'dropdown') {
+        Object.entries(component.components).forEach(([optionName, option]: [string, any]) => {
+          if (option.defaultValue === true) {
+            observations.push({
+              field: optionName,
+              value: true,
+              label: option.label,
+              code: option.code,
+              bodySite: option.bodySite,
+            });
+          }
+        });
+      } else if (component.type === 'column') {
+        extractObservationsFromComponents(component.components, section);
+      } else if (component.type === 'form') {
+        Object.entries(component.components).forEach(([elementName, element]: [string, any]) => {
+          if (element.defaultValue === true) {
+            observations.push({
+              field: elementName,
+              value: true,
+              label: element.label,
+              code: element.code,
+              bodySite: element.bodySite,
+            });
+          }
+        });
+      } else if (component.type === 'multi-select') {
+        if (component.defaultValue === true) {
+          observations.push({
+            field: fieldName,
+            value: true,
+            label: component.label,
+            code: component.code,
+            bodySite: component.bodySite,
+          });
+        }
+        Object.entries(component.options).forEach(([optionName, option]: [string, any]) => {
+          if (option.defaultValue === true) {
+            observations.push({
+              field: optionName,
+              value: true,
+              label: option.label,
+              code: option.code,
+              bodySite: option.bodySite,
+            });
+          }
+        });
+      }
+    });
+  };
+
+  Object.values(config).forEach((examItem) => {
+    extractObservationsFromComponents(examItem.components.normal, 'normal');
+    extractObservationsFromComponents(examItem.components.abnormal, 'abnormal');
+  });
+
+  return observations;
+}
+
+export const createExamObservationComments = (): (ObservationDTO & { label: string })[] => {
+  const config = examConfig.default.components;
 
   const comments: (ObservationDTO & { label: string })[] = [];
 

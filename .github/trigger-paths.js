@@ -19,8 +19,7 @@ const PATHS = {
   rootPrettierIgnore: '.prettierignore',
 
   githubDir: '.github/',
-  githubIntakeE2EWorkflow: '.github/workflows/e2e-intake.yml',
-  githubEhrE2EWorkflow: '.github/workflows/e2e-ehr.yml',
+  githubPipelineWorkflow: '.github/workflows/ci-test-pipeline.yml',
 
   packageUtilsDir: 'packages/utils/',
   packageUiComponentsDir: 'packages/ui-components/',
@@ -36,6 +35,7 @@ const PATHS = {
   ehrAppDir: 'apps/ehr/',
 
   iacConfigDir: 'config/oystehr/',
+  configDir: 'config/',
 };
 
 const intakeTriggers = [
@@ -61,13 +61,13 @@ const e2eCommonTriggers = [
 const e2eIntakeTriggers = [
   ...intakeTriggers,
   ...e2eCommonTriggers,
-  PATHS.githubIntakeE2EWorkflow,
+  PATHS.githubPipelineWorkflow,
 ]
 
 const e2eEhrTriggers = [
   ...ehrTriggers,
   ...e2eCommonTriggers,
-  PATHS.githubEhrE2EWorkflow,
+  PATHS.githubPipelineWorkflow,
 ]
 
 Object.values(PATHS).forEach((path) => {
@@ -75,6 +75,11 @@ Object.values(PATHS).forEach((path) => {
     throw Error(`Error: Path "${path}" does not exist`);
   }
 });
+
+const terraformApplyTriggers = [
+  PATHS.configDir,
+  PATHS.zambdaSubscriptionsDir,
+];
 
 module.exports = {
   e2e: {
@@ -87,5 +92,9 @@ module.exports = {
       throw new Error(`App "${appName}" not found in e2e configuration`);
     }
     return this.e2e[appName];
+  },
+
+  getTerraformApplyPaths() {
+    return terraformApplyTriggers;
   },
 };

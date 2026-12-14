@@ -1,55 +1,49 @@
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
 import { ReactElement } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getDrExternalLabEditUrl, getExternalLabOrderEditUrl } from 'src/features/visits/in-person/routing/helpers';
+import { getColumnHeader, getColumnWidth } from 'utils/lib/helpers/labs/helpers';
 import {
-  getColumnHeader,
-  getColumnWidth,
+  ExternalLabsStatus,
   LabOrderDTO,
   LabOrderListPageDTO,
   LabOrdersSearchBy,
   LabsTableColumn,
-  PdfAttachmentDTO,
   ReflexLabDTO,
-} from 'utils';
+} from 'utils/lib/types/data/labs/labs.types';
 import { LabsTableRow } from './LabsTableRow';
 
 interface LabsTableProps {
   columns: LabsTableColumn[];
-  labOrders: (LabOrderDTO<LabOrdersSearchBy> | ReflexLabDTO | PdfAttachmentDTO)[];
+  labOrders: (LabOrderDTO<LabOrdersSearchBy> | ReflexLabDTO)[];
   showDeleteLabOrderDialog: ({
     serviceRequestId,
     testItemName,
+    testItemStatus,
   }: {
     serviceRequestId: string;
     testItemName: string;
+    testItemStatus: ExternalLabsStatus;
   }) => void;
+  dataTestId: string;
   allowDelete?: boolean;
   bundleRow?: ReactElement;
   handleRejectedAbn?: (serviceRequestId: string) => Promise<void>;
+  onRowClick: (labOrderData: LabOrderListPageDTO) => void;
+  onDrDrivenRowClick: (result: ReflexLabDTO) => void;
 }
 
 export const LabsTable = ({
   columns,
   labOrders,
+  dataTestId,
   allowDelete,
   showDeleteLabOrderDialog,
   bundleRow,
   handleRejectedAbn,
+  onRowClick,
+  onDrDrivenRowClick,
 }: LabsTableProps): ReactElement => {
-  const navigateTo = useNavigate();
-
-  const onRowClick = (labOrderData: LabOrderListPageDTO): void => {
-    navigateTo(getExternalLabOrderEditUrl(labOrderData.appointmentId, labOrderData.serviceRequestId));
-  };
-
-  const onRowClickForDrDrivenResult = (result: ReflexLabDTO | PdfAttachmentDTO): void => {
-    // todo labs future resultsDetails maybe does not need to be an array anymore
-    navigateTo(getDrExternalLabEditUrl(result.appointmentId, result.resultsDetails?.[0].diagnosticReportId));
-  };
-
   return (
-    <TableContainer sx={{ border: '1px solid #e0e0e0' }}>
+    <TableContainer data-testid={dataTestId} sx={{ border: '1px solid #e0e0e0' }}>
       <Table>
         <TableHead>
           {bundleRow ? bundleRow : null}
@@ -77,7 +71,7 @@ export const LabsTable = ({
                 <LabsTableRow
                   key={`${idx}-reflex-${order.resultsDetails?.[0].diagnosticReportId}`}
                   labOrderData={order}
-                  onRowClick={() => onRowClickForDrDrivenResult(order)}
+                  onRowClick={() => onDrDrivenRowClick(order)}
                   columns={columns}
                   allowDelete={false}
                 />
@@ -91,6 +85,7 @@ export const LabsTable = ({
                     showDeleteLabOrderDialog({
                       serviceRequestId: order.serviceRequestId,
                       testItemName: order.testItem,
+                      testItemStatus: order.orderStatus,
                     })
                   }
                   onRowClick={() => onRowClick(order)}

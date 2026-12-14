@@ -1,34 +1,68 @@
 import { DetectedIssue, Medication, MedicationAdministration, MedicationRequest } from 'fhir/r4b';
-import { CODE_SYSTEM_ACT_CODE_V3 } from '../helpers';
 import {
-  AllergyInteraction,
+  CODE_SYSTEM_ACT_CODE_V3,
+  CODE_SYSTEM_CPT,
+  CODE_SYSTEM_HL7_HCPCS,
+  CODE_SYSTEM_NDC,
+} from '../helpers/rcm/constants';
+import {
   DATE_OF_MEDICATION_ADMINISTERED_SYSTEM,
-  DrugInteraction,
-  ExtendedMedicationDataForResponse,
   INTERACTION_OVERRIDE_REASON_CODE_SYSTEM,
   INTERACTIONS_UNAVAILABLE,
   ISSUE_TYPE_CODE_SYSTEM,
+  MEDICATION_ADMINISTRATION_IN_PERSON_RESOURCE_CODE,
+  MEDICATION_ADMINISTRATION_IN_PERSON_RESOURCE_SYSTEM,
   MEDICATION_ADMINISTRATION_OTHER_REASON_CODE,
   MEDICATION_ADMINISTRATION_REASON_CODE,
   MEDICATION_ADMINISTRATION_ROUTES_CODES_SYSTEM,
   MEDICATION_APPLIANCE_LOCATION_SYSTEM,
   MEDICATION_DISPENSABLE_DRUG_ID,
+  MEDICATION_DISPENSABLE_DRUG_ID_FOR_INTERACTIONS,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
-  MedicationApplianceLocation,
-  medicationApplianceLocations,
-  MedicationApplianceRoute,
-  medicationApplianceRoutes,
-  MedicationData,
-  MedicationInteractions,
-  MedicationOrderStatusesType,
   PRACTITIONER_ADMINISTERED_MEDICATION_CODE,
   PRACTITIONER_ORDERED_BY_MEDICATION_CODE,
   PRACTITIONER_ORDERED_MEDICATION_CODE,
   TIME_OF_MEDICATION_ADMINISTERED_SYSTEM,
+} from '../types/api/medication-administration.constants';
+import {
+  AllergyInteraction,
+  DrugInteraction,
+  ExtendedMedicationDataForResponse,
+  inHouseMedicationsMedicationApplianceRoutes,
+  MedicationApplianceLocation,
+  medicationApplianceLocations,
+  MedicationApplianceRoute,
+  MedicationApplianceRoutes,
+  medicationApplianceRoutes,
+  MedicationData,
+  MedicationInteractions,
+  MedicationOrderStatusesType,
   UpdateMedicationOrderInput,
-} from '../types';
+  vaccineSiteLocations,
+} from '../types/api/medication-administration.types';
 import { getCoding } from './helpers';
+
+// Local const so that DEPRECATED system doesn't get imported from utils
+const CODE_SYSTEM_HCPCS = 'http://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets'; // formerly used by Ottehr clinical in-house meds
+
+export type MedicationUnitOptions = 'mg' | 'mcg' | 'ml' | 'g' | 'cc' | 'unit' | 'application' | 'Puff(s)';
+
+export const BASE_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[] = [
+  { value: 'mg', label: 'mg' },
+  { value: 'ml', label: 'mL' },
+  { value: 'g', label: 'g' },
+  { value: 'cc', label: 'cc' },
+  { value: 'unit', label: 'unit' },
+  { value: 'application', label: 'application' },
+];
+
+export const IN_HOUSE_MEDICATION_UNIT_OPTIONS: { value: MedicationUnitOptions; label: string }[] = [
+  BASE_UNIT_OPTIONS[0],
+  { value: 'mcg', label: 'mcg' },
+  ...BASE_UNIT_OPTIONS.slice(1),
+  { value: 'Puff(s)', label: 'Puff(s)' },
+];
 
 export function mapFhirToOrderStatus(
   medicationAdministration: MedicationAdministration
@@ -108,12 +142,22 @@ export function getReasonAndOtherReasonForNotAdministeredOrder(medicationAdminis
   };
 }
 
-export function getLocationCodeFromMedicationAdministration(
+export function getLocationFromMedicationAdministration(
   medicationAdministration: MedicationAdministration
-): string | undefined {
-  return medicationAdministration.dosage?.site?.coding?.find(
+): { code: string; name: string } | undefined {
+  const coding = medicationAdministration.dosage?.site?.coding?.find(
     (coding) => coding.system === MEDICATION_APPLIANCE_LOCATION_SYSTEM
-  )?.code;
+  );
+  if (!coding?.code) return undefined;
+  // Match (code, display) to keep left/right apart; fall back to code-only on display drift.
+  // A vaccine site is saved with its name as display.
+  const match =
+    medicationApplianceLocations.find((l) => l.code === coding.code && l.display === coding.display) ??
+    vaccineSiteLocations.find((l) => l.code === coding.code && l.name === coding.display) ??
+    medicationApplianceLocations.find((l) => l.code === coding.code) ??
+    vaccineSiteLocations.find((l) => l.code === coding.code);
+  if (!match?.name) return undefined;
+  return { code: match.code, name: match.name };
 }
 
 export function getProviderIdAndDateMedicationWasAdministered(medicationAdministration: MedicationAdministration):
@@ -177,16 +221,18 @@ export function getCurrentOrderedByProviderId(medicationAdministration: Medicati
 }
 
 export const searchRouteByCode = (
-  code: keyof typeof medicationApplianceRoutes | undefined
+  code: string | undefined,
+  routes: MedicationApplianceRoutes = medicationApplianceRoutes
 ): MedicationApplianceRoute | undefined => {
-  return Object.values(medicationApplianceRoutes).find((route) => route.code === code);
+  return Object.values(routes).find((route) => route.code === code);
 };
 
 export function searchMedicationLocation(
   code: string | undefined,
   name?: string | undefined
 ): MedicationApplianceLocation | undefined {
-  return medicationApplianceLocations.find(
+  // the vaccine sentences' short list is searched too, so their sites save
+  return [...medicationApplianceLocations, ...vaccineSiteLocations].find(
     (location) => location.code === code && (name ? location.name === name : true)
   );
 }
@@ -208,9 +254,27 @@ export const medicationExtendedToMedicationData = (
     manufacturer: medicationExtendedData.manufacturer,
     location: medicationExtendedData.location,
     lotNumber: medicationExtendedData.lotNumber,
+    inventoryLotId: medicationExtendedData.inventoryLotId,
+    ndc: medicationExtendedData.ndc,
     expDate: medicationExtendedData.expDate,
     effectiveDateTime: medicationExtendedData.effectiveDateTime,
+    cptCodes: medicationExtendedData.cptCodes,
   };
+};
+
+/** Billable units = ceil(dose / billable unit size), minimum 1. Defaults to 1 when either value is missing/invalid. */
+export const computeBillableUnits = (dose: number | undefined, billableUnitSize: number | undefined): number => {
+  const doseNum = Number(dose);
+  if (
+    billableUnitSize == null ||
+    !Number.isFinite(billableUnitSize) ||
+    billableUnitSize <= 0 ||
+    !Number.isFinite(doseNum) ||
+    doseNum <= 0
+  ) {
+    return 1;
+  }
+  return Math.max(1, Math.ceil(doseNum / billableUnitSize));
 };
 
 export const makeMedicationOrderUpdateRequestInput = ({
@@ -329,10 +393,149 @@ export const medicationStatusDisplayLabelMap: Record<MedicationOrderStatusesType
 export const createMedicationString = (medication: ExtendedMedicationDataForResponse): string => {
   const name = medication.medicationName;
   const dose = medication.dose && `${medication.dose} ${medication.units}`;
-  const route = searchRouteByCode(medication.route)?.display;
+  const route = searchRouteByCode(medication.route, inHouseMedicationsMedicationApplianceRoutes)?.display;
+  const location = medication.location?.name;
   const givenBy = medication.administeredProvider && `given by ${medication.administeredProvider}`;
   const instructions = medication.instructions && `instructions: ${medication.instructions}`;
   const status = medicationStatusDisplayLabelMap[medication.status];
 
-  return [name, dose, route, givenBy, instructions, status].filter(Boolean).join(', ');
+  return [name, dose, route, location, givenBy, instructions, status].filter(Boolean).join(', ');
+};
+
+export function getMedicationFromMA(medicationAdministration: MedicationAdministration): Medication | undefined {
+  return medicationAdministration.contained?.find((res) => res.resourceType === 'Medication') as Medication;
+}
+
+export function isInHouseMedicationOrder(ma: MedicationAdministration): boolean {
+  return (
+    ma.meta?.tag?.some(
+      (tag) =>
+        tag.system === MEDICATION_ADMINISTRATION_IN_PERSON_RESOURCE_SYSTEM &&
+        tag.code === MEDICATION_ADMINISTRATION_IN_PERSON_RESOURCE_CODE
+    ) ?? false
+  );
+}
+
+export const IMMUNIZATION_ORDER_TAG_SYSTEM = 'https://fhir.zapehr.com/r4/StructureDefinitions/immunization';
+
+export const IMMUNIZATION_ORDER_TAG_CODE = 'immunization';
+
+export function isImmunizationOrder(ma: MedicationAdministration): boolean {
+  return (
+    ma.meta?.tag?.some(
+      (tag) => tag.system === IMMUNIZATION_ORDER_TAG_SYSTEM && tag.code === IMMUNIZATION_ORDER_TAG_CODE
+    ) ?? false
+  );
+}
+
+export const MEDICATION_CPT_CODES_EXTENSION_URL = 'https://fhir.ottehr.com/Extension/medication-cpt-codes';
+
+export interface MedicationCptCodeEntry {
+  code: string;
+  display: string;
+  isMedication?: boolean;
+  billableUnitSize?: number;
+  billableUnits?: number;
+}
+
+/** Parses the CPT/HCPCS codes (with optional billing unit data) stored on a MedicationAdministration extension. */
+export function getCptCodesFromMA(
+  medicationAdministration: MedicationAdministration
+): MedicationCptCodeEntry[] | undefined {
+  const ext = medicationAdministration.extension?.find((e) => e.url === MEDICATION_CPT_CODES_EXTENSION_URL);
+  if (!ext?.valueString) return undefined;
+  try {
+    const parsed = JSON.parse(ext.valueString);
+    return Array.isArray(parsed) ? (parsed as MedicationCptCodeEntry[]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Returns the CPT entry designated as the drug itself; falls back to the first entry, matching UI behavior. */
+export function getMedicationCptEntryFromMA(
+  medicationAdministration: MedicationAdministration
+): MedicationCptCodeEntry | undefined {
+  const entries = getCptCodesFromMA(medicationAdministration);
+  if (!entries || entries.length === 0) return undefined;
+  return entries.find((entry) => entry.isMedication) ?? entries[0];
+}
+
+export function getNdcCodeFromMedication(medication: Medication): string | undefined {
+  const medicationCoding = medication.code;
+  return getCoding(medicationCoding, CODE_SYSTEM_NDC)?.code;
+}
+
+export function getCptCodeFromMedication(medication: Medication): string | undefined {
+  const medicationCoding = medication.code;
+  return getCoding(medicationCoding, CODE_SYSTEM_CPT)?.code;
+}
+
+export function getHcpcsCodeFromMedication(medication: Medication): string | undefined {
+  const medicationCoding = medication.code;
+  return (
+    getCoding(medicationCoding, CODE_SYSTEM_HL7_HCPCS)?.code ??
+    // Legacy coding system
+    getCoding(medicationCoding, CODE_SYSTEM_HCPCS)?.code
+  );
+}
+
+export function getAllHcpcsCodesFromInHouseMedication(medication: Medication): string[] {
+  const resultCodes: string[] = [];
+  medication.code?.coding?.forEach((coding) => {
+    if (
+      (coding.system === CODE_SYSTEM_HL7_HCPCS ||
+        // Legacy coding system
+        coding.system === CODE_SYSTEM_HCPCS) &&
+      coding.code
+    ) {
+      resultCodes.push(coding.code);
+    }
+  });
+  return resultCodes;
+}
+
+export function getAllCptCodesFromInHouseMedication(medication: Medication): string[] {
+  const resultCodes: string[] = [];
+  medication.code?.coding?.forEach((coding) => {
+    if (coding.system === CODE_SYSTEM_CPT && coding.code) {
+      resultCodes.push(coding.code);
+    }
+  });
+  return resultCodes;
+}
+
+export function getDosageFromMA(
+  medicationAdministration: MedicationAdministration
+): { units: MedicationUnitOptions; dose: number } | undefined {
+  const dose = medicationAdministration.dosage?.dose?.value;
+  const units = medicationAdministration.dosage?.dose?.unit as MedicationUnitOptions;
+  if (!dose || !units) return undefined;
+  return {
+    units,
+    dose,
+  };
+}
+
+/**
+ * Grabs the interaction specific medispan id when available, otherwise falls back to the
+ * dispensable drug id when available
+ * @param medication
+ * @returns
+ */
+export const getMediSpanIdForInteraction = (medication: Medication): string | undefined => {
+  const medicationCoding = medication.code?.coding;
+  if (!medicationCoding) return undefined;
+
+  // context on both of these: MEDICATION_DISPENSABLE_DRUG_ID_FOR_INTERACTIONS is there because
+  // sometimes the MEDICATION_DISPENSABLE_DRUG_ID selected by end users isn't a valid medication
+  // in the interactions database anymore. but it's the one they want to use because it's what
+  // is on their shelf. So we should use the interaction id when available
+  const maybeMedicationDispensableDrugId = medicationCoding.find((c) => c.system === MEDICATION_DISPENSABLE_DRUG_ID)
+    ?.code;
+  const maybeMedicationInteractionDrugId = medicationCoding.find(
+    (c) => c.system === MEDICATION_DISPENSABLE_DRUG_ID_FOR_INTERACTIONS
+  )?.code;
+
+  return maybeMedicationInteractionDrugId ?? maybeMedicationDispensableDrugId;
 };

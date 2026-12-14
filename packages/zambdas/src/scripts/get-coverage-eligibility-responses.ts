@@ -2,8 +2,8 @@
 import Oystehr from '@oystehr/sdk';
 import { CoverageEligibilityResponse } from 'fhir/r4b';
 import * as fs from 'fs';
-import { getAuth0Token } from '../shared';
-import { fhirApiUrlFromAuth0Audience } from './helpers';
+import { getAuth0Token } from '../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../shared/helpers';
 
 async function getCoverageEligibilityResponsesByPatient(
   oystehr: Oystehr,
@@ -133,10 +133,19 @@ function getInsuranceTypeInfo(rawData: any): { type: string; isMedicaid: boolean
 }
 
 // Function to format and display eligibility response data
-function displayEligibilityData(rawData: any, responseId: string): void {
+function displayEligibilityData(rawData: any, responseId: string, patientId: string): void {
   if (!rawData) {
     console.log(`No raw data found for response ${responseId}`);
     return;
+  }
+
+  // Write raw data to file
+  const filename = `${process.env.HOME || '~'}/Downloads/${patientId}.json`;
+  try {
+    fs.writeFileSync(filename, JSON.stringify(rawData, null, 2), 'utf8');
+    console.log(`\n📄 Raw response data written to: ${filename}`);
+  } catch (error) {
+    console.error(`❌ Error writing raw response to file:`, error);
   }
 
   // Check if response contains an error
@@ -151,9 +160,6 @@ function displayEligibilityData(rawData: any, responseId: string): void {
   // Check if response contains eligibility data
   if (!rawData.elig) {
     console.log(`\n⚠️  No eligibility data found for response ${responseId}`);
-    console.log('📄 Full JSON Response:');
-    console.log('======================');
-    console.log(JSON.stringify(rawData, null, 2));
     return;
   }
 
@@ -256,7 +262,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const secrets = JSON.parse(fs.readFileSync(`.env/${env}.json`, 'utf8'));
+  const secrets = JSON.parse(fs.readFileSync(`../../config/.env/${env}.json`, 'utf8'));
 
   const token = await getAuth0Token(secrets);
 
@@ -264,10 +270,7 @@ async function main(): Promise<void> {
     throw new Error('❌ Failed to fetch auth token.');
   }
 
-  const oystehr = new Oystehr({
-    accessToken: token,
-    fhirApiUrl: fhirApiUrlFromAuth0Audience(secrets.AUTH0_AUDIENCE),
-  });
+  const oystehr = createClinicalOystehrClient(token, secrets);
 
   // Fetch all coverage eligibility responses with raw data for the patient
   const responsesWithRawData = await getCoverageEligibilityResponsesWithRawData(oystehr, patientId);
@@ -304,7 +307,7 @@ async function main(): Promise<void> {
 
     // Display detailed eligibility data if raw data is available
     if (rawData) {
-      displayEligibilityData(rawData, id);
+      displayEligibilityData(rawData, id, patientId);
     }
   }
 

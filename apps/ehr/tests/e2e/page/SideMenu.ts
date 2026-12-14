@@ -1,15 +1,23 @@
 import { Page } from '@playwright/test';
+import { InHouseLabsPage } from 'tests/e2e/page/lab/in-house/InHouseLabsPage';
 import { dataTestIds } from '../../../src/constants/data-test-ids';
 import { expectHospitalizationPage, HospitalizationPage } from './HospitalizationPage';
+import { expectHpiAndTemplatesPage, HpiAndTemplatesPage } from './HpiAndTemplatesPage';
 import { AllergiesPage, expectAllergiesPage } from './in-person/AllergiesPage';
-import { expectInHouseLabsPage, InHouseLabsPage } from './in-person/InHouseLabsPage';
 import { expectInHouseMedicationsPage, InHouseMedicationsPage } from './in-person/InHouseMedicationsPage';
 import { expectAssessmentPage, InPersonAssessmentPage } from './in-person/InPersonAssessmentPage';
 import { expectExamPage, InPersonExamPage } from './in-person/InPersonExamsPage';
 import { expectInPersonProgressNotePage, InPersonProgressNotePage } from './in-person/InPersonProgressNotePage';
+import { expectMedicationsPage, MedicationsPage } from './in-person/MedicationsPage';
+import { expectReviewOfSystemsPage, ReviewOfSystemsPage } from './in-person/ReviewOfSystemsPage';
+import { expectScreeningPage, ScreeningPage } from './in-person/ScreeningPage';
+import { ExternalLabsPage } from './lab/external/ExternalLabsPage';
 import { expectMedicalConditionsPage, MedicalConditionsPage } from './MedicalConditionsPage';
+import { expectNursingOrdersPage, NursingOrdersPage } from './NursingOrdersPage';
+import { expectPatientInfoPage, PatientInfoPage } from './PatientInfo';
 import { expectProceduresPage, ProceduresPage } from './ProceduresPage';
 import { expectSurgicalHistoryPage, SurgicalHistoryPage } from './SurgicalHistoryPage';
+import { expectVitalsPage, VitalsPage } from './VitalsPage';
 
 export class SideMenu {
   #page: Page;
@@ -24,7 +32,7 @@ export class SideMenu {
   }
   async clickInHouseLabs(): Promise<InHouseLabsPage> {
     await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('in-house-lab-orders')).click();
-    return expectInHouseLabsPage(this.#page);
+    return InHouseLabsPage.isOpen(this.#page);
   }
   async clickAllergies(): Promise<AllergiesPage> {
     await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('allergies')).click();
@@ -43,8 +51,23 @@ export class SideMenu {
     return expectHospitalizationPage(this.#page);
   }
 
-  async clickProgressNote(): Promise<InPersonProgressNotePage> {
-    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('progress-note')).click();
+  async clickCcAndIntakeNotes(): Promise<PatientInfoPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('cc-and-intake-notes')).click();
+    return expectPatientInfoPage(this.#page);
+  }
+
+  async clickVitals(): Promise<VitalsPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('vitals')).click();
+    return expectVitalsPage(this.#page);
+  }
+
+  async clickHpiAndTemplates(): Promise<HpiAndTemplatesPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('history-of-present-illness-and-templates')).click();
+    return expectHpiAndTemplatesPage(this.#page);
+  }
+
+  async clickReviewAndSign(): Promise<InPersonProgressNotePage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('review-and-sign')).click();
     return expectInPersonProgressNotePage(this.#page);
   }
 
@@ -63,7 +86,32 @@ export class SideMenu {
     return expectProceduresPage(this.#page);
   }
 
+  async clickNursingOrders(): Promise<NursingOrdersPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('nursing-orders')).click();
+    return expectNursingOrdersPage(this.#page);
+  }
+
+  async clickReviewOfSystems(): Promise<ReviewOfSystemsPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('review-of-systems')).click();
+    return expectReviewOfSystemsPage(this.#page);
+  }
+
+  async clickScreening(): Promise<ScreeningPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('screening-questions')).click();
+    return expectScreeningPage(this.#page);
+  }
+
+  async clickMedications(): Promise<MedicationsPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('medications')).click();
+    return expectMedicationsPage(this.#page);
+  }
+
   async clickCompleteIntakeButton(): Promise<void> {
     await this.#page.getByTestId(dataTestIds.sideMenu.completeIntakeButton).click();
+  }
+
+  async clickExternalLabs(): Promise<ExternalLabsPage> {
+    await this.#page.getByTestId(dataTestIds.sideMenu.sideMenuItem('external-lab-orders')).click();
+    return ExternalLabsPage.isOpen(this.#page);
   }
 }

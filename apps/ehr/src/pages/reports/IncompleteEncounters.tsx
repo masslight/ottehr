@@ -12,23 +12,22 @@ import {
   Paper,
   Select,
   SelectChangeEvent,
+  TextField,
   Typography,
 } from '@mui/material';
-import {
-  DataGridPro,
-  GridColDef,
-  GridRenderCellParams,
-  GridToolbarContainer,
-  GridToolbarExport,
-} from '@mui/x-data-grid-pro';
 import { useQuery } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches, VisitStatusLabel } from 'utils';
-import { getIncompleteEncountersReport } from '../../api/api';
+import { ROUTER_PATH } from 'src/features/visits/in-person/routing/routesInPerson';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableCellParams, DataTableColumn } from 'ui-components/lib/components/data-table/types';
+import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
+import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
+import { getEncountersReport } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import PageContainer from '../../layout/PageContainer';
+import { buildTrackingBoardPath } from './trackingBoardLink';
 
 interface IncompleteEncounterRow {
   id: string;
@@ -46,7 +45,14 @@ interface IncompleteEncounterRow {
   reason?: string;
 }
 
-type DateRangeFilter = 'today' | 'yesterday' | 'last-7-days' | 'last-7-days-excluding-today' | 'last-30-days';
+type DateRangeFilter =
+  | 'today'
+  | 'yesterday'
+  | 'last-7-days'
+  | 'last-7-days-excluding-today'
+  | 'last-30-days'
+  | 'custom'
+  | 'customRange';
 
 const getStatusColor = (
   status: VisitStatusLabel
@@ -96,14 +102,14 @@ const useIncompleteEncounters = (
       // If the date range is <= DEFAULT_BATCH_DAYS days, make a single request
       if (daysDifference <= DEFAULT_BATCH_DAYS) {
         console.log('Making single request for date range');
-        const response = await getIncompleteEncountersReport(oystehrZambda, {
+        const response = await getEncountersReport(oystehrZambda, {
           dateRange: { start, end },
         });
 
         // Transform the response to match our display requirements
         const processedEncounters: IncompleteEncounterRow[] = response.encounters.map((encounter) => {
           const appointmentTime = encounter.appointmentStart
-            ? DateTime.fromISO(encounter.appointmentStart).toFormat('MM/dd/yyyy HH:mm a')
+            ? DateTime.fromISO(encounter.appointmentStart).toFormat('MM/dd/yyyy hh:mm a')
             : 'Unknown';
 
           return {
@@ -137,7 +143,7 @@ const useIncompleteEncounters = (
       // Fetch data for each batch in parallel
       const batchPromises = batches.map(async (batch, index) => {
         console.log(`Fetching batch ${index + 1}/${batches.length}: ${batch.start} to ${batch.end}`);
-        const response = await getIncompleteEncountersReport(oystehrZambda, {
+        const response = await getEncountersReport(oystehrZambda, {
           dateRange: batch,
         });
         console.log(`Batch ${index + 1} returned ${response.encounters.length} encounters`);
@@ -154,7 +160,7 @@ const useIncompleteEncounters = (
       // Transform the combined response to match our display requirements
       const processedEncounters: IncompleteEncounterRow[] = allEncounters.map((encounter) => {
         const appointmentTime = encounter.appointmentStart
-          ? DateTime.fromISO(encounter.appointmentStart).toFormat('MM/dd/yyyy HH:mm a')
+          ? DateTime.fromISO(encounter.appointmentStart).toFormat('MM/dd/yyyy hh:mm a')
           : 'Unknown';
 
         return {
@@ -183,7 +189,7 @@ const useIncompleteEncounters = (
         return DateTime.fromISO(aTime).toMillis() - DateTime.fromISO(bTime).toMillis();
       });
     },
-    enabled: Boolean(oystehrZambda),
+    enabled: Boolean(oystehrZambda && dateRange !== 'custom' && dateRange !== 'customRange'),
     refetchOnWindowFocus: false,
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
@@ -192,51 +198,72 @@ const useIncompleteEncounters = (
 export default function IncompleteEncounters(): React.ReactElement {
   const navigate = useNavigate();
   const [dateRange, setDateRange] = useState<DateRangeFilter>('today');
+  const [customDate, setCustomDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
+  const [customStartDate, setCustomStartDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
+  const [customEndDate, setCustomEndDate] = useState<string>(DateTime.now().toFormat('yyyy-MM-dd'));
 
-  const getDateRange = useCallback((filter: DateRangeFilter): { start: string; end: string } => {
-    const now = DateTime.now().setZone('America/New_York');
-    const today = now.startOf('day');
+  const getDateRange = useCallback(
+    (filter: DateRangeFilter): { start: string; end: string } => {
+      const now = DateTime.now().setZone('America/New_York');
+      const today = now.startOf('day');
 
-    switch (filter) {
-      case 'today': {
-        return {
-          start: today.toISO() ?? '',
-          end: today.endOf('day').toISO() ?? '',
-        };
+      switch (filter) {
+        case 'today': {
+          return {
+            start: today.toISO() ?? '',
+            end: today.endOf('day').toISO() ?? '',
+          };
+        }
+        case 'yesterday': {
+          const yesterday = today.minus({ days: 1 });
+          return {
+            start: yesterday.toISO() ?? '',
+            end: yesterday.endOf('day').toISO() ?? '',
+          };
+        }
+        case 'last-7-days': {
+          return {
+            start: today.minus({ days: 6 }).toISO() ?? '',
+            end: today.endOf('day').toISO() ?? '',
+          };
+        }
+        case 'last-7-days-excluding-today': {
+          return {
+            start: today.minus({ days: 6 }).toISO() ?? '',
+            end: today.minus({ days: 1 }).endOf('day').toISO() ?? '',
+          };
+        }
+        case 'last-30-days': {
+          return {
+            start: today.minus({ days: 29 }).toISO() ?? '',
+            end: today.endOf('day').toISO() ?? '',
+          };
+        }
+        case 'custom': {
+          const customDateTime = DateTime.fromISO(customDate).setZone('America/New_York');
+          return {
+            start: customDateTime.startOf('day').toISO() ?? '',
+            end: customDateTime.endOf('day').toISO() ?? '',
+          };
+        }
+        case 'customRange': {
+          const startDateTime = DateTime.fromISO(customStartDate).setZone('America/New_York');
+          const endDateTime = DateTime.fromISO(customEndDate).setZone('America/New_York');
+          return {
+            start: startDateTime.startOf('day').toISO() ?? '',
+            end: endDateTime.endOf('day').toISO() ?? '',
+          };
+        }
+        default: {
+          return {
+            start: today.toISO() ?? '',
+            end: today.endOf('day').toISO() ?? '',
+          };
+        }
       }
-      case 'yesterday': {
-        const yesterday = today.minus({ days: 1 });
-        return {
-          start: yesterday.toISO() ?? '',
-          end: yesterday.endOf('day').toISO() ?? '',
-        };
-      }
-      case 'last-7-days': {
-        return {
-          start: today.minus({ days: 6 }).toISO() ?? '',
-          end: today.endOf('day').toISO() ?? '',
-        };
-      }
-      case 'last-7-days-excluding-today': {
-        return {
-          start: today.minus({ days: 6 }).toISO() ?? '',
-          end: today.minus({ days: 1 }).endOf('day').toISO() ?? '',
-        };
-      }
-      case 'last-30-days': {
-        return {
-          start: today.minus({ days: 29 }).toISO() ?? '',
-          end: today.endOf('day').toISO() ?? '',
-        };
-      }
-      default: {
-        return {
-          start: today.toISO() ?? '',
-          end: today.endOf('day').toISO() ?? '',
-        };
-      }
-    }
-  }, []);
+    },
+    [customDate, customStartDate, customEndDate]
+  );
 
   const { start, end } = getDateRange(dateRange);
   const { data: encounters = [], isLoading, error, refetch } = useIncompleteEncounters(dateRange, start, end);
@@ -249,34 +276,33 @@ export default function IncompleteEncounters(): React.ReactElement {
     setDateRange(event.target.value as DateRangeFilter);
   };
 
+  const handleCustomDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    setCustomDate(event.target.value);
+  };
+
+  const handleCustomStartDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    setCustomStartDate(event.target.value);
+  };
+
+  const handleCustomEndDateChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    setCustomEndDate(event.target.value);
+  };
+
   const handleRefresh = (): void => {
     void refetch();
   };
 
-  // Custom toolbar component with export functionality
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'incomplete-encounters-report' }} />
-      </GridToolbarContainer>
-    );
-  };
-
-  const columns: GridColDef[] = useMemo(
+  const columns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'appointmentId',
         headerName: 'Appointment ID',
         width: 320,
         sortable: true,
-        renderCell: (params: GridRenderCellParams) => {
-          const visitType = params.row.visitType;
+        renderCell: (params: DataTableCellParams) => {
           const appointmentId = params.value;
 
-          const linkPath =
-            visitType === 'Telemed'
-              ? `/telemed/appointments/${appointmentId}`
-              : `/in-person/${appointmentId}/progress-note`;
+          const linkPath = `/in-person/${appointmentId}/${ROUTER_PATH.REVIEW_AND_SIGN}`;
 
           return (
             <Link
@@ -299,7 +325,7 @@ export default function IncompleteEncounters(): React.ReactElement {
         headerName: 'Status',
         width: 160,
         sortable: true,
-        renderCell: (params: GridRenderCellParams) => (
+        renderCell: (params: DataTableCellParams) => (
           <Chip
             label={params.value}
             color={getStatusColor(params.value as VisitStatusLabel)}
@@ -313,21 +339,16 @@ export default function IncompleteEncounters(): React.ReactElement {
         headerName: 'Appointment Time',
         width: 180,
         sortable: true,
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const visitType = params.row.visitType;
           const locationId = params.row.locationId;
           const appointmentTime = params.value;
-
-          // Extract date from appointment start for the search date parameter
           const appointmentStart = params.row.appointmentStart;
-          const searchDate = appointmentStart
-            ? DateTime.fromISO(appointmentStart).toFormat('yyyy-MM-dd')
-            : DateTime.now().toFormat('yyyy-MM-dd');
+          const visitStatus = params.row.visitStatus as VisitStatusLabel | undefined;
 
           // Handle different visit types
           if (visitType === 'In-Person' && locationId) {
-            // cSpell:disable-next %2C
-            const trackingBoardPath = `/visits?locationID=${locationId}&visitType=walk-in%2Cpre-booked%2Cpost-telemed&groups=&searchDate=${searchDate}`;
+            const trackingBoardPath = buildTrackingBoardPath({ appointmentStart, locationId, visitStatus });
 
             return (
               <Link
@@ -347,7 +368,7 @@ export default function IncompleteEncounters(): React.ReactElement {
           if (visitType === 'Telemed') {
             return (
               <Link
-                to="/telemed/appointments"
+                to="/visits"
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
@@ -429,8 +450,50 @@ export default function IncompleteEncounters(): React.ReactElement {
               <MenuItem value="last-7-days">Last 7 Days</MenuItem>
               <MenuItem value="last-7-days-excluding-today">Last 7 Days (Excluding Today)</MenuItem>
               <MenuItem value="last-30-days">Last 30 Days</MenuItem>
+              <MenuItem value="custom">Custom Date</MenuItem>
+              <MenuItem value="customRange">Custom Date Range</MenuItem>
             </Select>
           </FormControl>
+
+          {dateRange === 'custom' && (
+            <TextField
+              type="date"
+              size="small"
+              value={customDate}
+              onChange={handleCustomDateChange}
+              sx={{ minWidth: 160 }}
+              InputLabelProps={{
+                shrink: true,
+              }}
+            />
+          )}
+
+          {dateRange === 'customRange' && (
+            <>
+              <TextField
+                type="date"
+                size="small"
+                label="Start Date"
+                value={customStartDate}
+                onChange={handleCustomStartDateChange}
+                sx={{ minWidth: 160 }}
+                InputLabelProps={{
+                  shrink: true,
+                }}
+              />
+              <TextField
+                type="date"
+                size="small"
+                label="End Date"
+                value={customEndDate}
+                onChange={handleCustomEndDateChange}
+                sx={{ minWidth: 160 }}
+                InputLabelProps={{
+                  shrink: true,
+                }}
+              />
+            </>
+          )}
 
           <Button variant="outlined" onClick={handleRefresh} disabled={isLoading} startIcon={<RefreshIcon />}>
             Refresh
@@ -438,7 +501,8 @@ export default function IncompleteEncounters(): React.ReactElement {
         </Box>
 
         <Paper sx={{ height: 600, width: '100%' }}>
-          <DataGridPro
+          <DataTable
+            columnMenu
             rows={encounters}
             columns={columns}
             getRowId={(row) => row.appointmentId}
@@ -452,16 +516,13 @@ export default function IncompleteEncounters(): React.ReactElement {
               },
             }}
             pageSizeOptions={[10, 25, 50, 100]}
-            slots={{
-              toolbar: CustomToolbar,
-            }}
-            disableRowSelectionOnClick
+            toolbar={{ columns: true, filters: true, csvExport: { fileName: 'incomplete-encounters-report' } }}
             sx={{
-              '& .MuiDataGrid-cell': {
+              '& .DataTable-cell': {
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               },
-              '& .MuiDataGrid-columnHeaderTitle': {
+              '& .DataTable-columnHeaderTitle': {
                 fontWeight: 600,
               },
             }}

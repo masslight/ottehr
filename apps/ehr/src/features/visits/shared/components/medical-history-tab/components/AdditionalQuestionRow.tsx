@@ -3,8 +3,10 @@ import { enqueueSnackbar } from 'notistack';
 import { FC, useEffect } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { setNavigationDisable } from 'src/features/visits/in-person/context/InPersonNavigationContext';
-import { convertToBoolean, ObservationBooleanFieldDTO } from 'utils';
-import { useChartData, useSaveChartData } from '../../../stores/appointment/appointment.store';
+import { ObservationBooleanFieldDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { convertToBoolean } from 'utils/lib/utils/convert';
+import { useChartData } from '../../../hooks/useChartData';
+import { useSaveChartData } from '../../../stores/appointment/appointment.store';
 
 export const AdditionalQuestionEdit = ({
   label,
@@ -63,6 +65,7 @@ export const AdditionalQuestionEdit = ({
       sx={{
         display: 'flex',
         justifyContent: 'space-between',
+        gap: 2,
       }}
       data-testid={dataTestIds.telemedEhrFlow.hpiAdditionalQuestions(field)}
     >
@@ -101,6 +104,7 @@ export const AdditionalQuestionView: FC<{
     sx={{
       display: 'flex',
       justifyContent: 'space-between',
+      gap: 2,
     }}
     data-testid={dataTestIds.telemedEhrFlow.hpiAdditionalQuestionsPatientProvided(field)}
   >

@@ -1,73 +1,14 @@
-import { useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
-import { Operation } from 'fast-json-patch';
+import { captureException } from '@sentry/react';
+import { useMutation, UseMutationResult } from '@tanstack/react-query';
 import { Patient } from 'fhir/r4b';
-import { GetAppointmentsRequestParams } from 'src/features/visits/telemed/utils/appointments';
+import { EditablePatientField, getEditPatientInformationOperations } from 'src/helpers/editPatientInformation';
 import { useApiClients } from 'src/hooks/useAppClients';
-import {
-  addOrReplaceOperation,
-  ChangeTelemedAppointmentStatusInput,
-  InitTelemedSessionRequestParams,
-  PromiseReturnType,
-  SignAppointmentInput,
-  useSuccessQuery,
-} from 'utils';
+import useEvolveUser from 'src/hooks/useEvolveUser';
+import { patchFromFreshRead } from 'utils/lib/fhir/resourcePatch';
+import { InitTelemedSessionRequestParams } from 'utils/lib/types/api/init-telemed-session/init-telemed-session.types';
+import { SignAppointmentInput } from 'utils/lib/types/api/sign-appointment/sign-appointment.types';
+import { PromiseReturnType } from 'utils/lib/types/common';
 import { OystehrTelemedAPIClient } from '../../api/oystehrApi';
-
-export const useGetTelemedAppointments = (
-  {
-    apiClient,
-    usStatesFilter,
-    dateFilter,
-    providersFilter,
-    groupsFilter,
-    patientFilter,
-    statusesFilter,
-    locationsIdsFilter,
-    visitTypesFilter,
-  }: {
-    apiClient: OystehrTelemedAPIClient | null;
-  } & GetAppointmentsRequestParams,
-  onSuccess: (data: PromiseReturnType<ReturnType<OystehrTelemedAPIClient['getTelemedAppointments']>> | null) => void
-): UseQueryResult<PromiseReturnType<ReturnType<OystehrTelemedAPIClient['getTelemedAppointments']>>, Error> => {
-  const queryResult = useQuery({
-    queryKey: [
-      'telemed-appointments',
-      {
-        usStatesFilter,
-        providersFilter,
-        groupsFilter,
-        dateFilter,
-        patientFilter,
-        statusesFilter,
-        locationsIdsFilter,
-        visitTypesFilter,
-      },
-    ],
-
-    queryFn: () => {
-      if (apiClient) {
-        return apiClient.getTelemedAppointments({
-          usStatesFilter,
-          providersFilter,
-          groupsFilter,
-          dateFilter,
-          patientFilter,
-          statusesFilter,
-          locationsIdsFilter,
-          visitTypesFilter,
-        });
-      }
-      throw new Error('api client not defined');
-    },
-
-    enabled: Boolean(apiClient),
-    refetchInterval: 10000,
-  });
-
-  useSuccessQuery(queryResult.data, onSuccess);
-
-  return queryResult;
-};
 
 export const useInitTelemedSessionMutation = (): UseMutationResult<
   PromiseReturnType<ReturnType<OystehrTelemedAPIClient['initTelemedSession']>>,
@@ -89,23 +30,6 @@ export const useInitTelemedSessionMutation = (): UseMutationResult<
       return apiClient.initTelemedSession({
         appointmentId,
         userId,
-      });
-    },
-  });
-
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-export const useChangeTelemedAppointmentStatusMutation = () =>
-  useMutation({
-    mutationFn: ({
-      apiClient,
-      appointmentId,
-      newStatus,
-    }: {
-      apiClient: OystehrTelemedAPIClient;
-    } & Omit<ChangeTelemedAppointmentStatusInput, 'secrets'>) => {
-      return apiClient.changeTelemedAppointmentStatus({
-        appointmentId,
-        newStatus,
       });
     },
   });
@@ -134,37 +58,32 @@ export const useSignAppointmentMutation = () =>
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export const useEditPatientInformationMutation = () => {
   const { oystehr } = useApiClients();
+  const user = useEvolveUser();
   return useMutation({
-    mutationFn: ({
-      originalPatientData,
+    mutationFn: async ({
       updatedPatientData,
       fieldsToUpdate,
     }: {
-      originalPatientData: Patient;
       updatedPatientData: Patient;
-      fieldsToUpdate?: ('name' | 'birthDate' | 'gender' | 'address' | 'telecom' | 'contact')[];
+      fieldsToUpdate?: EditablePatientField[];
     }) => {
       if (!oystehr) {
         throw new Error('Oystehr not found');
       }
-
-      if (!fieldsToUpdate || fieldsToUpdate.length === 0) {
-        fieldsToUpdate = ['name', 'birthDate', 'address', 'telecom', 'contact'];
+      if (!user) {
+        throw new Error('User not found');
       }
-      const fieldsSet = [...new Set(fieldsToUpdate)];
-
-      const patchOperations: Operation[] = fieldsSet.map((field) =>
-        addOrReplaceOperation(originalPatientData[field], `/${field}`, updatedPatientData[field])
+      const id = updatedPatientData.id;
+      if (!id) {
+        throw new Error('Patient id not provided');
+      }
+      return patchFromFreshRead<Patient>(oystehr, 'Patient', id, (currentPatient) =>
+        getEditPatientInformationOperations({ currentPatient, updatedPatientData, fieldsToUpdate, user })
       );
-
-      return oystehr.fhir.patch<Patient>({
-        resourceType: 'Patient',
-        id: updatedPatientData.id ?? '',
-        operations: patchOperations,
-      });
     },
     onError: (err) => {
       console.error('Error during editing patient information: ', err);
+      captureException(err);
     },
   });
 };

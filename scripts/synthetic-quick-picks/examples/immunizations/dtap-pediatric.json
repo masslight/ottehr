@@ -1,0 +1,18 @@
+{
+  "name": "DTaP (pediatric, <7 yo)",
+  "vaccine": {
+    "id": "20",
+    "name": "DTaP"
+  },
+  "dose": "0.5",
+  "units": "ml",
+  "route": "78421000",
+  "cvx": "20",
+  "cptCodes": [
+    {
+      "code": "90700",
+      "display": "DTaP vaccine, IM, <7 yo"
+    }
+  ],
+  "instructions": "Single 0.5 mL IM dose. Series: 2, 4, 6, 15-18 mo, 4-6 yr."
+}

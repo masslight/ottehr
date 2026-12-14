@@ -1,59 +1,62 @@
-import { CircularProgress, FormControl, Grid, MenuItem, Select, SelectChangeEvent, Skeleton } from '@mui/material';
+import {
+  CircularProgress,
+  FormControl,
+  GridLegacy as Grid,
+  MenuItem,
+  Select,
+  SelectChangeEvent,
+  Skeleton,
+} from '@mui/material';
 import { styled } from '@mui/system';
 import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useState } from 'react';
 import { IN_PERSON_CHIP_STATUS_MAP } from 'src/components/InPersonAppointmentStatusChip';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
-import {
-  getAdmitterPractitionerId,
-  getAttendingPractitionerId,
-  getInPersonVisitStatus,
-  visitStatusArray,
-  VisitStatusLabel,
-  VisitStatusWithoutUnknown,
-} from 'utils';
+import { getAdmitterPractitionerId, getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
+import { visitStatusArray, VisitStatusLabel, VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
+import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { dataTestIds } from '../../../../constants/data-test-ids';
 import { handleChangeInPersonVisitStatus } from '../../../../helpers/inPersonVisitStatusUtils';
 import { useApiClients } from '../../../../hooks/useAppClients';
 import useEvolveUser from '../../../../hooks/useEvolveUser';
 import { useAppointmentData } from '../../shared/stores/appointment/appointment.store';
 
-const StyledSelect = styled(Select)<{ hasDropdown?: string; arrowColor: string }>(
-  ({ hasDropdown: hasDropdown, arrowColor: arrowColor }) => ({
-    height: '32px',
-    borderRadius: '4px',
-    paddingLeft: '12px',
-    paddingRight: '12px',
-    boxShadow: 'none',
-    '& .MuiSelect-select': {
-      paddingRight: '32px !important',
+const StyledSelect = styled(Select, {
+  shouldForwardProp: (prop) => prop !== 'hasDropdown' && prop !== 'arrowColor',
+})<{ hasDropdown?: string; arrowColor: string }>(({ hasDropdown, arrowColor }) => ({
+  height: '32px',
+  borderRadius: '4px',
+  paddingLeft: '12px',
+  paddingRight: '12px',
+  boxShadow: 'none',
+  '& .MuiSelect-select': {
+    paddingRight: '32px !important',
+  },
+  '& .MuiOutlinedInput-notchedOutline': {
+    border: 'none',
+  },
+  '& .MuiSvgIcon-root': {
+    display: 'none',
+  },
+  ...(hasDropdown && {
+    '&::after': {
+      content: '""',
+      position: 'absolute',
+      right: '12px',
+      top: '50%',
+      transform: 'translateY(-50%)',
+      width: '10px',
+      height: '7px',
+      // cSpell:disable-next %3C svg
+      backgroundImage: `url("data:image/svg+xml,%3Csvg width='10' height='7' viewBox='0 0 10 7' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M5 6.83317L0 1.83317L1.16667 0.666504L5 4.49984L8.83333 0.666504L10 1.83317L5 6.83317Z' fill='${encodeURIComponent(
+        arrowColor
+      )}'/%3E%3C/svg%3E")`,
+      backgroundRepeat: 'no-repeat',
+      backgroundPosition: 'center',
+      pointerEvents: 'none',
     },
-    '& .MuiOutlinedInput-notchedOutline': {
-      border: 'none',
-    },
-    '& .MuiSvgIcon-root': {
-      display: 'none',
-    },
-    ...(hasDropdown && {
-      '&::after': {
-        content: '""',
-        position: 'absolute',
-        right: '12px',
-        top: '50%',
-        transform: 'translateY(-50%)',
-        width: '10px',
-        height: '7px',
-        // cSpell:disable-next %3C svg
-        backgroundImage: `url("data:image/svg+xml,%3Csvg width='10' height='7' viewBox='0 0 10 7' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M5 6.83317L0 1.83317L1.16667 0.666504L5 4.49984L8.83333 0.666504L10 1.83317L5 6.83317Z' fill='${encodeURIComponent(
-          arrowColor
-        )}'/%3E%3C/svg%3E")`,
-        backgroundRepeat: 'no-repeat',
-        backgroundPosition: 'center',
-        pointerEvents: 'none',
-      },
-    }),
-  })
-);
+  }),
+}));
 
 export const ChangeStatusDropdown = ({
   appointmentID,
@@ -80,7 +83,7 @@ export const ChangeStatusDropdown = ({
       return;
     }
 
-    const encounterStatus = getInPersonVisitStatus(appointment, encounter);
+    const encounterStatus = getInPersonVisitStatus(appointment, encounter, FEATURE_FLAGS.SUPERVISOR_APPROVAL_ENABLED);
 
     if (encounterStatus === 'unknown') {
       console.warn('Encounter status is unknown, so not setting a status');
@@ -109,6 +112,12 @@ export const ChangeStatusDropdown = ({
 
     if (targetValue === 'completed') {
       alert('To mark a visit as completed, scroll to the bottom of the "Progress Note" and click "Review & Sign"');
+      return;
+    }
+    if (targetValue === 'awaiting supervisor approval') {
+      alert(
+        'To mark a visit as awaiting supervisor approval, scroll to the bottom of the "Progress Note" and click "Review & Sign"'
+      );
       return;
     }
     if (
@@ -153,7 +162,7 @@ export const ChangeStatusDropdown = ({
             data-testid={dataTestIds.inPersonHeader.appointmentStatus}
             id="appointment-status"
             value={status}
-            {...(hasDropdown ? { hasDropdown: 'true' } : {})}
+            hasDropdown={hasDropdown ? 'true' : undefined}
             arrowColor={IN_PERSON_CHIP_STATUS_MAP[status].color.primary}
             onChange={updateInPersonVisitStatus}
             sx={{
@@ -180,9 +189,8 @@ export const ChangeStatusDropdown = ({
             {visitStatusArray
               .filter((statusTemp) => {
                 let allHiddenStatuses: Partial<VisitStatusLabel>[] = [
-                  'no show',
                   'unknown',
-                  ...(['cancelled', 'intake', 'provider', 'ready for provider', 'discharged'].filter(
+                  ...(['cancelled', 'no show', 'intake', 'provider', 'ready for provider', 'discharged'].filter(
                     (s) => s !== status
                   ) as Partial<VisitStatusLabel>[]),
                 ];

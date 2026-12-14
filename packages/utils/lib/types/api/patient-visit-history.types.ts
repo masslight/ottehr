@@ -1,6 +1,6 @@
 import { Encounter, Task } from 'fhir/r4b';
+import { FollowupSubtype } from '../../fhir/encounter';
 import { ServiceMode } from '../common';
-import { TelemedAppointmentStatusEnum } from '../data';
 import { AppointmentType, VisitStatusLabel } from './appointment.types';
 
 export interface GetPatientVisitListInput {
@@ -11,6 +11,7 @@ export interface GetPatientVisitListInput {
   from?: string; // ISO date string
   to?: string; // ISO date string
   sortDirection?: 'asc' | 'desc';
+  supervisorApprovalEnabled?: boolean;
 }
 
 interface BaseAppointmentHistoryRow {
@@ -18,9 +19,12 @@ interface BaseAppointmentHistoryRow {
   type: AppointmentType | undefined;
   length: number;
   serviceMode: ServiceMode;
+  serviceCategory?: string;
   visitReason: string | undefined;
   office: string | undefined;
   dateTime: string | undefined;
+  /** IANA timezone of the visit's office, when the Location supplies one. */
+  timezone?: string;
   encounterId: string | undefined;
   sendInvoiceTask: Task | undefined;
   provider:
@@ -37,7 +41,10 @@ export interface FollowUpVisitHistoryRow {
   originalAppointmentId: string | undefined;
   status: Encounter['status'];
   type: string | undefined;
+  serviceCategory?: string;
   dateTime: string | undefined;
+  /** IANA timezone of the follow-up's office, when the Location supplies one. */
+  timezone?: string;
   visitReason: string | undefined;
   office: string | undefined;
   provider:
@@ -46,6 +53,8 @@ export interface FollowUpVisitHistoryRow {
         id: string;
       }
     | undefined;
+  followupSubtype?: FollowupSubtype;
+  appointmentId?: string;
 }
 
 type InPersonAppointmentHistoryRow = BaseAppointmentHistoryRow & {
@@ -55,14 +64,22 @@ type InPersonAppointmentHistoryRow = BaseAppointmentHistoryRow & {
 };
 type VirtualAppointmentHistoryRow = BaseAppointmentHistoryRow & {
   serviceMode: ServiceMode.virtual;
-  status: TelemedAppointmentStatusEnum | undefined;
+  status: VisitStatusLabel | undefined;
   followUps: FollowUpVisitHistoryRow[] | undefined;
 };
 
 export type AppointmentHistoryRow = InPersonAppointmentHistoryRow | VirtualAppointmentHistoryRow;
 
+export interface FreeFormEncounterHistoryRow {
+  encounterId: string;
+  dateTime: string | undefined;
+  note: string;
+  lastUpdated: string | undefined;
+}
+
 export interface PatientVisitListResponse {
   visits: AppointmentHistoryRow[];
+  freeFormEncounters: FreeFormEncounterHistoryRow[];
   metadata: {
     totalCount: number;
     sortDirection: 'asc' | 'desc';

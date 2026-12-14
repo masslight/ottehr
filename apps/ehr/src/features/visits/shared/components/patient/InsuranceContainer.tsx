@@ -1,61 +1,71 @@
 import { RefreshRounded } from '@mui/icons-material';
-import { LoadingButton } from '@mui/lab';
 import {
-  Autocomplete,
   Box,
   Button,
-  Checkbox,
   Chip,
   CircularProgress,
-  FormControlLabel,
+  GridLegacy as Grid,
   IconButton,
-  TextField,
+  LinearProgress,
+  Paper,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material';
-import { useMutation } from '@tanstack/react-query';
-import { FC, ReactElement, useEffect, useMemo, useState } from 'react';
-import { Controller, useFormContext } from 'react-hook-form';
-import { FormSelect, FormTextField } from 'src/components/form';
-import { BasicDatePicker } from 'src/components/form/DatePicker';
-import { Row, Section } from 'src/components/layout';
+import { DatePicker, LocalizationProvider } from '@mui/x-date-pickers';
+import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
+import { FC, ReactElement, ReactNode, useEffect, useState } from 'react';
+import { useFormContext } from 'react-hook-form';
+import { Row } from 'src/components/layout/Row';
 import { StatusStyleObject } from 'src/components/RefreshableStatusWidget';
-import {
-  FormFields as AllFormFields,
-  INSURANCE_COVERAGE_OPTIONS,
-  InsurancePriorityOptions,
-  PatientAddressFields,
-  PatientIdentifyingFields,
-  RELATIONSHIP_TO_INSURED_OPTIONS,
-  SEX_OPTIONS,
-  STATE_OPTIONS,
-} from 'src/constants';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { usePatientStore } from 'src/state/patient.store';
+import { mapInsuranceTypeCodeToCandidCode } from 'utils/lib/fhir/billing';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
+import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
 import {
-  chooseJson,
-  CoverageCheckWithDetails,
   EligibilityCheckSimpleStatus,
-  InsuranceEligibilityCheckStatus,
-  InsurancePlanDTO,
-  InsurancePlanType,
-  InsurancePlanTypes,
-  isPostalCodeValid,
+  FinancialDetails,
+  InsuranceDetails,
   mapEligibilityCheckResultToSimpleStatus,
   PatientPaymentBenefit,
-  REQUIRED_FIELD_ERROR_MESSAGE,
-} from 'utils';
+} from 'utils/lib/types/data/telemed/eligibility.types';
 import { CopayWidget } from './CopayWidget';
-import { EligibilityDetailsDialog } from './EligibilityDetailsDialog';
-import ShowMoreButton from './ShowMoreButton';
+import { EligibilityDetailsDialog, getDateOfServiceLabel } from './EligibilityDetailsDialog';
+import { InsuranceCardAiSuggestionRow } from './InsuranceCardAiSuggestionRow';
+import { InsuranceCarrierQuickPicks } from './InsuranceCarrierQuickPicks';
+import PatientRecordFormField, { buildAnswerSourceOptionsInput, useAnswerOptionsQuery } from './PatientRecordFormField';
+import PatientRecordFormSection, { usePatientRecordFormSection } from './PatientRecordFormSection';
+import {
+  buildAdditionalInfoSuggestion,
+  buildCarrierSuggestion,
+  buildPlanTypeSuggestion,
+  useInsuranceCardExtraction,
+} from './useInsuranceCardExtraction';
 
 type InsuranceContainerProps = {
   ordinal: number;
   patientId: string;
+  /** Visit-page-only: the appointment whose date of service eligibility is checked for. */
+  appointmentId?: string;
+  /** Visit-page-only: date of the visit (yyyy-MM-dd) the date picker starts on; today when absent. */
+  visitDate?: string;
   initialEligibilityCheck?: CoverageCheckWithDetails;
   removeInProgress?: boolean;
   handleRemoveClick?: () => void;
+  isNew?: boolean;
+  onCancelAdd?: () => void;
+  renderWithoutSection?: boolean;
+  /**
+   * Visit-page-only: renders this coverage's compact card thumbnail at the top of the block,
+   * right-aligned. Called with the 0-based card ordinal (0 = primary, 1 = secondary).
+   */
+  renderInsuranceCardThumbnail?: (ordinal: number) => ReactNode;
 };
 
 export const STATUS_TO_STYLE_MAP: Record<EligibilityCheckSimpleStatus, StatusStyleObject> = {
@@ -81,7 +91,11 @@ function mapInitialStatus(
     return {
       status: status.status,
       dateISO: status.dateISO,
+      servicedDate: initialCheckResult.servicedDate,
+      coverageDetails: initialCheckResult.coverageDetails,
+      financialDetails: initialCheckResult.financialDetails,
       copay: initialCheckResult.copay,
+      deductible: initialCheckResult.deductible,
       errors: initialCheckResult.errors,
     };
   }
@@ -121,94 +135,109 @@ function getErrorDetailsFromCoverageResponse(
 interface SimpleStatusCheckWithDate {
   status: EligibilityCheckSimpleStatus;
   dateISO: string;
+  servicedDate?: string;
+  coverageDetails?: InsuranceDetails;
+  financialDetails?: FinancialDetails[];
   copay?: PatientPaymentBenefit[];
+  deductible?: PatientPaymentBenefit[];
   errors?: Array<{ code: { coding?: Array<{ code?: string; display?: string }>; text?: string } }>;
 }
+
+const insuranceSection = PATIENT_RECORD_CONFIG.FormFields.insurance;
 
 export const InsuranceContainer: FC<InsuranceContainerProps> = ({
   ordinal,
   patientId,
+  appointmentId,
+  visitDate,
   removeInProgress,
   initialEligibilityCheck,
   handleRemoveClick,
+  isNew,
+  onCancelAdd,
+  renderWithoutSection,
+  renderInsuranceCardThumbnail,
 }) => {
   const theme = useTheme();
-  const { insurancePlans } = usePatientStore();
+  const { oystehrZambda } = useApiClients();
 
-  const [showMoreInfo, setShowMoreInfo] = useState(false);
   const [showEligibilityDetails, setShowEligibilityDetails] = useState(false);
 
   const [eligibilityStatus, setEligibilityStatus] = useState<SimpleStatusCheckWithDate | undefined>(
     mapInitialStatus(initialEligibilityCheck)
   );
 
-  const { control, setValue, watch } = useFormContext();
+  const [serviceDate, setServiceDate] = useState<DateTime | null>(() =>
+    DateTime.fromISO(visitDate ?? DateTime.now().toISODate())
+  );
 
-  const { FormFields, LocalAddressFields, LocalIdentifyingFields } = useMemo(() => {
-    const insurance = AllFormFields.insurance[ordinal - 1];
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [dateTooltipOpen, setDateTooltipOpen] = useState(false);
 
-    const LocalAddressFields = [
-      insurance.streetAddress.key,
-      insurance.addressLine2.key,
-      insurance.city.key,
-      insurance.state.key,
-      insurance.zip.key,
-    ];
+  const serviceDateISO = (serviceDate?.isValid ? serviceDate.toISODate() : undefined) ?? undefined;
 
-    const LocalIdentifyingFields = [
-      insurance.firstName.key,
-      insurance.middleName.key,
-      insurance.lastName.key,
-      insurance.birthDate.key,
-      insurance.birthSex.key,
-    ];
-    return { FormFields: insurance, LocalAddressFields, LocalIdentifyingFields };
-  }, [ordinal]);
+  const { getValues, setValue, watch } = useFormContext();
 
-  const patientAddressData = watch(PatientAddressFields);
-  const patientIdentifyingData = watch(PatientIdentifyingFields);
-  const localAddressData = watch(LocalAddressFields);
-  const localIdentifyingData = watch(LocalIdentifyingFields);
-  const selfSelected = watch(FormFields.relationship.key) === 'Self';
+  const {
+    items: FormFields,
+    hiddenFields,
+    requiredFields,
+  } = usePatientRecordFormSection({ formSection: insuranceSection, index: ordinal - 1 });
+
   const insurancePriority = watch(FormFields.insurancePriority.key);
-  const sameAsPatientAddress = watch(FormFields.policyHolderAddressAsPatient.key, false);
+  const currentInsurancePlanType = watch(FormFields.insurancePlanType.key);
 
+  // Insurance-card OCR suggestions. The extraction is stored on the card DocumentReference
+  // by the extract-insurance-card zambda; this only reads it. This container's ordinal picks
+  // the matching card (primary titles vs "-2" secondary titles).
+  const { primary: primaryCardFields, secondary: secondaryCardFields } = useInsuranceCardExtraction(patientId);
+  const cardFields = ordinal === 1 ? primaryCardFields : secondaryCardFields;
+  // Carrier is suggested payer-ID-first, then by name, resolved against the same
+  // get-all-insurance-payers option list the carrier reference field itself loads (identical query
+  // key → shared React Query cache, so a suggested pick is always an option the carrier
+  // Autocomplete offers). Only queried when a payer name or payer ID was extracted.
+  const carrierItem = FormFields.insuranceCarrier;
+  const carrierAnswerSource =
+    carrierItem && 'dataSource' in carrierItem ? carrierItem.dataSource?.answerSource : undefined;
+  const { data: carrierPayerOptions } = useAnswerOptionsQuery(
+    carrierAnswerSource ? buildAnswerSourceOptionsInput(carrierAnswerSource) : undefined,
+    Boolean(cardFields?.payer || cardFields?.payerId)
+  );
+  const carrierSuggestion = cardFields
+    ? buildCarrierSuggestion(cardFields.payer, cardFields.payerId, carrierPayerOptions ?? [])
+    : null;
+  const planTypeSuggestion = cardFields
+    ? buildPlanTypeSuggestion(
+        cardFields.insuranceType,
+        'options' in FormFields.insurancePlanType ? FormFields.insurancePlanType.options : undefined
+      )
+    : null;
+  const additionalInfoSuggestion = cardFields
+    ? buildAdditionalInfoSuggestion(
+        cardFields,
+        planTypeSuggestion != null,
+        carrierSuggestion?.resolvedByPayerId === true,
+        watch(FormFields.additionalInformation.key)
+      )
+    : null;
+
+  // Surface the insurance type determined by the eligibility check into the editable
+  // "Insurance plan type" dropdown when the field is empty. This intentionally re-applies whenever the
+  // field is empty (e.g. after the async coverage-load reset clears it) so the eligibility-derived type
+  // is not lost to that race. A value stored on the Coverage or chosen by the user takes precedence via
+  // the early return below, and setting a value makes the watched field truthy so this does not loop.
   useEffect(() => {
-    if (sameAsPatientAddress || selfSelected) {
-      for (let i = 0; i < localAddressData.length; i++) {
-        if (patientAddressData[i] && localAddressData[i] !== patientAddressData[i]) {
-          setValue(LocalAddressFields[i], patientAddressData[i]);
-        }
-      }
-      if (selfSelected) {
-        for (let i = 0; i < localIdentifyingData.length; i++) {
-          if (patientIdentifyingData[i] && localIdentifyingData[i] !== patientIdentifyingData[i]) {
-            setValue(LocalIdentifyingFields[i], patientIdentifyingData[i]);
-          }
-        }
-      }
-    }
-  }, [
-    LocalAddressFields,
-    LocalIdentifyingFields,
-    localAddressData,
-    localIdentifyingData,
-    patientAddressData,
-    patientIdentifyingData,
-    sameAsPatientAddress,
-    selfSelected,
-    setValue,
-  ]);
-
-  const toggleMoreInfo = (): void => {
-    setShowMoreInfo((prev) => !prev);
-  };
+    if (currentInsurancePlanType) return;
+    const eligibilityInsuranceCode = initialEligibilityCheck?.coverageDetails?.insurance?.insuranceCode;
+    if (!eligibilityInsuranceCode) return;
+    const mappedCandidCode = mapInsuranceTypeCodeToCandidCode(eligibilityInsuranceCode);
+    if (!mappedCandidCode) return;
+    setValue(FormFields.insurancePlanType.key, mappedCandidCode, { shouldDirty: true });
+  }, [currentInsurancePlanType, initialEligibilityCheck, FormFields.insurancePlanType.key, setValue]);
 
   const handleRemoveInsurance = (): void => {
     handleRemoveClick?.();
   };
-
-  const { oystehrZambda } = useApiClients();
 
   const recheckEligibility = useMutation({
     mutationFn: async () => {
@@ -220,6 +249,8 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
             id: 'get-eligibility',
             patientId,
             coverageToCheck: coverageToCheck,
+            appointmentId,
+            servicedDate: serviceDateISO,
           })
           .then((res) => {
             console.log('eligibility check result', res);
@@ -227,9 +258,14 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
             const fullResult = coverageToCheck === 'secondary' ? json.secondary : json.primary;
             const simpleStatus = mapEligibilityCheckResultToSimpleStatus(fullResult);
 
-            // Return combined data including the error details
+            // The whole result is kept, not just the status: its benefits replace the previous check's.
             return {
               ...simpleStatus,
+              servicedDate: simpleStatus.servicedDate ?? serviceDateISO,
+              coverageDetails: fullResult?.coverageDetails,
+              financialDetails: fullResult?.financialDetails,
+              copay: fullResult?.copay,
+              deductible: fullResult?.deductible,
               errors: fullResult?.errors,
             };
           });
@@ -239,88 +275,212 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
     },
   });
 
+  const queryClient = useQueryClient();
+
   const handleRecheckEligibility = async (): Promise<void> => {
     try {
       const result = await recheckEligibility.mutateAsync();
       if (result) {
         setEligibilityStatus(result);
+        // When an eligibility check is run update other components with the updated insurance info
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['patient-account-get'] }),
+          queryClient.invalidateQueries({ queryKey: ['patient-coverages'] }),
+        ]);
       } else {
         console.error('Error rechecking eligibility:', 'No result returned');
       }
       console.log('Eligibility check result:', result);
+
+      if (
+        result &&
+        mapSimpleStatusToDetailedStatus(result.status) !== InsuranceEligibilityCheckStatus.eligibilityConfirmed
+      ) {
+        enqueueSnackbar(
+          `Eligibility check failed. ${result.errors
+            .map((error: any) => error.code)
+            .map((error: any) => error.text)
+            .join(', ')}`,
+          {
+            variant: 'error',
+          }
+        );
+      }
+
+      const currentInsuranceCode = getValues(FormFields.insurancePlanType.key);
+      if (!currentInsuranceCode) {
+        const insuranceCodeTemp = result?.coverageDetails?.insurance?.insuranceCode;
+
+        if (insuranceCodeTemp) {
+          const newInsurance = mapInsuranceTypeCodeToCandidCode(insuranceCodeTemp);
+
+          if (newInsurance) {
+            setValue(FormFields.insurancePlanType.key, newInsurance, { shouldDirty: true });
+          }
+        }
+      }
     } catch (error) {
       console.error('Error rechecking eligibility:', error);
     }
   };
 
-  const TitleWidget = (): ReactElement => {
+  const renderTitleWidget = ({ showTitle }: { showTitle: boolean }): ReactElement => {
     const chipColors = STATUS_TO_STYLE_MAP[eligibilityStatus?.status ?? 'UNKNOWN'];
     const lastRefreshDateString = (() => {
       const dateISO = eligibilityStatus?.dateISO ?? '';
       if (dateISO) {
         try {
           const dt = new Date(dateISO);
-          return `Last checked: ${dt.toLocaleDateString()}`;
+          const formattedTime = dt
+            .toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+              hour12: true,
+            })
+            .toLowerCase();
+          return `Last checked: ${dt.toLocaleDateString()} ${formattedTime}`;
         } catch {
           return '';
         }
       }
       return '';
     })();
+    const dosLabel = eligibilityStatus?.dateISO
+      ? getDateOfServiceLabel(eligibilityStatus.servicedDate, eligibilityStatus.dateISO)
+      : undefined;
+    const lastCheckedTextSx = {
+      fontFamily: 'Rubik',
+      color: 'rgba(0, 0, 0, 0.6)',
+      fontSize: '12px',
+      lineHeight: '15px',
+      fontWeight: '400',
+    };
 
     return (
-      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-        {/* Status badge and View Details button in same row */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-          <Chip
-            label={eligibilityStatus?.status ?? 'UNKNOWN'}
-            sx={{
-              backgroundColor: chipColors.bgColor,
-              color: chipColors.textColor,
-              borderRadius: '8px',
-              padding: '0 9px',
-              height: '24px',
-              '& .MuiChip-label': {
-                padding: 0,
-                fontWeight: 'bold',
-                fontSize: '0.7rem',
-              },
-            }}
-          />
-          {(initialEligibilityCheck || eligibilityStatus) && (
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={() => setShowEligibilityDetails(true)}
-              sx={{
-                textTransform: 'none',
-                fontSize: '12px',
-                borderRadius: '16px',
-                minWidth: 'auto',
-                px: 2,
-                py: 0.5,
-              }}
-            >
-              View Details
-            </Button>
+      <Box
+        sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', width: showTitle ? '100%' : undefined }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            width: showTitle ? '100%' : undefined,
+            justifyContent: 'space-between',
+            gap: 1,
+            mb: 1,
+          }}
+        >
+          {showTitle && (
+            <Typography variant="h5" color={theme.palette.primary.dark} fontWeight={theme.typography.fontWeightBold}>
+              {ordinal === 1 ? 'Primary insurance' : 'Secondary insurance'}
+            </Typography>
           )}
+
+          <Box>
+            <Chip
+              label={eligibilityStatus?.status ?? 'UNKNOWN'}
+              sx={{
+                backgroundColor: chipColors.bgColor,
+                color: chipColors.textColor,
+                borderRadius: '8px',
+                padding: '0 9px',
+                mr: 1,
+                height: '24px',
+                '& .MuiChip-label': {
+                  padding: 0,
+                  fontWeight: 'bold',
+                  fontSize: '0.7rem',
+                },
+              }}
+            />
+            {(initialEligibilityCheck || eligibilityStatus) && (
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => setShowEligibilityDetails(true)}
+                sx={{
+                  textTransform: 'none',
+                  fontSize: '12px',
+                  borderRadius: '99px',
+                  minWidth: 'auto',
+                  height: '35px',
+                  px: 2,
+                  py: 0.5,
+                }}
+              >
+                View Details
+              </Button>
+            )}
+          </Box>
         </Box>
-        {/* Last checked date and refresh button */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Typography
-            sx={{
-              fontFamily: 'Rubik',
-              color: 'rgba(0, 0, 0, 0.6)',
-              fontSize: '12px',
-              lineHeight: '15px',
-              fontWeight: '400',
-            }}
-          >
-            {lastRefreshDateString}
-          </Typography>
-          <IconButton onClick={handleRecheckEligibility} size="small">
-            {recheckEligibility.isPending ? <CircularProgress size="24px" /> : <RefreshRounded color="primary" />}
-          </IconButton>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            flexWrap: 'nowrap',
+            justifyContent: 'space-between',
+            width: '100%',
+          }}
+        >
+          <Box>
+            {lastRefreshDateString && (
+              <Typography sx={{ ...lastCheckedTextSx, whiteSpace: 'nowrap' }}>
+                {dosLabel ? `${lastRefreshDateString} (${dosLabel})` : lastRefreshDateString}
+              </Typography>
+            )}
+          </Box>
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'nowrap' }}>
+            <Typography sx={{ ...lastCheckedTextSx, whiteSpace: 'nowrap' }}>
+              {lastRefreshDateString ? 'Recheck:' : 'Check:'}
+            </Typography>
+            <Tooltip
+              arrow
+              open={dateTooltipOpen && !datePickerOpen}
+              onOpen={() => setDateTooltipOpen(true)}
+              onClose={() => setDateTooltipOpen(false)}
+              title="Date of service the eligibility check is run for. Change it to check coverage as of another day, then click refresh."
+            >
+              <Box>
+                <LocalizationProvider dateAdapter={AdapterLuxon}>
+                  <DatePicker
+                    value={serviceDate}
+                    open={datePickerOpen}
+                    onChange={(value) => setServiceDate(value)}
+                    onOpen={() => {
+                      setDatePickerOpen(true);
+                    }}
+                    onClose={() => {
+                      setDateTooltipOpen(false);
+                      setDatePickerOpen(false);
+                    }}
+                    format="MM/dd/yyyy"
+                    slotProps={{
+                      textField: {
+                        variant: 'standard',
+                        size: 'small',
+                        sx: { width: 120, '& .MuiInputBase-input': { fontSize: '14px' } },
+                        inputProps: {
+                          'aria-label': 'Date of service',
+                          'data-testid': dataTestIds.insuranceContainer.dateOfServiceInput,
+                        },
+                      },
+                    }}
+                  />
+                </LocalizationProvider>
+              </Box>
+            </Tooltip>
+            <IconButton
+              data-testid={dataTestIds.insuranceContainer.recheckEligibilityButton}
+              onClick={handleRecheckEligibility}
+              disabled={!serviceDate?.isValid || recheckEligibility.isPending}
+              size="small"
+            >
+              {recheckEligibility.isPending ? <CircularProgress size="24px" /> : <RefreshRounded color="primary" />}
+            </IconButton>
+          </Box>
         </Box>
       </Box>
     );
@@ -334,21 +494,22 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
       return undefined;
     }
 
-    // If we have updated eligibility status from a recheck, merge it with initial data
+    // A recheck replaces the previous check's status, date and benefits together; only the identity of the
+    // coverage that was checked (subscriber, payor, plan) carries over. Benefits the recheck did not return stay empty.
     if (eligibilityStatus && initialEligibilityCheck) {
-      const mergedData = {
-        ...initialEligibilityCheck,
+      return {
+        subscriberId: initialEligibilityCheck.subscriberId,
+        payorRef: initialEligibilityCheck.payorRef,
+        planId: initialEligibilityCheck.planId,
         status: mapSimpleStatusToDetailedStatus(eligibilityStatus.status),
         dateISO: eligibilityStatus.dateISO,
-        // Prefer eligibilityStatus.copay if it has items, otherwise use initialEligibilityCheck.copay
-        copay:
-          eligibilityStatus.copay && eligibilityStatus.copay.length > 0
-            ? eligibilityStatus.copay
-            : initialEligibilityCheck.copay,
-        errors: eligibilityStatus.errors || initialEligibilityCheck.errors,
+        servicedDate: eligibilityStatus.servicedDate,
+        coverageDetails: eligibilityStatus.coverageDetails,
+        financialDetails: eligibilityStatus.financialDetails,
+        copay: eligibilityStatus.copay,
+        deductible: eligibilityStatus.deductible,
+        errors: eligibilityStatus.errors,
       };
-
-      return mergedData;
     }
 
     // If we only have initial data, use that
@@ -361,7 +522,11 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
       return {
         status: mapSimpleStatusToDetailedStatus(eligibilityStatus.status),
         dateISO: eligibilityStatus.dateISO,
+        servicedDate: eligibilityStatus.servicedDate,
+        coverageDetails: eligibilityStatus.coverageDetails,
+        financialDetails: eligibilityStatus.financialDetails,
         copay: eligibilityStatus.copay,
+        deductible: eligibilityStatus.deductible,
         errors: eligibilityStatus.errors,
         subscriberId: '',
         payorRef: '',
@@ -371,332 +536,413 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
     return undefined;
   };
 
-  return (
-    <Section title="Insurance information" dataTestId="insuranceContainer" titleWidget={<TitleWidget />}>
-      <Box
-        sx={{
-          marginLeft: '12px',
-          marginTop: 2,
-        }}
-      >
-        <CopayWidget copay={copayBenefits} />
-      </Box>
-      <Row label="Type" required dataTestId={dataTestIds.insuranceContainer.type}>
-        <FormSelect
-          name={FormFields.insurancePriority.key}
-          control={control}
-          defaultValue={ordinal === 1 ? 'Primary' : 'Secondary'}
-          options={INSURANCE_COVERAGE_OPTIONS}
-          rules={{
-            required: REQUIRED_FIELD_ERROR_MESSAGE,
-            validate: (value, context) => {
-              // todo: this validation concept would be good to lift into the paperwork validation engine
-              const otherGroupKey = InsurancePriorityOptions.find((key) => key !== FormFields.insurancePriority.key);
-              let otherGroupValue: 'Primary' | 'Secondary' | undefined;
-              if (otherGroupKey) {
-                otherGroupValue = context[otherGroupKey];
-              }
-              if (otherGroupValue === value) {
-                return `Account may not have two ${value.toLowerCase()} insurance plans`;
-              }
-              return true;
-            },
-          }}
-        />
-      </Row>
-      <Row label="Insurance carrier" required dataTestId={dataTestIds.insuranceContainer.insuranceCarrier}>
-        <Controller
-          name={FormFields.insuranceCarrier.key}
-          control={control}
-          rules={{
-            required: REQUIRED_FIELD_ERROR_MESSAGE,
-            validate: (value) => insurancePlans.some((option) => `Organization/${option.id}` === value?.reference),
-          }}
-          render={({ field: { value }, fieldState: { error } }) => {
-            const isLoading = insurancePlans.length === 0;
+  const eligibilityCheck = getCurrentEligibilityData();
 
-            const selectedOption = insurancePlans.find((option) => `Organization/${option.id}` === value?.reference);
+  // Plan / MCO entities reported on the eligibility response (e.g. the managed care organization a
+  // Medicaid member is enrolled in). Only entries that carry a name are surfaced.
+  const mcoPlans = (eligibilityCheck?.coverageDetails?.plans ?? []).filter((plan) => plan.entityName || plan.planName);
+
+  function formatMoney(value: number | undefined): string {
+    if (value === undefined) {
+      return 'Unknown';
+    }
+    const formatMoneyTemp = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+    });
+    return formatMoneyTemp.format(value);
+  }
+
+  const BenefitProgressDetails = ({ detail }: { detail: FinancialDetails }): ReactElement => {
+    // When this category has no meaningful breakdown (every value is unknown or $0), show a single
+    // summary line ("Name: $0" or "Name: Unspecified") instead of the progress bar and paid/total/
+    // remaining rows. "$0" when any value is a known zero, "Unspecified" when nothing was reported.
+    const values = [detail.paid, detail.total, detail.remaining];
+    const hasPositiveValue = values.some((value) => typeof value === 'number' && value > 0);
+    if (!hasPositiveValue) {
+      const summaryLabel = values.some((value) => value === 0) ? '$0' : 'Unspecified';
+      return (
+        <Typography variant="body1" color={theme.palette.primary.dark}>
+          {detail.name}: <strong>{summaryLabel}</strong>
+        </Typography>
+      );
+    }
+
+    return (
+      <>
+        <Typography variant="body1" color={theme.palette.primary.dark}>
+          {detail.name}
+        </Typography>
+        {detail.total !== undefined && detail.paid !== undefined && (
+          <LinearProgress
+            variant="determinate"
+            value={detail.total === 0 ? 0 : (detail.paid / detail.total) * 100}
+            color="primary"
+            sx={{ marginTop: 1, marginBottom: 1 }}
+          />
+        )}
+        <Typography variant="body2" color={theme.palette.primary.dark}>
+          Paid: {formatMoney(detail.paid)}
+        </Typography>
+        <Typography variant="body2" color={theme.palette.primary.dark}>
+          Total: {formatMoney(detail.total)}
+        </Typography>
+        <Typography variant="body2" color={theme.palette.primary.dark}>
+          Remaining: <strong>{formatMoney(detail.remaining)}</strong>
+        </Typography>
+      </>
+    );
+  };
+
+  const content = (
+    <>
+      {!isNew && renderWithoutSection && (
+        <Box
+          sx={{
+            alignItems: 'center',
+            borderTop: ordinal > 1 ? `1px solid ${theme.palette.divider}` : undefined,
+            display: 'flex',
+            justifyContent: 'space-between',
+            mt: ordinal > 1 ? 2 : 0,
+            pt: ordinal > 1 ? 2 : 0,
+          }}
+        >
+          {renderTitleWidget({ showTitle: true })}
+        </Box>
+      )}
+      {!isNew && (
+        <Box
+          sx={{
+            marginLeft: '12px',
+            marginTop: 2,
+          }}
+        >
+          {(() => {
+            const eligibilityErrorDetails = getErrorDetailsFromCoverageResponse(getCurrentEligibilityData());
+            if (!eligibilityErrorDetails || eligibilityErrorDetails.length === 0) {
+              return null;
+            }
             return (
-              <Autocomplete
-                options={insurancePlans}
-                loading={isLoading}
-                loadingText={'Loading...'}
-                value={selectedOption ?? ({} as InsurancePlanDTO)}
-                isOptionEqualToValue={(option, value) => {
-                  return option?.id === value?.id;
+              <Paper
+                elevation={0}
+                sx={{
+                  mb: 4,
+                  ml: -2,
+                  width: 'calc(100% + 16px)',
+                  p: 2,
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: 1,
                 }}
-                getOptionLabel={(option) =>
-                  option.payerId || option.name ? `${option?.payerId || 'N/A'} - ${option?.name || 'N/A'}` : ''
-                }
-                onChange={(_, newValue) => {
-                  if (newValue) {
-                    setValue(
-                      FormFields.insuranceCarrier.key,
-                      { reference: `Organization/${newValue.id}`, display: newValue.name },
-                      { shouldDirty: true }
-                    );
-                  } else {
-                    setValue(FormFields.insuranceCarrier.key, null);
-                  }
-                }}
-                disableClearable
-                fullWidth
-                renderInput={(params) => (
-                  <TextField {...params} variant="standard" error={!!error} required helperText={error?.message} />
-                )}
-              />
+              >
+                <Typography
+                  variant="h5"
+                  color={theme.palette.error.dark}
+                  fontWeight={theme.typography.fontWeightBold}
+                  sx={{ mb: 1 }}
+                >
+                  Eligibility not confirmed
+                </Typography>
+                {eligibilityErrorDetails.map((error, index) => (
+                  <Box key={index} sx={{ mb: index < eligibilityErrorDetails.length - 1 ? 1 : 0 }}>
+                    {error.code && (
+                      <Typography variant="body2" color={theme.palette.error.dark}>
+                        Error Code: {error.code}
+                      </Typography>
+                    )}
+                    {error.text && (
+                      <Typography variant="body2" color={theme.palette.error.dark} sx={{ mt: 0.5 }}>
+                        Error Message: {error.text}
+                      </Typography>
+                    )}
+                  </Box>
+                ))}
+              </Paper>
             );
-          }}
-        />
-      </Row>
-      <Row label="Insurance Type" dataTestId={dataTestIds.insuranceContainer.insurancePlanType}>
-        <Controller
-          name={FormFields.insurancePlanType.key}
-          control={control}
-          rules={{
-            validate: (value) => !value || InsurancePlanTypes.some((option) => option.candidCode === value),
-          }}
-          render={({ field: { value }, fieldState: { error } }) => {
-            const selectedOption = InsurancePlanTypes.find((option) => option.candidCode === `${value}`);
-            return (
-              <Autocomplete
-                options={InsurancePlanTypes}
-                value={selectedOption ?? ({} as InsurancePlanType)}
-                isOptionEqualToValue={(option, value) => option?.candidCode === value?.candidCode}
-                getOptionLabel={(option) =>
-                  option.candidCode || option.label ? `${option.candidCode} - ${option.label}` : ''
-                }
-                onChange={(_, newValue) => {
-                  if (newValue) {
-                    setValue(FormFields.insurancePlanType.key, newValue.candidCode, { shouldDirty: true });
-                  } else {
-                    setValue(FormFields.insurancePlanType.key, null, { shouldDirty: true });
-                  }
-                }}
-                fullWidth
-                renderInput={(params) => (
-                  <TextField {...params} variant="standard" error={!!error} helperText={error?.message} />
-                )}
-              />
-            );
-          }}
-        />
-      </Row>
-      <Row
-        label="Member ID"
-        required
-        inputId={FormFields.memberId.key}
-        dataTestId={dataTestIds.insuranceContainer.memberId}
-      >
-        <FormTextField
-          id={FormFields.memberId.key}
-          name={FormFields.memberId.key}
-          control={control}
-          rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-        />
-      </Row>
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <ShowMoreButton
-          onClick={toggleMoreInfo}
-          isOpen={showMoreInfo}
-          dataTestId={dataTestIds.insuranceContainer.showMoreButton}
-        />
-      </Box>
-      {showMoreInfo && (
-        <>
-          <Row
-            label="Policy holder's first name"
-            required
-            inputId={FormFields.firstName.key}
-            dataTestId={dataTestIds.insuranceContainer.policyHoldersFirstName}
+          })()}
+          <CopayWidget copay={copayBenefits} />
+          {mcoPlans.length > 0 && (
+            <Grid
+              sx={{
+                marginTop: 2,
+                backgroundColor: 'rgba(244, 246, 248, 1)',
+                padding: 1,
+              }}
+              container
+              spacing={2}
+            >
+              <Grid item xs={12}>
+                <Typography
+                  variant="h5"
+                  color={theme.palette.primary.dark}
+                  fontWeight={theme.typography.fontWeightBold}
+                >
+                  Plan / MCO
+                </Typography>
+              </Grid>
+              {mcoPlans.map((plan, index) => (
+                <Grid item xs={12} sm={6} key={`mco-plan-${index}`}>
+                  <Typography
+                    variant="body1"
+                    color={theme.palette.primary.dark}
+                    fontWeight={theme.typography.fontWeightMedium}
+                  >
+                    {[plan.entityName, plan.planName].filter(Boolean).join(' / ')}
+                  </Typography>
+                  {plan.entityType && (
+                    <Typography variant="body2" color={theme.palette.text.secondary}>
+                      {plan.entityType}
+                    </Typography>
+                  )}
+                  {plan.payerID && (
+                    <Typography variant="body2" color={theme.palette.text.secondary}>
+                      Payer ID: {plan.payerID}
+                    </Typography>
+                  )}
+                  {plan.phone && (
+                    <Typography variant="body2" color={theme.palette.text.secondary}>
+                      Phone: {plan.phone}
+                    </Typography>
+                  )}
+                </Grid>
+              ))}
+            </Grid>
+          )}
+          <Grid
+            sx={{
+              marginTop: 2,
+              backgroundColor: 'rgba(244, 246, 248, 1)',
+              padding: 1,
+            }}
+            container
+            spacing={2}
           >
-            <FormTextField
-              id={FormFields.firstName.key}
-              name={FormFields.firstName.key}
-              disabled={selfSelected}
-              control={control}
-              rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
+            <Grid item xs={12}>
+              <Typography variant="h5" color={theme.palette.primary.dark} fontWeight={theme.typography.fontWeightBold}>
+                Deductible & Out-of-Pocket (In-network)
+              </Typography>
+            </Grid>
+
+            {eligibilityCheck?.financialDetails?.map((detail) => (
+              <Grid item xs={4} key={detail.name}>
+                <BenefitProgressDetails detail={detail} />
+              </Grid>
+            ))}
+          </Grid>
+        </Box>
+      )}
+      {/* Compact card thumbnail for THIS coverage (visit page only), rendered unconditionally just
+          above the coverage form fields, right-aligned; it enlarges into the floating preview or,
+          with no card image yet, offers a compact upload/scan affordance. */}
+      {renderInsuranceCardThumbnail && <Box sx={{ mt: 1 }}>{renderInsuranceCardThumbnail(ordinal - 1)}</Box>}
+      <PatientRecordFormField
+        item={FormFields.insurancePriority}
+        isLoading={false}
+        requiredFormFields={requiredFields}
+        hiddenFormFields={hiddenFields}
+      />
+      <InsuranceCarrierQuickPicks
+        fieldKey={FormFields.insuranceCarrier.key}
+        planTypeFieldKey={FormFields.insurancePlanType.key}
+        relationshipFieldKey={FormFields.relationship.key}
+      />
+      <PatientRecordFormField
+        item={FormFields.insuranceCarrier}
+        isLoading={false}
+        requiredFormFields={requiredFields}
+        hiddenFormFields={hiddenFields}
+      />
+      {carrierSuggestion && (
+        <InsuranceCardAiSuggestionRow
+          fieldKey={FormFields.insuranceCarrier.key}
+          suggestedDisplay={carrierSuggestion.display}
+          suggestedFormValue={carrierSuggestion.formValue}
+          suggestedComparable={carrierSuggestion.comparable}
+          candidates={carrierSuggestion.candidates}
+          pickerTitle={carrierSuggestion.pickerTitle}
+          getCurrentComparable={(value) => (value as { display?: string } | null)?.display ?? ''}
+        />
+      )}
+      <PatientRecordFormField
+        item={FormFields.insurancePlanType}
+        isLoading={false}
+        requiredFormFields={requiredFields}
+        hiddenFormFields={hiddenFields}
+      />
+      {planTypeSuggestion && (
+        <InsuranceCardAiSuggestionRow
+          fieldKey={FormFields.insurancePlanType.key}
+          suggestedDisplay={planTypeSuggestion.display}
+          suggestedFormValue={planTypeSuggestion.formValue}
+          suggestedComparable={planTypeSuggestion.comparable}
+        />
+      )}
+      <PatientRecordFormField
+        item={FormFields.memberId}
+        isLoading={false}
+        requiredFormFields={requiredFields}
+        hiddenFormFields={hiddenFields}
+      />
+      {cardFields?.memberId && (
+        <InsuranceCardAiSuggestionRow
+          fieldKey={FormFields.memberId.key}
+          suggestedDisplay={cardFields.memberId}
+          suggestedFormValue={cardFields.memberId}
+          compareAlphanumericOnly
+        />
+      )}
+      <PatientRecordFormField
+        item={FormFields.relationship}
+        isLoading={false}
+        requiredFormFields={requiredFields}
+        hiddenFormFields={hiddenFields}
+      />
+      <PatientRecordFormField
+        item={FormFields.otherRelationship}
+        isLoading={false}
+        requiredFormFields={requiredFields}
+        hiddenFormFields={hiddenFields}
+      />
+      {/* should be always visible to ensure dynamic population works. https://linear.app/zapehr/issue/OTR-1728/ehr-save-operation-failed-error-if-insurance-with-self-option-is-added */}
+      <Box>
+        <PatientRecordFormField
+          item={FormFields.firstName}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        {cardFields?.memberFirstName && (
+          <InsuranceCardAiSuggestionRow
+            fieldKey={FormFields.firstName.key}
+            suggestedDisplay={cardFields.memberFirstName}
+            suggestedFormValue={cardFields.memberFirstName}
+          />
+        )}
+        <PatientRecordFormField
+          item={FormFields.middleName}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        {cardFields?.memberMiddleName && (
+          <InsuranceCardAiSuggestionRow
+            fieldKey={FormFields.middleName.key}
+            suggestedDisplay={cardFields.memberMiddleName}
+            suggestedFormValue={cardFields.memberMiddleName}
+          />
+        )}
+        <PatientRecordFormField
+          item={FormFields.lastName}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        {cardFields?.memberLastName && (
+          <InsuranceCardAiSuggestionRow
+            fieldKey={FormFields.lastName.key}
+            suggestedDisplay={cardFields.memberLastName}
+            suggestedFormValue={cardFields.memberLastName}
+          />
+        )}
+        <PatientRecordFormField
+          item={FormFields.birthDate}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        <PatientRecordFormField
+          item={FormFields.birthSex}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: '5px' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '0px' }}>
+            <PatientRecordFormField
+              item={FormFields.policyHolderAddressAsPatient}
+              isLoading={false}
+              requiredFormFields={requiredFields}
+              hiddenFormFields={hiddenFields}
+              omitRowWrapper
             />
-          </Row>
-          <Row
-            label="Policy holder's middle name"
-            inputId={FormFields.middleName.key}
-            dataTestId={dataTestIds.insuranceContainer.policyHoldersMiddleName}
-          >
-            <FormTextField
-              id={FormFields.middleName.key}
-              name={FormFields.middleName.key}
-              control={control}
-              disabled={selfSelected}
-            />
-          </Row>
-          <Row
-            label="Policy holder's last name"
-            required
-            inputId={FormFields.lastName.key}
-            dataTestId={dataTestIds.insuranceContainer.policyHoldersLastName}
-          >
-            <FormTextField
-              id={FormFields.lastName.key}
-              name={FormFields.lastName.key}
-              disabled={selfSelected}
-              control={control}
-              rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-            />
-          </Row>
-          <Row
-            label="Policy holder's date of birth"
-            required
-            dataTestId={dataTestIds.insuranceContainer.policyHoldersDateOfBirth}
-          >
-            <BasicDatePicker
-              name={FormFields.birthDate.key}
-              control={control}
-              rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-              disabled={selfSelected}
-            />
-          </Row>
-          <Row label="Policy holder's sex" required dataTestId={dataTestIds.insuranceContainer.policyHoldersSex}>
-            <FormSelect
-              name={FormFields.birthSex.key}
-              control={control}
-              options={SEX_OPTIONS}
-              disabled={selfSelected}
-              rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-            />
-          </Row>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: '5px' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: '0px' }}>
-              <Controller
-                key={sameAsPatientAddress}
-                name={FormFields.policyHolderAddressAsPatient.key}
-                control={control}
-                render={({ field: { value, ...field } }) => (
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        {...field}
-                        data-testid={dataTestIds.insuranceContainer.policyHolderAddressCheckbox}
-                        checked={value}
-                        onChange={(e) => {
-                          const checked = (e.target as HTMLInputElement).checked;
-                          setValue(FormFields.policyHolderAddressAsPatient.key, checked, { shouldDirty: true });
-                        }}
-                        disabled={selfSelected}
-                      />
-                    }
-                    label={<Typography>Policy holder address is the same as patient's address</Typography>}
-                  />
-                )}
-              />
-            </Box>
           </Box>
-          <Row
-            label="Street address"
-            inputId={FormFields.streetAddress.key}
-            required
-            dataTestId={dataTestIds.insuranceContainer.streetAddress}
-          >
-            <FormTextField
-              id={FormFields.streetAddress.key}
-              name={FormFields.streetAddress.key}
-              disabled={(sameAsPatientAddress || selfSelected) && Boolean(patientAddressData[0])}
-              control={control}
-              rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
+        </Box>
+        <PatientRecordFormField
+          item={FormFields.streetAddress}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        <PatientRecordFormField
+          item={FormFields.addressLine2}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        <Row label="City, State, ZIP" required>
+          <Box sx={{ display: 'flex', gap: 2 }}>
+            <PatientRecordFormField
+              item={FormFields.city}
+              isLoading={false}
+              requiredFormFields={requiredFields}
+              hiddenFormFields={hiddenFields}
+              omitRowWrapper
             />
-          </Row>
-          <Row
-            label="Address line 2"
-            inputId={FormFields.addressLine2.key}
-            dataTestId={dataTestIds.insuranceContainer.addressLine2}
-          >
-            <FormTextField
-              id={FormFields.addressLine2.key}
-              name={FormFields.addressLine2.key}
-              disabled={sameAsPatientAddress || selfSelected}
-              control={control}
+            <PatientRecordFormField
+              item={FormFields.state}
+              isLoading={false}
+              requiredFormFields={requiredFields}
+              hiddenFormFields={hiddenFields}
+              omitRowWrapper
             />
-          </Row>
-          <Row label="City, State, ZIP" required>
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <FormTextField
-                data-testid={dataTestIds.insuranceContainer.city}
-                name={FormFields.city.key}
-                disabled={(sameAsPatientAddress || selfSelected) && Boolean(patientAddressData[2])}
-                control={control}
-                rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-              />
-              <Controller
-                name={FormFields.state.key}
-                control={control}
-                rules={{
-                  required: REQUIRED_FIELD_ERROR_MESSAGE,
-                }}
-                render={({ field: { value }, fieldState: { error } }) => {
-                  return (
-                    <Autocomplete
-                      options={STATE_OPTIONS.map((option) => option.value)}
-                      disabled={(sameAsPatientAddress || selfSelected) && Boolean(patientAddressData[3])}
-                      value={value ?? ''}
-                      onChange={(_, newValue) => {
-                        if (newValue) {
-                          setValue(FormFields.state.key, newValue);
-                        } else {
-                          setValue(FormFields.state.key, '');
-                        }
-                      }}
-                      disableClearable
-                      fullWidth
-                      renderInput={(params) => (
-                        <TextField
-                          data-testid={dataTestIds.insuranceContainer.state}
-                          {...params}
-                          variant="standard"
-                          error={!!error}
-                          required
-                          helperText={error?.message}
-                        />
-                      )}
-                    />
-                  );
-                }}
-              />
-              <FormTextField
-                data-testid={dataTestIds.insuranceContainer.zip}
-                name={FormFields.zip.key}
-                control={control}
-                disabled={(sameAsPatientAddress || selfSelected) && Boolean(patientAddressData[4])}
-                rules={{
-                  validate: (value: string) => isPostalCodeValid(value) || 'Must be 5 digits',
-                  required: REQUIRED_FIELD_ERROR_MESSAGE,
-                }}
-              />
-            </Box>
-          </Row>
-          <Row
-            label="Patient’s relationship to insured"
-            required
-            dataTestId={dataTestIds.insuranceContainer.relationship}
-          >
-            <FormSelect
-              name={FormFields.relationship.key}
-              control={control}
-              options={RELATIONSHIP_TO_INSURED_OPTIONS}
-              rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
+            <PatientRecordFormField
+              item={FormFields.zip}
+              isLoading={false}
+              requiredFormFields={requiredFields}
+              hiddenFormFields={hiddenFields}
+              omitRowWrapper
             />
-          </Row>
-          <Row
-            label="Additional insurance information"
-            inputId={FormFields.additionalInformation.key}
-            dataTestId={dataTestIds.insuranceContainer.additionalInformation}
+          </Box>
+        </Row>
+        <PatientRecordFormField
+          item={FormFields.additionalInformation}
+          isLoading={false}
+          requiredFormFields={requiredFields}
+          hiddenFormFields={hiddenFields}
+        />
+        {additionalInfoSuggestion && (
+          <InsuranceCardAiSuggestionRow
+            fieldKey={FormFields.additionalInformation.key}
+            suggestedDisplay={additionalInfoSuggestion.display}
+            suggestedFormValue={additionalInfoSuggestion.formValue}
+            suggestedComparable={additionalInfoSuggestion.comparable}
+            // The accept writes an appended value, not an exact replacement, so "already
+            // accepted" is "current text contains the card-derived text", not equality.
+            getCurrentComparable={(value) => {
+              const current = value == null ? '' : String(value);
+              return current.includes(additionalInfoSuggestion.comparable)
+                ? additionalInfoSuggestion.comparable
+                : current;
+            }}
+          />
+        )}
+        {isNew ? (
+          <Button
+            onClick={onCancelAdd}
+            variant="text"
+            sx={{
+              color: theme.palette.error.main,
+              textTransform: 'none',
+              fontSize: '13px',
+              fontWeight: 500,
+              padding: '0',
+              width: 'fit-content',
+            }}
           >
-            <FormTextField
-              id={FormFields.additionalInformation.key}
-              name={FormFields.additionalInformation.key}
-              control={control}
-            />
-          </Row>
-          <LoadingButton
+            Cancel
+          </Button>
+        ) : (
+          <Button
             data-testid={dataTestIds.insuranceContainer.removeButton}
             onClick={handleRemoveInsurance}
             variant="text"
@@ -714,17 +960,33 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
             }}
           >
             Remove This Insurance
-          </LoadingButton>
-        </>
-      )}
+          </Button>
+        )}
+      </Box>
 
-      <EligibilityDetailsDialog
-        open={showEligibilityDetails}
-        onClose={() => setShowEligibilityDetails(false)}
-        eligibilityCheck={getCurrentEligibilityData()}
-        simpleStatus={eligibilityStatus?.status}
-        errorDetails={getErrorDetailsFromCoverageResponse(getCurrentEligibilityData())}
-      />
-    </Section>
+      {!isNew && (
+        <EligibilityDetailsDialog
+          open={showEligibilityDetails}
+          onClose={() => setShowEligibilityDetails(false)}
+          eligibilityCheck={getCurrentEligibilityData()}
+          simpleStatus={eligibilityStatus?.status}
+          errorDetails={getErrorDetailsFromCoverageResponse(getCurrentEligibilityData())}
+        />
+      )}
+    </>
+  );
+
+  if (renderWithoutSection) {
+    return content;
+  }
+
+  return (
+    <PatientRecordFormSection
+      formSection={insuranceSection}
+      ordinal={ordinal - 1}
+      titleWidget={isNew ? undefined : renderTitleWidget({ showTitle: false })}
+    >
+      {content}
+    </PatientRecordFormSection>
   );
 };

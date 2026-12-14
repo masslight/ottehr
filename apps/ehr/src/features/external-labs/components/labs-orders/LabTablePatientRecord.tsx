@@ -1,15 +1,20 @@
 import ClearIcon from '@mui/icons-material/Clear';
-import { Box, Grid, IconButton, Pagination, Paper, Typography } from '@mui/material';
+import { Box, GridLegacy as Grid, IconButton, Pagination, Paper, Typography } from '@mui/material';
 import { DatePicker } from '@mui/x-date-pickers';
 import { LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
 import { DateTime } from 'luxon';
-import { ReactElement, useState } from 'react';
-import { getColumnHeader, getColumnWidth, LabOrdersSearchBy, LabsTableColumn, OrderableItemSearchResult } from 'utils';
+import { ReactElement, useMemo, useState } from 'react';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { buildFollowUpAppointmentLookup } from 'src/features/visits/in-person/routing/helpers';
+import { useGetPatientVisitHistory } from 'src/hooks/useGetPatientVisitHistory';
+import { getColumnHeader, getColumnWidth } from 'utils/lib/helpers/labs/helpers';
+import { LabOrdersSearchBy, LabsTableColumn, OrderableItemSearchResult } from 'utils/lib/types/data/labs/labs.types';
 import { LabsAutocompleteForPatient } from '../LabsAutocompleteForPatient';
 import { LabOrderLoading } from './LabOrderLoading';
 import { LabsTable } from './LabsTable';
 import { UnsolicitedLabsTable } from './UnsolicitedLabsTable';
+import { useLabOrderRowNavigation } from './useLabOrderRowNavigation';
 import { usePatientLabOrders } from './usePatientLabOrders';
 
 interface LabsTablePatientRecordProps {
@@ -40,6 +45,14 @@ export const LabsTablePatientRecord = ({
 
   const [selectedOrderedItem, setSelectedOrderedItem] = useState<OrderableItemSearchResult | null>(null);
   const [tempDateFilter, setTempDateFilter] = useState(visitDateFilter);
+
+  const { data: visitHistory } = useGetPatientVisitHistory(patientId);
+  const followUpAppointmentLookup = useMemo(
+    () => buildFollowUpAppointmentLookup(visitHistory?.visits),
+    [visitHistory?.visits]
+  );
+
+  const { openOrder, openDrDrivenResult } = useLabOrderRowNavigation(followUpAppointmentLookup);
 
   const submitFilterByDate = (date?: DateTime | null): void => {
     const dateToSet = date || tempDateFilter;
@@ -140,6 +153,9 @@ export const LabsTablePatientRecord = ({
                   labOrders={[...labOrders, ...drDrivenResults]}
                   allowDelete={false}
                   showDeleteLabOrderDialog={showDeleteLabOrderDialog}
+                  dataTestId={dataTestIds.externalLabs.labsTable.patientRecordExternalLabsPage}
+                  onRowClick={openOrder}
+                  onDrDrivenRowClick={openDrDrivenResult}
                 />
               )}
 

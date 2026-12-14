@@ -1,0 +1,8 @@
+{
+  "schema-version": "2025-09-25",
+  "outputs": {
+    "BILLING_APP_NAME": {
+      "value": "#{var/BILLING_APP_NAME}"
+    }
+  }
+}

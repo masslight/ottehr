@@ -1,106 +1,86 @@
-import { Box, Typography } from '@mui/material';
-import { FC } from 'react';
+import { Box, Stack, Typography } from '@mui/material';
+import { FC, Fragment } from 'react';
 import { AssessmentTitle } from 'src/components/AssessmentTitle';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import {
+  SectionHeading,
+  useNoteSectionTitleInCardHeader,
+} from 'src/features/visits/shared/components/NoteSectionHeading';
+import { AiAddedMark } from 'src/features/visits/shared/components/scribe-recommendations/AiAddedMark';
+import {
+  findAiAddedFor,
+  useAiAddedRecommendations,
+} from 'src/features/visits/shared/components/scribe-recommendations/aiAddedMarks';
 import VitalHistoryElement from 'src/features/visits/shared/components/vitals/components/VitalsHistoryEntry';
 import { useGetVitals } from 'src/features/visits/shared/components/vitals/hooks/useGetVitals';
-import { NoteDTO, VitalFieldNames } from 'utils';
+import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { NoteDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 
 type PatientVitalsContainerProps = {
   notes?: NoteDTO[];
   encounterId: string | undefined;
 };
 
-export const PatientVitalsContainer: FC<PatientVitalsContainerProps> = ({ notes, encounterId }) => {
-  const { data: encounterVitals } = useGetVitals(encounterId);
+// Rendered in the order the vitals are taken on the Vitals screen.
+const VITAL_LABELS: [VitalFieldNames, string][] = [
+  [VitalFieldNames.VitalTemperature, 'Temperature'],
+  [VitalFieldNames.VitalHeartbeat, 'Heartbeat'],
+  [VitalFieldNames.VitalRespirationRate, 'Respiration rate'],
+  [VitalFieldNames.VitalBloodPressure, 'Blood pressure'],
+  [VitalFieldNames.VitalOxygenSaturation, 'Oxygen saturation'],
+  [VitalFieldNames.VitalWeight, 'Weight'],
+  [VitalFieldNames.VitalHeight, 'Height'],
+  [VitalFieldNames.VitalHeadCircumference, 'Head circumference'],
+  [VitalFieldNames.VitalBMI, 'BMI'],
+  [VitalFieldNames.VitalVision, 'Vision'],
+  [VitalFieldNames.VitalLastMenstrualPeriod, 'Last Menstrual Period'],
+];
 
-  const temperature = encounterVitals?.[VitalFieldNames.VitalTemperature] || [];
-  const heartbeat = encounterVitals?.[VitalFieldNames.VitalHeartbeat] || [];
-  const respirationRate = encounterVitals?.[VitalFieldNames.VitalRespirationRate] || [];
-  const bloodPressure = encounterVitals?.[VitalFieldNames.VitalBloodPressure] || [];
-  const oxygenSaturation = encounterVitals?.[VitalFieldNames.VitalOxygenSaturation] || [];
-  const weight = encounterVitals?.[VitalFieldNames.VitalWeight] || [];
-  const height = encounterVitals?.[VitalFieldNames.VitalHeight] || [];
-  const vision = encounterVitals?.[VitalFieldNames.VitalVision] || [];
+export const PatientVitalsContainer: FC<PatientVitalsContainerProps> = ({ notes, encounterId }) => {
+  const titleInCardHeader = useNoteSectionTitleInCardHeader();
+  const { data: encounterVitals } = useGetVitals(encounterId);
+  const aiAdded = useAiAddedRecommendations();
+
+  const vitalGroups = VITAL_LABELS.map(([field, label]) => ({
+    label,
+    entries: encounterVitals?.[field] ?? [],
+    aiAdded: field === VitalFieldNames.VitalWeight ? findAiAddedFor(aiAdded, { kind: 'vital-weight' }) : undefined,
+  })).filter((group) => group.entries.length > 0);
+
+  const hasNotes = !!notes?.length;
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, width: '100%' }}>
-      <Typography variant="h5" color="primary.dark">
-        Vitals
-      </Typography>
+    <Stack spacing={1} sx={{ width: '100%' }} data-testid={dataTestIds.progressNotePage.vitalsContainer}>
+      {!titleInCardHeader && <SectionHeading>Vitals</SectionHeading>}
 
-      {temperature && temperature.length > 0 && (
-        <>
-          <AssessmentTitle>Temperature</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {temperature?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
-      {heartbeat && heartbeat.length > 0 && (
-        <>
-          <AssessmentTitle>Heartbeat</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {heartbeat?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
-      {respirationRate && respirationRate.length > 0 && (
-        <>
-          <AssessmentTitle>Respiration rate</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {respirationRate?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
-      {bloodPressure && bloodPressure.length > 0 && (
-        <>
-          <AssessmentTitle>Blood pressure</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {bloodPressure?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
-      {oxygenSaturation && oxygenSaturation.length > 0 && (
-        <>
-          <AssessmentTitle>Oxygen saturation</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {oxygenSaturation?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
-      {weight && weight.length > 0 && (
-        <>
-          <AssessmentTitle>Weight</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {weight?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
-      {height && height.length > 0 && (
-        <>
-          <AssessmentTitle>Height</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {height?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
-      {vision && vision.length > 0 && (
-        <>
-          <AssessmentTitle>Vision</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {vision?.map((item) => <VitalHistoryElement historyEntry={item} key={item.resourceId} />)}
-          </Box>
-        </>
-      )}
+      {!vitalGroups.length && !hasNotes && <Typography color="text.secondary">No vitals</Typography>}
+
+      {vitalGroups.map((group) => (
+        <Box key={group.label} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <AssessmentTitle>{group.label}</AssessmentTitle>
+          {group.entries.map((entry) => {
+            const row = (
+              <VitalHistoryElement dataTestId={dataTestIds.progressNotePage.vitalsItem} historyEntry={entry} />
+            );
+            return group.aiAdded ? (
+              <AiAddedMark key={entry.resourceId} recommendation={group.aiAdded}>
+                {row}
+              </AiAddedMark>
+            ) : (
+              <Fragment key={entry.resourceId}>{row}</Fragment>
+            );
+          })}
+        </Box>
+      ))}
 
       {notes && notes.length > 0 && (
-        <>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
           <AssessmentTitle>Vitals notes</AssessmentTitle>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {notes?.map((note) => <Typography key={note.resourceId}>{note.text}</Typography>)}
-          </Box>
-        </>
+          {notes.map((note) => (
+            <Typography key={note.resourceId}>{note.text}</Typography>
+          ))}
+        </Box>
       )}
-    </Box>
+    </Stack>
   );
 };

@@ -10,7 +10,12 @@ import {
   QuestionnaireResponseItemAnswer,
   Schedule,
 } from 'fhir/r4b';
-import { formatDateToMDYWithTime, getAppointmentType, getCanonicalQuestionnaire } from 'utils';
+import { getPatientFriendlyId } from 'utils/lib/fhir/patient';
+import { getCanonicalQuestionnaire, resolveEffectiveQuestionnaire } from 'utils/lib/fhir/questionnaires';
+import { getAppointmentType } from 'utils/lib/helpers/helpers';
+import { assertZ3Url } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
+import { getMimeType } from 'utils/lib/utils/file';
 import { assertDefined, resolveTimezone } from '../../shared/helpers';
 
 export interface Document {
@@ -23,6 +28,7 @@ export interface Document {
 export interface PatientInfo {
   name: string;
   id: string;
+  friendlyId: string;
 }
 
 export interface VisitInfo {
@@ -43,14 +49,14 @@ export interface Item {
   group?: string;
 }
 
-export enum ImageType {
-  JPG,
-  PNG,
-}
-
 export interface ImageItem {
   title: string;
-  imageType: ImageType;
+  /**
+   * The stored bytes. The attachment's declared contentType is deliberately NOT carried along:
+   * it is derived from the file extension of the z3 object name, which in turn comes from the
+   * browser's extension-derived File.type, so a JPEG uploaded as "card.png" is labelled image/png
+   * all the way into FHIR. The renderer sniffs the real format instead (see drawImageItem).
+   */
   imageBytes: Promise<ArrayBuffer>;
 }
 
@@ -61,10 +67,20 @@ export async function createDocument(
   schedule?: Schedule,
   location?: Location
 ): Promise<Document> {
-  const questionnaire = await fetchQuestionnaire(
-    assertDefined(questionnaireResponse.questionnaire, 'questionnaireResponse.questionnaire'),
+  const canonicalUrl = assertDefined(questionnaireResponse.questionnaire, 'questionnaireResponse.questionnaire');
+  const [url, version] = canonicalUrl.split('|');
+
+  if (!url || !version) {
+    throw new Error(`Invalid canonical URL format: ${canonicalUrl}. Expected format: "url|version"`);
+  }
+
+  // Assemble the flow into a concrete item[] so section titles, labels, and image detection resolve
+  // for flow-backed paperwork; a non-flow questionnaire is returned unchanged.
+  const questionnaire = await resolveEffectiveQuestionnaire(
+    await getCanonicalQuestionnaire({ url, version }, oystehr),
     oystehr
   );
+
   const [subjectType, subjectId] = (questionnaireResponse.subject?.reference ?? '').split('/');
   if (subjectType !== 'Patient') {
     throw new Error(`Only "Patient" subject is supported but was "${subjectType}"`);
@@ -83,6 +99,7 @@ export async function createDocument(
     patientInfo: {
       name: patient.name?.[0].family + ', ' + patient.name?.[0].given,
       id: patient.id ?? '',
+      friendlyId: getPatientFriendlyId(patient),
     },
     visitInfo: {
       type,
@@ -209,18 +226,16 @@ function collectImageItems(
     const title = questionnaireItem?.text;
     const attachment = item.answer?.[0]?.valueAttachment;
 
-    if (attachment?.url && attachment?.contentType) {
-      let imageType: ImageType | undefined;
-      if (attachment.contentType === 'image/jpeg') imageType = ImageType.JPG;
-      if (attachment.contentType === 'image/png') imageType = ImageType.PNG;
-
-      if (imageType) {
-        collected.push({
-          title: title ?? attachment.title ?? item.linkId,
-          imageType,
-          imageBytes: downloadImage(attachment.url, oystehr),
-        });
-      }
+    // The declared type only decides IF an answer is treated as an image (keeping PDF attachments
+    // such as consents and school notes out); which encoding it actually is gets decided from the
+    // bytes at render time. contentType is optional on an Attachment, so fall back to the url's
+    // extension the way isFaxableAttachment does rather than dropping the image.
+    const declaredType = attachment?.contentType ?? (attachment?.url ? getMimeType(attachment.url) : undefined);
+    if (attachment?.url && declaredType?.startsWith('image/')) {
+      collected.push({
+        title: title ?? attachment.title ?? item.linkId,
+        imageBytes: downloadImage(attachment.url, oystehr),
+      });
     }
 
     if (item.item && item.item.length > 0) {
@@ -235,19 +250,9 @@ function collectImageItems(
   }
 }
 
-function fetchQuestionnaire(questionnaire: string, oystehr: Oystehr): Promise<Questionnaire> {
-  const [questionnaireURL, questionnaireVersion] = questionnaire.split('|');
-  return getCanonicalQuestionnaire(
-    {
-      url: questionnaireURL,
-      version: questionnaireVersion,
-    },
-    oystehr
-  );
-}
-
 async function downloadImage(url: string, oystehr: Oystehr): Promise<ArrayBuffer> {
-  const pathTokens = url.substring(url.indexOf('/z3/') + 4).split('/');
+  const { pathname } = new URL(assertZ3Url(url));
+  const pathTokens = pathname.substring(pathname.indexOf('/z3/') + 4).split('/');
   return oystehr.z3.downloadFile({
     bucketName: pathTokens[0],
     'objectPath+': pathTokens.slice(1).join('/'),

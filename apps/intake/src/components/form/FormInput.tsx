@@ -14,11 +14,11 @@ import { alpha, styled, useTheme } from '@mui/material/styles';
 import { FC, useCallback } from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { getInputTypes } from 'utils';
-import { useIntakeThemeContext } from '../../contexts';
+import { useIntakeThemeContext } from 'src/contexts/IntakeThemeContext';
+import { InputMask } from 'ui-components/lib/components/InputMask';
+import { LightToolTip } from 'ui-components/lib/components/paperwork/form-components/LightToolTip';
+import { getInputTypes } from 'utils/lib/validation/helper';
 import { InputHelperText } from './InputHelperText';
-import InputMask from './InputMask';
-import { LightToolTip } from './LightToolTip';
 
 type FormInputProps = {
   name: string;
@@ -164,7 +164,7 @@ const FormInput: FC<FormInputProps> = ({
               aria-describedby={`${name}-helper-text`}
               inputComponent={myInputComponent}
               inputProps={inputProps}
-              onChange={(e) => onChange(e.target.value.trimStart())}
+              onChange={(e) => onChange(e.target.value?.trimStart())}
               {...otherProps}
               disableUnderline
               fullWidth
@@ -218,7 +218,7 @@ const BoldInputLabel = styled(InputLabel)(({ theme }) => ({
   fontSize: 16,
   position: 'relative',
   transform: 'translate(0, 9px) scale(1)',
-  color: theme.palette.secondary.main,
+  color: theme.palette.primary.main,
   maxWidth: '100%',
   whiteSpace: 'wrap',
   height: 'auto',

@@ -1,6 +1,6 @@
 import { Box, Stack } from '@mui/material';
 import React, { useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import ListViewContainer from 'src/features/common/ListViewContainer';
 import { getInHouseLabOrderCreateUrl } from 'src/features/visits/in-person/routing/helpers';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
@@ -10,12 +10,21 @@ import { ButtonRounded } from '../../visits/in-person/components/RoundedButton';
 import { PageTitle } from '../../visits/shared/components/PageTitle';
 import { InHouseLabsTable, InHouseLabsTableColumn } from '../components/orders/InHouseLabsTable';
 
-const inHouseLabsColumns: InHouseLabsTableColumn[] = ['testType', 'orderAdded', 'provider', 'dx', 'status', 'actions'];
+const inHouseLabsColumns: InHouseLabsTableColumn[] = [
+  'testType',
+  'orderAdded',
+  'provider',
+  'dx',
+  'results',
+  'status',
+  'actions',
+];
 
 export const InHouseLabsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { appointment, encounter } = useAppointmentData();
-  const appointmentId = appointment?.id;
+  const { id: appointmentIdFromUrl } = useParams();
+  const { encounter } = useAppointmentData();
+  const appointmentId = appointmentIdFromUrl;
   const encounterId = encounter?.id;
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
 

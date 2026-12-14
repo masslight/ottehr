@@ -1,52 +1,69 @@
-import { Container } from '@mui/material';
+import { Box, Container } from '@mui/material';
 import {
   DeviceLabels,
   GlobalStyles,
   lightTheme,
   MeetingProvider,
-  useAudioInputs,
+  MeetingStatus,
   useAudioVideo,
   useLocalVideo,
   useMeetingManager,
-  useVideoInputs,
+  useMeetingStatus,
 } from 'amazon-chime-sdk-component-library-react';
 import { MeetingSessionConfiguration } from 'amazon-chime-sdk-js';
 import { FC, useEffect } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { CallSideCard } from 'src/telemed/components/CallSideCard';
+import { LoadingSpinner } from 'src/telemed/components/LoadingSpinner';
+import { useAppointmentStore } from 'src/telemed/features/appointments/appointment.store';
+import { CustomContainer } from 'src/telemed/features/common/CustomContainer';
+import { useIntakeCommonStore } from 'src/telemed/features/common/intake-common.store';
+import { useCallSettingsStore } from 'src/telemed/features/video-call/call-settings.store';
+import { resetMediaInputFailureReports } from 'src/telemed/features/video-call/media-input-failure';
+import { useLocalMediaInputs } from 'src/telemed/features/video-call/useLocalMediaInputs';
+import { useJoinCall } from 'src/telemed/features/video-call/video-call.queries';
+import { useVideoCallStore } from 'src/telemed/features/video-call/video-call.store';
+import { VideoRoom } from 'src/telemed/features/video-call/VideoRoom';
+import { useOystehrAPIClient } from 'src/telemed/utils/getOystehrAPI';
 import { ThemeProvider } from 'styled-components';
-import { APIErrorCode, getSelectors } from 'utils';
+import { getSelectors } from 'utils/lib/store';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { intakeFlowPageRoute } from '../../App';
-import { CallSideCard, LoadingSpinner } from '../components';
-import { useAppointmentStore } from '../features/appointments';
-import { CustomContainer, useIntakeCommonStore } from '../features/common';
-import { useCallSettingsStore, useJoinCall, useVideoCallStore, VideoRoom } from '../features/video-call';
 import { useIsMobile } from '../hooks/useIsMobile';
-import { useOystehrAPIClient } from '../utils';
+import { getVideoCallAppointmentId } from './video-chat-helpers';
+
+const MIN_VIDEO_WIDTH = 400;
 
 const VideoChatPage: FC = () => {
   const { meetingData } = getSelectors(useVideoCallStore, ['meetingData']);
-  const { videoInput, audioInput, audioOutput } = getSelectors(useCallSettingsStore, [
-    'videoInput',
-    'audioInput',
-    'audioOutput',
-  ]);
+  const { audioOutput } = getSelectors(useCallSettingsStore, ['audioOutput']);
   const meetingManager = useMeetingManager();
   const audioVideo = useAudioVideo();
+  const meetingStatus = useMeetingStatus();
   const { isVideoEnabled } = useLocalVideo();
-  const { devices: videoInputs, selectedDevice: selectedVideoDevice } = useVideoInputs();
-  const { devices: audioInputs, selectedDevice: selectedAudioDevice } = useAudioInputs();
+  const { startMicrophone, startCamera } = useLocalMediaInputs();
   const isMobile = useIsMobile();
 
   const apiClient = useOystehrAPIClient();
   const [searchParams] = useSearchParams();
-  const urlAppointmentID = searchParams.get('appointmentID');
+  const urlAppointmentID = getVideoCallAppointmentId(searchParams);
   const navigate = useNavigate();
   const location = useLocation();
   const isRegularParticipant = location.pathname === intakeFlowPageRoute.VideoCall.path;
+  const appointmentID = useAppointmentStore((state) => state.appointmentID);
 
-  if (urlAppointmentID) {
-    useAppointmentStore.setState(() => ({ appointmentID: urlAppointmentID }));
-  }
+  useEffect(() => {
+    if (urlAppointmentID && urlAppointmentID !== appointmentID) {
+      useAppointmentStore.setState(() => ({ appointmentID: urlAppointmentID }));
+    }
+  }, [appointmentID, urlAppointmentID]);
+
+  useEffect(() => {
+    if (!audioVideo || !meetingData || !isVideoEnabled) {
+      return;
+    }
+    void startCamera();
+  }, [audioVideo, meetingData, isVideoEnabled, startCamera]);
 
   useEffect(() => {
     const start = async (): Promise<void> => {
@@ -54,23 +71,7 @@ const VideoChatPage: FC = () => {
         return;
       }
 
-      if (isVideoEnabled) {
-        const newVideoInput =
-          videoInput && videoInputs.map(({ deviceId }) => deviceId).includes(videoInput)
-            ? videoInput
-            : selectedVideoDevice;
-        if (newVideoInput) {
-          await audioVideo.startVideoInput(newVideoInput);
-        }
-      }
-
-      const newAudioInput =
-        audioInput && audioInputs.map(({ deviceId }) => deviceId).includes(audioInput)
-          ? audioInput
-          : selectedAudioDevice;
-      if (newAudioInput) {
-        await audioVideo.startAudioInput(newAudioInput);
-      }
+      await startMicrophone();
 
       if (audioOutput) {
         await audioVideo.chooseAudioOutput(audioOutput);
@@ -82,18 +83,7 @@ const VideoChatPage: FC = () => {
     };
 
     void start();
-  }, [
-    videoInput,
-    audioInput,
-    audioOutput,
-    audioVideo,
-    meetingData,
-    isVideoEnabled,
-    audioInputs,
-    selectedAudioDevice,
-    videoInputs,
-    selectedVideoDevice,
-  ]);
+  }, [audioOutput, audioVideo, meetingData, startMicrophone]);
 
   useEffect(() => {
     return () => {
@@ -106,14 +96,35 @@ const VideoChatPage: FC = () => {
     };
   }, [audioVideo]);
 
+  // The provider permanently ends the meeting for all participants (oystehr.telemed.endMeeting),
+  // which stops the Chime session remotely. Voluntary leave produces MeetingStatus.Left and is
+  // handled by ConfirmEndCallDialog, so only the remote-ended case is handled here.
+  useEffect(() => {
+    if (meetingStatus !== MeetingStatus.Ended) {
+      return;
+    }
+
+    const leave = async (): Promise<void> => {
+      await meetingManager.meetingSession?.deviceController.destroy().catch((error) => console.error(error));
+      await meetingManager.leave().catch((error) => console.error(error));
+      useVideoCallStore.setState({ meetingData: null });
+      navigate(isRegularParticipant ? intakeFlowPageRoute.CallEnded.path : intakeFlowPageRoute.InvitedCallEnded.path);
+    };
+
+    void leave();
+  }, [meetingStatus, meetingManager, navigate, isRegularParticipant]);
+
   useJoinCall(
     apiClient,
+    // Invite URLs carry appointment_id in the query string; regular patient navigation uses the persisted store.
+    urlAppointmentID ?? appointmentID,
     async (response) => {
       if (!response) {
         return;
       }
 
-      useVideoCallStore.setState({ meetingData: response });
+      useVideoCallStore.setState({ meetingData: response, mediaInputFailures: {} });
+      resetMediaInputFailureReports();
 
       const meetingSessionConfiguration = new MeetingSessionConfiguration(response.Meeting, response.Attendee);
       const options = {
@@ -136,10 +147,17 @@ const VideoChatPage: FC = () => {
     }
   );
 
-  if (!meetingData) {
+  // Keep the loader up for the whole connection and only render the room once Chime is actually connected
+  // (Succeeded). Before this, meetingData could already be set (freshly fetched, or stale from a prior call)
+  // while the session is still coming up, so gating on "has meetingData" alone dropped straight to a blank
+  // dark VideoRoom — which is what looked like "no loader" after "Return to call". Failed/terminal states
+  // fall through (handled elsewhere) so we don't spin forever on a hard failure.
+  const isMeetingConnected = meetingStatus === MeetingStatus.Succeeded;
+  const isMeetingFailed = meetingStatus === MeetingStatus.Failed || meetingStatus === MeetingStatus.TerminalFailure;
+  if (!meetingData || (!isMeetingConnected && !isMeetingFailed)) {
     return (
       <CustomContainer useEmptyBody title="">
-        <LoadingSpinner transparent />
+        <LoadingSpinner transparent white />
       </CustomContainer>
     );
   }
@@ -149,8 +167,10 @@ const VideoChatPage: FC = () => {
   } else {
     return (
       <CustomContainer useEmptyBody title="">
-        <Container maxWidth="xl" sx={{ display: 'flex', gap: 3, alignItems: 'flex-start' }}>
-          <VideoRoom />
+        <Container maxWidth="xl" sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'flex-start' }}>
+          <Box sx={{ flex: `1 1 ${MIN_VIDEO_WIDTH}px`, minWidth: 0 }}>
+            <VideoRoom />
+          </Box>
           {isRegularParticipant && <CallSideCard />}
         </Container>
       </CustomContainer>

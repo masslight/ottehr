@@ -5,49 +5,47 @@ import {
   Medication,
   MedicationAdministration,
   MedicationStatement,
+  Organization,
   Practitioner,
+  Procedure,
   Reference,
   RelatedPerson,
 } from 'fhir/r4b';
+import { getEmergencyContactSummary, isEmergencyContactRelatedPerson } from 'utils/lib/fhir/emergency-contact';
+import { createReference } from 'utils/lib/fhir/helpers';
 import {
-  AdministerImmunizationOrderRequest,
-  CODE_SYSTEM_CPT,
-  CODE_SYSTEM_NDC,
-  codeableConcept,
-  createReference,
-  CreateUpdateImmunizationOrderResponse,
-  EMERGENCY_CONTACT_RELATIONSHIPS,
-  getFullName,
   getMedicationName,
-  getSecret,
-  ImmunizationEmergencyContact,
   mapFhirToOrderStatus,
   mapOrderStatusToFhir,
+} from 'utils/lib/fhir/medication-administration';
+import { getFullName } from 'utils/lib/fhir/patient';
+import {
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   MEDICATION_ADMINISTRATION_REASON_CODE,
   MEDICATION_DISPENSABLE_DRUG_ID,
   PRACTITIONER_ADMINISTERED_MEDICATION_CODE,
-  SecretsKeys,
-} from 'utils';
+} from 'utils/lib/types/api/medication-administration.constants';
+import { EMERGENCY_CONTACT_RELATIONSHIPS } from 'utils/lib/types/api/medication-administration.types';
 import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  fillMeta,
-  getMyPractitionerId,
-  topLevelCatch,
-  validateJsonBody,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+  AdministerImmunizationOrderRequest,
+  CreateUpdateImmunizationOrderResponse,
+  ImmunizationEmergencyContact,
+} from 'utils/lib/types/data/immunization/types';
+import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../../shared/helpers';
+import { getMyPractitionerId } from '../../../shared/practitioners';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 import {
   CONTAINED_EMERGENCY_CONTACT_ID,
+  CONTAINED_MANUFACTURER_ORG_ID,
   CONTAINED_MEDICATION_ID,
-  CVX_CODE_SYSTEM_URL,
   getContainedMedication,
-  MVX_CODE_SYSTEM_URL,
+  getOrderVaccineCvx,
   updateOrderDetails,
-  VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
-  VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
+  updateVaccineMedicationDetails,
+  validateAdministrationDetailsValues,
   validateOrderDetails,
 } from '../common';
 
@@ -56,29 +54,23 @@ let m2mToken: string;
 const ZAMBDA_NAME = 'administer-immunization-order';
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  try {
-    const validatedParameters = validateRequestParameters(input);
-    m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
-    const oystehr = createOystehrClient(m2mToken, validatedParameters.secrets);
-    const userToken = input.headers.Authorization.replace('Bearer ', '');
-    const oystehrCurrentUser = createOystehrClient(userToken, validatedParameters.secrets);
-    const userPractitionerId = await getMyPractitionerId(oystehrCurrentUser);
-    const userPractitioner = await oystehr.fhir.get<Practitioner>({
-      resourceType: 'Practitioner',
-      id: userPractitionerId,
-    });
-    const response = await administerImmunizationOrder(oystehr, validatedParameters, userPractitioner);
-    return {
-      statusCode: 200,
-      body: JSON.stringify(response),
-    };
-  } catch (error: any) {
-    console.log('Error: ', JSON.stringify(error.message));
-    return topLevelCatch(ZAMBDA_NAME, error, getSecret(SecretsKeys.ENVIRONMENT, input.secrets));
-  }
+  const validatedParameters = validateRequestParameters(input);
+  m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
+  const userToken = input.headers.Authorization.replace('Bearer ', '');
+  const userPractitionerId = await getMyPractitionerId(userToken, validatedParameters.secrets);
+  const userPractitioner = await oystehr.fhir.get<Practitioner>({
+    resourceType: 'Practitioner',
+    id: userPractitionerId,
+  });
+  const response = await administerImmunizationOrder(oystehr, validatedParameters, userPractitioner);
+  return {
+    statusCode: 200,
+    body: JSON.stringify(response),
+  };
 });
 
-async function administerImmunizationOrder(
+export async function administerImmunizationOrder(
   oystehr: Oystehr,
   input: AdministerImmunizationOrderRequest,
   userPractitioner: Practitioner
@@ -89,15 +81,26 @@ async function administerImmunizationOrder(
     id: orderId,
   });
 
-  if (medicationAdministration.status !== 'in-progress') {
+  const allowedStatuses = ['in-progress', 'completed', 'on-hold', 'not-done'];
+  if (!allowedStatuses.includes(medicationAdministration.status)) {
     const currentStatus = mapFhirToOrderStatus(medicationAdministration);
     throw new Error(`Can't administer order in "${currentStatus}" status`);
   }
 
+  const wasGiven = ['administered', 'administered-partly'].includes(
+    mapFhirToOrderStatus(medicationAdministration) ?? ''
+  );
+  const recordedEmergencyContact = medicationAdministration.contained?.find(
+    (resource): resource is RelatedPerson =>
+      resource.resourceType === 'RelatedPerson' && resource.id === CONTAINED_EMERGENCY_CONTACT_ID
+  );
+
   await updateOrderDetails(medicationAdministration, details, oystehr);
 
   medicationAdministration.status = mapOrderStatusToFhir(type);
-  medicationAdministration.effectiveDateTime = administrationDetails.administeredDateTime;
+  if (administrationDetails.administeredDateTime) {
+    medicationAdministration.effectiveDateTime = administrationDetails.administeredDateTime;
+  }
 
   if (reason) {
     medicationAdministration.note = [
@@ -123,51 +126,36 @@ async function administerImmunizationOrder(
     },
   });
 
-  if (administrationDetails.emergencyContact) {
-    medicationAdministration.contained?.push(
-      createEmergencyContactRelatedPerson(medicationAdministration.subject, administrationDetails.emergencyContact)
-    );
-    medicationAdministration.supportingInformation = [
-      {
-        reference: '#' + CONTAINED_EMERGENCY_CONTACT_ID,
-      },
-    ];
-  }
+  const isGiven = ['administered', 'administered-partly'].includes(type);
+  const emergencyContactRelatedPerson = isGiven
+    ? (administrationDetails.emergencyContact &&
+        createEmergencyContactRelatedPerson(
+          medicationAdministration.subject,
+          administrationDetails.emergencyContact
+        )) ||
+      (wasGiven
+        ? recordedEmergencyContact
+        : await findPatientEmergencyContact(oystehr, medicationAdministration.subject))
+    : undefined;
+  medicationAdministration.contained = [
+    ...(medicationAdministration.contained ?? []).filter((resource) => resource.id !== CONTAINED_EMERGENCY_CONTACT_ID),
+    ...(emergencyContactRelatedPerson ? [emergencyContactRelatedPerson] : []),
+  ];
+  medicationAdministration.supportingInformation = emergencyContactRelatedPerson
+    ? [{ reference: '#' + CONTAINED_EMERGENCY_CONTACT_ID }]
+    : undefined;
 
   const medication = getContainedMedication(medicationAdministration);
   if (!medication) {
     throw new Error('Contained Medication is missing');
   }
 
-  if (administrationDetails.lot || administrationDetails.expDate) {
-    medication.batch = {
-      lotNumber: administrationDetails.lot,
-      expirationDate: administrationDetails.expDate,
-    };
-  }
-  medication.extension?.push({
-    url: VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
-    valueCodeableConcept: codeableConcept(administrationDetails.mvx, MVX_CODE_SYSTEM_URL),
-  });
-  medication.extension?.push({
-    url: VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
-    valueCodeableConcept: codeableConcept(administrationDetails.cvx, CVX_CODE_SYSTEM_URL),
-  });
-  medication.extension?.push({
-    url: VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
-    valueCodeableConcept: codeableConcept(administrationDetails.ndc, CODE_SYSTEM_NDC),
-  });
-  if (administrationDetails.cpt) {
-    medication.extension?.push({
-      url: VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
-      valueCodeableConcept: codeableConcept(administrationDetails.cpt, CODE_SYSTEM_CPT),
-    });
-  }
-  if (administrationDetails.visGivenDate) {
-    medication.extension?.push({
-      url: VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
-      valueDate: administrationDetails.visGivenDate,
-    });
+  updateVaccineMedicationDetails(medication, administrationDetails);
+  // A given dose is recorded with its vaccine's CVX code. Only a vaccine ordered before the vaccine list can lack one.
+  if (isGiven && !getOrderVaccineCvx(medication)) {
+    throw INVALID_INPUT_ERROR(
+      `Vaccine "${getMedicationName(medication) ?? ''}" has no CVX code. Pick the immunization from the vaccine list.`
+    );
   }
 
   const transactionRequests: BatchInputRequest<FhirResource>[] = [
@@ -186,7 +174,10 @@ async function administerImmunizationOrder(
         medicationAdministration,
         medication,
         administrationDetails.administeredDateTime,
-        userPractitioner
+        userPractitioner,
+        medicationAdministration.contained?.find((r) => r.id === CONTAINED_MANUFACTURER_ORG_ID) as
+          | Organization
+          | undefined
       ),
     });
   }
@@ -194,6 +185,52 @@ async function administerImmunizationOrder(
   console.log('Transaction requests: ', JSON.stringify(transactionRequests));
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
+
+  // Add CPT codes to chart data (assessment) on administration
+  if (['administered', 'administered-partly'].includes(input.type)) {
+    const cptCodesToAdd = administrationDetails.cptCodes ?? [];
+    if (cptCodesToAdd.length > 0) {
+      const encounterId = medicationAdministration.context?.reference?.replace('Encounter/', '');
+      const patientId = medicationAdministration.subject?.reference?.replace('Patient/', '');
+      if (encounterId && patientId) {
+        try {
+          // Search for existing CPT code Procedures on this encounter
+          const existingProcedures = (
+            await oystehr.fhir.search<Procedure>({
+              resourceType: 'Procedure',
+              params: [
+                { name: 'encounter', value: `Encounter/${encounterId}` },
+                { name: '_tag', value: 'cpt-code' },
+              ],
+            })
+          ).unbundle();
+          const existingCodes = existingProcedures.map((p) => p.code?.coding?.[0]?.code).filter(Boolean);
+          const newCodes = cptCodesToAdd.filter((c) => !existingCodes.includes(c.code));
+
+          for (const cptCode of newCodes) {
+            await oystehr.fhir.create<Procedure>({
+              resourceType: 'Procedure',
+              subject: { reference: `Patient/${patientId}` },
+              encounter: { reference: `Encounter/${encounterId}` },
+              partOf: [createReference(medicationAdministration)],
+              status: 'completed',
+              code: {
+                coding: [{ code: cptCode.code, display: cptCode.display, system: 'http://www.ama-assn.org/go/cpt' }],
+              },
+              meta: {
+                tag: [{ code: 'cpt-code', system: 'https://fhir.zapehr.com/r4/StructureDefinitions/cpt-code' }],
+              },
+            });
+          }
+          if (newCodes.length > 0) {
+            console.log('Added CPT codes to chart data:', newCodes.map((c) => c.code).join(', '));
+          }
+        } catch (e) {
+          console.error('Failed to add CPT codes to chart data:', e);
+        }
+      }
+    }
+  }
 
   return {
     orderId: medicationAdministration.id!,
@@ -203,7 +240,9 @@ async function administerImmunizationOrder(
 export function validateRequestParameters(
   input: ZambdaInput
 ): AdministerImmunizationOrderRequest & Pick<ZambdaInput, 'secrets'> {
-  const { orderId, type, reason, details, administrationDetails } = validateJsonBody(input);
+  const { orderId, type, reason: rawReason, details, administrationDetails } = validateJsonBody(input);
+  const reason: string | undefined = rawReason?.trim() || undefined;
+  validateAdministrationDetailsValues(administrationDetails);
 
   const missingFields: string[] = [];
   if (!orderId) missingFields.push('orderId');
@@ -216,7 +255,6 @@ export function validateRequestParameters(
 
   if (['administered', 'administered-partly'].includes(type)) {
     if (!administrationDetails?.mvx) missingFields.push('administrationDetails.mvx');
-    if (!administrationDetails?.cvx) missingFields.push('administrationDetails.cvx');
     if (!administrationDetails?.ndc) missingFields.push('administrationDetails.ndc');
     if (!administrationDetails?.lot) missingFields.push('administrationDetails.lot');
     if (!administrationDetails?.expDate) missingFields.push('administrationDetails.expDate');
@@ -224,18 +262,34 @@ export function validateRequestParameters(
     if (!administrationDetails?.visGivenDate) {
       missingFields.push('administrationDetails.visGivenDate');
     }
-    if (!administrationDetails?.emergencyContact?.relationship) {
-      missingFields.push('administrationDetails.emergencyContact.relationship');
-    }
-    if (!administrationDetails?.emergencyContact?.fullName) {
-      missingFields.push('administrationDetails.emergencyContact.fullName');
-    }
-    if (!administrationDetails?.emergencyContact?.mobile) {
-      missingFields.push('administrationDetails.emergencyContact.mobile');
-    }
   }
 
-  if (missingFields.length > 0) throw new Error(`Missing required fields [${missingFields.join(', ')}]`);
+  if (missingFields.length > 0) throw INVALID_INPUT_ERROR(`Missing required fields [${missingFields.join(', ')}]`);
+
+  // Emergency contact is optional as a whole, but if any field is provided - all three are required.
+  // A partially-filled contact would violates FHIR constraint ele-1.
+  const emergencyContact = administrationDetails?.emergencyContact;
+
+  if (emergencyContact) {
+    const isFilled = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0;
+
+    const providedCount = [emergencyContact.relationship, emergencyContact.fullName, emergencyContact.mobile].filter(
+      isFilled
+    ).length;
+
+    if (providedCount > 0 && providedCount < 3) {
+      const missing: string[] = [];
+      if (!isFilled(emergencyContact.relationship)) missing.push('relationship');
+      if (!isFilled(emergencyContact.fullName)) missing.push('fullName');
+      if (!isFilled(emergencyContact.mobile)) missing.push('mobile');
+
+      throw INVALID_INPUT_ERROR(
+        `Emergency contact is incomplete. Provide all fields (relationship, full name, mobile) or none. Missing: ${missing.join(
+          ', '
+        )}.`
+      );
+    }
+  }
 
   return {
     orderId,
@@ -251,9 +305,11 @@ function createMedicationStatement(
   medicationAdministration: MedicationAdministration,
   medication: Medication,
   administeredDateTime: string,
-  userPractitioner: Practitioner
+  userPractitioner: Practitioner,
+  manufacturer?: Organization
 ): MedicationStatement {
   const drugIdCoding = medication.code?.coding?.find((code) => code.system === MEDICATION_DISPENSABLE_DRUG_ID);
+  const containedResources = drugIdCoding ? undefined : [...[medication], ...(manufacturer ? [manufacturer] : [])];
   return {
     resourceType: 'MedicationStatement',
     status: 'active',
@@ -283,45 +339,74 @@ function createMedicationStatement(
     },
     effectiveDateTime: administeredDateTime,
     meta: fillMeta('immunization', 'immunization'),
-    contained: drugIdCoding ? undefined : [medication],
+    contained: containedResources,
   };
+}
+
+async function findPatientEmergencyContact(
+  oystehr: Oystehr,
+  patientReference: Reference
+): Promise<RelatedPerson | undefined> {
+  if (!patientReference.reference) return undefined;
+  try {
+    const relatedPerson = (
+      await oystehr.fhir.search<RelatedPerson>({
+        resourceType: 'RelatedPerson',
+        params: [{ name: 'patient', value: patientReference.reference }],
+      })
+    )
+      .unbundle()
+      .find(isEmergencyContactRelatedPerson);
+    if (!relatedPerson) return undefined;
+    const { relationship, fullName, phone } = getEmergencyContactSummary(relatedPerson);
+    return createEmergencyContactRelatedPerson(patientReference, { relationship, fullName, mobile: phone });
+  } catch (error) {
+    console.error('Could not read the patient emergency contact', error);
+    return undefined;
+  }
 }
 
 function createEmergencyContactRelatedPerson(
   patientReference: Reference,
   emergencyContact: ImmunizationEmergencyContact
-): RelatedPerson {
+): RelatedPerson | undefined {
+  const fullName = emergencyContact.fullName?.trim();
+  const mobile = emergencyContact.mobile?.trim();
+
+  const relationshipValue = emergencyContact.relationship?.trim();
   const relationshipCoding = EMERGENCY_CONTACT_RELATIONSHIPS.find(
-    (relationship) => relationship.code === emergencyContact.relationship
+    (relationship) => relationship.code === relationshipValue || relationship.display === relationshipValue
   );
+
+  const name: RelatedPerson['name'] = fullName ? [{ text: fullName }] : undefined;
+  const telecom: RelatedPerson['telecom'] = mobile ? [{ system: 'phone', use: 'mobile', value: mobile }] : undefined;
+
+  const relationship: RelatedPerson['relationship'] = relationshipCoding
+    ? [
+        {
+          coding: [
+            {
+              system: relationshipCoding.system,
+              code: relationshipCoding.code,
+              display: relationshipCoding.display,
+            },
+          ],
+        },
+      ]
+    : relationshipValue
+    ? [{ text: relationshipValue }]
+    : undefined;
+
+  if (!name && !telecom && !relationship) {
+    return undefined;
+  }
+
   return {
     resourceType: 'RelatedPerson',
     id: CONTAINED_EMERGENCY_CONTACT_ID,
     patient: patientReference,
-    name: [
-      {
-        text: emergencyContact.fullName,
-      },
-    ],
-    telecom: [
-      {
-        system: 'phone',
-        use: 'mobile',
-        value: emergencyContact.mobile,
-      },
-    ],
-    relationship: relationshipCoding
-      ? [
-          {
-            coding: [
-              {
-                system: relationshipCoding.system,
-                code: relationshipCoding.code,
-                display: relationshipCoding.display,
-              },
-            ],
-          },
-        ]
-      : undefined,
+    name,
+    telecom,
+    relationship,
   };
 }

@@ -19,7 +19,7 @@ import {
 } from '@mui/material';
 import { DateTime } from 'luxon';
 import React, { Fragment, ReactElement, useEffect, useMemo, useState } from 'react';
-import { HourOfDay, ScheduleExtension, ScheduleOverrides } from 'utils';
+import { HourOfDay, ScheduleExtension, ScheduleOverrides } from 'utils/lib/utils/scheduleUtils';
 import { datesCompareFn, OVERRIDE_DATE_FORMAT } from '../../helpers/formatDateTime';
 import { Closure, ClosureType, Day, DOW } from '../../types/types';
 import DateSearch from '../DateSearch';
@@ -39,6 +39,7 @@ interface ScheduleOverridesProps {
   setToastMessage: React.Dispatch<React.SetStateAction<string | undefined>>;
   setToastType: React.Dispatch<React.SetStateAction<AlertColor | undefined>>;
   setSnackbarOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  ownerType?: string;
 }
 
 export function ScheduleOverridesComponent({
@@ -48,6 +49,7 @@ export function ScheduleOverridesComponent({
   setToastMessage,
   setToastType,
   setSnackbarOpen,
+  ownerType,
 }: ScheduleOverridesProps): ReactElement {
   const [isScheduleOverridesDialogOpen, setIsScheduleOverridesDialogOpen] = useState<boolean>(false);
   const [overridesOpen, setOverridesOpen] = React.useState<{ [index: string]: boolean }>({});
@@ -78,8 +80,21 @@ export function ScheduleOverridesComponent({
   const handleOverridesSave = (event: any): void => {
     event.preventDefault();
 
+    // validate overrides; an override is keyed by its date, so a row with no date picked (or a
+    // partially typed one) is keyed by a placeholder that never matches a day and would be saved
+    // as dead data
+    if (Object.keys(overrides ?? {}).some((date) => !DateTime.fromFormat(date, OVERRIDE_DATE_FORMAT).isValid)) {
+      setToastWarning('Please select a date for each schedule override');
+      return;
+    }
+
     // validate closures
     if (closures) {
+      if (closures.some((closure) => !closure.start)) {
+        setToastWarning('Please select a start date for each closed date');
+        return;
+      }
+
       const startDates = closures.map((closure) => closure.start);
       const startDatesSet = new Set(startDates);
       if (startDates.length !== startDatesSet.size) {
@@ -308,16 +323,31 @@ export function ScheduleOverridesComponent({
                               <ScheduleCapacity
                                 day={overrides[dateString]}
                                 setDay={(dayTemp: Day) => {
-                                  overrides[dateString] = {
-                                    ...dayTemp,
-                                    open: dayTemp.open as HourOfDay,
-                                    close: dayTemp.close as HourOfDay,
-                                  };
+                                  // Functional setState — otherwise per-hour
+                                  // edits race each other: every CapacityCell
+                                  // captures `day` from last render, and
+                                  // without an `overrides` reference change
+                                  // here there's no re-render to refresh that
+                                  // prop. Each subsequent edit then rebuilds
+                                  // hours from the stale day.hours, silently
+                                  // dropping prior edits. This used to be
+                                  // masked by ScheduleCapacity mutating
+                                  // day.hours in place; once that was made
+                                  // immutable, this regression surfaced.
+                                  setOverrides((prev) => ({
+                                    ...(prev ?? {}),
+                                    [dateString]: {
+                                      ...dayTemp,
+                                      open: dayTemp.open as HourOfDay,
+                                      close: dayTemp.close as HourOfDay,
+                                    },
+                                  }));
                                 }}
                                 openingHour={overrides[dateString].open}
                                 closingHour={overrides[dateString].close}
                                 openingBuffer={overrides[dateString].openingBuffer}
                                 closingBuffer={overrides[dateString].closingBuffer}
+                                ownerType={ownerType}
                               />
                             </TableCell>
                           </TableRow>

@@ -1,13 +1,40 @@
-import { BatchInputPatchRequest } from '@oystehr/sdk';
+import Oystehr, { BatchInputPatchRequest, FhirResourceReturnValue } from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
 import { Coding, Extension, FhirResource, Period, Resource } from 'fhir/r4b';
 import { get as lodashGet } from 'lodash-es';
 import { slashPathToLodashPath } from './helpers';
 
+const isVersionTestFailure = (error: unknown): boolean => {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return code === 422 && typeof message === 'string' && message.includes('/meta/versionId');
+};
+
+export const patchFromFreshRead = async <T extends FhirResource>(
+  oystehr: Oystehr,
+  resourceType: T['resourceType'],
+  id: string,
+  buildOperations: (current: FhirResourceReturnValue<T>) => Operation[],
+  attempts = 2
+): Promise<FhirResourceReturnValue<T>> => {
+  for (let attempt = 1; ; attempt++) {
+    const current = await oystehr.fhir.get<T>({ resourceType, id });
+    const operations = buildOperations(current);
+    if (operations.length === 0) return current;
+    const versionId = current.meta?.versionId;
+    const versionTest: Operation[] = versionId ? [{ op: 'test', path: '/meta/versionId', value: versionId }] : [];
+    try {
+      return await oystehr.fhir.patch<T>({ resourceType, id, operations: [...versionTest, ...operations] });
+    } catch (error) {
+      if (!isVersionTestFailure(error) || attempt >= attempts) throw error;
+    }
+  }
+};
+
 export interface GetPatchBinaryInput {
   resourceId: string;
   resourceType: string;
   patchOperations: Operation[];
+  ifMatch?: string;
 }
 
 export function getPatchBinary(input: GetPatchBinaryInput): BatchInputPatchRequest<FhirResource> {
@@ -21,6 +48,7 @@ export function getPatchBinary(input: GetPatchBinaryInput): BatchInputPatchReque
       data: btoa(unescape(encodeURIComponent(JSON.stringify(patchOperations)))),
       contentType: 'application/json-patch+json',
     },
+    ifMatch: input.ifMatch,
   };
 }
 
@@ -136,6 +164,7 @@ export const getPatchOperationToUpdateExtension = (
   newExtension: { url: Extension['url'] } & (
     | { valueString: Extension['valueString'] }
     | { valueDate: Extension['valueDate'] }
+    | { valueDateTime: Extension['valueDateTime'] }
     | { valueBoolean: Extension['valueBoolean'] }
   )
 ): Operation | undefined => {
@@ -165,6 +194,11 @@ export const getPatchOperationToUpdateExtension = (
         extension[existingExtIndex] = newExtension;
         requiresUpdate = true;
       }
+    } else if ('valueDateTime' in newExtension && 'valueDateTime' in existingExt) {
+      if (existingExt.valueDateTime !== newExtension.valueDateTime) {
+        extension[existingExtIndex] = newExtension;
+        requiresUpdate = true;
+      }
     } else if ('valueBoolean' in newExtension && 'valueBoolean' in existingExt) {
       if (existingExt.valueBoolean !== newExtension.valueBoolean) {
         extension[existingExtIndex] = newExtension;
@@ -187,35 +221,6 @@ export const getPatchOperationToUpdateExtension = (
   }
 
   return undefined;
-};
-
-export const getPatchOperationToRemoveExtension = (
-  resource: { extension?: Extension[] },
-  extensionToRemove: { url: Extension['url'] }
-): Operation | undefined => {
-  if (!resource.extension || resource.extension.length === 0) {
-    return undefined;
-  }
-
-  const extension = resource.extension;
-
-  const existingExtIndex = extension.findIndex((ext) => ext.url === extensionToRemove.url);
-  // check if formUser exists and needs to be updated and if so, update
-  if (existingExtIndex < 0) {
-    return undefined;
-  }
-
-  if (extension.length > 1) {
-    return {
-      op: 'remove',
-      path: `/extension/${existingExtIndex}`,
-    };
-  } else {
-    return {
-      op: 'remove',
-      path: '/extension',
-    };
-  }
 };
 
 export interface ContactTelecomConfig {
@@ -336,10 +341,6 @@ export function consolidateOperations(operations: Operation[], resource: FhirRes
   if (resource.resourceType === 'Patient' && resource.contact) {
     // Special handling for contact name operations
     mergedOperations = consolidateContactNameOperations(mergedOperations);
-  }
-
-  if (resource.resourceType === 'Patient' && resource.extension) {
-    mergedOperations = consolidateExtensionOperations(mergedOperations, resource.extension);
   }
 
   // Group operations by their root paths
@@ -559,12 +560,37 @@ function groupAddOperationsForExistingPath(
   return groups;
 }
 
+/**
+ * FHIR R4B scalar fields that should NOT be wrapped in arrays.
+ * These are primitive value fields (string, code, date, boolean, integer)
+ * at the root level of resources.
+ * See: https://www.hl7.org/fhir/R4B/patient.html
+ */
+const FHIR_SCALAR_FIELDS = new Set([
+  // Patient:
+  'gender', // code
+  'birthDate', // date
+  'deceasedBoolean', // boolean
+  'deceasedDateTime', // dateTime
+  'active', // boolean
+]);
+
 function consolidateGroupedOperationsForNewPaths(group: GroupedOperation): Operation {
   const { rootPath, operations } = group;
 
   const consolidatedValue = operations.reduce((result: any, op: Operation) => {
     if (op.op !== 'add') return result;
     const relativePath = op.path.slice(rootPath.length).replace(/^\//, '');
+
+    // OTR-2283: For known FHIR scalar fields (like gender, birthDate) that target
+    // root path directly, return value without wrapping in array.
+    // This handles edge case where scalar field is missing from resource.
+    const rootFieldName = rootPath.replace(/^\//, '');
+    const isRootFieldUpdate = relativePath === '';
+    if (isRootFieldUpdate && FHIR_SCALAR_FIELDS.has(rootFieldName)) {
+      return op.value;
+    }
+
     const pathParts = relativePath.split('/'); // Break into parts
 
     // Build nested structure
@@ -714,48 +740,4 @@ function consolidateContactNameOperations(operations: Operation[]): Operation[] 
   const nonNameOps = operations.filter((op) => !(op.op === 'add' && op.path.includes(consolidatedNameOps[0].path)));
 
   return [...consolidatedNameOps, ...nonNameOps];
-}
-
-function consolidateExtensionOperations(operations: Operation[], extension: Extension[]): Operation[] {
-  const extensionOps = operations.filter((op) => op.path.startsWith('/extension'));
-  if (!extensionOps.length) return operations;
-
-  const newExtensions = [...extension.map((e) => structuredClone(e))];
-
-  for (const op of extensionOps) {
-    const match = op.path.match(/^\/extension\/(\d+|-)$/);
-    if (!match) continue;
-
-    const idx = match[1];
-    if (idx === '-') {
-      if (op.op === 'add' && op.value) {
-        newExtensions.push(structuredClone(op.value));
-      }
-      continue;
-    }
-
-    const index = parseInt(idx, 10);
-    if (index < 0 || index >= extension.length) continue;
-
-    switch (op.op) {
-      case 'remove':
-        delete newExtensions[index];
-        break;
-      case 'replace':
-      case 'add':
-        if (op.value) newExtensions[index] = structuredClone(op.value);
-        break;
-    }
-  }
-
-  const mergedExtensions = newExtensions.filter(Boolean);
-
-  const otherOps = operations.filter((op) => !op.path.startsWith('/extension'));
-  const consolidatedOp: Operation = {
-    op: 'replace',
-    path: '/extension',
-    value: mergedExtensions,
-  };
-
-  return [...otherOps, consolidatedOp];
 }

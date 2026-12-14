@@ -1,33 +1,32 @@
-import { CancellationReasonOptionsProviderSideTelemed, CancellationReasonOptionsTelemed } from 'utils';
-import { ZambdaInput } from '../../../shared';
+import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
+import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { optionalTextSchema } from 'utils/lib/types/text-schemas';
+import { z } from 'zod';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeJsonParse, safeValidate } from '../../../shared/validation';
 import { CancelTelemedAppointmentInputValidated } from '.';
+
+const patientReasons = VALUE_SETS.cancelReasonOptionsVirtualPatient.map((o) => o.value) as [string, ...string[]];
+const providerReasons = VALUE_SETS.cancelReasonOptionsVirtualProvider.map((o) => o.value) as [string, ...string[]];
+const allCancellationReasons = [...patientReasons, ...providerReasons] as [string, ...string[]];
+
+const TelemedCancelAppointmentBodySchema = z.object({
+  appointmentID: z.string().uuid(),
+  cancellationReason: z.enum(allCancellationReasons),
+  cancellationReasonAdditional: optionalTextSchema,
+});
 
 export function validateRequestParameters(input: ZambdaInput): CancelTelemedAppointmentInputValidated {
   console.group('validateRequestParameters');
 
   if (!input.body) {
-    throw new Error('No request body provided');
+    throw INVALID_INPUT_ERROR('No request body provided');
   }
 
-  const { appointmentID, cancellationReason, cancellationReasonAdditional } = JSON.parse(input.body);
-
-  if (appointmentID === undefined || cancellationReason === undefined) {
-    throw new Error('These fields are required: "appointmentID", "cancellationReason"');
-  }
-
-  if (
-    !(
-      Object.values(CancellationReasonOptionsTelemed).includes(cancellationReason) ||
-      Object.values(CancellationReasonOptionsProviderSideTelemed).includes(cancellationReason)
-    )
-  ) {
-    throw new Error(
-      `"cancellationReason" must be one of the following values: ${JSON.stringify(
-        Object.values(CancellationReasonOptionsTelemed),
-        Object.values(CancellationReasonOptionsProviderSideTelemed)
-      )}`
-    );
-  }
+  const { appointmentID, cancellationReason, cancellationReasonAdditional } = safeValidate(
+    TelemedCancelAppointmentBodySchema,
+    safeJsonParse(input.body)
+  );
 
   console.groupEnd();
   console.debug('validateRequestParameters success');

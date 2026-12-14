@@ -3,7 +3,8 @@ import { DateTime } from 'luxon';
 import React, { useState } from 'react';
 import { CSSProperties } from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
-import { ExtendedMedicationDataForResponse } from 'utils';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { ExtendedMedicationDataForResponse } from 'utils/lib/types/api/medication-administration.types';
 import { Loader } from '../../../../shared/components/Loader';
 import { useMedicationAPI } from '../../../hooks/useMedicationOperations';
 import { MarTableRow } from './MarTableRow';
@@ -16,7 +17,7 @@ const cellStyles = {
   padding: '8px',
   wordWrap: 'break-word',
   wordBreak: 'break-word',
-  hyphens: 'auto',
+  // hyphens: 'auto',
   verticalAlign: 'top',
 } as CSSProperties;
 
@@ -39,13 +40,20 @@ const sortByDateTimeCreated = (
   });
 };
 
-export const MarTable: React.FC = () => {
+interface MarTableProps {
+  onPendingMedicationClick?: (medicationId: string) => void;
+  onEditOrder?: (medicationId: string) => void;
+}
+
+export const MarTable: React.FC<MarTableProps> = ({ onPendingMedicationClick, onEditOrder }) => {
   const [isPendingCollapsed, setIsPendingCollapsed] = useState(false);
   const [isCompletedCollapsed, setIsCompletedCollapsed] = useState(false);
-  const { medications, isLoading } = useMedicationAPI();
+  const { medications, cancelledMedications, isLoading } = useMedicationAPI();
 
-  const pendingMedications = sortByDateTimeCreated(medications?.filter?.((med) => med.status === 'pending') || []);
-  const completedMedications = sortByDateTimeCreated(medications?.filter?.((med) => med.status !== 'pending') || []);
+  // show cancelled in-house medications in the completed section for the backward compatibility
+  const allMedications = [...medications, ...cancelledMedications];
+  const pendingMedications = sortByDateTimeCreated(allMedications?.filter?.((med) => med.status === 'pending') || []);
+  const completedMedications = sortByDateTimeCreated(allMedications?.filter?.((med) => med.status !== 'pending') || []);
 
   const handlePendingToggle = (): void => {
     setIsPendingCollapsed((prev) => !prev);
@@ -72,7 +80,7 @@ export const MarTable: React.FC = () => {
   };
 
   if (isLoading) {
-    return <Loader height={'300px'} />;
+    return <Loader height={'300px'} data-testid={dataTestIds.inHouseMedicationsPage.marTableLoader} />;
   }
 
   return (
@@ -107,7 +115,13 @@ export const MarTable: React.FC = () => {
                   </TableHead>
                   <TableBody>
                     {pendingMedications.map((row) => (
-                      <MarTableRow key={row.id} medication={row} columnStyles={columnStyles} />
+                      <MarTableRow
+                        key={row.id}
+                        medication={row}
+                        columnStyles={columnStyles}
+                        onPendingMedicationClick={onPendingMedicationClick}
+                        onEditOrder={onEditOrder}
+                      />
                     ))}
                   </TableBody>
                 </Table>
@@ -141,7 +155,13 @@ export const MarTable: React.FC = () => {
                   </TableHead>
                   <TableBody>
                     {completedMedications.map((row) => (
-                      <MarTableRow key={row.id} medication={row} columnStyles={columnStyles} />
+                      <MarTableRow
+                        key={row.id}
+                        medication={row}
+                        columnStyles={columnStyles}
+                        onPendingMedicationClick={onPendingMedicationClick}
+                        onEditOrder={onEditOrder}
+                      />
                     ))}
                   </TableBody>
                 </Table>

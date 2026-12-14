@@ -1,55 +1,29 @@
 import { otherColors } from '@ehrTheme/colors';
-import { ottehrAiIcon } from '@ehrTheme/icons';
 import CloseIcon from '@mui/icons-material/Close';
-import { Box, IconButton, Typography, useTheme } from '@mui/material';
+import { Box, CircularProgress, IconButton, Typography, useTheme } from '@mui/material';
 import { FC, useState } from 'react';
-import React from 'react';
-import { CPTCodeDTO, DiagnosisDTO } from 'utils';
-import { useRecommendBillingSuggestions } from '../stores/appointment/appointment.queries';
-import { useChartData } from '../stores/appointment/appointment.store';
+import { BillingSuggestionsResult } from '../hooks/useBillingSuggestions';
+import { AiSectionHeader } from './AiSection';
 
-export const AiPotentialDiagnosesCard: FC = () => {
+interface AiPotentialDiagnosesCardProps {
+  suggestions: BillingSuggestionsResult;
+}
+
+export const AiPotentialDiagnosesCard: FC<AiPotentialDiagnosesCardProps> = ({ suggestions }) => {
   const theme = useTheme();
-  const { chartData } = useChartData();
   const [visible, setVisible] = useState<boolean>(true);
-  const aiPotentialDiagnoses = chartData?.aiPotentialDiagnosis ?? [];
-  const { mutateAsync: recommendBillingSuggestions } = useRecommendBillingSuggestions();
-  const [billingSuggestions, setBillingSuggestions] = useState<string | undefined>(undefined);
 
-  React.useEffect(() => {
-    console.log(JSON.stringify(chartData?.diagnosis));
-    const fetchRecommendedBillingSuggestions = async (): Promise<void> => {
-      const diagnoses: DiagnosisDTO[] | undefined = chartData?.diagnosis;
-      const cptCodes: CPTCodeDTO[] | undefined = [];
-
-      if (chartData?.cptCodes) {
-        cptCodes.push(...chartData.cptCodes);
-      }
-      if (chartData?.emCode) {
-        cptCodes.push(chartData.emCode);
-      }
-
-      if (!diagnoses || !cptCodes) {
-        setBillingSuggestions(undefined);
-        return;
-      }
-      if (diagnoses.length === 0 && cptCodes.length === 0) {
-        setBillingSuggestions(undefined);
-        return;
-      }
-      const billingSuggestionTemp = await recommendBillingSuggestions({
-        diagnoses: diagnoses.length > 0 ? diagnoses : undefined,
-        billing: cptCodes.length > 0 ? cptCodes : undefined,
-      });
-      setBillingSuggestions(billingSuggestionTemp);
-    };
-    fetchRecommendedBillingSuggestions().catch((error) => console.log(error));
-  }, [chartData?.diagnosis, chartData?.cptCodes, chartData?.emCode, recommendBillingSuggestions]);
+  const { codingSuggestions, isLoading } = suggestions;
 
   const handleClose = (): void => {
     setVisible(false);
   };
-  return visible && (aiPotentialDiagnoses.length > 0 || billingSuggestions) ? (
+
+  if (!visible) {
+    return <></>;
+  }
+
+  return (
     <Box
       sx={{
         display: 'flex',
@@ -71,60 +45,31 @@ export const AiPotentialDiagnosesCard: FC = () => {
           justifyContent: 'space-between',
         }}
       >
-        <Box
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <img src={ottehrAiIcon} style={{ width: '30px', marginRight: '8px' }} />
-          <Typography variant="subtitle2" style={{ fontWeight: 700, fontSize: '14px' }}>
-            OYSTEHR AI
-          </Typography>
-        </Box>
+        <AiSectionHeader isLoading={isLoading} />
         <IconButton onClick={handleClose} aria-label="Close">
           <CloseIcon />
         </IconButton>
       </Box>
-      {aiPotentialDiagnoses.length > 0 && (
-        <Box
-          style={{
-            background: '#E1F5FECC',
-            borderRadius: '8px',
-            padding: '8px',
-            marginBottom: '10px',
-          }}
-        >
-          <Typography variant="body1" style={{ fontWeight: 700, marginBottom: '8px' }}>
-            Potential Diagnoses with ICD-10 Codes
+      <Box
+        style={{
+          background: '#E1F5FECC',
+          borderRadius: '8px',
+          padding: '8px',
+          minHeight: '80px',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, marginBottom: '8px' }}>
+          <Typography variant="body1" style={{ fontWeight: 700 }}>
+            Audit Finding
           </Typography>
-          <ul>
-            {aiPotentialDiagnoses.map((diagnosis) => {
-              return (
-                <li key={diagnosis.code}>
-                  <Typography variant="body1">{diagnosis.code + ': ' + diagnosis.display}</Typography>
-                </li>
-              );
-            })}
-          </ul>
+          {isLoading && <CircularProgress size={14} />}
         </Box>
-      )}
-      {billingSuggestions && (
-        <Box
-          style={{
-            background: '#E1F5FECC',
-            borderRadius: '8px',
-            padding: '8px',
-          }}
-        >
-          <Typography variant="body1" style={{ fontWeight: 700, marginBottom: '8px' }}>
-            Coding Suggestions
-          </Typography>
-          <Typography variant="body1">{billingSuggestions}</Typography>
-        </Box>
-      )}
+        {codingSuggestions ? (
+          <Typography variant="body1">{codingSuggestions}</Typography>
+        ) : (
+          !isLoading && <Typography color="secondary.light">No suggestions</Typography>
+        )}
+      </Box>
     </Box>
-  ) : (
-    <></>
   );
 };

@@ -1,25 +1,24 @@
-import LoadingButton from '@mui/lab/LoadingButton';
 import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormControl,
+  FormHelperText,
   InputLabel,
   ListItemText,
   MenuItem,
   Select,
   SelectChangeEvent,
+  TextField,
   Typography,
 } from '@mui/material';
 import { Appointment, Encounter } from 'fhir/r4b';
 import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useState } from 'react';
-import { CancelAppointmentZambdaInput, CancellationReasonOptionsInPerson } from 'utils';
+import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
+import { CancelAppointmentZambdaInput } from 'utils/lib/types/api/cancel-appointment.types';
 import { cancelAppointment } from '../../api/api';
 import { dataTestIds } from '../../constants/data-test-ids';
 import { useApiClients } from '../../hooks/useAppClients';
+import { AppDialog } from './AppDialog';
 
 interface CancellationReasonDialogProps {
   handleClose: () => void;
@@ -39,14 +38,12 @@ export default function CancellationReasonDialog({
   getAndSetResources,
 }: CancellationReasonDialogProps): ReactElement {
   const { oystehrZambda } = useApiClients();
-  const [cancellationReason, setCancellationReason] = useState<CancellationReasonOptionsInPerson | ''>('');
+  const [cancellationReason, setCancellationReason] = useState<string>('');
+  const [cancellationReasonAdditional, setCancellationReasonAdditional] = useState<string>('');
   const [cancelLoading, setCancelLoading] = useState<boolean>(false);
   const [error, setError] = useState<boolean>(false);
-  const buttonSx = {
-    fontWeight: 500,
-    textTransform: 'none',
-    borderRadius: 6,
-  };
+  const [submitted, setSubmitted] = useState<boolean>(false);
+  const reasonMissing = submitted && !cancellationReason;
   const ITEM_HEIGHT = 34;
   const ITEM_PADDING_Y = 16;
 
@@ -59,19 +56,28 @@ export default function CancellationReasonDialog({
     },
   };
 
+  const cancelOptions = isTelemedAppointment(appointment)
+    ? VALUE_SETS.cancelReasonOptionsVirtualProvider
+    : VALUE_SETS.cancelReasonOptionsInPersonProvider;
+
   const handleCancel = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
+    setSubmitted(true);
+    if (!cancellationReason) return;
     setCancelLoading(true);
     if (!(cancellationReason && encounter && encounter.id && encounter.statusHistory)) {
       console.error(
         'one of cancellationReason, encounter, encounter.id, or encounter.statusHistory is null or undefined'
       );
+      setCancelLoading(false);
+      setError(true);
       return;
     }
 
     const zambdaParams: CancelAppointmentZambdaInput = {
       appointmentID: appointment.id || '',
       cancellationReason: cancellationReason,
+      cancellationReasonAdditional: cancellationReason === 'Other' ? cancellationReasonAdditional : undefined,
     };
 
     let response;
@@ -85,14 +91,17 @@ export default function CancellationReasonDialog({
     } finally {
       if (response && !apiErr) {
         await refetchData();
-        await getAndSetResources({ logs: true }).catch((error: any) => {
+        try {
+          await getAndSetResources({ logs: true });
+        } catch (error) {
           console.log('error getting activity logs after cancellation', error);
-        });
-        enqueueSnackbar('An error getting updated activity logs. Please try refreshing the page.', {
-          variant: 'error',
-        });
+          enqueueSnackbar('An error getting updated activity logs. Please try refreshing the page.', {
+            variant: 'error',
+          });
+        }
         handleClose();
         setError(false);
+        setSubmitted(false);
       } else {
         setError(true);
       }
@@ -101,79 +110,73 @@ export default function CancellationReasonDialog({
   };
 
   const handleChange = (event: SelectChangeEvent<typeof cancellationReason>): void => {
-    const value = event.target.value as CancellationReasonOptionsInPerson;
+    const value = event.target.value as string;
     if (value && setCancellationReason) {
       setCancellationReason(value);
+    }
+    if (value !== 'Other') {
+      setCancellationReasonAdditional('');
     }
   };
 
   const handleDialogClose = (): void => {
     handleClose();
     setError(false);
+    setSubmitted(false);
   };
 
   return (
-    <Dialog
+    <AppDialog
+      variant="form"
+      size="s"
       open={open}
       onClose={handleDialogClose}
-      disableScrollLock
-      sx={{
-        '.MuiPaper-root': {
-          padding: 1,
-          width: '444px',
-          maxWidth: 'initial',
-        },
+      title="Patient's cancelation reason"
+      onSubmit={(e) => void handleCancel(e)}
+      primary={{
+        label: 'Cancel Visit',
+        loading: cancelLoading,
+        'data-testid': dataTestIds.visitDetailsPage.cancelVisitDialogue,
       }}
+      dismiss={{ label: 'Keep' }}
     >
-      <form onSubmit={(e) => handleCancel(e)}>
-        <DialogTitle variant="h4" color="primary.dark" sx={{ width: '100%' }}>
-          Patient's cancelation reason
-        </DialogTitle>
-        <DialogContent>
-          <div>
-            <FormControl required sx={{ mt: 2, width: '100%' }}>
-              <InputLabel id="select-label">Cancelation reason</InputLabel>
-              <Select
-                data-testid={dataTestIds.visitDetailsPage.cancelationReasonDropdown}
-                labelId="select-label"
-                id="select"
-                label="Cancelation reason"
-                value={cancellationReason}
-                onChange={handleChange}
-                renderValue={(selected) => selected}
-                MenuProps={MenuProps}
-              >
-                {Object.keys(CancellationReasonOptionsInPerson).map((reason) => (
-                  <MenuItem key={reason} value={reason}>
-                    <ListItemText primary={reason} />
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </div>
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: 'flex-start', marginLeft: 1 }}>
-          <LoadingButton
-            data-testid={dataTestIds.visitDetailsPage.cancelVisitDialogue}
-            loading={cancelLoading}
-            type="submit"
-            variant="contained"
-            color="primary"
-            size="medium"
-            sx={buttonSx}
+      <div>
+        <FormControl required error={reasonMissing} sx={{ mt: 2, width: '100%' }}>
+          <InputLabel id="select-label">Cancelation reason</InputLabel>
+          <Select
+            data-testid={dataTestIds.visitDetailsPage.cancelationReasonDropdown}
+            labelId="select-label"
+            id="select"
+            label="Cancelation reason"
+            value={cancellationReason}
+            onChange={handleChange}
+            renderValue={(selected) => selected}
+            MenuProps={MenuProps}
           >
-            Cancel visit
-          </LoadingButton>
-          <Button variant="text" onClick={handleDialogClose} size="medium" sx={buttonSx}>
-            Keep
-          </Button>
-        </DialogActions>
-        {error && (
-          <Typography color="error" variant="body2" my={1} mx={2}>
-            There was an error cancelling this appointment, please try again.
-          </Typography>
-        )}
-      </form>
-    </Dialog>
+            {cancelOptions.map((reason) => (
+              <MenuItem key={reason.value} value={reason.value}>
+                <ListItemText primary={reason.label} />
+              </MenuItem>
+            ))}
+          </Select>
+          {reasonMissing && <FormHelperText>Cancelation reason is required</FormHelperText>}
+          {cancellationReason === 'Other' && (
+            <TextField
+              fullWidth
+              sx={{ mt: 2 }}
+              label="Please specify"
+              value={cancellationReasonAdditional}
+              onChange={(e) => setCancellationReasonAdditional(e.target.value)}
+              inputProps={{ maxLength: 200 }}
+            />
+          )}
+        </FormControl>
+      </div>
+      {error && (
+        <Typography color="error" variant="body2" mt={2}>
+          There was an error cancelling this appointment, please try again.
+        </Typography>
+      )}
+    </AppDialog>
   );
 }

@@ -1,10 +1,17 @@
-import Oystehr, { BatchInputPostRequest, SearchParam } from '@oystehr/sdk';
+import Oystehr, {
+  BatchInputJSONPatchRequest,
+  BatchInputPostRequest,
+  BatchInputRequest,
+  SearchParam,
+  TransactionBundle,
+} from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
 import {
   Account,
   Address,
   Appointment,
   Bundle,
+  BundleEntry,
   CodeableConcept,
   Coding,
   Consent,
@@ -27,64 +34,74 @@ import {
   Organization,
   Patient,
   Practitioner,
-  QuestionnaireResponse,
   Reference,
   RelatedPerson,
   Resource,
+  Schedule,
   ServiceRequest,
   Signature,
+  Slot,
   Task,
   TaskInput,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  addOperation,
-  CODE_SYSTEM_COVERAGE_CLASS,
-  docRefIsLabGeneratedResult,
-  docRefIsOgHl7Transmission,
-  findExistingListByDocumentTypeCode,
-  getMimeType,
-  getPatchOperationsForNewMetaTags,
-  getPatchOperationToRemoveMetaTags,
-  LAB_RESULT_DOC_REF_CODING_CODE,
-  PatientMasterRecordResourceType,
-  replaceOperation,
-  TaskCoding,
-  TELEMED_VIDEO_ROOM_CODE,
-  User,
-  VisitStatusWithoutUnknown,
-} from 'utils';
+import { getPayerId, getPayerUrl } from '../helpers/helpers';
+import { docRefIsLabGeneratedResult, docRefIsOgHl7Transmission } from '../helpers/labs/helpers';
+import { addOperation, replaceOperation } from '../helpers/operations';
+import { CODE_SYSTEM_COVERAGE_CLASS } from '../helpers/rcm/constants';
+import { PROJECT_WEBSITE } from '../ottehr-config/branding';
+import { VisitStatusWithoutUnknown } from '../types/api/appointment.types';
+import { CPTCodeDTO } from '../types/api/chart-data/chart-data.types';
+import { PractitionerLicense, PractitionerQualificationCode } from '../types/api/practitioner.types';
+import { ScheduleOwnerFhirResource } from '../types/api/schedules';
+import { User } from '../types/api/user.types';
 import {
   BookableResource,
-  EncounterVirtualServiceExtension,
-  HealthcareServiceWithLocationContext,
-  PractitionerLicense,
-  PractitionerQualificationCode,
-  PROJECT_WEBSITE,
-  ScheduleOwnerFhirResource,
   ServiceMode,
-  VisitType,
-} from '../types';
+  TASK_INPUT_TYPE_CODES,
+  TASK_INPUT_TYPE_SYSTEM,
+  TaskCoding,
+} from '../types/common';
+import { FHIR_CODE_REGEX, TELEMED_VIDEO_ROOM_CODE } from '../types/constants';
+import { LAB_RESULT_DOC_REF_CODING_CODE } from '../types/data/labs/labs.constants';
+import { EncounterVirtualServiceExtension } from '../types/data/oystehr-api.types.ts/telemed.types';
+import { HealthcareServiceWithLocationContext } from '../types/data/paperwork.types';
+import { VisitType } from '../types/data/telemed/appointments/create-appointment.types';
+import { APPOINTMENT_NOT_FOUND_ERROR, SCHEDULE_NOT_FOUND_ERROR } from '../types/errors';
+import { getMimeType } from '../utils/file';
+import { isValidUUID } from '../validation/helper';
 import {
   ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE,
+  ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE_ACCOUNT,
   APPOINTMENT_LOCKED_META_TAG,
   APPOINTMENT_LOCKED_META_TAG_SYSTEM,
+  BirthSex,
   COVERAGE_MEMBER_IDENTIFIER_BASE,
+  ENCOUNTER_LOCKED_META_TAG,
+  ENCOUNTER_LOCKED_META_TAG_SYSTEM,
   FHIR_EXTENSION,
+  FHIR_IDENTIFIER_CODE_NPI,
   FHIR_IDENTIFIER_CODE_TAX_EMPLOYER,
   FHIR_IDENTIFIER_CODE_TAX_SS,
   FHIR_IDENTIFIER_NPI,
   FHIR_IDENTIFIER_SYSTEM,
+  FOLDERS_CONFIG,
   PRACTITIONER_QUALIFICATION_CODE_SYSTEM,
   PRACTITIONER_QUALIFICATION_EXTENSION_URL,
   PRACTITIONER_QUALIFICATION_STATE_SYSTEM,
   PUBLIC_EXTENSION_BASE_URL,
+  RELATED_PERSON_RELATIONSHIP_SYSTEM,
   SCHEDULE_STRATEGY_SYSTEM,
   ScheduleStrategy,
   SERVICE_MODE_SYSTEM,
   ServiceModeCoding,
   SLUG_SYSTEM,
+  SUBSCRIBER_RELATIONSHIP_CODE_MAP,
+  SUBSCRIBER_RELATIONSHIP_SYSTEM,
 } from './constants';
+import { createPatientDocumentList, findExistingListByDocumentTypeCode } from './list';
+import { PatientMasterRecordResourceType } from './patientMasterRecord';
+import { getPatchBinary, getPatchOperationsForNewMetaTags, getPatchOperationToRemoveMetaTags } from './resourcePatch';
 
 export function isFHIRError(error: any): boolean {
   return !(error instanceof Error) && typeof error === 'object' && error.resourceType === 'OperationOutcome';
@@ -106,15 +123,65 @@ export function handleUnknownError(error: any): any {
   return errorToThrow;
 }
 
+/**
+ * The fax number an Organization sends from, as stored on its `fax` telecom. Returned unformatted so
+ * callers can display or standardize it themselves.
+ */
+export function getOrganizationFaxNumber(organization: Organization | undefined): string | undefined {
+  return organization?.telecom?.find((telecom) => telecom.system === 'fax')?.value;
+}
+
 export function getNPI(resource: Practitioner | Organization | Location | HealthcareService): string | undefined {
   return resource.identifier?.find((ident) => {
     return ident.system === FHIR_IDENTIFIER_NPI;
   })?.value;
 }
-export function getTaxID(resource: Practitioner | Organization | Location | HealthcareService): string | undefined {
+
+// Set, replace, or (when npi is empty/null) remove both NPI identifiers.
+export function setNpi(resource: Practitioner | Organization | Location, npi: string | null): void {
+  const identifier = resource.identifier ?? [];
+
+  // The `system|value` identifier is used for search
+  const existing = identifier.find((id) => id.system === FHIR_IDENTIFIER_NPI);
+  if (npi) {
+    if (existing) existing.value = npi;
+    else identifier.push({ system: FHIR_IDENTIFIER_NPI, value: npi });
+    resource.identifier = identifier;
+  } else if (existing) {
+    resource.identifier = identifier.filter((id) => id.system !== FHIR_IDENTIFIER_NPI);
+  }
+
+  // The `system|code|value` identifier is used by Oystehr RCM and not supported for search by Oystehr FHIR
+  const existingCoded = identifier.find(
+    (id) =>
+      id.type?.coding?.[0].system === FHIR_IDENTIFIER_SYSTEM && id.type?.coding?.[0].code === FHIR_IDENTIFIER_CODE_NPI
+  );
+  if (npi) {
+    if (existingCoded) existingCoded.value = npi;
+    else
+      identifier.push({
+        type: { coding: [{ system: FHIR_IDENTIFIER_SYSTEM, code: FHIR_IDENTIFIER_CODE_NPI }] },
+        value: npi,
+      });
+    resource.identifier = identifier;
+  } else if (existingCoded) {
+    resource.identifier = identifier.filter(
+      (id) =>
+        !id.type ||
+        !id.type.coding ||
+        !id.type.coding.some(
+          (coding) => coding.system === FHIR_IDENTIFIER_SYSTEM && coding.code === FHIR_IDENTIFIER_CODE_NPI
+        )
+    );
+  }
+}
+
+export function getTaxID(
+  resource: Practitioner | Organization | Location | HealthcareService | Patient
+): string | undefined {
   // https://docs.oystehr.com/services/rcm/eligibility/#provider-practitioner--practitionerrole--organization
   return resource.identifier?.find((ident) => {
-    if (resource.resourceType === 'Practitioner') {
+    if (resource.resourceType === 'Practitioner' || resource.resourceType === 'Patient') {
       return ident.type?.coding?.some(
         (tc) =>
           tc.system === FHIR_IDENTIFIER_SYSTEM &&
@@ -222,6 +289,7 @@ export function getOtherOfficesForLocation(location: Location): { display: strin
 export interface FileDocDataForDocReference {
   url: string;
   title: string;
+  language?: string;
 }
 
 export interface CreateDocumentReferenceInput {
@@ -277,7 +345,10 @@ export async function createFilesDocumentReferences(
       // If different version exists, mark it as superseded
       const oldDoc = docsJson.find((doc) => {
         if (!isLabsResultDoc) {
-          return doc.content[0]?.attachment.title === file.title;
+          return (
+            doc.content[0]?.attachment.title === file.title &&
+            (doc.content[0]?.attachment.language ?? 'en') === (file.language ?? 'en')
+          );
         } else {
           console.log('isLabsResultDoc');
           const isLabGeneratedDocRef = docRefIsLabGeneratedResult(doc);
@@ -311,13 +382,14 @@ export async function createFilesDocumentReferences(
           status: 'current',
           docStatus,
           type: type,
-          date: dateCreated,
+          date: dateCreated?.trim() || undefined,
           content: [
             {
               attachment: {
                 url: file.url,
                 contentType,
                 title: file.title,
+                language: file.language,
               },
             },
           ],
@@ -332,6 +404,9 @@ export async function createFilesDocumentReferences(
       console.log('making DocumentReference results =>', JSON.stringify(docRefBundle, null, 2));
 
       const docRef = docRefBundle.entry?.[0]?.resource;
+      if (docRef) {
+        docRefs.push(docRef);
+      }
       // Collect document reference to list by type
       if (listResources && type.coding?.[0]?.code && docRef) {
         let typeCode = type.coding[0].code;
@@ -354,7 +429,6 @@ export async function createFilesDocumentReferences(
             reference: `DocumentReference/${docRef.id}`,
           },
         });
-        docRefs.push(docRef);
       }
     }
 
@@ -363,11 +437,17 @@ export async function createFilesDocumentReferences(
     if (listResources) {
       const newListResources: List[] = [];
       for (const [typeCode, newEntries] of Object.entries(newEntriesByType)) {
-        const list = findExistingListByDocumentTypeCode(listResources, typeCode);
-        if (!list?.id) {
-          console.log(`default list for files with typeCode: ${typeCode} not found. Add typeCode to FOLDERS_CONFIG`);
-          // TODO: Create List with default config
-        } else {
+        let list = findExistingListByDocumentTypeCode(listResources, typeCode);
+        if (!list) {
+          const config = FOLDERS_CONFIG.find((config) => config.documentTypeCode === typeCode);
+          const patientReference = (references as any).subject?.reference;
+          if (config && typeof patientReference === 'string' && patientReference.startsWith('Patient/')) {
+            list = await oystehr.fhir.create<List>(createPatientDocumentList(patientReference, config));
+          } else {
+            console.log(`Can't create a list for config "${typeCode}" and patient "${patientReference}"`);
+          }
+        }
+        if (list?.id) {
           const updatedFolderEntries = [...(list?.entry ?? []), ...newEntries];
           const patchListWithDocRefOperation: Operation =
             list?.entry && list.entry?.length > 0
@@ -426,6 +506,8 @@ export const makeAppointmentTask = (input: AppointmentTaskInput): Task => {
   return {
     resourceType: 'Task',
     status: 'requested',
+    // todo add title here
+    // description: `Task for appointment ${appointmentID}`,
     intent: 'plan',
     focus: {
       type: 'Appointment',
@@ -522,16 +604,40 @@ export const getLastUpdateTimestampForResource = (resource: Resource): number | 
 
 export const CRITICAL_CHANGE_SYSTEM = 'critical-update-by'; // exists in ehr as well
 export const STATUS_UPDATE_TAG_SYSTEM = 'status-update';
+/**
+ * Marks the Appointment of a visit that was converted in place into a scheduled follow-up.
+ * The activity log only diffs Appointment (and Patient) history, never Encounter history, so
+ * without this tag a conversion — which otherwise only touches the Encounter — leaves no trace.
+ */
+export const FOLLOWUP_CONVERSION_TAG_SYSTEM = 'converted-to-follow-up';
 
-export const createCriticalUpdateTag = (updateBy: string): Coding => {
+/**
+ * Who made a critical update. `display` is the human-readable snapshot stored on the tag; `code` is the
+ * editor's stable Oystehr user id, which — unlike an email or a name — never changes, so the activity log
+ * can resolve the editor's current name from it.
+ */
+export interface CriticalUpdateBy {
+  display: string;
+  code?: string;
+}
+
+/** Describes a staff (EHR) user as the author of a critical update. */
+export const getStaffCriticalUpdateBy = (user: Pick<User, 'id' | 'email'> | undefined): CriticalUpdateBy => ({
+  display: `Staff ${user?.email ? user.email : `(${user?.id})`}`,
+  code: user?.id || undefined,
+});
+
+export const createCriticalUpdateTag = (updateBy: string | CriticalUpdateBy): Coding => {
+  const { display, code } = typeof updateBy === 'string' ? { display: updateBy, code: undefined } : updateBy;
   return {
     system: CRITICAL_CHANGE_SYSTEM,
-    display: updateBy,
+    ...(code ? { code } : {}),
+    display,
     version: DateTime.now().toISO() || '',
   };
 };
 
-export const getCriticalUpdateTagOp = (resource: Resource, updateBy: string): Operation => {
+export const getCriticalUpdateTagOp = (resource: Resource, updateBy: string | CriticalUpdateBy): Operation => {
   const recordUpdateByTag = createCriticalUpdateTag(updateBy);
 
   if (!resource.meta?.tag) {
@@ -568,20 +674,45 @@ export const getAppointmentMetaTagOpForStatusUpdate = (
   updatedStatus: VisitStatusWithoutUnknown,
   updatedBy: {
     user?: User;
-    updatedByOverride?: string;
+    updatedByOverride?: string | CriticalUpdateBy;
   }
 ): Operation[] => {
+  return getPatchOperationsForNewMetaTags(appointment, getAppointmentStatusUpdateTags(updatedStatus, updatedBy));
+};
+
+export const getAppointmentStatusUpdateTags = (
+  updatedStatus: VisitStatusWithoutUnknown,
+  updatedBy: {
+    user?: User;
+    updatedByOverride?: string | CriticalUpdateBy;
+  }
+): Coding[] => {
   const { user, updatedByOverride } = updatedBy;
   const statusTag = { system: STATUS_UPDATE_TAG_SYSTEM, code: updatedStatus, display: updatedStatus };
-  const staffUpdateBy = user ? `Staff ${user?.email ? user.email : `(${user?.id})`}` : 'n/a';
+  const staffUpdateBy = user ? getStaffCriticalUpdateBy(user) : 'n/a';
   const updatedByText = updatedByOverride ? updatedByOverride : staffUpdateBy;
-  const updateTag = {
-    system: CRITICAL_CHANGE_SYSTEM,
-    display: updatedByText,
-    version: DateTime.now().toISO() || '',
+  return [statusTag, createCriticalUpdateTag(updatedByText)];
+};
+
+/**
+ * Tags the Appointment of a visit converted in place into a scheduled follow-up, so the
+ * conversion shows up in the activity log with an attributed author. Mirrors
+ * {@link getAppointmentMetaTagOpForStatusUpdate}.
+ */
+export const getAppointmentMetaTagOpForFollowUpConversion = (
+  appointment: Appointment,
+  parentEncounterId: string,
+  updatedBy: { user?: User; updatedByOverride?: string | CriticalUpdateBy }
+): Operation[] => {
+  const { user, updatedByOverride } = updatedBy;
+  const conversionTag = {
+    system: FOLLOWUP_CONVERSION_TAG_SYSTEM,
+    code: parentEncounterId,
+    display: `Converted to a follow-up of encounter ${parentEncounterId}`,
   };
-  const ops = getPatchOperationsForNewMetaTags(appointment, [statusTag, updateTag]);
-  return ops;
+  const staffUpdateBy = user ? getStaffCriticalUpdateBy(user) : 'n/a';
+  const updateTag = createCriticalUpdateTag(updatedByOverride ? updatedByOverride : staffUpdateBy);
+  return getPatchOperationsForNewMetaTags(appointment, [conversionTag, updateTag]);
 };
 
 export const getLocationIdFromAppointment = (appointment: Appointment): string | undefined => {
@@ -611,14 +742,37 @@ export const getAppointmentLockMetaTagOperations = (appointment: Appointment, is
   }
 };
 
+// Helper functions for encounter locking meta tags. Used for annotation follow-ups, which have no own
+// Appointment to carry the APPOINTMENT_LOCKED tag, so the lock is stored on the Encounter instead.
+export const isEncounterLocked = (encounter: Encounter): boolean => {
+  return (
+    encounter.meta?.tag?.some(
+      (tag) => tag.system === ENCOUNTER_LOCKED_META_TAG_SYSTEM && tag.code === ENCOUNTER_LOCKED_META_TAG.code
+    ) ?? false
+  );
+};
+
+export const getEncounterLockMetaTagOperations = (encounter: Encounter, isLocked: boolean): Operation[] => {
+  const lockedTag = ENCOUNTER_LOCKED_META_TAG;
+
+  if (isLocked) {
+    // Add the locked tag if it doesn't exist
+    return getPatchOperationsForNewMetaTags(encounter, [lockedTag]);
+  } else {
+    // Remove the locked tag if it exists
+    return [getPatchOperationToRemoveMetaTags(encounter, [lockedTag])];
+  }
+};
+
 export const getAbbreviationFromLocation = (location: Location): string | undefined => {
   return location.address?.state;
 };
 
-export function getTaskResource(coding: TaskCoding, appointmentID: string, encounterId?: string): Task {
+export function getTaskResource(coding: TaskCoding, title: string, appointmentID: string, encounterId?: string): Task {
   return {
     resourceType: 'Task',
     status: 'requested',
+    description: title,
     intent: 'plan',
     focus: {
       type: 'Appointment',
@@ -628,6 +782,18 @@ export function getTaskResource(coding: TaskCoding, appointmentID: string, encou
     code: {
       coding: [coding],
     },
+  };
+}
+
+// Task.input that tells the visit-note-pdf-and-email subscription handler to regenerate the PDF but
+// skip the patient completion email (used when the email was already sent on an earlier sign/save).
+// The producer contract here is the counterpart to `resolveSkipEmail` in the subscription handler.
+export function getSkipEmailTaskInput(): TaskInput {
+  return {
+    type: {
+      coding: [{ system: TASK_INPUT_TYPE_SYSTEM, code: TASK_INPUT_TYPE_CODES.SKIP_EMAIL }],
+    },
+    valueString: 'true',
   };
 }
 export const getStartTimeFromEncounterStatusHistory = (encounter: Encounter): string | undefined => {
@@ -755,43 +921,84 @@ export function createReference(resource: Resource): Reference {
   };
 }
 
-function parseBundleIntoResources(bundle: Bundle): Resource[] {
+function assertBatchBundle(bundle: Bundle): void {
   if (bundle.resourceType !== 'Bundle' || bundle.entry === undefined) {
     console.log('search bundle malformed: ', JSON.stringify(bundle));
     throw new Error('could not parse search bundle');
   }
-
-  const result: Resource[] = [];
-  bundle.entry.forEach((entry) => {
-    if (
-      entry.response?.outcome?.id === 'ok' &&
-      entry.resource &&
-      entry.resource.resourceType === 'Bundle' &&
-      entry.resource.type === 'searchset'
-    ) {
-      const innerBundle = entry.resource as Bundle;
-      const innerEntry = innerBundle.entry;
-      if (!innerEntry) {
-        throw new Error('could not parse search bundle');
-      }
-      innerEntry.forEach((e) => {
-        if (e.resource?.resourceType && e.resource?.id) result.push(e.resource);
-      });
-    }
-  });
-  return result;
 }
 
+function getSearchsetFromBatchEntry(entry: BundleEntry): Bundle | undefined {
+  if (
+    entry.response?.outcome?.id === 'ok' &&
+    entry.resource &&
+    entry.resource.resourceType === 'Bundle' &&
+    entry.resource.type === 'searchset'
+  ) {
+    return entry.resource as Bundle;
+  }
+  return undefined;
+}
+
+/**
+ * The request for the page after `searchset`, or undefined when it is the last page. A `next` link means the
+ * page was full, so its match count is the page size. The follow-up is the original request with `_offset`
+ * advanced by that count (and `_count` pinned to it), rather than the server's link, which may percent-encode
+ * values the batch parser rejects.
+ */
+function getNextPageRequestUrl(requestUrl: string, searchset: Bundle): string | undefined {
+  if (!searchset.link?.some((link) => link.relation === 'next')) return undefined;
+  const matchCount = (searchset.entry ?? []).filter(
+    (entry) => entry.search?.mode !== 'include' && entry.search?.mode !== 'outcome'
+  ).length;
+  // A page with no matches advances nothing, so following it would request the same page forever.
+  if (matchCount === 0) return undefined;
+
+  const offsetMatch = /[?&]_offset=(\d+)(?=&|$)/.exec(requestUrl);
+  const nextOffset = (offsetMatch ? Number(offsetMatch[1]) : 0) + matchCount;
+  let url = offsetMatch
+    ? requestUrl.replace(/([?&])_offset=\d+(?=&|$)/, `$1_offset=${nextOffset}`)
+    : `${requestUrl}${requestUrl.includes('?') ? '&' : '?'}_offset=${nextOffset}`;
+  if (!/[?&]_count=\d+(?=&|$)/.test(url)) url += `&_count=${matchCount}`;
+  return url;
+}
+
+/**
+ * Runs the GET searches as one batch and returns the resources of every searchset, following each search's
+ * `next` links with further batches until all pages are fetched.
+ */
 export async function getResourcesFromBatchInlineRequests(oystehr: Oystehr, requests: string[]): Promise<Resource[]> {
-  const batchResult = await oystehr.fhir.batch<FhirResource>({
-    requests: requests.map((url) => {
-      return {
-        method: 'GET',
-        url,
-      };
-    }),
-  });
-  return parseBundleIntoResources(batchResult);
+  const result: Resource[] = [];
+  let pending = requests;
+  while (pending.length > 0) {
+    const batchResult = await oystehr.fhir.batch<FhirResource>({
+      requests: pending.map((url) => {
+        return {
+          method: 'GET',
+          url,
+        };
+      }),
+    });
+    assertBatchBundle(batchResult);
+
+    const nextRequests: string[] = [];
+    batchResult.entry?.forEach((entry, index) => {
+      const searchset = getSearchsetFromBatchEntry(entry);
+      if (!searchset) return;
+      if (!searchset.entry) {
+        console.log('no inner entry found in bundle');
+        // A FHIR searchset bundle with 0 results may omit the entry field entirely — that's valid.
+        return;
+      }
+      searchset.entry.forEach((e) => {
+        if (e.resource?.resourceType && e.resource?.id) result.push(e.resource);
+      });
+      const nextRequest = getNextPageRequestUrl(pending[index], searchset);
+      if (nextRequest) nextRequests.push(nextRequest);
+    });
+    pending = nextRequests;
+  }
+  return result;
 }
 
 export async function getInsuranceOrgById(id: string, oystehr: Oystehr): Promise<Organization> {
@@ -801,28 +1008,6 @@ export async function getInsuranceOrgById(id: string, oystehr: Oystehr): Promise
   });
   return insuranceOrg;
 }
-
-export const getUnconfirmedDOBForAppointment = (appointment?: Appointment): string | undefined => {
-  if (!appointment) return;
-  const unconfirmedDobExt = appointment.extension?.find((ext) => {
-    return ext.url.replace('http:', 'https:') === FHIR_EXTENSION.Appointment.unconfirmedDateOfBirth.url;
-  });
-  return unconfirmedDobExt?.valueString || unconfirmedDobExt?.valueDate;
-};
-
-export const getUnconfirmedDOBIdx = (appointment?: Appointment): number | undefined => {
-  if (!appointment) return;
-  return appointment.extension?.findIndex((ext) => {
-    return ext.url.replace('http:', 'https:') === FHIR_EXTENSION.Appointment.unconfirmedDateOfBirth.url;
-  });
-};
-
-export const getIpAddress = (questionnaireResponse?: QuestionnaireResponse): string | undefined => {
-  if (!questionnaireResponse) return;
-  return questionnaireResponse.extension?.find((ext) => {
-    return ext.url.replace('http:', 'https:') === FHIR_EXTENSION.QuestionnaireResponse.ipAddress.url;
-  })?.valueString;
-};
 
 export function filterResources(allResources: Resource[], resourceType: string): Resource[] {
   return allResources.filter((res) => res.resourceType === resourceType && res.id);
@@ -898,6 +1083,14 @@ export const extractExtensionValue = (extension: any): any => {
     return extension.valueCodeableConcept.coding?.[0]?.display;
   }
   return undefined;
+};
+
+export const getBooleanExtensionValue = (
+  resource: { extension?: Extension[] } | undefined,
+  url: string
+): boolean | undefined => {
+  const extension = resource?.extension?.find((extension) => extension.url === url);
+  return typeof extension?.valueBoolean === 'boolean' ? extension.valueBoolean : undefined;
 };
 
 export function getArrayInfo(path: string): { isArray: boolean; parentPath: string; index: number } {
@@ -1039,6 +1232,60 @@ export const genderMap = {
 
 export type Gender = (typeof genderMap)[keyof typeof genderMap];
 
+// Minimal subscriber/policy-holder shape shared by the clinical EHR and billing app for building a
+// coverage subscriber RelatedPerson.
+export interface CoverageSubscriberInput {
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
+  dob?: string;
+  address?: Address;
+  // Either birthSex or gender can be passed into this and we want to accept either
+  birthSex?: BirthSex;
+  gender?: string;
+}
+
+// CodeableConcept for Coverage.relationship.
+export const getSubscriberRelationshipCodeableConcept = (relationship: string, text?: string): CodeableConcept => ({
+  coding: [
+    {
+      system: SUBSCRIBER_RELATIONSHIP_SYSTEM,
+      code: SUBSCRIBER_RELATIONSHIP_CODE_MAP[relationship] || 'other',
+      display: relationship,
+    },
+  ],
+  ...(text ? { text } : {}),
+});
+
+// Build the RelatedPerson that represents a coverage's subscriber / policy holder. The clinical EHR
+// contains this on the Coverage; the billing app persists it standalone so it can be searched. The
+// resource shape is identical either way.
+export const buildCoverageSubscriberRelatedPerson = (
+  patientId: string,
+  subscriber: CoverageSubscriberInput,
+  relationship: string
+): RelatedPerson => ({
+  resourceType: 'RelatedPerson',
+  name: createFhirHumanName(subscriber.firstName, subscriber.middleName, subscriber.lastName),
+  birthDate: subscriber.dob,
+  gender: subscriber.birthSex
+    ? mapBirthSexToGender(subscriber.birthSex)
+    : (subscriber.gender as (RelatedPerson | Patient)['gender']) ?? 'unknown',
+  patient: { reference: `Patient/${patientId}` },
+  address: subscriber.address ? [subscriber.address] : undefined,
+  relationship: [
+    {
+      coding: [
+        {
+          system: RELATED_PERSON_RELATIONSHIP_SYSTEM,
+          code: SUBSCRIBER_RELATIONSHIP_CODE_MAP[relationship] || 'other',
+          display: relationship,
+        },
+      ],
+    },
+  ],
+});
+
 export const getMemberIdFromCoverage = (coverage: Coverage): string | undefined => {
   return coverage.identifier?.find((ident) => {
     return ident.type?.coding?.some(
@@ -1050,11 +1297,12 @@ export const getMemberIdFromCoverage = (coverage: Coverage): string | undefined 
 };
 
 export const createCoverageMemberIdentifier = (memberId: string, insuranceOrg: Organization): Identifier => {
+  const payerId = getPayerId(insuranceOrg);
   return {
     ...COVERAGE_MEMBER_IDENTIFIER_BASE, // this holds the 'type'
     value: memberId,
     assigner: {
-      reference: `Organization/${insuranceOrg.id}`,
+      reference: isValidUUID(insuranceOrg.id ?? '') ? `Organization/${insuranceOrg.id}` : getPayerUrl(payerId!),
       display: insuranceOrg.name,
     },
   };
@@ -1254,10 +1502,42 @@ export const checkBundleOutcomeOk = (bundle: Bundle): boolean => {
   return outcomeEntry;
 };
 
-export const getStripeCustomerIdFromAccount = (account: Account): string | undefined => {
-  return account.identifier?.find((ident) => {
+// Organizations that pay invoices store their Stripe customers the same way as an Account.
+export const getStripeCustomerIdFromAccount = (
+  account: Pick<Account, 'identifier'>,
+  stripeAccount: string | undefined
+): string | undefined => {
+  if (!stripeAccount) {
+    return account.identifier?.find((ident) => {
+      return ident.system === ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE && !ident.extension;
+    })?.value;
+  } else {
+    return account.identifier?.find((ident) => {
+      return (
+        ident.system === ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE &&
+        ident.extension?.some((ext) => {
+          return ext.url === ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE_ACCOUNT && ext.valueString === stripeAccount;
+        })
+      );
+    })?.value;
+  }
+};
+
+export const getAllStripeCustomerAccountPairs = (
+  account: Account
+): { stripeAccount: string | undefined; customerId: string }[] => {
+  const stripeIdentifiers = account.identifier?.filter((ident) => {
     return ident.system === ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE;
-  })?.value;
+  });
+  if (!stripeIdentifiers) {
+    return [];
+  }
+  return stripeIdentifiers.map((ident) => {
+    const stripeAccount = ident.extension?.find((ext) => {
+      return ext.url === ACCOUNT_PAYMENT_PROVIDER_ID_SYSTEM_STRIPE_ACCOUNT;
+    })?.valueString;
+    return { stripeAccount, customerId: ident.value ?? '' };
+  });
 };
 
 export const getActiveAccountGuarantorReference = (account: Account): string | undefined => {
@@ -1339,6 +1619,20 @@ export function getExtension(resource: DomainResource | Element, url: string): E
   return resource.extension?.find((extension) => extension.url === url);
 }
 
+/**
+ * Returns the value of a typed key on the first extension matching `url`. Use this to read
+ * `valueString`/`valueBoolean`/etc. from a resource extension in a single call without manually
+ * narrowing through `.extension?.find(...)?.valueX`.
+ */
+export function getExtensionValue<K extends keyof Extension>(
+  resource: DomainResource | Element | undefined,
+  url: string,
+  key: K
+): Extension[K] | undefined {
+  if (!resource) return undefined;
+  return getExtension(resource, url)?.[key];
+}
+
 export const cleanUpStaffHistoryTag = (resource: Resource, field: string): Operation | undefined => {
   // going forward we will be using the history of the patient resource so this isn't needed
   // check if there is a tag to clean up
@@ -1366,4 +1660,255 @@ export const getInsuranceNameFromCoverage = (coverage: Coverage): string | undef
 
 export function getPatientReferenceFromAccount(account: Account): string | undefined {
   return account.subject?.find((subj) => subj.reference?.includes('Patient/'))?.reference;
+}
+
+export function getResponsiblePartyFromAccount(
+  account: Account,
+  resources: Resource[]
+): Patient | RelatedPerson | undefined {
+  const responsiblePartyRef = getActiveAccountGuarantorReference(account);
+  if (!responsiblePartyRef) return undefined;
+  return takeContainedOrFind<RelatedPerson | Patient>(responsiblePartyRef, resources, account);
+}
+
+// The schedule owner among an appointment's actors: its Location, else its HealthcareService, else its Practitioner.
+export const scheduleOwnerAmong = (resources: Resource[]): Location | HealthcareService | Practitioner | undefined =>
+  (resources.find((resource) => resource.resourceType === 'Location') as Location | undefined) ??
+  (resources.find((resource) => resource.resourceType === 'HealthcareService') as HealthcareService | undefined) ??
+  (resources.find((resource) => resource.resourceType === 'Practitioner') as Practitioner | undefined);
+
+export const getScheduleOwnerFromAppointmentOrEncounter = async (
+  input: { appointmentId?: string; encounterId?: string },
+  oystehr: Oystehr
+): Promise<Location | HealthcareService | Practitioner> => {
+  const { appointmentId, encounterId } = input;
+  const appointmentSearchParams: SearchParam[] = [
+    {
+      name: '_include',
+      value: 'Appointment:actor',
+    },
+    {
+      name: '_include',
+      value: 'Appointment:slot',
+    },
+    {
+      name: '_include:iterate',
+      value: 'Slot:schedule',
+    },
+    {
+      name: '_revinclude:iterate',
+      value: 'Schedule:actor:Location',
+    },
+    {
+      name: '_revinclude:iterate',
+      value: 'Schedule:actor:Practitioner',
+    },
+  ];
+
+  if (appointmentId) {
+    appointmentSearchParams.push({
+      name: '_id',
+      value: appointmentId,
+    });
+  } else if (encounterId) {
+    appointmentSearchParams.push({ name: '_has:Encounter:appointment:_id', value: encounterId });
+  } else {
+    throw new Error('Either appointmentId or encounterId must be provided');
+  }
+
+  const allResources = (
+    await oystehr.fhir.search<Appointment | Slot | Schedule | Location | HealthcareService | Practitioner>({
+      resourceType: 'Appointment',
+      params: appointmentSearchParams,
+    })
+  ).unbundle();
+  console.log(`successfully retrieved ${allResources.length} appointment resources`);
+  const fhirAppointment = allResources.find((resource) => resource.resourceType === 'Appointment') as Appointment;
+  const scheduleOwner = scheduleOwnerAmong(allResources);
+
+  if (!fhirAppointment) {
+    throw APPOINTMENT_NOT_FOUND_ERROR;
+  }
+
+  if (!scheduleOwner) {
+    throw SCHEDULE_NOT_FOUND_ERROR;
+  }
+
+  return scheduleOwner;
+};
+
+export function makeCptCodeDisplay(cptCode: CPTCodeDTO): string {
+  const dtoHasMod = cptCode.modifier && cptCode.modifier.length > 0;
+
+  const modifierCodesString = dtoHasMod ? `${cptCode.modifier?.map((mod) => `-${mod.code}`).join('')}` : '';
+
+  const modifierDescriptionString = dtoHasMod ? `${cptCode.modifier?.map((mod) => ` - ${mod.display}`).join('')}` : '';
+
+  return `${cptCode.code}${modifierCodesString} ${cptCode.display}${modifierDescriptionString}`;
+}
+
+const OPTIMISTIC_LOCK_MAX_RETRIES = 3;
+
+/**
+ * True when an error thrown by the Oystehr SDK represents an optimistic-locking version
+ * conflict (HTTP 412 Precondition Failed from an If-Match header), meaning the resource
+ * changed between read and write and the operation can be safely re-read and retried.
+ */
+export function isVersionConflictError(error: unknown): boolean {
+  const err = error as { code?: unknown; statusCode?: unknown; message?: unknown } | null | undefined;
+  return (
+    err?.code === 412 || err?.statusCode === 412 || (typeof err?.message === 'string' && err.message.includes('412'))
+  );
+}
+
+/**
+ * Runs an optimistically-locked FHIR write, retrying on version conflict (412).
+ *
+ * The callback re-runs from scratch on each attempt and is responsible for re-reading the
+ * If-Match-guarded resource itself, so every retry writes against the current version instead
+ * of the one that just lost the race. Non-conflict errors, and a conflict on the final
+ * attempt, are rethrown. Prefer patchWithOptimisticLock for a plain single-resource PATCH;
+ * this is the underlying engine for writes it can't express (e.g. a transaction that pairs
+ * the guarded PATCH with other requests).
+ */
+export async function withVersionConflictRetries<T>(
+  fn: (attempt: number) => Promise<T>,
+  opts?: { maxAttempts?: number; onConflict?: (attempt: number) => void }
+): Promise<T> {
+  const maxAttempts = opts?.maxAttempts ?? OPTIMISTIC_LOCK_MAX_RETRIES;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (error) {
+      if (attempt >= maxAttempts || !isVersionConflictError(error)) {
+        throw error;
+      }
+      opts?.onConflict?.(attempt);
+    }
+  }
+}
+
+/**
+ * Patches a FHIR resource with optimistic locking (E-tag).
+ *
+ * Uses the resource's versionId as an If-Match header so the FHIR server
+ * rejects the PATCH with 412 if another process modified the resource
+ * concurrently. On 412, re-fetches the resource, recomputes patch operations
+ * (important since they may use array indices), and retries.
+ */
+export async function patchWithOptimisticLock<T extends FhirResource & { id: string }>(
+  oystehr: Oystehr,
+  initialResource: T,
+  computeOps: (resource: T) => Operation[] | Promise<Operation[]>
+): Promise<void> {
+  const { resourceType } = initialResource;
+  let current = initialResource;
+
+  await withVersionConflictRetries(
+    async (attempt) => {
+      if (attempt > 1) {
+        current = (await oystehr.fhir.get<T>({ resourceType, id: current.id } as any)) as T;
+      }
+      const operations = await computeOps(current);
+      if (operations.length === 0) return;
+
+      const versionId = current.meta?.versionId;
+      await oystehr.fhir.patch(
+        { resourceType, id: current.id, operations },
+        versionId ? { optimisticLockingVersionId: versionId } : undefined
+      );
+    },
+    {
+      onConflict: (attempt) =>
+        console.log(
+          `${resourceType}/${current.id} PATCH conflict (412), re-fetching and retrying (attempt ${attempt}/${
+            OPTIMISTIC_LOCK_MAX_RETRIES - 1
+          })`
+        ),
+    }
+  );
+}
+
+export function makeOptimisticLockIfMatchHeader(res: FhirResource | string): string | undefined {
+  let versionId: string | undefined;
+
+  if (typeof res === 'string') {
+    versionId = res;
+  } else {
+    versionId = res.meta?.versionId;
+  }
+
+  return versionId ? `W/"${versionId}"` : undefined;
+}
+
+export const resourceHasTagSystem = (resource: FhirResource, system: string): boolean =>
+  resource.meta?.tag?.some((t) => t.system === system) ?? false;
+
+export const getTag = (resource: Resource, tagSystem: string, tagCode?: string): Coding | undefined => {
+  if (tagCode) return resource.meta?.tag?.find((tag) => tag.system === tagSystem && tag.code === tagCode);
+  else return resource.meta?.tag?.find((tag) => tag.system === tagSystem);
+};
+
+// https://hl7.org/fhir/R4B/datatypes.html#code
+export function sanitizeStringForFhirCode(input: string): Coding['code'] {
+  if (!FHIR_CODE_REGEX.test(input)) {
+    return input.trim().replace(/\s+/g, ' ');
+  } else {
+    return input;
+  }
+}
+
+export function transactionWasSuccessful(transactionResponse: Pick<TransactionBundle<FhirResource>, 'entry'>): boolean {
+  return transactionResponse.entry?.every((entry) => entry.response?.status[0] === '2') ?? false;
+}
+
+export function reducePatchOperations<T extends FhirResource>(
+  requests: BatchInputRequest<T>[]
+): BatchInputRequest<T>[] {
+  const newRequests: BatchInputRequest<T>[] = [];
+  for (const request of requests) {
+    // Ignore non-patch
+    if (request.method !== 'PATCH') {
+      newRequests.push(request);
+      continue;
+    }
+    // Ignore binary patch
+    if (!('operations' in request)) {
+      newRequests.push(request);
+      continue;
+    }
+    const existingPatch = newRequests.find(
+      (existingReq): existingReq is BatchInputJSONPatchRequest =>
+        existingReq.method === 'PATCH' && existingReq.url === request.url && 'operations' in existingReq
+    );
+    // Not seen yet, nothing to merge
+    if (!existingPatch) {
+      newRequests.push(request);
+      continue;
+    }
+    existingPatch.operations.push(...request.operations);
+  }
+  return newRequests;
+}
+
+// A transaction sends a JSON patch without its ifMatch, so the resource's patches go as binary ones
+// locked to its version instead.
+export function versionLockedPatches<T extends FhirResource>({
+  requests,
+  resource,
+}: {
+  requests: BatchInputRequest<T>[];
+  resource: FhirResource;
+}): BatchInputRequest<T>[] {
+  const url = `/${resource.resourceType}/${resource.id}`;
+  return requests.map((request) =>
+    request.method === 'PATCH' && 'operations' in request && request.url === url
+      ? (getPatchBinary({
+          resourceType: resource.resourceType,
+          resourceId: resource.id!,
+          ifMatch: makeOptimisticLockIfMatchHeader(resource),
+          patchOperations: request.operations,
+        }) as BatchInputRequest<T>)
+      : request
+  );
 }

@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 import useEvolveUser from 'src/hooks/useEvolveUser';
-import { VitalsObservationDTO } from 'utils';
+import { VitalsObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { useOystehrAPIClient } from '../../../hooks/useOystehrAPIClient';
-import { UseDeleteVitals } from '../types';
+
+export type UseDeleteVitals = (props: { encounterId: string }) => (vitalEntity: VitalsObservationDTO) => Promise<void>;
 
 export const useDeleteVitals: UseDeleteVitals = ({ encounterId }) => {
   const apiClient = useOystehrAPIClient();

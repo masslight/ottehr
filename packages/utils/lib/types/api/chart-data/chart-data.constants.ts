@@ -1,10 +1,12 @@
 import { CodeableConcept } from 'fhir/r4b';
 import { ERX_MEDICATION_META_TAG_CODE } from '../../../fhir/constants';
-import { SCHOOL_WORK_NOTE } from '../../data';
+import { SCHOOL_WORK_NOTE } from '../../data/paperwork/paperwork.constants';
 import { IN_PERSON_NOTE_ID, NOTHING_TO_EAT_OR_DRINK_ID } from './chart-data.types';
 
 export type ProviderChartDataFieldsNames =
   | 'chief-complaint'
+  | 'history-of-present-illness'
+  | 'mechanism-of-injury'
   | 'ros'
   | 'current-medication'
   | 'in-house-medication'
@@ -26,9 +28,10 @@ export type ProviderChartDataFieldsNames =
   | typeof NOTHING_TO_EAT_OR_DRINK_ID
   | typeof IN_PERSON_NOTE_ID
   | 'birth-history'
-  | 'ai-potential-diagnosis'
   | 'procedure'
-  | typeof ERX_MEDICATION_META_TAG_CODE;
+  | typeof ERX_MEDICATION_META_TAG_CODE
+  | 'accident'
+  | 'radiology';
 
 export type DispositionMetaFieldsNames = 'disposition-follow-up' | 'sub-follow-up';
 
@@ -58,7 +61,10 @@ export enum VitalFieldNames {
   VitalRespirationRate = 'vital-respiration-rate',
   VitalWeight = 'vital-weight',
   VitalHeight = 'vital-height',
+  VitalHeadCircumference = 'vital-head-circumference',
+  VitalBMI = 'vital-bmi',
   VitalVision = 'vital-vision',
+  VitalLastMenstrualPeriod = 'vital-last-menstrual-period',
 }
 
 export enum VitalVisionComponents {
@@ -161,8 +167,18 @@ export enum VitalsOxygenSatObservationMethod {
   OnSupplementalO2 = 'On supplemental O2',
 }
 
+export enum VitalsSupplementalO2DeliveryType {
+  NasalCannula = 'Nasal Cannula',
+  NonRebreatherMask = 'Non-Rebreather Mask',
+  SimpleFaceMask = 'Simple Face Mask',
+  TracheostomyCollar = 'Tracheostomy Collar',
+  VenturiMask = 'Venturi Mask',
+  Other = 'Other',
+}
+
 export enum AiObservationField {
   HistoryOfPresentIllness = 'ai-history-of-present-illness',
+  MechanismOfInjury = 'ai-mechanism-of-injury',
   PastMedicalHistory = 'ai-past-medical-history',
   PastSurgicalHistory = 'ai-past-surgical-history',
   MedicationsHistory = 'ai-medications-history',

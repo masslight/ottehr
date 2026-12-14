@@ -2,15 +2,17 @@ import {
   BreakpointsOptions,
   Components,
   createTheme,
+  CssBaseline,
   PaletteColor,
   PaletteOptions,
   ThemeProvider,
 } from '@mui/material';
-import { TypographyOptions } from '@mui/material/styles/createTypography';
+import { TypographyVariantsOptions } from '@mui/material/styles';
 import { i18n } from 'i18next';
 import { FC } from 'react';
-import { IntakeThemeContext } from '../contexts';
-import { PropsWithChildren } from '../types';
+import { IntakeThemeContext } from 'src/contexts/IntakeThemeContext';
+import { PropsWithChildren } from 'src/types/props-with-children';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 
 export const breakpoints: BreakpointsOptions = {
   values: {
@@ -30,7 +32,7 @@ declare module '@mui/material/styles' {
   }
   interface PaletteOptions {
     tertiary: PaletteColor;
-    destructive: PaletteColor;
+    destructive?: PaletteColor;
   }
 }
 
@@ -56,7 +58,7 @@ type IntakeThemeProviderProps = PropsWithChildren & {
   i18n: i18n;
   textFonts?: string[];
   headerFonts?: string[];
-  customTypographyOverrides?: TypographyOptions;
+  customTypographyOverrides?: TypographyVariantsOptions;
   customComponentsOverrides?: Components;
 };
 
@@ -73,11 +75,18 @@ export const IntakeThemeProviderBase: FC<IntakeThemeProviderProps> = (props) => 
   } = props;
 
   const defaultComponentsOverrides: Components = {
+    MuiCssBaseline: {
+      styleOverrides: {
+        a: {
+          color: `${palette.secondary.main} !important`,
+        },
+      },
+    },
     MuiAppBar: {
       styleOverrides: {
         root: {
           display: 'flex',
-          backgroundColor: otherColors.appBarBackground,
+          backgroundColor: BRANDING_CONFIG.intake.appBar.backgroundColor,
         },
       },
     },
@@ -132,10 +141,10 @@ export const IntakeThemeProviderBase: FC<IntakeThemeProviderProps> = (props) => 
         },
       },
     },
-    MuiGrid: {
+    MuiGridLegacy: {
       styleOverrides: {
         root: {
-          '&.MuiGrid-item': {
+          '&.MuiGridLegacy-item': {
             marginTop: 6,
           },
         },
@@ -190,11 +199,11 @@ export const IntakeThemeProviderBase: FC<IntakeThemeProviderProps> = (props) => 
     },
   };
 
-  const defaultTypographyOverrides: TypographyOptions = {
+  const defaultTypographyOverrides: TypographyVariantsOptions = {
     fontFamily: textFonts.join(','),
     fontWeightMedium: 600,
     h1: {
-      fontSize: 36,
+      fontSize: 28,
       fontWeight: '600',
       fontFamily: headerFonts.join(','),
       lineHeight: '140%',
@@ -292,6 +301,7 @@ export const IntakeThemeProviderBase: FC<IntakeThemeProviderProps> = (props) => 
 
   return (
     <ThemeProvider theme={theme}>
+      <CssBaseline />
       <IntakeThemeContext.Provider value={{ otherColors, i18n }}>{children}</IntakeThemeContext.Provider>
     </ThemeProvider>
   );

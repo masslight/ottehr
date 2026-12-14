@@ -1,9 +1,21 @@
 import { useMutation, UseMutationResult, useQuery, useQueryClient, UseQueryResult } from '@tanstack/react-query';
-import { OystehrAPIClient } from 'ui-components';
-import { useSuccessQuery } from 'utils';
-import { CancelInviteParticipantRequestParameters, InviteParticipantRequestParameters, PromiseReturnType } from 'utils';
-import { useOystehrAPIClient } from '../../utils';
-import { useAppointmentStore } from '../appointments';
+import { useAppointmentStore } from 'src/telemed/features/appointments/appointment.store';
+import { useOystehrAPIClient } from 'src/telemed/utils/getOystehrAPI';
+import { OystehrAPIClient } from 'ui-components/lib/data/oystehrApi';
+import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
+import { PromiseReturnType } from 'utils/lib/types/common';
+import {
+  CancelInviteParticipantRequestParameters,
+  InviteParticipantRequestParameters,
+} from 'utils/lib/types/data/telemed/video-chat-invites.types';
+import { APIError, APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+
+// Returned for a missing appointment and for one that is not a video visit (e.g. in-person)
+export const isAppointmentNotFoundError = (error: unknown): boolean =>
+  (error as APIError | null)?.code === APPOINTMENT_NOT_FOUND_ERROR.code;
+
+const retryUnlessAppointmentNotFound = (failureCount: number, error: Error): boolean =>
+  !isAppointmentNotFoundError(error) && failureCount < 3;
 
 export const useGetWaitStatus = (
   onSuccess: (data: PromiseReturnType<ReturnType<OystehrAPIClient['getWaitStatus']>> | null) => void,
@@ -24,6 +36,7 @@ export const useGetWaitStatus = (
     },
 
     refetchInterval: refetchInterval ?? 10000,
+    retry: retryUnlessAppointmentNotFound,
     enabled: Boolean(apiClient && appointmentId) && (enabled != undefined ? enabled : true),
   });
 
@@ -51,6 +64,7 @@ export const useGetVideoChatInvites = (): UseQueryResult<
 
     enabled: Boolean(apiClient && appointmentID),
     staleTime: 60000,
+    retry: retryUnlessAppointmentNotFound,
   });
 };
 

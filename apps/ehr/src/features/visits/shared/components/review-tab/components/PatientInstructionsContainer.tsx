@@ -1,33 +1,42 @@
-import { Box, Link, Typography } from '@mui/material';
-import { FC } from 'react';
+import { Box, Link, Stack, Typography } from '@mui/material';
+import { FC, Fragment } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { AssessmentTitle } from 'src/components/AssessmentTitle';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { SectionList } from 'src/features/visits/shared/components/SectionList';
+import { useReferralsQuery } from 'src/features/referrals/referrals.queries';
+import {
+  SectionHeading,
+  useNoteSectionTitleInCardHeader,
+} from 'src/features/visits/shared/components/NoteSectionHeading';
 import { useExcusePresignedFiles } from 'src/shared/hooks/useExcusePresignedFiles';
 import {
   dispositionCheckboxOptions,
+  getSpecialtyTransferDisplay,
   mapDispositionTypeToLabel,
+} from 'utils/lib/fhir/disposition';
+import {
+  followUpInOptions,
   NOTHING_TO_EAT_OR_DRINK_FIELD,
   NOTHING_TO_EAT_OR_DRINK_LABEL,
-} from 'utils';
-import { followUpInOptions } from 'utils';
-import { useChartFields } from '../../../hooks/useChartFields';
+  REFUSAL_OF_EMS_TRANSPORT_FIELD,
+  REFUSAL_OF_EMS_TRANSPORT_LABEL,
+} from 'utils/lib/types/api/chart-data/chart-data.types';
+import { REFERRAL_ASK_LABELS, REFERRAL_URGENCY_LABELS } from 'utils/lib/types/api/referrals/referrals.types';
 import { usePatientInstructionsVisibility } from '../../../hooks/usePatientInstructionsVisibility';
-import { useChartData } from '../../../stores/appointment/appointment.store';
+import { useVisitNote } from '../../../hooks/useVisitNote';
 
 export const PatientInstructionsContainer: FC = () => {
-  const { data: chartFields } = useChartFields({
-    requestedFields: { disposition: {} },
-  });
+  const titleInCardHeader = useNoteSectionTitleInCardHeader();
+  const { data: note, encounterId } = useVisitNote();
+  const { data: referralsData } = useReferralsQuery(encounterId ? { encounterId } : undefined);
+  const referrals = (referralsData?.referrals ?? []).filter((referral) => referral.status !== 'cancelled');
 
-  const { chartData } = useChartData();
+  const instructions = note?.plan.instructions;
+  const disposition = note?.plan.disposition;
+  // Entries whose presigning failed come back without a URL and cannot be linked.
+  const schoolWorkExcuses = useExcusePresignedFiles(note?.plan.schoolWorkNotes).filter((excuse) => excuse.presignedUrl);
 
-  const instructions = chartData?.instructions;
-  const disposition = chartFields?.disposition;
-  const schoolWorkExcuses = useExcusePresignedFiles(chartData?.schoolWorkNotes);
-
-  const { showInstructions, showDischargeInstructions, showFollowUp, showSchoolWorkExcuse } =
+  const { showInstructions, showDischargeInstructions, showFollowUp, showSchoolWorkExcuse, showReferrals } =
     usePatientInstructionsVisibility();
 
   const sections = [
@@ -36,9 +45,12 @@ export const PatientInstructionsContainer: FC = () => {
         <AssessmentTitle>Patient instructions</AssessmentTitle>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
           {instructions?.map((instruction) => (
-            <Typography key={instruction.resourceId} style={{ whiteSpace: 'pre-line' }}>
-              {instruction.text}
-            </Typography>
+            <>
+              <Typography color="primary.dark">{instruction.title}</Typography>
+              <Typography key={instruction.resourceId} style={{ whiteSpace: 'pre-line' }}>
+                {instruction.text}
+              </Typography>
+            </>
           ))}
         </Box>
       </>
@@ -49,8 +61,12 @@ export const PatientInstructionsContainer: FC = () => {
           Disposition - {disposition?.type ? mapDispositionTypeToLabel[disposition.type] : 'Not provided'}
         </AssessmentTitle>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-          {disposition?.note && <Typography>{disposition?.note}</Typography>}
+          {disposition?.specialty && disposition.specialty.length > 0 && (
+            <Typography>{getSpecialtyTransferDisplay(disposition.specialty, disposition.specialtyOther)}</Typography>
+          )}
+          {disposition?.note && <Typography sx={{ whiteSpace: 'pre-wrap' }}>{disposition?.note}</Typography>}
           {disposition?.[NOTHING_TO_EAT_OR_DRINK_FIELD] && <Typography>{NOTHING_TO_EAT_OR_DRINK_LABEL}</Typography>}
+          {disposition?.[REFUSAL_OF_EMS_TRANSPORT_FIELD] && <Typography>{REFUSAL_OF_EMS_TRANSPORT_LABEL}</Typography>}
           {disposition?.labService && disposition.labService.length > 0 && (
             <Typography>Lab Services: {disposition.labService.join(', ')}</Typography>
           )}
@@ -74,19 +90,32 @@ export const PatientInstructionsContainer: FC = () => {
         </Box>
       </>
     ),
+    showReferrals && (
+      <>
+        <AssessmentTitle>Referrals</AssessmentTitle>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }} data-testid={dataTestIds.referrals.noteBlock}>
+          {referrals.map((referral) => (
+            <Typography key={referral.id}>
+              {[
+                `${referral.specialty}: ${referral.recipient?.name ?? 'patient to choose'}`,
+                referral.reason,
+                REFERRAL_URGENCY_LABELS[referral.urgency],
+                REFERRAL_ASK_LABELS[referral.whatIsAsked],
+              ].join('; ')}
+            </Typography>
+          ))}
+        </Box>
+      </>
+    ),
     showFollowUp && (
       <>
         <AssessmentTitle>Subspecialty follow-up</AssessmentTitle>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
           {disposition?.followUp?.map((followUp) => {
-            const display = dispositionCheckboxOptions.find((option) => option.name === followUp.type)!.label;
-            let note = '';
-
-            if (followUp.type === 'other') {
-              note = `: ${followUp.note}`;
-            }
-
-            return <Typography key={followUp.type}>{`${display}${note}`}</Typography>;
+            const option = dispositionCheckboxOptions.find((o) => o.name === followUp.type);
+            if (!option) return null;
+            const note = followUp.type === 'other' && followUp.note ? `: ${followUp.note}` : '';
+            return <Typography key={followUp.type}>{`${option.label}${note}`}</Typography>;
           })}
         </Box>
       </>
@@ -107,11 +136,13 @@ export const PatientInstructionsContainer: FC = () => {
 
   return (
     <Box data-testid={dataTestIds.telemedEhrFlow.reviewTabPatientInstructionsContainer}>
-      <Typography variant="h5" color="primary.dark">
-        Plan
-      </Typography>
+      {!titleInCardHeader && <SectionHeading>Plan</SectionHeading>}
 
-      <SectionList sections={sections} sx={{ width: '100%' }} />
+      <Stack spacing={1} sx={{ width: '100%' }}>
+        {sections.map((section, index) => (
+          <Fragment key={index}>{section}</Fragment>
+        ))}
+      </Stack>
     </Box>
   );
 };

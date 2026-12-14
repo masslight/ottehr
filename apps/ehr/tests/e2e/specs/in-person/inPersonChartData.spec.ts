@@ -1,20 +1,30 @@
 import { BrowserContext, expect, Locator, Page, test } from '@playwright/test';
 import { DateTime } from 'luxon';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { waitForChartDataDeletion, waitForSaveChartDataResponse } from 'test-utils';
+import { HospitalizationOptions } from 'src/features/visits/in-person/components/hospitalization/hospitalizationOptions';
+import {
+  clickAndWaitForChartDataDeletion,
+  waitForChartDataDeletion,
+  waitForSaveChartDataResponse,
+} from 'test-utils/lib/e2e/response-utils';
+import { HospitalizationPage } from 'tests/e2e/page/HospitalizationPage';
 import { InPersonAssessmentPage } from 'tests/e2e/page/in-person/InPersonAssessmentPage';
 import { expectExamPage } from 'tests/e2e/page/in-person/InPersonExamsPage';
 import {
   expectInPersonProgressNotePage,
   InPersonProgressNotePage,
 } from 'tests/e2e/page/in-person/InPersonProgressNotePage';
+import { MedicationInfo, MedicationsPage } from 'tests/e2e/page/in-person/MedicationsPage';
 import { InPersonHeader } from 'tests/e2e/page/InPersonHeader';
 import { MedicalConditionsPage } from 'tests/e2e/page/MedicalConditionsPage';
+import { expectDialog } from 'tests/e2e/page/patient-information/Dialog';
 import { SideMenu } from 'tests/e2e/page/SideMenu';
 import { SurgicalHistoryPage } from 'tests/e2e/page/SurgicalHistoryPage';
+import { VitalsPage } from 'tests/e2e/page/VitalsPage';
 import {
   captureAllCheckboxStates,
   ComponentTestResult,
+  normalFindingCheckboxes,
   testCheckboxComponent,
   testDropdownComponent,
   testFormComponent,
@@ -22,9 +32,13 @@ import {
   testTextComponent,
   waitForFieldSave,
 } from 'tests/e2e-utils/helpers/exam-tab.test-helpers';
-import { MDM_FIELD_DEFAULT_TEXT } from 'utils';
+import { getFirstName, getLastName } from 'utils/lib/fhir/patient';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { PROVIDER_CONFIG } from 'utils/lib/ottehr-config/provider';
+import { ProgressNoteConfig } from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
+import { DEFAULT_PROGRESS_NOTE_CONFIG } from 'utils/lib/utils/progress-note-config';
 import { ResourceHandler } from '../../../e2e-utils/resource-handler';
-import { AllergiesPage } from '../../page/in-person/AllergiesPage';
+import { AllergiesPage, expectAllergiesPage } from '../../page/in-person/AllergiesPage';
 
 const PROCESS_ID = `inPersonChartData.spec.ts-${DateTime.now().toMillis()}`;
 const resourceHandler = new ResourceHandler(PROCESS_ID, 'in-person');
@@ -33,22 +47,92 @@ const ALLERGY = 'Aspirin';
 const MEDICAL_CONDITION = 'Paratyphoid fever A';
 
 let SURGERY: string;
+let mdmDefaultText = DEFAULT_PROGRESS_NOTE_CONFIG.medicalDecisionDefaultText;
+let mdmRequired = DEFAULT_PROGRESS_NOTE_CONFIG.mdmRequired;
+let vitalsHeaderUnitSystem = DEFAULT_PROGRESS_NOTE_CONFIG.vitalsHeaderUnitSystem;
 
 const DIAGNOSIS_CODE = 'J45.901';
 const DIAGNOSIS_NAME = 'injury';
-const E_M_CODE = '99201';
+const E_M_CODE = '99202';
 const CPT_CODE = '24640';
 const CPT_CODE_2 = '72146';
 
+const HOSPITALIZATION_REASON_1 = HospitalizationOptions[0].display;
+const HOSPITALIZATION_REASON_2 = HospitalizationOptions[1].display;
+const HOSPITALIZATION_NOTE_1 = 'Test hospitalization note 1';
+const HOSPITALIZATION_NOTE_2 = 'Test hospitalization note 2';
+const HOSPITALIZATION_NOTE_1_EDITED = 'Test hospitalization note 1 edited';
+const TEMPERATURE_C = '37.5';
+const TEMPERATURE_ABNORMAL_C = '38.3';
+const HEARTBEAT_BPM = '75';
+const RESPIRATION_RATE = '16';
+const BLOOD_PRESSURE_SYSTOLIC = '120';
+const BLOOD_PRESSURE_DIASTOLIC = '80';
+const BLOOD_PRESSURE_SYSTOLIC_INVALID = '110';
+const BLOOD_PRESSURE_DIASTOLIC_INVALID = '115';
+const INVALID_BLOOD_PRESSURE_MESSAGE = /Diastolic value cannot be greater than or equal to Systolic value/;
+const OXYGEN_SAT = '98';
+const WEIGHT_KG = '70';
+const WEIGHT_LBS = '154.3';
+const HEIGHT_CM = '175';
+const VISION_LEFT = '2.5';
+const VISION_RIGHT = '3.1';
+const VISION_CPT_CODE = PROVIDER_CONFIG.assessment.visionAutoCptCodes?.[0];
+const LMP_DATE = '01/15/2024';
+const VITALS_NOTE_1 = 'Test vitals note 1';
+const VITALS_NOTE_2 = 'Test vitals note 2';
+const VITALS_NOTE_1_EDITED = 'Test vitals note 1 edited';
+
+const SCHEDULED_MEDICATION_A: MedicationInfo = {
+  name: 'Warfarin Sodium  Powder',
+  dose: '1 mg',
+  date: '11/28/2025 01:00 PM',
+};
+
+const SCHEDULED_MEDICATION_B: MedicationInfo = {
+  name: 'Albuterol Sulfate  Powder',
+  dose: '10 g',
+  date: '01/01/2025 03:00 PM',
+};
+
+const AS_NEEDED_MEDICATION_C: MedicationInfo = {
+  name: 'Water Oral Oral Liquid',
+  dose: '2 mg',
+  date: '02/02/2025 02:00 PM',
+};
+
+const AS_NEEDED_MEDICATION_D: MedicationInfo = {
+  name: 'Banana Cream Flavor  Liquid',
+  dose: '5 mg',
+  date: '03/03/2025 05:00 PM',
+};
+
+const MEDICATION_NOTE_1 = 'Test medication note 1';
+const MEDICATION_NOTE_2 = 'Test medication note 2';
+const MEDICATION_NOTE_1_EDITED = 'Test medication note 1 edited';
+
 const DEFAULT_TIMEOUT = { timeout: 15000 };
+const LMP_DATE_UNSURE = '01/20/2024';
 
 test.describe('In-Person Visit Chart Data', async () => {
   let page: Page;
   let context: BrowserContext;
 
   test.beforeAll(async ({ browser }) => {
-    await resourceHandler.setResources();
+    // Chart data only; nothing here reads a paperwork-derived field, and submitting paperwork
+    // costs ~12s of sequential patches and polling per appointment.
+    await resourceHandler.setResources({ skipPaperwork: true });
     await resourceHandler.waitTillAppointmentPreprocessed(resourceHandler.appointment.id!);
+
+    const oystehr = await ResourceHandler.getOystehr();
+    const progressNoteConfig = chooseJson<ProgressNoteConfig>(
+      await oystehr.zambda.execute({ id: 'get-progress-note-config' })
+    );
+    mdmDefaultText =
+      progressNoteConfig?.medicalDecisionDefaultText ?? DEFAULT_PROGRESS_NOTE_CONFIG.medicalDecisionDefaultText;
+    mdmRequired = progressNoteConfig?.mdmRequired ?? DEFAULT_PROGRESS_NOTE_CONFIG.mdmRequired;
+    vitalsHeaderUnitSystem =
+      progressNoteConfig?.vitalsHeaderUnitSystem ?? DEFAULT_PROGRESS_NOTE_CONFIG.vitalsHeaderUnitSystem;
 
     context = await browser.newContext();
     page = await context.newPage();
@@ -61,10 +145,13 @@ test.describe('In-Person Visit Chart Data', async () => {
   });
 
   let allergyPage: AllergiesPage;
+  let medicationsPage: MedicationsPage;
   let medicalConditionsPage: MedicalConditionsPage;
   let surgicalHistoryPage: SurgicalHistoryPage;
+  let hospitalizationPage: HospitalizationPage;
   let sideMenu: SideMenu;
   let progressNotePage: InPersonProgressNotePage;
+  let vitalsPage: VitalsPage;
 
   test.describe.configure({ mode: 'serial' });
 
@@ -75,9 +162,12 @@ test.describe('In-Person Visit Chart Data', async () => {
         sideMenu = new SideMenu(page);
         await sideMenu.clickAllergies();
         allergyPage = new AllergiesPage(page);
+        medicationsPage = new MedicationsPage(page);
         medicalConditionsPage = new MedicalConditionsPage(page);
         surgicalHistoryPage = new SurgicalHistoryPage(page);
+        hospitalizationPage = new HospitalizationPage(page);
         progressNotePage = new InPersonProgressNotePage(page);
+        vitalsPage = new VitalsPage(page);
 
         await test.step('ALG-1.1 Add allergy', async () => {
           await allergyPage.addAllergy(ALLERGY);
@@ -86,6 +176,20 @@ test.describe('In-Person Visit Chart Data', async () => {
           await allergyPage.checkAddedAllergyIsShownInHeader(ALLERGY);
         });
       });
+
+      test('Medications', async () => {
+        const practitionerName = await getCurrentPractitionerFirstLastName();
+        await sideMenu.clickMedications();
+        await test.step('MED-1.1 Add Medications', async () => {
+          await medicationsPage.addMedication(SCHEDULED_MEDICATION_A, practitionerName, 'scheduled');
+          await medicationsPage.addMedication(SCHEDULED_MEDICATION_B, practitionerName, 'scheduled');
+          await medicationsPage.addMedication(AS_NEEDED_MEDICATION_C, practitionerName, 'as-needed');
+          await medicationsPage.addMedication(AS_NEEDED_MEDICATION_D, practitionerName, 'as-needed');
+          await medicationsPage.addMedicationNote(MEDICATION_NOTE_1);
+          await medicationsPage.addMedicationNote(MEDICATION_NOTE_2);
+        });
+      });
+
       test('Medical Conditions', async () => {
         await sideMenu.clickMedicalConditions();
         await test.step('MC-1.1 Add Medical Condition', async () => {
@@ -99,12 +203,115 @@ test.describe('In-Person Visit Chart Data', async () => {
           SURGERY = await surgicalHistoryPage.addSurgery();
         });
       });
+
+      test('Hospitalization', async () => {
+        await sideMenu.clickHospitalization();
+        await test.step('HS-1.1 Add Hospitalization', async () => {
+          await hospitalizationPage.addHospitalization(HOSPITALIZATION_REASON_1);
+          await hospitalizationPage.addHospitalization(HOSPITALIZATION_REASON_2);
+          await hospitalizationPage.addHospitalizationNote(HOSPITALIZATION_NOTE_1);
+          await hospitalizationPage.addHospitalizationNote(HOSPITALIZATION_NOTE_2);
+        });
+      });
+
+      test('VIT-1. Add all vitals observations and notes', async () => {
+        await sideMenu.clickVitals();
+        await test.step('VIT-1.1 Add temperature observation', async () => {
+          await vitalsPage.addTemperatureObservation(TEMPERATURE_C);
+        });
+        await test.step('VIT-1.2 Add heartbeat observation', async () => {
+          await vitalsPage.addHeartbeatObservation(HEARTBEAT_BPM);
+        });
+        await test.step('VIT-1.3 Add respiration rate observation', async () => {
+          await vitalsPage.addRespirationRateObservation(RESPIRATION_RATE);
+        });
+        await test.step('VIT-1.4 Add blood pressure observation', async () => {
+          await vitalsPage.expectInvalidBloodPressureError(
+            BLOOD_PRESSURE_SYSTOLIC_INVALID,
+            BLOOD_PRESSURE_DIASTOLIC_INVALID,
+            INVALID_BLOOD_PRESSURE_MESSAGE
+          );
+          await vitalsPage.addBloodPressureObservation(BLOOD_PRESSURE_SYSTOLIC, BLOOD_PRESSURE_DIASTOLIC);
+        });
+        await test.step('VIT-1.5 Add oxygen saturation observation', async () => {
+          await vitalsPage.addOxygenSaturationObservation(OXYGEN_SAT);
+        });
+        await test.step('VIT-1.6 Add weight observation', async () => {
+          await vitalsPage.addWeightObservation(WEIGHT_KG);
+          await new InPersonHeader(page).verifyWeight(
+            vitalsHeaderUnitSystem === 'imperial' ? `${WEIGHT_LBS}lbs` : `${WEIGHT_KG}kg`
+          );
+        });
+        await test.step('VIT-1.7 Add weight observation with Patient Refused', async () => {
+          await vitalsPage.addWeightObservationPatientRefused();
+          await new InPersonHeader(page).verifyWeightPatientRefused();
+        });
+        await test.step('VIT-1.8 Add height observation', async () => {
+          await vitalsPage.addHeightObservation(HEIGHT_CM);
+        });
+        await test.step('VIT-1.9 Add vision observation', async () => {
+          await vitalsPage.addVisionObservation(VISION_LEFT, VISION_RIGHT);
+        });
+        await test.step('VIT-1.10 Add last menstrual period observation', async () => {
+          await vitalsPage.addLastMenstrualPeriodObservation(LMP_DATE);
+        });
+        await test.step('VIT-1.11 Add last menstrual period observation with Unsure', async () => {
+          await vitalsPage.addLastMenstrualPeriodObservationUnsure(LMP_DATE_UNSURE);
+        });
+        await test.step('VIT-1.12 Add Vitals notes', async () => {
+          await vitalsPage.addVitalsNote(VITALS_NOTE_1);
+          await vitalsPage.addVitalsNote(VITALS_NOTE_2);
+        });
+        await test.step('VIT-1.13 Add abnormal vital value', async () => {
+          await vitalsPage.addTemperatureObservation(TEMPERATURE_ABNORMAL_C, true);
+        });
+        await test.step('VIT-1.14 Verify abnormal vital Dialog', async () => {
+          await page.getByTestId(dataTestIds.sideMenu.sideMenuItem('allergies')).click();
+          const abnormalVitalDialog = await expectDialog(page);
+          await abnormalVitalDialog.verifyTitle('Critical & abnormal vital values');
+          await abnormalVitalDialog.verifyModalContent(
+            'You have entered critical and/or abnormal value(s). Please verify:'
+          );
+          await abnormalVitalDialog.verifyModalContent('Temp (C)');
+          await abnormalVitalDialog.verifyModalContent(TEMPERATURE_ABNORMAL_C);
+          await abnormalVitalDialog.verifyAlertIconVisible();
+          await abnormalVitalDialog.clickProceedButton(); // 'Continue' is the dialog's primary button ('Back' is its dismiss button).
+          await expectAllergiesPage(page);
+        });
+      });
+
+      test('VIT-2. Vitals billing codes', async () => {
+        if (!VISION_CPT_CODE) test.skip();
+        else {
+          await test.step('Check that billing code is created when vision is added', async () => {
+            // Navigate to Assessment to verify CPT code was auto-added
+            const assessmentPage = new InPersonAssessmentPage(page);
+            await sideMenu.clickAssessment();
+            await assessmentPage.expectBillingCodesElement();
+
+            // Verify the vision CPT code was automatically added
+            await assessmentPage.verifyCptCode(VISION_CPT_CODE);
+
+            // Clean up by deleting the code
+            await assessmentPage.deleteCptCode(VISION_CPT_CODE);
+          });
+        }
+      });
     });
 
     test.describe('Check progress note page for the filled in data presence', async () => {
       test('ALG-1.3 Verify Progress Note shows Allergy', async () => {
-        await sideMenu.clickProgressNote();
+        await sideMenu.clickReviewAndSign();
         await progressNotePage.verifyAddedAllergyIsShown(ALLERGY);
+      });
+
+      test('MED-1.2 Verify Progress Note shows medications', async () => {
+        await progressNotePage.verifyMedication(SCHEDULED_MEDICATION_A.name);
+        await progressNotePage.verifyMedication(SCHEDULED_MEDICATION_B.name);
+        await progressNotePage.verifyMedication(AS_NEEDED_MEDICATION_C.name);
+        await progressNotePage.verifyMedication(AS_NEEDED_MEDICATION_D.name);
+        await progressNotePage.verifyMedicationNote(MEDICATION_NOTE_1);
+        await progressNotePage.verifyMedicationNote(MEDICATION_NOTE_2);
       });
 
       test('MC-1.2 Verify Progress Note shows Medical Condition', async () => {
@@ -113,6 +320,59 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       test('SH-1.2 Verify Progress Note shows surgeries', async () => {
         await progressNotePage.verifyAddedSurgeryIsShown(SURGERY);
+      });
+
+      test('HS-1.2 Verify Progress Note shows hospitalizations', async () => {
+        await progressNotePage.verifyHospitalization(HOSPITALIZATION_REASON_1);
+        await progressNotePage.verifyHospitalization(HOSPITALIZATION_REASON_2);
+        await progressNotePage.verifyHospitalizationNote(HOSPITALIZATION_NOTE_1);
+        await progressNotePage.verifyHospitalizationNote(HOSPITALIZATION_NOTE_2);
+      });
+
+      test('VIT-2. Verify Progress Note shows Vitals and notes', async () => {
+        await test.step('VIT-2.1 Verify temperature in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(TEMPERATURE_C);
+        });
+        await test.step('VIT-2.2 Verify heartbeat in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(HEARTBEAT_BPM + '/min');
+        });
+        await test.step('VIT-2.3 Verify respiration rate in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(RESPIRATION_RATE + '/min');
+        });
+        await test.step('VIT-2.4 Verify blood pressure in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(`${BLOOD_PRESSURE_SYSTOLIC}/${BLOOD_PRESSURE_DIASTOLIC}`);
+        });
+        await test.step('VIT-2.5 Verify oxygen saturation in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(OXYGEN_SAT);
+        });
+        await test.step('VIT-2.6 Verify weight in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(WEIGHT_KG);
+        });
+        await test.step('VIT-2.7 Verify Patient Refused in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown('Patient Refused');
+        });
+        await test.step('VIT-2.8 Verify height in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(HEIGHT_CM);
+        });
+        await test.step('VIT-2.9 Verify vision in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(VISION_LEFT);
+          await progressNotePage.verifyVitalIsShown(VISION_RIGHT);
+        });
+        await test.step('VIT-2.10 Verify last menstrual period in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(LMP_DATE);
+        });
+
+        await test.step('VIT-2.11 Verify Unsure in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown('Unsure');
+        });
+
+        await test.step('VIT-2.12 Verify Vitals notes in progress note', async () => {
+          await progressNotePage.verifyVitalsNote(VITALS_NOTE_1);
+          await progressNotePage.verifyVitalsNote(VITALS_NOTE_2);
+        });
+        await test.step('VIT-2.13 Verify abnormal temperature in progress note', async () => {
+          await progressNotePage.verifyVitalIsShown(TEMPERATURE_ABNORMAL_C, true);
+        });
       });
     });
 
@@ -127,6 +387,14 @@ test.describe('In-Person Visit Chart Data', async () => {
         });
       });
 
+      test('MED-1.3 Perform changes on Medications page', async () => {
+        await sideMenu.clickMedications();
+        await medicationsPage.removeMedication({ ...SCHEDULED_MEDICATION_A }, 'scheduled');
+        await medicationsPage.removeMedication({ ...AS_NEEDED_MEDICATION_C }, 'as-needed');
+        await medicationsPage.editMedicationNote(MEDICATION_NOTE_1, MEDICATION_NOTE_1_EDITED);
+        await medicationsPage.deleteMedicationNote(MEDICATION_NOTE_2);
+      });
+
       test('MC-1.3 Open Medical Conditions page and Remove Medical Condition', async () => {
         await sideMenu.clickMedicalConditions();
         await medicalConditionsPage.removeMedicalCondition();
@@ -136,13 +404,84 @@ test.describe('In-Person Visit Chart Data', async () => {
         await sideMenu.clickSurgicalHistory();
         await surgicalHistoryPage.removeSurgery();
       });
+
+      test('HS-1.3 Perform changes on Hospitalization page', async () => {
+        await sideMenu.clickHospitalization();
+        await hospitalizationPage.removeHospitalization(HOSPITALIZATION_REASON_2);
+        await hospitalizationPage.editHospitalizationNote(HOSPITALIZATION_NOTE_1, HOSPITALIZATION_NOTE_1_EDITED);
+        await hospitalizationPage.deleteHospitalizationNote(HOSPITALIZATION_NOTE_2);
+      });
+
+      test('VIT-3. Remove Vitals', async () => {
+        await sideMenu.clickVitals();
+        await test.step('VIT-3.1 Delete temperature observation', async () => {
+          await vitalsPage.removeTemperatureObservationFromHistory(TEMPERATURE_C);
+        });
+
+        await test.step('VIT-3.2 Delete heartbeat observation', async () => {
+          await vitalsPage.removeHeartbeatObservationFromHistory(HEARTBEAT_BPM);
+        });
+
+        await test.step('VIT-3.3 Delete respiration rate observation', async () => {
+          await vitalsPage.removeRespirationRateObservationFromHistory(RESPIRATION_RATE);
+        });
+
+        await test.step('VIT-3.4 Delete blood pressure observation', async () => {
+          await vitalsPage.removeBloodPressureObservationFromHistory(BLOOD_PRESSURE_SYSTOLIC, BLOOD_PRESSURE_DIASTOLIC);
+        });
+
+        await test.step('VIT-3.5 Delete oxygen saturation observation', async () => {
+          await vitalsPage.removeOxygenSaturationObservationFromHistory(OXYGEN_SAT);
+        });
+
+        await test.step('VIT-3.6 Delete weight observation', async () => {
+          await vitalsPage.removeWeightObservationFromHistory(WEIGHT_KG);
+        });
+
+        await test.step('VIT-3.7 Delete Patient Refused weight observation', async () => {
+          await vitalsPage.removeWeightObservationFromHistory('Patient Refused');
+          await new InPersonHeader(page).verifyWeightNotShown();
+        });
+
+        await test.step('VIT-3.8 Delete height observation', async () => {
+          await vitalsPage.removeHeightObservationFromHistory(HEIGHT_CM);
+        });
+
+        await test.step('VIT-3.9 Delete vision observation', async () => {
+          await vitalsPage.removeVisionObservationFromHistory(VISION_LEFT, VISION_RIGHT);
+        });
+        await test.step('VIT-3.10 Delete Unsure last menstrual period observation', async () => {
+          await vitalsPage.removeLastMenstrualPeriodObservationFromHistory('Unsure');
+        });
+
+        await test.step('VIT-3.11 Delete last menstrual period observation', async () => {
+          await vitalsPage.removeLastMenstrualPeriodObservationFromHistory(LMP_DATE);
+        });
+
+        await test.step('VIT-3.12 Delete and edit vitals notes', async () => {
+          await vitalsPage.editVitalsNote(VITALS_NOTE_1, VITALS_NOTE_1_EDITED);
+          await vitalsPage.deleteVitalsNote(VITALS_NOTE_2);
+        });
+        await test.step('VIT-3.13 Delete abnormal temperature observation', async () => {
+          await vitalsPage.removeTemperatureObservationFromHistory(TEMPERATURE_ABNORMAL_C);
+        });
+      });
     });
 
     test.describe('Check progress note page for the modified data', async () => {
       test('ALG-1.6 Verify Progress Note does not show removed Allergy', async () => {
-        await sideMenu.clickProgressNote();
+        await sideMenu.clickReviewAndSign();
         const progressNotePage = await expectInPersonProgressNotePage(page);
         await progressNotePage.verifyRemovedAllergyIsNotShown(ALLERGY);
+      });
+
+      test('MED-1.4 Verify medications changed data on Progress note', async () => {
+        await progressNotePage.verifyMedication(SCHEDULED_MEDICATION_B.name);
+        await progressNotePage.verifyMedication(AS_NEEDED_MEDICATION_D.name);
+        await progressNotePage.verifyMedicationNotShown(SCHEDULED_MEDICATION_A.name);
+        await progressNotePage.verifyMedicationNotShown(AS_NEEDED_MEDICATION_C.name);
+        await progressNotePage.verifyMedicationNote(MEDICATION_NOTE_1_EDITED);
+        await progressNotePage.verifyMedicationNoteNotShown(MEDICATION_NOTE_2);
       });
 
       test('MC-1.4 Verify Progress Note does not show removed Medical Condition', async () => {
@@ -151,6 +490,57 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       test('SH-1.4 Verify Progress Note does not show removed surgery', async () => {
         await progressNotePage.verifyRemovedSurgeryIsNotShown(SURGERY);
+      });
+
+      test('HS-1.4 Verify hospitalizations changed data on Progress note', async () => {
+        await progressNotePage.verifyHospitalization(HOSPITALIZATION_REASON_1);
+        await progressNotePage.verifyHospitalizationNotShown(HOSPITALIZATION_REASON_2);
+        await progressNotePage.verifyHospitalizationNote(HOSPITALIZATION_NOTE_1_EDITED);
+        await progressNotePage.verifyHospitalizationNoteNotShown(HOSPITALIZATION_NOTE_2);
+      });
+
+      test('VIT-4. Verify Progress Note does not show removed Vitals', async () => {
+        await test.step('VIT-4.1 Verify temperature in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(TEMPERATURE_C);
+        });
+        await test.step('VIT-4.2 Verify heartbeat in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(HEARTBEAT_BPM);
+        });
+        await test.step('VIT-4.3 Verify respiration rate in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(RESPIRATION_RATE);
+        });
+        await test.step('VIT-4.4 Verify blood pressure in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(`${BLOOD_PRESSURE_SYSTOLIC}/${BLOOD_PRESSURE_DIASTOLIC}`);
+        });
+        await test.step('VIT-4.5 Verify oxygen saturation in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(OXYGEN_SAT);
+        });
+        await test.step('VIT-4.6 Verify weight in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(WEIGHT_KG);
+        });
+        await test.step('VIT-4.7 Verify Patient Refused in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown('Patient Refused');
+        });
+        await test.step('VIT-4.8 Verify height in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(HEIGHT_CM);
+        });
+        await test.step('VIT-4.9 Verify vision in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(VISION_LEFT);
+          await progressNotePage.verifyVitalNotShown(VISION_RIGHT);
+        });
+        await test.step('VIT-4.10 Verify Unsure last menstrual period observation in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown('Unsure');
+        });
+        await test.step('VIT-4.11 Verify last menstrual period observation in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(LMP_DATE);
+        });
+        await test.step('VIT-4.12 Verify Vitals notes in progress note', async () => {
+          await progressNotePage.verifyVitalsNote(VITALS_NOTE_1_EDITED);
+          await progressNotePage.verifyVitalsNoteNotShown(VITALS_NOTE_2);
+        });
+        await test.step('VIT-4.13 Verify abnormal temperature in progress note', async () => {
+          await progressNotePage.verifyVitalNotShown(TEMPERATURE_ABNORMAL_C);
+        });
       });
     });
   });
@@ -164,20 +554,41 @@ test.describe('In-Person Visit Chart Data', async () => {
       await assessmentPage.expectDiagnosisDropdown();
       await expect(page.getByTestId(dataTestIds.diagnosisContainer.primaryDiagnosis)).not.toBeVisible();
       await expect(page.getByTestId(dataTestIds.diagnosisContainer.secondaryDiagnosis)).not.toBeVisible();
-      await assessmentPage.expectMdmField({ text: MDM_FIELD_DEFAULT_TEXT });
+      await assessmentPage.expectMdmField({ text: mdmDefaultText });
     });
 
     test('Remove MDM and check missing required fields on review and sign page', async () => {
+      const mdmDeleted = waitForChartDataDeletion(page);
       await assessmentPage.fillMdmField('');
-      await waitForChartDataDeletion(page);
+      await mdmDeleted;
 
-      await sideMenu.clickProgressNote();
+      // MDM is stored as a ClinicalImpression and read back through an eventually-consistent FHIR
+      // search. The delete request has returned, but the chart read can still surface the old value
+      // for a short window. The Review & Sign page does a single chart-fields fetch with no retry,
+      // so navigating too early reads the stale MDM and the "Medical decision making" missing-field
+      // link never renders. Wait until the deletion is actually reflected by reloading the
+      // assessment page until the MDM field reads back empty (i.e. the chart read is consistent).
+      await expect(async () => {
+        await page.reload();
+        const mdmTextarea = page
+          .getByTestId(dataTestIds.assessmentCard.medicalDecisionField)
+          .locator('textarea:visible')
+          .first();
+        await expect(mdmTextarea).toBeVisible({ timeout: 10000 });
+        await expect(mdmTextarea).toHaveValue('', { timeout: 10000 });
+      }).toPass({ timeout: 60000, intervals: [2000, 3000, 5000, 10000] });
+
+      await sideMenu.clickReviewAndSign();
       await progressNotePage.expectLoaded();
       await progressNotePage.verifyReviewAndSignButtonDisabled();
       await test.step('Verify missing card is visible and has all required missing fields', async () => {
         await expect(page.getByTestId(dataTestIds.progressNotePage.missingCard)).toBeVisible();
         await expect(page.getByTestId(dataTestIds.progressNotePage.emCodeLink)).toBeVisible();
-        await expect(page.getByTestId(dataTestIds.progressNotePage.medicalDecisionLink)).toBeVisible();
+        if (mdmRequired) {
+          await expect(page.getByTestId(dataTestIds.progressNotePage.medicalDecisionLink)).toBeVisible();
+        } else {
+          await expect(page.getByTestId(dataTestIds.progressNotePage.medicalDecisionLink)).not.toBeVisible();
+        }
         await expect(page.getByTestId(dataTestIds.progressNotePage.primaryDiagnosisLink)).toBeVisible();
         await expect(page.getByTestId(dataTestIds.progressNotePage.hpiLink)).toBeVisible();
       });
@@ -193,14 +604,15 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       // Test ICD 10 code search
       await test.step('Search for ICD 10 code', async () => {
-        await assessmentPage.selectDiagnosis({ diagnosisCode: DIAGNOSIS_CODE });
-        await waitForSaveChartDataResponse(
+        const diagnosisSaved = waitForSaveChartDataResponse(
           page,
           (json) =>
             !!json.chartData.diagnosis?.some((x) =>
               x.code.toLocaleLowerCase().includes(DIAGNOSIS_CODE.toLocaleLowerCase())
             )
         );
+        await assessmentPage.selectDiagnosis({ diagnosisCode: DIAGNOSIS_CODE });
+        await diagnosisSaved;
       });
 
       let primaryDiagnosisValue: string | null = null;
@@ -215,14 +627,15 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       // Test diagnosis name search
       await test.step('Search for diagnosis name', async () => {
-        await assessmentPage.selectDiagnosis({ diagnosisNamePart: DIAGNOSIS_NAME });
-        await waitForSaveChartDataResponse(
+        const diagnosisSaved = waitForSaveChartDataResponse(
           page,
           (json) =>
             !!json.chartData.diagnosis?.some((x) =>
               x.display.toLocaleLowerCase().includes(DIAGNOSIS_NAME.toLocaleLowerCase())
             )
         );
+        await assessmentPage.selectDiagnosis({ diagnosisNamePart: DIAGNOSIS_NAME });
+        await diagnosisSaved;
       });
 
       let secondaryDiagnosis: Locator | null = null;
@@ -237,7 +650,7 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       // Verify diagnoses on Review and Sign page
       await test.step('Verify diagnoses on Review and Sign page', async () => {
-        await sideMenu.clickProgressNote();
+        await sideMenu.clickReviewAndSign();
         await progressNotePage.expectLoaded();
 
         // Verify both diagnoses are present
@@ -270,7 +683,7 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       // Verify on Review and Sign page
       await test.step('Verify swapped diagnoses on Review and Sign page', async () => {
-        await sideMenu.clickProgressNote();
+        await sideMenu.clickReviewAndSign();
         await progressNotePage.expectLoaded();
 
         // Verify both diagnoses are present
@@ -291,9 +704,12 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       // Delete primary diagnosis
       await test.step('Delete primary diagnosis', async () => {
+        // One click triggers both the delete (removing the primary) and a save (promoting
+        // the secondary to primary). Register both listeners before clicking.
+        const deletion = waitForChartDataDeletion(page);
+        const save = waitForSaveChartDataResponse(page);
         await page.getByTestId(dataTestIds.diagnosisContainer.primaryDiagnosisDeleteButton).first().click();
-        await waitForChartDataDeletion(page);
-        await waitForSaveChartDataResponse(page);
+        await Promise.all([deletion, save]);
 
         // Verify secondary diagnosis is promoted to primary
         await expect(page.getByTestId(dataTestIds.diagnosisContainer.primaryDiagnosis)).toBeVisible();
@@ -306,7 +722,7 @@ test.describe('In-Person Visit Chart Data', async () => {
 
       // Verify on Review and Sign page
       await test.step('Verify promoted diagnosis on Review and Sign page, deleted diagnosis is not present', async () => {
-        await sideMenu.clickProgressNote();
+        await sideMenu.clickReviewAndSign();
         await progressNotePage.expectLoaded();
 
         // Verify only one diagnosis is present
@@ -322,17 +738,17 @@ test.describe('In-Person Visit Chart Data', async () => {
       // Check default text
       await assessmentPage.expectMdmField({ text: '' });
 
-      // Edit the text
+      // Edit the text and wait for the debounced save to complete
       const newText = 'Updated medical decision making text';
+      const mdmSaved = waitForSaveChartDataResponse(page, (json) => json.chartData.medicalDecision?.text === newText);
       await assessmentPage.fillMdmField(newText);
-      await page.getByTestId(dataTestIds.assessmentCard.medicalDecisionLoading).waitFor({ state: 'visible' });
-      await page.getByTestId(dataTestIds.assessmentCard.medicalDecisionLoading).waitFor({ state: 'hidden' });
+      await mdmSaved;
 
       // Verify text is updated
       await assessmentPage.expectMdmField({ text: newText });
 
       // Navigate to Review and Sign to verify text is displayed
-      await sideMenu.clickProgressNote();
+      await sideMenu.clickReviewAndSign();
       await progressNotePage.expectLoaded();
       await expect(page.getByText(newText)).toBeVisible();
     });
@@ -350,7 +766,7 @@ test.describe('In-Person Visit Chart Data', async () => {
         const value = await page.getByTestId(dataTestIds.assessmentCard.emCodeDropdown).locator('input').inputValue();
 
         // Navigate to Review and Sign to verify code is displayed
-        await sideMenu.clickProgressNote();
+        await sideMenu.clickReviewAndSign();
         await progressNotePage.expectLoaded();
         await expect(page.getByText(value)).toBeVisible();
       });
@@ -374,7 +790,7 @@ test.describe('In-Person Visit Chart Data', async () => {
         expect(value2).toContain(CPT_CODE_2);
 
         // Navigate to Review and Sign to verify code is displayed
-        await sideMenu.clickProgressNote();
+        await sideMenu.clickReviewAndSign();
         await progressNotePage.expectLoaded();
         await expect(page.getByText(value!)).toBeVisible();
         await expect(page.getByText(value2!)).toBeVisible();
@@ -391,13 +807,17 @@ test.describe('In-Person Visit Chart Data', async () => {
       const value2 = await page.getByTestId(dataTestIds.billingContainer.cptCodeEntry(CPT_CODE_2)).textContent();
       expect(value2).toContain(CPT_CODE_2);
 
-      await page.getByTestId(dataTestIds.billingContainer.deleteCptCodeButton(CPT_CODE)).click();
-      await waitForChartDataDeletion(page);
+      await clickAndWaitForChartDataDeletion(
+        page,
+        page.getByTestId(dataTestIds.billingContainer.deleteCptCodeButton(CPT_CODE))
+      );
 
-      await page.getByTestId(dataTestIds.billingContainer.deleteCptCodeButton(CPT_CODE_2)).click();
-      await waitForChartDataDeletion(page);
+      await clickAndWaitForChartDataDeletion(
+        page,
+        page.getByTestId(dataTestIds.billingContainer.deleteCptCodeButton(CPT_CODE_2))
+      );
 
-      await sideMenu.clickProgressNote();
+      await sideMenu.clickReviewAndSign();
       await progressNotePage.expectLoaded();
       await expect(page.getByText(value!)).not.toBeVisible();
       await expect(page.getByText(value2!)).not.toBeVisible();
@@ -516,7 +936,7 @@ test.describe('In-Person Visit Chart Data', async () => {
           preReloadAbnormalStates.push(await abnormalCheckboxes.nth(i).isChecked());
         }
 
-        const normalCheckboxes = normalCell.getByRole('checkbox');
+        const normalCheckboxes = normalFindingCheckboxes(normalCell);
         const normalCount = await normalCheckboxes.count();
         for (let i = 0; i < normalCount; i++) {
           preReloadNormalStates.push(await normalCheckboxes.nth(i).isChecked());
@@ -541,7 +961,7 @@ test.describe('In-Person Visit Chart Data', async () => {
         const normalCell = row.getByRole('cell').nth(1);
 
         const abnormalCheckboxes = abnormalCell.getByRole('checkbox');
-        const normalCheckboxes = normalCell.getByRole('checkbox');
+        const normalCheckboxes = normalFindingCheckboxes(normalCell);
 
         // Verify ALL abnormal checkboxes match expected states IN THE TESTED ROW
         const abnormalCount = await abnormalCheckboxes.count();
@@ -652,7 +1072,7 @@ test.describe('In-Person Visit Chart Data', async () => {
 
     test('Should verify all findings on Review and Sign page', async () => {
       // Navigate to Review and Sign tab
-      await sideMenu.clickProgressNote();
+      await sideMenu.clickReviewAndSign();
       await progressNotePage.expectLoaded();
 
       const examinationsContainer = page.getByTestId(dataTestIds.telemedEhrFlow.reviewTabExaminationsContainer);
@@ -762,5 +1182,9 @@ async function openVisit(page: Page): Promise<void> {
   const inPersonHeader = new InPersonHeader(page);
   await inPersonHeader.selectIntakePractitioner();
   await inPersonHeader.selectProviderPractitioner();
-  await inPersonHeader.clickSwitchModeButton('provider');
+}
+
+async function getCurrentPractitionerFirstLastName(): Promise<string> {
+  const testUserPractitioner = (await resourceHandler.getTestsUserAndPractitioner()).practitioner;
+  return getLastName(testUserPractitioner) + ', ' + getFirstName(testUserPractitioner);
 }

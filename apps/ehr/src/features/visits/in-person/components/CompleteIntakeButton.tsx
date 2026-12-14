@@ -1,7 +1,7 @@
 import { Button } from '@mui/material';
 import { Box } from '@mui/system';
 import React, { useCallback, useMemo } from 'react';
-import { VisitStatusLabel } from 'utils';
+import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import { GenericToolTip } from '../../../../components/GenericToolTip';
 import { dataTestIds } from '../../../../constants/data-test-ids';
 import { AbnormalVitalsContent } from '../../shared/components/vitals/components/AbnormalVitalsContent';
@@ -10,7 +10,7 @@ import { useReactNavigationBlocker } from '../../shared/hooks/useReactNavigation
 
 export const CompleteIntakeButton: React.FC<{
   isDisabled: boolean;
-  handleCompleteIntake: () => void | Promise<void>;
+  handleCompleteIntake: () => void | Promise<unknown>;
   status: VisitStatusLabel | undefined;
 }> = ({ isDisabled, handleCompleteIntake, status }) => {
   const abnormalVitals = useGetAbnormalVitals();
@@ -54,9 +54,9 @@ export const CompleteIntakeButton: React.FC<{
         </Button>
 
         <ConfirmationModal
-          title="Abnormal Vital Value"
-          confirmText="Back"
-          closeButtonText="Continue"
+          title="Abnormal vital value"
+          stayLabel="Back"
+          proceedLabel="Continue"
           ContentComponent={<AbnormalVitalsContent />}
         />
       </Box>

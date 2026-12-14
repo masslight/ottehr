@@ -1,0 +1,290 @@
+[
+  {
+    "location": {
+      "resourceType": "Location",
+      "status": "active",
+      "name": "Los Angeles",
+      "description": "Test description",
+      "address": {
+        "use": "work",
+        "type": "physical",
+        "line": ["12345 Test St"],
+        "city": "Los Angeles",
+        "state": "CA",
+        "postalCode": "12345"
+      },
+      "identifier": [
+        {
+          "system": "https://fhir.ottehr.com/r4/slug",
+          "value": "LosAngeles-CA"
+        }
+      ],
+      "telecom": [
+        {
+          "system": "phone",
+          "use": "work",
+          "value": "1234567890"
+        },
+        {
+          "system": "url",
+          "use": "work",
+          "value": "https://example.com"
+        }
+      ],
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/timezone",
+          "valueString": "America/New_York"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "1"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "2"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "3"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "4"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "5"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "6"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "7"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "8"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "9"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "10"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "11"
+        }
+      ],
+      "hoursOfOperation": [
+        {
+          "openingTime": "04:00:00",
+          "closingTime": "20:00:00",
+          "daysOfWeek": ["mon"]
+        },
+        {
+          "openingTime": "08:00:00",
+          "closingTime": "21:00:00",
+          "daysOfWeek": ["tue"]
+        },
+        {
+          "openingTime": "08:00:00",
+          "closingTime": "00:00:00",
+          "daysOfWeek": ["wed"]
+        },
+        {
+          "openingTime": "18:00:00",
+          "daysOfWeek": ["thu"]
+        },
+        {
+          "openingTime": "14:00:00",
+          "closingTime": "21:00:00",
+          "daysOfWeek": ["fri"]
+        },
+        {
+          "openingTime": "04:00:00",
+          "closingTime": "20:00:00",
+          "daysOfWeek": ["sat"]
+        },
+        {
+          "openingTime": "04:00:00",
+          "closingTime": "20:00:00",
+          "daysOfWeek": ["sun"]
+        }
+      ]
+    },
+    "schedule": {
+      "resourceType": "Schedule",
+      "active": true,
+      "extension": [
+        {
+          "url": "https://fhir.zapehr.com/r4/StructureDefinitions/schedule",
+          "valueString": "{\"schedule\":{\"monday\":{\"open\":4,\"close\":20,\"openingBuffer\":90,\"closingBuffer\":60,\"workingDay\":true,\"hours\":[{\"hour\":4,\"capacity\":0},{\"hour\":5,\"capacity\":2},{\"hour\":6,\"capacity\":3},{\"hour\":7,\"capacity\":4},{\"hour\":8,\"capacity\":5},{\"hour\":9,\"capacity\":6},{\"hour\":10,\"capacity\":7},{\"hour\":11,\"capacity\":8},{\"hour\":12,\"capacity\":9},{\"hour\":13,\"capacity\":10},{\"hour\":14,\"capacity\":11},{\"hour\":15,\"capacity\":10},{\"hour\":16,\"capacity\":12},{\"hour\":17,\"capacity\":13},{\"hour\":18,\"capacity\":14},{\"hour\":19,\"capacity\":18}]},\"tuesday\":{\"open\":8,\"close\":21,\"openingBuffer\":0,\"closingBuffer\":30,\"workingDay\":true,\"hours\":[{\"hour\":8,\"capacity\":10},{\"hour\":9,\"capacity\":5},{\"hour\":10,\"capacity\":7},{\"hour\":11,\"capacity\":4},{\"hour\":12,\"capacity\":8},{\"hour\":13,\"capacity\":11},{\"hour\":14,\"capacity\":1},{\"hour\":15,\"capacity\":2},{\"hour\":16,\"capacity\":1},{\"hour\":17,\"capacity\":1},{\"hour\":18,\"capacity\":2},{\"hour\":19,\"capacity\":2},{\"hour\":20,\"capacity\":6}]},\"wednesday\":{\"open\":8,\"close\":0,\"openingBuffer\":30,\"closingBuffer\":30,\"workingDay\":true,\"hours\":[{\"hour\":8,\"capacity\":20},{\"hour\":9,\"capacity\":20},{\"hour\":10,\"capacity\":20},{\"hour\":11,\"capacity\":20},{\"hour\":12,\"capacity\":20},{\"hour\":13,\"capacity\":20},{\"hour\":14,\"capacity\":20},{\"hour\":15,\"capacity\":20},{\"hour\":16,\"capacity\":20},{\"hour\":17,\"capacity\":20},{\"hour\":18,\"capacity\":20},{\"hour\":19,\"capacity\":20},{\"hour\":20,\"capacity\":20},{\"hour\":21,\"capacity\":20},{\"hour\":22,\"capacity\":20},{\"hour\":23,\"capacity\":20}]},\"thursday\":{\"open\":18,\"close\":24,\"openingBuffer\":30,\"closingBuffer\":0,\"workingDay\":true,\"hours\":[{\"hour\":0,\"capacity\":0},{\"hour\":1,\"capacity\":0},{\"hour\":2,\"capacity\":0},{\"hour\":3,\"capacity\":0},{\"hour\":4,\"capacity\":0},{\"hour\":5,\"capacity\":0},{\"hour\":6,\"capacity\":0},{\"hour\":7,\"capacity\":0},{\"hour\":8,\"capacity\":0},{\"hour\":9,\"capacity\":6},{\"hour\":10,\"capacity\":7},{\"hour\":11,\"capacity\":8},{\"hour\":12,\"capacity\":9},{\"hour\":13,\"capacity\":10},{\"hour\":14,\"capacity\":11},{\"hour\":15,\"capacity\":0},{\"hour\":16,\"capacity\":12},{\"hour\":17,\"capacity\":12},{\"hour\":18,\"capacity\":10},{\"hour\":19,\"capacity\":10},{\"hour\":20,\"capacity\":10},{\"hour\":21,\"capacity\":0},{\"hour\":22,\"capacity\":10},{\"hour\":23,\"capacity\":10}]},\"friday\":{\"open\":14,\"close\":21,\"openingBuffer\":30,\"closingBuffer\":30,\"workingDay\":true,\"hours\":[{\"hour\":14,\"capacity\":5},{\"hour\":15,\"capacity\":6},{\"hour\":16,\"capacity\":6},{\"hour\":17,\"capacity\":5},{\"hour\":18,\"capacity\":5},{\"hour\":19,\"capacity\":5},{\"hour\":20,\"capacity\":5}]},\"saturday\":{\"open\":4,\"close\":20,\"openingBuffer\":90,\"closingBuffer\":60,\"workingDay\":true,\"hours\":[{\"hour\":4,\"capacity\":0},{\"hour\":5,\"capacity\":2},{\"hour\":6,\"capacity\":3},{\"hour\":7,\"capacity\":4},{\"hour\":8,\"capacity\":5},{\"hour\":9,\"capacity\":6},{\"hour\":10,\"capacity\":7},{\"hour\":11,\"capacity\":8},{\"hour\":12,\"capacity\":9},{\"hour\":13,\"capacity\":10},{\"hour\":14,\"capacity\":11},{\"hour\":15,\"capacity\":0},{\"hour\":16,\"capacity\":12},{\"hour\":17,\"capacity\":13},{\"hour\":18,\"capacity\":14},{\"hour\":19,\"capacity\":18}]},\"sunday\":{\"open\":4,\"close\":20,\"openingBuffer\":90,\"closingBuffer\":60,\"workingDay\":true,\"hours\":[{\"hour\":4,\"capacity\":0},{\"hour\":5,\"capacity\":2},{\"hour\":6,\"capacity\":3},{\"hour\":7,\"capacity\":4},{\"hour\":8,\"capacity\":5},{\"hour\":9,\"capacity\":6},{\"hour\":10,\"capacity\":7},{\"hour\":11,\"capacity\":8},{\"hour\":12,\"capacity\":9},{\"hour\":13,\"capacity\":10},{\"hour\":14,\"capacity\":11},{\"hour\":15,\"capacity\":0},{\"hour\":16,\"capacity\":12},{\"hour\":17,\"capacity\":13},{\"hour\":18,\"capacity\":14},{\"hour\":19,\"capacity\":18}]}},\"scheduleOverrides\":{\"12/21/2023\":{\"open\":8,\"close\":17,\"openingBuffer\":0,\"closingBuffer\":0,\"hours\":[]},\"12/9/2023\":{\"open\":8,\"close\":17,\"openingBuffer\":0,\"closingBuffer\":0,\"hours\":[]},\"05/01/2024\":{\"open\":8,\"close\":17,\"openingBuffer\":0,\"closingBuffer\":0,\"hours\":[]},\"1/19/2024\":{\"open\":7,\"close\":17,\"openingBuffer\":0,\"closingBuffer\":0,\"hours\":[]}}}"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/timezone",
+          "valueString": "America/New_York"
+        }
+      ],
+      "serviceCategory": [
+        {
+          "coding": [
+            {
+              "system": "https://fhir.ottehr.com/service-mode-service-category",
+              "code": "in-person-service-mode"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "location": {
+      "resourceType": "Location",
+      "status": "active",
+      "name": "New York",
+      "description": "Test description",
+      "address": {
+        "use": "work",
+        "type": "physical",
+        "line": ["12345 Test St"],
+        "city": "New York",
+        "state": "NY",
+        "postalCode": "12345"
+      },
+      "identifier": [
+        {
+          "system": "https://fhir.ottehr.com/r4/slug",
+          "value": "NewYork-NY"
+        }
+      ],
+      "telecom": [
+        {
+          "system": "phone",
+          "use": "work",
+          "value": "1234567890"
+        },
+        {
+          "system": "url",
+          "use": "work",
+          "value": "https://example.com"
+        }
+      ],
+      "extension": [
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/timezone",
+          "valueString": "America/New_York"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "1"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "2"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "3"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "4"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "5"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "6"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "7"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "8"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "9"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "10"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/room",
+          "valueString": "11"
+        }
+      ],
+      "hoursOfOperation": [
+        {
+          "openingTime": "04:00:00",
+          "closingTime": "20:00:00",
+          "daysOfWeek": ["mon"]
+        },
+        {
+          "openingTime": "08:00:00",
+          "closingTime": "21:00:00",
+          "daysOfWeek": ["tue"]
+        },
+        {
+          "openingTime": "08:00:00",
+          "closingTime": "00:00:00",
+          "daysOfWeek": ["wed"]
+        },
+        {
+          "openingTime": "18:00:00",
+          "daysOfWeek": ["thu"]
+        },
+        {
+          "openingTime": "14:00:00",
+          "closingTime": "21:00:00",
+          "daysOfWeek": ["fri"]
+        },
+        {
+          "openingTime": "04:00:00",
+          "closingTime": "20:00:00",
+          "daysOfWeek": ["sat"]
+        },
+        {
+          "openingTime": "04:00:00",
+          "closingTime": "20:00:00",
+          "daysOfWeek": ["sun"]
+        }
+      ]
+    },
+    "schedule": {
+      "resourceType": "Schedule",
+      "active": true,
+      "extension": [
+        {
+          "url": "https://fhir.zapehr.com/r4/StructureDefinitions/schedule",
+          "valueString": "{\n  \"schedule\": {\n    \"monday\": {\n      \"open\": 0,\n      \"close\": 23,\n      \"openingBuffer\": 0,\n      \"closingBuffer\": 0,\n      \"workingDay\": true,\n      \"hours\": [\n        { \"hour\": 0, \"capacity\": 200 },\n        { \"hour\": 1, \"capacity\": 200 },\n        { \"hour\": 2, \"capacity\": 200 },\n        { \"hour\": 3, \"capacity\": 200 },\n        { \"hour\": 4, \"capacity\": 200 },\n        { \"hour\": 5, \"capacity\": 200 },\n        { \"hour\": 6, \"capacity\": 200 },\n        { \"hour\": 7, \"capacity\": 200 },\n        { \"hour\": 8, \"capacity\": 200 },\n        { \"hour\": 9, \"capacity\": 200 },\n        { \"hour\": 10, \"capacity\": 200 },\n        { \"hour\": 11, \"capacity\": 200 },\n        { \"hour\": 12, \"capacity\": 200 },\n        { \"hour\": 13, \"capacity\": 200 },\n        { \"hour\": 14, \"capacity\": 200 },\n        { \"hour\": 15, \"capacity\": 200 },\n        { \"hour\": 16, \"capacity\": 200 },\n        { \"hour\": 17, \"capacity\": 200 },\n        { \"hour\": 18, \"capacity\": 200 },\n        { \"hour\": 19, \"capacity\": 200 },\n        { \"hour\": 20, \"capacity\": 200 },\n        { \"hour\": 21, \"capacity\": 200 },\n        { \"hour\": 22, \"capacity\": 200 },\n        { \"hour\": 23, \"capacity\": 200 }\n      ]\n    },\n    \"tuesday\": {\n      \"open\": 0,\n      \"close\": 23,\n      \"openingBuffer\": 0,\n      \"closingBuffer\": 0,\n      \"workingDay\": true,\n      \"hours\": [\n        { \"hour\": 0, \"capacity\": 200 },\n        { \"hour\": 1, \"capacity\": 200 },\n        { \"hour\": 2, \"capacity\": 200 },\n        { \"hour\": 3, \"capacity\": 200 },\n        { \"hour\": 4, \"capacity\": 200 },\n        { \"hour\": 5, \"capacity\": 200 },\n        { \"hour\": 6, \"capacity\": 200 },\n        { \"hour\": 7, \"capacity\": 200 },\n        { \"hour\": 8, \"capacity\": 200 },\n        { \"hour\": 9, \"capacity\": 200 },\n        { \"hour\": 10, \"capacity\": 200 },\n        { \"hour\": 11, \"capacity\": 200 },\n        { \"hour\": 12, \"capacity\": 200 },\n        { \"hour\": 13, \"capacity\": 200 },\n        { \"hour\": 14, \"capacity\": 200 },\n        { \"hour\": 15, \"capacity\": 200 },\n        { \"hour\": 16, \"capacity\": 200 },\n        { \"hour\": 17, \"capacity\": 200 },\n        { \"hour\": 18, \"capacity\": 200 },\n        { \"hour\": 19, \"capacity\": 200 },\n        { \"hour\": 20, \"capacity\": 200 },\n        { \"hour\": 21, \"capacity\": 200 },\n        { \"hour\": 22, \"capacity\": 200 },\n        { \"hour\": 23, \"capacity\": 200 }\n      ]\n    },\n    \"wednesday\": {\n      \"open\": 0,\n      \"close\": 23,\n      \"openingBuffer\": 0,\n      \"closingBuffer\": 0,\n      \"workingDay\": true,\n      \"hours\": [\n        \n        { \"hour\": 0, \"capacity\": 200 },\n        { \"hour\": 1, \"capacity\": 200 },\n        { \"hour\": 2, \"capacity\": 200 },\n        { \"hour\": 3, \"capacity\": 200 },\n        { \"hour\": 4, \"capacity\": 200 },\n        { \"hour\": 5, \"capacity\": 200 },\n        { \"hour\": 6, \"capacity\": 200 },\n        { \"hour\": 7, \"capacity\": 200 },\n        { \"hour\": 8, \"capacity\": 200 },\n        { \"hour\": 9, \"capacity\": 200 },\n        { \"hour\": 10, \"capacity\": 200 },\n        { \"hour\": 11, \"capacity\": 200 },\n        { \"hour\": 12, \"capacity\": 200 },\n        { \"hour\": 13, \"capacity\": 200 },\n        { \"hour\": 14, \"capacity\": 200 },\n        { \"hour\": 15, \"capacity\": 200 },\n        { \"hour\": 16, \"capacity\": 200 },\n        { \"hour\": 17, \"capacity\": 200 },\n        { \"hour\": 18, \"capacity\": 200 },\n        { \"hour\": 19, \"capacity\": 200 },\n        { \"hour\": 20, \"capacity\": 200 },\n        { \"hour\": 21, \"capacity\": 200 },\n        { \"hour\": 22, \"capacity\": 200 },\n        { \"hour\": 23, \"capacity\": 200 }\n      ]\n    },\n    \"thursday\": {\n      \"open\": 0,\n      \"close\": 23,\n      \"openingBuffer\": 0,\n      \"closingBuffer\": 0,\n      \"workingDay\": true,\n      \"hours\": [\n        { \"hour\": 0, \"capacity\": 200 },\n        { \"hour\": 1, \"capacity\": 200 },\n        { \"hour\": 2, \"capacity\": 200 },\n        { \"hour\": 3, \"capacity\": 200 },\n        { \"hour\": 4, \"capacity\": 200 },\n        { \"hour\": 5, \"capacity\": 200 },\n        { \"hour\": 6, \"capacity\": 200 },\n        { \"hour\": 7, \"capacity\": 200 },\n        { \"hour\": 8, \"capacity\": 200 },\n        { \"hour\": 9, \"capacity\": 200 },\n        { \"hour\": 10, \"capacity\": 200 },\n        { \"hour\": 11, \"capacity\": 200 },\n        { \"hour\": 12, \"capacity\": 200 },\n        { \"hour\": 13, \"capacity\": 200 },\n        { \"hour\": 14, \"capacity\": 200 },\n        { \"hour\": 15, \"capacity\": 200 },\n        { \"hour\": 16, \"capacity\": 200 },\n        { \"hour\": 17, \"capacity\": 200 },\n        { \"hour\": 18, \"capacity\": 200 },\n        { \"hour\": 19, \"capacity\": 200 },\n        { \"hour\": 20, \"capacity\": 200 },\n        { \"hour\": 21, \"capacity\": 200 },\n        { \"hour\": 22, \"capacity\": 200 },\n        { \"hour\": 23, \"capacity\": 200 }\n      ]\n    },\n    \"friday\": {\n      \"open\": 0,\n      \"close\": 23,\n      \"openingBuffer\": 0,\n      \"closingBuffer\": 0,\n      \"workingDay\": true,\n      \"hours\": [\n        { \"hour\": 0, \"capacity\": 200 },\n        { \"hour\": 1, \"capacity\": 200 },\n        { \"hour\": 2, \"capacity\": 200 },\n        { \"hour\": 3, \"capacity\": 200 },\n        { \"hour\": 4, \"capacity\": 200 },\n        { \"hour\": 5, \"capacity\": 200 },\n        { \"hour\": 6, \"capacity\": 200 },\n        { \"hour\": 7, \"capacity\": 200 },\n        { \"hour\": 8, \"capacity\": 200 },\n        { \"hour\": 9, \"capacity\": 200 },\n        { \"hour\": 10, \"capacity\": 200 },\n        { \"hour\": 11, \"capacity\": 200 },\n        { \"hour\": 12, \"capacity\": 200 },\n        { \"hour\": 13, \"capacity\": 200 },\n        { \"hour\": 14, \"capacity\": 200 },\n        { \"hour\": 15, \"capacity\": 200 },\n        { \"hour\": 16, \"capacity\": 200 },\n        { \"hour\": 17, \"capacity\": 200 },\n        { \"hour\": 18, \"capacity\": 200 },\n        { \"hour\": 19, \"capacity\": 200 },\n        { \"hour\": 20, \"capacity\": 200 },\n        { \"hour\": 21, \"capacity\": 200 },\n        { \"hour\": 22, \"capacity\": 200 },\n        { \"hour\": 23, \"capacity\": 200 }\n      ]\n    },\n    \"saturday\": {\n      \"open\": 0,\n      \"close\": 23,\n      \"openingBuffer\": 0,\n      \"closingBuffer\": 0,\n      \"workingDay\": true,\n      \"hours\": [\n        { \"hour\": 0, \"capacity\": 200 },\n        { \"hour\": 1, \"capacity\": 200 },\n        { \"hour\": 2, \"capacity\": 200 },\n        { \"hour\": 3, \"capacity\": 200 },\n        { \"hour\": 4, \"capacity\": 200 },\n        { \"hour\": 5, \"capacity\": 200 },\n        { \"hour\": 6, \"capacity\": 200 },\n        { \"hour\": 7, \"capacity\": 200 },\n        { \"hour\": 8, \"capacity\": 200 },\n        { \"hour\": 9, \"capacity\": 200 },\n        { \"hour\": 10, \"capacity\": 200 },\n        { \"hour\": 11, \"capacity\": 200 },\n        { \"hour\": 12, \"capacity\": 200 },\n        { \"hour\": 13, \"capacity\": 200 },\n        { \"hour\": 14, \"capacity\": 200 },\n        { \"hour\": 15, \"capacity\": 200 },\n        { \"hour\": 16, \"capacity\": 200 },\n        { \"hour\": 17, \"capacity\": 200 },\n        { \"hour\": 18, \"capacity\": 200 },\n        { \"hour\": 19, \"capacity\": 200 },\n        { \"hour\": 20, \"capacity\": 200 },\n        { \"hour\": 21, \"capacity\": 200 },\n        { \"hour\": 22, \"capacity\": 200 },\n        { \"hour\": 23, \"capacity\": 200 }\n      ]\n    },\n    \"sunday\": {\n      \"open\": 0,\n      \"close\": 23,\n      \"openingBuffer\": 0,\n      \"closingBuffer\": 0,\n      \"workingDay\": true,\n      \"hours\": [\n        { \"hour\": 0, \"capacity\": 200 },\n        { \"hour\": 1, \"capacity\": 200 },\n        { \"hour\": 2, \"capacity\": 200 },\n        { \"hour\": 3, \"capacity\": 200 },\n        { \"hour\": 4, \"capacity\": 200 },\n        { \"hour\": 5, \"capacity\": 200 },\n        { \"hour\": 6, \"capacity\": 200 },\n        { \"hour\": 7, \"capacity\": 200 },\n        { \"hour\": 8, \"capacity\": 200 },\n        { \"hour\": 9, \"capacity\": 200 },\n        { \"hour\": 10, \"capacity\": 200 },\n        { \"hour\": 11, \"capacity\": 200 },\n        { \"hour\": 12, \"capacity\": 200 },\n        { \"hour\": 13, \"capacity\": 200 },\n        { \"hour\": 14, \"capacity\": 200 },\n        { \"hour\": 15, \"capacity\": 200 },\n        { \"hour\": 16, \"capacity\": 200 },\n        { \"hour\": 17, \"capacity\": 200 },\n        { \"hour\": 18, \"capacity\": 200 },\n        { \"hour\": 19, \"capacity\": 200 },\n        { \"hour\": 20, \"capacity\": 200 },\n        { \"hour\": 21, \"capacity\": 200 },\n        { \"hour\": 22, \"capacity\": 200 },\n        { \"hour\": 23, \"capacity\": 200 }\n      ]\n    }\n  },\n  \"scheduleOverrides\": {}\n}"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/timezone",
+          "valueString": "America/New_York"
+        }
+      ],
+      "serviceCategory": [
+        {
+          "coding": [
+            {
+              "system": "https://fhir.ottehr.com/service-mode-service-category",
+              "code": "in-person-service-mode"
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

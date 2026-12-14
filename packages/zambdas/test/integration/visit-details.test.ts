@@ -1,24 +1,30 @@
 import Oystehr, { BatchInputPostRequest } from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
-import { Appointment, Encounter, Patient, QuestionnaireResponse } from 'fhir/r4b';
+import { Appointment, Encounter, HealthcareService, Patient, QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { getReasonForVisitOptionsForServiceCategory } from 'utils/lib/config-helpers/booking';
 import {
-  BOOKING_CONFIG,
-  CONSENT_ATTESTATION_SIG_TYPE,
-  DOB_DATE_FORMAT,
-  EHRVisitDetails,
-  FHIR_EXTENSION,
-  getAttestedConsentFromEncounter,
   getReasonForVisitAndAdditionalDetailsFromAppointment,
   getReasonForVisitFromAppointment,
-  getUnconfirmedDOBIdx,
-  isValidUUID,
-  REASON_ADDITIONAL_MAX_CHAR,
-  UpdateVisitDetailsInput,
-} from 'utils';
+} from 'utils/lib/fhir/appointments';
+import {
+  CONSENT_ATTESTATION_SIG_TYPE,
+  FHIR_EXTENSION,
+  SERVICE_CATEGORY_CONFIG_EXTENSION_URL,
+  SERVICE_CATEGORY_SYSTEM,
+  SERVICE_CATEGORY_TAG,
+} from 'utils/lib/fhir/constants';
+import { getAttestedConsentFromEncounter } from 'utils/lib/fhir/helpers';
+import { SERVICE_CATEGORIES_AVAILABLE } from 'utils/lib/ottehr-config/booking';
+import { UpdateVisitDetailsInput } from 'utils/lib/types/api/update-visit-details.types';
+import { EHRVisitDetails } from 'utils/lib/types/data/visit-details.types';
+import { DOB_DATE_FORMAT } from 'utils/lib/utils/date';
+import { INTEGRATION_TEST_TAG_SYSTEM } from 'utils/lib/utils/e2eCleanup';
+import { REASON_ADDITIONAL_MAX_CHAR } from 'utils/lib/validation/constants';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import { assert, inject } from 'vitest';
-import { AUTH0_CLIENT_TESTS, AUTH0_SECRET_TESTS } from '../../.env/local.json';
-import { getAuth0Token } from '../../src/shared';
+import { getAuth0Token } from '../../src/shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../src/shared/helpers';
 import QRInput from '../data/questionnaire-response-1.json';
 import { SECRETS } from '../data/secrets';
 import { ensureM2MPractitionerProfile } from '../helpers/configureTestM2MClient';
@@ -36,7 +42,6 @@ describe('saving and getting visit details', () => {
     existingPatientId?: string;
     patientAge?: { units: 'years' | 'months'; value: number };
     patientSex?: 'male' | 'female';
-    unconfirmedDob?: string;
   }
 
   const makeTestResources = async ({
@@ -46,7 +51,6 @@ describe('saving and getting visit details', () => {
     patientAge,
     existingPatientId,
     patientSex,
-    unconfirmedDob,
   }: MakeTestResourcesParams): Promise<{
     encounter: Encounter;
     appointment: Appointment;
@@ -85,14 +89,6 @@ describe('saving and getting visit details', () => {
           status: 'accepted',
         },
       ],
-      extension: unconfirmedDob
-        ? [
-            {
-              url: FHIR_EXTENSION.Appointment.unconfirmedDateOfBirth.url,
-              valueString: unconfirmedDob,
-            },
-          ]
-        : undefined,
     };
     const batchInputApp: BatchInputPostRequest<Appointment> = {
       method: 'POST',
@@ -178,7 +174,7 @@ describe('saving and getting visit details', () => {
 
   beforeAll(async () => {
     processId = randomUUID();
-    const { AUTH0_ENDPOINT, AUTH0_AUDIENCE, FHIR_API, PROJECT_ID } = SECRETS;
+    const { AUTH0_ENDPOINT, AUTH0_AUDIENCE, AUTH0_CLIENT_TESTS, AUTH0_SECRET_TESTS, FHIR_API, PROJECT_ID } = SECRETS;
     const EXECUTE_ZAMBDA_URL = inject('EXECUTE_ZAMBDA_URL');
     expect(EXECUTE_ZAMBDA_URL).toBeDefined();
     token = await getAuth0Token({
@@ -188,11 +184,9 @@ describe('saving and getting visit details', () => {
       AUTH0_AUDIENCE: AUTH0_AUDIENCE,
     });
 
-    oystehr = new Oystehr({
-      accessToken: token,
-      fhirApiUrl: FHIR_API,
-      projectApiUrl: EXECUTE_ZAMBDA_URL,
+    oystehr = createClinicalOystehrClient(token, SECRETS, {
       projectId: PROJECT_ID,
+      services: { fhirApiUrl: FHIR_API, projectApiUrl: EXECUTE_ZAMBDA_URL, zambdaApiUrl: EXECUTE_ZAMBDA_URL },
     });
 
     await ensureM2MPractitionerProfile(token);
@@ -201,9 +195,43 @@ describe('saving and getting visit details', () => {
     expect(oystehr.fhir).toBeDefined();
     expect(oystehr.zambda).toBeDefined();
   });
+  // Track FHIR-backed service-category HealthcareServices created by tests so
+  // we can delete them after the run. cleanupTestScheduleResources doesn't
+  // sweep ad-hoc tagged HSes — they're outside its Schedule-rooted graph.
+  const createdHealthcareServiceIds: string[] = [];
+
+  const createFhirBackedServiceCategory = async (
+    code: string,
+    name: string,
+    reasons: Array<{ label: string; value: string }> = []
+  ): Promise<HealthcareService> => {
+    const created = await oystehr.fhir.create<HealthcareService>({
+      resourceType: 'HealthcareService',
+      active: true,
+      name,
+      meta: {
+        tag: [SERVICE_CATEGORY_TAG, { system: INTEGRATION_TEST_TAG_SYSTEM, code: `DELETE_ME-${processId}` }],
+      },
+      type: [{ coding: [{ system: SERVICE_CATEGORY_SYSTEM, code, display: name }] }],
+      extension:
+        reasons.length > 0
+          ? [{ url: SERVICE_CATEGORY_CONFIG_EXTENSION_URL, valueString: JSON.stringify({ reasonsForVisit: reasons }) }]
+          : undefined,
+    });
+    if (created.id) createdHealthcareServiceIds.push(created.id);
+    return created;
+  };
+
   afterAll(async () => {
     if (!oystehr || !processId) {
       throw new Error('oystehr or processId is null! could not clean up!');
+    }
+    for (const id of createdHealthcareServiceIds) {
+      try {
+        await oystehr.fhir.delete({ resourceType: 'HealthcareService', id });
+      } catch {
+        // best-effort cleanup
+      }
     }
     // this will clean up everything connect to the test patient too
     await cleanupTestScheduleResources(processId, oystehr);
@@ -229,8 +257,8 @@ describe('saving and getting visit details', () => {
     const reasonForVisit = getReasonForVisitFromAppointment(appointment);
     expect(reasonForVisit).toBeUndefined();
 
-    const randomIndex = Math.floor(Math.random() * BOOKING_CONFIG.reasonForVisitOptions.length);
-    const reasonText = BOOKING_CONFIG.reasonForVisitOptions[randomIndex];
+    const randomIndex = Math.floor(Math.random() * getReasonForVisitOptionsForServiceCategory('urgent-care').length);
+    const reasonText = getReasonForVisitOptionsForServiceCategory('urgent-care')[randomIndex].value;
 
     await updateVisitDetails({
       appointmentId: appointment.id!,
@@ -266,8 +294,8 @@ describe('saving and getting visit details', () => {
     const reasonForVisit = getReasonForVisitFromAppointment(appointment);
     expect(reasonForVisit).toBeUndefined();
 
-    const randomIndex = Math.floor(Math.random() * BOOKING_CONFIG.reasonForVisitOptions.length);
-    const reasonText = BOOKING_CONFIG.reasonForVisitOptions[randomIndex];
+    const randomIndex = Math.floor(Math.random() * getReasonForVisitOptionsForServiceCategory('urgent-care').length);
+    const reasonText = getReasonForVisitOptionsForServiceCategory('urgent-care')[randomIndex].value;
 
     await updateVisitDetails({
       appointmentId: appointment.id!,
@@ -300,8 +328,8 @@ describe('saving and getting visit details', () => {
     expect(newAdditionalDetails).toBeDefined();
     expect(newAdditionalDetails).toEqual('Mom says speech a bit slurred');
 
-    const randomIndex2 = Math.floor(Math.random() * BOOKING_CONFIG.reasonForVisitOptions.length);
-    const reasonText2 = BOOKING_CONFIG.reasonForVisitOptions[randomIndex2];
+    const randomIndex2 = Math.floor(Math.random() * getReasonForVisitOptionsForServiceCategory('urgent-care').length);
+    const reasonText2 = getReasonForVisitOptionsForServiceCategory('urgent-care')[randomIndex2].value;
 
     // both main reason for visit and additional details updated when both included
     await updateVisitDetails({
@@ -552,47 +580,6 @@ describe('saving and getting visit details', () => {
     expect(updatedName2?.family).toBeDefined();
     expect(updatedName2?.family).toEqual(newLastName);
   });
-  test.concurrent('can save and retrieve confirmed DOB', async () => {
-    if (!oystehr || !processId) {
-      throw new Error('oystehr or processId is null! could not run test!');
-    }
-    const { encounter, appointment, patient } = await makeTestResources({
-      processId,
-      oystehr,
-      patientAge: { units: 'years', value: 5 },
-      unconfirmedDob: '2022-02-02',
-    });
-    const originalBirthDate = DateTime.now().minus({ years: 5 }).toISODate();
-    expect(encounter).toBeDefined();
-    expect(appointment).toBeDefined();
-    expect(patient).toBeDefined();
-    expect(patient?.birthDate).toBeDefined();
-    expect(patient?.birthDate).toEqual(originalBirthDate);
-    expect(originalBirthDate).toBeDefined();
-    expect(getUnconfirmedDOBIdx(appointment)).toBeDefined();
-    expect(getUnconfirmedDOBIdx(appointment)).toEqual(0);
-
-    const visitDetails = await getVisitDetails(appointment.id!);
-    expect(visitDetails).toBeDefined();
-    expect(visitDetails.patient).toBeDefined();
-    expect(visitDetails.patient.birthDate).toBeDefined();
-    expect(visitDetails.patient.birthDate).toEqual(originalBirthDate);
-
-    const newBirthDate = '2017-02-02';
-    await updateVisitDetails({
-      appointmentId: appointment.id!,
-      bookingDetails: {
-        confirmedDob: newBirthDate,
-      },
-    });
-    const updatedVisitDetails = await getVisitDetails(appointment.id!);
-    expect(updatedVisitDetails).toBeDefined();
-    expect(updatedVisitDetails.appointment).toBeDefined();
-    expect(updatedVisitDetails.patient).toBeDefined();
-    expect(updatedVisitDetails.patient.birthDate).toBeDefined();
-    expect(updatedVisitDetails.patient.birthDate).toEqual(newBirthDate);
-    expect(getUnconfirmedDOBIdx(updatedVisitDetails.appointment)).toBeUndefined();
-  });
   test.concurrent('can save and retrieve authorized non-legal guardians', async () => {
     if (!oystehr || !processId) {
       throw new Error('oystehr or processId is null! could not run test!');
@@ -715,8 +702,8 @@ describe('saving and getting visit details', () => {
     expect(visitDetails.patient).toBeDefined();
     expect(visitDetails.consentIsAttested).toBe(false);
 
-    const randomIndex = Math.floor(Math.random() * BOOKING_CONFIG.reasonForVisitOptions.length);
-    const reasonForVisit = BOOKING_CONFIG.reasonForVisitOptions[randomIndex];
+    const randomIndex = Math.floor(Math.random() * getReasonForVisitOptionsForServiceCategory('urgent-care').length);
+    const reasonForVisit = getReasonForVisitOptionsForServiceCategory('urgent-care')[randomIndex].value;
     const guardiansText = 'Aunt Becky';
     const newBirthDate = '2020-05-05';
     const newFirstName = `AllAtOnceFirst${randomUUID().substring(0, 5)}`;
@@ -811,7 +798,7 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe('"appointmentId" value must be a valid UUID');
+      expect((error as Error).message).toBe('Validation error: Invalid uuid at "appointmentId"');
     }
     try {
       await updateVisitDetails({
@@ -842,7 +829,9 @@ describe('saving and getting visit details', () => {
         bookingDetails: {},
       });
     } catch (error) {
-      expect((error as Error).message).toBe('at least one field in bookingDetails must be provided');
+      expect((error as Error).message).toBe(
+        'Validation error: at least one field in bookingDetails must be provided at "bookingDetails"'
+      );
     }
     try {
       await updateVisitDetails({
@@ -850,7 +839,7 @@ describe('saving and getting visit details', () => {
         bookingDetails: undefined as any,
       });
     } catch (error) {
-      expect((error as Error).message).toBe('The following required parameters were missing: bookingDetails');
+      expect((error as Error).message).toBe('Validation error: Required at "bookingDetails"');
     }
   });
 
@@ -873,7 +862,41 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe('reasonForVisit, "gum in my hair", is not a valid option');
+      expect((error as Error).message).toBe(
+        `reasonForVisit "gum in my hair" is not valid for service category "urgent-care"`
+      );
+    }
+    const availableCodes = SERVICE_CATEGORIES_AVAILABLE.map((c) => c.category.code);
+
+    if (availableCodes.includes('workers-comp')) {
+      try {
+        await updateVisitDetails({
+          appointmentId: appointment.id!,
+          bookingDetails: {
+            reasonForVisit: 'gum in my hair',
+            serviceCategory: 'workers-comp',
+          },
+        });
+      } catch (error) {
+        expect((error as Error).message).toBe(
+          `reasonForVisit "gum in my hair" is not valid for service category "workers-comp"`
+        );
+      }
+    }
+    if (availableCodes.includes('occupational-medicine')) {
+      try {
+        await updateVisitDetails({
+          appointmentId: appointment.id!,
+          bookingDetails: {
+            reasonForVisit: 'gum in my hair',
+            serviceCategory: 'occupational-medicine',
+          },
+        });
+      } catch (error) {
+        expect((error as Error).message).toBe(
+          `reasonForVisit "gum in my hair" is not valid for service category "occupational-medicine"`
+        );
+      }
     }
   });
 
@@ -888,8 +911,8 @@ describe('saving and getting visit details', () => {
       patientSex: 'female',
     });
     expect(appointment).toBeDefined();
-    const randomIndex = Math.floor(Math.random() * BOOKING_CONFIG.reasonForVisitOptions.length);
-    const reasonText = BOOKING_CONFIG.reasonForVisitOptions[randomIndex];
+    const randomIndex = Math.floor(Math.random() * getReasonForVisitOptionsForServiceCategory('urgent-care').length);
+    const reasonText = getReasonForVisitOptionsForServiceCategory('urgent-care')[randomIndex].value;
     let errorFound = false;
     try {
       await updateVisitDetails({
@@ -901,7 +924,9 @@ describe('saving and getting visit details', () => {
       });
     } catch (error) {
       errorFound = true;
-      expect((error as Error).message).toBe(`additionalDetails must be a string`);
+      expect((error as Error).message).toBe(
+        `Validation error: Expected string, received number at "bookingDetails.additionalDetails"`
+      );
     }
     expect(errorFound).toBe(true);
     errorFound = false;
@@ -916,7 +941,7 @@ describe('saving and getting visit details', () => {
     } catch (error) {
       errorFound = true;
       expect((error as Error).message).toBe(
-        `additionalDetails must be at most ${REASON_ADDITIONAL_MAX_CHAR} characters`
+        `Validation error: String must contain at most ${REASON_ADDITIONAL_MAX_CHAR} character(s) at "bookingDetails.additionalDetails"`
       );
     }
     expect(errorFound).toBe(true);
@@ -941,7 +966,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`confirmedDob, "not-a-date", is not a valid iso date string`);
+      expect((error as Error).message).toBe(
+        `Validation error: confirmedDob, "not-a-date", is not a valid iso date string at "bookingDetails.confirmedDob"`
+      );
     }
   });
 
@@ -968,7 +995,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`"patientName.middle" must be a string`);
+      expect((error as Error).message).toBe(
+        `Validation error: Expected string, received number at "bookingDetails.patientName.middle"`
+      );
     }
     try {
       await updateVisitDetails({
@@ -982,7 +1011,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`"patientName.first" must be a string`);
+      expect((error as Error).message).toBe(
+        `Validation error: Expected string, received number at "bookingDetails.patientName.first"`
+      );
     }
     try {
       await updateVisitDetails({
@@ -996,7 +1027,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`"patientName.last" must be a string`);
+      expect((error as Error).message).toBe(
+        `Validation error: Expected string, received number at "bookingDetails.patientName.last"`
+      );
     }
     try {
       await updateVisitDetails({
@@ -1006,7 +1039,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`"patientName" must have at least one field defined`);
+      expect((error as Error).message).toBe(
+        `Validation error: "patientName" must have at least one field defined at "bookingDetails.patientName"`
+      );
     }
     try {
       await updateVisitDetails({
@@ -1016,7 +1051,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`"patientName" must be an object`);
+      expect((error as Error).message).toBe(
+        `Validation error: Expected object, received string at "bookingDetails.patientName"`
+      );
     }
 
     try {
@@ -1031,7 +1068,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`patientName must have a non-empty first name`);
+      expect((error as Error).message).toBe(
+        `Validation error: patientName must have a non-empty first name at "bookingDetails.patientName"`
+      );
     }
 
     try {
@@ -1047,7 +1086,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`patientName must have a non-empty last name`);
+      expect((error as Error).message).toBe(
+        `Validation error: patientName must have a non-empty last name at "bookingDetails.patientName"`
+      );
     }
   });
   test.concurrent('fails gracefully when given invalid consentForms object', async () => {
@@ -1071,7 +1112,9 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`consentForms.consentAttested must be a boolean`);
+      expect((error as Error).message).toBe(
+        `Validation error: Expected boolean, received string at "bookingDetails.consentForms.consentAttested"`
+      );
     }
   });
   test.concurrent('fails gracefully when given invalid authorizedNonLegalGuardians', async () => {
@@ -1093,7 +1136,111 @@ describe('saving and getting visit details', () => {
         },
       });
     } catch (error) {
-      expect((error as Error).message).toBe(`authorizedNonLegalGuardians must be a string`);
+      expect((error as Error).message).toBe(
+        `Validation error: Expected string, received object at "bookingDetails.authorizedNonLegalGuardians"`
+      );
     }
+  });
+
+  // FHIR-backed service categories (those registered at runtime via the
+  // Services admin UI) live outside BOOKING_CONFIG. Pre-fix, update-visit-
+  // details rejected them as "not a valid option" because the validator only
+  // consulted the compiled-in catalog. These tests lock in the merged
+  // catalog behaviour so admins can switch a visit between compiled-in and
+  // FHIR-backed categories freely.
+  describe('FHIR-backed service categories', () => {
+    test.concurrent('accepts a FHIR-backed service category code and stamps it on the appointment', async () => {
+      if (!oystehr || !processId) throw new Error('oystehr or processId is null! could not run test!');
+      const code = `vd-fhir-cat-${randomUUID().slice(0, 8)}`;
+      await createFhirBackedServiceCategory(code, 'Visit Details Test Service');
+
+      const { appointment } = await makeTestResources({ processId, oystehr });
+      expect(appointment).toBeDefined();
+
+      await updateVisitDetails({
+        appointmentId: appointment.id!,
+        bookingDetails: { serviceCategory: code },
+      });
+
+      const refreshed = await oystehr.fhir.get<Appointment>({ resourceType: 'Appointment', id: appointment.id! });
+      const persistedCode = (refreshed.serviceCategory ?? [])
+        .flatMap((cc) => cc.coding ?? [])
+        .find((c) => c.system === SERVICE_CATEGORY_SYSTEM && c.code === code)?.code;
+      expect(persistedCode).toBe(code);
+    });
+
+    test.concurrent(
+      'accepts a reasonForVisit configured on a FHIR-backed category when set together with the category',
+      async () => {
+        if (!oystehr || !processId) throw new Error('oystehr or processId is null! could not run test!');
+        const code = `vd-fhir-rfv-${randomUUID().slice(0, 8)}`;
+        const reasons = [{ label: 'Muscle soreness', value: 'Muscle soreness' }];
+        await createFhirBackedServiceCategory(code, 'Massage Test Service', reasons);
+
+        const { appointment } = await makeTestResources({ processId, oystehr });
+        expect(appointment).toBeDefined();
+
+        await updateVisitDetails({
+          appointmentId: appointment.id!,
+          bookingDetails: { serviceCategory: code, reasonForVisit: 'Muscle soreness' },
+        });
+
+        const refreshed = await oystehr.fhir.get<Appointment>({ resourceType: 'Appointment', id: appointment.id! });
+        expect(getReasonForVisitFromAppointment(refreshed)).toBe('Muscle soreness');
+      }
+    );
+
+    test.concurrent(
+      'accepts a reasonForVisit-only edit on a visit whose existing category is FHIR-backed',
+      async () => {
+        if (!oystehr || !processId) throw new Error('oystehr or processId is null! could not run test!');
+        const code = `vd-fhir-rfv-only-${randomUUID().slice(0, 8)}`;
+        const reasons = [
+          { label: 'Tension', value: 'Tension' },
+          { label: 'Boredom', value: 'Boredom' },
+        ];
+        await createFhirBackedServiceCategory(code, 'RFV-only edit test', reasons);
+
+        const { appointment } = await makeTestResources({ processId, oystehr });
+        expect(appointment).toBeDefined();
+
+        // Initial save: set the FHIR-backed category + first RFV.
+        await updateVisitDetails({
+          appointmentId: appointment.id!,
+          bookingDetails: { serviceCategory: code, reasonForVisit: 'Tension' },
+        });
+
+        // Subsequent save: change ONLY the RFV (no serviceCategory in the
+        // payload). The zambda must resolve the appointment's existing
+        // category against the FHIR-backed catalog to validate the new RFV.
+        await updateVisitDetails({
+          appointmentId: appointment.id!,
+          bookingDetails: { reasonForVisit: 'Boredom' },
+        });
+
+        const refreshed = await oystehr.fhir.get<Appointment>({ resourceType: 'Appointment', id: appointment.id! });
+        expect(getReasonForVisitFromAppointment(refreshed)).toBe('Boredom');
+      }
+    );
+
+    test.concurrent('rejects a serviceCategory code that exists in neither catalog', async () => {
+      if (!oystehr || !processId) throw new Error('oystehr or processId is null! could not run test!');
+      const bogusCode = `nonexistent-${randomUUID().slice(0, 8)}`;
+      const { appointment } = await makeTestResources({ processId, oystehr });
+      expect(appointment).toBeDefined();
+
+      let caught: unknown;
+      try {
+        await updateVisitDetails({
+          appointmentId: appointment.id!,
+          bookingDetails: { serviceCategory: bogusCode },
+        });
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeDefined();
+      const msg = (caught as { message?: string })?.message ?? JSON.stringify(caught);
+      expect(msg).toContain('is not a valid option');
+    });
   });
 });

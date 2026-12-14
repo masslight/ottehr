@@ -20,24 +20,33 @@ import {
 } from 'fhir/r4b';
 import _ from 'lodash';
 import { DateTime } from 'luxon';
-import { getCanonicalQuestionnaire, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS } from '../../fhir';
+import { AnswerLoadingOptions } from '../../../../config-types/config/fhir';
+import { AnswerOptionSource } from '../../../../config-types/config/fhir';
+import { OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS } from '../../fhir/constants';
 import {
-  AnswerLoadingOptions,
+  getCanonicalQuestionnaire,
+  isIntakePaperworkQuestionnaireResponse,
+  resolveEffectiveQuestionnaire,
+} from '../../fhir/questionnaires';
+import { PaperworkPDFResourcePackage, Question } from '../../types/data/paperwork.types';
+import {
+  CalculatedExpression,
   ConditionKeyObject,
+  flattenIntakeQuestionnaireItems,
   FormDisplayElementList,
   FormElement,
   FormSelectionElementList,
   InputWidthOption,
+  InsurancePriorityChanges,
   IntakeQuestionnaireItem,
-  PaperworkPDFResourcePackage,
-  Question,
   QuestionnaireItemConditionDefinition,
   QuestionnaireItemExtension,
   QuestionnaireItemGroupType,
   QuestionnaireItemTextWhen,
   validateQuestionnaireDataType,
-} from '../../types';
-import { DOB_DATE_FORMAT } from '../../utils';
+} from '../../types/data/paperwork/paperwork.types';
+import { prepareQuestionnaireResponseForHarvest } from '../../types/data/paperwork/prepareQuestionnaireItemsForHarvest';
+import { DOB_DATE_FORMAT } from '../../utils/date';
 
 export const PAPERWORK_PDF_ATTACHMENT_TITLE = 'Paperwork';
 
@@ -112,54 +121,57 @@ const getPreferredElement = (extension: Extension[]): FormElement | undefined =>
   return undefined;
 };
 
-const getConditionalExtension = (
-  extension: Extension[],
+const getConditionalExtensions = (
+  extensions: Extension[],
   keys: ConditionKeyObject
-): { extension: Extension[]; baseConditionDef: QuestionnaireItemConditionDefinition | undefined } => {
-  const baseExtension = extension.find((ext) => {
-    return ext.url === keys.extension;
-  })?.extension;
-
-  if (baseExtension) {
-    const question = baseExtension.find((ext) => {
-      return ext.url === keys.question;
-    })?.valueString;
-    const operator = baseExtension.find((ext) => {
-      return ext.url === keys.operator;
-    })?.valueString;
-    const answerObj = baseExtension.find((ext) => {
-      return ext.url === keys.answer;
+): { extension: Extension[]; baseConditionDef: QuestionnaireItemConditionDefinition }[] => {
+  return extensions
+    .filter((ext) => {
+      return ext.url === keys.extension;
+    })
+    ?.flatMap((ext) => {
+      const baseExtension = ext.extension;
+      if (baseExtension) {
+        const question = baseExtension.find((ext) => {
+          return ext.url === keys.question;
+        })?.valueString;
+        const operator = baseExtension.find((ext) => {
+          return ext.url === keys.operator;
+        })?.valueString;
+        const answerObj = baseExtension.find((ext) => {
+          return ext.url === keys.answer;
+        });
+        const answerString = answerObj?.valueString;
+        const answerBoolean = answerObj?.valueBoolean;
+        const answerInteger = answerObj?.valueInteger;
+        const answerDate = answerObj?.valueDate;
+        if (
+          operator !== undefined &&
+          ['exists', '=', '!=', '>', '<', '>=', '<='].includes(operator) &&
+          question !== undefined &&
+          (answerString !== undefined ||
+            answerBoolean !== undefined ||
+            answerInteger !== undefined ||
+            answerDate !== undefined)
+        ) {
+          return {
+            extension: baseExtension,
+            baseConditionDef: {
+              question,
+              operator: operator as QuestionnaireItemConditionDefinition['operator'],
+              answerString,
+              answerBoolean,
+              answerInteger,
+              answerDate,
+            },
+          };
+        }
+      }
+      return [];
     });
-    const answerString = answerObj?.valueString;
-    const answerBoolean = answerObj?.valueBoolean;
-    const answerInteger = answerObj?.valueInteger;
-    const answerDate = answerObj?.valueDate;
-    if (
-      operator !== undefined &&
-      ['=', '!=', '>', '<', '>=', '<='].includes(operator) &&
-      question !== undefined &&
-      (answerString !== undefined ||
-        answerBoolean !== undefined ||
-        answerInteger !== undefined ||
-        answerDate !== undefined)
-    ) {
-      return {
-        extension: baseExtension,
-        baseConditionDef: {
-          question,
-          operator: operator as QuestionnaireItemConditionDefinition['operator'],
-          answerString,
-          answerBoolean,
-          answerInteger,
-          answerDate,
-        },
-      };
-    }
-  }
-  return { extension: [], baseConditionDef: undefined };
 };
 
-const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension => {
+export const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension => {
   const extension = item.extension ?? [];
   let disabledDisplay = extension.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.disabledDisplay;
@@ -168,33 +180,38 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
     disabledDisplay = undefined;
   }
 
-  const { baseConditionDef: requireWhen } = getConditionalExtension(
-    extension,
-    OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.requireWhen
-  );
+  const calculatedValueExpression = extension.find(
+    (ext) => ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.calculatedExpression
+  )?.valueExpression;
+  const calculatedExpression: CalculatedExpression | undefined = calculatedValueExpression
+    ? { language: calculatedValueExpression.language, expression: calculatedValueExpression.expression }
+    : undefined;
 
-  const { extension: textWhenExt, baseConditionDef: textWhenPartial } = getConditionalExtension(
-    extension,
-    OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.textWhen
-  );
-  let textWhen: QuestionnaireItemTextWhen | undefined;
-  if (textWhenPartial) {
-    const substituteText = textWhenExt.find((ext) => {
-      return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.textWhen.substituteText;
-    })?.valueString;
+  const requireWhen = getConditionalExtensions(extension, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.requireWhen)[0]
+    ?.baseConditionDef;
 
-    if (substituteText) {
-      textWhen = {
-        ...textWhenPartial,
-        substituteText,
-      };
-    }
-  }
+  const textWhenExtensions = getConditionalExtensions(extension, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.textWhen);
+  const textWhen: QuestionnaireItemTextWhen[] | undefined =
+    textWhenExtensions.length > 0
+      ? textWhenExtensions.flatMap(({ extension: textWhenExt, baseConditionDef: textWhenPartial }) => {
+          if (textWhenPartial) {
+            const substituteText = textWhenExt.find((ext) => {
+              return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.textWhen.substituteText;
+            })?.valueString;
 
-  const { baseConditionDef: filterWhen } = getConditionalExtension(
-    extension,
-    OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.filterWhen
-  );
+            if (substituteText) {
+              return {
+                ...textWhenPartial,
+                substituteText,
+              };
+            }
+          }
+          return [];
+        })
+      : undefined;
+
+  const filterWhenConditions = getConditionalExtensions(extension, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.filterWhen);
+  const filterWhen = filterWhenConditions.length > 0 ? filterWhenConditions.map((c) => c.baseConditionDef) : undefined;
 
   const attachmentText = extension.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.attachmentText;
@@ -210,6 +227,10 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
 
   const secondaryInfoText = extension.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.secondaryInfoText;
+  })?.valueString;
+
+  const placeholder = extension.find((ext) => {
+    return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.placeholder;
   })?.valueString;
 
   const dataType = validateQuestionnaireDataType(
@@ -243,6 +264,14 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
       return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.alwaysFilter;
     })?.valueBoolean ?? false;
 
+  // hideControlLabel is optional-tri-state: undefined = "extension not
+  // present" (intake styler falls back to the hardcoded linkId list for
+  // back-compat with archived questionnaires that pre-date this extension);
+  // true = hide; false = show (overrides any legacy hardcoded entry).
+  const hideControlLabel = extension.find((ext) => {
+    return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.hideControlLabel;
+  })?.valueBoolean;
+
   const categoryTag = extension.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.categoryTag;
   })?.valueString;
@@ -255,9 +284,43 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.answerLoadingOptions.strategy;
   })?.valueString;
 
-  const source = answerLoadingExtensionRoot?.find((ext) => {
+  const sourceExtension = answerLoadingExtensionRoot?.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.answerLoadingOptions.source;
+  });
+
+  const sourceExpression = sourceExtension?.valueExpression;
+  const sourceString = sourceExtension?.valueString;
+
+  const expressionExtension = answerLoadingExtensionRoot?.find((ext) => {
+    return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.answerLoadingOptions.expression;
   })?.valueExpression;
+
+  let zambdaId: AnswerOptionSource['zambdaId'] | undefined;
+  let resourceType: FhirResource['resourceType'] | undefined;
+  let query: string | undefined;
+  if (sourceExpression) {
+    // This is an old-style source declaration that assumes the `get-answer-options` zambda
+    zambdaId = 'get-answer-options';
+    const { expression, language } = sourceExpression;
+    if (language === 'application/x-fhir-query' && expression) {
+      const [expResourceType, expQuery] = expression.split('?');
+      resourceType = expResourceType as FhirResource['resourceType'];
+      query = expQuery;
+    }
+  }
+
+  if (!zambdaId) {
+    zambdaId = sourceString as AnswerOptionSource['zambdaId'] | undefined;
+  }
+
+  if (expressionExtension) {
+    const { expression, language } = expressionExtension;
+    if (language === 'application/x-fhir-query' && expression) {
+      const [expResourceType, expQuery] = expression.split('?');
+      resourceType = expResourceType as FhirResource['resourceType'];
+      query = expQuery;
+    }
+  }
 
   let answerLoadingOptions: AnswerLoadingOptions | undefined;
 
@@ -265,16 +328,19 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
     const option: AnswerLoadingOptions = {
       strategy: answerLoadingStrategy,
     };
-    if (source) {
-      const { expression, language } = source;
-      if (language === 'application/x-fhir-query' && expression) {
-        const [resourceType, query] = expression.split('?');
+    if (zambdaId) {
+      if (zambdaId === 'get-answer-options') {
         if (resourceType && query) {
           option.answerSource = {
-            resourceType: resourceType as FhirResource['resourceType'],
+            zambdaId,
+            resourceType,
             query,
           };
         }
+      } else {
+        option.answerSource = {
+          zambdaId,
+        };
       }
     }
     if (option.answerSource || item.answerValueSet) {
@@ -300,10 +366,10 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.complexValidation.extension;
   })?.extension;
   if (complexValidationExtension) {
-    const { baseConditionDef: complexValidationTriggerWhen } = getConditionalExtension(
+    const complexValidationTriggerWhen = getConditionalExtensions(
       complexValidationExtension,
       OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.complexValidation.triggerWhen
-    );
+    )[0].baseConditionDef;
     const complexValidationType = complexValidationExtension.find((ext) => {
       return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.complexValidation.type;
     })?.valueString;
@@ -320,16 +386,46 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.requiredBooleanValue;
   })?.valueBoolean;
 
+  const answerDisplayFilterExtensions = extension.filter(
+    (ext) => ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.answerDisplayFilter.extension
+  );
+  const answerDisplayFilters =
+    answerDisplayFilterExtensions.length > 0
+      ? answerDisplayFilterExtensions.map((filterExt) => {
+          const subs = filterExt.extension ?? [];
+          const extKeys = OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.answerDisplayFilter;
+          const questions: string[] = [];
+          const operators: string[] = [];
+          const answers: string[] = [];
+          const includeValues: string[] = [];
+          for (const sub of subs) {
+            if (sub.url === extKeys.question) questions.push(sub.valueString ?? '');
+            else if (sub.url === extKeys.operator) operators.push(sub.valueString ?? '');
+            else if (sub.url === extKeys.answer) answers.push(sub.valueString ?? '');
+            else if (sub.url === extKeys.include) includeValues.push(sub.valueString ?? '');
+          }
+          const conditions = questions.map((q, i) => ({
+            question: q,
+            operator: operators[i] ?? '=',
+            answer: answers[i] ?? '',
+          }));
+          return { conditions, includeValues };
+        })
+      : undefined;
+
   return {
     acceptsMultipleAnswers,
     alwaysFilter,
+    calculatedExpression,
     disabledDisplay,
+    hideControlLabel,
     requireWhen,
     textWhen,
     attachmentText,
     autofillFromWhenDisabled,
     infoText,
     secondaryInfoText,
+    placeholder,
     dataType,
     filterWhen,
     validateAgeOver,
@@ -341,6 +437,7 @@ const structureExtension = (item: QuestionnaireItem): QuestionnaireItemExtension
     minRows,
     complexValidation,
     requiredBooleanValue,
+    answerDisplayFilters,
   };
 };
 
@@ -404,13 +501,17 @@ export const getQuestionnaireItemsAndProgress = async (
   }
 
   const [questionnaireURL, questionnaireVersion] = qr.questionnaire.split('|');
-  const questionnaire = await getCanonicalQuestionnaire(
+  const rawQuestionnaire = await getCanonicalQuestionnaire(
     {
       url: questionnaireURL,
       version: questionnaireVersion,
     },
     oystehr
   );
+  // If the QR points at a paperwork flow, assemble its constituent forms so items[] reflects the
+  // flattened pages (a non-flow questionnaire is returned unchanged). Without this, a flow QR yields
+  // empty items[], so page-index lookups in the paperwork validators resolve to -1 and PATCH fails.
+  const questionnaire = await resolveEffectiveQuestionnaire(rawQuestionnaire, oystehr);
 
   const [sourceQuestionnaireUrl, sourceQuestionnaireVersion] = qr?.questionnaire?.split('|') ?? [null, null];
 
@@ -437,6 +538,10 @@ export function getOptionsArray(item: QuestionnaireItem, valueSets?: ValueSet[])
       }, []);
   } else {
     options = item.answerOption?.map((option) => {
+      const coding = option.valueCoding;
+      if (coding) {
+        return { label: coding.display || coding.code || 'Unknown', value: coding.code || coding.display || 'Unknown' };
+      }
       const formatOption = { label: option.valueString || 'Unknown', value: option.valueString || 'Unknown' };
       return formatOption;
     });
@@ -529,22 +634,42 @@ export const getComponentKeysFromDateGroup = (item: QuestionnaireItem): DateKeys
   return keys;
 };
 
+// the first answer's value, whichever value[x] it is stored in (valueString, valueCoding, valueReference, ...)
+export const pickAnyValueFromAnswerItem = (item: QuestionnaireResponseItem | undefined): unknown => {
+  const answer = item?.answer?.[0];
+  if (!answer) return undefined;
+  const key = (Object.keys(answer) as (keyof QuestionnaireResponseItemAnswer)[]).find((k) => k.startsWith('value'));
+  return key ? answer[key] : undefined;
+};
+
 export const pickFirstValueFromAnswerItem = (
   item: QuestionnaireResponseItem | undefined,
-  type: 'string' | 'boolean' | 'attachment' | 'reference' = 'string'
+  type: 'string' | 'boolean' | 'attachment' | 'reference' | 'decimal' = 'string'
 ): any => {
   const valString = `value${capitalizeFirstLetter(type)}` as keyof QuestionnaireResponseItemAnswer;
   return item?.answer?.[0]?.[valString];
 };
 export const pickValueAsStringListFromAnswerItem = (
   item: QuestionnaireResponseItem | undefined,
-  type: 'string' | 'boolean' | 'attachment' | 'reference' = 'string'
+  type: 'string' | 'boolean' | 'attachment' | 'reference' | 'decimal' = 'string'
 ): any => {
   const valString = `value${capitalizeFirstLetter(type)}` as keyof QuestionnaireResponseItemAnswer;
   return (item?.answer ?? []).map((ent) => {
     return ent[valString];
   });
 };
+
+// choice answers recorded from valueCoding options carry the selected option's code
+export const pickCodingCodeFromAnswerItem = (item: QuestionnaireResponseItem | undefined): string | undefined =>
+  item?.answer?.[0]?.valueCoding?.code;
+
+// the option an answer refers to, whether the item's options are valueCoding or valueString
+export const getAnswerOptionValue = (option: QuestionnaireItemAnswerOption): string | undefined =>
+  option.valueCoding ? option.valueCoding.code ?? option.valueCoding.display : option.valueString;
+
+export const getAnswerOptionLabel = (option: QuestionnaireItemAnswerOption): string | undefined =>
+  option.valueCoding ? option.valueCoding.display ?? option.valueCoding.code : option.valueString;
+
 function capitalizeFirstLetter(string: string): string {
   return string.charAt(0).toUpperCase() + string.slice(1);
 }
@@ -596,7 +721,7 @@ export const makeQRResponseItem = (
         });
         return { ...base, answer };
       }
-      let valueString = value.trimStart();
+      let valueString = value?.trimStart();
       // restrict user from ever entering non-numeric digits
       if (item.dataType === 'ZIP') {
         valueString = valueString.replace(/[^0-9]/g, '');
@@ -640,8 +765,90 @@ export const makeQRResponseItem = (
   return base;
 };
 
+/**
+ * List of field linkIds that support explicit clearing (deletion) when set to an empty value by user.
+ * These fields will send empty answer array [] to backend to trigger clear/delete operations.
+ */
+const REMOVABLE_FIELDS = [
+  'occupational-medicine-employer',
+  'workers-comp-insurance-name',
+  'workers-comp-insurance-member-id',
+  'employer-name',
+  'employer-address',
+  'employer-address-2',
+  'employer-city',
+  'employer-state',
+  'employer-zip',
+  'employer-contact-first-name',
+  'employer-contact-last-name',
+  'employer-contact-title',
+  'employer-contact-email',
+  'employer-contact-phone',
+  'employer-contact-fax',
+  'pcp-first',
+  'pcp-last',
+  'pcp-practice',
+  'pcp-address',
+  'pcp-number',
+  'pcp-fax',
+];
+
+/**
+ * Checks if a field supports explicit clearing (deletion).
+ *
+ * This function should be used everywhere there is an intent to delete/clear a field.
+ * It can be extended in the future to:
+ * - Support additional fields by adding them to REMOVABLE_FIELDS
+ * - Enable deletion for all optional fields by checking field requirements
+ * - Implement more complex deletion logic based on field type or context
+ *
+ * @param linkId - Field linkId to check
+ * @returns true if the field can be explicitly cleared
+ */
+export const isRemovableField = (linkId: string): boolean => {
+  return REMOVABLE_FIELDS.includes(linkId);
+};
+
+/**
+ * Checks if a field was explicitly cleared by the user.
+ * A field is considered explicitly cleared if it has an empty answer array.
+ * @param item - QuestionnaireResponseItem to check
+ * @returns true if the field was explicitly cleared
+ */
+export const isFieldExplicitlyCleared = (item: QuestionnaireResponseItem): boolean => {
+  return isRemovableField(item.linkId) && Array.isArray(item.answer) && item.answer.length === 0;
+};
+
+/**
+ * Filters out hidden removable fields from QuestionnaireResponse items.
+ * This prevents accidental deletion when a removable field is just hidden (not explicitly cleared).
+ *
+ * @param items - QuestionnaireResponse items to filter
+ * @param questionnaire - Questionnaire with enableWhen conditions
+ * @returns Filtered items with hidden removable fields removed
+ */
+export const filterHiddenRemovableFields = (
+  items: QuestionnaireResponseItem[],
+  questionnaire: Questionnaire
+): QuestionnaireResponseItem[] => {
+  const visibleRemovableFields = prepareQuestionnaireResponseForHarvest({
+    questionnaireResponseItems: items.filter((item: QuestionnaireResponseItem) => isRemovableField(item.linkId)),
+    sourceQuestionnaire: questionnaire,
+    options: { filterByEnableWhen: true },
+  });
+  const visibleRemovableLinkIds = new Set(visibleRemovableFields.map((item: QuestionnaireResponseItem) => item.linkId));
+
+  return items.filter(
+    (item: QuestionnaireResponseItem) => !isRemovableField(item.linkId) || visibleRemovableLinkIds.has(item.linkId)
+  );
+};
+
 export const itemContainsAnyAnswer = (item: QuestionnaireResponseItem): boolean => {
-  if (item.answer) {
+  if (item.answer !== undefined) {
+    // Empty answer array [] is a valid answer for removable fields that were explicitly cleared
+    if (isFieldExplicitlyCleared(item)) {
+      return true;
+    }
     return item.answer.some((answer) => {
       return Object.values(answer).some((val) => {
         return val !== undefined;
@@ -664,11 +871,10 @@ export const pruneEmptySections = (qr: QuestionnaireResponse): QuestionnaireResp
 };
 
 export function isNonPaperworkQuestionnaireResponse<T extends FhirResource>(resource: T): boolean {
-  return (
-    resource.resourceType === 'QuestionnaireResponse' &&
-    !resource.questionnaire?.includes('https://ottehr.com/FHIR/Questionnaire/intake-paperwork-inperson') &&
-    !resource.questionnaire?.includes('https://ottehr.com/FHIR/Questionnaire/intake-paperwork-virtual')
-  );
+  // A QuestionnaireResponse is "paperwork" when it is the intake paperwork response — recognized by the
+  // INTAKE_PAPERWORK_QR_TAG meta.tag and is set at creation when the QR is created in tandem with the appointment
+  // Everything else that is a QuestionnaireResponse is non-paperwork.
+  return resource.resourceType === 'QuestionnaireResponse' && !isIntakePaperworkQuestionnaireResponse(resource);
 }
 
 export const getPaperworkResources = async (
@@ -739,4 +945,24 @@ export const getPaperworkResources = async (
     schedule,
     location,
   };
+};
+
+export const getRequestedInsurancePriorityChanges = (items: QuestionnaireResponseItem[]): InsurancePriorityChanges => {
+  const flattenedItems = flattenIntakeQuestionnaireItems(
+    items as IntakeQuestionnaireItem[]
+  ) as QuestionnaireResponseItem[];
+
+  const getPriority = (linkId: string): string | undefined =>
+    flattenedItems.find((item) => item.linkId === linkId)?.answer?.[0]?.valueString;
+
+  return {
+    primaryBecameSecondary: getPriority('insurance-priority') === 'Secondary',
+    secondaryBecamePrimary: getPriority('insurance-priority-2') === 'Primary',
+  };
+};
+
+export const hasInsurancePriorityChange = (items: QuestionnaireResponseItem[]): boolean => {
+  const { primaryBecameSecondary, secondaryBecamePrimary } = getRequestedInsurancePriorityChanges(items);
+
+  return primaryBecameSecondary || secondaryBecamePrimary;
 };

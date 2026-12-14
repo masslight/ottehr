@@ -1,46 +1,48 @@
 import Oystehr from '@oystehr/sdk';
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { FHIR_EXTENSION, getSecret, isTelemedAppointment, SecretsKeys } from 'utils';
-import { createOystehrClient, getAuth0Token, topLevelCatch, wrapHandler, ZambdaInput } from '../../../shared';
+import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 import { AuditableZambdaEndpoints, createAuditEvent } from '../../../shared/userAuditLog';
 import { SubmitPaperworkEffectInput, validateSubmitInputs } from '../validateRequestParameters';
+import { handleReviewTaskAndPdf } from './taskPdfHandler';
 
 // Lifting the token out of the handler function allows it to persist across warm lambda invocations.
 export let token: string;
 
 export const index = wrapHandler('submit-paperwork', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  try {
-    const secrets = input.secrets;
-    if (!token) {
-      console.log('getting token');
-      token = await getAuth0Token(secrets);
-    } else {
-      console.log('already have token');
-    }
-
-    const oystehr = createOystehrClient(token, secrets);
-
-    const effectInput = await validateSubmitInputs(input, oystehr);
-
-    console.log('effect input', JSON.stringify(effectInput));
-
-    const qr = await performEffect(effectInput, oystehr);
-
-    return {
-      statusCode: 200,
-      body: JSON.stringify(qr),
-    };
-  } catch (error: any) {
-    const ENVIRONMENT = getSecret(SecretsKeys.ENVIRONMENT, input.secrets);
-    return topLevelCatch('submit-paperwork', error, ENVIRONMENT);
+  const secrets = input.secrets;
+  if (!token) {
+    console.log('getting token');
+    token = await getAuth0Token(secrets);
+  } else {
+    console.log('already have token');
   }
+
+  const oystehr = createClinicalOystehrClient(token, secrets);
+
+  const effectInput = await validateSubmitInputs(input, oystehr);
+
+  const qr = await performEffect(effectInput, oystehr, token);
+
+  return {
+    statusCode: 200,
+    body: JSON.stringify(qr),
+  };
 });
 
-const performEffect = async (input: SubmitPaperworkEffectInput, oystehr: Oystehr): Promise<QuestionnaireResponse> => {
-  const { updatedAnswers, questionnaireResponseId, ipAddress, secrets, currentQRStatus, appointmentId } = input;
+const performEffect = async (
+  input: SubmitPaperworkEffectInput,
+  oystehr: Oystehr,
+  token: string
+): Promise<QuestionnaireResponse> => {
+  const { updatedAnswers, questionnaireResponseId, secrets, currentQRStatus, appointmentId, createReviewTaskAndPdf } =
+    input;
 
   let newStatus = 'completed';
   if (currentQRStatus === 'completed' || currentQRStatus === 'amended') {
@@ -66,16 +68,6 @@ const performEffect = async (input: SubmitPaperworkEffectInput, oystehr: Oystehr
           op: 'add',
           path: '/authored',
           value: DateTime.now().toISO(),
-        },
-        {
-          op: 'add',
-          path: '/extension',
-          value: [
-            {
-              ...FHIR_EXTENSION.Paperwork.submitterIP,
-              valueString: ipAddress,
-            },
-          ],
         },
       ],
     });
@@ -124,5 +116,11 @@ const performEffect = async (input: SubmitPaperworkEffectInput, oystehr: Oystehr
     console.log('error writing audit event', JSON.stringify(e, null, 2));
     captureException(e);
   }
+
+  if (createReviewTaskAndPdf) {
+    console.log('entering createReviewTaskAndPdf');
+    await handleReviewTaskAndPdf({ questionnaireResponse: patchedPaperwork, oystehr, secrets, oystehrToken: token });
+  }
+
   return patchedPaperwork;
 };

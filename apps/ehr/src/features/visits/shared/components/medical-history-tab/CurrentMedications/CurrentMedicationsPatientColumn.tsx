@@ -3,10 +3,23 @@ import { FC } from 'react';
 import { PatientSideListSkeleton } from 'src/components/PatientSideListSkeleton';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import AiSuggestion from 'src/features/visits/in-person/components/AiSuggestion';
-import { AiObservationField, getQuestionnaireResponseByLinkId, ObservationTextFieldDTO } from 'utils';
-import { useAppointmentData, useChartData } from '../../../stores/appointment/appointment.store';
+import { getQuestionnaireResponseByLinkId } from 'utils/lib/helpers/paperwork/paperwork-response';
+import { AiObservationField } from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { MedicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { ObservationTextFieldDTO } from 'utils/lib/types/data/screening-questions/types';
+import { useChartData } from '../../../hooks/useChartData';
+import { useAppointmentData } from '../../../stores/appointment/appointment.store';
+import { ExternalMedicationSelection, ExternalRxSuggestions } from './ExternalRxSuggestions';
 
-export const CurrentMedicationsPatientColumn: FC = () => {
+interface CurrentMedicationsPatientColumnProps {
+  chartedMedications?: MedicationDTO[];
+  onSelectMedication?: (selection: ExternalMedicationSelection) => void;
+}
+
+export const CurrentMedicationsPatientColumn: FC<CurrentMedicationsPatientColumnProps> = ({
+  chartedMedications = [],
+  onSelectMedication,
+}) => {
   const theme = useTheme();
   const { questionnaireResponse, isAppointmentLoading } = useAppointmentData();
   const { chartData } = useChartData();
@@ -45,6 +58,8 @@ export const CurrentMedicationsPatientColumn: FC = () => {
           <AiSuggestion title={'Medications'} chartData={chartData} content={aiMedicationsHistory} />
         </>
       )}
+      <hr style={{ border: '0.5px solid #DFE5E9', margin: '0 -16px 0 -16px' }} />
+      <ExternalRxSuggestions chartedMedications={chartedMedications} onSelectMedication={onSelectMedication} />
     </Box>
   );
 };

@@ -1,35 +1,24 @@
-import { CircularProgress, Stack } from '@mui/material';
+import { Stack } from '@mui/material';
 import { FC } from 'react';
-import { AccordionCard } from 'src/components/AccordionCard';
-import { useExamObservations } from 'src/features/visits/telemed/hooks/useExamObservations';
-import { examConfig } from 'utils';
 import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
-import { useAppFlags } from '../../stores/contexts/useAppFlags';
-import { ExaminationContainer } from '../review-tab/components/ExaminationContainer';
-import { ExamTable } from './ExamTable';
+import { useExamObservationsInitializationStore } from '../../stores/appointment/exam-observations.store';
+import { PageTitle } from '../PageTitle';
+import { ClearExamButton } from './ClearExamButton';
+import { ExamBody } from './ExamBody';
 
 export const ExamTab: FC = () => {
+  // Read only to gate the page-title action; the rest of the screen lives in ExamBody.
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
-  const { isInPerson } = useAppFlags();
-  const { value: examObservations } = useExamObservations();
-
-  const config = examConfig[isInPerson ? 'inPerson' : 'telemed'].default.components;
+  const hasInitialData = useExamObservationsInitializationStore((state) => state.hasInitialData);
 
   return (
     <Stack direction="column" gap={1}>
-      {examObservations.length === 0 ? (
-        <Stack direction="row" justifyContent="center">
-          <CircularProgress />
-        </Stack>
-      ) : isReadOnly ? (
-        <AccordionCard>
-          <Stack p={2}>
-            <ExaminationContainer examConfig={config} />
-          </Stack>
-        </AccordionCard>
-      ) : (
-        <ExamTable examConfig={config} />
-      )}
+      <PageTitle
+        label="Exam"
+        showIntakeNotesButton={false}
+        actions={hasInitialData && !isReadOnly ? <ClearExamButton /> : undefined}
+      />
+      <ExamBody />
     </Stack>
   );
 };

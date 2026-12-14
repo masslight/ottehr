@@ -1,11 +1,11 @@
+import type Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { getExternalLabOrdersUrl } from 'src/features/visits/in-person/routing/helpers';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { getExternalLabOrdersUrl, withEncounterIdParam } from 'src/features/visits/in-person/routing/helpers';
+import { DEFAULT_LABS_ITEMS_PER_PAGE, EMPTY_PAGINATION } from 'utils/lib/types/data/labs/labs.constants';
 import {
-  DEFAULT_LABS_ITEMS_PER_PAGE,
   DeleteLabOrderZambdaInput,
-  EMPTY_PAGINATION,
   ExternalLabsStatus,
   GetLabOrdersParameters,
   LabOrderDTO,
@@ -14,19 +14,20 @@ import {
   LabOrdersSearchBy,
   PaginatedResponse,
   PatientLabItem,
-  PdfAttachmentDTO,
   ReflexLabDTO,
   SpecimenDateChangedParameters,
   TaskReviewedParameters,
-  tryFormatDateToISO,
-} from 'utils';
+} from 'utils/lib/types/data/labs/labs.types';
+import { tryFormatDateToISO } from 'utils/lib/utils/date';
 import { deleteLabOrder, getExternalLabOrders, updateLabOrderResources } from '../../../../api/api';
 import { useApiClients } from '../../../../hooks/useAppClients';
 import { useDeleteCommonLabOrderDialog } from '../../../common/useDeleteCommonLabOrderDialog';
 
+type OystehrSdkError = Oystehr.OystehrSdkError;
+
 interface UsePatientLabOrdersResult<SearchBy extends LabOrdersSearchBy> {
   labOrders: LabOrderDTO<SearchBy>[];
-  drDrivenResults: (ReflexLabDTO | PdfAttachmentDTO)[];
+  drDrivenResults: ReflexLabDTO[];
   loading: boolean;
   error: Error | null;
   totalPages: number;
@@ -40,13 +41,15 @@ interface UsePatientLabOrdersResult<SearchBy extends LabOrdersSearchBy> {
   visitDateFilter: DateTime | null;
   fetchLabOrders: (params: GetLabOrdersParameters) => Promise<void>;
   showPagination: boolean;
-  deleteLabOrder: (params: DeleteLabOrderZambdaInput) => Promise<boolean>;
+  deleteLabOrder: (params: DeleteLabOrderZambdaInput) => Promise<{ success: boolean; errorMsg?: string }>;
   showDeleteLabOrderDialog: ({
     serviceRequestId,
     testItemName,
+    testItemStatus,
   }: {
     serviceRequestId: string;
     testItemName: string;
+    testItemStatus: ExternalLabsStatus;
   }) => void;
   DeleteOrderDialog: ReactElement | null;
   markTaskAsReviewed: (parameters: TaskReviewedParameters & { appointmentId?: string }) => Promise<void>;
@@ -57,15 +60,19 @@ interface UsePatientLabOrdersResult<SearchBy extends LabOrdersSearchBy> {
 }
 
 export const usePatientLabOrders = <SearchBy extends LabOrdersSearchBy>(
-  _searchBy: SearchBy
+  _searchBy: SearchBy,
+  refreshKey?: number
 ): UsePatientLabOrdersResult<SearchBy> => {
   const { oystehrZambda } = useApiClients();
   const navigate = useNavigate();
+  const { id: appointmentIdFromUrl } = useParams();
+  const [urlSearchParams] = useSearchParams();
+  const encounterIdParam = urlSearchParams.get('encounterId');
   const [labOrders, setLabOrders] = useState<LabOrderDTO<SearchBy>[]>([]);
   const [groupedLabOrdersForChartTable, setGroupedLabOrdersForChartTable] = useState<
     LabOrderListPageDTOGrouped | undefined
   >(undefined);
-  const [drDrivenResults, setDrDrivenResults] = useState<(ReflexLabDTO | PdfAttachmentDTO)[]>([]);
+  const [drDrivenResults, setDrDrivenResults] = useState<ReflexLabDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [totalPages, setTotalPages] = useState(1);
@@ -197,23 +204,22 @@ export const usePatientLabOrders = <SearchBy extends LabOrdersSearchBy>(
     } else {
       console.error('searchParams are not valid', searchParams);
     }
-  }, [fetchLabOrders, page, memoizedSearchBy]);
+  }, [fetchLabOrders, page, memoizedSearchBy, refreshKey]);
 
   const handleDeleteLabOrder = useCallback(
-    async ({ serviceRequestId }: DeleteLabOrderZambdaInput): Promise<boolean> => {
+    async ({ serviceRequestId }: DeleteLabOrderZambdaInput): Promise<{ success: boolean; errorMsg?: string }> => {
       if (!serviceRequestId) {
         console.error('Cannot delete lab order: Missing service request ID');
         setError(new Error('Missing service request ID'));
-        return false;
+        return { success: false };
       }
 
       if (!oystehrZambda) {
         console.error('Cannot delete lab order: API client is not available');
         setError(new Error('API client is not available'));
-        return false;
+        return { success: false };
       }
 
-      setLoading(true);
       setError(null);
 
       try {
@@ -225,18 +231,15 @@ export const usePatientLabOrders = <SearchBy extends LabOrdersSearchBy>(
 
         setSearchParams({ pageNumber: 1 });
 
-        return true;
+        return { success: true };
       } catch (err) {
-        console.error('Error deleting external lab order:', err);
+        console.log('error deleting inhouse lab: ', err);
+        const oystehrError = err as OystehrSdkError;
+        let errorMsg: string | undefined;
 
-        const errorObj =
-          err instanceof Error ? err : new Error(typeof err === 'string' ? err : 'Failed to delete lab order');
+        if (oystehrError.code !== 500 && oystehrError.message) errorMsg = oystehrError.message;
 
-        setError(errorObj);
-
-        return false;
-      } finally {
-        setLoading(false);
+        return { success: false, errorMsg };
       }
     },
     [oystehrZambda, setSearchParams]
@@ -275,9 +278,13 @@ export const usePatientLabOrders = <SearchBy extends LabOrdersSearchBy>(
 
       await updateLabOrderResources(oystehrZambda, { taskId, serviceRequestId, diagnosticReportId, event: 'reviewed' });
       setSearchParams({ pageNumber: 1 });
-      if (appointmentId) navigate(getExternalLabOrdersUrl(appointmentId));
+
+      const targetAppointmentId = appointmentIdFromUrl || appointmentId;
+      if (targetAppointmentId) {
+        navigate(withEncounterIdParam(getExternalLabOrdersUrl(targetAppointmentId), encounterIdParam));
+      }
     },
-    [oystehrZambda, setSearchParams, navigate]
+    [oystehrZambda, setSearchParams, navigate, appointmentIdFromUrl, encounterIdParam]
   );
 
   const saveSpecimenDate = useCallback(
@@ -330,7 +337,7 @@ export const usePatientLabOrders = <SearchBy extends LabOrdersSearchBy>(
 
 const groupLabOrderListPageDTOs = (
   labOrders: LabOrderListPageDTO[],
-  drDrivenResults: (ReflexLabDTO | PdfAttachmentDTO)[]
+  drDrivenResults: ReflexLabDTO[]
 ): LabOrderListPageDTOGrouped | undefined => {
   if (!labOrders.length) return;
 
@@ -340,12 +347,10 @@ const groupLabOrderListPageDTOs = (
     ExternalLabsStatus.prelim,
     ExternalLabsStatus.reviewed,
     ExternalLabsStatus.corrected,
+    ExternalLabsStatus['cancelled by lab'], // we want to treat these as though they already have results from a display perspective
   ]);
 
-  const addToGroup = (
-    item: LabOrderListPageDTO | ReflexLabDTO | PdfAttachmentDTO,
-    orders: LabOrderListPageDTOGrouped
-  ): void => {
+  const addToGroup = (item: LabOrderListPageDTO | ReflexLabDTO, orders: LabOrderListPageDTOGrouped): void => {
     const requisitionNumber = item.orderNumber;
 
     if (!requisitionNumber) {
@@ -361,9 +366,21 @@ const groupLabOrderListPageDTOs = (
       orderBundles[requisitionNumber].orders.push(item);
     } else {
       const bundleName = `${item.fillerLab}${item.isPSC ? ' PSC' : ''}`;
-      orderBundles[requisitionNumber] = { bundleName, abnPdfUrl: undefined, orders: [item] };
+      orderBundles[requisitionNumber] = {
+        bundleName,
+        bundleNote: undefined,
+        abnPdfUrl: undefined,
+        orderPdfUrl: undefined,
+        orders: [item],
+      };
       if ('abnPdfUrl' in item) {
         orderBundles[requisitionNumber].abnPdfUrl = item.abnPdfUrl;
+      }
+      if ('orderPdfUrl' in item) {
+        orderBundles[requisitionNumber].orderPdfUrl = item.orderPdfUrl;
+      }
+      if ('orderLevelNoteByUser' in item) {
+        orderBundles[requisitionNumber].bundleNote = item.orderLevelNoteByUser;
       }
     }
   };

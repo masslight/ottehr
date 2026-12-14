@@ -1,98 +1,98 @@
-import { FC } from 'react';
-import { useFormContext } from 'react-hook-form';
-import { FormSelect, FormTextField } from 'src/components/form';
-import { BasicDatePicker } from 'src/components/form/DatePicker';
-import { Row, Section } from 'src/components/layout';
-import { FormFields, PRONOUN_OPTIONS, SEX_OPTIONS } from 'src/constants';
-import { dataTestIds } from 'src/constants/data-test-ids';
-import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils';
+import { DateTime } from 'luxon';
+import { FC, Fragment, ReactNode, useMemo } from 'react';
+import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import { InsuranceCardAiSuggestionRow } from './InsuranceCardAiSuggestionRow';
+import PatientRecordFormField from './PatientRecordFormField';
+import PatientRecordFormSection, { usePatientRecordFormSection } from './PatientRecordFormSection';
+import { SectionSaveButton } from './SectionSaveButton';
+import { CardFieldSuggestion } from './useInsuranceCardExtraction';
+import { buildPhotoIdOptionSuggestion, usePhotoIdExtraction } from './usePhotoIdExtraction';
 
-const { patientSummary } = FormFields;
+const { patientSummary } = PATIENT_RECORD_CONFIG.FormFields;
+const FIELD_KEYS = Object.values(patientSummary.items).map((item) => item.key);
 
-export const AboutPatientContainer: FC<{ isLoading: boolean }> = ({ isLoading }) => {
-  const { control } = useFormContext();
+interface AboutPatientContainerProps {
+  isLoading: boolean;
+  patientId?: string;
+  encounterId?: string;
+  /**
+   * Optional content rendered at the top of the section body (e.g. the visit page's Photo ID front/back cards). Omitted on the standalone
+   * patient-info page.
+   */
+  headerSlot?: ReactNode;
+}
 
+export const AboutPatientContainer: FC<AboutPatientContainerProps> = ({
+  isLoading,
+  patientId,
+  encounterId,
+  headerSlot,
+}) => {
+  const { hiddenFields, requiredFields } = usePatientRecordFormSection({
+    formSection: patientSummary,
+  });
+
+  // Photo-ID OCR suggestions. The extraction is stored on the photo-ID front DocumentReference
+  // by the extract-photo-id zambda; this only reads it. Keyed by form field key so each row
+  // mounts directly under the field it suggests for.
+  const { fields: photoIdFields } = usePhotoIdExtraction(patientId);
+  const photoIdSuggestions = useMemo(() => {
+    const suggestions: Record<string, CardFieldSuggestion> = {};
+    if (!photoIdFields) return suggestions;
+    const addTextSuggestion = (item: { key: string } | undefined, value: string | null): void => {
+      if (item && value) suggestions[item.key] = { display: value, formValue: value, comparable: value };
+    };
+    addTextSuggestion(patientSummary.items.firstName, photoIdFields.firstName);
+    addTextSuggestion(patientSummary.items.middleName, photoIdFields.middleName);
+    addTextSuggestion(patientSummary.items.lastName, photoIdFields.lastName);
+    addTextSuggestion(patientSummary.items.suffix, photoIdFields.suffix);
+    // The field stores/compares YYYY-MM-DD (the extraction's format, matching FHIR birthDate), but
+    // the chip should read like the date picker does — display-only, MM/dd/yyyy.
+    const birthDateItem = patientSummary.items.birthDate;
+    if (birthDateItem && photoIdFields.dateOfBirth) {
+      const parsedDob = DateTime.fromISO(photoIdFields.dateOfBirth);
+      suggestions[birthDateItem.key] = {
+        display: parsedDob.isValid ? parsedDob.toFormat('MM/dd/yyyy') : photoIdFields.dateOfBirth,
+        formValue: photoIdFields.dateOfBirth,
+        comparable: photoIdFields.dateOfBirth,
+      };
+    }
+    const birthSexItem = patientSummary.items.birthSex;
+    const sexSuggestion = buildPhotoIdOptionSuggestion(
+      photoIdFields.sex,
+      birthSexItem && 'options' in birthSexItem ? birthSexItem.options : undefined
+    );
+    if (birthSexItem && sexSuggestion) suggestions[birthSexItem.key] = sexSuggestion;
+    return suggestions;
+  }, [photoIdFields]);
+
+  const saveButton = <SectionSaveButton fieldKeys={FIELD_KEYS} patientId={patientId} encounterId={encounterId} />;
   return (
-    <Section title="Patient information">
-      <Row label="Last name" inputId={patientSummary.lastName.key} required>
-        <FormTextField
-          name={patientSummary.lastName.key}
-          control={control}
-          disabled={isLoading}
-          rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-          id={patientSummary.lastName.key}
-          data-testid={dataTestIds.patientInformationContainer.patientLastName}
-        />
-      </Row>
-      <Row label="First name" inputId={patientSummary.firstName.key} required>
-        <FormTextField
-          name={patientSummary.firstName.key}
-          control={control}
-          disabled={isLoading}
-          rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-          id={patientSummary.firstName.key}
-          data-testid={dataTestIds.patientInformationContainer.patientFirstName}
-        />
-      </Row>
-      <Row label="Middle name" inputId={patientSummary.middleName.key}>
-        <FormTextField
-          name={patientSummary.middleName.key}
-          control={control}
-          disabled={isLoading}
-          id={patientSummary.middleName.key}
-          data-testid={dataTestIds.patientInformationContainer.patientMiddleName}
-        />
-      </Row>
-      <Row label="Suffix" inputId={patientSummary.suffix.key}>
-        <FormTextField
-          name={patientSummary.suffix.key}
-          control={control}
-          disabled={isLoading}
-          id={patientSummary.suffix.key}
-          data-testid={dataTestIds.patientInformationContainer.patientSuffix}
-        />
-      </Row>
-      <Row label="Preferred name" inputId={patientSummary.preferredName.key}>
-        <FormTextField
-          name={patientSummary.preferredName.key}
-          control={control}
-          disabled={isLoading}
-          id={patientSummary.preferredName.key}
-          data-testid={dataTestIds.patientInformationContainer.patientPreferredName}
-        />
-      </Row>
-      <Row label="Date of birth" inputId={patientSummary.birthDate.key} required>
-        <BasicDatePicker
-          id={patientSummary.birthDate.key}
-          name={patientSummary.birthDate.key}
-          control={control}
-          disabled={isLoading}
-          rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
-          dataTestId={dataTestIds.patientInformationContainer.patientDateOfBirth}
-          component="Field"
-        />
-      </Row>
-      <Row label="Preferred pronouns">
-        <FormSelect
-          name={patientSummary.pronouns.key}
-          control={control}
-          options={PRONOUN_OPTIONS}
-          disabled={isLoading}
-          data-testid={dataTestIds.patientInformationContainer.patientPreferredPronouns}
-        />
-      </Row>
-      <Row label="Birth sex" required>
-        <FormSelect
-          name={patientSummary.birthSex.key}
-          control={control}
-          disabled={isLoading}
-          options={SEX_OPTIONS}
-          rules={{
-            required: REQUIRED_FIELD_ERROR_MESSAGE,
-          }}
-          data-testid={dataTestIds.patientInformationContainer.patientBirthSex}
-        />
-      </Row>
-    </Section>
+    <PatientRecordFormSection formSection={patientSummary} titleWidget={saveButton}>
+      <>
+        {headerSlot}
+        {Object.values(patientSummary.items).map((item) => {
+          const suggestion = hiddenFields.includes(item.key) ? undefined : photoIdSuggestions[item.key];
+          return (
+            <Fragment key={item.key}>
+              <PatientRecordFormField
+                item={item}
+                hiddenFormFields={hiddenFields}
+                requiredFormFields={requiredFields}
+                isLoading={isLoading}
+              />
+              {suggestion && (
+                <InsuranceCardAiSuggestionRow
+                  fieldKey={item.key}
+                  suggestedDisplay={suggestion.display}
+                  suggestedFormValue={suggestion.formValue}
+                  suggestedComparable={suggestion.comparable}
+                />
+              )}
+            </Fragment>
+          );
+        })}
+      </>
+    </PatientRecordFormSection>
   );
 };

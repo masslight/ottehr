@@ -1,42 +1,50 @@
 import {
   ErxConnectPractitionerParams,
   ErxEnrollPractitionerParams,
+  ErxGetMedicationResponse,
   ErxSearchAllergensResponse,
   ErxSearchMedicationsResponse,
 } from '@oystehr/sdk';
 import { keepPreviousData, useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
-import {
-  Appointment,
-  Bundle,
-  Coding,
-  Encounter,
-  FhirResource,
-  InsurancePlan,
-  Medication,
-  Patient,
-  RelatedPerson,
-} from 'fhir/r4b';
+import { Bundle, Coding, Encounter, FhirResource, InsurancePlan, Medication, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { useEffect } from 'react';
-import { icd10Search } from 'src/api/api';
-import { CHAT_REFETCH_INTERVAL, QUERY_STALE_TIME } from 'src/constants';
+import { useCallback, useEffect, useRef } from 'react';
+import { getPatientInstructionQuickPicks } from 'src/api/api';
+import { QUERY_STALE_TIME } from 'src/constants';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
-import { extractReviewAndSignAppointmentData } from 'src/features/visits/telemed/utils/appointments';
+import { isErxPermissionDeniedError } from 'src/features/visits/shared/utils/erxErrors';
+import { useGetErxConfigQuery } from 'src/features/visits/telemed/hooks/useGetErxConfig';
 import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
+import { getMedicationInventoryConfig } from 'utils/lib/fhir/medication-inventory';
+import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
+import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
+import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
+import { AISuggestionNotesInput } from 'utils/lib/types/api/ai-suggestions-notes';
+import { BillingSuggestionInput, CommunicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { Icd10SearchRequestParams, Icd10SearchResponse } from 'utils/lib/types/api/icd-10-search/icd-10-search.types';
+import { CPTSearchRequestParams, IcdSearchResponse } from 'utils/lib/types/api/icd-search/icd-search.types';
 import {
-  APIError,
-  APIErrorCode,
-  CancelMatchUnsolicitedResultTask,
-  CPTCodeDTO,
-  createSmsModel,
-  DiagnosisDTO,
-  filterResources,
-  FinalizeUnsolicitedResultMatch,
-  GetCreateLabOrderResources,
+  INVENTORY_MEDICATION_TYPE_CODE,
+  MEDICATION_IDENTIFIER_NAME_SYSTEM,
+} from 'utils/lib/types/api/medication-administration.constants';
+import {
   GetMedicationOrdersInput,
   GetMedicationOrdersResponse,
+  UpdateMedicationOrderInput,
+} from 'utils/lib/types/api/medication-administration.types';
+import { InstructionType } from 'utils/lib/types/api/patient-instructions/patient-instructions.types';
+import { PromiseReturnType } from 'utils/lib/types/common';
+import { MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM } from 'utils/lib/types/constants';
+import {
+  GetCreateInHouseLabOrderResourcesInput,
+  GetCreateInHouseLabOrderResourcesOutput,
+} from 'utils/lib/types/data/in-house/in-house.types';
+import {
+  CancelMatchUnsolicitedResultTask,
+  FinalizeUnsolicitedResultMatch,
+  GetCreateLabOrderResources,
   GetUnsolicitedResultsDetailInput,
   GetUnsolicitedResultsDetailOutput,
   GetUnsolicitedResultsIconStatusInput,
@@ -49,71 +57,13 @@ import {
   GetUnsolicitedResultsRelatedRequestsOutput,
   GetUnsolicitedResultsTasksInput,
   GetUnsolicitedResultsTasksOutput,
-  Icd10SearchRequestParams,
-  Icd10SearchResponse,
-  IcdSearchRequestParams,
-  IcdSearchResponse,
-  InstructionType,
-  INVENTORY_MEDICATION_TYPE_CODE,
   LabOrderResourcesRes,
-  MEDICATION_IDENTIFIER_NAME_SYSTEM,
-  MeetingData,
-  ProcedureDetail,
-  PromiseReturnType,
-  relatedPersonAndCommunicationMaps,
-  ReviewAndSignData,
-  TelemedAppointmentInformation,
-  UpdateMedicationOrderInput,
-  useErrorQuery,
-  useSuccessQuery,
-} from 'utils';
+} from 'utils/lib/types/data/labs/labs.types';
+import { MeetingData } from 'utils/lib/types/data/telemed/join-call.types';
+import { APIError } from 'utils/lib/types/errors';
 import { OystehrTelemedAPIClient } from '../../api/oystehrApi';
 import { useOystehrAPIClient } from '../../hooks/useOystehrAPIClient';
 import { useAppointmentData } from './appointment.store';
-
-export const useGetReviewAndSignData = (
-  {
-    appointmentId,
-    runImmediately,
-  }: {
-    appointmentId: string | undefined;
-    runImmediately: boolean;
-  },
-  onSuccess: (data: ReviewAndSignData | undefined) => void
-): UseQueryResult<(Appointment | Encounter)[], Error> => {
-  const { oystehr } = useApiClients();
-
-  const queryResult = useQuery({
-    queryKey: ['telemed-appointment-review-and-sign', { appointmentId }],
-
-    queryFn: async () => {
-      if (oystehr && appointmentId) {
-        return (
-          await oystehr.fhir.search<Appointment | Encounter>({
-            resourceType: 'Appointment',
-            params: [
-              { name: '_id', value: appointmentId },
-              { name: '_revinclude:iterate', value: 'Encounter:appointment' },
-            ],
-          })
-        ).unbundle();
-      }
-      throw new Error('Oystehr client not defined or appointmentId not provided');
-    },
-
-    enabled: runImmediately,
-  });
-
-  useSuccessQuery(queryResult.data, (data) => {
-    if (!data || !onSuccess) {
-      return;
-    }
-    const reviewAndSignData = extractReviewAndSignAppointmentData(data);
-    onSuccess(reviewAndSignData);
-  });
-
-  return queryResult;
-};
 
 export const useGetDocumentReferences = (
   {
@@ -150,60 +100,6 @@ export const useGetDocumentReferences = (
   useSuccessQuery(queryResult.data, (data) => onSuccess?.(data as Bundle<FhirResource>));
 
   return queryResult;
-};
-
-export const useGetTelemedAppointmentWithSMSModel = (
-  {
-    appointmentId,
-    patientId,
-  }: {
-    appointmentId: string | undefined;
-    patientId: string | undefined;
-  },
-  onSuccess: (data: TelemedAppointmentInformation) => void
-): { data: TelemedAppointmentInformation | undefined; isFetching: boolean } => {
-  const { oystehr } = useApiClients();
-
-  const queryResult = useQuery({
-    queryKey: ['telemed-appointment-messaging', appointmentId],
-
-    queryFn: async () => {
-      if (oystehr && appointmentId) {
-        const appointmentResources = (
-          await oystehr.fhir.search<Appointment | Patient | RelatedPerson>({
-            resourceType: 'Appointment',
-            params: [
-              { name: '_id', value: appointmentId },
-              {
-                name: '_include',
-                value: 'Appointment:patient',
-              },
-              {
-                name: '_revinclude:iterate',
-                value: 'RelatedPerson:patient',
-              },
-            ],
-          })
-        ).unbundle();
-
-        const appointment = filterResources(appointmentResources, 'Appointment')[0];
-
-        const allRelatedPersonMaps = await relatedPersonAndCommunicationMaps(oystehr, appointmentResources);
-
-        const smsModel = createSmsModel(patientId!, allRelatedPersonMaps);
-
-        return { ...appointment, smsModel };
-      }
-      throw new Error('fhir client is not defined or appointmentId and patientId are not provided');
-    },
-
-    refetchInterval: CHAT_REFETCH_INTERVAL,
-    enabled: !!oystehr && !!appointmentId,
-  });
-
-  useSuccessQuery(queryResult.data, (data) => onSuccess?.(data as unknown as TelemedAppointmentInformation));
-
-  return queryResult as unknown as { data: TelemedAppointmentInformation | undefined; isFetching: boolean };
 };
 
 export const useGetMeetingData = (
@@ -252,6 +148,12 @@ export const useGetMeetingData = (
 
 export type ExtractObjectType<T> = T extends (infer U)[] ? U : never;
 
+// The medication/allergen lookups are served by the eRx drug reference database, which not every role can
+// read. A 403 there is a role misconfiguration, not a transient failure, so say so rather than telling the
+// user to try again.
+export const MEDICATION_DATABASE_FORBIDDEN_MESSAGE =
+  'Your role does not have access to the medication database. Please contact an administrator.';
+
 export const useGetMedicationsSearch = (
   medicationSearchTerm: string
 ): UseQueryResult<ErxSearchMedicationsResponse, Error> => {
@@ -270,13 +172,56 @@ export const useGetMedicationsSearch = (
     enabled: Boolean(medicationSearchTerm),
     placeholderData: keepPreviousData,
     staleTime: QUERY_STALE_TIME,
+    // A role without eRx access will be denied every time — retrying just multiplies the 403s.
+    retry: (failureCount, error) => !isErxPermissionDeniedError(error) && failureCount < 3,
   });
 
   useEffect(() => {
     if (queryResult.error) {
-      enqueueSnackbar('An error occurred during the search. Please try again in a moment', {
-        variant: 'error',
-      });
+      enqueueSnackbar(
+        isErxPermissionDeniedError(queryResult.error)
+          ? MEDICATION_DATABASE_FORBIDDEN_MESSAGE
+          : 'An error occurred during the search. Please try again in a moment',
+        {
+          variant: 'error',
+        }
+      );
+    }
+  }, [queryResult.error]);
+
+  return queryResult;
+};
+
+export const useGetMedicationDetails = (medicationId: number): UseQueryResult<ErxGetMedicationResponse, Error> => {
+  const { oystehr } = useApiClients();
+
+  const queryResult = useQuery({
+    queryKey: ['medication-details', medicationId],
+
+    queryFn: async () => {
+      if (oystehr) {
+        return oystehr.erx.getMedication({ drugId: medicationId });
+      }
+      throw new Error('api client not defined');
+    },
+
+    enabled: Boolean(medicationId),
+    placeholderData: keepPreviousData,
+    staleTime: QUERY_STALE_TIME,
+    // A role without eRx access will be denied every time — retrying just multiplies the 403s.
+    retry: (failureCount, error) => !isErxPermissionDeniedError(error) && failureCount < 3,
+  });
+
+  useEffect(() => {
+    if (queryResult.error) {
+      enqueueSnackbar(
+        isErxPermissionDeniedError(queryResult.error)
+          ? MEDICATION_DATABASE_FORBIDDEN_MESSAGE
+          : `An error occurred during looking up medication details: ${queryResult.error.message}`,
+        {
+          variant: 'error',
+        }
+      );
     }
   }, [queryResult.error]);
 
@@ -316,6 +261,7 @@ export const useGetAllergiesSearch = (
 
 export const useGetCreateExternalLabResources = ({
   patientId,
+  encounterId,
   search,
   labOrgIdsString,
 }: GetCreateLabOrderResources): UseQueryResult<LabOrderResourcesRes | null, Error> => {
@@ -324,7 +270,7 @@ export const useGetCreateExternalLabResources = ({
     queryKey: ['external lab resource search', patientId, search, labOrgIdsString],
 
     queryFn: async () => {
-      const res = await apiClient?.getCreateExternalLabResources({ patientId, search, labOrgIdsString });
+      const res = await apiClient?.getCreateExternalLabResources({ patientId, encounterId, search, labOrgIdsString });
       if (res) {
         return res;
       } else {
@@ -333,6 +279,28 @@ export const useGetCreateExternalLabResources = ({
     },
 
     enabled: Boolean(apiClient && (patientId || search)),
+    placeholderData: keepPreviousData,
+    staleTime: QUERY_STALE_TIME,
+  });
+};
+
+export const useGetCreateInHouseLabResources = ({
+  encounterId,
+}: GetCreateInHouseLabOrderResourcesInput): UseQueryResult<GetCreateInHouseLabOrderResourcesOutput | null, Error> => {
+  const apiClient = useOystehrAPIClient();
+  return useQuery({
+    queryKey: ['inhouse lab resource search', encounterId],
+
+    queryFn: async () => {
+      const res = await apiClient?.getCreateInHouseLabOrderResources({ encounterId });
+      if (res) {
+        return res;
+      } else {
+        return null;
+      }
+    },
+
+    enabled: Boolean(apiClient),
     placeholderData: keepPreviousData,
     staleTime: QUERY_STALE_TIME,
   });
@@ -355,7 +323,7 @@ export function useDisplayUnsolicitedResultsIcon(
       return null;
     },
 
-    enabled: Boolean(apiClient && FEATURE_FLAGS.LAB_ORDERS_ENABLED),
+    enabled: Boolean(apiClient && FEATURE_FLAGS.LAB_ORDERS_ENABLED && FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED),
     staleTime: 1000 * 15, // 15 seconds
   });
 }
@@ -377,7 +345,7 @@ export function useGetUnsolicitedResultsTasks(
       return null;
     },
 
-    enabled: Boolean(apiClient),
+    enabled: Boolean(apiClient && FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED),
   });
 }
 
@@ -512,78 +480,136 @@ export function useFinalizeUnsolicitedResultMatch(): UseMutationResult<void, Err
   });
 }
 
-export const useGetIcd10Search = ({
+export const useGetCPTHCPCSSearch = ({
   search,
-  sabs,
+  type,
   radiologyOnly,
-}: IcdSearchRequestParams): UseQueryResult<IcdSearchResponse | undefined, APIError> => {
-  const apiClient = useOystehrAPIClient();
+}: CPTSearchRequestParams): UseQueryResult<IcdSearchResponse | undefined, APIError> => {
+  const { oystehr } = useApiClients();
 
   const queryResult = useQuery({
-    queryKey: ['icd-search', search, sabs, radiologyOnly],
+    queryKey: ['hcpcs-search', type, search, radiologyOnly],
 
     queryFn: async () => {
-      return apiClient?.icdSearch({ search, sabs, radiologyOnly });
+      switch (type) {
+        case 'cpt': {
+          const terminologyResponse = await oystehr?.terminology.searchCpt({
+            query: search,
+            searchType: 'all',
+            limit: 100,
+          });
+          if (!terminologyResponse) {
+            throw new Error('could not get terminology results');
+          }
+          if (radiologyOnly) {
+            terminologyResponse.codes = terminologyResponse!.codes.filter((code) => code.code.startsWith('7'));
+          }
+          terminologyResponse.codes = terminologyResponse.codes.sort((a, b) => a.code.localeCompare(b.code));
+          return terminologyResponse;
+        }
+        case 'hcpcs': {
+          const terminologyResponse = await oystehr?.terminology.searchHcpcs({
+            query: search,
+            searchType: 'all',
+            limit: 100,
+          });
+          if (!terminologyResponse) {
+            throw new Error('could not get terminology results');
+          }
+          terminologyResponse.codes = terminologyResponse.codes.sort((a, b) => a.code.localeCompare(b.code));
+          return terminologyResponse;
+        }
+        case 'both': {
+          const [cptResponse, hcpcsResponse] = await Promise.all([
+            oystehr?.terminology.searchCpt({
+              query: search,
+              searchType: 'all',
+              limit: 100,
+            }),
+            oystehr?.terminology.searchHcpcs({
+              query: search,
+              searchType: 'all',
+              limit: 100,
+            }),
+          ]);
+          if (!cptResponse || !hcpcsResponse) {
+            throw new Error('could not get terminology results');
+          }
+          let combinedCodes = [...cptResponse.codes, ...hcpcsResponse.codes].filter(
+            (codeValues, index, self) => index === self.findIndex((t) => t.code === codeValues.code)
+          );
+
+          // Put the exact code first
+          combinedCodes = combinedCodes.sort((a, b) => {
+            const aExact = a.code.toLowerCase() === search.toLowerCase();
+            const bExact = b.code.toLowerCase() === search.toLowerCase();
+            if (aExact && !bExact) return -1;
+            if (!aExact && bExact) return 1;
+            return a.code.localeCompare(b.code);
+          });
+
+          return { codes: combinedCodes };
+        }
+      }
     },
 
-    enabled: Boolean(apiClient && search),
+    enabled: Boolean(oystehr && search),
     placeholderData: keepPreviousData,
     staleTime: QUERY_STALE_TIME,
   });
 
-  useEffect(() => {
-    if (queryResult.error && (queryResult.error as APIError)?.code !== APIErrorCode.MISSING_NLM_API_KEY_ERROR) {
-      enqueueSnackbar('An error occurred during the search. Please try again in a moment.', {
-        variant: 'error',
-      });
-    }
-  }, [queryResult.error]);
-
   return queryResult;
+};
+
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+export const useAiSuggestionNotes = () => {
+  const apiClient = useOystehrAPIClient();
+  return useMutation({
+    mutationFn: (props: AISuggestionNotesInput) => {
+      if (!apiClient) {
+        throw new Error('api client is not defined');
+      }
+      return apiClient.aiSuggestionNotes(props);
+    },
+    retry: 2,
+  });
 };
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export const useRecommendBillingSuggestions = () => {
   const apiClient = useOystehrAPIClient();
   return useMutation({
-    mutationFn: (props: { diagnoses: DiagnosisDTO[] | undefined; billing: CPTCodeDTO[] | undefined }) => {
+    mutationFn: (props: BillingSuggestionInput) => {
       if (!apiClient) {
         throw new Error('api client is not defined');
       }
       return apiClient.recommendBillingSuggestions(props);
     },
-    retry: 2,
-  });
-};
-
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-export const useRecommendBillingCodes = () => {
-  const apiClient = useOystehrAPIClient();
-  return useMutation({
-    mutationFn: (props: ProcedureDetail) => {
-      if (!apiClient) {
-        throw new Error('api client is not defined');
-      }
-      return apiClient.recommendBillingCodes(props);
-    },
-    retry: 2,
+    retry: 0,
   });
 };
 
 export const useICD10SearchNew = ({
   search,
 }: Icd10SearchRequestParams): UseQueryResult<Icd10SearchResponse | undefined, Error> => {
-  const { oystehrZambda } = useApiClients();
+  const { oystehr } = useApiClients();
 
   const queryResult = useQuery({
     queryKey: ['icd-10-search', search],
 
     queryFn: async () => {
-      if (!oystehrZambda) return undefined;
-      return icd10Search(oystehrZambda, { search });
+      if (!oystehr) return undefined;
+      const { codes } = await oystehr.terminology.searchIcd10({
+        query: search,
+        searchType: 'all',
+        includeSynonyms: true,
+        specialty: ['urgent-care'],
+        limit: 100,
+      });
+      return { codes };
     },
 
-    enabled: Boolean(oystehrZambda && search),
+    enabled: Boolean(oystehr && search),
     placeholderData: keepPreviousData,
     staleTime: QUERY_STALE_TIME,
   });
@@ -634,20 +660,29 @@ export const useGetPatientInstructions = (
   // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 ) => {
   const apiClient = useOystehrAPIClient();
+  const { oystehrZambda } = useApiClients();
 
   const queryResult = useQuery({
     queryKey: ['telemed-get-patient-instructions', type],
-
-    queryFn: () => {
-      if (apiClient) {
-        return apiClient.getPatientInstructions({
-          type,
-        });
+    queryFn: async () => {
+      if (!apiClient) {
+        throw new Error('api client not defined');
       }
-      throw new Error('api client not defined');
+      if (!oystehrZambda) {
+        throw new Error('oystehrZambda not defined');
+      }
+      if (type === 'provider') {
+        return apiClient.getPatientInstructions({ type });
+      }
+      const quickPicksResponse = await getPatientInstructionQuickPicks(oystehrZambda);
+      return quickPicksResponse.quickPicks.map<CommunicationDTO>((quickPick) => {
+        return {
+          title: quickPick.name,
+          text: quickPick.text,
+        };
+      });
     },
-
-    enabled: !!apiClient,
+    enabled: !!apiClient && !!oystehrZambda,
   });
 
   useSuccessQuery(queryResult.data, onSuccess);
@@ -660,7 +695,7 @@ export const useSavePatientInstruction = () => {
   const apiClient = useOystehrAPIClient();
 
   return useMutation({
-    mutationFn: (instruction: { text: string }) => {
+    mutationFn: (instruction: { text?: string; title?: string }) => {
       if (apiClient) {
         return apiClient.savePatientInstruction(instruction);
       }
@@ -684,12 +719,12 @@ export const useDeletePatientInstruction = (): UseMutationResult<void, Error, { 
 
 export const useSyncERXPatient = ({
   patient,
-  encounterId,
+  encounter,
   enabled,
   onError,
 }: {
   patient: Patient;
-  encounterId: string;
+  encounter: Encounter;
   enabled: boolean;
   onError: (err: any) => void;
   // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -703,13 +738,13 @@ export const useSyncERXPatient = ({
       if (oystehr) {
         console.log(`Start syncing patient with erx patient ${patient.id}`);
         try {
-          await oystehr.erx.syncPatient({ patientId: patient.id!, encounterId });
+          await oystehr.erx.syncPatient({ patientId: patient.id!, encounterId: encounter.id! });
           console.log('Successfully synced erx patient');
-          return true;
         } catch (err) {
           console.error('Error during syncing erx patient: ', err);
           throw err;
         }
+        return true;
       }
       throw new Error('oystehr client is not defined');
     },
@@ -724,6 +759,42 @@ export const useSyncERXPatient = ({
   useErrorQuery(queryResult.error, onError);
 
   return queryResult;
+};
+
+/**
+ * Imperative, background eRx patient sync.
+ *
+ * `triggerSync` fires a sync and returns immediately (a single sync takes several seconds, so we
+ * never block the UI). Call it on each allergy change to keep the eRx provider's list up to date.
+ */
+export const useTriggerErxPatientSync = ({
+  patient,
+  encounter,
+}: {
+  patient?: Patient;
+  encounter?: Encounter;
+}): { triggerSync: () => void } => {
+  const { oystehr } = useApiClients();
+  const { data: erxConfig } = useGetErxConfigQuery();
+
+  // Keep the latest ids/config available without re-creating triggerSync.
+  const idsRef = useRef<{ patientId?: string; encounterId?: string }>({});
+  idsRef.current = { patientId: patient?.id, encounterId: encounter?.id };
+  const isErxConfiguredRef = useRef(false);
+  isErxConfiguredRef.current = Boolean(erxConfig?.configured);
+
+  const triggerSync = useCallback(() => {
+    // Skip entirely when eRx isn't configured for the project — syncPatient would just fail.
+    if (!oystehr || !isErxConfiguredRef.current) return;
+    const { patientId, encounterId } = idsRef.current;
+    if (!patientId || !encounterId) return;
+
+    void oystehr.erx.syncPatient({ patientId, encounterId }).catch((err) => {
+      console.warn('Error syncing erx patient after allergy change: ', err);
+    });
+  }, [oystehr]);
+
+  return { triggerSync };
 };
 
 export const useConnectPractitionerToERX = ({
@@ -872,20 +943,26 @@ export const useCreateUpdateMedicationOrder = () => {
   });
 };
 
+export const GET_MEDICATION_ORDERS_QUERY_KEY = 'telemed-get-medication-orders';
+
 export const useGetMedicationOrders = (
   searchBy: GetMedicationOrdersInput['searchBy']
-): UseQueryResult<GetMedicationOrdersResponse, Error> => {
+): UseQueryResult<GetMedicationOrdersResponse | null, Error> => {
   const apiClient = useOystehrAPIClient();
 
   const encounterIdIsDefined = searchBy.field === 'encounterId' && searchBy.value;
   const encounterIdsHasLen = searchBy.field === 'encounterIds' && searchBy.value.length > 0;
 
   return useQuery({
-    queryKey: ['telemed-get-medication-orders', JSON.stringify(searchBy)],
+    queryKey: [GET_MEDICATION_ORDERS_QUERY_KEY, JSON.stringify(searchBy)],
 
-    queryFn: () => {
+    queryFn: async () => {
       if (apiClient) {
-        return apiClient.getMedicationOrders({ searchBy }) as Promise<GetMedicationOrdersResponse>;
+        if (encounterIdIsDefined || encounterIdsHasLen) {
+          return await apiClient.getMedicationOrders({ searchBy });
+        } else {
+          return null;
+        }
       }
       throw new Error('api client not defined');
     },
@@ -896,25 +973,47 @@ export const useGetMedicationOrders = (
   });
 };
 
-const emptyMedications: Record<string, string> = {};
+type MedicationListData = {
+  idToName: Record<string, string>;
+  idToMedispanCode: Record<string, string>;
+  idToNdc: Record<string, string>;
+  inventoryTrackedIds: string[];
+};
+
+const emptyMedicationListData: MedicationListData = {
+  idToName: {},
+  idToMedispanCode: {},
+  idToNdc: {},
+  inventoryTrackedIds: [],
+};
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export const useGetMedicationList = () => {
   const { oystehr } = useApiClients();
 
-  const getMedicationIdentifierNames = (data: Medication[]): Record<string, string> => {
-    return (data || []).reduce(
-      (acc, entry) => {
-        const identifier = entry.identifier?.find((id: Coding) => id.system === MEDICATION_IDENTIFIER_NAME_SYSTEM);
-
-        if (identifier?.value && entry.id) {
-          acc[entry.id] = identifier.value;
-        }
-
-        return acc;
-      },
-      {} as Record<string, string>
-    );
+  const buildMedicationListData = (data: Medication[]): MedicationListData => {
+    const idToName: Record<string, string> = {};
+    const idToMedispanCode: Record<string, string> = {};
+    const idToNdc: Record<string, string> = {};
+    const inventoryTrackedIds: string[] = [];
+    for (const entry of data || []) {
+      if (entry.id && getMedicationInventoryConfig(entry)) inventoryTrackedIds.push(entry.id);
+      const identifier = entry.identifier?.find((id: Coding) => id.system === MEDICATION_IDENTIFIER_NAME_SYSTEM);
+      if (identifier?.value && entry.id) {
+        idToName[entry.id] = identifier.value;
+      }
+      const medispanCoding = entry.code?.coding?.find(
+        (c: Coding) => c.system === MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM
+      );
+      if (medispanCoding?.code && entry.id) {
+        idToMedispanCode[entry.id] = medispanCoding.code;
+      }
+      const ndcCoding = entry.code?.coding?.find((c: Coding) => c.system === CODE_SYSTEM_NDC);
+      if (ndcCoding?.code && entry.id) {
+        idToNdc[entry.id] = ndcCoding.code;
+      }
+    }
+    return { idToName, idToMedispanCode, idToNdc, inventoryTrackedIds };
   };
 
   const queryResult = useQuery({
@@ -922,14 +1021,17 @@ export const useGetMedicationList = () => {
 
     queryFn: async () => {
       if (!oystehr) {
-        return emptyMedications;
+        return emptyMedicationListData;
       }
       const data = await oystehr.fhir.search<Medication>({
         resourceType: 'Medication',
-        params: [{ name: 'identifier', value: INVENTORY_MEDICATION_TYPE_CODE }],
+        params: [
+          { name: 'identifier', value: INVENTORY_MEDICATION_TYPE_CODE },
+          { name: 'status:not', value: 'inactive' },
+        ],
       });
 
-      return getMedicationIdentifierNames(data.unbundle());
+      return buildMedicationListData(data.unbundle());
     },
 
     placeholderData: keepPreviousData,

@@ -1,22 +1,22 @@
+import { dispositionCheckboxOptions, OTHER_SPECIALTY_TRANSFER_OPTION } from 'utils/lib/fhir/disposition';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import {
-  dispositionCheckboxOptions,
   DispositionDTO,
   DispositionFollowUpType,
   DispositionType,
-  followUpInOptions,
   NOTHING_TO_EAT_OR_DRINK_FIELD,
-  PROJECT_NAME,
-} from 'utils';
+  REFUSAL_OF_EMS_TRANSPORT_FIELD,
+} from 'utils/lib/types/api/chart-data/chart-data.types';
 
 export const dispositionFieldsPerType: { [key in DispositionType]: string[] } = {
   pcp: ['followUpIn', 'followUpType'],
   ip: ['bookVisit'],
   'ip-lab': ['labService', 'bookVisit', 'followUpType'],
-  ed: [NOTHING_TO_EAT_OR_DRINK_FIELD],
+  ed: [NOTHING_TO_EAT_OR_DRINK_FIELD, REFUSAL_OF_EMS_TRANSPORT_FIELD],
   'ip-oth': [],
   'pcp-no-type': ['followUpIn'],
   another: ['reason'],
-  specialty: ['followUpIn'],
+  specialty: ['specialty', 'followUpIn'],
 };
 
 export const DEFAULT_DISPOSITION_VALUES: DispositionFormValues = {
@@ -24,6 +24,8 @@ export const DEFAULT_DISPOSITION_VALUES: DispositionFormValues = {
   note: '',
   followUpIn: '',
   reason: '',
+  specialty: '',
+  specialtyOther: '',
   labService: [],
   virusTest: [],
   dentistry: false,
@@ -34,9 +36,13 @@ export const DEFAULT_DISPOSITION_VALUES: DispositionFormValues = {
   'lurie-ct': false,
   otherNote: '',
   [NOTHING_TO_EAT_OR_DRINK_FIELD]: false,
+  [REFUSAL_OF_EMS_TRANSPORT_FIELD]: false,
 };
 
-export type DispositionFormValues = Pick<DispositionDTO, 'type' | 'note' | typeof NOTHING_TO_EAT_OR_DRINK_FIELD> & {
+export type DispositionFormValues = Pick<
+  DispositionDTO,
+  'type' | 'note' | typeof NOTHING_TO_EAT_OR_DRINK_FIELD | typeof REFUSAL_OF_EMS_TRANSPORT_FIELD
+> & {
   [key in DispositionFollowUpType]: boolean;
 } & {
   otherNote: string;
@@ -44,12 +50,14 @@ export type DispositionFormValues = Pick<DispositionDTO, 'type' | 'note' | typeo
   labService: string[];
   virusTest: string[];
   reason: string;
+  specialty: string;
+  specialtyOther: string;
 };
 
 export const mapFormToDisposition = (values: DispositionFormValues): DispositionDTO => {
-  const disposition: DispositionDTO = { type: values.type, note: values.note || 'N/A' };
+  const disposition: DispositionDTO = { type: values.type, note: values.note.trim() || 'N/A' };
 
-  const fields = dispositionFieldsPerType[disposition.type];
+  const fields = dispositionFieldsPerType[disposition.type] ?? [];
 
   if (fields.includes('labService')) {
     disposition.labService = values.labService || [];
@@ -62,6 +70,14 @@ export const mapFormToDisposition = (values: DispositionFormValues): Disposition
 
   if (fields.includes('reason')) {
     disposition.reason = values.reason === '' ? undefined : values.reason;
+  }
+
+  if (fields.includes('specialty')) {
+    disposition.specialty = values.specialty === '' ? undefined : values.specialty;
+    disposition.specialtyOther =
+      values.specialty === OTHER_SPECIALTY_TRANSFER_OPTION && values.specialtyOther.trim() !== ''
+        ? values.specialtyOther.trim()
+        : undefined;
   }
 
   if (fields.includes('followUpType')) {
@@ -89,6 +105,10 @@ export const mapFormToDisposition = (values: DispositionFormValues): Disposition
     disposition[NOTHING_TO_EAT_OR_DRINK_FIELD] = values[NOTHING_TO_EAT_OR_DRINK_FIELD];
   }
 
+  if (fields.includes(REFUSAL_OF_EMS_TRANSPORT_FIELD)) {
+    disposition[REFUSAL_OF_EMS_TRANSPORT_FIELD] = values[REFUSAL_OF_EMS_TRANSPORT_FIELD];
+  }
+
   return disposition;
 };
 
@@ -98,7 +118,7 @@ export const mapDispositionToForm = (disposition: DispositionDTO): DispositionFo
   values.type = disposition.type;
   values.note = disposition.note === 'N/A' ? '' : disposition.note;
 
-  const fields = dispositionFieldsPerType[disposition.type];
+  const fields = dispositionFieldsPerType[disposition.type] ?? [];
 
   if (fields.includes('labService')) {
     values.labService = disposition.labService || [];
@@ -111,6 +131,11 @@ export const mapDispositionToForm = (disposition: DispositionDTO): DispositionFo
 
   if (fields.includes('reason')) {
     values.reason = disposition.reason || '';
+  }
+
+  if (fields.includes('specialty')) {
+    values.specialty = disposition.specialty || '';
+    values.specialtyOther = disposition.specialtyOther || '';
   }
 
   if (fields.includes('followUpType')) {
@@ -126,38 +151,40 @@ export const mapDispositionToForm = (disposition: DispositionDTO): DispositionFo
     values[NOTHING_TO_EAT_OR_DRINK_FIELD] = disposition[NOTHING_TO_EAT_OR_DRINK_FIELD];
   }
 
+  if (fields.includes(REFUSAL_OF_EMS_TRANSPORT_FIELD)) {
+    values[REFUSAL_OF_EMS_TRANSPORT_FIELD] = disposition[REFUSAL_OF_EMS_TRANSPORT_FIELD];
+  }
+
   return values;
 };
-
-export { followUpInOptions };
 
 export const SEND_OUT_VIRUS_TEST_LABEL = 'Send out virus test';
 
 export const labServiceOptions = [
   {
     label: 'COVID PCR',
-    note: `Based on our medical evaluation, you will undergo COVID-19 PCR testing. You will be provided with additional instructions to access your patient portal and view test results during your in-person visit at our office. The ${PROJECT_NAME} Telemedicine app is available daily beginning at 8AM to patients from birth through age 26 for all virtual urgent care needs. The Covid PCR test will be scheduled.`,
+    note: `Based on our medical evaluation, you will undergo COVID-19 PCR testing. You will be provided with additional instructions to access your patient portal and view test results during your in-person visit at our office. The ${BRANDING_CONFIG.projectName} Telemedicine app is available daily beginning at 8AM to patients from birth through age 26 for all virtual urgent care needs. The Covid PCR test will be scheduled.`,
   },
   {
     label: 'COVID Rapid Antigen only',
-    note: `Based on our medical evaluation, you will undergo a COVID-19 Rapid Antigen test. You will be provided with additional instructions to access your patient portal and view test results during your in-person visit at our office. The ${PROJECT_NAME} Telemedicine app is available daily beginning at 8AM to patients from birth through age 26 for all virtual urgent care needs. Your Covid Rapid Antigen test will be scheduled.`,
+    note: `Based on our medical evaluation, you will undergo a COVID-19 Rapid Antigen test. You will be provided with additional instructions to access your patient portal and view test results during your in-person visit at our office. The ${BRANDING_CONFIG.projectName} Telemedicine app is available daily beginning at 8AM to patients from birth through age 26 for all virtual urgent care needs. Your Covid Rapid Antigen test will be scheduled.`,
   },
   {
     label: 'COVID Rapid Antigen & Reflex PCR',
-    note: `Based on our medical evaluation, you will undergo a COVID-19 Rapid Antigen test. If this rapid test is negative, a more accurate confirmatory “PCR” will be sent to the lab. You will be provided with additional instructions to access your patient portal and view test results during your in-person visit at our office. The ${PROJECT_NAME} Telemedicine app is available daily beginning at 8AM to patients from birth through age 26 for all virtual urgent care needs. The Covid Rapid Antigen Test will be scheduled.`,
+    note: `Based on our medical evaluation, you will undergo a COVID-19 Rapid Antigen test. If this rapid test is negative, a more accurate confirmatory “PCR” will be sent to the lab. You will be provided with additional instructions to access your patient portal and view test results during your in-person visit at our office. The ${BRANDING_CONFIG.projectName} Telemedicine app is available daily beginning at 8AM to patients from birth through age 26 for all virtual urgent care needs. The Covid Rapid Antigen Test will be scheduled.`,
   },
-  { label: 'Multiple Tests', note: `For the following tests, please proceed to ${PROJECT_NAME}.` },
+  { label: 'Multiple Tests', note: `For the following tests, please proceed to ${BRANDING_CONFIG.projectName}.` },
   {
     label: 'Rapid Strep/Throat Culture',
-    note: `Based on our medical evaluation, you will undergo a rapid Strep test. If the rapid test is positive, a provider at ${PROJECT_NAME} will be in contact with you within 2 hours and provide a prescription. If the rapid test is negative, a confirmatory test will be sent to the lab and we will notify you if the results indicate a need for treatment. Confirmatory lab results may take up to 5 days to return. All lab results and instructions from your child's provider can be found in your patient portal.`,
+    note: `Based on our medical evaluation, you will undergo a rapid Strep test. If the rapid test is positive, a provider at ${BRANDING_CONFIG.projectName} will be in contact with you within 2 hours and provide a prescription. If the rapid test is negative, a confirmatory test will be sent to the lab and we will notify you if the results indicate a need for treatment. Confirmatory lab results may take up to 5 days to return. All lab results and instructions from your child's provider can be found in your patient portal.`,
   },
   {
     label: 'Rapid Strep/Throat Culture & COVID PCR',
-    note: `Based on our medical evaluation, you will undergo a COVID-19 test. Based on our medical evaluation, you will ALSO undergo a rapid Strep test. If the rapid test is positive, a provider at ${PROJECT_NAME} will be in contact with you within 2 hours and provide a prescription. If the rapid test is negative, a confirmatory test will be sent to the lab and we will notify you if the results indicate a need for treatment. Confirmatory lab results may take up to 5 days to return. All lab results and instructions from your child's provider can be found in your patient portal.`,
+    note: `Based on our medical evaluation, you will undergo a COVID-19 test. Based on our medical evaluation, you will ALSO undergo a rapid Strep test. If the rapid test is positive, a provider at ${BRANDING_CONFIG.projectName} will be in contact with you within 2 hours and provide a prescription. If the rapid test is negative, a confirmatory test will be sent to the lab and we will notify you if the results indicate a need for treatment. Confirmatory lab results may take up to 5 days to return. All lab results and instructions from your child's provider can be found in your patient portal.`,
   },
   {
     label: 'UA/UCX',
-    note: `Based on our medical evaluation, you will undergo a rapid urine test (urinalysis). Please go to ${PROJECT_NAME} to provide a urine sample. Be sure to drink plenty of fluids prior to coming to the office. The urine sample must be collected on site at ${PROJECT_NAME} using a sterile urine cup. We are unable to accept urine samples taken at home. If the urinalysis is positive, a provider at ${PROJECT_NAME} will be in contact with you within 2 hours and provide a prescription. If the urinalysis is negative, a confirmatory test (urine culture) will be sent to the lab and we will notify you if the results indicate a need for treatment. Urine culture results may take up to 5 days to return. All lab results and instructions from your child's provider can be found in your patient portal.`,
+    note: `Based on our medical evaluation, you will undergo a rapid urine test (urinalysis). Please go to ${BRANDING_CONFIG.projectName} to provide a urine sample. Be sure to drink plenty of fluids prior to coming to the office. The urine sample must be collected on site at ${BRANDING_CONFIG.projectName} using a sterile urine cup. We are unable to accept urine samples taken at home. If the urinalysis is positive, a provider at ${BRANDING_CONFIG.projectName} will be in contact with you within 2 hours and provide a prescription. If the urinalysis is negative, a confirmatory test (urine culture) will be sent to the lab and we will notify you if the results indicate a need for treatment. Urine culture results may take up to 5 days to return. All lab results and instructions from your child's provider can be found in your patient portal.`,
   },
   { label: SEND_OUT_VIRUS_TEST_LABEL },
 ];

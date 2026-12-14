@@ -1,0 +1,18 @@
+{
+  "name": "Tdap (adult / adolescent ≥7 yo)",
+  "vaccine": {
+    "id": "115",
+    "name": "Tdap"
+  },
+  "dose": "0.5",
+  "units": "ml",
+  "route": "78421000",
+  "cvx": "115",
+  "cptCodes": [
+    {
+      "code": "90715",
+      "display": "Tdap vaccine, IM, ≥7 yo"
+    }
+  ],
+  "instructions": "Single 0.5 mL IM dose to deltoid. Standard adult Tdap booster."
+}

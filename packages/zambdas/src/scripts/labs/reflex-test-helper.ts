@@ -11,13 +11,14 @@ import {
 } from 'fhir/r4b';
 import fs from 'fs';
 import { DateTime } from 'luxon';
-import { LAB_DR_TYPE_TAG } from 'utils';
-import { createOystehrClient, getAuth0Token } from '../../shared';
-import { DR_REFLEX_TAG, LAB_PDF_ATTACHMENT_DR_TAG, PDF_ATTACHMENT_CODE } from './lab-script-consts';
-import { createAttachmentDocRef, createPdfAttachmentObs } from './lab-script-helpers';
+import { LAB_DR_TYPE_TAG } from 'utils/lib/types/data/labs/labs.constants';
+import { getAuth0Token } from '../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { DR_REFLEX_TAG } from './lab-script-consts';
+import { createResultAttachmentDocRef } from './lab-script-helpers';
 
 // Creates a DiagnosticReport and Observation(s) to mock a reflex test
-// npm run mock-reflex-test ['local' | 'dev' | 'development' | 'testing' | 'staging'] [serviceRequest Id]
+// npm run mock-reflex-test ['local' | 'dev' | 'development' | 'testing' | 'staging'] [serviceRequest Id] [createAttachmentDocRef: true | false (default false)]
 
 const EXAMPLE_ENVS = ['local', 'development', 'dev', 'testing', 'staging', 'demo', 'production', 'etc'];
 const REFLEX_TEST_CODE: CodeableConcept = {
@@ -31,18 +32,25 @@ const REFLEX_TEST_CODE: CodeableConcept = {
 };
 
 const main = async (): Promise<void> => {
-  if (process.argv.length !== 4) {
+  if (process.argv.length !== 4 && process.argv.length !== 5) {
     console.log(`exiting, incorrect number of arguments passed\n`);
-    console.log(`Usage: npm run mock-reflex-test [${EXAMPLE_ENVS.join(' | ')}] [serviceRequest Id]\n`);
+    console.log(
+      `Usage: npm run mock-reflex-test [${EXAMPLE_ENVS.join(
+        ' | '
+      )}] [serviceRequest Id] [createAttachmentDocRef: true | false (default false)]\n`
+    );
     process.exit(1);
   }
 
   const ENV = process.argv[2];
   const serviceRequestId = process.argv[3];
+  const createAttachmentDocRefArg = process.argv[4];
+  const shouldCreateAttachmentDocRef =
+    createAttachmentDocRefArg !== undefined && createAttachmentDocRefArg.toLowerCase() !== 'false';
 
   let envConfig;
   try {
-    envConfig = JSON.parse(fs.readFileSync(`.env/${ENV}.json`, 'utf8'));
+    envConfig = JSON.parse(fs.readFileSync(`../../config/.env/${ENV}.json`, 'utf8'));
   } catch (error) {
     console.error(`Error parsing secrets for ENV '${ENV}'. Error: ${JSON.stringify(error)}`);
   }
@@ -51,7 +59,7 @@ const main = async (): Promise<void> => {
   if (!token) {
     throw new Error('Failed to fetch auth token.');
   }
-  const oystehr = createOystehrClient(token, envConfig);
+  const oystehr = createClinicalOystehrClient(token, envConfig);
 
   let serviceRequest: ServiceRequest | undefined;
   try {
@@ -172,45 +180,23 @@ const main = async (): Promise<void> => {
     resource: reflexDR,
   });
 
-  // old logic
-  // mock pdf attachment for reflex
-  const pdfAttachmentDR: DiagnosticReport = {
-    ...reflexDR,
-    code: PDF_ATTACHMENT_CODE,
-    meta: { tag: [DR_REFLEX_TAG, LAB_PDF_ATTACHMENT_DR_TAG] },
-  };
-  const pdfAttachmentObsFullUrl = `urn:uuid:${randomUUID()}`;
-  const pdfAttachmentResultRefs = [{ reference: pdfAttachmentObsFullUrl }];
-  const newObsResource: Observation = createPdfAttachmentObs();
-  requests.push({
-    method: 'POST',
-    url: '/Observation',
-    resource: newObsResource,
-    fullUrl: pdfAttachmentObsFullUrl,
-  });
-  pdfAttachmentDR.result = pdfAttachmentResultRefs;
-  requests.push({
-    method: 'POST',
-    url: '/DiagnosticReport',
-    resource: pdfAttachmentDR,
-  });
-
-  // new attachment logic
-  const projectId = envConfig.PROJECT_ID;
-  if (!projectId) throw new Error(`Could not get projectId`);
-  const patientRef = serviceRequest.subject.reference?.startsWith('Patient/') ? serviceRequest.subject : undefined;
-  const attachmentDocRef = createAttachmentDocRef({
-    ENV,
-    projectId,
-    relatedDiagnosticReportReferences: [{ reference: drFullUrl }],
-    encounterRef: serviceRequest?.encounter,
-    patientRef,
-  });
-  requests.push({
-    method: 'POST',
-    url: '/DocumentReference',
-    resource: attachmentDocRef,
-  });
+  if (shouldCreateAttachmentDocRef) {
+    const projectId = envConfig.PROJECT_ID;
+    if (!projectId) throw new Error(`Could not get projectId`);
+    const patientRef = serviceRequest.subject.reference?.startsWith('Patient/') ? serviceRequest.subject : undefined;
+    const attachmentDocRef = createResultAttachmentDocRef({
+      ENV,
+      projectId,
+      relatedDiagnosticReportReferences: [{ reference: drFullUrl }],
+      encounterRef: serviceRequest?.encounter,
+      patientRef,
+    });
+    requests.push({
+      method: 'POST',
+      url: '/DocumentReference',
+      resource: attachmentDocRef,
+    });
+  }
 
   console.log('making transaction request');
   const bundle = await oystehr.fhir.transaction({ requests });

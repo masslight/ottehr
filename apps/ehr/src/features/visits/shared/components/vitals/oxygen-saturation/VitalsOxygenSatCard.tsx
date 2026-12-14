@@ -1,113 +1,81 @@
-import { Box, FormControl, Grid, InputLabel, MenuItem, Select, Typography } from '@mui/material';
-import { enqueueSnackbar } from 'notistack';
-import React, { ChangeEvent, JSX, useCallback, useState } from 'react';
+import ClearIcon from '@mui/icons-material/Clear';
+import { Box, Button, FormControl, GridLegacy as Grid, InputLabel, MenuItem, Select, Typography } from '@mui/material';
+import React, { JSX, useCallback, useState } from 'react';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { DoubleColumnContainer } from 'src/components/DoubleColumnContainer';
 import { RoundedButton } from 'src/components/RoundedButton';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import {
-  toVitalOxygenSatObservationMethod,
-  VitalFieldNames,
-  VitalsOxygenSatObservationDTO,
+  SUPPLEMENTAL_O2_DELIVERY_TYPE_OTHER_MAX_LENGTH,
+  SUPPLEMENTAL_O2_FLOW_RATE_UNIT,
+} from 'utils/lib/helpers/vitals/vitals-oxygen-saturation.helper';
+import {
   VitalsOxygenSatObservationMethod,
-} from 'utils';
+  VitalsSupplementalO2DeliveryType,
+} from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { VitalsOxygenSatObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { useGetAppointmentAccessibility } from '../../../hooks/useGetAppointmentAccessibility';
 import VitalsHistoryContainer from '../components/VitalsHistoryContainer';
 import VitalHistoryElement from '../components/VitalsHistoryEntry';
-import { VitalsTextInputFiled } from '../components/VitalsTextInputFiled';
+import { VitalsTextFreeInputField, VitalsTextInputFiled } from '../components/VitalsTextInputFiled';
+import { VITALS_FORM_BORDER_TRANSITION, VITALS_FORM_ERROR_BORDER } from '../constants';
 import { useScreenDimensions } from '../hooks/useScreenDimensions';
+import { useVitalsSaveOnEnter } from '../hooks/useVitalsSaveOnEnter';
 import { VitalsCardProps } from '../types';
-import { textToOxygenSatNumber } from './helpers';
 
 type VitalsOxygenSatCardProps = VitalsCardProps<VitalsOxygenSatObservationDTO>;
-const VitalsOxygenSatCard: React.FC<VitalsOxygenSatCardProps> = ({
-  handleSaveVital,
-  handleDeleteVital,
-  currentObs,
-  historicalObs,
-}): JSX.Element => {
-  const [oxySatValueText, setOxySatValueText] = useState('');
+const VitalsOxygenSatCard: React.FC<VitalsOxygenSatCardProps> = ({ field }): JSX.Element => {
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
-
-  // the method how this Oxygen Saturation observation has been acquired
-  const [observationQualifier, setObservationsQualifier] = useState<string>('');
-
-  const [isOxySatValidationError, setOxySatValidationError] = useState<boolean>(false);
+  const { isLargeScreen } = useScreenDimensions();
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const handleSectionCollapse = useCallback(() => {
     setIsCollapsed((prevCollapseState) => !prevCollapseState);
   }, [setIsCollapsed]);
 
-  const [isSaving, setIsSaving] = useState(false);
+  const latestOxySatValue = field.current[0]?.value;
+  const { localState } = field;
 
-  const { isLargeScreen } = useScreenDimensions();
+  const { handleKeyDown } = useVitalsSaveOnEnter({
+    onSave: field.save,
+  });
 
-  const isDisabledAddButton = !oxySatValueText || isOxySatValidationError;
+  const isSupplementalO2 = localState.observationQualifier === VitalsOxygenSatObservationMethod.OnSupplementalO2;
 
-  const latestOxySatValue = currentObs[0]?.value;
-
-  const handleSaveOxySatObservation = useCallback(
-    async (oxySatValueText: string): Promise<void> => {
-      const oxySatValueNumber = textToOxygenSatNumber(oxySatValueText);
-      if (!oxySatValueNumber) return;
-
-      const observationMethod = toVitalOxygenSatObservationMethod(observationQualifier);
-      try {
-        setIsSaving(true);
-        const vitalObs: VitalsOxygenSatObservationDTO = {
-          field: VitalFieldNames.VitalOxygenSaturation,
-          value: oxySatValueNumber,
-          observationMethod: observationMethod,
-        };
-        await handleSaveVital(vitalObs);
-        setOxySatValueText('');
-        setObservationsQualifier('');
-      } catch {
-        enqueueSnackbar('Error saving oxygen saturation data', { variant: 'error' });
-      } finally {
-        setIsSaving(false);
-      }
-    },
-    [observationQualifier, handleSaveVital]
-  );
-
-  const handleTextInputChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-      const oxySatAsText = e.target.value;
-      setOxySatValueText(oxySatAsText);
-      if (oxySatAsText.length === 0) {
-        setOxySatValidationError(false);
-      }
-    },
-    [setOxySatValidationError, setOxySatValueText]
-  );
-
-  const renderQualifierDropdown = (): JSX.Element => {
+  const renderDropdown = ({
+    label,
+    labelId,
+    value,
+    options,
+    onChange,
+  }: {
+    label: string;
+    labelId: string;
+    value: string;
+    options: string[];
+    onChange: (value: string) => void;
+  }): JSX.Element => {
     return (
-      <FormControl fullWidth size="small" sx={{ backgroundColor: 'white' }} disabled={isSaving}>
-        <InputLabel id="qualifier-label">Qualifier</InputLabel>
+      <FormControl fullWidth size="small" sx={{ backgroundColor: 'white' }} disabled={field.isSaving}>
+        <InputLabel id={labelId}>{label}</InputLabel>
         <Select
-          value={observationQualifier}
-          label="Qualifier"
-          labelId="qualifier-label"
+          value={value}
+          label={label}
+          labelId={labelId}
           variant="outlined"
           error={false}
           defaultValue=""
-          onChange={(event) => {
-            const eventValue = event.target.value;
-            const selectedQualifier = eventValue && eventValue.length > 0 ? eventValue : '';
-            setObservationsQualifier(selectedQualifier);
-          }}
+          onChange={(event) => onChange(event.target.value)}
         >
           <MenuItem key="default_obs_method" value={''}>
             <Typography color="textPrimary" sx={{ fontSize: '16px' }}>
               &nbsp;
             </Typography>
           </MenuItem>
-          {Object.values(VitalsOxygenSatObservationMethod).map((obsMethod) => (
-            <MenuItem key={obsMethod} value={obsMethod}>
+          {options.map((option) => (
+            <MenuItem key={option} value={option}>
               <Typography color="textPrimary" sx={{ fontSize: '16px' }}>
-                {obsMethod}
+                {option}
               </Typography>
             </MenuItem>
           ))}
@@ -119,15 +87,16 @@ const VitalsOxygenSatCard: React.FC<VitalsOxygenSatCardProps> = ({
   const renderRightColumn = (): JSX.Element => {
     return (
       <VitalsHistoryContainer
-        currentEncounterObs={currentObs}
-        historicalObs={historicalObs}
+        currentEncounterObs={field.current}
+        historicalObs={field.historical}
         isLoading={false}
         historyElementCreator={(historyEntry) => {
-          const isCurrent = currentObs.some((obs) => obs.resourceId === historyEntry.resourceId);
+          const isCurrent = field.current.some((obs) => obs.resourceId === historyEntry.resourceId);
           return (
             <VitalHistoryElement
               historyEntry={historyEntry}
-              onDelete={isCurrent && !isReadOnly ? handleDeleteVital : undefined}
+              onDelete={isCurrent && !isReadOnly ? field.delete : undefined}
+              dataTestId={dataTestIds.vitalsPage.oxygenSaturationItem}
             />
           );
         }}
@@ -136,11 +105,27 @@ const VitalsOxygenSatCard: React.FC<VitalsOxygenSatCardProps> = ({
   };
 
   return (
-    <Box sx={{ mt: 3 }}>
+    <Box>
       <AccordionCard
         label={`Oxygen sat (%) ${latestOxySatValue ?? ''}`}
         collapsed={isCollapsed}
         onSwitch={handleSectionCollapse}
+        dataTestId={dataTestIds.vitalsPage.oxygenSaturationHeader}
+        headerItem={
+          field.hasData && !isReadOnly ? (
+            <Button
+              size="small"
+              variant="text"
+              startIcon={<ClearIcon fontSize="small" />}
+              onClick={(e) => {
+                e.stopPropagation();
+                field.onClearForm?.();
+              }}
+            >
+              Clear draft
+            </Button>
+          ) : undefined
+        }
       >
         {isReadOnly ? (
           renderRightColumn()
@@ -159,16 +144,20 @@ const VitalsOxygenSatCard: React.FC<VitalsOxygenSatCardProps> = ({
                   mx: 2,
                   py: 2,
                   px: 2,
+                  border: field.localState.validationError ? VITALS_FORM_ERROR_BORDER : 'none',
+                  transition: VITALS_FORM_BORDER_TRANSITION,
                 }}
               >
                 {/* Oxy sat Input Field column */}
                 <Grid item xs={12} sm={4} md={4} lg={4} order={{ xs: 1, sm: 1, md: 1 }}>
                   <VitalsTextInputFiled
                     label="Sat (%)"
-                    value={oxySatValueText}
-                    disabled={isSaving}
-                    isInputError={isOxySatValidationError}
-                    onChange={handleTextInputChange}
+                    value={localState.value}
+                    disabled={field.isSaving}
+                    isInputError={localState.isValueInvalid && localState.validationError}
+                    onChange={localState.handleValueChange}
+                    onKeyDown={handleKeyDown}
+                    data-testid={dataTestIds.vitalsPage.oxygenSaturationInput}
                   />
                 </Grid>
 
@@ -189,26 +178,76 @@ const VitalsOxygenSatCard: React.FC<VitalsOxygenSatCardProps> = ({
                       ml: 1,
                     }}
                   >
-                    {renderQualifierDropdown()}
+                    {renderDropdown({
+                      label: 'Qualifier',
+                      labelId: 'qualifier-label',
+                      value: localState.observationQualifier,
+                      options: Object.values(VitalsOxygenSatObservationMethod),
+                      onChange: localState.handleQualifierChange,
+                    })}
                   </Box>
                 </Grid>
 
                 {/* Add Button column */}
                 <Grid item xs={12} sm={4} md={4} lg={4} order={{ xs: 3, sm: 3, md: 3, lg: 3 }} sx={{ mt: 0 }}>
                   <RoundedButton
-                    disabled={isDisabledAddButton}
-                    loading={isSaving}
-                    onClick={() => handleSaveOxySatObservation(oxySatValueText)}
+                    disabled={localState.isDisabled}
+                    loading={field.isSaving}
+                    onClick={field.save}
                     color="primary"
                     sx={{
                       height: '40px',
                       px: 2,
                       ml: 1,
                     }}
+                    data-testid={dataTestIds.vitalsPage.oxygenSaturationAddButton}
                   >
                     Add
                   </RoundedButton>
                 </Grid>
+
+                {isSupplementalO2 && (
+                  <>
+                    <Grid item xs={12} sm={4} md={4} lg={4} order={{ xs: 4 }} sx={{ mt: 2 }}>
+                      <VitalsTextInputFiled
+                        label={`Flow rate (${SUPPLEMENTAL_O2_FLOW_RATE_UNIT})`}
+                        value={localState.flowRate}
+                        disabled={field.isSaving}
+                        isInputError={localState.isFlowRateInvalid && localState.validationError}
+                        onChange={localState.handleFlowRateChange}
+                        onKeyDown={handleKeyDown}
+                      />
+                    </Grid>
+
+                    <Grid item xs={12} sm={4} md={4} lg={4} order={{ xs: 5 }} sx={{ mt: 2 }}>
+                      <Box sx={{ ml: 1 }}>
+                        {renderDropdown({
+                          label: 'Type',
+                          labelId: 'supplemental-o2-delivery-type-label',
+                          value: localState.deliveryType,
+                          options: Object.values(VitalsSupplementalO2DeliveryType),
+                          onChange: localState.handleDeliveryTypeChange,
+                        })}
+                      </Box>
+                    </Grid>
+
+                    {localState.deliveryType === VitalsSupplementalO2DeliveryType.Other && (
+                      <Grid item xs={12} sm={8} md={8} lg={8} order={{ xs: 6 }} sx={{ mt: 2 }}>
+                        <VitalsTextFreeInputField
+                          placeholder="Please specify"
+                          inputProps={{
+                            'aria-label': 'Please specify other type',
+                            maxLength: SUPPLEMENTAL_O2_DELIVERY_TYPE_OTHER_MAX_LENGTH,
+                          }}
+                          value={localState.deliveryTypeOther}
+                          disabled={field.isSaving}
+                          onChange={localState.handleDeliveryTypeOtherChange}
+                          onKeyDown={handleKeyDown}
+                        />
+                      </Grid>
+                    )}
+                  </>
+                )}
               </Grid>
             }
             rightColumn={renderRightColumn()}

@@ -4,9 +4,10 @@ import {
   Button,
   FormControl,
   FormControlLabel,
-  Grid,
+  GridLegacy as Grid,
   MenuItem,
   Paper,
+  Popover,
   Radio,
   RadioGroup,
   Select,
@@ -15,30 +16,26 @@ import {
   useTheme,
 } from '@mui/material';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { SingleInputDateRangeField } from '@mui/x-date-pickers-pro';
-import { DateRangePicker } from '@mui/x-date-pickers-pro/DateRangePicker';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import React, { useCallback, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useOystehrAPIClient } from 'src/features/visits/shared/hooks/useOystehrAPIClient';
 import {
   useAppointmentData,
-  useChartData,
   useDeleteChartData,
 } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { useDebounce } from 'src/shared/hooks/useDebounce';
-import {
-  AllChartValues,
-  Field,
-  getFhirValueOrFallback,
-  getFieldById,
-  getNoteFieldById,
-  ObservationDTO,
-  patientScreeningQuestionsConfig,
-} from 'utils';
+import { RangeCalendar } from 'ui-components/lib/components/RangeCalendar';
+import { patientScreeningQuestionsConfig } from 'utils/lib/ottehr-config/screening-questions';
+import { AllChartValues } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { Field, ObservationDTO } from 'utils/lib/types/data/screening-questions/types';
+import { getFhirValueOrFallback, getFieldById, getNoteFieldById } from 'utils/lib/types/data/screening-questions/utils';
 import { useScreeningQuestionsHandler } from './useScreeningQuestionsHandler';
 
 const CustomCalendarActionBar = ({
@@ -57,6 +54,81 @@ const CustomCalendarActionBar = ({
         Apply
       </Button>
     </Box>
+  );
+};
+
+type ScreeningDateRange = [DateTime | null, DateTime | null];
+
+const DATE_RANGE_PLACEHOLDER = 'MM/DD/YYYY – MM/DD/YYYY';
+
+const formatDateRange = ([start, end]: ScreeningDateRange): string => {
+  if (!start) return '';
+  return `${start.toFormat('MM/dd/yyyy')} – ${end ? end.toFormat('MM/dd/yyyy') : 'MM/DD/YYYY'}`;
+};
+
+// A read-only field showing the range, which opens a calendar to pick it. The picked dates only
+// count once Apply is clicked.
+const ScreeningDateRangeField = ({
+  value,
+  open,
+  disabled,
+  onOpen,
+  onClose,
+  onApply,
+  onClear,
+  onChange,
+}: {
+  value: ScreeningDateRange;
+  open: boolean;
+  disabled: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  onApply: () => void;
+  onClear: () => void;
+  onChange: (value: ScreeningDateRange) => void;
+}): React.ReactElement => {
+  const fieldRef = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <TextField
+        ref={fieldRef}
+        value={formatDateRange(value)}
+        placeholder={DATE_RANGE_PLACEHOLDER}
+        disabled={disabled}
+        onClick={disabled ? undefined : onOpen}
+        sx={{ width: 300 }}
+        slotProps={{
+          htmlInput: { readOnly: true },
+          input: {
+            endAdornment: (
+              <CalendarTodayIcon
+                sx={{
+                  color: '#6b7280',
+                  cursor: 'pointer',
+                  '&:hover': { color: '#374151' },
+                }}
+              />
+            ),
+          },
+        }}
+      />
+      <Popover
+        open={open}
+        anchorEl={fieldRef.current}
+        onClose={onClose}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+      >
+        <Box sx={{ backgroundColor: '#f9f9f9' }}>
+          <CustomCalendarActionBar onAccept={onApply} onClear={onClear} />
+        </Box>
+        <RangeCalendar
+          value={value}
+          rangeMode
+          onStart={(start) => onChange([start, null])}
+          onComplete={(start, end) => onChange([start, end])}
+        />
+      </Popover>
+    </>
   );
 };
 
@@ -128,7 +200,7 @@ const AskThePatient = (): React.ReactElement => {
 
       if (field.noteField && field.noteField.id in watchedValues) {
         const noteValue = watchedValues[field.noteField.id] as string;
-        (updatedObservation as ObservationDTO & { note?: string }).note = noteValue || undefined;
+        (updatedObservation as ObservationDTO & { note?: string }).note = noteValue?.trim() ? noteValue : undefined;
       }
 
       return updatedObservation;
@@ -136,39 +208,71 @@ const AskThePatient = (): React.ReactElement => {
     [getObservation, watchedValues]
   );
 
+  const observationQueues = useRef(new Map<string, Promise<void>>());
+  const savedResourceIds = useRef(new Map<string, string>());
+
+  const runSerializedForObservation = useCallback(async (field: string, task: () => Promise<void>): Promise<void> => {
+    const previous = observationQueues.current.get(field) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(task);
+    observationQueues.current.set(field, current);
+    try {
+      await current;
+    } finally {
+      if (observationQueues.current.get(field) === current) observationQueues.current.delete(field);
+    }
+  }, []);
+
+  const withKnownResourceId = (observation: ObservationDTO): ObservationDTO => {
+    const resourceId = observation.resourceId ?? savedResourceIds.current.get(observation.field);
+    return resourceId ? { ...observation, resourceId } : observation;
+  };
+
   const saveObservation = useCallback(
-    async (observation: ObservationDTO, fieldId: string): Promise<void> => {
-      setLoading(fieldId, true);
-      const originalObservation = getObservation(observation.field);
+    (observation: ObservationDTO, fieldId: string): Promise<void> =>
+      runSerializedForObservation(observation.field, async () => {
+        setLoading(fieldId, true);
+        const originalObservation = getObservation(observation.field);
 
-      try {
-        const result = await apiClient?.saveChartData?.({
-          encounterId: encounter.id || '',
-          observations: [observation],
-        });
+        try {
+          const result = await apiClient?.saveChartData?.({
+            encounterId: encounter.id || '',
+            observations: [withKnownResourceId(observation)],
+          });
 
-        if (result?.chartData?.observations?.[0]) {
-          updateObservation(result.chartData.observations[0]);
-        }
-      } catch (error) {
-        if (originalObservation) {
-          updateObservation(originalObservation);
-        }
-
-        console.error('Error saving observation:', error);
-        const fieldDisplayName = getFieldDisplayName(fieldId);
-
-        enqueueSnackbar(
-          `An error occurred while saving the answer for question: "${fieldDisplayName}". Please try again.`,
-          {
-            variant: 'error',
+          const savedObservation = result?.chartData?.observations?.[0];
+          if (savedObservation) {
+            if (savedObservation.resourceId) {
+              savedResourceIds.current.set(observation.field, savedObservation.resourceId);
+            }
+            updateObservation(savedObservation);
           }
-        );
-      } finally {
-        setLoading(fieldId, false);
-      }
-    },
-    [setLoading, getObservation, apiClient, encounter.id, updateObservation, getFieldDisplayName]
+        } catch (error) {
+          if (originalObservation) {
+            updateObservation(originalObservation);
+          }
+
+          console.error('Error saving observation:', error);
+          const fieldDisplayName = getFieldDisplayName(fieldId);
+
+          enqueueSnackbar(
+            `An error occurred while saving the answer for question: "${fieldDisplayName}". Please try again.`,
+            {
+              variant: 'error',
+            }
+          );
+        } finally {
+          setLoading(fieldId, false);
+        }
+      }),
+    [
+      runSerializedForObservation,
+      setLoading,
+      getObservation,
+      apiClient,
+      encounter.id,
+      updateObservation,
+      getFieldDisplayName,
+    ]
   );
 
   const deleteChartData = useCallback(
@@ -218,27 +322,29 @@ const AskThePatient = (): React.ReactElement => {
   );
 
   const deleteObservation = useCallback(
-    async (observation: ObservationDTO, fieldId: string): Promise<void> => {
-      setLoading(fieldId, true);
+    (observation: ObservationDTO, fieldId: string): Promise<void> =>
+      runSerializedForObservation(observation.field, async () => {
+        setLoading(fieldId, true);
 
-      const originalObservation = getObservation(observation.field);
+        const originalObservation = getObservation(observation.field);
 
-      await deleteChartData(
-        { observations: [observation] },
-        {
-          onSuccess: async () => {
-            setLoading(fieldId, false);
-          },
-          onError: () => {
-            if (originalObservation) {
-              updateObservation(originalObservation);
-            }
-            setLoading(fieldId, false);
-          },
-        }
-      );
-    },
-    [deleteChartData, getObservation, setLoading, updateObservation]
+        await deleteChartData(
+          { observations: [withKnownResourceId(observation)] },
+          {
+            onSuccess: async () => {
+              savedResourceIds.current.delete(observation.field);
+              setLoading(fieldId, false);
+            },
+            onError: () => {
+              if (originalObservation) {
+                updateObservation(originalObservation);
+              }
+              setLoading(fieldId, false);
+            },
+          }
+        );
+      }),
+    [runSerializedForObservation, deleteChartData, getObservation, setLoading, updateObservation]
   );
 
   const { handleFieldChange, initialValues } = useScreeningQuestionsHandler({
@@ -265,7 +371,10 @@ const AskThePatient = (): React.ReactElement => {
     Object.entries(initialValues).forEach(([fieldId, value]) => {
       const fieldConfig = patientScreeningQuestionsConfig.fields.find((f) => f.id === fieldId);
 
-      if (fieldConfig?.type === 'dateRange' && Array.isArray(value) && value.length === 2) {
+      if (fieldConfig?.type === 'date' && typeof value === 'string') {
+        const convertedValue = DateTime.fromISO(value).isValid ? DateTime.fromISO(value) : null;
+        setValue(fieldId, convertedValue);
+      } else if (fieldConfig?.type === 'dateRange' && Array.isArray(value) && value.length === 2) {
         const convertedValue: [DateTime | null, DateTime | null] = [
           value[0] && typeof value[0] === 'string'
             ? DateTime.fromISO(value[0]).isValid
@@ -328,7 +437,7 @@ const AskThePatient = (): React.ReactElement => {
     switch (field.type) {
       case 'radio':
         return (
-          <Grid item xs={12} key={field.id}>
+          <Grid data-testid={dataTestIds.screeningPage.askPatientQuestion(field.id)} item xs={12} key={field.id}>
             <Typography
               sx={{
                 color: theme.palette.primary.dark,
@@ -380,10 +489,12 @@ const AskThePatient = (): React.ReactElement => {
                   render={({ field: noteFormField }) => (
                     <Box sx={{ flex: '1' }}>
                       <TextField
+                        data-testid={dataTestIds.screeningPage.vaccinationNoteField}
                         {...noteFormField}
                         label={field.noteField!.label}
                         placeholder={field.noteField!.placeholder}
                         variant="outlined"
+                        multiline
                         sx={{ width: '300px' }}
                         disabled={isFieldDisabled}
                         onChange={(e) => {
@@ -399,9 +510,60 @@ const AskThePatient = (): React.ReactElement => {
           </Grid>
         );
 
+      case 'date':
+        return (
+          <Grid data-testid={dataTestIds.screeningPage.askPatientQuestion(field.id)} item xs={12} key={field.id}>
+            <Grid item xs={6}>
+              <Typography
+                sx={{
+                  color: theme.palette.primary.dark,
+                  mt: 2,
+                  mb: 1,
+                  fontWeight: 'bold',
+                }}
+              >
+                {field.question}
+                {field.required && '*'}
+              </Typography>
+              <LocalizationProvider dateAdapter={AdapterLuxon}>
+                <Controller
+                  name={field.id}
+                  control={control}
+                  defaultValue={null}
+                  render={({ field: formField }) => {
+                    const dateValue = formField.value || null;
+                    return (
+                      <DatePicker
+                        value={dateValue}
+                        disabled={isFieldDisabled}
+                        onChange={(newValue: DateTime | null) => {
+                          formField.onChange(newValue);
+                          if (newValue && newValue.isValid) {
+                            handleFieldChange?.(field.id, newValue.toISODate());
+                          } else if (newValue === null) {
+                            handleFieldChange?.(field.id, null);
+                          }
+                        }}
+                        format="MM/dd/yyyy"
+                        slotProps={{
+                          textField: {
+                            placeholder: field.placeholder,
+                            variant: 'outlined',
+                            fullWidth: true,
+                          },
+                        }}
+                      />
+                    );
+                  }}
+                />
+              </LocalizationProvider>
+            </Grid>
+          </Grid>
+        );
+
       case 'dateRange':
         return (
-          <Grid item xs={12} key={field.id}>
+          <Grid data-testid={dataTestIds.screeningPage.askPatientQuestion(field.id)} item xs={12} key={field.id}>
             <Grid item xs={6}>
               <Typography
                 sx={{
@@ -470,10 +632,9 @@ const AskThePatient = (): React.ReactElement => {
                       const hasAllDates = finalValue[0] && finalValue[1];
 
                       if (hasAllDates) {
-                        const stringValue = finalValue.map((date) => (date && date.isValid ? date.toISO() : null)) as [
-                          string | null,
-                          string | null,
-                        ];
+                        const stringValue = finalValue.map((date) =>
+                          date && date.isValid ? date.toISODate() : null
+                        ) as [string | null, string | null];
                         handleFieldChange?.(field.id, stringValue);
                       } else {
                         enqueueSnackbar('Please select both start and end dates.', {
@@ -509,64 +670,15 @@ const AskThePatient = (): React.ReactElement => {
                     };
 
                     return (
-                      <DateRangePicker
+                      <ScreeningDateRangeField
+                        value={tempValue}
                         open={isOpen}
+                        disabled={isFieldDisabled}
                         onOpen={handleOpen}
                         onClose={handleClose}
-                        disableCloseOnSelect={true}
-                        closeOnSelect={false}
-                        value={tempValue}
-                        disabled={isFieldDisabled}
-                        slots={{
-                          field: SingleInputDateRangeField,
-                          layout: ({ children }) => (
-                            <Box>
-                              <CustomCalendarActionBar onAccept={handleApply} onClear={handleClear} />
-                              {children}
-                            </Box>
-                          ),
-                        }}
-                        slotProps={{
-                          field: {
-                            // @ts-expect-error - this interface is correct
-                            sx: { width: 300 },
-                            readOnly: true,
-                            InputProps: {
-                              endAdornment: (
-                                <CalendarTodayIcon
-                                  sx={{
-                                    color: '#6b7280',
-                                    cursor: 'pointer',
-                                    '&:hover': { color: '#374151' },
-                                  }}
-                                />
-                              ),
-                            },
-                          },
-                          popper: {
-                            sx: {
-                              '& .MuiPickersLayout-root': {
-                                display: 'flex',
-                                flexDirection: 'column',
-                              },
-                              '& .MuiPickersLayout-root > .MuiBox-root:first-child': {
-                                order: -1,
-                                borderBottom: '1px solid #e0e0e0',
-                                backgroundColor: '#f9f9f9',
-                              },
-                              '& .MuiDateRangeCalendar-root': {
-                                order: 1,
-                              },
-                            },
-                          },
-                        }}
-                        onChange={(value) => {
-                          const safeValue: [DateTime | null, DateTime | null] = value || [null, null];
-                          setTempDateRanges((prev) => ({
-                            ...prev,
-                            [field.id]: safeValue,
-                          }));
-                        }}
+                        onApply={handleApply}
+                        onClear={handleClear}
+                        onChange={(value) => setTempDateRanges((prev) => ({ ...prev, [field.id]: value }))}
                       />
                     );
                   }}
@@ -578,7 +690,7 @@ const AskThePatient = (): React.ReactElement => {
 
       case 'select':
         return (
-          <Grid item xs={12} key={field.id}>
+          <Grid data-testid={dataTestIds.screeningPage.askPatientQuestion(field.id)} item xs={12} key={field.id}>
             <Grid item xs={6}>
               <Typography
                 sx={{
@@ -616,6 +728,7 @@ const AskThePatient = (): React.ReactElement => {
                       }}
                     >
                       <Select
+                        data-testid={dataTestIds.screeningPage.answerDropdown}
                         {...formField}
                         displayEmpty
                         disabled={isFieldDisabled}
@@ -672,7 +785,7 @@ const AskThePatient = (): React.ReactElement => {
 
       case 'text':
         return (
-          <Grid item xs={12} key={field.id}>
+          <Grid data-testid={dataTestIds.screeningPage.askPatientQuestion(field.id)} item xs={12} key={field.id}>
             <Grid item xs={6}>
               <Typography
                 sx={{
@@ -709,7 +822,7 @@ const AskThePatient = (): React.ReactElement => {
 
       case 'textarea':
         return (
-          <Grid item xs={12} key={field.id}>
+          <Grid data-testid={dataTestIds.screeningPage.askPatientQuestion(field.id)} item xs={12} key={field.id}>
             <Grid item xs={6}>
               <Typography
                 sx={{
@@ -749,6 +862,12 @@ const AskThePatient = (): React.ReactElement => {
     }
   };
 
+  const fieldsToRender = patientScreeningQuestionsConfig.fields.filter((field) => !field.existsInQuestionnaire);
+
+  if (fieldsToRender.length === 0) {
+    return <></>;
+  }
+
   return (
     <Paper elevation={3} sx={{ p: 3, mt: 3, boxShadow: '0px 2px 4px -1px rgba(0,0,0,0.1)' }}>
       <Grid container>
@@ -758,9 +877,7 @@ const AskThePatient = (): React.ReactElement => {
           </Typography>
         </Grid>
 
-        {patientScreeningQuestionsConfig.fields
-          .filter((field) => !field.existsInQuestionnaire)
-          .map((field) => renderField(field))}
+        {fieldsToRender.map((field) => renderField(field))}
       </Grid>
     </Paper>
   );

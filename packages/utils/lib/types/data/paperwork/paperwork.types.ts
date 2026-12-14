@@ -1,5 +1,5 @@
+import type { AnswerLoadingOptions } from 'config-types/config/fhir';
 import {
-  FhirResource,
   QuestionnaireItem,
   QuestionnaireResponse,
   QuestionnaireResponseItem,
@@ -23,8 +23,9 @@ export interface UpdatePaperworkResponse {
 
 export interface QuestionnaireItemConditionDefinition {
   question: string;
-  operator: '=' | '!=' | '>' | '<' | '>=' | '<=';
+  operator: '=' | '!=' | '>' | '<' | '>=' | '<=' | 'exists';
   answerString?: string;
+  answerCoding?: { system?: string; code?: string; display?: string };
   answerBoolean?: boolean;
   answerDate?: string;
   answerInteger?: number | string;
@@ -40,30 +41,28 @@ export interface QuestionnaireItemTextWhen extends QuestionnaireItemConditionDef
   substituteText: string;
 }
 
-const QuestionnaireDataTypes = [
-  'ZIP',
-  'Email',
-  'Phone Number',
-  'DOB',
-  'Signature',
-  'Image',
-  'PDF',
-  'Payment Validation',
-  'Call Out',
-] as const;
-export type QuestionnaireDataType = (typeof QuestionnaireDataTypes)[number];
+// Re-export from config-types for backwards compatibility
+import type { QuestionnaireDataType as _QuestionnaireDataType } from 'config-types/config/questionnaire';
+import {
+  QuestionnaireDataTypes as _QuestionnaireDataTypes,
+  QuestionnaireDataTypeSchema as _QuestionnaireDataTypeSchema,
+} from 'config-types/config/questionnaire';
+export const QuestionnaireDataTypeSchema = _QuestionnaireDataTypeSchema;
+export const QuestionnaireDataTypes = _QuestionnaireDataTypes;
+export type QuestionnaireDataType = _QuestionnaireDataType;
+
 export const validateQuestionnaireDataType = (str: any): QuestionnaireDataType | undefined => {
   if (str === undefined) {
     return undefined;
   }
   if (typeof str === 'string') {
-    return QuestionnaireDataTypes.includes(str as QuestionnaireDataType) ? (str as QuestionnaireDataType) : undefined;
+    return QuestionnaireDataTypeSchema.safeParse(str).data;
   }
   return undefined;
 };
 
 export const FormDisplayElementList = ['p', 'h3', 'h4', 'h5'] as const;
-export const FormSelectionElementList = ['Radio', 'Radio List', 'Select', 'Free Select', 'Button'] as const;
+export const FormSelectionElementList = ['Radio', 'Radio List', 'Select', 'Free Select', 'Button', 'Link'] as const;
 export type FormDisplayElement = (typeof FormDisplayElementList)[number];
 export type FormSelectionElement = (typeof FormSelectionElementList)[number];
 export type FormElement = FormDisplayElement | FormSelectionElement;
@@ -72,16 +71,12 @@ export enum QuestionnaireItemGroupType {
   ListWithForm = 'list-with-form',
   GrayContainedWidget = 'gray-contained-widget',
   CreditCardCollection = 'credit-card-collection',
+  PharmacyCollection = 'pharmacy-collection',
 }
 
-export interface AnswerOptionSource {
-  resourceType: FhirResource['resourceType'];
-  query: string;
-}
-
-export interface AnswerLoadingOptions {
-  strategy: 'prefetch' | 'dynamic';
-  answerSource?: AnswerOptionSource; // required when Item.answerValueSet is not defined
+export interface CalculatedExpression {
+  language?: string;
+  expression?: string;
 }
 
 export type InputWidthOption = 's' | 'm' | 'l' | 'max';
@@ -92,18 +87,34 @@ export interface QuestionnaireItemExtension {
   answerLoadingOptions?: AnswerLoadingOptions;
   attachmentText?: string;
   autofillFromWhenDisabled?: string;
+  /**
+   * The item's value is derived from other answers. The expression is only ever evaluated in the browser, which
+   * records the result on the QuestionnaireResponse (see `PatchPaperworkParameters.calculatedAnswers`).
+   * See `helpers/paperwork/calculated-expressions.ts`.
+   */
+  calculatedExpression?: CalculatedExpression;
   categoryTag?: string;
   dataType?: QuestionnaireDataType;
   disabledDisplay?: 'hidden' | 'protected';
-  filterWhen?: QuestionnaireItemConditionDefinition;
+  filterWhen?: QuestionnaireItemConditionDefinition[];
   groupType?: QuestionnaireItemGroupType;
+  /**
+   * Suppresses the "control label" — the bold-color heading rendered above
+   * the input in the intake paperwork UI. Optional-tri-state:
+   * `undefined` = no extension set (styler falls back to the hardcoded
+   * linkId list in `useStyleItems.tsx` for back-compat with pre-extension
+   * questionnaire archives); `true` = hide; `false` = force-show even if
+   * the linkId is on the legacy list.
+   */
+  hideControlLabel?: boolean;
   infoText?: string;
   inputWidth?: InputWidthOption;
   minRows?: number;
+  placeholder?: string;
   preferredElement?: FormElement;
   requireWhen?: QuestionnaireItemConditionDefinition;
   secondaryInfoText?: string;
-  textWhen?: QuestionnaireItemTextWhen;
+  textWhen?: QuestionnaireItemTextWhen[];
   validateAgeOver?: number;
   complexValidation?: {
     type: string; // only 'insurance validation' is supported out of the box right now, but defining this as string to allow for easy customization for other use cases
@@ -111,6 +122,10 @@ export interface QuestionnaireItemExtension {
   };
   requiredBooleanValue?: boolean; // if the item is of type boolean and required, this indicates whether it must be true or false
   // permittedStringValues?: string[]; // todo when needed
+  answerDisplayFilters?: {
+    conditions: { question: string; operator: string; answer: string }[];
+    includeValues: string[];
+  }[];
 }
 export interface AppointmentSummary {
   id: string;
@@ -120,7 +135,6 @@ export interface AppointmentSummary {
   serviceMode: string;
   status?: string;
   // otherOffices: { display: string; url: string }[];
-  unconfirmedDateOfBirth?: string;
 }
 
 // it's pretty tedious to have this one-property interface and have to drill down to get the bits you're really after
@@ -143,12 +157,23 @@ export type FullAccessPaperworkSupportingInfo = Omit<PaperworkSupportingInfo, 'p
   updateTimestamp: number | undefined;
 };
 
-export interface UCGetPaperworkResponse {
+export interface QAndQRResponse {
+  allItems: IntakeQuestionnaireItem[];
+  questionnaireResponse: QuestionnaireResponse;
+  questionnaireTitle?: string;
+}
+
+export interface PatientConditionPhoto {
+  documentReferenceId?: string;
+  url: string;
+  title?: string;
+}
+
+export interface UCGetPaperworkResponse extends QAndQRResponse {
   appointment: AppointmentSummary;
   patient: PaperworkPatient;
   updateTimestamp: number | undefined;
-  allItems: IntakeQuestionnaireItem[];
-  questionnaireResponse: QuestionnaireResponse | undefined;
+  patientConditionPhotos?: PatientConditionPhoto[];
 }
 export interface IntakeQuestionnaireItem
   extends QuestionnaireItemExtension,
@@ -202,7 +227,15 @@ export interface SubmitPaperworkParameters {
 }
 export interface PatchPaperworkParameters {
   answers: QuestionnaireResponseItem;
+  /**
+   * The values of the form's calculated items, worked out in the browser (the server never runs the questionnaire's
+   * javascript), as page-shaped items with group nesting preserved. Covers every page, including hidden ones that are
+   * never saved themselves, and the page in `answers`. An entry without an `answer` clears the stored value.
+   * See `helpers/paperwork/calculated-answers.ts`.
+   */
+  calculatedAnswers?: QuestionnaireResponseItem[];
   questionnaireResponseId: string;
+  appointmentId?: string;
 }
 
 interface ComplexValidationBaseCase {
@@ -226,4 +259,9 @@ export enum InsuranceEligibilityCheckStatus {
   eligibilityCheckNotSupported = 'eligibility-check-not-supported', // not done because not supported by payer
   eligibilityNotChecked = 'eligibility-not-checked', // not done or some system failure occurred
   eligibilityNotConfirmed = 'eligibility-not-confirmed', // eligibility check was done and the patient's insurance info was deemed not eligible
+}
+
+export interface InsurancePriorityChanges {
+  primaryBecameSecondary: boolean;
+  secondaryBecamePrimary: boolean;
 }

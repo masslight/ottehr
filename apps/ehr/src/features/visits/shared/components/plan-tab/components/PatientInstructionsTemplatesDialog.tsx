@@ -2,9 +2,6 @@ import { Close, Search } from '@mui/icons-material';
 import {
   Box,
   CircularProgress,
-  Dialog,
-  DialogContent,
-  DialogTitle,
   Divider,
   IconButton,
   InputAdornment,
@@ -16,8 +13,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChangeEvent, FC, useMemo, useState } from 'react';
 import { ActionsList } from 'src/components/ActionsList';
 import { DeleteIconButton } from 'src/components/DeleteIconButton';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { RoundedButton } from 'src/components/RoundedButton';
-import { CommunicationDTO, InstructionType, PROJECT_NAME } from 'utils';
+import { CommunicationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { InstructionType } from 'utils/lib/types/api/patient-instructions/patient-instructions.types';
 import {
   useDeletePatientInstruction,
   useGetPatientInstructions,
@@ -38,7 +37,7 @@ export const PatientInstructionsTemplatesDialog: FC<MyTemplatesDialogProps> = (p
   const [searchTerm, setSearchTerm] = useState<string>('');
   const { isFetching } = useGetPatientInstructions({ type }, (data) => {
     if (!data) return;
-    setPatientInstructions(data);
+    setPatientInstructions(data.sort((a, b) => (a.title ?? 'z').localeCompare(b.title ?? 'z')));
   });
   const isMyTemplates = type === 'provider';
   const { mutate, isPending: isDeleting } = useDeletePatientInstruction();
@@ -62,23 +61,26 @@ export const PatientInstructionsTemplatesDialog: FC<MyTemplatesDialogProps> = (p
       return patientInstructions;
     }
     const lowerSearchTerm = searchTerm.toLowerCase();
-    return patientInstructions.filter((instruction) => instruction.text?.toLowerCase().includes(lowerSearchTerm));
+    return patientInstructions.filter((instruction) => {
+      const titleMatch = instruction.title?.toLowerCase().includes(lowerSearchTerm);
+      const textMatch = instruction.text?.toLowerCase().includes(lowerSearchTerm);
+
+      return titleMatch || textMatch;
+    });
   }, [patientInstructions, searchTerm]);
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth scroll="paper">
-      <DialogTitle component="div" sx={{ p: 3, pb: 2, display: 'flex', alignItems: 'flex-start' }}>
-        <Typography variant="h4" color={theme.palette.primary.dark} sx={{ flex: 1 }}>
-          {isMyTemplates ? 'My instruction templates' : `${PROJECT_NAME} instruction templates `}
-        </Typography>
-        <IconButton size="small" onClick={onClose}>
-          <Close fontSize="small" />
-        </IconButton>
-      </DialogTitle>
-      <Divider />
-      <Box sx={{ px: 3, pt: 3, pb: 2 }}>
+    <AppDialog
+      variant="form"
+      size="m"
+      open={open}
+      onClose={onClose}
+      title={isMyTemplates ? 'My quick picks' : 'Practice quick picks'}
+    >
+      {/* The search stays in view while the list scrolls under it. */}
+      <Box sx={{ position: 'sticky', top: 0, zIndex: 1, mx: -3, px: 3, pt: 1, bgcolor: 'background.paper' }}>
         <TextField
-          placeholder="Search templates"
+          placeholder="Search Quick Picks"
           fullWidth
           value={searchTerm}
           onChange={(event: ChangeEvent<HTMLInputElement>) => {
@@ -105,13 +107,9 @@ export const PatientInstructionsTemplatesDialog: FC<MyTemplatesDialogProps> = (p
             ),
           }}
         />
+        <Divider sx={{ mx: -3, mt: 2 }} />
       </Box>
-      <Divider />
-      <DialogContent
-        sx={{
-          p: 3,
-        }}
-      >
+      <Box sx={{ pt: 3 }}>
         {isFetching && patientInstructions.length === 0 ? (
           <Box sx={{ display: 'flex', justifyContent: 'center' }}>
             <CircularProgress />
@@ -124,7 +122,12 @@ export const PatientInstructionsTemplatesDialog: FC<MyTemplatesDialogProps> = (p
           <ActionsList
             data={filteredInstructions}
             getKey={(value, index) => value.resourceId || index}
-            renderItem={(value) => <Typography>{value.text}</Typography>}
+            renderItem={(value) => (
+              <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                {value.title && <Typography fontWeight={600}>{value.title}</Typography>}
+                {value.text && <Typography style={{ whiteSpace: 'pre-line' }}>{value.text}</Typography>}
+              </Box>
+            )}
             renderActions={(value) => (
               <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
                 {isMyTemplates && (
@@ -146,7 +149,7 @@ export const PatientInstructionsTemplatesDialog: FC<MyTemplatesDialogProps> = (p
             alignItems="flex-start"
           />
         )}
-      </DialogContent>
-    </Dialog>
+      </Box>
+    </AppDialog>
   );
 };

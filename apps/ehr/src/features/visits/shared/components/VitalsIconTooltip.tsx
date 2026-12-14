@@ -1,8 +1,12 @@
+import ErrorIcon from '@mui/icons-material/Error';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { AssessmentTitle } from 'src/components/AssessmentTitle';
-import { GetVitalsResponseData, InPersonAppointmentInformation, VitalFieldNames, VitalsObservationDTO } from 'utils';
+import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
+import { VitalsObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { GetVitalsResponseData } from 'utils/lib/types/api/chart-data/get-vitals.types';
+import { InPersonAppointmentInformation } from 'utils/lib/types/data/appointments/appointments.types';
 import { GenericToolTip } from '../../../../components/GenericToolTip';
 import { ROUTER_PATH } from '../../in-person/routing/routesInPerson';
 import { getObservationValueElements } from './vitals/components/VitalsHistoryEntry';
@@ -28,6 +32,8 @@ const getLabelForVitalField = (field: VitalFieldNames): string => {
       return 'Weight';
     case VitalFieldNames.VitalHeight:
       return 'Height';
+    case VitalFieldNames.VitalHeadCircumference:
+      return 'Head Circumference';
     case VitalFieldNames.VitalVision:
       return 'Vision';
     default:
@@ -38,8 +44,8 @@ const getLabelForVitalField = (field: VitalFieldNames): string => {
 export const VitalsIconTooltip: React.FC<VitalsIconTooltipProps> = ({ appointment, abnormalVitals }) => {
   const theme = useTheme();
 
-  const hasAbnormals = Object.keys(abnormalVitals).length > 0;
-  if (!hasAbnormals) return null;
+  const hasAbnormalVitals = Object.keys(abnormalVitals).length > 0;
+  if (!hasAbnormalVitals) return null;
 
   const abnormals: {
     [K in keyof typeof VitalFieldNames]: { data: VitalsObservationDTO[]; label: string };
@@ -54,36 +60,45 @@ export const VitalsIconTooltip: React.FC<VitalsIconTooltipProps> = ({ appointmen
     {} as { [K in keyof typeof VitalFieldNames]: { data: VitalsObservationDTO[]; label: string } }
   );
 
+  const hasAbnormal = Object.values(abnormals).some((item) =>
+    item.data.some((data) => data.alertCriticality === 'abnormal')
+  );
+  const hasCritical = Object.values(abnormals).some((item) =>
+    item.data.some((data) => data.alertCriticality === 'critical')
+  );
+
   return (
     <GenericToolTip
       title={
         <>
-          <AssessmentTitle>Abnormal vitals</AssessmentTitle>
+          <AssessmentTitle>Critical & Abnormal Vitals</AssessmentTitle>
           <Stack spacing={1}>
-            {Object.values(abnormals).map((abnormal) => {
+            {Object.entries(abnormals).map(([key, abnormal]) => {
               return (
-                <>
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                    {abnormal.data.length > 0 &&
-                      abnormal.data.map((item) => (
+                <Box key={key} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                  {abnormal.data.length > 0 &&
+                    abnormal.data.map((item) => {
+                      const color =
+                        item.alertCriticality === 'abnormal' ? theme.palette.warning.light : theme.palette.error.main;
+                      return (
                         <Box key={item.resourceId || item.lastUpdated} sx={{ display: 'flex', alignItems: 'center' }}>
                           {abnormal.label} -&nbsp;
-                          <Typography
-                            component="span"
-                            sx={{ fontSize: '14px', fontWeight: 'bold', color: theme.palette.warning.light }}
-                          >
-                            {getObservationValueElements(item, theme.palette.warning.light)}
+                          <Typography component="span" sx={{ fontSize: '14px', fontWeight: 'bold', color: color }}>
+                            {getObservationValueElements(item, color)}
                           </Typography>
                           {item.alertCriticality === 'abnormal' && (
                             <WarningAmberOutlinedIcon
                               fontSize="small"
-                              sx={{ ml: '4px', verticalAlign: 'middle', color: theme.palette.warning.light }}
+                              sx={{ ml: '4px', verticalAlign: 'middle', color: color }}
                             />
                           )}
+                          {item.alertCriticality === 'critical' && (
+                            <ErrorIcon fontSize="small" sx={{ ml: '4px', verticalAlign: 'middle', color: color }} />
+                          )}
                         </Box>
-                      ))}
-                  </Box>
-                </>
+                      );
+                    })}
+                </Box>
               );
             })}
           </Stack>
@@ -94,14 +109,19 @@ export const VitalsIconTooltip: React.FC<VitalsIconTooltipProps> = ({ appointmen
     >
       <Box sx={{ display: 'flex', width: '100%' }}>
         <Link
-          to={`/in-person/${appointment.id}/${ROUTER_PATH.VITALS}`}
+          to={`/in-person/${appointment.parentAppointmentId || appointment.id}/${ROUTER_PATH.VITALS}`}
           style={{ textDecoration: 'none' }}
           key={'vitals-link-' + appointment.id}
         >
-          <WarningAmberOutlinedIcon
-            fontSize="medium"
-            sx={{ ml: '4px', verticalAlign: 'middle', color: theme.palette.warning.light }}
-          />
+          {hasAbnormal ? (
+            <WarningAmberOutlinedIcon
+              fontSize="medium"
+              sx={{ ml: '4px', verticalAlign: 'middle', color: theme.palette.warning.light }}
+            />
+          ) : null}
+          {hasCritical ? (
+            <ErrorIcon fontSize="small" sx={{ ml: '4px', verticalAlign: 'middle', color: theme.palette.error.main }} />
+          ) : null}
         </Link>
       </Box>
     </GenericToolTip>

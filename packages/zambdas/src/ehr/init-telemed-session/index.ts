@@ -1,55 +1,60 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter } from 'fhir/r4b';
-import { getSecret, InitTelemedSessionResponse, MeetingData, Secrets, SecretsKeys } from 'utils';
-import { checkOrCreateM2MClientToken, topLevelCatch, wrapHandler, ZambdaInput } from '../../shared';
-import { createOystehrClient, getVideoRoomResourceExtension } from '../../shared/helpers';
-import { validateRequestParameters } from './validateRequestParameters';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { InitTelemedSessionResponse } from 'utils/lib/types/api/init-telemed-session/init-telemed-session.types';
+import { MeetingData } from 'utils/lib/types/data/telemed/join-call.types';
+import { z } from 'zod';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { createClinicalOystehrClient, getVideoRoomResourceExtension } from '../../shared/helpers';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
+import { validateWithSchema } from '../../shared/validation';
 import { createVideoRoom } from './video-room-creation';
+
+export const InitTelemedSessionSchema = z.object({
+  appointmentId: z.string().uuid(),
+  userId: z.string().uuid(),
+});
 
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
 let m2mToken: string;
 
 const ZAMBDA_NAME = 'init-telemed-session';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  try {
-    console.log(`Input: ${JSON.stringify(input)}`);
-    console.log('Validating input');
-    const { appointmentId, secrets } = validateRequestParameters(input);
+  console.log('Validating input');
+  const { appointmentId, secrets } = validateWithSchema(InitTelemedSessionSchema, input);
 
-    console.log('Getting token');
-    m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-    console.log('token', m2mToken);
+  console.log('Getting token');
+  m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
+  console.log('token', m2mToken);
 
-    const oystehr = createOystehrClient(m2mToken, secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-    console.log(`Getting appointment ${appointmentId}`);
-    const { appointment, encounters } = await getAppointmentWithEncounters({ appointmentId, oystehr });
+  console.log(`Getting appointment ${appointmentId}`);
+  const { appointment, encounters } = await getAppointmentWithEncounters({ appointmentId, oystehr });
 
-    const videoEncounter = encounters.find((enc) => Boolean(getVideoRoomResourceExtension(enc)));
-    if (!videoEncounter) {
-      throw new Error(`Appointment ${appointmentId} doesn't have virtual video encounter`);
-    }
-    console.log(`Creating video room`);
-    const encounterResource = await createVideoRoom(appointment, videoEncounter, oystehr, secrets);
-    console.log(`Encounter for video room id: ${encounterResource.id}`);
-
-    console.log(`Getting video room token`);
-    const userToken: string = input.headers.Authorization.replace('Bearer ', '');
-    const meetingData = await execJoinVideoRoomRequest(secrets, encounterResource.id, userToken);
-    console.log(`Video room token received: ${meetingData}. Sending response to client`);
-
-    const output: InitTelemedSessionResponse = {
-      meetingData,
-      encounterId: encounterResource.id!,
-    };
-    return {
-      body: JSON.stringify(output),
-      statusCode: 200,
-    };
-  } catch (error) {
-    return topLevelCatch(ZAMBDA_NAME, error, getSecret(SecretsKeys.ENVIRONMENT, input.secrets));
+  const videoEncounter = encounters.find((enc) => Boolean(getVideoRoomResourceExtension(enc)));
+  if (!videoEncounter) {
+    throw new Error(`Appointment ${appointmentId} doesn't have virtual video encounter`);
   }
+  console.log(`Creating video room`);
+  const encounterResource = await createVideoRoom(appointment, videoEncounter, oystehr, secrets);
+  console.log(`Encounter for video room id: ${encounterResource.id}`);
+
+  console.log(`Getting video room token`);
+  const userToken: string = input.headers.Authorization.replace('Bearer ', '');
+  const meetingData = await execJoinVideoRoomRequest(secrets, encounterResource.id, userToken);
+  console.log(`Video room token received: ${meetingData}. Sending response to client`);
+
+  const output: InitTelemedSessionResponse = {
+    meetingData,
+    encounterId: encounterResource.id!,
+  };
+  return {
+    body: JSON.stringify(output),
+    statusCode: 200,
+  };
 });
 
 async function getAppointmentWithEncounters({

@@ -1,9 +1,12 @@
-import { Box } from '@mui/material';
+import { Box, Typography } from '@mui/material';
+import type { ExamItemConfig } from 'config-types/config/examination';
 import { FC } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { ExamCardComponent, ExamItemConfig, isDropdownComponent, isMultiSelectComponent } from 'utils';
+import {
+  collectKnownExamFields,
+  extractObservationsFromExamComponents,
+} from 'utils/lib/config-helpers/exam-observations';
 import { useExamObservationsStore } from '../../../stores/appointment/exam-observations.store';
-import { ExamReviewComment } from './ExamReviewComment';
 import { ExamReviewGroup } from './ExamReviewGroup';
 
 type ExaminationContainerProps = {
@@ -15,118 +18,7 @@ export const ExaminationContainer: FC<ExaminationContainerProps> = (props) => {
 
   const examObservations = useExamObservationsStore();
 
-  const formatElementName = (elementName: string): string => {
-    return elementName
-      .split('-')
-      .map((word) => {
-        return word
-          .replace(/([A-Z])/g, ' $1')
-          .toLowerCase()
-          .replace(/^./, (str) => str.toUpperCase())
-          .trim();
-      })
-      .join(' | ');
-  };
-
-  const extractObservationsFromComponents = (
-    components: Record<string, ExamCardComponent>,
-    section: 'normal' | 'abnormal',
-    columnLabel?: string
-  ): { field: string; label: string; abnormal: boolean }[] => {
-    const items: { field: string; label: string; abnormal: boolean }[] = [];
-
-    Object.entries(components).forEach(([fieldName, component]) => {
-      if (component.type === 'text') return;
-
-      switch (component.type) {
-        case 'checkbox': {
-          const observation = examObservations[fieldName];
-          if (observation && typeof observation.value === 'boolean' && observation.value === true) {
-            items.push({
-              field: fieldName,
-              label: columnLabel ? `${columnLabel}: ${component.label}` : component.label,
-              abnormal: section === 'abnormal',
-            });
-          }
-          break;
-        }
-
-        case 'dropdown': {
-          if (isDropdownComponent(component)) {
-            Object.entries(component.components).forEach(([optionName, option]) => {
-              const observation = examObservations[optionName];
-              if (observation && typeof observation.value === 'boolean' && observation.value === true) {
-                const baseLabel = columnLabel ? `${columnLabel}: ${component.label}` : component.label;
-                items.push({
-                  field: optionName,
-                  label: `${baseLabel}: ${option.label}`,
-                  abnormal: section === 'abnormal',
-                });
-              }
-            });
-          }
-          break;
-        }
-
-        case 'form': {
-          Object.entries(component.components).forEach(([elementName]) => {
-            const observation = examObservations[elementName];
-            if (observation && typeof observation.value === 'boolean' && observation.value === true) {
-              const baseLabel = columnLabel ? `${columnLabel}: ${component.label}` : component.label;
-              const formattedElementName = formatElementName(elementName);
-              const note = observation.note ? ` | ${observation.note}` : '';
-
-              items.push({
-                field: elementName,
-                label: `${baseLabel}: ${formattedElementName}${note}`,
-                abnormal: section === 'abnormal',
-              });
-            }
-          });
-          break;
-        }
-
-        case 'multi-select': {
-          if (isMultiSelectComponent(component)) {
-            const componentLabel = component.label;
-            const selectedOptions: { field: string; label: string; abnormal: boolean }[] = [];
-            Object.entries(component.options).forEach(([optionName, option]) => {
-              const observation = examObservations[optionName];
-              if (observation && typeof observation.value === 'boolean' && observation.value === true) {
-                const baseLabel = columnLabel ? `${columnLabel}: ${component.label}` : component.label;
-                selectedOptions.push({
-                  field: optionName,
-                  label: `${baseLabel}: ${option.label}`,
-                  abnormal: section === 'abnormal',
-                });
-              }
-            });
-            const observation = examObservations[fieldName];
-            if (observation && observation.value === true && selectedOptions.length === 0) {
-              items.push({
-                field: fieldName,
-                label: `${componentLabel}`,
-                abnormal: section === 'abnormal',
-              });
-            }
-            items.push(...selectedOptions);
-          }
-          break;
-        }
-
-        case 'column': {
-          const nestedItems = extractObservationsFromComponents(component.components, section, component.label);
-          items.push(...nestedItems);
-          break;
-        }
-
-        default:
-          break;
-      }
-    });
-
-    return items;
-  };
+  const knownFields = collectKnownExamFields(examConfig);
 
   const getSectionObservations = (
     sectionKey: string
@@ -137,31 +29,50 @@ export const ExaminationContainer: FC<ExaminationContainerProps> = (props) => {
     const section = examConfig[sectionKey];
     if (!section) return { normalItems: [], abnormalItems: [] };
 
-    const normalItems = extractObservationsFromComponents(section.components.normal, 'normal', undefined);
-    const abnormalItems = extractObservationsFromComponents(section.components.abnormal, 'abnormal', undefined);
+    const normalItems = extractObservationsFromExamComponents(section.components.normal, 'normal', examObservations);
+    const abnormalItems = extractObservationsFromExamComponents(
+      section.components.abnormal,
+      'abnormal',
+      examObservations
+    );
 
     return { normalItems, abnormalItems };
   };
+
+  // Find unmatched observations that have value=true but aren't in the config
+  const unmatchedItems = Object.values(examObservations)
+    .filter((obs) => obs.value === true && !knownFields.has(obs.field))
+    .map((obs) => ({
+      field: obs.field,
+      label: obs.label || obs.field,
+      abnormal: true,
+    }));
+
+  const groups = Object.entries(examConfig)
+    .map(([sectionKey, section]) => {
+      const { normalItems, abnormalItems } = getSectionObservations(sectionKey);
+      const items = [...normalItems, ...abnormalItems];
+      const comment = Object.keys(section.components.comment)
+        .map((key) => examObservations[key]?.note)
+        .filter((note) => note !== undefined)
+        .join(' ');
+
+      return { sectionKey, label: section.label, items, comment };
+    })
+    .filter((group) => group.items.length > 0 || group.comment);
 
   return (
     <Box
       sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
       data-testid={dataTestIds.telemedEhrFlow.reviewTabExaminationsContainer}
     >
-      {Object.entries(examConfig).map(([sectionKey, section]) => {
-        const { normalItems, abnormalItems } = getSectionObservations(sectionKey);
-        const allItems = [...normalItems, ...abnormalItems];
-
-        return (
-          <Box key={sectionKey} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <ExamReviewGroup label={section.label} items={allItems} />
-
-            {Object.keys(section.components.comment).map((key) => (
-              <ExamReviewComment key={key} item={examObservations[key]} />
-            ))}
-          </Box>
-        );
-      })}
+      {groups.length === 0 && unmatchedItems.length === 0 && (
+        <Typography color="text.secondary">No exam findings</Typography>
+      )}
+      {groups.map((group) => (
+        <ExamReviewGroup key={group.sectionKey} label={group.label} items={group.items} comment={group.comment} />
+      ))}
+      {unmatchedItems.length > 0 && <ExamReviewGroup label="Other findings" items={unmatchedItems} />}
     </Box>
   );
 };

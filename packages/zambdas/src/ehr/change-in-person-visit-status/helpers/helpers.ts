@@ -1,17 +1,18 @@
 import Oystehr from '@oystehr/sdk';
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import { Operation } from 'fast-json-patch';
 import { Appointment, Encounter } from 'fhir/r4b';
+import { getEncounterStatusHistoryUpdateOp } from 'utils/lib/fhir/encounter';
+import { getAppointmentMetaTagOpForStatusUpdate } from 'utils/lib/fhir/helpers';
+import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
 import {
-  getAppointmentMetaTagOpForStatusUpdate,
-  getEncounterStatusHistoryUpdateOp,
-  getPatchBinary,
-  PRACTITIONER_CODINGS,
-  User,
   visitStatusToFhirAppointmentStatusMap,
   visitStatusToFhirEncounterStatusMap,
   VisitStatusWithoutUnknown,
-} from 'utils';
+} from 'utils/lib/types/api/appointment.types';
+import { User } from 'utils/lib/types/api/user.types';
+import { PRACTITIONER_CODINGS } from 'utils/lib/types/data/appointments/appointments.types';
+import { CONCURRENT_UPDATE_WITH_MESSAGE, errorHasStatusCode } from 'utils/lib/types/errors';
 import { EncounterPackage } from '../../../shared/practitioner/types';
 
 export const changeInPersonVisitStatusIfPossible = async (
@@ -49,6 +50,9 @@ export const changeInPersonVisitStatusIfPossible = async (
               resourceType: 'Encounter',
               resourceId: resourcesToUpdate.encounter.id!,
               patchOperations: updateInPersonEncounterStatusOp,
+              ifMatch: resourcesToUpdate.encounter.meta?.versionId
+                ? `W/"${resourcesToUpdate.encounter.meta.versionId}"`
+                : undefined,
             }),
           ]
         : []),
@@ -67,7 +71,10 @@ export const changeInPersonVisitStatusIfPossible = async (
       await oystehr.fhir.transaction({
         requests,
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (errorHasStatusCode(error, 412) || errorHasStatusCode(error, 410)) {
+        throw CONCURRENT_UPDATE_WITH_MESSAGE('The encounter was modified during the operation');
+      }
       captureException(error, {
         tags: {
           encounterId: resourcesToUpdate.encounter.id,

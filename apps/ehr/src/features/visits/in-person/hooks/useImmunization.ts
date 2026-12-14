@@ -1,25 +1,18 @@
 import { useMutation, UseMutationResult, useQuery, useQueryClient, UseQueryResult } from '@tanstack/react-query';
-import { Identifier, Medication } from 'fhir/r4b';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import {
   AdministerImmunizationOrderRequest,
   CancelImmunizationOrderRequest,
-  chooseJson,
+  CancelImmunizationOrderResponse,
   CreateUpdateImmunizationOrderRequest,
   CreateUpdateImmunizationOrderResponse,
   GetImmunizationOrdersRequest,
   GetImmunizationOrdersResponse,
-  INVENTORY_VACCINE_TYPE_CODE,
-  MEDICATION_IDENTIFIER_NAME_SYSTEM,
-} from 'utils';
+} from 'utils/lib/types/data/immunization/types';
+import { invalidateChartSections } from '../../shared/hooks/chartSectionCache';
 
 const GET_IMMUNIZATION_ORDERS_KEY = 'get-immunization-orders';
-const GET_VACCINES_KEY = 'get-vaccines';
-
-export interface Vaccine {
-  id: string;
-  name: string;
-}
 
 export const useCreateUpdateImmunizationOrder = (): UseMutationResult<
   CreateUpdateImmunizationOrderResponse,
@@ -85,13 +78,15 @@ export const useGetImmunizationOrders = (
       });
       return chooseJson(response);
     },
-    enabled: oystehrZambda && Boolean(input.orderId || input.patientId || input.encounterId),
+    enabled: oystehrZambda && Boolean(input.orderId || input.patientId || input.encounterIds),
     retry: 2,
     staleTime: 5 * 60 * 1000,
   });
 };
 
-export const useCancelImmunizationOrder = (): UseMutationResult<void, Error, CancelImmunizationOrderRequest> => {
+export const useCancelImmunizationOrder = (
+  encounterId: string | undefined
+): UseMutationResult<CancelImmunizationOrderResponse, Error, CancelImmunizationOrderRequest> => {
   const { oystehrZambda } = useApiClients();
   const queryClient = useQueryClient();
   return useMutation({
@@ -101,44 +96,14 @@ export const useCancelImmunizationOrder = (): UseMutationResult<void, Error, Can
         ...input,
         id: 'cancel-immunization-order',
       });
-      return chooseJson(response);
+      return chooseJson<CancelImmunizationOrderResponse>(response);
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: [GET_IMMUNIZATION_ORDERS_KEY],
         exact: false,
       });
+      await invalidateChartSections(queryClient, encounterId, ['assessment']);
     },
-  });
-};
-
-export const useGetVaccines = (): UseQueryResult<Vaccine[], Error> => {
-  const { oystehr } = useApiClients();
-  return useQuery({
-    queryKey: [GET_VACCINES_KEY],
-    queryFn: async () => {
-      if (!oystehr) throw new Error('oystehr not defined');
-      const data = await oystehr.fhir.search<Medication>({
-        resourceType: 'Medication',
-        params: [{ name: 'identifier', value: INVENTORY_VACCINE_TYPE_CODE }],
-      });
-      return data.unbundle().flatMap((medication) => {
-        const identifier = medication.identifier?.find(
-          (identifier: Identifier) => identifier.system === MEDICATION_IDENTIFIER_NAME_SYSTEM
-        );
-        if (identifier?.value && medication.id) {
-          return [
-            {
-              id: medication.id,
-              name: identifier?.value,
-            },
-          ];
-        }
-        return [];
-      });
-    },
-    enabled: oystehr != null,
-    retry: 2,
-    staleTime: 5 * 60 * 1000,
   });
 };

@@ -1,11 +1,11 @@
-import { MIME_TYPES } from 'utils';
+import { assertZ3Url } from 'utils/lib/helpers/presigned-file-url/helpers';
 
 export async function createPresignedUrl(
   token: string,
   baseUploadURL: string,
   action: 'upload' | 'download'
 ): Promise<string> {
-  const presignedURLRequest = await fetch(baseUploadURL, {
+  const presignedURLRequest = await fetch(assertZ3Url(baseUploadURL), {
     method: 'POST',
     headers: {
       authorization: `Bearer ${token}`,
@@ -21,22 +21,18 @@ export async function createPresignedUrl(
   return presignedURLResponse.signedUrl;
 }
 
-export async function uploadObjectToZ3(fileBytes: Uint8Array, presignedUploadUrl: string): Promise<void> {
-  const uploadRequest = await fetch(presignedUploadUrl, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': MIME_TYPES.PDF,
-    },
-    body: fileBytes,
-  });
-
-  if (!uploadRequest.ok) {
-    throw new Error(`Upload request was not OK: ${uploadRequest.statusText}`);
+export class Z3Error extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number
+  ) {
+    super(message);
+    this.name = 'Z3Error';
   }
 }
 
 export async function deleteZ3Object(baseFileUrl: string, token: string): Promise<void> {
-  const deleteRequest = await fetch(baseFileUrl, {
+  const deleteRequest = await fetch(assertZ3Url(baseFileUrl), {
     method: 'DELETE',
     headers: {
       'Content-Type': 'application/json',
@@ -45,6 +41,9 @@ export async function deleteZ3Object(baseFileUrl: string, token: string): Promis
   });
 
   if (!deleteRequest.ok) {
-    throw new Error(`Delete request was not OK: ${deleteRequest.statusText}`);
+    throw new Z3Error(
+      `Delete request was not OK: ${deleteRequest.status} ${deleteRequest.statusText}`,
+      deleteRequest.status
+    );
   }
 }

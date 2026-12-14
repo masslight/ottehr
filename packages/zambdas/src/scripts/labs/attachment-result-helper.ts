@@ -1,9 +1,10 @@
 import { BatchInputPostRequest } from '@oystehr/sdk';
 import { DiagnosticReport, DocumentReference, ServiceRequest } from 'fhir/r4b';
 import fs from 'fs';
-import { createOystehrClient, getAuth0Token } from '../../shared';
+import { getAuth0Token } from '../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../shared/helpers';
 import { EXAMPLE_ENVS } from './lab-script-consts';
-import { createAttachmentDocRef } from './lab-script-helpers';
+import { createResultAttachmentDocRef } from './lab-script-helpers';
 
 // Creates a DiagnosticReport and an Observation to mock a pdf attachment
 // npm run mock-pdf-result ['local' | 'dev' | 'development' | 'testing' | 'staging'] [serviceRequest Id]
@@ -11,7 +12,7 @@ import { createAttachmentDocRef } from './lab-script-helpers';
 const main = async (): Promise<void> => {
   if (process.argv.length !== 4) {
     console.log(`exiting, incorrect number of arguments passed\n`);
-    console.log(`Usage: npm run mock-pdf-result [${EXAMPLE_ENVS.join(' | ')}] [serviceRequest Id]\n`);
+    console.log(`Usage: npm run mock-attachment-result [${EXAMPLE_ENVS.join(' | ')}] [serviceRequest Id]\n`);
     process.exit(1);
   }
 
@@ -20,7 +21,7 @@ const main = async (): Promise<void> => {
 
   let envConfig;
   try {
-    envConfig = JSON.parse(fs.readFileSync(`.env/${ENV}.json`, 'utf8'));
+    envConfig = JSON.parse(fs.readFileSync(`../../config/.env/${ENV}.json`, 'utf8'));
   } catch (error) {
     console.error(`Error parsing secrets for ENV '${ENV}'. Error: ${JSON.stringify(error)}`);
   }
@@ -32,7 +33,7 @@ const main = async (): Promise<void> => {
   if (!token) {
     throw new Error('Failed to fetch auth token.');
   }
-  const oystehr = createOystehrClient(token, envConfig);
+  const oystehr = createClinicalOystehrClient(token, envConfig);
 
   let serviceRequest: ServiceRequest | undefined;
   try {
@@ -72,7 +73,7 @@ const main = async (): Promise<void> => {
 
   const diagnosticReports = resultResources.filter((resource) => resource.resourceType === 'DiagnosticReport');
   const relatedDiagnosticReportReferences = diagnosticReports.map((dr) => ({ reference: `DiagnosticReport/${dr.id}` }));
-  const docRef = createAttachmentDocRef({
+  const docRef = createResultAttachmentDocRef({
     ENV,
     projectId,
     relatedDiagnosticReportReferences,

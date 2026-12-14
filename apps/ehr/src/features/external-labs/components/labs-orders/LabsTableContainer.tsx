@@ -1,27 +1,27 @@
-import { otherColors } from '@ehrTheme/colors';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { LoadingButton } from '@mui/lab';
-import { Box, Button, TableCell, TableRow, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import Oystehr from '@oystehr/sdk';
-import { JSXElementConstructor, ReactElement, useState } from 'react';
+import { ReactElement, useState } from 'react';
 import { submitLabOrder } from 'src/api/api';
-import { CustomDialog } from 'src/components/dialogs';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { openPdf } from 'utils/lib/helpers/labs/helpers';
 import {
+  ExternalLabsStatus,
   GetLabOrdersParameters,
   LabOrderListPageDTO,
   LabOrdersSearchBy,
   LabsTableColumn,
-  openPdf,
-  PdfAttachmentDTO,
   ReflexLabDTO,
-} from 'utils';
+} from 'utils/lib/types/data/labs/labs.types';
+import { configBundleTableTestId } from '../../utils/test-ids';
 import { LabsTable } from './LabsTable';
+import { LabsTableBundleHeaderRow } from './LabsTableBundleHeaderRow';
 
 type LabsTableContainerProps<SearchBy extends LabOrdersSearchBy> = {
-  labOrders: (LabOrderListPageDTO | ReflexLabDTO | PdfAttachmentDTO)[];
+  labOrders: (LabOrderListPageDTO | ReflexLabDTO)[];
   orderBundleName: string;
   abnPdfUrl: string | undefined;
+  orderPdfUrl: string | undefined;
   searchBy: SearchBy;
   columns: LabsTableColumn[];
   allowDelete: boolean;
@@ -33,23 +33,31 @@ type LabsTableContainerProps<SearchBy extends LabOrdersSearchBy> = {
   }: {
     serviceRequestId: string;
     testItemName: string;
+    testItemStatus: ExternalLabsStatus;
   }) => void;
-  DeleteOrderDialog: ReactElement<any, string | JSXElementConstructor<any>> | null;
   handleRejectedAbn?: (serviceRequestId: string) => Promise<void>;
+  requisitionNumber?: string; // optional because the result table is not grouped by requisition
+  orderBundleNote?: string; // right now with the way results are organized this will not be viewable once results come in. not sure if thats a problem.
+  onRowClick: (labOrderData: LabOrderListPageDTO) => void;
+  onDrDrivenRowClick: (result: ReflexLabDTO) => void;
 };
 
 export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
   labOrders,
   orderBundleName,
   abnPdfUrl,
+  orderPdfUrl,
   searchBy,
   columns,
   allowDelete,
   allowSubmit,
   fetchLabOrders,
   showDeleteLabOrderDialog,
-  DeleteOrderDialog,
   handleRejectedAbn,
+  requisitionNumber,
+  orderBundleNote,
+  onRowClick,
+  onDrDrivenRowClick,
 }: LabsTableContainerProps<SearchBy>): ReactElement => {
   const { oystehrZambda: oystehr } = useApiClients();
 
@@ -57,7 +65,7 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
   const [error, setError] = useState<string | undefined>();
   const [errorDialogOpen, setErrorDialogOpen] = useState<boolean>(false);
   const [manualError, setManualError] = useState<string | undefined>();
-  const [failedOrderNumbers, setFailedOrderNumbers] = useState<string[] | undefined>();
+  const [failedOrderNumbers, setFailedOrderNumbers] = useState<{ [orderNumber: string]: string } | undefined>();
 
   const { pendingLabs, readyLabs } = labOrders.reduce(
     (acc: { pendingLabs: LabOrderListPageDTO[]; readyLabs: LabOrderListPageDTO[] }, lab) => {
@@ -70,6 +78,10 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
     { pendingLabs: [], readyLabs: [] }
   );
   const showSubmitButton = allowSubmit && readyLabs.length + pendingLabs.length > 0;
+
+  const refetchLabOrders = async (): Promise<void> => {
+    await fetchLabOrders(searchBy);
+  };
 
   const submitOrders = async (manualOrder: boolean, labsToSubmit = readyLabs): Promise<void> => {
     if (!oystehr) {
@@ -93,7 +105,7 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
         setErrorDialogOpen(true);
       } else {
         setErrorDialogOpen(false);
-        await fetchLabOrders(searchBy);
+        await refetchLabOrders();
       }
     } catch (e) {
       const sdkError = e as Oystehr.OystehrSdkError;
@@ -111,10 +123,11 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
     if (!failedOrderNumbers) return;
     const labs: LabOrderListPageDTO[] = labOrders
       .filter(isLabOrder)
-      .filter((order) => order.orderNumber && failedOrderNumbers.includes(order.orderNumber));
+      .filter((order) => order.orderNumber && Object.keys(failedOrderNumbers).includes(order.orderNumber));
     await submitOrders(true, labs);
   };
-  function isLabOrder(order: LabOrderListPageDTO | ReflexLabDTO | PdfAttachmentDTO): order is LabOrderListPageDTO {
+
+  function isLabOrder(order: LabOrderListPageDTO | ReflexLabDTO): order is LabOrderListPageDTO {
     return !('drCentricResultType' in order);
   }
 
@@ -124,69 +137,43 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
         <Typography color="error">{`Error manually submitting: ${manualError}`}</Typography>
       ) : (
         <>
-          <Typography color="error">{`Submits failed for the following orders: ${failedOrderNumbers}`}</Typography>
+          <Typography color="error">Submits failed for the following:</Typography>
+
+          {Object.entries(failedOrderNumbers ?? {}).map(([orderNumber, reason], index) => (
+            <Typography key={index} color="error">
+              {orderNumber}: {reason}
+            </Typography>
+          ))}
+
           <Typography sx={{ marginTop: 1 }}>
-            {`After clicking confirm you can no longer electronically submit these orders, please confirm this action`}
+            After clicking confirm you can no longer electronically submit these orders, please confirm this action
           </Typography>
         </>
       )}
     </Box>
   );
 
-  const bundleHeaderRow = (
-    <>
-      <TableRow>
-        <TableCell colSpan={columns.length} sx={{ p: '8px 18px', backgroundColor: '#2169F514' }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <Typography variant="body1" sx={{ fontWeight: '500', color: 'primary.dark' }}>
-                {orderBundleName}
-              </Typography>
-            </Box>
-            {showSubmitButton && (
-              <LoadingButton
-                loading={submitLoading}
-                variant="contained"
-                sx={{ borderRadius: '50px', textTransform: 'none', py: 1, px: 5, textWrap: 'nowrap' }}
-                color="primary"
-                size={'medium'}
-                onClick={() => submitOrders(false)}
-                disabled={pendingLabs.length > 0}
-              >
-                Submit & Print Order(s)
-              </LoadingButton>
-            )}
-            {abnPdfUrl && (
-              <Button
-                variant="outlined"
-                type="button"
-                sx={{ width: 170, borderRadius: '50px', textTransform: 'none' }}
-                onClick={() => openPdf(abnPdfUrl)}
-              >
-                Re-print ABN
-              </Button>
-            )}
-          </Box>
-        </TableCell>
-      </TableRow>
-      {abnPdfUrl && (
-        <TableRow sx={{ p: '6px 16px' }}>
-          <TableCell colSpan={columns.length} sx={{ p: '8px 18px', background: otherColors.warningBackground }}>
-            <Box sx={{ display: 'flex', alignItems: 'center' }}>
-              <WarningAmberIcon sx={{ fontWeight: '600', color: otherColors.warningIcon, paddingRight: '8px' }} />
-              <Typography variant="h5" color={otherColors.warningIcon}>
-                Advance Beneficiary Notice
-              </Typography>
-            </Box>
-            <Typography variant="body2">
-              Some tests may not be covered by patient’s insurance. Patient needs to review and sign ABN. If not signed,
-              please mark the test(s) as rejected on the printed order form.
-            </Typography>
-          </TableCell>
-        </TableRow>
-      )}
-    </>
-  );
+  const closeErrorDialog = (): void => {
+    void (async (): Promise<void> => {
+      await fetchLabOrders(searchBy);
+      setErrorDialogOpen(false);
+    })();
+  };
+
+  const bundleHeaderRowProps = {
+    columnsLen: columns.length,
+    orderBundleName,
+    showSubmitButton,
+    pendingLabsLen: pendingLabs.length,
+    submitLoading,
+    abnPdfUrl,
+    orderPdfUrl,
+    submitOrders,
+    refetchLabOrders,
+    oystehr,
+    requisitionNumber,
+    existingNote: orderBundleNote,
+  };
 
   return (
     <Box sx={{ mb: 2 }}>
@@ -196,35 +183,45 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
             <LabsTable
               columns={columns}
               labOrders={labOrders}
-              bundleRow={bundleHeaderRow}
+              bundleRow={<LabsTableBundleHeaderRow {...bundleHeaderRowProps} />}
+              dataTestId={configBundleTableTestId(orderBundleName)}
               allowDelete={allowDelete}
               showDeleteLabOrderDialog={showDeleteLabOrderDialog}
               handleRejectedAbn={handleRejectedAbn}
+              onRowClick={onRowClick}
+              onDrDrivenRowClick={onDrDrivenRowClick}
             />
           </>
         </Box>
-        {DeleteOrderDialog}
       </>
       {error && (
         <Typography sx={{ textAlign: 'right', mt: 1 }} color="error">
           {error}
         </Typography>
       )}
-      {failedOrderNumbers && (
-        <CustomDialog
-          open={errorDialogOpen}
-          confirmLoading={submitLoading}
-          handleConfirm={manualError ? undefined : manualSubmit}
-          confirmText="Confirm manual submit"
-          handleClose={async () => {
-            await fetchLabOrders(searchBy);
-            setErrorDialogOpen(false);
-          }}
-          title="Manually submitting lab order"
-          description={manualSubmitDialogDescription}
-          closeButtonText="Cancel"
-        />
-      )}
+      {failedOrderNumbers &&
+        (manualError ? (
+          // The manual submit failed too: nothing is left to confirm, so the dialog only reports it.
+          <AppDialog
+            variant="alert"
+            open={errorDialogOpen}
+            onClose={closeErrorDialog}
+            title="Manually submitting lab order"
+            dismiss={{ label: 'Close' }}
+          >
+            {manualSubmitDialogDescription}
+          </AppDialog>
+        ) : (
+          <AppDialog
+            variant="confirm"
+            open={errorDialogOpen}
+            onClose={closeErrorDialog}
+            title="Manually submitting lab order"
+            primary={{ label: 'Confirm Manual Submit', onClick: manualSubmit, loading: submitLoading }}
+          >
+            {manualSubmitDialogDescription}
+          </AppDialog>
+        ))}
     </Box>
   );
 };

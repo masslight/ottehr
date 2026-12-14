@@ -1,21 +1,34 @@
 // cSpell:ignore rawAGQR1, rawPPHQR1, rawSPHQR1
 import { BatchInputPostRequest } from '@oystehr/sdk';
-import { Account, Coverage, Organization, Patient, QuestionnaireResponse, RelatedPerson } from 'fhir/r4b';
+import {
+  Account,
+  Coverage,
+  Organization,
+  Patient,
+  QuestionnaireResponse,
+  QuestionnaireResponseItem,
+  RelatedPerson,
+} from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
+  ACCOUNT_TYPE_CODE_SYSTEM,
   COVERAGE_MEMBER_IDENTIFIER_BASE,
-  flattenItems,
-  isValidUUID,
-  ORG_TYPE_CODE_SYSTEM,
-  ORG_TYPE_PAYER_CODE,
-} from 'utils';
+  SUBSCRIBER_RELATIONSHIP_SYSTEM,
+} from 'utils/lib/fhir/constants';
+import { getSubscriberRelationshipCodeableConcept } from 'utils/lib/fhir/helpers';
+import { flattenItems } from 'utils/lib/helpers/paperwork/validation';
+import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork';
+import { INSURANCE_PAY_OPTION } from 'utils/lib/ottehr-config/value-sets';
+import { ORG_TYPE_CODE_SYSTEM, ORG_TYPE_PAYER_CODE } from 'utils/lib/types/constants';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import { v4 as uuidV4 } from 'uuid';
 import { assert, describe, expect, it } from 'vitest';
-import InPersonQuestionnaireFile from '../../../config/oystehr/in-person-intake-questionnaire.json';
 import {
+  buildEmergencyContactAddress,
   createAccount,
   createContainedGuarantor,
   extractAccountGuarantor,
+  extractEmergencyContact,
   getAccountOperations,
   GetAccountOperationsOutput,
   getCoverageResources,
@@ -32,16 +45,7 @@ import {
 } from './data/expected-coverage-resources-qr1';
 import { fillReferences } from './helpers/harvest-test-helpers';
 
-const questionnaire = Object.values(InPersonQuestionnaireFile.fhirResources).find(
-  (q) =>
-    q.resource.resourceType === 'Questionnaire' &&
-    q.resource.status === 'active' &&
-    q.resource.url.includes('intake-paperwork-inperson')
-);
-if (!questionnaire) {
-  throw new Error('Questionnaire not found in local config');
-}
-const InPersonQuestionnaire = questionnaire.resource;
+const InPersonQuestionnaire = IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE();
 
 const expectedPrimaryPolicyHolderFromQR1 = fillReferences(rawPPHQR1, ['Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61']);
 const expectedSecondaryPolicyHolderFromQR1 = fillReferences(rawSPHQR1, [
@@ -52,7 +56,7 @@ const expectedAccountGuarantorFromQR1 = fillReferences(rawAGQR1, ['Patient/36ef9
 describe('Harvest Module', () => {
   const { orderedCoverages: coverageResources, accountCoverage } = getCoverageResources({
     questionnaireResponse: questionnaireResponse1,
-    patientId: newPatient1.id ?? '',
+    patient: newPatient1,
     organizationResources: organizations1,
   });
   const primary = coverageResources.primary;
@@ -67,7 +71,7 @@ describe('Harvest Module', () => {
     type: {
       coding: [
         {
-          system: 'http://terminology.hl7.org/CodeSystem/account-type',
+          system: ACCOUNT_TYPE_CODE_SYSTEM,
           code: 'PBILLACCT',
           display: 'patient billing account',
         },
@@ -156,7 +160,7 @@ describe('Harvest Module', () => {
     };
 
     const flattened = flattenItems((questionnaireResponse1.item as QuestionnaireResponse['item']) ?? []);
-    const primaryPolicyHolder = getPrimaryPolicyHolderFromAnswers(flattened);
+    const primaryPolicyHolder = getPrimaryPolicyHolderFromAnswers(flattened, newPatient1);
     expect(primaryPolicyHolder).toEqual(expectedPrimaryPolicyHolder);
   });
 
@@ -177,7 +181,7 @@ describe('Harvest Module', () => {
       memberId: 'FdfDfdFdfDfh7897',
     };
     const flattened = flattenItems((questionnaireResponse1.item as QuestionnaireResponse['item']) ?? []);
-    const secondaryPolicyHolder = getSecondaryPolicyHolderFromAnswers(flattened);
+    const secondaryPolicyHolder = getSecondaryPolicyHolderFromAnswers(flattened, newPatient1);
     expect(secondaryPolicyHolder).toEqual(expectedSecondaryPolicyHolder);
   });
 
@@ -199,7 +203,7 @@ describe('Harvest Module', () => {
     };
 
     const flattened = flattenItems((questionnaireResponse1.item as QuestionnaireResponse['item']) ?? []);
-    const accountGuarantor = extractAccountGuarantor(flattened);
+    const accountGuarantor = extractAccountGuarantor(flattened, newPatient1);
     expect(accountGuarantor).toEqual(expectedAccountGuarantor);
   });
 
@@ -212,7 +216,7 @@ describe('Harvest Module', () => {
             ...COVERAGE_MEMBER_IDENTIFIER_BASE, // this holds the 'type'
             value: 'FafOneJwgNdkOetWwe6',
             assigner: {
-              reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176',
+              reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
               display: 'Aetna',
             },
           },
@@ -220,7 +224,7 @@ describe('Harvest Module', () => {
         contained: [expectedPrimaryPolicyHolderFromQR1],
         status: 'active',
         beneficiary: { reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61', type: 'Patient' },
-        payor: [{ reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176' }],
+        payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/60054' }],
         subscriberId: 'FafOneJwgNdkOetWwe6',
         subscriber: {
           reference: `#coverageSubscriber`,
@@ -274,7 +278,7 @@ describe('Harvest Module', () => {
             ...COVERAGE_MEMBER_IDENTIFIER_BASE, // this holds the 'type'
             value: 'FdfDfdFdfDfh7897',
             assigner: {
-              reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884',
+              reference: 'https://rcm-api.zapehr.com/v1/payer/J1859',
               display: 'United Heartland',
             },
           },
@@ -282,7 +286,7 @@ describe('Harvest Module', () => {
         contained: [expectedSecondaryPolicyHolderFromQR1],
         status: 'active',
         beneficiary: { reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61', type: 'Patient' },
-        payor: [{ reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884' }],
+        payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/J1859' }],
         subscriberId: 'FdfDfdFdfDfh7897',
         subscriber: { reference: '#coverageSubscriber' },
         relationship: {
@@ -331,7 +335,7 @@ describe('Harvest Module', () => {
 
     const { orderedCoverages: coverageResources } = getCoverageResources({
       questionnaireResponse: questionnaireResponse1,
-      patientId: newPatient1.id ?? '',
+      patient: newPatient1,
       organizationResources: organizations1,
     });
     expect(coverageResources).toBeDefined();
@@ -386,7 +390,7 @@ describe('Harvest Module', () => {
   });
   it('should create an account with the correct details', () => {
     const flattened = flattenItems((questionnaireResponse1.item as QuestionnaireResponse['item']) ?? []);
-    const accountGuarantor = extractAccountGuarantor(flattened);
+    const accountGuarantor = extractAccountGuarantor(flattened, newPatient1);
     assert(accountGuarantor);
 
     const containedGuarantorResource = createContainedGuarantor(accountGuarantor, newPatient1.id ?? '');
@@ -430,11 +434,11 @@ describe('Harvest Module', () => {
   });
   describe('should generate the right output when comparing resources from form with existing resources', () => {
     const flattened = flattenItems((questionnaireResponse1.item as QuestionnaireResponse['item']) ?? []);
-    const accountGuarantor = extractAccountGuarantor(flattened);
+    const accountGuarantor = extractAccountGuarantor(flattened, newPatient1);
     assert(accountGuarantor);
     const { orderedCoverages: coverages, accountCoverage } = getCoverageResources({
       questionnaireResponse: questionnaireResponse1,
-      patientId: newPatient1.id ?? '',
+      patient: newPatient1,
       organizationResources: organizations1,
     });
 
@@ -460,7 +464,7 @@ describe('Harvest Module', () => {
       id: uuidV4(),
       status: 'active',
       beneficiary: { reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61', type: 'Patient' },
-      payor: [{ reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176' }],
+      payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/60054' }],
       subscriberId: 'FafOneJwgNdkOetWwe6',
       subscriber: { reference: 'RelatedPerson/36ef99c3-43fb-50f4-bf9d-d9ea12c2bf62' },
       order: 1,
@@ -469,7 +473,7 @@ describe('Harvest Module', () => {
           ...COVERAGE_MEMBER_IDENTIFIER_BASE,
           value: 'FafOneJwgNdkOetWwe6',
           assigner: {
-            reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176',
+            reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
             display: 'Aetna',
           },
         },
@@ -554,7 +558,7 @@ describe('Harvest Module', () => {
       id: uuidV4(),
       status: 'active',
       beneficiary: { reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61', type: 'Patient' },
-      payor: [{ reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884' }],
+      payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/J1859' }],
       subscriberId: 'FdfDfdFdfDfh7897',
       subscriber: { reference: 'RelatedPerson/36ef99c3-43fa-40f4-bf9c-d9ea12c2bf63' },
       order: 1,
@@ -563,7 +567,7 @@ describe('Harvest Module', () => {
           ...COVERAGE_MEMBER_IDENTIFIER_BASE,
           value: 'FdfDfdFdfDfh7897',
           assigner: {
-            reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884',
+            reference: 'https://rcm-api.zapehr.com/v1/payer/J1859',
             display: 'United Heartland',
           },
         },
@@ -1704,6 +1708,87 @@ describe('Harvest Module', () => {
       });
     });
 
+    describe('preserveOmittedCoverages — section-save deactivation regression', () => {
+      // Regression: when update-patient-account is called with a single-section QR (e.g. InsuranceSection
+      // save button), preserveOmittedCoverages is set to true. A new Coverage created from the submitted
+      // data gets id = "urn:uuid:<uuid>" from createCoverageResource. The old check used
+      // reference.split('/')[1], which is undefined for urn:uuid references and incorrectly prevented
+      // deactivation. getNewCoverageRefId now handles the bare-id case so the old coverage IS cancelled.
+
+      // Build an existing primary coverage whose member ID differs from what questionnaireResponse1 submits.
+      // coveragesAreSame will return false, so resolveCoverageUpdates falls into the else branch and sets
+      // newPrimaryCoverage.reference = coverages.primary.id (a urn:uuid:xxx string, no slash).
+      const existingPrimaryWithDifferentMemberId: Coverage = {
+        ...primary,
+        subscriberId: 'OLD-MEMBER-ID',
+        identifier: [
+          {
+            ...primary.identifier![0],
+            value: 'OLD-MEMBER-ID',
+          },
+        ],
+      };
+
+      it('deactivates the old primary coverage when preserveOmittedCoverages is true and the submitted coverage has a urn:uuid id', () => {
+        const existingCoverages = {
+          primary: existingPrimaryWithDifferentMemberId,
+          primarySubscriber,
+        };
+
+        // coverages.primary.id is "urn:uuid:xxx" — the form submitted a new member ID that doesn't
+        // match the existing coverage, so a brand-new Coverage resource is proposed.
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages,
+          newCoverages: coverages,
+          preserveOmittedCoverages: true,
+        });
+
+        expect(result.deactivatedCoverages).toHaveLength(1);
+        expect(result.deactivatedCoverages[0].id).toBe(existingPrimaryWithDifferentMemberId.id);
+      });
+
+      it('preserves the existing primary coverage when preserveOmittedCoverages is true and no new coverage is submitted', () => {
+        // Simulates a non-insurance section save: the QR contains no insurance data at all.
+        // The existing coverage must not be cancelled in this case.
+        const existingCoverages = {
+          primary,
+          primarySubscriber,
+        };
+
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages,
+          newCoverages: {},
+          preserveOmittedCoverages: true,
+        });
+
+        expect(result.deactivatedCoverages).toHaveLength(0);
+        const suggestedPrimary = result.suggestedNewCoverageObject?.find((c) => c.priority === 1)?.coverage;
+        expect(suggestedPrimary?.reference).toBe(`Coverage/${primary.id}`);
+      });
+
+      it('moves a sole primary coverage to secondary without keeping it in the primary slot', () => {
+        // Insurance section save of a sole coverage whose type was changed from Primary to Secondary.
+        // The form's coverage for the same policy, now submitted as secondary.
+        const submittedCoverage = coverages.primary!;
+        const existingPrimary: Coverage = { ...submittedCoverage, id: uuidV4() };
+        const existingCoverages = { primary: existingPrimary, primarySubscriber };
+
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages,
+          newCoverages: { secondary: submittedCoverage },
+          preserveOmittedCoverages: true,
+        });
+
+        expect(result.suggestedNewCoverageObject).toEqual([
+          { coverage: { reference: `Coverage/${existingPrimary.id}` }, priority: 2 },
+        ]);
+        expect(result.deactivatedCoverages).toHaveLength(0);
+      });
+    });
+
     describe('should generate the right output when comparing guarantor from questionnaire with existing guarantor', () => {
       it('should make no changes when existing account and new account both use Patient as guarantor', () => {
         const existingGuarantor = {
@@ -1750,11 +1835,12 @@ describe('Harvest Module', () => {
         });
         expect(result).toBeDefined();
         assert(result);
-        const { contained, guarantors } = result;
+        const { contained, guarantors, guarantorPatch } = result;
         expect(contained).toBeUndefined();
         expect(guarantors).toBeDefined();
         expect(guarantors?.length).toBe(1);
         expect(guarantors).toEqual([existingGuarantorReference]);
+        expect(guarantorPatch).toBeUndefined();
       });
       it('should create a new contained RelatedPerson when existing account guarantor is a persisted RelatedPerson that does not match the questionnaire responsible party', () => {
         const existingGuarantorId = uuidV4();
@@ -1970,6 +2056,72 @@ describe('Harvest Module', () => {
         expect(contained).toEqual([expectedAccountGuarantorFromQR1]);
       });
     });
+
+    describe('should persist an edited "Other" relationship text for standalone subscribers and guarantors', () => {
+      const oldOtherRelationship = getSubscriberRelationshipCodeableConcept('Other', 'Stepchild');
+      const newOtherRelationship = getSubscriberRelationshipCodeableConcept('Other', 'Grandchild');
+      const relationshipPatch = [{ op: 'replace', path: '/relationship', value: newOtherRelationship }];
+
+      it('patches Coverage.relationship when the existing primary coverage has a matching standalone subscriber', () => {
+        const existingPrimary = { ...primary, relationship: oldOtherRelationship };
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages: { primary: existingPrimary, primarySubscriber },
+          newCoverages: { ...coverages, primary: { ...coverages.primary!, relationship: newOtherRelationship } },
+        });
+        expect(result.coverageUpdates).toEqual({ [existingPrimary.id!]: relationshipPatch });
+        expect(Object.values(result.relatedPersonUpdates).flat()).toHaveLength(0);
+      });
+
+      it('patches Coverage.relationship when the existing secondary coverage has a matching standalone subscriber', () => {
+        const existingSecondary = { ...secondary, relationship: oldOtherRelationship };
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages: { secondary: existingSecondary, secondarySubscriber },
+          newCoverages: { ...coverages, secondary: { ...coverages.secondary!, relationship: newOtherRelationship } },
+        });
+        expect(result.coverageUpdates).toEqual({ [existingSecondary.id!]: relationshipPatch });
+        expect(Object.values(result.relatedPersonUpdates).flat()).toHaveLength(0);
+      });
+
+      it('patches Coverage.relationship when a coverage with a matching standalone subscriber moves to the other slot', () => {
+        const existingPrimary = { ...primary, relationship: oldOtherRelationship };
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages: { primary: existingPrimary, primarySubscriber },
+          newCoverages: { secondary: { ...coverages.primary!, relationship: newOtherRelationship } },
+        });
+        expect(result.suggestedNewCoverageObject).toEqual([
+          { coverage: { reference: `Coverage/${existingPrimary.id}` }, priority: 2 },
+        ]);
+        expect(result.coverageUpdates).toEqual({ [existingPrimary.id!]: relationshipPatch });
+      });
+
+      it('patches the relationship of an existing standalone guarantor that matches the responsible party', () => {
+        const existingGuarantorId = uuidV4();
+        const existingGuarantorReference = { party: { reference: `RelatedPerson/${existingGuarantorId}` } };
+        const guarantorFromQuestionnaire = {
+          ...accountGuarantor,
+          relationship: 'Other' as const,
+          otherRelationship: 'Grandparent',
+        };
+        const result = resolveGuarantor({
+          patientId: newPatient1.id!,
+          guarantorFromQuestionnaire,
+          existingGuarantorResource: { ...expectedAccountGuarantorFromQR1, id: existingGuarantorId },
+          existingGuarantorReferences: [existingGuarantorReference],
+        });
+        const expectedRelationship = createContainedGuarantor(guarantorFromQuestionnaire, newPatient1.id!)
+          .relationship?.[0];
+        expect(expectedRelationship?.text).toBe('Grandparent');
+        expect(result.guarantors).toEqual([existingGuarantorReference]);
+        expect(result.contained).toBeUndefined();
+        expect(result.guarantorPatch).toEqual({
+          relatedPersonId: existingGuarantorId,
+          operations: [{ op: 'replace', path: '/relationship/0', value: expectedRelationship }],
+        });
+      });
+    });
   });
   describe('getAccountOperations', () => {
     const questionnaireResponseItem = questionnaireResponse1.item;
@@ -2001,7 +2153,7 @@ describe('Harvest Module', () => {
       expect(post?.type).toBeDefined();
       expect(post?.type?.coding).toBeDefined();
       expect(post?.type?.coding?.length).toBe(1);
-      expect(post?.type?.coding?.[0].system).toBe('http://terminology.hl7.org/CodeSystem/account-type');
+      expect(post?.type?.coding?.[0].system).toBe(ACCOUNT_TYPE_CODE_SYSTEM);
       expect(post?.type?.coding?.[0].code).toBe('PBILLACCT');
       expect(post?.type?.coding?.[0].display).toBe('patient billing account');
       expect(post?.subject).toBeDefined();
@@ -2013,7 +2165,7 @@ describe('Harvest Module', () => {
         id: uuidV4(),
         status: 'active',
         beneficiary: { reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61', type: 'Patient' },
-        payor: [{ reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176' }],
+        payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/60054' }],
         subscriberId: 'FafOneJwgNdkOetWwe6',
         subscriber: { reference: 'RelatedPerson/36ef99c3-43fb-50f4-bf9d-d9ea12c2bf62' },
         order: 1,
@@ -2022,7 +2174,7 @@ describe('Harvest Module', () => {
             ...COVERAGE_MEMBER_IDENTIFIER_BASE,
             value: 'FafOneJwgNdkOetWwe6',
             assigner: {
-              reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176',
+              reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
               display: 'Aetna',
             },
           },
@@ -2144,7 +2296,7 @@ describe('Harvest Module', () => {
         id: uuidV4(),
         status: 'active',
         beneficiary: { reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61', type: 'Patient' },
-        payor: [{ reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176' }],
+        payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/60054' }],
         subscriberId: 'FafOneJwgDdkOet1234',
         subscriber: { reference: 'RelatedPerson/36ef99c3-43fb-50f4-bf9d-d9ea12c2bf62' },
         order: 1,
@@ -2153,7 +2305,7 @@ describe('Harvest Module', () => {
             ...COVERAGE_MEMBER_IDENTIFIER_BASE,
             value: 'FafOneJwgDdkOet1234',
             assigner: {
-              reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176',
+              reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
               display: 'Aetna',
             },
           },
@@ -2178,7 +2330,7 @@ describe('Harvest Module', () => {
                 },
               ],
             },
-            value: 'Organization/45ae21d2-12a3-4727-b915-896f7dc57dbd',
+            value: '60054',
           },
         ],
         type: {
@@ -2260,7 +2412,7 @@ describe('Harvest Module', () => {
         id: uuidV4(),
         status: 'active',
         beneficiary: { reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61', type: 'Patient' },
-        payor: [{ reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176' }],
+        payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/60054' }],
         subscriberId: 'FafOneJwgDdkOet1234',
         subscriber: { reference: 'RelatedPerson/36ef99c3-43fb-50f4-bf9d-d9ea12c2bf62' },
         order: 1,
@@ -2269,7 +2421,7 @@ describe('Harvest Module', () => {
             ...COVERAGE_MEMBER_IDENTIFIER_BASE,
             value: 'FafOneJwgDdkOet1234',
             assigner: {
-              reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176',
+              reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
               display: 'Aetna',
             },
           },
@@ -2380,6 +2532,207 @@ describe('Harvest Module', () => {
         },
       });
     });
+
+    const employerQuestionnaireItems: QuestionnaireResponse['item'] = [
+      {
+        linkId: 'workers-comp-insurance-name',
+        answer: [
+          {
+            valueReference: {
+              reference: 'Organization/868091c6-c176-448f-8790-cb4566a57a9b',
+              display: 'MassLight',
+            },
+          },
+        ],
+      },
+      {
+        linkId: 'workers-comp-insurance-member-id',
+        answer: [{ valueString: '1' }],
+      },
+      {
+        linkId: 'employer-name',
+        answer: [{ valueString: 'Wayne Enterprises' }],
+      },
+      {
+        linkId: 'employer-address',
+        answer: [{ valueString: '1007 Mountain Drive' }],
+      },
+      {
+        linkId: 'employer-city',
+        answer: [{ valueString: 'Gotham' }],
+      },
+      {
+        linkId: 'employer-state',
+        answer: [{ valueString: 'NJ' }],
+      },
+      {
+        linkId: 'employer-zip',
+        answer: [{ valueString: '07001' }],
+      },
+      {
+        linkId: 'employer-contact-first-name',
+        answer: [{ valueString: 'Lucius' }],
+      },
+      {
+        linkId: 'employer-contact-last-name',
+        answer: [{ valueString: 'Fox' }],
+      },
+      {
+        linkId: 'employer-contact-phone',
+        answer: [{ valueString: '5551239876' }],
+      },
+    ];
+
+    const workersCompEmployerOrganization: Organization = {
+      active: true,
+      address: [
+        {
+          city: 'Example',
+          line: ['Example'],
+          postalCode: '12345',
+          state: 'DC',
+          use: 'billing',
+        },
+      ],
+      extension: [
+        {
+          url: 'https://fhir.zapehr.com/r4/StructureDefinitions/eligibility',
+          valueString: 'yes',
+        },
+        {
+          url: 'https://fhir.zapehr.com/r4/StructureDefinitions/era',
+          valueString: 'enrollment',
+        },
+        {
+          url: 'https://fhir.zapehr.com/r4/StructureDefinitions/payer-type',
+          valueString: 'workerscomp',
+        },
+      ],
+      identifier: [
+        {
+          type: {
+            coding: [
+              {
+                code: '12345',
+                system: 'payer-id',
+              },
+            ],
+          },
+        },
+        {
+          type: {
+            coding: [
+              {
+                code: 'XX',
+                system: 'http://terminology.hl7.org/CodeSystem/v2-0203',
+              },
+            ],
+          },
+          value: '12345',
+        },
+      ],
+      name: 'MassLight',
+      resourceType: 'Organization',
+      telecom: [
+        {
+          system: 'phone',
+          value: '123-456-7890',
+        },
+      ],
+      type: [
+        {
+          coding: [
+            {
+              code: 'pay',
+              system: 'http://terminology.hl7.org/CodeSystem/organization-type',
+            },
+          ],
+        },
+      ],
+      id: '868091c6-c176-448f-8790-cb4566a57a9b',
+      meta: {
+        versionId: '53467db8-3445-46ee-8300-5f12043bf0f0',
+        lastUpdated: '2025-11-05T15:57:52.067Z',
+      },
+    };
+
+    it('creates employer organization, workers comp account, and coverage operations when employer data exists', () => {
+      const result = getAccountOperations({
+        patient,
+        questionnaireResponseItem: employerQuestionnaireItems,
+        organizationResources: [workersCompEmployerOrganization],
+        existingCoverages: {},
+      });
+
+      expect(result.employerOrganizationPost).toBeDefined();
+      expect(result.employerOrganizationPost?.resource?.name).toBe('Wayne Enterprises');
+      expect(result.workersCompAccountPost).toBeDefined();
+      const employerReference = result.employerOrganizationPost?.fullUrl;
+      expect(result.workersCompAccountPost?.owner?.reference).toBe(employerReference);
+      expect(result.workersCompAccountPost?.guarantor?.[0]?.party?.reference).toBe(employerReference);
+
+      const workersCompCoveragePost = result.coveragePosts.find(
+        (coverage) => coverage.resource.type?.coding?.some((coding) => coding.code === 'WC')
+      );
+      expect(workersCompCoveragePost).toBeDefined();
+      expect(workersCompCoveragePost?.resource.payor?.[0].reference).toBe(
+        'Organization/868091c6-c176-448f-8790-cb4566a57a9b'
+      );
+      expect(workersCompCoveragePost?.resource.class?.[0].name).toBe('MassLight');
+      expect(workersCompCoveragePost?.resource.class?.[0].value).toBe('12345');
+      expect(workersCompCoveragePost?.resource.identifier?.[0]?.value).toBe('1');
+    });
+
+    it('updates employer organization and workers comp account when resources already exist', () => {
+      const employerOrg: Organization = {
+        resourceType: 'Organization',
+        id: uuidV4(),
+        name: 'Wayne Enterprises',
+      };
+
+      const result = getAccountOperations({
+        patient,
+        questionnaireResponseItem: employerQuestionnaireItems,
+        organizationResources: [],
+        existingCoverages: {},
+        existingWorkersCompAccount: workersCompAccountResource,
+        existingEmployerOrganization: employerOrg,
+      });
+
+      expect(result.employerOrganizationPut?.url).toBe(`Organization/${employerOrg.id}`);
+      expect(result.workersCompAccountPut?.url).toBe(`Account/${workersCompAccountResource.id}`);
+      const updatedAccount = result.workersCompAccountPut?.resource;
+      expect(updatedAccount?.guarantor?.[0]?.party?.reference).toBe(`Organization/${employerOrg.id}`);
+    });
+
+    it('clears employer organization and workers comp account when employer fields are explicitly cleared', () => {
+      const employerOrg: Organization = {
+        resourceType: 'Organization',
+        id: uuidV4(),
+        name: 'Wayne Enterprises',
+      };
+
+      const existingWorkersCompAccount: Account = {
+        ...workersCompAccountResource,
+        owner: { reference: `Organization/${employerOrg.id}` },
+        name: 'Wayne Enterprises',
+      };
+
+      const result = getAccountOperations({
+        patient,
+        questionnaireResponseItem: [{ linkId: 'employer-name', answer: [] }],
+        organizationResources: [],
+        existingCoverages: {},
+        existingWorkersCompAccount,
+        existingEmployerOrganization: employerOrg,
+      });
+
+      expect(result.employerOrganizationPut?.url).toBe(`Organization/${employerOrg.id}`);
+      expect(result.employerOrganizationPut?.resource.name).toBeUndefined();
+      expect(result.workersCompAccountPut?.url).toBe(`Account/${existingWorkersCompAccount.id}`);
+      expect(result.workersCompAccountPut?.resource.name).toBeUndefined();
+      expect(result.workersCompAccountPost).toBeUndefined();
+    });
   });
   describe('translating query results into input for the account operations', () => {
     const stubSecondaryCoverage: Coverage = {
@@ -2389,7 +2742,7 @@ describe('Harvest Module', () => {
           ...COVERAGE_MEMBER_IDENTIFIER_BASE, // this holds the 'type'
           value: 'FdfDfdFdfDfh7897',
           assigner: {
-            reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884',
+            reference: 'https://rcm-api.zapehr.com/v1/payer/J1859',
             display: 'United Heartland',
           },
         },
@@ -2397,7 +2750,7 @@ describe('Harvest Module', () => {
       // contained: [expectedSecondaryPolicyHolderFromQR1],
       status: 'active',
       beneficiary: { reference: `Patient/${bundle1Patient}`, type: 'Patient' },
-      payor: [{ reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884' }],
+      payor: [{ reference: 'https://rcm-api.zapehr.com/v1/payer/J1859' }],
       subscriberId: 'FdfDfdFdfDfh7897',
       subscriber: { reference: `RelatedPerson/${bundle1RP1.id}` },
       relationship: {
@@ -2480,6 +2833,13 @@ describe('Harvest Module', () => {
 
       expect(inputs.coverages.secondary).toBeUndefined();
       expect(inputs.coverages.secondarySubscriber).toBeUndefined();
+    });
+
+    it('should differentiate workers comp account from patient billing account', () => {
+      const resources = [...bundle1, workersCompAccountResource];
+      const inputs = getCoverageUpdateResourcesFromUnbundled({ patient: bundle1Patient, resources });
+      expect(inputs.account?.id).toBe(bundle1Account.id);
+      expect(inputs.workersCompAccount?.id).toBe(workersCompAccountResource.id);
     });
 
     it('it should have primary and secondary coverage when secondary coverage is added and there is no existing account', () => {
@@ -2568,6 +2928,231 @@ describe('Harvest Module', () => {
 
       expect(inputs.coverages.secondary).toBeDefined();
       expect(inputs.coverages.secondarySubscriber).toBeDefined();
+    });
+  });
+
+  describe('same-as-patient address resolution', () => {
+    const patientAddress = {
+      line: ['42 Patient Way', 'Suite 3'],
+      city: 'Bethesda',
+      state: 'MD',
+      postalCode: '20814',
+    };
+    const fieldAddress = {
+      line: ['10 Other St'],
+      city: 'Rockville',
+      state: 'MD',
+      postalCode: '20850',
+    };
+    const patientWithAddress: Patient = {
+      ...newPatient1,
+      address: [patientAddress],
+    };
+
+    const buildPolicyHolderItems = (
+      sameAsPatient: boolean,
+      suffix = ''
+    ): NonNullable<QuestionnaireResponse['item']> => [
+      { linkId: `policy-holder-first-name${suffix}`, answer: [{ valueString: 'Pat' }] },
+      { linkId: `policy-holder-last-name${suffix}`, answer: [{ valueString: 'Holder' }] },
+      { linkId: `policy-holder-date-of-birth${suffix}`, answer: [{ valueString: '1980-01-01' }] },
+      { linkId: `policy-holder-birth-sex${suffix}`, answer: [{ valueString: 'Female' }] },
+      { linkId: `patient-relationship-to-insured${suffix}`, answer: [{ valueString: 'Self' }] },
+      { linkId: `insurance-member-id${suffix}`, answer: [{ valueString: 'MEM123' }] },
+      { linkId: `policy-holder-address${suffix}`, answer: [{ valueString: fieldAddress.line[0] }] },
+      { linkId: `policy-holder-city${suffix}`, answer: [{ valueString: fieldAddress.city }] },
+      { linkId: `policy-holder-state${suffix}`, answer: [{ valueString: fieldAddress.state }] },
+      { linkId: `policy-holder-zip${suffix}`, answer: [{ valueString: fieldAddress.postalCode }] },
+      { linkId: `policy-holder-address-as-patient${suffix}`, answer: [{ valueBoolean: sameAsPatient }] },
+    ];
+
+    const buildResponsiblePartyItems = (sameAsPatient: boolean): NonNullable<QuestionnaireResponse['item']> => [
+      { linkId: 'responsible-party-first-name', answer: [{ valueString: 'Jane' }] },
+      { linkId: 'responsible-party-last-name', answer: [{ valueString: 'Doe' }] },
+      { linkId: 'responsible-party-date-of-birth', answer: [{ valueString: '1980-01-01' }] },
+      { linkId: 'responsible-party-birth-sex', answer: [{ valueString: 'Female' }] },
+      { linkId: 'responsible-party-relationship', answer: [{ valueString: 'Self' }] },
+      { linkId: 'responsible-party-address', answer: [{ valueString: fieldAddress.line[0] }] },
+      { linkId: 'responsible-party-city', answer: [{ valueString: fieldAddress.city }] },
+      { linkId: 'responsible-party-state', answer: [{ valueString: fieldAddress.state }] },
+      { linkId: 'responsible-party-zip', answer: [{ valueString: fieldAddress.postalCode }] },
+      { linkId: 'responsible-party-address-as-patient', answer: [{ valueBoolean: sameAsPatient }] },
+    ];
+
+    const buildEmergencyContactItems = (sameAsPatient: boolean): NonNullable<QuestionnaireResponse['item']> => [
+      { linkId: 'emergency-contact-first-name', answer: [{ valueString: 'Em' }] },
+      { linkId: 'emergency-contact-last-name', answer: [{ valueString: 'Contact' }] },
+      { linkId: 'emergency-contact-relationship', answer: [{ valueString: 'Parent' }] },
+      { linkId: 'emergency-contact-number', answer: [{ valueString: '(555) 555-1234' }] },
+      { linkId: 'emergency-contact-address', answer: [{ valueString: fieldAddress.line[0] }] },
+      { linkId: 'emergency-contact-city', answer: [{ valueString: fieldAddress.city }] },
+      { linkId: 'emergency-contact-state', answer: [{ valueString: fieldAddress.state }] },
+      { linkId: 'emergency-contact-zip', answer: [{ valueString: fieldAddress.postalCode }] },
+      { linkId: 'emergency-contact-address-as-patient', answer: [{ valueBoolean: sameAsPatient }] },
+    ];
+
+    it('uses patient address for primary policy holder when same-as-patient flag is true', () => {
+      const result = getPrimaryPolicyHolderFromAnswers(buildPolicyHolderItems(true), patientWithAddress);
+      expect(result?.address).toEqual(patientAddress);
+    });
+
+    it('falls back to policy-holder address fields when flag is true but patient has no address', () => {
+      const result = getPrimaryPolicyHolderFromAnswers(buildPolicyHolderItems(true), newPatient1);
+      expect(result?.address).toEqual(fieldAddress);
+    });
+
+    it('uses policy-holder address fields when flag is false', () => {
+      const result = getPrimaryPolicyHolderFromAnswers(buildPolicyHolderItems(false), patientWithAddress);
+      expect(result?.address).toEqual(fieldAddress);
+    });
+
+    it('uses patient address for secondary policy holder when -2 same-as-patient flag is true', () => {
+      const result = getSecondaryPolicyHolderFromAnswers(buildPolicyHolderItems(true, '-2'), patientWithAddress);
+      expect(result?.address).toEqual(patientAddress);
+    });
+
+    it('falls back to secondary policy-holder address fields when flag is true but patient has no address', () => {
+      const result = getSecondaryPolicyHolderFromAnswers(buildPolicyHolderItems(true, '-2'), newPatient1);
+      expect(result?.address).toEqual(fieldAddress);
+    });
+
+    it('uses secondary policy-holder address fields when -2 flag is false', () => {
+      const result = getSecondaryPolicyHolderFromAnswers(buildPolicyHolderItems(false, '-2'), patientWithAddress);
+      expect(result?.address).toEqual(fieldAddress);
+    });
+
+    it('uses patient address for account guarantor when flag is true', () => {
+      const result = extractAccountGuarantor(buildResponsiblePartyItems(true), patientWithAddress);
+      expect(result?.address).toEqual(patientAddress);
+    });
+
+    it('falls back to responsible-party address fields when flag is true but patient has no address', () => {
+      const result = extractAccountGuarantor(buildResponsiblePartyItems(true), newPatient1);
+      expect(result?.address).toEqual(fieldAddress);
+    });
+
+    it('uses responsible-party address fields when flag is false', () => {
+      const result = extractAccountGuarantor(buildResponsiblePartyItems(false), patientWithAddress);
+      expect(result?.address).toEqual(fieldAddress);
+    });
+
+    it('uses patient address for emergency contact when addressSameAsPatient is true', () => {
+      const contact = extractEmergencyContact(buildEmergencyContactItems(true));
+      assert(contact);
+      const address = buildEmergencyContactAddress(contact, patientWithAddress);
+      expect(address).toEqual(patientAddress);
+    });
+
+    it('falls back to emergency-contact fields when flag is true but patient has no address', () => {
+      const contact = extractEmergencyContact(buildEmergencyContactItems(true));
+      assert(contact);
+      const address = buildEmergencyContactAddress(contact, newPatient1);
+      expect(address).toEqual(fieldAddress);
+    });
+
+    it('uses emergency-contact fields when flag is false', () => {
+      const contact = extractEmergencyContact(buildEmergencyContactItems(false));
+      assert(contact);
+      const address = buildEmergencyContactAddress(contact, patientWithAddress);
+      expect(address).toEqual(fieldAddress);
+    });
+
+    it('trims leading and trailing whitespace from emergency contact names', () => {
+      const items = buildEmergencyContactItems(false).map((item) =>
+        item.linkId.endsWith('-name')
+          ? { ...item, answer: [{ valueString: ` ${item.answer?.[0]?.valueString}  ` }] }
+          : item
+      );
+      items.push({ linkId: 'emergency-contact-middle-name', answer: [{ valueString: ' Mid ' }] });
+      const contact = extractEmergencyContact(items);
+      expect(contact).toMatchObject({ firstName: 'Em', middleName: 'Mid', lastName: 'Contact' });
+    });
+  });
+
+  describe('other relationship free text', () => {
+    const buildPolicyHolderItems = (relationship: string, suffix = ''): QuestionnaireResponseItem[] => [
+      { linkId: `policy-holder-first-name${suffix}`, answer: [{ valueString: 'Pat' }] },
+      { linkId: `policy-holder-last-name${suffix}`, answer: [{ valueString: 'Holder' }] },
+      { linkId: `policy-holder-date-of-birth${suffix}`, answer: [{ valueString: '1980-01-01' }] },
+      { linkId: `policy-holder-birth-sex${suffix}`, answer: [{ valueString: 'Female' }] },
+      { linkId: `insurance-member-id${suffix}`, answer: [{ valueString: 'MEM123' }] },
+      { linkId: `patient-relationship-to-insured${suffix}`, answer: [{ valueString: relationship }] },
+      { linkId: `patient-relationship-to-insured-other${suffix}`, answer: [{ valueString: ' Grandchild ' }] },
+    ];
+
+    const buildResponsiblePartyItems = (relationship: string): QuestionnaireResponseItem[] => [
+      { linkId: 'responsible-party-first-name', answer: [{ valueString: 'Jane' }] },
+      { linkId: 'responsible-party-last-name', answer: [{ valueString: 'Doe' }] },
+      { linkId: 'responsible-party-date-of-birth', answer: [{ valueString: '1980-01-01' }] },
+      { linkId: 'responsible-party-birth-sex', answer: [{ valueString: 'Female' }] },
+      { linkId: 'responsible-party-relationship', answer: [{ valueString: relationship }] },
+      { linkId: 'responsible-party-relationship-other', answer: [{ valueString: 'Grandparent' }] },
+    ];
+
+    const relationshipToInsuredLinkIds = ['patient-relationship-to-insured', 'patient-relationship-to-insured-2'];
+    const withOtherRelationshipToInsured = (items: QuestionnaireResponseItem[]): QuestionnaireResponseItem[] =>
+      items.flatMap((item) => {
+        if (item.item) return [{ ...item, item: withOtherRelationshipToInsured(item.item) }];
+        if (!relationshipToInsuredLinkIds.includes(item.linkId)) return [item];
+        const suffix = item.linkId.replace('patient-relationship-to-insured', '');
+        return [
+          { ...item, answer: [{ valueString: 'Other' }] },
+          {
+            linkId: `patient-relationship-to-insured-other${suffix}`,
+            answer: [{ valueString: `Grandchild${suffix}` }],
+          },
+        ];
+      });
+
+    it('extracts the other relationship for primary and secondary policy holders when relationship is Other', () => {
+      expect(getPrimaryPolicyHolderFromAnswers(buildPolicyHolderItems('Other'), newPatient1)?.otherRelationship).toBe(
+        'Grandchild'
+      );
+      expect(
+        getSecondaryPolicyHolderFromAnswers(buildPolicyHolderItems('Other', '-2'), newPatient1)?.otherRelationship
+      ).toBe('Grandchild');
+    });
+
+    it('ignores a leftover other relationship when the policy holder relationship is not Other', () => {
+      expect(
+        getPrimaryPolicyHolderFromAnswers(buildPolicyHolderItems('Child'), newPatient1)?.otherRelationship
+      ).toBeUndefined();
+    });
+
+    it('writes the other relationship to Coverage.relationship.text', () => {
+      const { orderedCoverages } = getCoverageResources({
+        questionnaireResponse: {
+          ...questionnaireResponse1,
+          item: withOtherRelationshipToInsured(questionnaireResponse1.item ?? []),
+        },
+        patient: newPatient1,
+        organizationResources: organizations1,
+      });
+
+      expect(orderedCoverages.primary?.relationship).toEqual({
+        coding: [{ system: SUBSCRIBER_RELATIONSHIP_SYSTEM, code: 'other', display: 'Other' }],
+        text: 'Grandchild',
+      });
+      expect(orderedCoverages.secondary?.relationship?.text).toBe('Grandchild-2');
+    });
+
+    it('omits Coverage.relationship.text when relationship is not Other', () => {
+      expect(primary.relationship).not.toHaveProperty('text');
+      expect(secondary.relationship).not.toHaveProperty('text');
+    });
+
+    it('writes the responsible party other relationship to the guarantor relationship text', () => {
+      const guarantor = extractAccountGuarantor(buildResponsiblePartyItems('Other'), newPatient1);
+      assert(guarantor);
+      expect(guarantor.otherRelationship).toBe('Grandparent');
+      expect(createContainedGuarantor(guarantor, newPatient1.id!).relationship?.[0]?.text).toBe('Grandparent');
+    });
+
+    it('omits the guarantor relationship text when the responsible party relationship is not Other', () => {
+      const guarantor = extractAccountGuarantor(buildResponsiblePartyItems('Parent'), newPatient1);
+      assert(guarantor);
+      expect(guarantor.otherRelationship).toBeUndefined();
+      expect(createContainedGuarantor(guarantor, newPatient1.id!).relationship?.[0]).not.toHaveProperty('text');
     });
   });
 });
@@ -2866,7 +3451,7 @@ const questionnaireResponse1: QuestionnaireResponse = {
           linkId: 'payment-option',
           answer: [
             {
-              valueString: 'I have insurance',
+              valueString: INSURANCE_PAY_OPTION,
             },
           ],
         },
@@ -2878,7 +3463,7 @@ const questionnaireResponse1: QuestionnaireResponse = {
           answer: [
             {
               valueReference: {
-                reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176',
+                reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
                 display: 'Aetna',
               },
             },
@@ -3047,7 +3632,7 @@ const questionnaireResponse1: QuestionnaireResponse = {
               answer: [
                 {
                   valueReference: {
-                    reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884',
+                    reference: 'https://rcm-api.zapehr.com/v1/payer/J1859',
                     display: 'United Heartland',
                   },
                 },
@@ -3277,9 +3862,6 @@ const questionnaireResponse1: QuestionnaireResponse = {
       ],
     },
     {
-      linkId: 'photo-id-page',
-    },
-    {
       linkId: 'consent-forms-page',
     },
   ],
@@ -3299,7 +3881,7 @@ const insurancePlans1: InsurancePlan[] = [
       lastUpdated: '2024-12-12T10:02:42.725Z',
     },
     ownedBy: {
-      reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884',
+      reference: 'https://rcm-api.zapehr.com/v1/payer/J1859',
     },
     status: 'active',
     extension: [
@@ -3360,7 +3942,7 @@ const insurancePlans1: InsurancePlan[] = [
       lastUpdated: '2024-12-12T10:01:13.104Z',
     },
     ownedBy: {
-      reference: 'Organization/db875d9d-5726-4c45-a689-e11a7bbdf176',
+      reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
     },
     status: 'active',
     extension: [
@@ -3431,11 +4013,12 @@ const organizations1: Organization[] = [
         type: {
           coding: [
             {
-              code: 'XX',
+              code: 'PAYERID',
               system: 'http://terminology.hl7.org/CodeSystem/v2-0203',
             },
           ],
         },
+        system: 'https://identifiers.fhir.oystehr.com/rcm-payer-id',
         value: 'J1859',
       },
     ],
@@ -3454,7 +4037,7 @@ const organizations1: Organization[] = [
         valueString: 'workerscomp',
       },
     ],
-    id: 'a9bada42-935a-45fa-ba8e-aa3b29478884',
+    id: 'J1859',
     meta: {
       versionId: 'adc6c2ad-26e6-4ca1-b053-b0f4bf60ae04',
       lastUpdated: '2024-12-12T10:02:42.483Z',
@@ -3479,11 +4062,12 @@ const organizations1: Organization[] = [
         type: {
           coding: [
             {
-              code: 'XX',
+              code: 'PAYERID',
               system: 'http://terminology.hl7.org/CodeSystem/v2-0203',
             },
           ],
         },
+        system: 'https://identifiers.fhir.oystehr.com/rcm-payer-id',
         value: '60054',
       },
     ],
@@ -3501,7 +4085,7 @@ const organizations1: Organization[] = [
         valueString: 'commercial',
       },
     ],
-    id: 'db875d9d-5726-4c45-a689-e11a7bbdf176',
+    id: '60054',
     meta: {
       versionId: '7bd10109-093f-413a-978d-d97d146ddc95',
       lastUpdated: '2024-12-12T10:01:12.820Z',
@@ -3570,7 +4154,7 @@ const bundle1Account: Account = {
   type: {
     coding: [
       {
-        system: 'http://terminology.hl7.org/CodeSystem/account-type',
+        system: ACCOUNT_TYPE_CODE_SYSTEM,
         code: 'PBILLACCT',
         display: 'patient billing account',
       },
@@ -3602,6 +4186,27 @@ const bundle1Account: Account = {
     versionId: '3728b10d-4f4d-4401-9be4-f4f7f43aa488',
     lastUpdated: '2025-03-01T03:03:27.796Z',
   },
+};
+
+const workersCompAccountResource: Account = {
+  id: '8a733a57-42d8-4b67-9f56-3b6448169b05',
+  resourceType: 'Account',
+  status: 'active',
+  type: {
+    coding: [
+      {
+        system: ACCOUNT_TYPE_CODE_SYSTEM,
+        code: 'WCOMPACCT',
+        display: 'worker compensation account',
+      },
+    ],
+  },
+  subject: [
+    {
+      reference: 'Patient/36ef99c2-43fa-40f6-bf9c-d9ea12c2bf61',
+      type: 'Patient',
+    },
+  ],
 };
 
 const bundle1RP1: RelatedPerson = {
@@ -3705,7 +4310,7 @@ const bundle1Coverage: Coverage = {
   payor: [
     {
       type: 'Organization',
-      reference: 'Organization/a9bada42-935a-45fa-ba8e-aa3b29478884',
+      reference: 'https://rcm-api.zapehr.com/v1/payer/60054',
     },
   ],
   meta: {

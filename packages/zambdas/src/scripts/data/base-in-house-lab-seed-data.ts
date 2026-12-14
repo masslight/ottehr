@@ -1,6 +1,7 @@
 import { TestItem } from '../labs/load-in-house-labs-tests';
 
-// seed data for base ottehr and UK
+// Base in-house lab catalog: the manual / point-of-care strip tests seeded on fresh
+// deployments (recreate-in-house-labs.ts) and loaded by make-in-house-test-items.
 export const testItems: TestItem[] = [
   {
     name: 'Rapid Strep A',
@@ -9,7 +10,12 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual',
     device: 'Strip Test (reagent strip)',
-    cptCode: ['87880'],
+    cptCode: [
+      {
+        code: '87880',
+        display: 'Detection test by immunoassay with direct visual observation for Streptococcus, group A (strep)',
+      },
+    ],
     loincCode: ['78012-2'],
     repeatTest: false,
     components: [
@@ -29,6 +35,7 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
     name: 'Rapid Influenza A',
     methods: {
@@ -37,7 +44,9 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual or Analyzer',
     device: 'Strip Test (reagent strip) or Sofia (analyzer)',
-    cptCode: ['87804'],
+    cptCode: [
+      { code: '87804', display: 'Detection test by immunoassay with direct visual observation for influenza virus' },
+    ],
     loincCode: ['80382-5'],
     repeatTest: false,
     components: [
@@ -57,6 +66,7 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
     name: 'Rapid Influenza B',
     methods: {
@@ -65,7 +75,9 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual or Analyzer',
     device: 'Strip Test (reagent strip) or Sofia (analyzer)',
-    cptCode: ['87804'],
+    cptCode: [
+      { code: '87804', display: 'Detection test by immunoassay with direct visual observation for influenza virus' },
+    ],
     loincCode: ['80381-7'],
     repeatTest: false,
     components: [
@@ -85,6 +97,7 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
     name: 'Rapid RSV',
     methods: {
@@ -93,7 +106,12 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual or Analyzer',
     device: 'Strip Test (reagent strip) or Sofia (analyzer)',
-    cptCode: ['87807'],
+    cptCode: [
+      {
+        code: '87807',
+        display: 'Detection test by immunoassay with direct visual observation for respiratory syncytial virus',
+      },
+    ],
     loincCode: ['72885-7'],
     repeatTest: false,
     components: [
@@ -113,6 +131,7 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
     name: 'Rapid COVID-19 Antigen',
     methods: {
@@ -121,7 +140,12 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual or Analyzer',
     device: 'Strip Test (reagent strip) or Sofia (analyzer)',
-    cptCode: ['87426'],
+    cptCode: [
+      {
+        code: '87426',
+        display: 'Detection test by immunoassay technique for severe acute respiratory syndrome coronavirus',
+      },
+    ],
     loincCode: ['94558-4'],
     repeatTest: false,
     components: [
@@ -141,41 +165,15 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
-    name: 'Flu-Vid',
-    methods: {
-      analyzer: { device: 'Sofia' },
-    },
-    method: 'Analyzer',
-    device: 'Sofia',
-    cptCode: ['87428'],
-    loincCode: ['80382-5', '94558-4'],
-    repeatTest: false,
-    components: [
-      {
-        componentName: 'Flu-Vid',
-        loincCode: ['80382-5', '94558-4'],
-        dataType: 'CodeableConcept' as const,
-        valueSet: [
-          { code: 'Detected', display: 'Detected' },
-          { code: 'Not detected', display: 'Not detected' },
-        ],
-        abnormalValues: [{ code: 'Detected', display: 'Detected' }],
-        display: {
-          type: 'Radio',
-          nullOption: true,
-        },
-      },
-    ],
-  },
-  {
-    name: 'Stool Guaiac',
+    name: 'Stool Guaiac (FOBT)',
     methods: {
       manual: { device: 'None' },
     },
     method: 'Manual',
     device: '',
-    cptCode: ['82270'],
+    cptCode: [{ code: '82270', display: 'Stool analysis for blood to screen for colon tumors' }],
     loincCode: ['50196-5'],
     repeatTest: true,
     components: [
@@ -195,6 +193,7 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
     name: 'Monospot test',
     methods: {
@@ -202,7 +201,7 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual',
     device: 'Test well / tube',
-    cptCode: ['86308'],
+    cptCode: [{ code: '86308', display: 'Screening test for mononucleosis (mono)' }],
     loincCode: ['31418-7'],
     repeatTest: false,
     components: [
@@ -222,6 +221,7 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
     name: 'Glucose Finger/Heel Stick',
     methods: {
@@ -229,7 +229,7 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual with stick & glucometer',
     device: 'Glucometer brand unknown',
-    cptCode: ['82962'],
+    cptCode: [{ code: '82962', display: 'Blood glucose (sugar) test performed by hand-held instrument' }],
     loincCode: ['32016-8'],
     repeatTest: true,
     components: [
@@ -249,14 +249,15 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
-    name: 'Urinalysis (UA)',
+    name: 'Urinalysis (UA) Dipstick',
     methods: {
       analyzer: { device: 'Clinitek / Multitsix' },
     },
     method: 'Clinitek/ Multitsix',
     device: 'Clinitek',
-    cptCode: ['81003'],
+    cptCode: [{ code: '81003', display: 'Automated urinalysis test' }],
     loincCode: ['24356-8'],
     repeatTest: true,
     components: [
@@ -485,6 +486,7 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
     name: 'Urine Pregnancy Test (HCG)',
     methods: {
@@ -492,7 +494,7 @@ export const testItems: TestItem[] = [
     },
     method: 'Manual/Strip',
     device: 'Strip/stick',
-    cptCode: ['81025'],
+    cptCode: [{ code: '81025', display: 'Urine pregnancy test' }],
     loincCode: ['2106-3'],
     repeatTest: false,
     components: [
@@ -512,139 +514,57 @@ export const testItems: TestItem[] = [
       },
     ],
   },
+
   {
-    name: 'ID Now Strep',
+    name: 'Alcohol Breath/Saliva Test',
     methods: {
-      analyzer: { device: 'Abbott ID NOW' },
+      analyzer: { device: 'breathalyzer' },
     },
-    method: 'Abbott ID Now',
-    device: 'Abbott ID Now',
-    cptCode: ['87651'],
-    loincCode: ['104724-0'],
+    method: 'breathalyzer',
+    device: 'breathalyzer',
+    cptCode: [{ code: '82075', display: 'Measurement of alcohol level in breath specimen' }],
+    loincCode: ['5641-6'],
     repeatTest: false,
     components: [
       {
-        componentName: 'ID Now Strep',
-        loincCode: ['104724-0'],
-        dataType: 'CodeableConcept' as const,
-        valueSet: [
-          { code: 'Detected', display: 'Detected' },
-          { code: 'Not detected', display: 'Not detected' },
-        ],
-        abnormalValues: [{ code: 'Detected', display: 'Detected' }],
+        componentName: 'BAC',
+        loincCode: ['5641-6'],
+        dataType: 'Quantity' as const,
+        normalRange: {
+          low: 0,
+          high: 0.02,
+          unit: '%',
+        },
         display: {
-          type: 'Radio',
-          nullOption: true,
+          type: 'Numeric',
+          nullOption: false,
         },
       },
     ],
   },
+
   {
-    name: 'Flu A',
+    name: 'Transcutaneous bilirubin (TcB)',
     methods: {
-      analyzer: { device: 'Abbott ID NOW' },
+      analyzer: { device: 'Skin meter (transcutaneous bilirubinometer)' },
     },
-    method: 'Abbott ID Now',
-    device: 'Abbott ID Now',
-    cptCode: ['87501'],
-    loincCode: ['104730-7'],
+    method: 'Analyzer',
+    device: 'Skin meter (transcutaneous bilirubinometer)',
+    cptCode: [{ code: '88720', display: 'Bilirubin, total, transcutaneous' }],
+    loincCode: ['58941-6'],
     repeatTest: false,
-    note: 'Same CPT as Flu B, same test sample/test as B, but separate result',
     components: [
       {
-        componentName: 'Flu A',
-        loincCode: ['104730-7'],
-        dataType: 'CodeableConcept' as const,
-        valueSet: [
-          { code: 'Detected', display: 'Detected' },
-          { code: 'Not detected', display: 'Not detected' },
-        ],
-        abnormalValues: [{ code: 'Detected', display: 'Detected' }],
-        display: {
-          type: 'Radio',
-          nullOption: true,
+        componentName: 'TcB',
+        loincCode: ['58941-6'],
+        dataType: 'Quantity' as const,
+        normalRange: {
+          unit: 'mg/dL',
+          precision: 1,
         },
-      },
-    ],
-  },
-  {
-    name: 'Flu B',
-    methods: {
-      analyzer: { device: 'Abbott ID NOW' },
-    },
-    method: 'Abbott ID Now',
-    device: 'Abbott ID Now',
-    cptCode: ['87501'],
-    loincCode: ['106618-2'],
-    repeatTest: false,
-    note: 'Same CPT as Flu A, same test sample/test as A, but separate result',
-    components: [
-      {
-        componentName: 'Flu B',
-        loincCode: ['106618-2'],
-        dataType: 'CodeableConcept' as const,
-        valueSet: [
-          { code: 'Detected', display: 'Detected' },
-          { code: 'Not detected', display: 'Not detected' },
-        ],
-        abnormalValues: [{ code: 'Detected', display: 'Detected' }],
         display: {
-          type: 'Radio',
-          nullOption: true,
-        },
-      },
-    ],
-  },
-  {
-    name: 'RSV',
-    methods: {
-      analyzer: { device: 'Abbott ID NOW' },
-    },
-    method: 'Abbott ID Now',
-    device: 'Abbott ID Now',
-    cptCode: ['87634'],
-    loincCode: ['33045-6', '31949-1'],
-    repeatTest: false,
-    components: [
-      {
-        componentName: 'RSV',
-        loincCode: ['33045-6', '31949-1'],
-        dataType: 'CodeableConcept' as const,
-        valueSet: [
-          { code: 'Detected', display: 'Detected' },
-          { code: 'Not detected', display: 'Not detected' },
-        ],
-        abnormalValues: [{ code: 'Detected', display: 'Detected' }],
-        display: {
-          type: 'Radio',
-          nullOption: true,
-        },
-      },
-    ],
-  },
-  {
-    name: 'COVID-19 Antigen',
-    methods: {
-      analyzer: { device: 'Abbott ID NOW' },
-    },
-    method: 'Abbott ID Now',
-    device: 'Abbott ID Now',
-    cptCode: ['87635'],
-    loincCode: ['96119-3'],
-    repeatTest: false,
-    components: [
-      {
-        componentName: 'COVID-19 Antigen',
-        loincCode: ['96119-3'],
-        dataType: 'CodeableConcept' as const,
-        valueSet: [
-          { code: 'Detected', display: 'Detected' },
-          { code: 'Not detected', display: 'Not detected' },
-        ],
-        abnormalValues: [{ code: 'Detected', display: 'Detected' }],
-        display: {
-          type: 'Radio',
-          nullOption: true,
+          type: 'Numeric',
+          nullOption: false,
         },
       },
     ],

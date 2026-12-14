@@ -17,16 +17,24 @@ import { enqueueSnackbar } from 'notistack';
 import React, { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useProgressNoteConfig } from 'src/hooks/useProgressNoteConfig';
 import { useDebounce } from 'src/shared/hooks/useDebounce';
 import {
+  DEFAULT_SPECIALTY_TRANSFER_OPTIONS,
   dispositionCheckboxOptions,
+  getSpecialtyTransferSelectOptions,
+  mapDispositionTypeToLabel,
+  OTHER_SPECIALTY_TRANSFER_OPTION,
+} from 'utils/lib/fhir/disposition';
+import {
   DispositionType,
   followUpInOptions,
   getDefaultNote,
-  mapDispositionTypeToLabel,
   NOTHING_TO_EAT_OR_DRINK_FIELD,
   NOTHING_TO_EAT_OR_DRINK_LABEL,
-} from 'utils';
+  REFUSAL_OF_EMS_TRANSPORT_FIELD,
+  REFUSAL_OF_EMS_TRANSPORT_LABEL,
+} from 'utils/lib/types/api/chart-data/chart-data.types';
 import { AccordionCard } from '../../../../components/AccordionCard';
 import { ContainedPrimaryToggleButton } from '../../../../components/ContainedPrimaryToggleButton';
 import { RoundedButton } from '../../../../components/RoundedButton';
@@ -40,7 +48,7 @@ import {
   SEND_OUT_VIRUS_TEST_LABEL,
   virusTestsOptions,
 } from '../../telemed/utils/disposition.helper';
-import { useChartFields } from '../hooks/useChartFields';
+import { useChartSection } from '../hooks/useChartSection';
 import { useDispositionMultipleNotes } from '../hooks/useDispositionMultipleNotes';
 import { useGetAppointmentAccessibility } from '../hooks/useGetAppointmentAccessibility';
 import { useSaveChartData } from '../stores/appointment/appointment.store';
@@ -69,10 +77,9 @@ export const DispositionCard: FC = () => {
 
   const {
     data: chartFields,
-    setQueryCache,
+    setSectionData,
     isLoading: isChartFieldsLoading,
-  } = useChartFields({
-    requestedFields: { disposition: {} },
+  } = useChartSection('plan', {
     onSuccess: (data) => {
       isResetting.current = true;
       reset(data?.disposition ? mapDispositionToForm(data.disposition) : DEFAULT_DISPOSITION_VALUES);
@@ -91,24 +98,37 @@ export const DispositionCard: FC = () => {
 
   const labServiceValue = useWatch({ control: methods.control, name: 'labService' });
   const showVirusTest = labServiceValue?.includes?.(SEND_OUT_VIRUS_TEST_LABEL);
+  const specialtyValue = useWatch({ control: methods.control, name: 'specialty' });
+  const showSpecialtyOther = specialtyValue === OTHER_SPECIALTY_TRANSFER_OPTION;
+  const { data: progressNoteConfig } = useProgressNoteConfig();
+  const specialtyOptions = getSpecialtyTransferSelectOptions(
+    progressNoteConfig?.specialtyTransferOptions ?? DEFAULT_SPECIALTY_TRANSFER_OPTIONS,
+    specialtyValue
+  );
   const { debounce } = useDebounce(1500);
   const { mutate, isPending: isLoading } = useSaveChartData();
   const [currentType, setCurrentType] = useState(getValues('type'));
   const [isError, setIsError] = useState(false);
+  const savedAsSpecialty = chartFields?.disposition?.type === 'specialty';
+  const [keepSpecialtyTab, setKeepSpecialtyTab] = useState(false);
+  useEffect(() => {
+    if (savedAsSpecialty) setKeepSpecialtyTab(true);
+  }, [savedAsSpecialty]);
 
   const onSubmit = useCallback(
     (values: DispositionFormValues): void => {
       setIsError(false);
+      const dispositionToSave = withNote(values);
       const requestId = ++latestRequestId.current;
       debounce(() => {
         mutate(
-          { disposition: withNote(values) },
+          { disposition: dispositionToSave },
           {
             onSuccess: (data) => {
               if (requestId === latestRequestId.current) {
                 const disposition = data.chartData?.disposition;
                 if (disposition) {
-                  setQueryCache({ disposition });
+                  setSectionData({ disposition });
                   isResetting.current = true;
                   reset(mapDispositionToForm(disposition));
                   isResetting.current = false;
@@ -127,7 +147,7 @@ export const DispositionCard: FC = () => {
         );
       });
     },
-    [debounce, mutate, withNote, setQueryCache, reset]
+    [debounce, mutate, withNote, setSectionData, reset]
   );
 
   useEffect(() => {
@@ -138,9 +158,16 @@ export const DispositionCard: FC = () => {
     });
     return () => subscription.unsubscribe();
   }, [handleSubmit, onSubmit, watch]);
-
-  const fields = dispositionFieldsPerType[currentType];
-  const tabs: DispositionType[] = ['pcp-no-type', 'another', 'ed', 'specialty'];
+  const isEmsTransportRefused = watch(REFUSAL_OF_EMS_TRANSPORT_FIELD);
+  // Guard against a saved disposition type outside the known union (bad/legacy data) —
+  // an undefined lookup here would crash the whole card on `fields.includes(...)`.
+  const fields = dispositionFieldsPerType[currentType] ?? [];
+  // Specialty Transfer is retired in favour of referrals; visits saved with it before then keep showing it, and
+  // keep it while the card stays open after switching away, so a mistaken switch can be undone.
+  const tabs: DispositionType[] = ['pcp-no-type', 'another', 'ed'];
+  if (savedAsSpecialty || keepSpecialtyTab) {
+    tabs.push('specialty');
+  }
 
   if (isChartFieldsLoading || !chartFields?.disposition) {
     return (
@@ -275,32 +302,86 @@ export const DispositionCard: FC = () => {
             </Box>
           )}
 
-          {fields.includes('followUpIn') && (
-            <Controller
-              name="followUpIn"
-              control={control}
-              render={({ field: { onChange, value } }) => (
-                <TextField
-                  select
-                  disabled={isReadOnly}
-                  label="Follow up visit in"
-                  data-testid={dataTestIds.telemedEhrFlow.planTabDispositionFollowUpDropdown}
-                  size="small"
-                  sx={{ minWidth: '200px', width: 'fit-content' }}
-                  value={value}
-                  onChange={onChange}
-                >
-                  <MenuItem value={''}>
-                    <em>None</em>
-                  </MenuItem>
-                  {followUpInOptions.map((option) => (
-                    <MenuItem key={option.value} value={option.value}>
-                      {option.label}
-                    </MenuItem>
-                  ))}
-                </TextField>
+          {(fields.includes('followUpIn') || fields.includes('specialty')) && (
+            <Box sx={{ display: 'flex', flexDirection: 'row', gap: 2 }}>
+              {fields.includes('followUpIn') && (
+                <Controller
+                  name="followUpIn"
+                  control={control}
+                  render={({ field: { onChange, value } }) => (
+                    <TextField
+                      select
+                      disabled={isReadOnly}
+                      label="Follow up visit in"
+                      data-testid={dataTestIds.telemedEhrFlow.planTabDispositionFollowUpDropdown}
+                      size="small"
+                      sx={{ minWidth: '200px', width: 'fit-content' }}
+                      value={value}
+                      onChange={onChange}
+                    >
+                      <MenuItem value={''}>
+                        <em>None</em>
+                      </MenuItem>
+                      {followUpInOptions.map((option) => (
+                        <MenuItem key={option.value} value={option.value}>
+                          {option.label}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
+                />
               )}
-            />
+
+              {fields.includes('specialty') && (
+                <Controller
+                  name="specialty"
+                  control={control}
+                  render={({ field: { onChange, value } }) => (
+                    <TextField
+                      select
+                      disabled={isReadOnly}
+                      label="Specialty"
+                      size="small"
+                      sx={{ minWidth: '200px', width: '40%' }}
+                      value={value}
+                      onChange={(event) => {
+                        // clear the free-text value when switching away from "Other"
+                        if (event.target.value !== OTHER_SPECIALTY_TRANSFER_OPTION) {
+                          setValue('specialtyOther', '');
+                        }
+                        onChange(event);
+                      }}
+                    >
+                      <MenuItem value={''}>
+                        <em>None</em>
+                      </MenuItem>
+                      {specialtyOptions.map((option) => (
+                        <MenuItem key={option} value={option}>
+                          {option}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
+                />
+              )}
+
+              {fields.includes('specialty') && showSpecialtyOther && (
+                <Controller
+                  name="specialtyOther"
+                  control={control}
+                  render={({ field: { onChange, value } }) => (
+                    <TextField
+                      disabled={isReadOnly}
+                      label="Please specify"
+                      size="small"
+                      sx={{ minWidth: '200px', width: '40%' }}
+                      value={value}
+                      onChange={onChange}
+                    />
+                  )}
+                />
+              )}
+            </Box>
           )}
 
           {fields.includes('reason') && (
@@ -334,7 +415,7 @@ export const DispositionCard: FC = () => {
 
           {isReadOnly ? (
             getValues('note') ? (
-              <Typography>{getValues('note')}</Typography>
+              <Typography sx={{ whiteSpace: 'pre-wrap' }}>{getValues('note')}</Typography>
             ) : (
               <Typography color="secondary.light">Note not provided</Typography>
             )
@@ -377,6 +458,39 @@ export const DispositionCard: FC = () => {
                 />
               }
             />
+          )}
+
+          {fields.includes(REFUSAL_OF_EMS_TRANSPORT_FIELD) && (
+            <Box>
+              <FormControlLabel
+                label={REFUSAL_OF_EMS_TRANSPORT_LABEL}
+                control={
+                  <Controller
+                    name={REFUSAL_OF_EMS_TRANSPORT_FIELD}
+                    control={control}
+                    render={({ field: { value, onChange } }) => (
+                      <Checkbox
+                        name={REFUSAL_OF_EMS_TRANSPORT_FIELD}
+                        disabled={isReadOnly}
+                        checked={value}
+                        onChange={onChange}
+                      />
+                    )}
+                  />
+                }
+              />
+              {isEmsTransportRefused && (
+                <Typography variant="body2" sx={{ fontSize: 12, opacity: '60%', lineHeight: '125%' }}>
+                  Patient was advised that their condition requires immediate transfer to the Emergency Department via
+                  EMS or higher-level care to ensure proper treatment for this condition. Patient has decision-making
+                  capacity and has been informed of the risks of self-transport, including potential clinical worsening,
+                  permanent disability, or death during transit. Patient refused EMS transport and elected to transport
+                  self against medical advice (AMA). Advised to go to the Emergency Department immediately for worsening
+                  or persistent symptoms. Patient understands that the clinic's responsibility for care ends upon their
+                  departure from this facility.
+                </Typography>
+              )}
+            </Box>
           )}
 
           {fields.includes('bookVisit') && (

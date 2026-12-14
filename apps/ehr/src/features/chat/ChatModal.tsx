@@ -1,36 +1,47 @@
-import { Close } from '@mui/icons-material';
+import { Close, Search } from '@mui/icons-material';
 import SendIcon from '@mui/icons-material/Send';
-import { LoadingButton } from '@mui/lab';
 import {
   Avatar,
   Box,
+  Button,
   CircularProgress,
   Dialog,
   Divider,
-  Grid,
+  GridLegacy as Grid,
   IconButton,
+  InputAdornment,
   List,
   ListItem,
-  Modal,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
   useTheme,
 } from '@mui/material';
 import Typography from '@mui/material/Typography';
-import { Patient } from 'fhir/r4b';
+import { Location, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { ChangeEvent, memo, ReactElement, UIEvent, useEffect, useMemo, useState } from 'react';
-import { removeHtmlTags } from 'src/features/visits/telemed/utils/removeHtmlTags';
-import { LocationWithWalkinSchedule } from 'src/pages/AddPatient';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { getPatientName } from 'src/shared/utils/getPatientName';
-import { AppointmentMessaging, ConversationMessage, initialsFromName, markAllMessagesRead, Timezone } from 'utils';
+import { initialsFromName } from 'utils/lib/fhir/chat';
+import { AppointmentMessaging, ConversationMessage } from 'utils/lib/types/api/messaging.types';
+import { Timezone } from 'utils/lib/types/common';
+import { markChatMessagesRead } from '../../api/api';
 import { CompleteConfiguration } from '../../components/CompleteConfiguration';
 import { LANGUAGES } from '../../constants';
 import { dataTestIds } from '../../constants/data-test-ids';
 import { useApiClients } from '../../hooks/useAppClients';
 import useEvolveUser, { EvolveUser } from '../../hooks/useEvolveUser';
-import { useFetchChatMessagesQuery, useGetMessagingConfigQuery, useSendMessagesMutation } from './chat.queries';
+import {
+  buildQuickTextVariables,
+  hasUnresolvedTokens,
+  QuickTextsContext,
+  resolveQuickText,
+  useFetchChatMessagesQuery,
+  useGetMessagingConfigQuery,
+  useQuickTextsQuery,
+  useSendMessagesMutation,
+} from './chat.queries';
 
 function scrollToBottomOfChat(): void {
   // this helps with the scroll working,
@@ -74,21 +85,24 @@ const ChatModal = memo(
     patient,
     onClose,
     onMarkAllRead,
-    quickTexts,
+    quickTextsContext,
+    sendDisabled = false,
   }: {
     appointment: AppointmentMessaging;
     patient?: Patient;
-    currentLocation?: LocationWithWalkinSchedule;
+    currentLocation?: Location;
     onClose: () => void;
     onMarkAllRead: () => void;
-    quickTexts: { [key in LANGUAGES]: string | undefined }[] | string[];
+    quickTextsContext: QuickTextsContext;
+    sendDisabled?: boolean;
   }): ReactElement => {
     const theme = useTheme();
-    const { oystehr } = useApiClients();
+    const { oystehrZambda } = useApiClients();
     const currentUser = useEvolveUser();
     const [_messages, _setMessages] = useState<MessageModel[]>([]);
     const [messageText, setMessageText] = useState<string>('');
     const [quickTextsOpen, setQuickTextsOpen] = useState<boolean>(false);
+    const [quickTextSearchTerm, setQuickTextSearchTerm] = useState<string>('');
     const [language, setLanguage] = useState<LANGUAGES>(LANGUAGES.english);
     const [isMessagingSetup, setIsMessagingSetup] = useState<boolean>(true);
 
@@ -115,13 +129,32 @@ const ChatModal = memo(
     }, [model?.recipients]);
 
     const sendMessagesMutation = useSendMessagesMutation(
-      model?.recipients || [],
+      patientFromAppointment.id,
       messageText,
       (sendResult) => {
         if (sendResult) {
           setPendingMessageSend(sendResult);
           setMessageText('');
-          void refetchMessages({ throwOnError: true });
+          // The lock is released when this refetch settles, not when the selected ID shows up: get-conversation
+          // dedupes identical multi-recipient sends and may drop the Communication this result points at.
+          const keepSendResult = (): void =>
+            _setMessages((previous) =>
+              previous.some((m) => m.id === sendResult.id) ? previous : [...previous, sendResult]
+            );
+          void refetchMessages()
+            .then((result) => {
+              if (result.data && !result.isError) {
+                _setMessages(result.data);
+              } else {
+                console.error('failed to refresh messages after send: ', result.error);
+                keepSendResult();
+              }
+            })
+            .catch((e) => {
+              console.error('failed to refresh messages after send: ', e);
+              keepSendResult();
+            })
+            .finally(() => setPendingMessageSend(undefined));
         } else {
           throw new Error('send message failed - no id returned');
         }
@@ -134,13 +167,14 @@ const ChatModal = memo(
 
     const { isFetching: isMessagesFetching, refetch: refetchMessages } = useFetchChatMessagesQuery(
       timezone,
+      patientFromAppointment.id,
       numbersToSendTo,
       (messages) => {
         if (!messages) {
           return;
         }
+        // Polling also lands here, so this must not clear pendingMessageSend; the post-send refetch does that.
         _setMessages(messages);
-        setPendingMessageSend(undefined);
       }
     );
 
@@ -159,12 +193,12 @@ const ChatModal = memo(
     const hasUnreadMessages = model?.hasUnreadMessages;
 
     const markAllRead = async (): Promise<void> => {
-      if (currentUser && oystehr && hasUnreadMessages) {
+      const unreadPatientMessageIds = messages.filter((m) => !m.isRead && m.isFromPatient).map((m) => m.id);
+      if (currentUser && oystehrZambda && hasUnreadMessages && unreadPatientMessageIds.length > 0) {
         try {
-          await markAllMessagesRead({
-            chat: messages,
-            user: currentUser,
-            oystehr,
+          await markChatMessagesRead(oystehrZambda, {
+            patientId: patientFromAppointment.id,
+            messageIds: unreadPatientMessageIds,
           });
           _setMessages(
             messages.map((m) => {
@@ -184,7 +218,7 @@ const ChatModal = memo(
     const handleSendMessage = async (event: UIEvent, message: string): Promise<void> => {
       event.preventDefault();
 
-      if (message.trim() === '') {
+      if (message.trim() === '' || sendDisabled || sendMessagesMutation.isPending || pendingMessageSend !== undefined) {
         return;
       }
       if (!currentUser) {
@@ -197,18 +231,6 @@ const ChatModal = memo(
       void markAllRead();
     };
 
-    const quickTextStyle = {
-      position: 'absolute',
-      top: '50%',
-      left: '50%',
-      transform: 'translate(-50%, -50%)',
-      maxWidth: 'sm',
-      bgcolor: 'background.paper',
-      boxShadow: 24,
-      borderRadius: '4px',
-      p: '8px 16px',
-    };
-
     const selectQuickText = (text: string): void => {
       setMessageText(text);
       setQuickTextsOpen(false);
@@ -219,9 +241,26 @@ const ChatModal = memo(
       onClose();
     };
 
-    const hasQuickTextTranslations = (quickTexts: any): quickTexts is { [key in LANGUAGES]: string | undefined }[] => {
-      return typeof quickTexts[0] === 'object';
-    };
+    const { data: rawQuickTexts = [] } = useQuickTextsQuery();
+    const quickTexts = useMemo(() => {
+      const vars = buildQuickTextVariables(quickTextsContext);
+      return rawQuickTexts.map((quickPick) => resolveQuickText(quickPick, vars));
+    }, [rawQuickTexts, quickTextsContext]);
+    const visibleQuickTexts = useMemo(
+      // Templates whose tokens have no value here (e.g. {{office-phone}} with no known office) are hidden rather
+      // than offered with a literal placeholder the user could send to the patient.
+      () =>
+        quickTexts.filter((text) => (text[language] ?? '').trim().length > 0 && !hasUnresolvedTokens(text[language])),
+      [quickTexts, language]
+    );
+    const searchedQuickTexts = useMemo(() => {
+      const term = quickTextSearchTerm.trim().toLowerCase();
+      if (!term) return visibleQuickTexts;
+      return visibleQuickTexts.filter((text) => {
+        const haystack = `${text.name} ${text.english} ${text.spanish ?? ''}`.toLowerCase();
+        return haystack.includes(term);
+      });
+    }, [visibleQuickTexts, quickTextSearchTerm]);
 
     const MessageBodies: JSX.Element[] = useMemo(() => {
       if (pendingMessageSend === undefined && isMessagesFetching) {
@@ -285,7 +324,7 @@ const ChatModal = memo(
                 data-testid={dataTestIds.telemedEhrFlow.chatModalDescription}
                 sx={{ fontWeight: 600, color: theme.palette.primary.dark }}
               >
-                {numbersToSendTo ? numbersToSendTo.join(',') : ''}
+                {numbersToSendTo ? numbersToSendTo.join(', ') : ''}
               </Typography>
               <IconButton
                 aria-label="Close"
@@ -332,7 +371,7 @@ const ChatModal = memo(
             </Grid>
           )}
           <Divider />
-          <Grid container sx={{ margin: '16px 0 16px 24px' }}>
+          <Grid container sx={{ margin: '16px 0 16px 24px', width: 'auto' }}>
             <Grid item xs={8.35}>
               <TextField
                 id="patient-message"
@@ -348,19 +387,21 @@ const ChatModal = memo(
                 }}
                 fullWidth
                 multiline
+                inputProps={{ maxLength: 300 }}
+                helperText={`${messageText.length} / 300`}
               />
             </Grid>
 
             <Grid item xs={3} sx={{ alignSelf: 'center', textAlign: 'center', display: 'flex' }}>
-              <LoadingButton
+              <Button
                 sx={{ marginX: 1, borderRadius: '100px', textTransform: 'none', fontWeight: 500 }}
                 variant="outlined"
                 onClick={() => setQuickTextsOpen(true)}
                 disabled={pendingMessageSend !== undefined}
               >
                 Quick text
-              </LoadingButton>
-              <LoadingButton
+              </Button>
+              <Button
                 sx={{
                   background: theme.palette.primary.main,
                   borderRadius: '100px',
@@ -371,103 +412,128 @@ const ChatModal = memo(
                 startIcon={<SendIcon />}
                 onClick={(event) => handleSendMessage(event, messageText)}
                 loading={pendingMessageSend !== undefined}
+                disabled={sendDisabled}
                 type="submit"
               >
                 Send
-              </LoadingButton>
+              </Button>
             </Grid>
           </Grid>
-          <Modal
+          <AppDialog
+            variant="form"
+            size="m"
             open={quickTextsOpen}
-            onClose={() => {
-              setQuickTextsOpen(false);
-            }}
+            onClose={() => setQuickTextsOpen(false)}
+            title="Quick text"
           >
-            <Grid container sx={quickTextStyle}>
-              <Grid item sx={{ marginTop: '6px', width: '100%' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography
-                    variant="h6"
-                    sx={{ fontWeight: '600 !important', color: theme.palette.primary.main, marginBottom: '4px' }}
-                  >
-                    Quick texts
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
+                <Typography variant="body2" color="text.secondary">
+                  Select a quick text to populate the message to the patient
+                </Typography>
+                <ToggleButtonGroup
+                  sx={{
+                    '& .MuiToggleButton-sizeSmall': {
+                      textTransform: 'none',
+                      color: theme.palette.primary.main,
+                      fontSize: '13px',
+                      fontWeight: 500,
+                    },
+                    '& .MuiToggleButton-sizeSmall:hover': {
+                      color: theme.palette.primary.contrastText,
+                      backgroundColor: theme.palette.primary.light,
+                    },
+                    '& .Mui-selected': {
+                      color: `${theme.palette.primary.contrastText} !important`,
+                      backgroundColor: `${theme.palette.primary.main} !important`,
+                      textTransform: 'none',
+                    },
+                  }}
+                  size="small"
+                  exclusive
+                  value={language}
+                  onChange={(_e: React.MouseEvent<HTMLElement>, value: LANGUAGES) => {
+                    if (value) setLanguage(value);
+                  }}
+                >
+                  <ToggleButton value={LANGUAGES.english} sx={{ padding: '4px 10px 4px 10px' }}>
+                    English
+                  </ToggleButton>
+                  <ToggleButton value={LANGUAGES.spanish} sx={{ padding: '4px 10px 4px 10px' }}>
+                    Spanish
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              </Box>
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="Search quick texts"
+                value={quickTextSearchTerm}
+                onChange={(e) => setQuickTextSearchTerm(e.target.value)}
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      {quickTextSearchTerm.length > 0 ? (
+                        <IconButton
+                          aria-label="clear search"
+                          onClick={() => setQuickTextSearchTerm('')}
+                          onMouseDown={(event) => event.preventDefault()}
+                          size="small"
+                          sx={{ p: 0 }}
+                        >
+                          <Close fontSize="small" />
+                        </IconButton>
+                      ) : (
+                        <Search fontSize="small" />
+                      )}
+                    </InputAdornment>
+                  ),
+                }}
+              />
+              <Box sx={{ height: 360, overflowY: 'auto' }}>
+                {visibleQuickTexts.length === 0 ? (
+                  <Typography variant="body2" sx={{ p: 1, color: theme.palette.text.secondary }}>
+                    No quick texts configured. Admins can add them in EHR Admin → Quick Picks → Quick Texts.
                   </Typography>
-                  {hasQuickTextTranslations(quickTexts) && (
-                    <ToggleButtonGroup
-                      sx={{
-                        '& .MuiToggleButton-sizeSmall': {
-                          textTransform: 'none',
-                          color: theme.palette.primary.main,
-                          fontSize: '13px',
-                          fontWeight: 500,
-                        },
-                        '& .MuiToggleButton-sizeSmall:hover': {
-                          color: theme.palette.primary.contrastText,
-                          backgroundColor: theme.palette.primary.light,
-                        },
-                        '& .Mui-selected': {
-                          color: `${theme.palette.primary.contrastText} !important`,
-                          backgroundColor: `${theme.palette.primary.main} !important`,
-                          textTransform: 'none',
-                        },
-                      }}
-                      size="small"
-                      exclusive
-                      value={language}
-                      onChange={(e: React.MouseEvent<HTMLElement>, value: LANGUAGES) => {
-                        setLanguage(value);
-                      }}
-                    >
-                      <ToggleButton value={LANGUAGES.english} sx={{ padding: '4px 10px 4px 10px' }}>
-                        English
-                      </ToggleButton>
-                      <ToggleButton value={LANGUAGES.spanish} sx={{ padding: '4px 10px 4px 10px' }}>
-                        Spanish
-                      </ToggleButton>
-                    </ToggleButtonGroup>
-                  )}
-                </Box>
-                <Typography variant="body2">Select the text to populate the message to the patient</Typography>
-              </Grid>
-              <Grid item>
-                <List sx={{ padding: 0 }}>
-                  {hasQuickTextTranslations(quickTexts)
-                    ? quickTexts
-                        .filter((text) => text[language])
-                        .map((text) => (
-                          <ListItem
-                            key={text[language]}
-                            sx={{
-                              padding: 1,
-                              my: '12px',
-                              backgroundColor: 'rgba(77, 21, 183, 0.04)',
-                              cursor: 'pointer',
-                            }}
-                            onClick={() => selectQuickText(text[language] ?? '')}
-                          >
-                            <Typography variant="body1">{text[language]}</Typography>
-                          </ListItem>
-                        ))
-                    : quickTexts.map((text) => {
-                        return (
-                          <ListItem
-                            key={text}
-                            sx={{
-                              padding: 1,
-                              my: '12px',
-                              backgroundColor: 'rgba(77, 21, 183, 0.04)',
-                              cursor: 'pointer',
-                            }}
-                            onClick={() => selectQuickText(removeHtmlTags(text))}
-                          >
-                            <Typography variant="body1">{parseTextToJSX(text)}</Typography>
-                          </ListItem>
-                        );
-                      })}
-                </List>
-              </Grid>
-            </Grid>
-          </Modal>
+                ) : searchedQuickTexts.length === 0 ? (
+                  <Typography variant="body2" sx={{ p: 1, color: theme.palette.text.secondary }}>
+                    No quick texts match your search.
+                  </Typography>
+                ) : (
+                  <List sx={{ padding: 0 }}>
+                    {searchedQuickTexts.map((text, index) => {
+                      const body = text[language] ?? '';
+                      return (
+                        <ListItem
+                          key={`${index}-${text.name}`}
+                          sx={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'flex-start',
+                            padding: 1,
+                            my: '8px',
+                            borderRadius: 1,
+                            backgroundColor: 'rgba(77, 21, 183, 0.04)',
+                            cursor: 'pointer',
+                            transition: 'background-color 120ms ease',
+                            '&:hover': {
+                              backgroundColor: 'rgba(77, 21, 183, 0.12)',
+                            },
+                          }}
+                          onClick={() => selectQuickText(body)}
+                        >
+                          <Typography variant="body2" sx={{ fontWeight: 600, color: theme.palette.primary.dark }}>
+                            {text.name}
+                          </Typography>
+                          <Typography variant="body2">{body}</Typography>
+                        </ListItem>
+                      );
+                    })}
+                  </List>
+                )}
+              </Box>
+            </Box>
+          </AppDialog>
         </form>
       </Dialog>
     );
@@ -569,7 +635,7 @@ const MessageBody: React.FC<MessageBodyProps> = (props) => {
           }}
         >
           <Grid item xs={11}>
-            <Typography variant="body1" sx={{ whiteSpace: 'pre-line', paddingBottom: '20px' }}>
+            <Typography variant="body1" sx={{ whiteSpace: 'pre-line', paddingBottom: '20px', wordWrap: 'break-word' }}>
               {message.content}
             </Typography>
           </Grid>
@@ -586,24 +652,3 @@ const MessageBody: React.FC<MessageBodyProps> = (props) => {
     </Grid>
   );
 };
-
-function parseTextToJSX(text: string): JSX.Element[] {
-  // Split the string at the custom HTML tag
-  const parts = text.split(/(<phone.*?<\/phone>)/g).filter(Boolean);
-
-  return parts.map((part, index) => {
-    if (part.startsWith('<phone')) {
-      // Extract the content inside the custom HTML tag
-      const match = part.match(/<phone[^>]*>(.*?)<\/phone>/);
-      if (match) {
-        return (
-          <span key={index} style={{ whiteSpace: 'nowrap' }}>
-            {match[1]}
-          </span>
-        );
-      }
-    }
-
-    return <span key={index}>{part}</span>;
-  });
-}
