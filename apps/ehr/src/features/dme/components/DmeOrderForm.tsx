@@ -17,6 +17,7 @@ import {
 import { ProcedureDiagnosesSentence } from 'src/features/visits/in-person/components/procedures/narrative/ProcedureDiagnosesSentence';
 import { QuickPickSaveDialogs } from 'src/features/visits/shared/components/QuickPickSaveDialogs';
 import { QuickPicksButton } from 'src/features/visits/shared/components/QuickPicksButton';
+import { useAssignedProvider } from 'src/features/visits/shared/hooks/useAssignedProvider';
 import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { toProviderDetails, useGetEmployeesWithDetails } from 'src/features/visits/shared/hooks/useGetEmployees';
@@ -221,10 +222,18 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
   const isProvider = !!currentUser?.hasRole([RoleType.Provider]);
   const isAdmin = currentUser?.hasRole([RoleType.Administrator, RoleType.CustomerSupport]) ?? false;
   const currentUserName = currentUser?.userName;
-  const defaultOrderedBy = useMemo(
-    () => (currentPractitionerId && isProvider ? { id: currentPractitionerId, name: currentUserName } : null),
-    [currentPractitionerId, isProvider, currentUserName]
-  );
+  const { assignedProviderId, assignedProviderName, isAssignedProviderEligible } = useAssignedProvider();
+  const defaultOrderedBy = useMemo(() => {
+    if (assignedProviderId && isAssignedProviderEligible) return { id: assignedProviderId, name: assignedProviderName };
+    return currentPractitionerId && isProvider ? { id: currentPractitionerId, name: currentUserName } : null;
+  }, [
+    assignedProviderId,
+    assignedProviderName,
+    isAssignedProviderEligible,
+    currentPractitionerId,
+    isProvider,
+    currentUserName,
+  ]);
 
   const encounterDiagnoses = useMemo(() => chartData?.diagnosis ?? [], [chartData?.diagnosis]);
   // An annotation follow-up has no assessment of its own; its orders use the main visit's diagnoses.
@@ -266,6 +275,7 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
   });
   const { control, watch, setValue, getValues, getFieldState, handleSubmit, formState, reset } = methods;
   const external = watch('external');
+  const orderedByChosenManually = useRef(false);
 
   useEffect(() => {
     if (!draftEncounterId) return;
@@ -278,7 +288,7 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
     return () => subscription.unsubscribe();
   }, [draftEncounterId, watch, setDraft]);
 
-  // chart data and the user's profile can arrive after the form mounts
+  // chart data, the user's profile and the visit's provider can arrive or change after the form mounts
   useEffect(() => {
     if (order || restoredDraft) return;
     if (!chartDiagnoses.length || getFieldState('diagnoses').isDirty || getValues('diagnoses').length) return;
@@ -287,13 +297,17 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
 
   useEffect(() => {
     if (order || restoredDraft) return;
-    if (!defaultOrderedBy || getFieldState('orderedBy').isDirty || getValues('orderedBy')) return;
+    // The default follows the assigned provider and their eligibility, so keep untouched values in step with it.
+    if (orderedByChosenManually.current) return;
+    const current = getValues('orderedBy');
+    if (current?.id === defaultOrderedBy?.id && current?.name === defaultOrderedBy?.name) return;
     setValue('orderedBy', defaultOrderedBy);
-  }, [order, restoredDraft, defaultOrderedBy, getFieldState, getValues, setValue]);
+  }, [order, restoredDraft, defaultOrderedBy, getValues, setValue]);
 
   const handleClearForm = (): void => {
     clearDraft(draftEncounterId);
     setRestoredDraft(false);
+    orderedByChosenManually.current = false;
     reset(emptyFormValues());
   };
 
@@ -618,7 +632,10 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
                 render={({ field }) => (
                   <OrderedByBlank
                     value={field.value}
-                    onChange={field.onChange}
+                    onChange={(value) => {
+                      orderedByChosenManually.current = true;
+                      field.onChange(value);
+                    }}
                     readOnly={isReadOnly}
                     dataTestId={ids.orderedBy}
                     {...invalidProps(!!errors.orderedBy, orderedByErrorId)}

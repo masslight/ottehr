@@ -1,0 +1,86 @@
+{
+  "id": "dialogs/PaymentDialog.cash",
+  "status": "ok",
+  "title": "Take payment (cash: \"Record Payment\")",
+  "source": "apps/ehr/src/components/dialogs/PaymentDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Patient payments list / patient balances → \"Add Payment\" → Cash",
+  "notes": "Same dialog as PaymentDialog with the \"Cash\" method picked: the card selector is hidden and the primary button reads \"Record Payment\" instead of \"Process Payment\".",
+  "shot": "dialogs__PaymentDialog.cash.png",
+  "full": "dialogs__PaymentDialog.cash.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 502,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Payment",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Record Payment"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Add card",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 0,
+        "x": -420
+      },
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Record Payment",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 433
+      }
+    ]
+  },
+  "unmatched": []
+}

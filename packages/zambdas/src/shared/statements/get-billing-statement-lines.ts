@@ -11,7 +11,7 @@ import {
   fetchNioPaidByClaimId,
   fetchPatientPaymentsByEncounterIds,
   patientRespRemit,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
   summarizeClaimPayments,
   sumPatientPayments,
 } from '../../billing/claim-amounts';
@@ -94,7 +94,7 @@ export function computeBillingStatementAmounts(params: {
 }): BillingStatementAmounts {
   const { claim, claimResponses, patientPaid, writeOffsTotal, nioPaid = 0 } = params;
   const items = claimItems(claim);
-  const remitLines = sortClaimResponsesByRecency(claimResponses).map((remit) =>
+  const remitLines = sortClaimResponsesByOldestFirst(claimResponses).map((remit) =>
     buildEraRemitServiceLines(remit, claim)
   );
   // patient responsibility and the deductible are attributed from the remit that set patient

@@ -53,6 +53,7 @@ export interface NonInsuranceOrgForm {
   name: string;
   employer: boolean;
   address: NioAddressForm;
+  notes: string;
   contacts: NioContactForm[];
   covers: Record<NioCoverageCategory, NioCoverageForm>;
 }
@@ -86,6 +87,7 @@ export function emptyNonInsuranceOrgForm(): NonInsuranceOrgForm {
     name: '',
     employer: false,
     address: emptyNioAddressForm(),
+    notes: '',
     contacts: [],
     covers: {
       'workers-comp': emptyCoverageForm(),
@@ -144,6 +146,7 @@ export function nioItemToFormValues(item?: NonInsuranceOrganizationItem | null):
   form.name = item.name;
   form.employer = item.employer;
   form.address = addressToForm(item.address);
+  form.notes = item.notes ?? '';
   form.contacts = item.contacts.map((contact) => ({
     name: contact.name,
     title: contact.title ?? '',
@@ -208,6 +211,7 @@ export function nioFormToInput(form: NonInsuranceOrgForm): CreateNonInsuranceOrg
     name: form.name.trim(),
     employer: form.employer,
     ...(orgAddress ? { address: orgAddress } : {}),
+    ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
     ...(contacts.length ? { contacts } : {}),
     ...(covers.length ? { covers } : {}),
   };

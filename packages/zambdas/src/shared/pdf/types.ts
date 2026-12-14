@@ -589,7 +589,6 @@ export interface PlanData extends PdfData {
     specialty?: string;
   };
   subSpecialtyFollowup?: string[];
-  referrals?: ReferralsData['referrals'];
   workSchoolExcuse?: string[];
   addendumNote?: string;
   addendumNotes?: AddendumEntry[];
@@ -668,12 +667,13 @@ export interface PatientDetails extends PdfData {
 export interface PrimaryCarePhysician extends PdfData {
   /**
    * Mirrors `pcp-active` in `PATIENT_RECORD_CONFIG.FormFields.primaryCarePhysician.items`:
-   * `false` when the patient has explicitly indicated they do not have a PCP
-   * (no contained Practitioner, or `Practitioner.active === false`). When `false`
-   * the section renders the explanatory line instead of the field list — same as
-   * EHR's `PrimaryCareContainer`.
+   * `hasPcp` is `true` when an active PCP is on file; `noPcpConfirmed` is `true` when the
+   * patient has explicitly indicated they do not have a PCP (`Practitioner.active === false`).
+   * When `noPcpConfirmed` is `true` the section renders the explanatory line instead of the
+   * field list — same as EHR's `PrimaryCareContainer`.
    */
   hasPcp: boolean;
+  noPcpConfirmed: boolean;
   pcpName: string;
   pcpPracticeName: string;
   pcpAddress: string;
@@ -1011,6 +1011,7 @@ export interface VitalsDataInDischargeSummary extends PdfData {
     vision?: string;
     dotVisionScreening?: string[];
     lastMenstrualPeriod?: string;
+    notes?: string[];
   };
 }
 
@@ -1148,6 +1149,7 @@ export interface ProgressNoteData extends PdfData {
   dmeOrders: DmeOrdersData;
   prescriptions: Prescriptions;
   plan: PlanData;
+  referrals: ReferralsData;
   followupCompleted: FollowupCompleted;
   upcomingVisits: UpcomingVisitsData;
   signature: SignatureData;

@@ -28,6 +28,7 @@ import { absolutizeFixtures } from '../shared/fixtures';
 import { type HarnessCommand, prepareHarnessCommand } from '../shared/harness-bundle';
 import { createOystehrFromEnv, searchAllPages } from '../shared/oystehr-client';
 import { withRetry } from '../shared/retry';
+import { ensureSynthLocations } from '../shared/synth-locations';
 import { ensureSynthM2MInProcess } from '../shared/synth-m2m';
 
 const HERE = __dirname;
@@ -466,6 +467,11 @@ async function main(): Promise<void> {
   // run, and per-Appointment `seq-<N>` tags tell us what's already seeded. No local
   // progress file or CI cache to persist/expire.
   const o = await popClient();
+  await ensureSynthLocations(o, {
+    create: false,
+    dry: DRY,
+    missingHint: 'Run population/fix-schedules-permissive.ts --ensure-locations first.',
+  });
   const manifest = await readOrCreateManifest(o, { seed: SEED, patients: PATIENTS }, DRY);
   console.log(
     `Population manifest: seed=${manifest.seed} patients=${manifest.patients} anchor=${manifest.todayAnchor}` +

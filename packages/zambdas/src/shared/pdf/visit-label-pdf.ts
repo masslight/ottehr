@@ -179,6 +179,7 @@ export const getVisitDateForLabelDisplay = (
 
 async function createVisitLabelPDFHelper(
   input: VisitLabelConfig,
+  encounterId: string,
   patientUuid: string,
   secrets: Secrets | null,
   token: string
@@ -199,9 +200,10 @@ async function createVisitLabelPDFHelper(
 
   const baseFileUrl = makeZ3Url({
     secrets,
-    fileName,
+    fileName: `${VISIT_LABEL_PDF_BASE_NAME}-${encounterId}.pdf`,
     bucketName: BUCKET_NAMES.VISIT_NOTES,
     patientID: patientUuid,
+    stableKey: true,
   });
 
   console.log('Uploading file to bucket, ', BUCKET_NAMES.VISIT_NOTES);
@@ -219,6 +221,34 @@ async function createVisitLabelPDFHelper(
   return { title: fileName, uploadURL: baseFileUrl };
 }
 
+async function supersedeDuplicateVisitLabels(encounterId: string, oystehr: Oystehr): Promise<void> {
+  const currentLabels = (
+    await oystehr.fhir.search<DocumentReference>({
+      resourceType: 'DocumentReference',
+      params: [
+        { name: 'encounter', value: `Encounter/${encounterId}` },
+        { name: 'type', value: VISIT_LABEL_PDF_DOC_REF_DOCTYPE.code },
+        { name: 'status', value: 'current' },
+      ],
+    })
+  ).unbundle();
+
+  const [, ...duplicates] = currentLabels.sort(
+    (a, b) =>
+      (b.meta?.lastUpdated ?? '').localeCompare(a.meta?.lastUpdated ?? '') || (b.id ?? '').localeCompare(a.id ?? '')
+  );
+
+  await Promise.all(
+    duplicates.map((docRef) =>
+      oystehr.fhir.patch({
+        resourceType: 'DocumentReference',
+        id: docRef.id!,
+        operations: [{ op: 'replace', path: '/status', value: 'superseded' }],
+      })
+    )
+  );
+}
+
 export async function createVisitLabelPDF(
   labelConfig: VisitLabelConfig,
   encounterId: string,
@@ -227,7 +257,7 @@ export async function createVisitLabelPDF(
   token: string,
   oystehr: Oystehr
 ): Promise<{ documentReference: DocumentReference; presignedURL: string }> {
-  const pdfInfo = await createVisitLabelPDFHelper(labelConfig, patientUuid, secrets, token);
+  const pdfInfo = await createVisitLabelPDFHelper(labelConfig, encounterId, patientUuid, secrets, token);
 
   console.log(`This is the made pdfInfo`, JSON.stringify(pdfInfo));
 
@@ -245,7 +275,10 @@ export async function createVisitLabelPDF(
     docStatus: 'final',
     dateCreated: DateTime.now().setZone('UTC').toISO() ?? '',
     oystehr,
-    searchParams: [{ name: 'encounter', value: `Encounter/${encounterId}` }],
+    searchParams: [
+      { name: 'encounter', value: `Encounter/${encounterId}` },
+      { name: 'type', value: VISIT_LABEL_PDF_DOC_REF_DOCTYPE.code },
+    ],
     generateUUID: randomUUID,
     listResources: [], // this for whatever reason needs to get added otherwise the function never adds the new docRef to the returned array
   });
@@ -255,6 +288,8 @@ export async function createVisitLabelPDF(
   if (!docRefs.length) {
     throw new Error('Unable to make docRefs for label');
   }
+
+  await supersedeDuplicateVisitLabels(encounterId, oystehr);
 
   const presignedURL = await getPresignedURL(pdfInfo.uploadURL, token);
 

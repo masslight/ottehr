@@ -10,7 +10,7 @@ const medicalConditionsNotesConfig: GenericNotesConfig = {
   locales: {
     ...defaultNoteLocales,
     entityLabel: 'medical condition note',
-    editModalTitle: 'Edit Medical Condition Note',
+    editModalTitle: 'Edit medical condition note',
     editModalPlaceholder: 'Medical Condition Note',
   },
 };

@@ -1,6 +1,6 @@
 import { Context } from 'aws-lambda';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deadlineFromContext, settleByDeadline } from '../../src/shared/concurrency';
+import { deadlineFromContext, mapWithConcurrency, settleByDeadline } from '../../src/shared/concurrency';
 
 describe('deadlineFromContext', () => {
   afterEach(() => {
@@ -34,5 +34,23 @@ describe('settleByDeadline', () => {
 
   it('waits for the work without a deadline', async () => {
     await expect(settleByDeadline(Promise.resolve('done'), undefined, () => 'expired')).resolves.toBe('done');
+  });
+});
+
+describe('mapWithConcurrency', () => {
+  it('starts no further items after a worker rejects', async () => {
+    const started: number[] = [];
+
+    await expect(
+      mapWithConcurrency([0, 1, 2, 3, 4, 5], 2, async (item) => {
+        started.push(item);
+        if (item === 0) throw new Error('failed');
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return item;
+      })
+    ).rejects.toThrow('failed');
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(started).toEqual([0, 1]);
   });
 });

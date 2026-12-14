@@ -173,6 +173,8 @@ const sendPacketToRecipient = async (args: {
     packetPageCount: uploaded.pageCount,
     packetParts: args.partTitles,
     senderId: args.senderUserId,
+    basedOnReference: plan.basedOnReference,
+    basedOnVersionId: plan.basedOnVersionId,
   };
 
   if (isEmailRecipient(recipient)) {
@@ -193,8 +195,6 @@ const sendPacketToRecipient = async (args: {
       faxNumber: recipient.faxNumber,
       media: uploaded.pdfInfo.uploadURL,
       userPractitioner: senderPractitioner,
-      basedOnReference: plan.basedOnReference,
-      basedOnVersionId: plan.basedOnVersionId,
     },
     oystehr
   );
@@ -332,10 +332,10 @@ export const savePcpIfRequested = async (
 
 export const markReferralSentIfDelivered = async (
   referralId: string,
-  faxedVersionId: string | undefined,
+  sentVersionId: string | undefined,
   results: DocumentPacketRecipientResult[],
   oystehr: Oystehr
 ): Promise<void> => {
-  if (!results.some((result) => result.status === 'sent' && !result.email)) return;
-  await markReferralSent(referralId, faxedVersionId, oystehr);
+  if (!results.some((result) => result.status === 'sent')) return;
+  await markReferralSent(referralId, sentVersionId, oystehr);
 };

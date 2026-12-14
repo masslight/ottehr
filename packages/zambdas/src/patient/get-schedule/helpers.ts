@@ -1,6 +1,8 @@
-import { Location, PractitionerRole } from 'fhir/r4b';
+import { Location, PractitionerRole, Schedule } from 'fhir/r4b';
 import { isLocationBookable } from 'utils/lib/fhir/location';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { Timezone } from 'utils/lib/types/common';
+import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 
 /** Just enough of a schedule-list entry to decide where it can be delivered. */
 interface ScheduleOwnerEntry {
@@ -40,4 +42,16 @@ export const isEntryAtBookableLocation = (
   // HealthcareService / Practitioner owners have no Location of their own to judge, so they pass
   // through — the same treatment the surrounding narrowing logic gives them.
   return true;
+};
+
+/**
+ * The timezone to show the booking page in: the one every matched schedule shares, or undefined when
+ * they disagree (or there are none), leaving the patient app to fall back.
+ *
+ * Deliberately not "only when there is exactly one schedule": a Location with several schedules in
+ * the same zone would then get no timezone, and the patient app would fall back to America/New_York.
+ */
+export const getSharedScheduleTimezone = (entries: { schedule?: Schedule }[]): Timezone | undefined => {
+  const timezones = new Set(entries.flatMap(({ schedule }) => (schedule ? [getTimezone(schedule)] : [])));
+  return timezones.size === 1 ? [...timezones][0] : undefined;
 };

@@ -389,18 +389,30 @@ describe('extract-insurance-card handler', () => {
     expect(invokeChatbotVertexAI).not.toHaveBeenCalled();
   });
 
-  it('propagates a retryable error (not a 200 no-op) when the card image fails to download', async () => {
-    // A download failure is often transient (network blip, presigned url race); returning 200
-    // would tell the caller "handled" and permanently strand the card unprocessed, so this must
-    // surface as a non-200 a retrying caller can act on.
+  it('propagates a retryable 500 (not a 200 no-op) when the card image download fails transiently', async () => {
+    // A 5xx/network download failure is often transient; returning 200 would tell the caller
+    // "handled" and permanently strand the card unprocessed, so this must surface as a non-200.
+    const docRef = makeDocRef();
+    setupHappyMocks(docRef);
+    fetchMock.mockResolvedValue({ ok: false, status: 503, headers: { get: () => null } });
+
+    const result = await invokeHandler(makeInput(docRef));
+
+    expect(result.statusCode).toBe(500);
+    expect(captureException).toHaveBeenCalled();
+    expect(invokeChatbotVertexAI).not.toHaveBeenCalled();
+    expect(mockPatch).not.toHaveBeenCalled();
+  });
+
+  it('returns a 422 (not a 500, no Sentry report) when storage permanently rejects the card image with 403', async () => {
     const docRef = makeDocRef();
     setupHappyMocks(docRef);
     fetchMock.mockResolvedValue({ ok: false, status: 403, headers: { get: () => null } });
 
     const result = await invokeHandler(makeInput(docRef));
 
-    expect(result.statusCode).toBe(500);
-    expect(captureException).toHaveBeenCalled();
+    expect(result.statusCode).toBe(422);
+    expect(captureException).not.toHaveBeenCalled();
     expect(invokeChatbotVertexAI).not.toHaveBeenCalled();
     expect(mockPatch).not.toHaveBeenCalled();
   });
@@ -545,6 +557,13 @@ describe('extract-insurance-card helpers', () => {
     expect(EXTRACTION_PROMPT).toContain('Sponsor Name');
   });
 
+  it('EXTRACTION_PROMPT covers branded TRICARE cards: DoD Benefits Number label, DoD Identification Number exclusion, group number', () => {
+    expect(EXTRACTION_PROMPT).toContain('DoD Benefits Number');
+    expect(EXTRACTION_PROMPT).toContain('DoD Identification Number');
+    expect(EXTRACTION_PROMPT).toContain('Group Number');
+    expect(EXTRACTION_PROMPT).toContain('01 JAN 2025');
+  });
+
   describe('TRICARE memberId normalization', () => {
     const tricareBack = (memberId: string | null): string =>
       JSON.stringify({
@@ -559,6 +578,24 @@ describe('extract-insurance-card helpers', () => {
     it('strips the hyphen from an 11-digit Benefits Number', () => {
       expect(parseModelResponse(tricareBack('123456789-02')).fields?.memberId).toBe('12345678902');
       expect(parseModelResponse(tricareBack('12345678902')).fields?.memberId).toBe('12345678902');
+    });
+
+    it('keeps a plain 11-digit DoD Benefits Number from a branded TRICARE card with a TRICARE Select plan', () => {
+      const result = parseModelResponse(
+        JSON.stringify({
+          isInsuranceCard: true,
+          payer: 'TRICARE',
+          insuranceType: 'TRICARE Select',
+          memberId: '98765432101',
+          groupNumber: 'T0001',
+          effectiveDate: '2025-01-01',
+        })
+      );
+      expect(result.fields).toMatchObject({
+        memberId: '98765432101',
+        groupNumber: 'T0001',
+        effectiveDate: '2025-01-01',
+      });
     });
 
     it('drops a 10-digit DoD ID so it cannot override the back-of-card Benefits Number', () => {

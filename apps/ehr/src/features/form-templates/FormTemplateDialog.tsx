@@ -1,17 +1,9 @@
 import UploadFileIcon from '@mui/icons-material/UploadFile';
-import {
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { RoundedButton } from 'src/components/RoundedButton';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
@@ -62,7 +54,6 @@ export const FormTemplateDialog: FC<DialogProps> = ({ open, onClose }) => {
   });
 
   const isBusy = saveMutation.isPending;
-  const canSubmit = !isBusy && !!oystehrZambda;
   const titleError = submitAttempted && !title.trim() ? 'This field is required' : undefined;
   const fileError = submitAttempted && !file ? 'A PDF file is required' : undefined;
 
@@ -74,69 +65,68 @@ export const FormTemplateDialog: FC<DialogProps> = ({ open, onClose }) => {
   };
 
   return (
-    <Dialog open={open} onClose={() => !isBusy && onClose()} maxWidth="sm" fullWidth>
-      <DialogTitle>New Form Template</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          <TextField
-            label="Title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            disabled={isBusy}
-            required
-            error={!!titleError}
-            helperText={titleError ?? 'Shown to providers in the patient chart.'}
-            fullWidth
-          />
-          <TextField
-            label="Description"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            disabled={isBusy}
-            multiline
-            minRows={2}
-            fullWidth
-          />
+    <AppDialog
+      variant="form"
+      size="s"
+      open={open}
+      onClose={onClose}
+      busy={isBusy}
+      title="New form template"
+      primary={{
+        label: 'Upload',
+        onClick: handleSubmit,
+        // Without the API client there is nothing the user can do here to make the upload work.
+        disabled: !oystehrZambda,
+        loading: isBusy,
+        startIcon: <UploadFileIcon />,
+      }}
+    >
+      <Stack spacing={2} sx={{ mt: 1 }}>
+        <TextField
+          label="Title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          disabled={isBusy}
+          required
+          error={!!titleError}
+          helperText={titleError ?? 'Shown to providers in the patient chart.'}
+          fullWidth
+        />
+        <TextField
+          label="Description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          disabled={isBusy}
+          multiline
+          minRows={2}
+          fullWidth
+        />
 
-          <RoundedButton component="label" variant="outlined" startIcon={<UploadFileIcon />} disabled={isBusy}>
-            {file ? file.name : 'Choose PDF'}
-            <input
-              type="file"
-              accept="application/pdf,.pdf"
-              hidden
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-          </RoundedButton>
-          {fileError && (
-            <Typography color="error" variant="body2">
-              {fileError}
-            </Typography>
-          )}
-
-          <Typography variant="body2" color="text.secondary">
-            New templates are saved as drafts. Publish a template to make it available in the patient chart.
+        <RoundedButton component="label" variant="outlined" startIcon={<UploadFileIcon />} disabled={isBusy}>
+          {file ? file.name : 'Choose PDF'}
+          <input
+            type="file"
+            accept="application/pdf,.pdf"
+            hidden
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+        </RoundedButton>
+        {fileError && (
+          <Typography color="error" variant="body2">
+            {fileError}
           </Typography>
+        )}
 
-          {errorMsg && (
-            <Typography color="error" variant="body2">
-              {errorMsg}
-            </Typography>
-          )}
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <RoundedButton onClick={onClose} disabled={isBusy}>
-          Cancel
-        </RoundedButton>
-        <RoundedButton
-          variant="contained"
-          onClick={handleSubmit}
-          disabled={!canSubmit}
-          startIcon={isBusy ? <CircularProgress size={16} /> : <UploadFileIcon />}
-        >
-          Upload
-        </RoundedButton>
-      </DialogActions>
-    </Dialog>
+        <Typography variant="body2" color="text.secondary">
+          New templates are saved as drafts. Publish a template to make it available in the patient chart.
+        </Typography>
+
+        {errorMsg && (
+          <Typography color="error" variant="body2">
+            {errorMsg}
+          </Typography>
+        )}
+      </Stack>
+    </AppDialog>
   );
 };

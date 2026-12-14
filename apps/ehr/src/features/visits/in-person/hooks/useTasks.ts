@@ -1010,10 +1010,14 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
     completable = false;
     const appointmentId = encounter?.appointment?.[0]?.reference?.split('/')?.[1];
     const patientId = patientReference?.reference?.split('/')?.[1];
+    const referralId = getIdFromReference(
+      getInputReference(REFERRAL_TASK.input.referralId, task)?.reference,
+      'ServiceRequest'
+    );
     if (appointmentId) {
-      action = { name: GO_TO_TASK, link: addEncounterIdToLink(visitPlanPath(appointmentId)) };
+      action = { name: GO_TO_TASK, link: addEncounterIdToLink(visitPlanPath(appointmentId, referralId)) };
     } else if (patientId) {
-      action = { name: GO_TO_TASK, link: patientReferralsPath(patientId) };
+      action = { name: GO_TO_TASK, link: patientReferralsPath(patientId, referralId) };
     }
   }
 

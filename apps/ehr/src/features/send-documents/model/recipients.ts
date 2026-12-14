@@ -2,7 +2,7 @@ import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { isPhoneNumberValid } from 'utils/lib/helpers/helpers';
 import {
   DOCUMENT_PACKET_MAX_RECIPIENTS,
-  DocumentPacketRecipient,
+  DocumentPacketRecipientPrefill,
   DocumentPacketSource,
   isPacketEmailValid,
   SendDocumentPacketInput,
@@ -25,14 +25,14 @@ export const emptyRecipient = (): RecipientFormValue => ({
  * when the patient has no PCP yet.
  */
 export const initialRecipients = (
-  pcp: DocumentPacketRecipient | undefined,
+  pcp: DocumentPacketRecipientPrefill | undefined,
   hasSavedPcp: boolean
 ): RecipientFormValue[] => [
   {
     name: pcp?.name ?? '',
     credential: pcp?.credential ?? '',
     organization: pcp?.organization ?? '',
-    channel: FEATURE_FLAGS.SENDGRID_ENABLED && pcp?.email ? 'email' : 'fax',
+    channel: FEATURE_FLAGS.SENDGRID_ENABLED && pcp?.email && !pcp.faxNumber ? 'email' : 'fax',
     faxNumber: pcp?.faxNumber ?? '',
     email: pcp?.email ?? '',
     phoneNumber: pcp?.phoneNumber ?? '',

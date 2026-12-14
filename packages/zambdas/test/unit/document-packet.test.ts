@@ -243,6 +243,33 @@ describe('resolvePacketDocumentAvailability', () => {
     });
   });
 
+  it('offers patient education once some of it was added after the discharge summary was generated', async () => {
+    store.dischargeSummary = [docRef({ id: 'ds-1', date: '2026-11-02T10:00:00.000Z' })];
+    store.education = [
+      docRef({ id: 'edu-before', date: '2026-11-02T09:00:00.000Z' }),
+      docRef({ id: 'edu-after', date: '2026-11-02T11:00:00.000Z' }),
+    ];
+
+    const rows = await availability();
+
+    expect(rows.find((row) => row.kind === 'patient-education')).toEqual({
+      kind: 'patient-education',
+      available: true,
+      count: 2,
+    });
+  });
+
+  it('keeps patient education created before the discharge summary as included in it', async () => {
+    store.dischargeSummary = [docRef({ id: 'ds-1', date: '2026-11-02T10:00:00.000Z' })];
+    store.education = [docRef({ id: 'edu-1', date: '2026-11-02T09:00:00.000Z' })];
+
+    const rows = await availability();
+
+    expect(rows.find((row) => row.kind === 'patient-education')?.unavailableReason).toBe(
+      PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON
+    );
+  });
+
   it('uses the plain "none for this visit" reason when a discharge summary exists but education does not', async () => {
     store.dischargeSummary = [docRef({ id: 'ds-1' })];
 
@@ -274,6 +301,30 @@ describe('collectVisitPacketParts', () => {
     const parts = await collect(['discharge-summary', 'patient-education']);
 
     expect(parts.map((part) => part.kind)).toEqual(['discharge-summary']);
+  });
+
+  it('sends patient education added after the discharge summary on its own, leaving out what the summary contains', async () => {
+    store.dischargeSummary = [docRef({ id: 'ds-1', date: '2026-11-02T10:00:00.000Z' })];
+    store.education = [
+      docRef({ id: 'edu-before', date: '2026-11-02T09:00:00.000Z' }),
+      docRef({ id: 'edu-after', date: '2026-11-02T11:00:00.000Z' }),
+    ];
+
+    const parts = await collect(['discharge-summary', 'patient-education']);
+
+    expect(parts.map((part) => part.documentReferenceId)).toEqual(['ds-1', 'edu-after']);
+  });
+
+  it('judges what is merged against the newest discharge summary, the only one sent', async () => {
+    store.dischargeSummary = [
+      docRef({ id: 'ds-old', date: '2026-11-02T08:00:00.000Z' }),
+      docRef({ id: 'ds-new', date: '2026-11-02T12:00:00.000Z' }),
+    ];
+    store.education = [docRef({ id: 'edu-1', date: '2026-11-02T10:00:00.000Z' })];
+
+    const parts = await collect(['discharge-summary', 'patient-education']);
+
+    expect(parts.map((part) => part.documentReferenceId)).toEqual(['ds-new']);
   });
 
   it('includes patient education when the discharge summary is not selected', async () => {

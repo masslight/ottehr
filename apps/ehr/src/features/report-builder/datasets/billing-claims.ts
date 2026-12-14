@@ -31,6 +31,7 @@ async function fetchAdHocBillingClaims({
   queryClient,
   dateRange,
   options,
+  savedReportId,
 }: FetchContext): Promise<AdHocRow[]> {
   const opts = options ?? {};
 
@@ -39,7 +40,7 @@ async function fetchAdHocBillingClaims({
     queryFn: () =>
       runAdHocReport<AdHocBillingClaimsOutput>(
         oystehrZambda,
-        { datasetId: BILLING_CLAIMS_DATASET_ID, dateRange, options: opts },
+        { datasetId: BILLING_CLAIMS_DATASET_ID, dateRange, options: opts, savedReportId },
         ADHOC_BILLING_DATASET_ZAMBDA_ID
       ),
     staleTime: ADHOC_QUERY_STALE_MS,
@@ -51,6 +52,7 @@ async function fetchAdHocBillingClaims({
 
 export const billingClaimsDataset: AdHocDataset = {
   id: BILLING_CLAIMS_DATASET_ID,
+  rowKey: 'claimId',
   label: LABEL,
   description: DESCRIPTION,
   options: ADHOC_BILLING_CLAIMS_OPTIONS,

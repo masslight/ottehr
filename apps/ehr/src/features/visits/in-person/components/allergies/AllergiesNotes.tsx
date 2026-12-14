@@ -10,7 +10,7 @@ const allergiesNotesConfig: GenericNotesConfig = {
   locales: {
     ...defaultNoteLocales,
     entityLabel: 'allergy note',
-    editModalTitle: 'Edit Allergy Note',
+    editModalTitle: 'Edit allergy note',
     editModalPlaceholder: 'Allergy Note',
   },
 };

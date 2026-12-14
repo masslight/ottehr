@@ -37,6 +37,10 @@ vi.mock('ui-components/lib/components/InputMask', async () => {
   };
 });
 
+vi.mock('src/hooks/useEligibilityConfig', () => ({
+  useResolvedEligibilityConfig: () => ({ shortListCodes: ['UC'], primaryCode: 'UC' }),
+}));
+
 const executeZambdaMock = vi.hoisted(() => vi.fn());
 vi.mock('src/hooks/useAppClients', () => ({
   useApiClients: () => ({ oystehr: undefined, oystehrZambda: { zambda: { execute: executeZambdaMock } } }),

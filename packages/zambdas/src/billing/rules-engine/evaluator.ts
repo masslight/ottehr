@@ -1,7 +1,11 @@
 import { resourceHasTag } from 'utils/lib/fhir/helpers';
 import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { RulesEngineInsurance, RulesEngineSubmissionType } from 'utils/lib/types/data/billing/rules-engine.constants';
-import { getRuleFieldDef, getServiceLinePropertyDef } from 'utils/lib/types/data/billing/rules-engine.field-catalog';
+import {
+  FieldCatalogType,
+  getFieldDef,
+  getServiceLinePropertyDef,
+} from 'utils/lib/types/data/billing/rules-engine.field-catalog';
 import {
   BillingRule,
   DiagnosisPointerMode,
@@ -24,12 +28,14 @@ import { getChargeItemDefinitionDefault, pruneUnreferencedOrderingProviders } fr
 import {
   ClaimServiceLine,
   copyMemberIdToGroupNumber,
+  getCatalogModel,
   readField,
   readServiceLineProperty,
   recomputeClaimTotal,
   resolveDateValue,
   resolveFacilityPlaceOfService,
   RulesEngineClaimModel,
+  ValidCatalogSubModel,
   writeField,
   writeServiceLineProperty,
 } from './claim-model';
@@ -161,23 +167,61 @@ export const evaluateOperator = (
       return matchesPattern();
     case 'notMatches':
       return !matchesPattern();
+    case 'itemMatches':
+      throw new Error('Internal error: evaluating itemMatches as a scalar operator');
     default:
-      return false;
+      throw operator satisfies never;
   }
 };
 
-export function evaluateCondition(condition: RuleCondition, model: RulesEngineClaimModel): boolean {
+export function evaluateCondition(
+  condition: RuleCondition,
+  catalog: FieldCatalogType,
+  topLevelModel: RulesEngineClaimModel,
+  subModel?: ValidCatalogSubModel
+): boolean {
   switch (condition.type) {
     case RULE_CONDITION_TYPE.all:
       return true;
     case RULE_CONDITION_TYPE.group: {
-      const results = condition.conditions.map((c) => evaluateCondition(c, model));
+      const results = condition.conditions.map((c) => evaluateCondition(c, catalog, topLevelModel, subModel));
       return condition.logic === 'and' ? results.every(Boolean) : results.some(Boolean);
     }
-    case RULE_CONDITION_TYPE.field:
-      return evaluateOperator(condition.operator, readField(model, condition.field), condition.value, {
-        numeric: getRuleFieldDef(condition.field)?.valueType === 'number',
-      });
+    case RULE_CONDITION_TYPE.field: {
+      const fieldDef = getFieldDef(condition.field, catalog);
+      // nested conditions
+      if (condition.operator === 'itemMatches') {
+        if (!condition.itemCondition) {
+          throw new Error('Internal error: itemMatches missing conditions for items');
+        }
+        if (!fieldDef || !('itemCatalog' in fieldDef) || !fieldDef.itemCatalog) {
+          throw new Error('Internal error: itemMatches missing catalog for items');
+        }
+        const subCatalogModel = getCatalogModel(fieldDef.itemCatalog, subModel ?? topLevelModel);
+        for (const subModelItem of subCatalogModel) {
+          if (evaluateCondition(condition.itemCondition, fieldDef.itemCatalog, topLevelModel, subModelItem)) {
+            return true;
+          }
+        }
+        return false;
+      }
+      // scalar comparison
+      if (
+        evaluateOperator(
+          condition.operator,
+          readField(subModel ?? topLevelModel, condition.field, catalog),
+          condition.value,
+          {
+            numeric: fieldDef?.valueType === 'number',
+          }
+        )
+      ) {
+        console.log('item matched', JSON.stringify(subModel));
+        return true;
+      }
+      console.log('no item matched');
+      return false;
+    }
     default:
       return false;
   }
@@ -188,7 +232,8 @@ export function evaluateCondition(condition: RuleCondition, model: RulesEngineCl
 // `otherwise` when no branch matches, or to [] (do nothing) when there is no else.
 export function resolveConditionalActions(conditional: RuleConditional, model: RulesEngineClaimModel): RuleAction[] {
   for (const branch of conditional.branches) {
-    if (evaluateCondition(branch.condition, model)) {
+    // This is the top-level entrypoint so it uses the `claim` field catalog
+    if (evaluateCondition(branch.condition, 'claim', model)) {
       return resolveOutcomeActions(branch.outcome, model);
     }
   }
@@ -384,7 +429,7 @@ const applyChargeMasterPricing = (
   const matching = (claim.item ?? []).filter((line) => serviceLineMatches(line, action.match));
   if (!matching.length) return undefined;
 
-  const dateOfService = asScalar(readField(model, 'serviceDate'));
+  const dateOfService = asScalar(readField(model, 'serviceDate', 'claim'));
   if (!dateOfService) return undefined;
   const kind = getChargeItemDefinitionDefault(claim);
   const chargeMaster = selectBestChargeMaster(model.chargeMasters ?? [], kind, dateOfService);
@@ -511,7 +556,8 @@ export const executeRule = (rule: BillingRule, model: RulesEngineClaimModel): Ru
                 model,
                 action.submissionInsurance === 'primary'
                   ? 'insurance.pccn'
-                  : `${action.submissionInsurance}Insurance.pccn`
+                  : `${action.submissionInsurance}Insurance.pccn`,
+                'claim'
               )
             ) ?? null,
         },

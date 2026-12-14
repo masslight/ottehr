@@ -53,6 +53,7 @@ import useEvolveUser from 'src/hooks/useEvolveUser';
 import { isRosObservationSet } from 'utils/lib/config-helpers/review-of-systems';
 import { INCOMPATIBLE_EXAM_VERSION_MESSAGE } from 'utils/lib/fhir/constants';
 import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
+import { thisVisitNotes } from 'utils/lib/helpers/visit-note/progress-note-chart-data-requested-fields.helper';
 import { examConfig } from 'utils/lib/ottehr-config/examination';
 import { NOTE_TYPE } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
@@ -106,7 +107,7 @@ export const ProgressNoteDetails: FC = () => {
   const user = useEvolveUser();
   const navigate = useNavigate();
 
-  const { data: note } = useVisitNote();
+  const { data: note, encounterId: noteEncounterId } = useVisitNote();
   const { medications: inHouseMedications } = useMedicationAPI();
 
   const { data: immunizationOrdersResponse } = useGetImmunizationOrders({
@@ -119,14 +120,15 @@ export const ProgressNoteDetails: FC = () => {
 
   const { data: dmeOrders } = useDmeOrders(encounter?.id);
 
-  const screeningNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.SCREENING);
-  const vitalsNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.VITALS);
-  const allergyNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.ALLERGY);
-  const intakeMedicationNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.INTAKE_MEDICATION);
-  const hospitalizationNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.HOSPITALIZATION);
-  const medicalConditionNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.MEDICAL_CONDITION);
-  const surgicalHistoryNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.SURGICAL_HISTORY);
-  const inHouseMedicationNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.MEDICATION);
+  const visitNotes = note && thisVisitNotes(note.notes.notes, noteEncounterId);
+  const screeningNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.SCREENING);
+  const vitalsNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.VITALS);
+  const allergyNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.ALLERGY);
+  const intakeMedicationNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.INTAKE_MEDICATION);
+  const hospitalizationNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.HOSPITALIZATION);
+  const medicalConditionNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.MEDICAL_CONDITION);
+  const surgicalHistoryNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.SURGICAL_HISTORY);
+  const inHouseMedicationNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.MEDICATION);
   const medicalDecision = note?.encounterNotes.medicalDecision?.text;
   const prescriptions = excludeCancelledPrescriptions(note?.plan.prescribedMedications);
   const vitalsObservations = note?.vitalsObservations;

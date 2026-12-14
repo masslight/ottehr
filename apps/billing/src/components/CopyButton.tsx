@@ -1,5 +1,5 @@
 import { Check as CheckIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material';
-import { ButtonBase } from '@mui/material';
+import { Box, ButtonBase, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, ReactNode, useEffect, useRef, useState } from 'react';
 
@@ -56,5 +56,26 @@ export function CopyButton({ value, label, children }: CopyButtonProps): ReactEl
         <ContentCopyIcon sx={{ fontSize: 14 }} />
       )}
     </ButtonBase>
+  );
+}
+
+export function CopyLine({
+  label,
+  value,
+  copyLabel = label,
+}: {
+  label: string;
+  value: string;
+  copyLabel?: string;
+}): ReactElement {
+  return (
+    <CopyButton value={value} label={copyLabel}>
+      <Typography variant="body2" sx={{ color: 'inherit', whiteSpace: 'nowrap' }}>
+        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500 }}>
+          {label}:
+        </Box>{' '}
+        {value}
+      </Typography>
+    </CopyButton>
   );
 }

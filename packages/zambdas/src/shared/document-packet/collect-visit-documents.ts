@@ -42,15 +42,16 @@ export interface DocumentPacketPart {
 
 type DocumentsByKind = Record<PacketDocumentKind, DocumentReference[]>;
 
-// Newest first
-const byDateDescending = (a: DocumentReference, b: DocumentReference): number => {
-  const timeOf = (docRef: DocumentReference): number => {
-    const value = docRef.date ?? docRef.meta?.lastUpdated;
-    return value ? new Date(value).getTime() : 0;
-  };
-
-  return timeOf(b) - timeOf(a);
+const timeOf = (docRef: DocumentReference): number => {
+  const value = docRef.date ?? docRef.meta?.lastUpdated;
+  return value ? new Date(value).getTime() : 0;
 };
+
+// Newest first
+const byDateDescending = (a: DocumentReference, b: DocumentReference): number => timeOf(b) - timeOf(a);
+
+const isInDischargeSummary = (education: DocumentReference, summary: DocumentReference | undefined): boolean =>
+  !!summary && timeOf(education) <= timeOf(summary);
 
 const searchDocumentReferences = async (
   oystehr: Oystehr,
@@ -149,7 +150,7 @@ export async function resolvePacketDocumentAvailability(args: {
 }): Promise<PacketDocumentAvailability[]> {
   const { oystehr, appointmentId, encounterId } = args;
   const documents = await findVisitDocuments(oystehr, appointmentId, encounterId);
-  const hasDischargeSummary = documents['discharge-summary'].length > 0;
+  const summary = documents['discharge-summary'][0];
 
   return PACKET_DOCUMENT_ORDER.map((kind) => {
     if (kind === 'progress-note') {
@@ -159,9 +160,9 @@ export async function resolvePacketDocumentAvailability(args: {
     const count = documents[kind].length;
 
     if (kind === 'patient-education') {
-      // Education PDFs are physically merged into the discharge summary PDF, so offering both would
-      // duplicate them. This is the only place that rule is expressed.
-      if (count > 0 && hasDischargeSummary) {
+      // Education PDFs are physically merged into the discharge summary PDF, so offering them again would
+      // duplicate them.
+      if (count > 0 && documents[kind].every((education) => isInDischargeSummary(education, summary))) {
         return {
           kind,
           available: false,
@@ -204,16 +205,16 @@ export async function collectVisitPacketParts(args: {
   const encounterId = visitResources.encounter.id!;
 
   const documents = await findVisitDocuments(oystehr, appointmentId, encounterId);
+  const summary = documents['discharge-summary'][0];
 
   const requested = new Set(kinds);
 
-  if (
-    requested.has('patient-education') &&
-    requested.has('discharge-summary') &&
-    documents['discharge-summary'].length > 0
-  ) {
-    console.log('Skipping patient education parts: already merged into the discharge summary');
-    requested.delete('patient-education');
+  if (requested.has('patient-education') && requested.has('discharge-summary') && summary) {
+    const separate = documents['patient-education'].filter((education) => !isInDischargeSummary(education, summary));
+    if (separate.length < documents['patient-education'].length) {
+      console.log('Skipping patient education parts already merged into the discharge summary');
+    }
+    documents['patient-education'] = separate;
   }
 
   const parts: DocumentPacketPart[] = [];

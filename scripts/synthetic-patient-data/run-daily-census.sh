@@ -3,7 +3,7 @@
 # synth feature being present, boots an EPHEMERAL local zambda server on a
 # dedicated port, runs the census, then tears the server down. Logs every run.
 #
-#   scripts/synthetic-patient-data/run-daily-census.sh [--env demo] [--count 40] [--dry]
+#   scripts/synthetic-patient-data/run-daily-census.sh [--env demo] [--count 40] [--dry] [--ensure-locations]
 #
 # Default env: demo. Refuses (with actionable guidance) when the checked-out
 # branch doesn't contain the synth harness.
