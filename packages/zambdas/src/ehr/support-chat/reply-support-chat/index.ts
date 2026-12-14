@@ -4,6 +4,7 @@ import { DateTime } from 'luxon';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { ReplySupportChatInputSchema } from 'utils/lib/types/api/support-chat.types';
 import { INVALID_INPUT_ERROR, NOT_AUTHORIZED } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { practitionerRefForUser } from '../../../shared/practitioners';
@@ -58,8 +59,12 @@ export const index = wrapHandler('reply-support-chat', async (input: ZambdaInput
     })
   );
 
-  await notifyPatient({ patient, location, secrets, oystehr });
-  const messages = await searchThread(oystehr, threadId);
+  const [notifyResult, messagesResult] = await Promise.allSettled([
+    notifyPatient({ patient, location, secrets, oystehr }),
+    searchThread(oystehr, threadId),
+  ]);
+  settledValueOrThrow(notifyResult);
+  const messages = settledValueOrThrow(messagesResult);
 
   return { statusCode: 200, body: JSON.stringify(toChatResponse(messages, 'staff')) };
 });

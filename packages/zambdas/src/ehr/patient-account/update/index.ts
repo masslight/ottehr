@@ -32,6 +32,7 @@ import {
   QUESTIONNAIRE_RESPONSE_INVALID_CUSTOM_ERROR,
   QUESTIONNAIRE_RESPONSE_INVALID_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { ValidationError } from 'yup';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
@@ -190,19 +191,22 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
 
   console.log('resultBundle', JSON.stringify(resultBundle, null, 2));
 
-  const ae = await writeAuditEvent(
-    { resultBundle, providerProfileReference, questionnaireResponse, patientId },
-    oystehr
-  );
+  const encounterId = questionnaireResponse.encounter?.reference?.split('/')[1];
+  const [aeResult, encounterResult] = await Promise.allSettled([
+    writeAuditEvent({ resultBundle, providerProfileReference, questionnaireResponse, patientId }, oystehr),
+    encounterId !== undefined
+      ? oystehr.fhir.get<Encounter>({
+          resourceType: 'Encounter',
+          id: encounterId,
+        })
+      : undefined,
+  ]);
+  const ae = settledValueOrThrow(aeResult);
 
   console.log('wrote audit event: ', `AuditEvent/${ae.id}`);
 
-  if (questionnaireResponse.encounter?.reference) {
-    const encounterId = questionnaireResponse.encounter.reference.split('/')[1];
-    const encounterResource = await oystehr.fhir.get<Encounter>({
-      resourceType: 'Encounter',
-      id: encounterId,
-    });
+  const encounterResource = settledValueOrThrow(encounterResult);
+  if (encounterId !== undefined && encounterResource) {
     const patientAccountReference = updatedAccount?.id ? `Account/${updatedAccount.id}` : undefined;
     const workersCompAccountReference = workersCompAccount?.id ? `Account/${workersCompAccount.id}` : undefined;
     const { accounts: updatedEncounterAccounts, changed: accountsChanged } = mergeEncounterAccounts(

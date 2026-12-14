@@ -9,7 +9,7 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "target": "esnext",
-    "lib": ["esnext.array", "dom"],
+    "lib": ["esnext.array", "dom", "es2022"],
   },
   "include": [".", ".eslintrc.cjs"]
 }

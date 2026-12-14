@@ -10,9 +10,6 @@ vi.mock('../../src/shared/pdf/pdf-common', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/shared/pdf/pdf-common')>()),
   generatePdf: vi.fn(),
 }));
-vi.mock('../../src/shared/pdf/service-category-catalog', () => ({
-  fetchServiceCategoryCatalog: vi.fn().mockResolvedValue([]),
-}));
 vi.mock('../../src/shared/helpers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/shared/helpers')>()),
   createClinicalOystehrClient: vi.fn(),
@@ -30,7 +27,8 @@ const input = (start: string | undefined, timezone: string): VisitDetailsInput =
     patient: { resourceType: 'Patient', id: 'patient-1' } as Patient,
     appointment: { resourceType: 'Appointment', status: 'fulfilled', participant: [], start } as Appointment,
     timezone,
-  }) as VisitDetailsInput;
+    serviceCategories: [],
+  }) as unknown as VisitDetailsInput;
 
 let generated: PdfResult | undefined;
 
