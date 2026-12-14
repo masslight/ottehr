@@ -674,6 +674,7 @@ export default function ClaimDetail(): ReactElement {
               coverageType="primary"
               claim={claim}
               updateResource={updateResource}
+              refetchClaim={fetchDetail}
               getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.coverageFhirId}
               showAddButton={!showCoverageMap.secondary}
               onAdd={() =>
@@ -690,6 +691,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="secondary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={fetchDetail}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.secondaryCoverageFhirId}
                 showAddButton={!showCoverageMap.tertiary}
                 onAdd={() =>
@@ -709,6 +711,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="tertiary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={fetchDetail}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.tertiaryCoverageFhirId}
                 showAddButton={!showCoverageMap.quaternary}
                 onAdd={() =>
@@ -728,6 +731,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="quaternary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={fetchDetail}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.quaternaryCoverageFhirId}
                 showAddButton={false}
                 onAdd={() => {}}
@@ -898,6 +902,7 @@ export function InsuranceSection({
   updateResource,
   showAddButton,
   onAdd,
+  refetchClaim,
 }: {
   coverageType: ClaimCoverageType;
   getCoverageIdFromClaim: (claim: ClaimDetailResponse) => string | undefined;
@@ -905,6 +910,7 @@ export function InsuranceSection({
   updateResource: UpdateFn;
   showAddButton: boolean;
   onAdd: () => void;
+  refetchClaim: () => Promise<void>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
   const setLoading = useCallback(() => {}, []);
@@ -970,7 +976,7 @@ export function InsuranceSection({
         // Handle updating claim-level payer ID and plan type if editing primary insurance
         // safe to look at this since it's a claim-level field
         if (data.payerId && data.payerId !== claim.payorFhirId) {
-          const err = await updateResource('Claim', claim.id, { payerId: data.payerId });
+          const err = await updateResource('Claim', claim.id, { payerId: data.payerId }, false);
           if (err) return err;
         }
       }
@@ -983,9 +989,10 @@ export function InsuranceSection({
       });
       // Clear medicare secondary reason, which is a claim property
       if (!isMedicarePlanType(data.planType)) {
-        const err = await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: '' });
+        const err = await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: '' }, false);
         if (err) return err;
       }
+      await refetchClaim();
       resetFields();
       await refetchCoverage();
       return null;
