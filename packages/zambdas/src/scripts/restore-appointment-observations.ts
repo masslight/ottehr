@@ -6,24 +6,19 @@ import Oystehr, {
   FhirSearchParams,
 } from '@oystehr/sdk';
 import { FhirResource } from 'fhir/r4b';
-import {
-  ChartDataResources,
-  EXAM_OBSERVATION_META_SYSTEM,
-  flattenBundleResources,
-  isFollowupEncounter,
-  OTTEHR_MODULE,
-  PRIVATE_EXTENSION_BASE_URL,
-} from 'utils';
-import { createFindResourceRequest } from '../ehr/get-chart-data/helpers';
-import {
-  chartDataResourceHasMetaTagBySystem,
-  getAuth0Token,
-  getPatientEncounter,
-  makeExamObservationResource,
-  saveResourceRequest,
-} from '../shared';
+import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
+import { isFollowupEncounter } from 'utils/lib/fhir/encounter';
+import { flattenBundleResources } from 'utils/lib/fhir/helpers';
+import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
+import { ChartDataResources, EXAM_OBSERVATION_META_SYSTEM } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { chartDataResourceHasMetaTagBySystem, makeExamObservationResource } from '../shared/chart-data';
+import { encounterScopedSearch } from '../shared/chart-data/search-requests';
+import { getPatientEncounter } from '../shared/encounter';
+import { getAuth0Token } from '../shared/getAuth0Token';
+import { fhirApiUrlFromAuth0Audience } from '../shared/helpers';
+import { saveResourceRequest } from '../shared/resources.helpers';
 import { createExamObservations } from '../subscriptions/appointment/appointment-chart-data-prefilling/helpers';
-import { fhirApiUrlFromAuth0Audience, performEffectWithEnvFile } from './helpers';
+import { performEffectWithEnvFile } from './helpers';
 
 async function recoverObservationsForAppointment(config: any): Promise<void> {
   const token = await getAuth0Token(config);
@@ -153,13 +148,8 @@ async function fixEncounterObservations(encounterId: string, oystehr: Oystehr): 
     | BatchInputPutRequest<ChartDataResources>
     | BatchInputRequest<ChartDataResources>
   )[] = [];
-  const obsRequest = createFindResourceRequest(
-    patient,
-    encounter,
-    'Observation',
-    { _search_by: 'encounter' },
-    'encounter'
-  );
+  if (!encounter?.id) throw new Error(`Encounter ${encounterId} not found`);
+  const obsRequest = encounterScopedSearch('Observation', encounter.id);
   chartDataRequests.push(obsRequest);
   const result = await oystehr.fhir.batch<FhirResource>({
     requests: chartDataRequests,
@@ -174,7 +164,7 @@ async function fixEncounterObservations(encounterId: string, oystehr: Oystehr): 
   //   }
   // }
   // Exam observations
-  const examObservations = createExamObservations(true);
+  const examObservations = createExamObservations();
   for (const element of examObservations) {
     const { code, bodySite, label, ...rest } = element;
     if (
