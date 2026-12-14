@@ -17,6 +17,7 @@ interface SectionLike {
   goldInScope?: number;
   predicted: number;
   matched: number;
+  notedMatched?: number;
   precision: number | null;
   recall: number | null;
 }
@@ -121,6 +122,7 @@ function totalsOf(sections: Record<string, SectionLike>, names: string[]): Secti
   let gold = 0;
   let predicted = 0;
   let matched = 0;
+  let recalled = 0;
   // Precision covers only sections with measured precision; recall covers all, since gold is counted once per section.
   let predictedMeasured = 0;
   let matchedMeasured = 0;
@@ -129,13 +131,14 @@ function totalsOf(sections: Record<string, SectionLike>, names: string[]): Secti
     gold += n.gold;
     predicted += n.predicted;
     matched += n.matched;
+    recalled += n.matched + (sections[name]?.notedMatched ?? 0);
     if (n.precisionMeasured) {
       predictedMeasured += n.predicted;
       matchedMeasured += n.matched;
     }
   }
   const precision = predictedMeasured ? matchedMeasured / predictedMeasured : 0;
-  const recall = gold ? matched / gold : 0;
+  const recall = gold ? recalled / gold : 0;
   return {
     gold,
     predicted,

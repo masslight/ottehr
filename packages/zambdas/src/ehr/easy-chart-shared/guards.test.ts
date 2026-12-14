@@ -634,6 +634,7 @@ describe('deterministic backstops', () => {
   it.each([
     'I will not send a prescription to the pharmacy.',
     'Her PCP sent a prescription to the pharmacy yesterday.',
+    'Do not send that over to the pharmacy; no antibiotic is indicated.',
   ])('does not remind about eRx without a prescribing commitment: %s', async (narrative) => {
     const { actions } = await run([], narrative);
     expect(actions.filter((a) => a.kind === 'provider-note')).toEqual([]);

@@ -335,17 +335,51 @@ const DOSE_FORM_WORDS = new Set([
   'nasal',
   'eye',
   'ear',
+  'inhaler',
+  'inhalation',
+  'aerosol',
+  'hfa',
+  'nebulizer',
+  'powder',
+  'syrup',
+  'liquid',
+  'gel',
+  'lotion',
+  'patch',
+  'auto',
+  'injector',
+  'pen',
+  'delayed',
+  'dose',
+]);
+
+const SALT_WORDS = new Set([
   'sodium',
   'potassium',
   'pot',
+  'calcium',
+  'magnesium',
   'hydrochloride',
   'hcl',
+  'sulfate',
+  'phosphate',
+  'acetate',
+  'citrate',
+  'succinate',
+  'tartrate',
+  'maleate',
+  'besylate',
+  'mesylate',
+  'monohydrate',
+  'trihydrate',
 ]);
 
 export function prescriptionNoteMatcher(providerNotes: string[]): (name: string | undefined) => boolean {
   const notes = providerNotes.filter((note) => ERX_NOTE.test(note)).map(substantiveTokens);
   return (name) => {
-    const drugTokens = substantiveTokens(name).filter((token) => !DOSE_FORM_WORDS.has(token));
+    const drugTokens = substantiveTokens(name).filter(
+      (token, index) => !DOSE_FORM_WORDS.has(token) && (index === 0 || !SALT_WORDS.has(token))
+    );
     return (
       drugTokens.length > 0 &&
       notes.some((tokens) => drugTokens.every((drugToken) => tokensOverlap([drugToken], tokens)))
