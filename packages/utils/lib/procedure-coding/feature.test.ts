@@ -13,7 +13,7 @@ import {
 import { suggestedCodes } from './cpt';
 import { defendCodes, detectProcedureFamily, PROCEDURE_FAMILIES, suggestCode } from './evaluate';
 import { CodeAssessmentKind, CptCodeRef, ProcedureFactsInput } from './model.types';
-import { parseStructuredFacts, StructuredFacts } from './structured-fields';
+import { parseStructuredFacts, StructuredFacts, StructuredRow } from './structured-fields';
 
 /** Finds the family that owns a procedure name, the way the page does. */
 function familyFor(procedure: string): (typeof PROCEDURE_FAMILIES)[number] {
@@ -38,39 +38,40 @@ function answersToFacts(
     facts[field.key] =
       Array.isArray(value) && field.fields
         ? (value as FormAnswers[]).map(
-            (row) =>
-              answersToFacts(field.fields as readonly { label: string; key: string }[], row) as Record<
-                string,
-                string | number | boolean | undefined
-              >
+            (row) => answersToFacts(field.fields as readonly { label: string; key: string }[], row) as StructuredRow
           )
         : (value as StructuredFacts[string]);
   }
   return facts;
 }
 
-const evaluate = (procedure: string, answers: FormAnswers): ProcedureFactsInput => ({
+const evaluate = (procedure: string, answers: FormAnswers, diagnoses: string[] = []): ProcedureFactsInput => ({
   procedureType: procedure,
   structuredFacts: answersToFacts([...familyFor(procedure).fields], answers),
+  diagnoses: diagnoses.map((code) => ({ code, display: code })),
   context: { completeDay: true, otherProcedures: [] },
 });
 
 /** Renders a suggested line the way a biller writes it: code, modifiers, then units if above one. */
-const asBilled = (procedure: string, answers: FormAnswers): string[] =>
-  suggestedCodes(suggestCode(evaluate(procedure, answers))).map(
+const asBilled = (procedure: string, answers: FormAnswers, diagnoses?: string[]): string[] =>
+  suggestedCodes(suggestCode(evaluate(procedure, answers, diagnoses))).map(
     (line) =>
       `${line.code}` +
       `${line.modifiers?.length ? `-${line.modifiers.join('-')}` : ''}` +
       `${line.units && line.units > 1 ? ` x${line.units}` : ''}`
   );
 
-const messages = (procedure: string, answers: FormAnswers): string[] =>
-  suggestCode(evaluate(procedure, answers)).findings.map((finding) => finding.message);
+/** Everything the provider reads beside the codes: the findings and any payer note. */
+const messages = (procedure: string, answers: FormAnswers, diagnoses?: string[]): string[] => {
+  const evaluation = suggestCode(evaluate(procedure, answers, diagnoses));
+  return [...evaluation.findings.map((finding) => finding.message), ...evaluation.payerNotes];
+};
 
 describe('every visit produces the codes the table says', () => {
   it.each(ALL_VISITS.map((entry) => [entry.visit, entry] as const))('%s', (_name, entry) => {
-    expect(asBilled(entry.procedure, entry.answers)).toEqual(entry.suggests);
-    if (entry.tells !== undefined) expect(messages(entry.procedure, entry.answers)).toContain(entry.tells);
+    expect(asBilled(entry.procedure, entry.answers, entry.diagnoses)).toEqual(entry.suggests);
+    if (entry.tells !== undefined)
+      expect(messages(entry.procedure, entry.answers, entry.diagnoses)).toContain(entry.tells);
   });
 });
 
@@ -139,7 +140,7 @@ describe('a code already on the bill is checked against the answers', () => {
           : {}),
       },
     ];
-    const checked = defendCodes({ ...evaluate(entry.procedure, entry.answers), cptCodes: billed });
+    const checked = defendCodes({ ...evaluate(entry.procedure, entry.answers, entry.diagnoses), cptCodes: billed });
 
     expect(checked.codeAssessments[entry.billed.code]).toEqual({ kind: VERDICTS[entry.verdict] });
     if (entry.because !== undefined) expect(checked.findings.map((f) => f.message)).toContain(entry.because);

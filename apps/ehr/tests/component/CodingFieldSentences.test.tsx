@@ -68,13 +68,13 @@ describe('coding field sentences', () => {
     // "Repeat clinician" only applies to a second same-day recording.
     expect(screen.queryByText(/Repeat clinician/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '+ details (empty)' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /ecg integral.*: no/i })).toBeInTheDocument();
-    unmount();
-
-    render(<Form family={nebulizerFamily} />);
-    await user.click(screen.getByRole('button', { name: /continuous treatment over one hour: no/i }));
+    await user.click(screen.getByRole('button', { name: /ecg integral.*: no/i }));
     await user.click(screen.getByRole('option', { name: 'yes' }));
-    expect(latest.facts?.overHour).toBe(true);
+    expect(latest.facts?.integralEcg).toBe(true);
+    unmount();
+    // The nebulizer's "over one hour" question is no longer asked; a saved "yes" is still shown.
+    expect(resolveFamilyFacts(nebulizerFamily, {}).overHour).toBeUndefined();
+    expect(resolveFamilyFacts(nebulizerFamily, { structuredFacts: { overHour: true } }).overHour).toBe(true);
   });
 
   it('enforces numeric bounds in generic fields and leaves other measurements unbounded', async () => {

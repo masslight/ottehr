@@ -87,6 +87,7 @@ vi.mock('../../src/features/visits/shared/hooks/useChartData', () => ({
 
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.queries', () => ({
   useGetCPTHCPCSSearch: () => ({ isFetching: false, data: { codes: [] } }),
+  useGetMedicationOrders: () => ({ data: undefined }),
   useICD10SearchNew: ({ search }: { search: string }) => ({
     isFetching: false,
     data: { codes: search ? mockSearchCodes.codes : [] },

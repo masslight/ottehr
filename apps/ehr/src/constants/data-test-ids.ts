@@ -725,6 +725,10 @@ export const dataTestIds = {
     ekgQtcMethod: 'ekg-qtc-method',
     ekgSuggestions: 'ekg-suggestions',
     ekgReminders: 'ekg-reminders',
+    nebulizerMedicationOrder: 'nebulizer-medication-order',
+    nebulizerReminders: 'nebulizer-reminders',
+    nebulizerReassessInstruction: 'nebulizer-reassess-instruction',
+    medicationBilling: 'procedure-medication-billing',
   },
   proceduresPage: {
     title: 'procedures-title',

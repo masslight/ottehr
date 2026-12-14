@@ -1,5 +1,5 @@
 import { detectProcedureFamily } from 'utils/lib/procedure-coding/evaluate';
-import { StructuredFacts } from 'utils/lib/procedure-coding/structured-fields';
+import { readRows, StructuredFacts, StructuredRow } from 'utils/lib/procedure-coding/structured-fields';
 import { ProcedurePageState } from 'utils/lib/types/api/procedures.types';
 import { ProcedureQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { mergeOtherFromQuickPick, OTHER, splitOtherForQuickPick } from './procedureOtherFields';
@@ -77,8 +77,33 @@ export function mergeProcedureCptCodes(
   return mergedCodes;
 }
 
+/** Answers worth carrying; `excluded` names whole keys or, as "group.field", one answer inside each row of a group. */
 const answeredFacts = (facts: StructuredFacts, excluded: readonly string[] = []): StructuredFacts =>
-  Object.fromEntries(Object.entries(facts).filter(([key, value]) => value !== undefined && !excluded.includes(key)));
+  Object.fromEntries(
+    Object.entries(facts)
+      .filter(([key, value]) => value !== undefined && !excluded.includes(key))
+      .map(([key, value]) => [
+        key,
+        Array.isArray(value) && value.some((item) => typeof item === 'object')
+          ? readRows(facts, key).map((row) =>
+              Object.fromEntries(
+                Object.entries(row).filter(
+                  ([field, cell]) => cell !== undefined && !excluded.includes(`${key}.${field}`)
+                )
+              )
+            )
+          : value,
+      ])
+  );
+
+/** A quick pick's rows fill the matching rows already on the form, answer by answer, and add any extra rows. */
+const mergeRows = (current: unknown, incoming: StructuredRow[]): StructuredRow[] => {
+  const rows = Array.isArray(current) ? (current as StructuredRow[]) : [];
+  return [
+    ...rows.map((row, index) => (index < incoming.length ? { ...row, ...incoming[index] } : row)),
+    ...incoming.slice(rows.length),
+  ];
+};
 
 export function applyProcedureQuickPick(
   target: ProcedureQuickPickTarget,
@@ -90,7 +115,14 @@ export function applyProcedureQuickPick(
     cptCodes: mergeProcedureCptCodes(target.cptCodes, quickPick.cptCodes),
     structuredFacts: quickPick.structuredFacts && {
       ...target.structuredFacts,
-      ...answeredFacts(quickPick.structuredFacts),
+      ...Object.fromEntries(
+        Object.entries(answeredFacts(quickPick.structuredFacts)).map(([key, value]) => [
+          key,
+          Array.isArray(value) && value.some((item) => typeof item === 'object')
+            ? mergeRows(target.structuredFacts?.[key], value as StructuredRow[])
+            : value,
+        ])
+      ),
     },
     suppliesUsed: mergeOtherFromQuickPick(quickPick.suppliesUsed, quickPick.otherSuppliesUsed),
     postInstructions: mergeOtherFromQuickPick(quickPick.postInstructions, quickPick.otherPostInstructions),

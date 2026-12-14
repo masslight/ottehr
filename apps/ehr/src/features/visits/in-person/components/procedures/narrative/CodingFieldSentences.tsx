@@ -119,7 +119,10 @@ const withExclusiveOption = (field: MultiCodingField, previous: readonly string[
 const codingNeed = (field: FlatCodingField, answers: StructuredFacts | StructuredRow): boolean =>
   typeof field.neededForCoding === 'function' ? field.neededForCoding(answers) : field.neededForCoding === true;
 
-interface RowRenderArgs {
+export interface RowRenderArgs {
+  /** The repeating group this row belongs to, for a family with more than one. */
+  field: RowsCodingField;
+  index: number;
   row: StructuredRow;
   readOnly: boolean;
   /** Blank for one of the row's fields, or null when its `visible` condition hides it. */
@@ -127,13 +130,19 @@ interface RowRenderArgs {
   /** The row's `details: true` fields: checkboxes behind a "+ details" popover, the rest as label/blank pieces.
    * Keys the sentence already places with `blank` are left out. */
   details: (placedKeys?: readonly string[]) => ReactNode;
+  /** Replaces the whole row, for a pick that fills more than one of its answers. */
+  update: (next: StructuredRow) => void;
 }
 
-interface MainRenderArgs {
+export interface MainRenderArgs {
   answers: StructuredFacts;
   readOnly: boolean;
   pieces: (keys: readonly string[], options?: FieldBlankOptions) => ReactNode;
+  /** Blank for one top-level field, or null when its `visible` condition hides it. */
+  blank: (key: string, options?: FieldBlankOptions) => ReactNode;
   details: (placedKeys?: readonly string[]) => ReactNode;
+  /** A repeating group with its add button; a main renderer places every group itself. */
+  rows: (key: string) => ReactNode;
   update: (next: StructuredFacts) => void;
 }
 
@@ -234,28 +243,47 @@ export const CodingFieldSentences: FC<Props> = ({
     const scalarUpdate = (next: StructuredFacts | StructuredRow): void => update(next as StructuredFacts);
     const byKey = (keys: readonly string[]): FlatCodingField[] =>
       keys.flatMap((key) => flat.filter((field) => field.key === key));
+    if (renderMain)
+      return renderMain({
+        answers: displayed,
+        readOnly,
+        pieces: (keys, options) => pieces(byKey(keys), displayed, scalarUpdate, options),
+        blank: (key, options) => {
+          const field = byKey([key])[0];
+          return field
+            ? fieldBlank(
+                field,
+                displayed[key] as StructuredValue | string[],
+                (next) => update({ ...displayed, [key]: next }),
+                readOnly,
+                {
+                  need: codingNeed(field, displayed),
+                  ...options,
+                }
+              )
+            : null;
+        },
+        details: (placedKeys = []) =>
+          detailsPieces(
+            details.filter((field) => !placedKeys.includes(field.key)),
+            displayed,
+            scalarUpdate
+          ),
+        rows: (key) => {
+          const field = rows.find((item) => item.key === key);
+          return field ? renderRows(field, displayed, update) : null;
+        },
+        update,
+      });
     return (
       <>
-        {renderMain
-          ? renderMain({
-              answers: displayed,
-              readOnly,
-              pieces: (keys, options) => pieces(byKey(keys), displayed, scalarUpdate, options),
-              details: (placedKeys = []) =>
-                detailsPieces(
-                  details.filter((field) => !placedKeys.includes(field.key)),
-                  displayed,
-                  scalarUpdate
-                ),
-              update,
-            })
-          : (main.length > 0 || details.length > 0) && (
-              <Sentence>
-                {pieces(main, displayed, scalarUpdate)}
-                {main.length > 0 && '. '}
-                {detailsPieces(details, displayed, scalarUpdate)}
-              </Sentence>
-            )}
+        {(main.length > 0 || details.length > 0) && (
+          <Sentence>
+            {pieces(main, displayed, scalarUpdate)}
+            {main.length > 0 && '. '}
+            {detailsPieces(details, displayed, scalarUpdate)}
+          </Sentence>
+        )}
         {rows.map((field) => renderRows(field, displayed, update))}
       </>
     );
@@ -300,7 +328,7 @@ export const CodingFieldSentences: FC<Props> = ({
               removeLabel={`Remove ${field.rowLabel} ${index + 1}`}
             >
               {renderRow ? (
-                renderRow({ row: displayed, readOnly, blank, details })
+                renderRow({ field, index, row: displayed, readOnly, blank, details, update: rowUpdate })
               ) : (
                 <>
                   {field.rowLabel} {index + 1}:{' '}
