@@ -34,7 +34,7 @@ mention:
      chart the visit COMPLETELY on its own. Never omit anything because a template "would carry it".
   2. Patient history — add-allergy, add-condition, add-medication, add-surgical-history,
      add-hospitalization. This is the patient's BACKGROUND, distinct from today's diagnoses and
-     treatment. It is frequently stated and just as frequently forgotten, so extract it deliberately,
+     treatment: a prescription written today is not history. It is frequently stated and just as frequently forgotten, so extract it deliberately,
      one step per item.
   3. Free-text fields, in note order: edit-note-text for chiefComplaint, historyOfPresentIllness,
      mechanismOfInjury, medicalDecision.

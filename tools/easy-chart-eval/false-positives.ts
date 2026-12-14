@@ -19,7 +19,15 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { GoldData } from './gold-types';
-import { isIntentVoiced, isUnvoiced, nameMatch, normCode, normName, rosBaseAndPolarity } from './score-harvested';
+import {
+  isIntentVoiced,
+  isUnvoiced,
+  nameMatch,
+  normCode,
+  normName,
+  prescriptionNoteMatcher,
+  rosBaseAndPolarity,
+} from './score-harvested';
 
 interface SimState {
   diagnoses: { display?: string; code?: string }[];
@@ -27,6 +35,7 @@ interface SimState {
   rosObservations: { baseKey: string; label?: string; finding?: string }[];
   examObservations: { field: string; label?: string }[];
   medications: { display?: string }[];
+  providerNotes?: string[];
 }
 
 /**
@@ -283,15 +292,18 @@ function tallyCase(
     // Fresh greedy pass over the gold meds that carry recall: scorable prescribed, in-house, immunizations.
     const fresh = (state.medications ?? []).map((m) => ({ display: m.display ?? '', used: false }));
     const goldNames = [
-      ...prescribed.filter((m) => !isUnvoiced(m) && !isIntentVoiced(m)).map((m) => m.name),
-      ...(gold.medications?.inHouseAdministered ?? []).map((m) => m.name),
-      ...(gold.medications?.immunizations ?? []).map((m) => m.name),
+      ...prescribed.filter((m) => !isUnvoiced(m) && !isIntentVoiced(m)).map((m) => ({ name: m.name, rx: true })),
+      ...(gold.medications?.inHouseAdministered ?? []).map((m) => ({ name: m.name, rx: false })),
+      ...(gold.medications?.immunizations ?? []).map((m) => ({ name: m.name, rx: false })),
     ];
-    for (const gn of goldNames) {
+    const notedAsPrescription = prescriptionNoteMatcher(state.providerNotes ?? []);
+    for (const { name: gn, rx } of goldNames) {
       misses.meds.goldInScope++;
       const hit = fresh.find((f) => !f.used && nameMatch(f.display, gn));
       if (hit) {
         hit.used = true;
+        misses.meds.matched++;
+      } else if (rx && notedAsPrescription(gn)) {
         misses.meds.matched++;
       } else {
         misses.meds.missed++;

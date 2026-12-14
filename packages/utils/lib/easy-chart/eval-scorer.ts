@@ -21,6 +21,9 @@ export type EvalRuleId =
   | 'em-code-malformed'
   | 'em-code-wrong-family'
   | 'disposition-missing'
+  | 'planned-prescription-charted'
+  | 'planned-prescription-missing'
+  | 'current-medication-missing'
   | 'rejection-without-reason'
   | 'provenance-quote-unverified';
 
@@ -46,6 +49,8 @@ export interface EvalExpectations {
   negatedFindings?: string[];
   /** True when the narrative states a follow-up or disposition, so one must be charted. */
   expectsDisposition?: boolean;
+  plannedPrescriptions?: string[];
+  currentMedications?: string[];
 }
 
 const NEW_PATIENT_EM = new Set(['99202', '99203', '99204', '99205']);
@@ -66,6 +71,7 @@ export function scorePlan(response: ChartPlanResponse, expectations: EvalExpecta
   checkVitals(actions, violations);
   checkBilling(actions, expectations, violations);
   checkDisposition(actions, expectations, violations);
+  checkMedications(actions, expectations, violations);
   checkOutcomesAreReported(response, violations);
 
   return {
@@ -197,6 +203,43 @@ function checkDisposition(actions: PlannedAction[], expectations: EvalExpectatio
       rule: 'disposition-missing',
       detail: 'the narrative states a follow-up or disposition, but none was charted',
     });
+  }
+}
+
+function checkMedications(actions: PlannedAction[], expectations: EvalExpectations, violations: EvalViolation[]): void {
+  const charted = actions
+    .filter((a) => a.kind === 'add-medication')
+    .map((a) => ({
+      display: a.display ?? '',
+      haystack: [a.display, ...(a.searchTerms ?? [])].join(' ').toLowerCase(),
+    }));
+  const notes = actions.filter((a) => a.kind === 'provider-note').map((a) => (a.text ?? '').toLowerCase());
+  const aliasesOf = (name: string): string[] => name.toLowerCase().split('|');
+
+  for (const planned of expectations.plannedPrescriptions ?? []) {
+    const aliases = aliasesOf(planned);
+    const match = charted.find((medication) => aliases.some((alias) => medication.haystack.includes(alias)));
+    if (match) {
+      violations.push({
+        rule: 'planned-prescription-charted',
+        detail: `"${planned}" is prescribed today, but "${match.display}" was charted as a medication the patient takes`,
+      });
+    }
+    if (!notes.some((note) => aliases.some((alias) => note.includes(alias)))) {
+      violations.push({
+        rule: 'planned-prescription-missing',
+        detail: `"${planned}" is prescribed today, but no provider note names it`,
+      });
+    }
+  }
+  for (const current of expectations.currentMedications ?? []) {
+    const aliases = aliasesOf(current);
+    if (!charted.some((medication) => aliases.some((alias) => medication.haystack.includes(alias)))) {
+      violations.push({
+        rule: 'current-medication-missing',
+        detail: `the patient takes "${current}", but it was not charted as a medication`,
+      });
+    }
   }
 }
 

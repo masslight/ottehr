@@ -7,6 +7,7 @@ import { captureException } from '@sentry/node-core/light';
 import {
   ActionKind,
   chartableFollowUpDays,
+  ERX_NOTE,
   PLANNABLE_VITAL_FIELDS,
   PlannableVitalField,
 } from 'utils/lib/easy-chart/actions';
@@ -503,6 +504,8 @@ function enforceDiagnosisInvariants(actions: PlannedAction[], rejected: Rejected
   return kept;
 }
 
+const ERX_REMINDER = 'Send the prescription via eRx — AutoChart does not transmit prescriptions.';
+
 /**
  * Deterministic recovery of what the model drops often enough to be worth code. Every appended action
  * carries the sentence it came from, so the provider sees why it is there.
@@ -532,19 +535,14 @@ function applyBackstops(actions: PlannedAction[], context: ResolvedGuardContext)
     });
   }
 
-  // The narrative says a prescription is being sent and a medication was charted: remind the provider
-  // that Easy Chart does not transmit prescriptions.
   const sending = /\b(?:send(?:ing)?|sent)\b[^.;]{0,60}\b(?:pharmacy|prescription|script)\b|\bsend that over\b/i.exec(
     context.narrative
   );
-  const hasMedication = out.some((action) => action.kind === 'add-medication');
-  const hasErxNote = out.some(
-    (action) => action.kind === 'provider-note' && /erx|prescription|pharmacy/i.test(action.text ?? '')
-  );
-  if (sending && hasMedication && !hasErxNote) {
+  const hasErxNote = out.some((action) => action.kind === 'provider-note' && ERX_NOTE.test(action.text ?? ''));
+  if (sending && !hasErxNote) {
     out.push({
       kind: 'provider-note',
-      text: 'Send the prescription via eRx — the medication was charted, but AutoChart does not transmit prescriptions.',
+      text: ERX_REMINDER,
       sourceText: sending[0],
       sourceOrigin: 'narrative',
     });
@@ -559,9 +557,10 @@ function applyBackstops(actions: PlannedAction[], context: ResolvedGuardContext)
  */
 function buildTriggerReports(narrative: string, actions: PlannedAction[]): TriggerReport[] {
   const disposition = detectDispositionLanguage(narrative);
-  const prescriptionCommitment = /\bi'?ll send\b|\blet me get you on\b|\bwe'?ll start\b|\bi'?m going to treat\b/.test(
-    narrative.toLowerCase()
-  );
+  const prescriptionCommitment =
+    /\bi'?ll send\b|\blet me get you on\b|\bwe'?ll start\b|\bi'?m going to treat\b|(?<!\bnot )\b(?:i'?ll|we'?ll|going to|will|plan is to) (?:be )?prescrib/.test(
+      narrative.toLowerCase()
+    );
   return [
     {
       trigger: 'disposition-language-without-disposition',
@@ -577,7 +576,7 @@ function buildTriggerReports(narrative: string, actions: PlannedAction[]): Trigg
     {
       trigger: 'voiced-prescription-commitment',
       fired: prescriptionCommitment,
-      complied: actions.some((a) => a.kind === 'add-medication' || a.kind === 'provider-note'),
+      complied: actions.some((a) => a.kind === 'provider-note' && a.text !== ERX_REMINDER),
     },
   ];
 }

@@ -19,7 +19,7 @@ const CLEAN_PLAN: PlannedAction[] = [
   { kind: 'add-exam-finding', display: 'Tonsils enlarged and erythematous with white exudate' },
   { kind: 'add-ros-finding', display: 'Denies cough', finding: 'denies' },
   { kind: 'add-diagnosis', display: 'Streptococcal pharyngitis', code: 'J02.0', isPrimary: true },
-  { kind: 'add-medication', display: 'Amoxicillin', strength: '50 mg/kg' },
+  { kind: 'provider-note', text: 'Prescribe amoxicillin 50 mg/kg once daily x 10 days via eRx.' },
   { kind: 'set-em-code', code: '99214', display: 'Established patient, moderate' },
   { kind: 'set-disposition', dispositionType: 'pcp-no-type', text: 'Follow up with pediatrician.', followUpInDays: 3 },
 ];
@@ -129,6 +129,44 @@ describe('scorePlan', () => {
     expect(rules(envelope([{ kind: 'set-em-code', code: '99213' }]), { expectsDisposition: true })).toContain(
       'disposition-missing'
     );
+  });
+
+  it('catches a planned prescription charted as a medication the patient takes', () => {
+    const charted = envelope([{ kind: 'add-medication', display: 'Amoxicillin 875 mg tablet' }]);
+    expect(rules(charted, { plannedPrescriptions: ['amoxicillin'] })).toContain('planned-prescription-charted');
+    const branded = envelope([{ kind: 'add-medication', display: 'EpiPen 0.3 mg', searchTerms: ['Epinephrine'] }]);
+    expect(rules(branded, { plannedPrescriptions: ['epinephrine|epipen'] })).toEqual([
+      'em-code-missing',
+      'planned-prescription-charted',
+      'planned-prescription-missing',
+    ]);
+    expect(rules(envelope(CLEAN_PLAN), { plannedPrescriptions: ['amoxicillin'] })).not.toContain(
+      'planned-prescription-charted'
+    );
+  });
+
+  it('catches a planned prescription that no provider note names', () => {
+    const dropped = CLEAN_PLAN.filter((action) => action.kind !== 'provider-note');
+    expect(rules(envelope(dropped), { plannedPrescriptions: ['amoxicillin'] })).toContain(
+      'planned-prescription-missing'
+    );
+    expect(rules(envelope(CLEAN_PLAN), { plannedPrescriptions: ['amoxicillin'] })).not.toContain(
+      'planned-prescription-missing'
+    );
+  });
+
+  it('catches a medication the patient takes that was not charted', () => {
+    expect(rules(envelope(CLEAN_PLAN), { currentMedications: ['lisinopril'] })).toContain('current-medication-missing');
+    expect(
+      rules(envelope([{ kind: 'add-medication', display: 'Lisinopril 10 mg tablet' }]), {
+        currentMedications: ['lisinopril'],
+      })
+    ).not.toContain('current-medication-missing');
+    expect(
+      rules(envelope([{ kind: 'add-medication', display: 'Flonase nasal spray' }]), {
+        currentMedications: ['fluticasone|flonase'],
+      })
+    ).not.toContain('current-medication-missing');
   });
 
   it('catches a skipped step with no reason', () => {

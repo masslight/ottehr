@@ -33,7 +33,7 @@ export interface EvalTokenUsage {
   };
 }
 
-import { PLANNABLE_VITAL_FIELDS, PlannableVitalField } from 'utils/lib/easy-chart/actions';
+import { ERX_NOTE, PLANNABLE_VITAL_FIELDS, PlannableVitalField } from 'utils/lib/easy-chart/actions';
 import { parseVitalDisplay } from 'utils/lib/easy-chart/vitals';
 import { RosFindingState } from 'utils/lib/ottehr-config/review-of-systems/in-person.config';
 import { DiagnosisItem, ExamItem, GoldData } from './gold-types';
@@ -304,6 +304,47 @@ function tokensOverlap(a: string[], b: string[]): boolean {
   );
 }
 
+const DOSE_FORM_WORDS = new Set([
+  'children',
+  'childrens',
+  'pediatric',
+  'infant',
+  'infants',
+  'oral',
+  'tablet',
+  'tablets',
+  'capsule',
+  'capsules',
+  'chewable',
+  'suspension',
+  'solution',
+  'extended',
+  'release',
+  'ophthalmic',
+  'topical',
+  'cream',
+  'ointment',
+  'drops',
+  'spray',
+  'injection',
+  'nasal',
+  'eye',
+  'ear',
+  'sodium',
+  'potassium',
+  'pot',
+  'hydrochloride',
+  'hcl',
+]);
+
+export function prescriptionNoteMatcher(providerNotes: string[]): (name: string | undefined) => boolean {
+  const notes = providerNotes.filter((note) => ERX_NOTE.test(note)).map(substantiveTokens);
+  return (name) => {
+    const drug = substantiveTokens(name).find((token) => !DOSE_FORM_WORDS.has(token));
+    return !!drug && notes.some((tokens) => tokensOverlap([drug], tokens));
+  };
+}
+
 function mkSection(
   goldInScope: number,
   predicted: number,
@@ -501,7 +542,14 @@ function scoreChart(gold: GoldData, state: SimFinalState): ChartScores {
   const prescribedScorable = gold.medications.prescribed.filter((m) => !isUnvoiced(m) && !isIntentVoiced(m));
   const prescribedIntent = gold.medications.prescribed.filter(isIntentVoiced);
   const prescribedUnvoiced = gold.medications.prescribed.filter(isUnvoiced);
-  const prescribedMatched = consume(prescribedScorable.map((m) => m.name));
+  const notedAsPrescription = prescriptionNoteMatcher(state.providerNotes);
+  let prescribedCharted = 0;
+  let prescribedNoted = 0;
+  for (const m of prescribedScorable) {
+    if (consume([m.name]) === 1) prescribedCharted++;
+    else if (notedAsPrescription(m.name)) prescribedNoted++;
+  }
+  const prescribedMatched = prescribedCharted + prescribedNoted;
   const inHouseMatched = consume(gold.medications.inHouseAdministered.map((m) => m.name));
   const immunizationsMatched = consume(gold.medications.immunizations.map((m) => m.name));
   // Intent-voiced and unvoiced meds consume after the scorable sections (never stealing a match) and before
@@ -523,7 +571,7 @@ function scoreChart(gold: GoldData, state: SimFinalState): ChartScores {
   }
   const prescribedUnvoicedMatched = consume(prescribedUnvoiced.map((m) => m.name));
   const medsContextCharted = consume(gold.medications.currentReconciled.map((m) => m.name));
-  const totalMedMatched = prescribedMatched + inHouseMatched + immunizationsMatched;
+  const totalMedMatched = prescribedCharted + inHouseMatched + immunizationsMatched;
   const medsPrescribed = {
     ...mkSection(
       prescribedScorable.length,
