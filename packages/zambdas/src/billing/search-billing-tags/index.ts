@@ -5,7 +5,7 @@ import { SYSTEM_MANAGED_TAGS } from 'utils/lib/types/data/billing/system-tags';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
-import { countClaimsByTag, createBillingClient, isSystemTag, searchTagBasics, TAG_DESCRIPTION_URL } from '../shared';
+import { countTagUsage, createBillingClient, isSystemTag, searchTagBasics, TAG_DESCRIPTION_URL } from '../shared';
 
 let m2mToken: string;
 const ZAMBDA_NAME = 'search-billing-tags';
@@ -56,7 +56,8 @@ export async function performEffect(oystehr: Oystehr): Promise<{ tags: BillingTa
 }
 
 async function getTagUsageCounts(oystehr: Oystehr, tagNames: string[]): Promise<Map<string, number>> {
-  const counts = await countClaimsByTag(oystehr, tagNames);
+  // claims and ERAs alike
+  const counts = await countTagUsage(oystehr, tagNames);
 
   const unreadable = [...counts.entries()].filter(([, count]) => count === undefined).map(([name]) => name);
   if (unreadable.length > 0) {

@@ -34,6 +34,7 @@ import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { TIMEZONES } from 'utils/lib/types/constants';
 import { BILLING_RECORDABLE_PAYMENT_METHODS } from 'utils/lib/types/data/billing/billing.constants';
 import { MANUAL_PAYMENT_CONFLICT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { PaymentNoticeChangeRecorder, STRIPE_PAYMENT_ID_SYSTEM } from '../shared/stripeIntegration';
 import { safeValidate } from '../shared/validation';
@@ -348,10 +349,12 @@ export const recordBillingManualRefund = async (
     system: MANUAL_REFUND_ID_SYSTEM,
     value: refundId,
   };
-  const [claim, existingRefundNotice] = await Promise.all([
+  const [claimResult, existingRefundNoticeResult] = await Promise.allSettled([
     findBillingClaimForEncounter(oystehr, encounterId),
     findPaymentNotice(oystehr, dedupIdentifier),
   ]);
+  const claim = settledValueOrThrow(claimResult);
+  const existingRefundNotice = settledValueOrThrow(existingRefundNoticeResult);
   const payeeRef: Reference = claim?.provider ?? {
     reference: getSecret(SecretsKeys.DEFAULT_BILLING_RESOURCE, secrets),
   };
@@ -607,10 +610,12 @@ export const recordBillingPatientPayment = async (
 
   safeValidate(RecordablePaymentSchema, { amountInCents, paymentMethod });
 
-  const [claim, existingNotice] = await Promise.all([
+  const [claimResult, existingNoticeResult] = await Promise.allSettled([
     findBillingClaimForEncounter(oystehr, encounterId),
     findPaymentNotice(oystehr, dedupIdentifier),
   ]);
+  const claim = settledValueOrThrow(claimResult);
+  const existingNotice = settledValueOrThrow(existingNoticeResult);
 
   const desiredNotice = buildPaymentNotice({
     request: claimRequestFor(claim, encounterId),

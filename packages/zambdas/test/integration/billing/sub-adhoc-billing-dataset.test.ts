@@ -29,6 +29,7 @@ import {
 } from 'utils/lib/types/data/billing/custom-insurance-org.types';
 import { NIO_ORGANIZATION_KIND_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { gunzipSync } from 'zlib';
 import { OYSTEHR_ADJUDICATION_SYSTEM, X12_ADJUSTMENT_GROUP_SYSTEM } from '../../../src/billing/claim-amounts';
 import {
   buildPaymentNotice,
@@ -230,13 +231,15 @@ describe('sub-adhoc-billing-dataset', () => {
     expect(storedTask.status).toBe('completed');
     expect(storedTask.statusReason?.text).toBe(output.statusReason);
     expect(outputValue(storedTask, ADHOC_REPORT_OUTPUT_URL_CODE)).toBe(
-      `${secrets.PROJECT_API}/z3/${bucketName}/adhoc-billing-dataset-${task.id}.json`
+      `${secrets.PROJECT_API}/z3/${bucketName}/adhoc-billing-dataset-${task.id}.json.gz`
     );
 
     const dataset = JSON.parse(
-      new TextDecoder().decode(
-        await oystehr.z3.downloadFile({ bucketName, 'objectPath+': `adhoc-billing-dataset-${task.id}.json` })
-      )
+      gunzipSync(
+        Buffer.from(
+          await oystehr.z3.downloadFile({ bucketName, 'objectPath+': `adhoc-billing-dataset-${task.id}.json.gz` })
+        )
+      ).toString('utf8')
     ) as AdHocBillingClaimsOutput;
     expect(output.statusReason).toBe(`Ad-hoc billing dataset built (${dataset.rows.length} rows)`);
     expect(dataset.rows.find((row) => row.claimId === claimId)).toMatchObject({

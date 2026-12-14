@@ -46,6 +46,7 @@ import {
   validateQuestionnaireDataType,
 } from '../../types/data/paperwork/paperwork.types';
 import { prepareQuestionnaireResponseForHarvest } from '../../types/data/paperwork/prepareQuestionnaireItemsForHarvest';
+import { settledValueOrThrow } from '../../utils/concurrency';
 import { DOB_DATE_FORMAT } from '../../utils/date';
 
 export const PAPERWORK_PDF_ATTACHMENT_TITLE = 'Paperwork';
@@ -103,11 +104,10 @@ export async function getQuestionnaireAndValueSets(
       ],
     }),
   ]);
-  if (questionnaireResult.status === 'rejected') throw questionnaireResult.reason;
-  if (valueSetBundleResult.status === 'rejected') throw valueSetBundleResult.reason;
-  const valueSets = valueSetBundleResult.value.unbundle();
+  const questionnaire = settledValueOrThrow(questionnaireResult);
+  const valueSets = settledValueOrThrow(valueSetBundleResult).unbundle();
   console.log(`${valueSets.length} value sets found`);
-  return { questionnaire: questionnaireResult.value, valueSets };
+  return { questionnaire, valueSets };
 }
 
 const getPreferredElement = (extension: Extension[]): FormElement | undefined => {

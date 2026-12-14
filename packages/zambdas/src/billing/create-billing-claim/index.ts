@@ -34,9 +34,9 @@ import {
   withArStageInitialization,
 } from 'utils/lib/types/data/billing/claim-status';
 import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import { claimProvenanceRequest, recordedNow, resolveClaimActor } from '../provenance';
@@ -74,11 +74,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const response = await performEffect(
-    oystehr,
-    params,
-    resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets)
-  );
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
@@ -91,36 +88,49 @@ interface OriginalResources {
   billingProvider?: ClaimProvider;
 }
 
-async function performEffect(
+interface CreateClaimInput {
+  agent: ProvenanceAgent;
+  originals: OriginalResources;
+  payerName: string | undefined;
+}
+
+async function complexValidation(
   oystehr: Oystehr,
   params: CreateClaimParams,
-  callerAgent: Promise<ProvenanceAgent>
-): Promise<{ claimId: string }> {
+  authorizationHeader: string | undefined
+): Promise<CreateClaimInput> {
   const [agentResult, originalsResult] = await Promise.allSettled([
-    callerAgent,
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
     (async () => {
       // before any working copies get created, so a bad ordering provider leaves nothing behind
       await assertOrderingProvidersExist(
         oystehr,
         (params.serviceLines ?? []).map((line) => line.orderingProvider)
       );
-      return readOriginals(oystehr, params);
+      const originals = await readOriginals(oystehr, params);
+      // Resolve the payer's display up front so the claim's references (and therefore its history
+      // records) carry friendly names.
+      const payerRef = originals.coverage?.payor?.[0]?.reference;
+      const payerName = payerRef
+        ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef))
+        : undefined;
+      return { originals, payerName };
     })(),
   ]);
-  const agent = settledValueOrThrow(agentResult);
-  const originals = settledValueOrThrow(originalsResult);
+  return { agent: settledValueOrThrow(agentResult), ...settledValueOrThrow(originalsResult) };
+}
+
+async function performEffect(
+  oystehr: Oystehr,
+  params: CreateClaimParams,
+  { agent, originals, payerName }: CreateClaimInput
+): Promise<{ claimId: string }> {
   const copies = await createWorkingCopies(oystehr, originals);
 
-  // Resolve the payer's display up front so the claim's references (and therefore its history
-  // records) carry friendly names.
-  const payerRef = copies.coverage?.payor?.[0]?.reference;
-  const [payersByRefResult, linkResult] = await Promise.allSettled([
-    payerRef ? resolvePayersByRef(oystehr, [payerRef]) : undefined,
-    copies.patient?.id ? linkPatientCopyViaPerson(oystehr, params.patientId, copies.patient.id) : undefined,
-  ]);
-  settledValueOrThrow(linkResult);
-  const payersByRef = settledValueOrThrow(payersByRefResult);
-  const payerName = payerRef ? payerDisplay(payersByRef?.get(payerRef)) : undefined;
+  if (copies.patient?.id) {
+    await linkPatientCopyViaPerson(oystehr, params.patientId, copies.patient.id);
+  }
+
   const claim = buildClaim(copies, params, payerName);
 
   // Create the claim and its creation Provenance atomically; the Provenance targets the claim's

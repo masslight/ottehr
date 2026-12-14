@@ -34,6 +34,7 @@ import {
   SaveOrderCollectionData,
   UpdateLabOrderResourcesInput,
 } from 'utils/lib/types/data/labs/labs.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { sendOrderResultEmailToPatient } from '../../../../shared/communication';
 import { sendErrors } from '../../../../shared/errors';
@@ -45,7 +46,6 @@ import {
 } from '../../../../shared/pdf/labs-results-form-pdf';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
 import { wrapHandler } from '../../../../shared/sentry';
-import { settledValueOrThrow } from '../../../../shared/settled';
 import { createOwnerReference } from '../../../../shared/tasks';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { diagnosticReportSpecificResultType, getExternalLabOrderResourcesViaServiceRequest } from '../../shared/labs';
@@ -301,23 +301,18 @@ const handleReviewedEvent = async ({
     throw new Error(`ServiceRequest/${serviceRequestId} not found for diagnostic report, ${diagnosticReportId}`);
   }
 
+  let location: Location | undefined;
   const locationReference = serviceRequest?.locationReference?.[0];
-  const isActuallyLocationRef = locationReference?.reference?.startsWith('Location/');
-  const locationId = locationReference?.reference?.replace('Location/', '');
-  const [location, currentUserPractitioner] = await Promise.all([
-    isActuallyLocationRef && locationId
-      ? oystehr.fhir.get<Location>({
-          resourceType: 'Location',
-          id: locationId,
-        })
-      : undefined,
-    task.owner
-      ? undefined
-      : oystehr.fhir.get<Practitioner>({
-          resourceType: 'Practitioner',
-          id: practitionerIdFromCurrentUser,
-        }),
-  ]);
+  if (locationReference) {
+    const isActuallyLocationRef = locationReference.reference?.startsWith('Location/');
+    const locationId = locationReference.reference?.replace('Location/', '');
+    if (isActuallyLocationRef && locationId) {
+      location = await oystehr.fhir.get<Location>({
+        resourceType: 'Location',
+        id: locationId,
+      });
+    }
+  }
 
   const tempProvenanceUuid = `urn:uuid:${crypto.randomUUID()}`;
 
@@ -387,7 +382,11 @@ const handleReviewedEvent = async ({
       : []),
   ];
 
-  if (!task.owner && currentUserPractitioner) {
+  if (!task.owner) {
+    const currentUserPractitioner = await oystehr.fhir.get<Practitioner>({
+      resourceType: 'Practitioner',
+      id: practitionerIdFromCurrentUser,
+    });
     taskPatchOperations.push({
       path: '/owner',
       op: 'add',

@@ -13,11 +13,11 @@ import { DateTime } from 'luxon';
 import { PROVENANCE_ACTIVITY_CODING_ENTITY } from 'utils/lib/types/data/labs/labs.constants';
 import { DeleteLabOrderZambdaOutput } from 'utils/lib/types/data/labs/labs.types';
 import { EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
 import { wrapHandler } from '../../../../shared/sentry';
-import { settledValueOrThrow } from '../../../../shared/settled';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { makeSoftDeleteStatusPatchRequest } from '../../shared/helpers';
 import {

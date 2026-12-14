@@ -32,6 +32,7 @@ import {
   NOT_AUTHORIZED,
   POST_TELEMED_APPOINTMENT_CANT_BE_CANCELED_ERROR,
 } from 'utils/lib/types/errors';
+import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { checkIsEHRUser, getCaller } from '../../../shared/auth';
 import { sendSmsToRelatedPersons } from '../../../shared/communication';
@@ -339,14 +340,11 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
     console.log('Cancelling silently. Skipping email and text.');
   }
 
-  const postCommitResults = await Promise.allSettled([
-    ...(silent ? [] : [sendCancellationEmail(), sendCancellationText()]),
-    createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets),
-  ]);
-  const postCommitFailure = postCommitResults.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected'
-  );
-  if (postCommitFailure) throw postCommitFailure.reason;
+  const notifications: Promise<void>[] = silent ? [] : [sendCancellationEmail(), sendCancellationText()];
+  const notificationResults = await Promise.allSettled(notifications);
+  throwIfAnyRejected(notificationResults);
+
+  await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 
   const response: CancelAppointmentZambdaOutput = {};
 

@@ -24,7 +24,7 @@ import {
 } from 'utils/lib/types/data/billing/billing.constants';
 import { SearchBillingInvoicesInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingInvoiceListItem } from 'utils/lib/types/data/billing/billing.types';
-import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
+import { fetchAllOffsetPages } from 'utils/lib/utils/concurrency';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { searchBillingInvoices } from '../api/api';
 import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
@@ -254,20 +254,10 @@ export default function InvoicesList(): ReactElement {
     setError(null);
     try {
       const params = toSearchParams(filters);
-      const firstPage = await searchBillingInvoices(oystehrZambda, {
-        ...params,
-        offset: 0,
-        pageSize: EXPORT_PAGE_SIZE,
-      });
-      const pageLength = firstPage.invoices.length;
-      const offsets: number[] = [];
-      for (let offset = pageLength; pageLength > 0 && offset < firstPage.total; offset += pageLength) {
-        offsets.push(offset);
-      }
-      const otherPages = await mapWithConcurrency(offsets, EXPORT_PAGE_CONCURRENCY, (offset) =>
-        searchBillingInvoices(oystehrZambda, { ...params, offset, pageSize: EXPORT_PAGE_SIZE })
-      );
-      const rows = [...firstPage.invoices, ...otherPages.flatMap((page) => page.invoices)];
+      const rows = await fetchAllOffsetPages(async (offset) => {
+        const page = await searchBillingInvoices(oystehrZambda, { ...params, offset, pageSize: EXPORT_PAGE_SIZE });
+        return { items: page.invoices, total: page.total };
+      }, EXPORT_PAGE_CONCURRENCY);
 
       downloadTextFile(
         'invoices.csv',

@@ -17,7 +17,11 @@ import {
 import { standardizePhoneNumber } from 'utils/lib/helpers/helpers';
 import { getPresignedURL } from 'utils/lib/helpers/presigned-file-url/helpers';
 import { Secrets } from 'utils/lib/secrets';
-import { HIPAA_CONFIDENTIALITY_STATEMENT, PACKET_DOCUMENT_LABELS } from 'utils/lib/types/api/document-packet.types';
+import {
+  formatRecipientName,
+  HIPAA_CONFIDENTIALITY_STATEMENT,
+  PACKET_DOCUMENT_LABELS,
+} from 'utils/lib/types/api/document-packet.types';
 import {
   REFERRAL_ASK_LABELS,
   REFERRAL_DEFAULTS,
@@ -76,7 +80,7 @@ interface ReferralFormData extends PdfData {
 const telecom = (resource: Location | Organization | undefined, system: string): string | undefined =>
   resource?.telecom?.find((point) => point.system === system)?.value;
 
-const composeReferralFormData: DataComposer<ReferralFormInput, ReferralFormData> = (input) => {
+export const composeReferralFormData: DataComposer<ReferralFormInput, ReferralFormData> = (input) => {
   const { serviceRequest, patient, practitioner, practice, location, recipient, earlierDocuments, timezone } = input;
   const details = getReferralDetails(serviceRequest);
   const specialty = getReferralSpecialty(serviceRequest);
@@ -103,7 +107,10 @@ const composeReferralFormData: DataComposer<ReferralFormInput, ReferralFormData>
     },
     to: recipient
       ? {
-          nameLines: [recipient.organizationName, recipient.personName].filter((line): line is string => !!line),
+          nameLines: [
+            recipient.organizationName,
+            formatRecipientName({ name: recipient.personName, credential: recipient.credential }),
+          ].filter((line): line is string => !!line),
           address: recipient.address,
           fax: standardizePhoneNumber(recipient.fax) ?? recipient.fax,
           phone: standardizePhoneNumber(recipient.phone) ?? recipient.phone,

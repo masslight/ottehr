@@ -14,13 +14,12 @@ import {
   PatientPaymentVisit,
 } from 'utils/lib/types/api/patient-payment-visits.types';
 import { ServiceMode } from 'utils/lib/types/common';
-import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
+import { mapWithConcurrency, settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { fetchAllPages } from '../../shared/fhir';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { fetchPractitionerFirstLastNames } from '../../shared/practitioners';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
 import { getAccountAndCoverageResourcesForPatient } from '../shared/harvest';

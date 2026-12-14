@@ -179,7 +179,6 @@ const DOCUMENT_SEARCH_PAGE_SIZE = 200;
 // Backstop against an unbounded loop if the server keeps advertising a next page. Far above any
 // real patient chart; reaching it is a bug, not a big chart.
 const DOCUMENT_SEARCH_MAX = 20000;
-const RELATED_DOCUMENT_SEARCH_CONCURRENCY = 5;
 const ATTACHMENT_DOWNLOAD_CONCURRENCY = 5;
 
 /**
@@ -547,19 +546,14 @@ export const useGetPatientDocs = (
             })
             .filter((id): id is string => !!id && id !== documentId) ?? [];
 
-        const attachedDocumentReferenceResources = await mapWithConcurrency(
-          attachedDocumentIds,
-          RELATED_DOCUMENT_SEARCH_CONCURRENCY,
-          async (attachedDocumentId) =>
-            (
-              await oystehr!.fhir.search<DocumentReference>({
-                resourceType: 'DocumentReference',
-                params: [{ name: '_id', value: attachedDocumentId }],
-              })
-            ).unbundle()[0]
-        );
+        for (const attachedDocumentId of attachedDocumentIds) {
+          const attachedDocumentReferenceResource = (
+            await oystehr!.fhir.search<DocumentReference>({
+              resourceType: 'DocumentReference',
+              params: [{ name: '_id', value: attachedDocumentId }],
+            })
+          ).unbundle()[0];
 
-        for (const attachedDocumentReferenceResource of attachedDocumentReferenceResources) {
           if (attachedDocumentReferenceResource) {
             const attachedDocumentInfo = createDocumentInfo(attachedDocumentReferenceResource);
             if (attachedDocumentInfo.attachments?.length) {

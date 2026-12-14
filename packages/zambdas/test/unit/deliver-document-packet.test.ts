@@ -567,6 +567,7 @@ describe('markReferralSentIfDelivered', () => {
   const sent = [{ faxNumber: '+12125551234', status: 'sent' as const }];
   const failed = [{ faxNumber: '+12125551234', status: 'failed' as const }];
   const emailed = [{ email: 'clinic@example.com', status: 'sent' as const }];
+  const emailFailed = [{ email: 'clinic@example.com', status: 'failed' as const }];
   const conflict = Object.assign(new Error('version conflict'), { code: 412 });
   // The version `referral()` is at, as the packet recorded it when it was built.
   const FAXED_VERSION = '3';
@@ -606,7 +607,7 @@ describe('markReferralSentIfDelivered', () => {
     vi.clearAllMocks();
   });
 
-  it('moves a referral to Sent once any fax recipient received it, guarding against concurrent edits', async () => {
+  it('moves a referral to Sent once any recipient received it, guarding against concurrent edits', async () => {
     const { transaction, oystehr } = oystehrFor(referral('given-to-patient'));
 
     await markReferralSentIfDelivered('referral-1', FAXED_VERSION, [...failed, ...sent], oystehr);
@@ -664,20 +665,35 @@ describe('markReferralSentIfDelivered', () => {
   });
 
   it.each([
-    ['nobody received the fax', failed],
     ['only an email went out', emailed],
     ['the email went out but the fax failed', [...emailed, ...failed]],
   ] as [string, DocumentPacketRecipientResult[]][])(
-    'leaves the referral alone when %s, since only a fax delivery sends a referral',
+    'moves a referral to Sent when %s, since an emailed referral is as sent as a faxed one',
     async (_label, results) => {
-      const { get, transaction, oystehr } = oystehrFor(referral('not-sent'));
+      const { transaction, oystehr } = oystehrFor(referral('not-sent'));
 
       await markReferralSentIfDelivered('referral-1', FAXED_VERSION, results, oystehr);
 
-      expect(get).not.toHaveBeenCalled();
-      expect(transaction).not.toHaveBeenCalled();
+      const [put] = requestsOf(transaction);
+      expect(put).toMatchObject({ method: 'PUT', url: '/ServiceRequest/referral-1', ifMatch: 'W/"3"' });
+      expect(getReferralDetails(put.resource as ServiceRequest)).toMatchObject({
+        status: 'sent',
+        sentAt: expect.any(String),
+      });
     }
   );
+
+  it.each([
+    ['nobody received the fax', failed],
+    ['nobody received the email', emailFailed],
+  ] as [string, DocumentPacketRecipientResult[]][])('leaves the referral alone when %s', async (_label, results) => {
+    const { get, transaction, oystehr } = oystehrFor(referral('not-sent'));
+
+    await markReferralSentIfDelivered('referral-1', FAXED_VERSION, results, oystehr);
+
+    expect(get).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
 
   it('keeps a referral that already has a response as Response received', async () => {
     const { transaction, oystehr } = oystehrFor(referral('response-received'));

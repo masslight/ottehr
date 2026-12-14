@@ -46,12 +46,9 @@ async function performEffect(
 ): Promise<SaveRadiologyReportZambdaOutput> {
   const { serviceRequestId, report: finalReport } = validatedInput.body;
 
-  await finalizeRadiologyReport(
-    serviceRequestId,
-    finalReport,
-    () => resolveCallerPractitionerRef(validatedInput.callerAccessToken, secrets, oystehr),
-    oystehr
-  );
+  const author = await resolveCallerPractitionerRef(validatedInput.callerAccessToken, secrets, oystehr);
+
+  await finalizeRadiologyReport(serviceRequestId, finalReport, author, oystehr);
 
   return {};
 }

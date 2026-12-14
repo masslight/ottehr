@@ -35,6 +35,7 @@ export type VisitDescription = Omit<FlowsheetVisit, 'values' | 'start'> & { star
 export interface VisitColumnOptions {
   now: DateTime;
   currentEncounterId?: string;
+  includeFutureVisits?: boolean;
 }
 
 const ID_SEARCH_CHUNK_SIZE = 100;
@@ -160,7 +161,7 @@ const startsAfterToday = (visit: VisitDescription & { start: string }, now: Date
 export const buildVisitColumns = (
   resources: VisitResources,
   valuesByEncounter: Map<string, FlowsheetValues>,
-  { now, currentEncounterId }: VisitColumnOptions
+  { now, currentEncounterId, includeFutureVisits }: VisitColumnOptions
 ): FlowsheetVisit[] => {
   const firstReadingTime = (values: FlowsheetValues): string | undefined =>
     Object.values(values)
@@ -176,7 +177,8 @@ export const buildVisitColumns = (
     const start = visit.start ?? firstReadingTime(values);
     if (!start) return;
     const isCurrent = encounter.id === currentEncounterId;
-    const isHidden = !isCurrent && (isNotHeld(encounter, resources) || startsAfterToday({ ...visit, start }, now));
+    const isFutureHidden = !includeFutureVisits && startsAfterToday({ ...visit, start }, now);
+    const isHidden = !isCurrent && (isNotHeld(encounter, resources) || isFutureHidden);
     if (!hasReadings && isHidden) return;
     visits.push({ ...visit, start, values });
   });

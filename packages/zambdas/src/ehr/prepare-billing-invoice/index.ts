@@ -6,6 +6,7 @@ import { getInvoiceTaskOutputs } from 'utils/lib/helpers/tasks/invoices-tasks';
 import { Secrets } from 'utils/lib/secrets';
 import { PREPARE_BILLING_INVOICE_ZAMBDA_KEY, PrepareBillingInvoiceResponse } from 'utils/lib/types/api/invoicing.types';
 import { BILLING_INVOICE_CONFLICT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient, resolveTimezone } from '../../shared/helpers';
@@ -13,7 +14,6 @@ import { markInvoicedFromBillingApp, sendInvoiceTaskDedupeQuery } from '../../sh
 import { getInvoiceVisitResources, resolveInvoiceStripeCustomerId } from '../../shared/invoice-visit';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { getStripeClient } from '../../shared/stripeIntegration';
 import { resolveTemplatePlaceholders } from '../../shared/template-placeholders';
 import { ZambdaInput } from '../../shared/types/common';
@@ -70,7 +70,6 @@ async function performEffect(
 
   const timezone = resolveTimezone(schedule, location);
   const visitDate = formatDateToMDYWithTime(appointment.start, timezone)?.date;
-  if (!visitDate) throw new Error('visit date is missing required field');
 
   const [stripeCustomerIdResult, placeholdersResult] = await Promise.allSettled([
     resolveInvoiceStripeCustomerId({
@@ -80,16 +79,18 @@ async function performEffect(
       account,
       stripeAccountId,
     }),
-    // Without an encounter reference this reads nothing from older Stripe invoices.
-    resolveTemplatePlaceholders({
-      patient,
-      oystehr,
-      secrets,
-      overrides: {
-        location: location?.name,
-        visitDate,
-      },
-    }),
+    visitDate
+      ? // Without an encounter reference this reads nothing from older Stripe invoices.
+        resolveTemplatePlaceholders({
+          patient,
+          oystehr,
+          secrets,
+          overrides: {
+            location: location?.name,
+            visitDate,
+          },
+        })
+      : Promise.reject(new Error('visit date is missing required field')),
   ]);
   const stripeCustomerId = settledValueOrThrow(stripeCustomerIdResult);
   const placeholders = settledValueOrThrow(placeholdersResult);

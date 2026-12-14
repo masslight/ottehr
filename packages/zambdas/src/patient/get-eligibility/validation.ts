@@ -21,11 +21,11 @@ import {
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isFullFhirDateString } from 'utils/lib/utils/date';
 import { getLocalDateOfService } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { getAccountAndCoverageResourcesForPatient } from '../../ehr/shared/harvest';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 
 interface GetEligibilityStandardInput {
@@ -354,7 +354,7 @@ export const complexBillingProviderValidation = async (
   plans: GetBillingProviderInput['plans'],
   appointmentId: string,
   secrets: Secrets | null,
-  defaultBillingResource: BillingProviderResource
+  oystehrClient: Oystehr
 ): Promise<BillingProviderDataObject> => {
   //const { type, reference } = prevalidationInput.billingProviderResource;
 
@@ -363,7 +363,10 @@ export const complexBillingProviderValidation = async (
     secrets,
     appointmentId,
   };
-  const providerData = await getBillingProviderData(input, defaultBillingResource);
+  const providerData = await getBillingProviderData(
+    input,
+    await getDefaultBillingProviderResource(secrets, oystehrClient)
+  );
 
   if (providerData === undefined) {
     throw APIErrorCode.MISSING_BILLING_PROVIDER_DETAILS;

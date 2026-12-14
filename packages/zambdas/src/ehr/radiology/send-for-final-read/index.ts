@@ -9,11 +9,11 @@ import {
 } from 'utils/lib/fhir/radiology';
 import { Secrets } from 'utils/lib/secrets';
 import { SendForFinalReadZambdaOutput } from 'utils/lib/types/api/radiology';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { resolveCallerPractitionerRef } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { ValidatedInput, validateInput, validateSecrets } from './validation';
 

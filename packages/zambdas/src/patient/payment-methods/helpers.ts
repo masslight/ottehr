@@ -9,6 +9,7 @@ import { getStripeCustomerIdFromAccount } from 'utils/lib/fhir/helpers';
 import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { FHIR_RESOURCE_NOT_FOUND, NOT_AUTHORIZED, STRIPE_CUSTOMER_ID_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getUser, userHasAccessToPatient } from '../../shared/auth';
 import { ZambdaInput } from '../../shared/types/common';
 
@@ -123,14 +124,12 @@ export async function getStripeCustomerId(
     getBillingAccountForPatient(patientId, oystehrClient),
     getStripeAccountForAppointmentOrEncounter({ appointmentId }, oystehrClient),
   ]);
-  if (patientAccountResult.status === 'rejected') throw patientAccountResult.reason;
-  const patientAccount = patientAccountResult.value;
+  const patientAccount = settledValueOrThrow(patientAccountResult);
   if (!patientAccount) {
     throw FHIR_RESOURCE_NOT_FOUND('Account');
   }
 
-  if (stripeAccountResult.status === 'rejected') throw stripeAccountResult.reason;
-  const stripeAccount = stripeAccountResult.value;
+  const stripeAccount = settledValueOrThrow(stripeAccountResult);
 
   const stripeCustomerId = getStripeCustomerIdFromAccount(patientAccount, stripeAccount);
   if (!stripeCustomerId) {

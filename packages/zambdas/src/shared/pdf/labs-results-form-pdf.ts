@@ -68,6 +68,7 @@ import {
   SupportedObsImgAttachmentTypes,
 } from 'utils/lib/types/data/labs/labs.constants';
 import { LabDrTypeTagCode, LabType } from 'utils/lib/types/data/labs/labs.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { formatDateTimeForLabs, formatStringTimestampForLabs, getTimezoneForLabs } from '../../ehr/lab/shared/helpers';
 import {
@@ -557,23 +558,7 @@ export async function createExternalLabResultPDF(
 
   const timezone = getTimezoneForLabs(schedule);
 
-  if (!encounter.id) throw new Error('encounter id is undefined');
-  if (!patient.id) throw new Error('patient.id is undefined');
-  if (!diagnosticReport.id) throw new Error('diagnosticReport id is undefined');
-
-  const [
-    location,
-    // orderSubmitDate comes back in whatever timezone was initially recorded, so probably utc
-    { reviewDate: orderSubmitDate },
-    {
-      reviewingProvider,
-      reviewDateInTz,
-      externalLabResults,
-      resultsReceivedDateInTz,
-      resultInterpretationDisplays,
-      obsAttachments,
-    },
-  ] = await Promise.all([
+  const [locationResult, pstTaskCompletionResult, resultsDetailsResult] = await Promise.allSettled([
     locationID
       ? oystehr.fhir.get<Location>({
           resourceType: 'Location',
@@ -583,6 +568,23 @@ export async function createExternalLabResultPDF(
     getTaskCompletedByAndWhen(oystehr, pstTask),
     getResultsDetailsForPDF(oystehr, diagnosticReport, observations, timezone),
   ]);
+  const location = settledValueOrThrow(locationResult);
+
+  if (!encounter.id) throw new Error('encounter id is undefined');
+  if (!patient.id) throw new Error('patient.id is undefined');
+  if (!diagnosticReport.id) throw new Error('diagnosticReport id is undefined');
+
+  // orderSubmitDate comes back in whatever timezone was initially recorded, so probably utc
+  const { reviewDate: orderSubmitDate } = settledValueOrThrow(pstTaskCompletionResult);
+
+  const {
+    reviewingProvider,
+    reviewDateInTz,
+    externalLabResults,
+    resultsReceivedDateInTz,
+    resultInterpretationDisplays,
+    obsAttachments,
+  } = settledValueOrThrow(resultsDetailsResult);
 
   const sortedSpecimens = specimens?.sort((a, b) =>
     compareDates(a.collection?.collectedDateTime, b.collection?.collectedDateTime)

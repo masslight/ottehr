@@ -20,6 +20,7 @@ import { getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
 import { findOrgMatchingReference, getPayerId } from 'utils/lib/helpers/helpers';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { StatementDetails } from 'utils/lib/statements/generate-statement';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { createBillingClient, createEraReadClient } from '../../billing/shared';
@@ -27,7 +28,6 @@ import { getAccountAndCoverageResourcesForPatient } from '../../ehr/shared/harve
 import { getDefaultBillingProviderResource } from '../../patient/get-eligibility/validation';
 import { getCandidEncounterIdFromEncounter, shouldUseOttehrBillingForPatientBalances } from '../candid';
 import { resolveTimezone } from '../helpers';
-import { settledValueOrThrow } from '../settled';
 import { getBillingStatementLines, StatementLineDetails } from './get-billing-statement-lines';
 import { getLogoBase64 } from './get-logo-base64';
 import { getProcedureCodeTitle } from './get-procedure-code-title';
@@ -463,12 +463,11 @@ export async function getStatementDetails(input: GetStatementDetailsInput): Prom
     })(),
   ]);
   const { guarantorResource, coverages, insuranceOrgs } = settledValueOrThrow(accountResult);
-  const { serviceLines, totals } = settledValueOrThrow(statementLinesResult);
-  const billerDetails = settledValueOrThrow(billerDetailsResult);
-
   if (!guarantorResource) {
     throw new Error(`Guarantor resource not found for Patient/${resources.patient.id}`);
   }
+  const { serviceLines, totals } = settledValueOrThrow(statementLinesResult);
+  const billerDetails = settledValueOrThrow(billerDetailsResult);
 
   const insuranceDetails = getInsuranceDetails(coverages, insuranceOrgs);
   const paymentUrl = getSecret(SecretsKeys.PATIENT_LOGIN_REDIRECT_URL, secrets);

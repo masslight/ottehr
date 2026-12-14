@@ -31,6 +31,7 @@ import {
   PRECONDITION_FAILED,
   RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { isFhirVersionConflictError } from '../../shared/errors';
 import { topLevelCatch } from '../../shared/lambda';
@@ -38,7 +39,6 @@ import { resolveCallerPractitionerRef } from '../../shared/practitioners';
 import { loadReferral } from '../../shared/referrals/load-referral';
 import { buildReferralTask, findOpenReferralTask } from '../../shared/referrals/referral-task';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { createOwnerReference, createTask } from '../../shared/tasks';
 import { ZambdaInput } from '../../shared/types/common';
 import { resolvePatientDocumentFolder } from '../shared/patient-document-folders';

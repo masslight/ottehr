@@ -3,6 +3,7 @@ import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DocumentReference } from 'fhir/r4b';
 import { uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { thisVisitNotes } from 'utils/lib/helpers/visit-note/progress-note-chart-data-requested-fields.helper';
 import { visitNoteToLegacyChartData } from 'utils/lib/helpers/visit-note/visit-note-to-chart-data.helper';
 import { Secrets } from 'utils/lib/secrets';
 import {
@@ -105,8 +106,12 @@ export const performEffect = async (
     getEncounterDmeOrders(oystehr, encounter.id!),
     loadEncounterReferrals(oystehr, encounter.id!),
   ]);
-  // The discharge summary composers read the two whole-chart shapes; the adapter presents the note as both.
-  const { chartData, additionalChartData } = visitNoteToLegacyChartData(visitNote, { module: 'in-person' });
+  // The discharge summary composers read the two whole-chart shapes; the adapter presents the note as both, with
+  // this visit's notes only.
+  const { chartData, additionalChartData } = visitNoteToLegacyChartData(
+    { ...visitNote, notes: { notes: thisVisitNotes(visitNote.notes.notes, encounter.id) } },
+    { module: 'in-person' }
+  );
   const medicationOrders = medicationOrdersData?.orders.filter((order) => order.status !== 'cancelled');
 
   console.log('Chart data received');
@@ -147,30 +152,28 @@ export const performEffect = async (
     if (educationDocRefs.length > 0) {
       console.log(`Found ${educationDocRefs.length} patient education PDF(s) to append`);
 
-      const [dischargeBytes, educationParts] = await Promise.all([
-        downloadFileBytes(pdfInfo.uploadURL, m2mToken),
-        mapWithConcurrency(
-          educationDocRefs,
-          EDUCATION_PDF_DOWNLOAD_CONCURRENCY,
-          async (docRef): Promise<Uint8Array | undefined> => {
-            const z3Url = docRef.content?.[0]?.attachment?.url;
-            if (!z3Url) return undefined;
-            try {
-              const eduBytes = await downloadFileBytes(z3Url, m2mToken);
+      const dischargeBytes = await downloadFileBytes(pdfInfo.uploadURL, m2mToken);
+      const educationParts = await mapWithConcurrency(
+        educationDocRefs,
+        EDUCATION_PDF_DOWNLOAD_CONCURRENCY,
+        async (docRef): Promise<Uint8Array | undefined> => {
+          const z3Url = docRef.content?.[0]?.attachment?.url;
+          if (!z3Url) return undefined;
+          try {
+            const eduBytes = await downloadFileBytes(z3Url, m2mToken);
 
-              // parses the document so a malformed PDF is caught (and skipped) here rather than at merge time
-              await countPdfPages(eduBytes);
+            // parses the document so a malformed PDF is caught (and skipped) here rather than at merge time
+            await countPdfPages(eduBytes);
 
-              console.log(`Appended education PDF from DocumentReference/${docRef.id}`);
-              return eduBytes;
-            } catch (err) {
-              console.error(`Failed to append education PDF DocumentReference/${docRef.id}:`, err);
-              captureException(err);
-              return undefined;
-            }
+            console.log(`Appended education PDF from DocumentReference/${docRef.id}`);
+            return eduBytes;
+          } catch (err) {
+            console.error(`Failed to append education PDF DocumentReference/${docRef.id}:`, err);
+            captureException(err);
+            return undefined;
           }
-        ),
-      ]);
+        }
+      );
       const parts: Uint8Array[] = [
         dischargeBytes,
         ...educationParts.filter((bytes): bytes is Uint8Array => bytes !== undefined),

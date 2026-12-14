@@ -133,7 +133,10 @@ export async function applyInHouseMedicationPlans(
         const medicationForMa = medicationsByIdMap.get(
           templateMA.medicationReference?.reference?.replace('#', '') ?? ''
         );
-        return medicationForMa ? withoutSourceVisitLot(oystehr, medicationForMa) : undefined;
+        const { route, dose } = getDosageUnitsAndRouteOfMedication(templateMA);
+        const routeAppliance = searchRouteByCode(route, inHouseMedicationsMedicationApplianceRoutes);
+        if (!medicationForMa || dose === undefined || !routeAppliance?.display) return undefined;
+        return withoutSourceVisitLot(oystehr, medicationForMa);
       }),
     ]);
 

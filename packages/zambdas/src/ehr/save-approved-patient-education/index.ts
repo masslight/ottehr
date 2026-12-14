@@ -25,14 +25,13 @@ import {
   normalizePatientEducationLanguage,
   PATIENT_EDUCATION_LANGUAGES,
 } from 'utils/lib/types/data/patient-education.types';
-import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
+import { mapWithConcurrency, settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { topLevelCatch } from '../../shared/lambda';
 import { makeZ3FileUrl } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
 import { createPresignedUrl, deleteZ3Object } from '../../shared/z3Utils';

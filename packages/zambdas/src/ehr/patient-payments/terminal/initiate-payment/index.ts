@@ -14,12 +14,12 @@ import {
   MISSING_REQUIRED_PARAMETERS,
   STRIPE_CUSTOMER_ID_NOT_FOUND_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { getAuth0Token } from '../../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { lambdaResponse } from '../../../../shared/lambda';
 import { wrapHandler } from '../../../../shared/sentry';
-import { settledValueOrThrow } from '../../../../shared/settled';
 import { getStripeClient, stripeEncounterMetadata } from '../../../../shared/stripeIntegration';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { safeJsonParse } from '../../../../shared/validation';

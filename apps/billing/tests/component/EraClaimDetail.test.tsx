@@ -223,6 +223,7 @@ const makeEra = (): EraDetailResponse => ({
   source: 'clearing-house',
   versionId: '1',
   attachments: [],
+  tags: [],
   checkNumber: '26TRACE0001234567',
   checkDate: '2026-08-07',
   createdDate: '2026-08-03',

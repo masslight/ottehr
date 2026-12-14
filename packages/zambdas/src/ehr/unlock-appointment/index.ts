@@ -16,11 +16,11 @@ import {
   UnlockAppointmentZambdaInputValidated,
   UnlockAppointmentZambdaOutput,
 } from 'utils/lib/types/api/unlock-appointment/unlock-appointment.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { getSignatureProvenanceDeleteRequests } from '../../shared/deleteSignatureProvenances';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 
@@ -51,14 +51,14 @@ export const performEffect = async (
 
   // Annotation follow-ups have no own Appointment, so their lock lives on the Encounter.
   if (encounterId) {
-    // Unlocking voids the recorded signature, so drop its Provenances; a re-sign then records a
-    // fresh signing time instead of surfacing the stale one on the regenerated visit note.
     const [userResult, encounterResult, provenanceDeleteRequestsResult] = await Promise.allSettled([
       userMe(userToken, secrets),
       oystehr.fhir.get<Encounter>({
         resourceType: 'Encounter',
         id: encounterId,
       }),
+      // Unlocking voids the recorded signature, so drop its Provenances; a re-sign then records a
+      // fresh signing time instead of surfacing the stale one on the regenerated visit note.
       getSignatureProvenanceDeleteRequests(oystehr, [encounterId]),
     ]);
     const unlockedByText = getStaffCriticalUpdateBy(settledValueOrThrow(userResult));

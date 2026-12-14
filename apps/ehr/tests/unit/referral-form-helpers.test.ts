@@ -1,5 +1,6 @@
 import {
   faxBlockedReason,
+  faxStatusText,
   NO_FAX_SEND_TEXT,
   NO_RECIPIENT_SEND_TEXT,
   specialtyTag,
@@ -8,6 +9,7 @@ import {
 } from 'src/features/referrals/referralForm.helpers';
 import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { SearchAddressBookInputSchema } from 'utils/lib/types/data/address-book';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { describe, expect, it } from 'vitest';
 
 const referral: ReferralDTO = {
@@ -56,6 +58,37 @@ describe('faxBlockedReason', () => {
 
   it('gives no reason when the recipient has a fax number', () => {
     expect(faxBlockedReason(true, '(212) 555-4321')).toBe('');
+  });
+});
+
+describe('faxStatusText', () => {
+  const SENT_AT = '2026-11-02T15:00:00.000Z';
+  const faxed = (status: 'sent' | 'failed' | 'pending', overrides: Partial<ReferralDTO> = {}): ReferralDTO => ({
+    ...referral,
+    status: 'sent',
+    lastFax: { attemptId: 'attempt-1', status, sentAt: SENT_AT },
+    ...overrides,
+  });
+  const answered: Partial<ReferralDTO> = { status: 'response-received', responseDocumentReferenceIds: ['doc-1'] };
+
+  it('says nothing about a referral that was never faxed', () => {
+    expect(faxStatusText(referral)).toBeUndefined();
+  });
+
+  it.each([
+    ['sent', `Fax sent ${formatDateForDisplay(SENT_AT)}`],
+    ['failed', 'Fax failed, see Fax Logs'],
+    ['pending', 'Fax pending'],
+  ] as const)('reports a %s fax while the referral waits for its response', (status, text) => {
+    expect(faxStatusText(faxed(status))).toBe(text);
+  });
+
+  it.each(['pending', 'failed'] as const)('drops a %s fax once a response is filed against the referral', (status) => {
+    expect(faxStatusText(faxed(status, answered))).toBeUndefined();
+  });
+
+  it('keeps a delivered fax in the history after the response', () => {
+    expect(faxStatusText(faxed('sent', answered))).toBe(`Fax sent ${formatDateForDisplay(SENT_AT)}`);
   });
 });
 

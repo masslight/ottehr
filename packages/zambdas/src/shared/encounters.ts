@@ -5,6 +5,7 @@ import { SLUG_SYSTEM } from 'utils/lib/fhir/constants';
 import { isFollowupEncounter } from 'utils/lib/fhir/encounter';
 import { TELEMED_VIDEO_ROOM_CODE } from 'utils/lib/types/constants';
 import { VisitType } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getParticipantFromAppointment } from './helpers';
 
 /**
@@ -134,8 +135,7 @@ export const getMainEncounterDetails = async (appointmentID: string, oystehr: Oy
   ]);
 
   try {
-    if (locationResult.status === 'rejected') throw locationResult.reason;
-    const fhirLocation = locationResult.value;
+    const fhirLocation = settledValueOrThrow(locationResult);
     location = {
       name: fhirLocation?.name || 'Unknown',
       slug:
@@ -150,8 +150,7 @@ export const getMainEncounterDetails = async (appointmentID: string, oystehr: Oy
     throw new Error('Error getting location details');
   }
   try {
-    if (appointmentResult.status === 'rejected') throw appointmentResult.reason;
-    appointment = appointmentResult.value;
+    appointment = settledValueOrThrow(appointmentResult);
     if (!appointment) {
       throw new Error('error searching for appointment resource');
     }

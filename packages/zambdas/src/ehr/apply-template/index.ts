@@ -29,11 +29,11 @@ import {
   TemplateSectionKey,
   TemplateWarning,
 } from 'utils/lib/types/data/apply-template.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { v4 as uuidV4 } from 'uuid';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import {
   getTemplateEncounterBundle,

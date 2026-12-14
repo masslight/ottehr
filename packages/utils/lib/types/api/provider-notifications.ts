@@ -157,8 +157,10 @@ export const defaultNotificationRowPref = (
 });
 
 const UNSET_TASK_CATEGORY_ROWS: Partial<Record<UiTaskCategoryId, Partial<NotificationRowPref>>> = {
-  referrals: { enabled: true, assignedTo: 'me' },
+  referrals: { enabled: true, assignedTo: 'me', method: ProviderNotificationMethod.computer },
 };
+
+export const taskCategoryHasDefaultRow = (id: UiTaskCategoryId): boolean => id in UNSET_TASK_CATEGORY_ROWS;
 
 export const buildDefaultTaskCategoryPrefs = (
   enabled: boolean,
@@ -242,7 +244,7 @@ export type ProviderNotificationTarget =
   | { type: 'visit'; appointmentId: string }
   | { type: 'inboundFax'; faxCommunicationId: string }
   /** A referral task: its visit's Plan tab when it was made on a visit, else the patient's Referrals tab. */
-  | { type: 'referral'; patientId: string; appointmentId?: string };
+  | { type: 'referral'; patientId: string; appointmentId?: string; referralId?: string };
 
 /** One notification as the bell needs it — the whole of what the read endpoint discloses. */
 export interface ProviderNotificationDto {

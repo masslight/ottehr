@@ -11,11 +11,11 @@ import {
   UpdateAppointmentResponse,
 } from 'utils/lib/types/data/telemed/appointments/appointments.types';
 import { RequiredProps } from 'utils/lib/types/typescript-helpers';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { createUpdateUserRelatedResources, creatingPatientUpdateRequest } from '../../../shared/appointment/helpers';
 import { checkOrCreateM2MClientToken, getUser, userHasAccessToPatient } from '../../../shared/auth';
 import { truncateForLog } from '../../../shared/logging';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateUpdateAppointmentParams } from './validateRequestParameters';
 

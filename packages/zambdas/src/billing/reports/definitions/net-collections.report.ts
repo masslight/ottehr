@@ -22,7 +22,7 @@ import {
   fetchClaimResponsesByPaymentReconciliations,
   isMatchedToClaim,
   remitWriteOffsBeyondAllowed,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
 } from '../../claim-amounts';
 import { eraPatientAccountNumber } from '../../era-remits';
 import { fhirName, getEraCheckNumber, resolvedPayerId, resolvePayersByRef } from '../../shared';
@@ -258,8 +258,8 @@ async function computeInsuranceSide(
     }
     if (month) monthByEraId.set(era.id ?? '', month);
 
-    // collected is cash-basis: each adjudication's paid stays on its own ERA/payer/month
-    for (const claimResponse of sortClaimResponsesByRecency(claimResponses)) {
+    // collected is cash-basis: sortClaimResponsesByOldestFirstays on its own ERA/payer/month
+    for (const claimResponse of sortClaimResponsesByOldestFirst(claimResponses)) {
       const amounts = extractClaimResponseAmounts(claimResponse);
       row.paid += amounts.paid;
       if (month) month.insurance.collected += amounts.paid;
@@ -294,10 +294,10 @@ async function computeInsuranceSide(
   let insuranceExpectedTotal = 0;
   let patientRespTotal = 0;
   for (const [claimId, claimResponses] of crsByClaimId) {
-    const ordered = sortClaimResponsesByRecency(claimResponses);
+    const ordered = sortClaimResponsesByOldestFirst(claimResponses);
     const finalCr = ordered[ordered.length - 1];
     const seen = new Set<unknown>(ordered.map((cr) => cr.id ?? cr));
-    const merged = sortClaimResponsesByRecency([
+    const merged = sortClaimResponsesByOldestFirst([
       ...ordered,
       ...(historyByClaimId.get(claimId) ?? []).filter((cr) => !seen.has(cr.id ?? cr)),
     ]);

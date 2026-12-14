@@ -12,13 +12,15 @@ import {
 } from 'utils/lib/fhir/billing-invoice';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import {
+  CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY,
   PREPARE_BILLING_INVOICE_ZAMBDA_KEY,
   PrepareBillingInvoiceResponse,
   SEND_BILLING_INVOICE_SMS_ZAMBDA_KEY,
 } from 'utils/lib/types/api/invoicing.types';
 import { AR_STAGE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { performEffect } from '../../../src/billing/create-billing-invoice';
+import { complexValidation, performEffect } from '../../../src/billing/create-billing-invoice';
+import { humanClaimActor } from '../../../src/billing/provenance';
 import { SOURCE_IDENTIFIER_SYSTEM } from '../../../src/billing/shared';
 
 const {
@@ -33,6 +35,10 @@ const {
   mockIssueInvoiceNumber: vi.fn(),
   mockProduceOutreach: vi.fn(),
   mockSendErrors: vi.fn(),
+}));
+
+vi.mock('utils/lib/auth/user-me.helper', () => ({
+  userMe: vi.fn(async () => ({ profile: 'Practitioner/biller' })),
 }));
 
 vi.mock('../../../src/billing/invoice-number', async (importOriginal) => ({
@@ -62,7 +68,7 @@ vi.mock('../../../src/billing/invoice-outreach', () => ({
 
 const CLAIM_ID = '11111111-1111-4111-8111-111111111111';
 const ENCOUNTER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const agent: ProvenanceAgent = { who: { reference: 'Practitioner/biller' } };
+const agent: ProvenanceAgent = humanClaimActor({ reference: 'Practitioner/biller' });
 const facility: Location = {
   resourceType: 'Location',
   id: 'facility-1',
@@ -85,6 +91,9 @@ const visit: PrepareBillingInvoiceResponse = {
 };
 
 type Params = Parameters<typeof performEffect>[2];
+
+const createInvoice = async (oystehr: Oystehr, stripe: Stripe, params: Params): ReturnType<typeof performEffect> =>
+  performEffect(oystehr, stripe, params, await complexValidation(oystehr, params, 'Bearer test-token'));
 const params: Params = {
   claimId: CLAIM_ID,
   amountCents: 5000,
@@ -212,7 +221,7 @@ describe('create-billing-invoice', () => {
     const { oystehr, invoices, execute } = makeOystehr(claim);
     const { stripe, invoices: stripeInvoices, invoiceItems } = makeStripe();
 
-    const result = await performEffect(oystehr, stripe, params, agent);
+    const result = await createInvoice(oystehr, stripe, params);
 
     expect(result).toEqual({ invoiceId: 'inv-1', stripeInvoiceId: 'in_new', smsSent: true });
     expect(invoices[0].status).toBe('issued');
@@ -250,8 +259,28 @@ describe('create-billing-invoice', () => {
       encounterId: ENCOUNTER_ID,
       message: 'Pay here https://pay.test/in_new',
     });
+    expect(execute).toHaveBeenCalledWith({
+      id: CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY,
+      encounterId: ENCOUNTER_ID,
+      billingAppInvoice: true,
+      invoiceId: 'inv-1',
+    });
     expect(mockApplyClaimStatusField).toHaveBeenCalledWith(oystehr, claim, 'patientArStatus', 'invoiced', agent);
     expect(mockProduceOutreach).toHaveBeenCalledWith(oystehr, invoices[0]);
+  });
+
+  it('reports the invoice as sent when requesting the statement fails', async () => {
+    const statementError = new Error('EHR unavailable');
+    const { oystehr, execute } = makeOystehr(makeClaim());
+    execute.mockImplementation(async ({ id }: { id: string }) => {
+      if (id === CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY) throw statementError;
+      return { output: id === PREPARE_BILLING_INVOICE_ZAMBDA_KEY ? visit : { message: 'ok' } };
+    });
+
+    const result = await createInvoice(oystehr, makeStripe().stripe, params);
+
+    expect(result).toEqual({ invoiceId: 'inv-1', stripeInvoiceId: 'in_new', smsSent: true });
+    expect(mockSendErrors).toHaveBeenCalledWith(statementError, 'local', { invoiceId: 'inv-1' });
   });
 
   it('reports the invoice as sent when scheduling outreach fails', async () => {
@@ -259,7 +288,7 @@ describe('create-billing-invoice', () => {
     mockProduceOutreach.mockRejectedValueOnce(outreachError);
     const { oystehr, invoices } = makeOystehr(makeClaim());
 
-    const result = await performEffect(oystehr, makeStripe().stripe, params, agent);
+    const result = await createInvoice(oystehr, makeStripe().stripe, params);
 
     expect(result).toEqual({ invoiceId: 'inv-1', stripeInvoiceId: 'in_new', smsSent: true });
     expect(invoices[0].status).toBe('issued');
@@ -271,12 +300,18 @@ describe('create-billing-invoice', () => {
     const { oystehr, invoices, execute } = makeOystehr(makeClaim('invoiced'), [existingInvoice('issued', 'key-1')]);
     const { stripe, invoices: stripeInvoices } = makeStripe();
 
-    await performEffect(oystehr, stripe, params, agent);
+    await createInvoice(oystehr, stripe, params);
 
     expect(mockProduceOutreach).toHaveBeenCalledWith(oystehr, invoices[0]);
     expect(invoices[0].date).toBe('2026-10-01T00:00:00.000Z');
     expect(stripeInvoices.sendInvoice).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalledWith(expect.objectContaining({ id: SEND_BILLING_INVOICE_SMS_ZAMBDA_KEY }));
+    expect(execute).toHaveBeenCalledWith({
+      id: CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY,
+      encounterId: ENCOUNTER_ID,
+      billingAppInvoice: true,
+      invoiceId: 'inv-old',
+    });
   });
 
   it('counts outreach from when the invoice is sent, not from when its draft was created', async () => {
@@ -286,7 +321,7 @@ describe('create-billing-invoice', () => {
       const { oystehr, invoices } = makeOystehr(makeClaim(), [existingInvoice('draft', 'key-1')]);
       const { stripe } = makeStripe({ id: 'in_old', status: 'draft', lines: { data: [{}] } });
 
-      await performEffect(oystehr, stripe, params, agent);
+      await createInvoice(oystehr, stripe, params);
 
       expect(invoices[0].status).toBe('issued');
       expect(invoices[0].date).toBe('2026-10-01T07:00:00.000Z');
@@ -297,13 +332,14 @@ describe('create-billing-invoice', () => {
   });
 
   it('schedules no outreach for an invoice Stripe reports as already paid', async () => {
-    const { oystehr, invoices } = makeOystehr(makeClaim(), [existingInvoice('draft', 'key-1')]);
+    const { oystehr, invoices, execute } = makeOystehr(makeClaim(), [existingInvoice('draft', 'key-1')]);
     const { stripe } = makeStripe({ id: 'in_old', status: 'paid', lines: { data: [{}] } });
 
-    await performEffect(oystehr, stripe, params, agent);
+    await createInvoice(oystehr, stripe, params);
 
     expect(invoices[0].status).toBe('balanced');
     expect(mockProduceOutreach).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ id: CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY }));
   });
 
   it('resumes its own draft without creating another Stripe invoice or item', async () => {
@@ -318,7 +354,7 @@ describe('create-billing-invoice', () => {
       lines: { data: [{}] },
     });
 
-    await performEffect(oystehr, stripe, params, agent);
+    await createInvoice(oystehr, stripe, params);
 
     expect(stripeInvoices.create).not.toHaveBeenCalled();
     expect(invoiceItems.create).not.toHaveBeenCalled();
@@ -341,7 +377,7 @@ describe('create-billing-invoice', () => {
     });
     const { oystehr, invoices } = makeOystehr(makeClaim());
 
-    await performEffect(oystehr, makeStripe().stripe, params, agent);
+    await createInvoice(oystehr, makeStripe().stripe, params);
 
     expect(invoices[0].issuer).toEqual({ reference: 'Organization/provider-1' });
   });
@@ -350,7 +386,7 @@ describe('create-billing-invoice', () => {
     const { oystehr, invoices, execute } = makeOystehr({ ...makeClaim(), facility: undefined });
     const { stripe, invoices: stripeInvoices } = makeStripe();
 
-    await expect(performEffect(oystehr, stripe, params, agent)).rejects.toMatchObject({
+    await expect(createInvoice(oystehr, stripe, params)).rejects.toMatchObject({
       message: 'The claim has no service facility to send the invoice from',
     });
 
@@ -364,10 +400,10 @@ describe('create-billing-invoice', () => {
     const { stripe, invoices: stripeInvoices } = makeStripe();
     stripeInvoices.create.mockRejectedValueOnce(new Error('Stripe unavailable'));
 
-    await expect(performEffect(oystehr, stripe, params, agent)).rejects.toThrow('Stripe unavailable');
+    await expect(createInvoice(oystehr, stripe, params)).rejects.toThrow('Stripe unavailable');
     expect(getInvoiceNumber(invoices[0])).toBe('INV-00042');
 
-    await performEffect(oystehr, stripe, params, agent);
+    await createInvoice(oystehr, stripe, params);
 
     expect(invoices).toHaveLength(1);
     expect(invoices[0].status).toBe('issued');
@@ -378,7 +414,7 @@ describe('create-billing-invoice', () => {
   it('rejects a claim another request already invoiced', async () => {
     const { oystehr } = makeOystehr(makeClaim('invoiced'), [existingInvoice('issued', 'key-other')]);
 
-    await expect(performEffect(oystehr, makeStripe().stripe, params, agent)).rejects.toMatchObject({
+    await expect(createInvoice(oystehr, makeStripe().stripe, params)).rejects.toMatchObject({
       statusCode: 409,
       message: 'This claim already has an invoice.',
     });

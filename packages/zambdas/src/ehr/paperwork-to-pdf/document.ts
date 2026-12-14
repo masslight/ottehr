@@ -14,10 +14,10 @@ import { getPatientFriendlyId } from 'utils/lib/fhir/patient';
 import { getCanonicalQuestionnaire, resolveEffectiveQuestionnaire } from 'utils/lib/fhir/questionnaires';
 import { getAppointmentType } from 'utils/lib/helpers/helpers';
 import { assertZ3Url } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { getMimeType } from 'utils/lib/utils/file';
 import { assertDefined, resolveTimezone } from '../../shared/helpers';
-import { settledValueOrThrow } from '../../shared/settled';
 
 export interface Document {
   patientInfo: PatientInfo;

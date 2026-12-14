@@ -11,6 +11,7 @@ import { PatientPaymentDTO } from 'utils/lib/types/api/patient-payment-types';
 import { VisitDetailsResponse } from 'utils/lib/types/api/visit-details/visit-details.types';
 import { PatientAccountAndCoverageResources } from 'utils/lib/types/data/account';
 import { checkForStripeCustomerDeletedError } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getPaymentsForEncounter } from '../../../billing/patient-payment-dtos';
 import { fetchEncounterPaymentNotices } from '../../../billing/patient-payments';
 import { createBillingClient } from '../../../billing/shared';
@@ -33,7 +34,6 @@ import { fetchServiceCategoryCatalog } from '../../../shared/pdf/service-categor
 import { createVisitDetailsPdf } from '../../../shared/pdf/visit-details-pdf';
 import { getAppointmentAndRelatedResources } from '../../../shared/pdf/visit-details-pdf/get-video-resources';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { getStripeClient } from '../../../shared/stripeIntegration';
 import { ZambdaInput } from '../../../shared/types/common';
 import { getAccountAndCoverageResourcesForPatient, PATIENT_CONTAINED_PHARMACY_ID } from '../../shared/harvest';
@@ -104,45 +104,46 @@ export const performEffect = async (
   const encounterId = encounter.id;
   const appointmentServiceCategory = getCoding(appointment?.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.code;
 
-  const fetchPaymentNotices = async (
-    paymentEncounterId: string
-  ): Promise<{ notices: PaymentNotice[] } | { error: unknown }> => {
+  const reportPaymentsFailure = (error: unknown): void => {
+    console.error('Failed to fetch payments for PDF generation:', error);
+    try {
+      checkForStripeCustomerDeletedError(error);
+    } catch (customerError) {
+      console.error(`Error: Stripe customer deleted, PDF will be generated without payment info. ${customerError}`);
+    }
+  };
+
+  const fetchPaymentNotices = async (paymentEncounterId: string): Promise<PaymentNotice[] | undefined> => {
     try {
       const noticesByEncounter = await fetchEncounterPaymentNotices({
         clinicalOystehr: oystehr,
         billingOystehr: createBillingClient(token, secrets),
         encounterIds: [paymentEncounterId],
       });
-      return { notices: noticesByEncounter.get(paymentEncounterId) ?? [] };
+      return noticesByEncounter.get(paymentEncounterId) ?? [];
     } catch (error) {
-      return { error };
+      reportPaymentsFailure(error);
+      return undefined;
     }
   };
 
   const loadPayments = async (
     account: Account | undefined,
-    paymentNotices: { notices: PaymentNotice[] } | { error: unknown } | undefined
+    paymentNotices: PaymentNotice[] | undefined
   ): Promise<PatientPaymentDTO[]> => {
     if (!encounterId || !account || !paymentNotices) return [];
     try {
       const stripeClient = getStripeClient(secrets);
-      if ('error' in paymentNotices) throw paymentNotices.error;
       return await getPaymentsForEncounter({
         clinicalOystehr: oystehr,
         billingOystehr: createBillingClient(token, secrets),
         stripeClient,
         account,
         encounterId,
-        fhirPaymentNotices: paymentNotices.notices,
+        fhirPaymentNotices: paymentNotices,
       });
     } catch (error) {
-      console.error('Failed to fetch payments for PDF generation:', error);
-      try {
-        checkForStripeCustomerDeletedError(error);
-      } catch (customerError) {
-        console.error(`Error: Stripe customer deleted, PDF will be generated without payment info. ${customerError}`);
-      }
-
+      reportPaymentsFailure(error);
       return [];
     }
   };

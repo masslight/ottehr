@@ -16,6 +16,7 @@ import { getPresignedURL, uploadObjectToZ3 } from 'utils/lib/helpers/presigned-f
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { FillFormTemplateInput, FillFormTemplateOutput } from 'utils/lib/types/api/form-template.types';
 import { MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { sanitizeFileNameForZ3 } from 'utils/lib/utils/file';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -25,7 +26,6 @@ import { assembleProgressNoteInput } from '../../shared/pdf/assemble-progress-no
 import { getAppointmentAndRelatedResources } from '../../shared/pdf/visit-details-pdf/get-video-resources';
 import { makeZ3ObjectUrl, z3ObjectNameDatePrefix } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { safeJsonParse, safeValidate } from '../../shared/validation';
 import { createPresignedUrl } from '../../shared/z3Utils';
@@ -113,17 +113,18 @@ const performEffect = async (
   }
   const visitPatientId = visitResources.patient.id;
 
-  // The template bytes and the encounter context are independent, and both are slow.
-  //
-  // Coverage is resolved separately from the note input, which carries only one, because forms routinely
-  // ask for primary and secondary in their own boxes.
-  //
-  // The accounts are searched rather than taken from the appointment bundle, which keeps whichever one
-  // came back first — an arbitrary choice for any patient holding both a billing account and a workers'
-  // compensation one, which is exactly the patient these forms are for.
-  const [templateBytes, context, insurance] = await Promise.all([
-    downloadTemplate(templateUrl, token),
-    assembleProgressNoteInput(oystehr, token, visitResources, secrets),
+  const [templateAndContextResult, insuranceResult] = await Promise.allSettled([
+    // The template bytes and the encounter context are independent, and both are slow.
+    Promise.all([
+      downloadTemplate(templateUrl, token),
+      assembleProgressNoteInput(oystehr, token, visitResources, secrets),
+    ]),
+    // Coverage is resolved separately from the note input, which carries only one, because forms routinely
+    // ask for primary and secondary in their own boxes.
+    //
+    // The accounts are searched rather than taken from the appointment bundle, which keeps whichever one
+    // came back first — an arbitrary choice for any patient holding both a billing account and a workers'
+    // compensation one, which is exactly the patient these forms are for.
     loadFormFillAccounts(oystehr, visitPatientId).then((accounts) =>
       loadFormFillInsurance(oystehr, visitResources.appointment, {
         account: accounts.billing,
@@ -131,6 +132,8 @@ const performEffect = async (
       })
     ),
   ]);
+  const [templateBytes, context] = settledValueOrThrow(templateAndContextResult);
+  const insurance = settledValueOrThrow(insuranceResult);
   const fillContext = { ...context, insurance };
 
   const mapping =

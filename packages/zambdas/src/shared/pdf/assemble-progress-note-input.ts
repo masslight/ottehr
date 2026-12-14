@@ -6,6 +6,7 @@ import { removePrefix } from 'utils/lib/helpers/helpers';
 import {
   progressNoteNoteTypes,
   telemedProgressNoteNoteTypes,
+  thisVisitNotes,
 } from 'utils/lib/helpers/visit-note/progress-note-chart-data-requested-fields.helper';
 import { visitNoteToLegacyChartData } from 'utils/lib/helpers/visit-note/visit-note-to-chart-data.helper';
 import { Secrets } from 'utils/lib/secrets';
@@ -78,10 +79,11 @@ export async function assembleProgressNoteInput(
       const visitNote = await buildVisitNote({ oystehr, m2mToken: token }, encounterId, {
         noteTypes: isInPersonAppointment ? progressNoteNoteTypes : telemedProgressNoteNoteTypes,
       });
-      // The composers read the two whole-chart shapes; the adapter presents the note as both.
-      const { chartData, additionalChartData } = visitNoteToLegacyChartData(visitNote, {
-        module: isInPersonAppointment ? 'in-person' : 'telemed',
-      });
+      // The composers read the two whole-chart shapes; the adapter presents the note as both, with this visit's notes only.
+      const { chartData, additionalChartData } = visitNoteToLegacyChartData(
+        { ...visitNote, notes: { notes: thisVisitNotes(visitNote.notes.notes, encounterId) } },
+        { module: isInPersonAppointment ? 'in-person' : 'telemed' }
+      );
       const erxPharmacies = await fetchErxPharmacies(oystehr, additionalChartData?.prescribedMedications);
       return { chartData, additionalChartData, erxPharmacies };
     })(),

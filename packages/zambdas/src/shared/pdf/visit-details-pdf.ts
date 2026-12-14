@@ -8,7 +8,6 @@ import { getCoding } from 'utils/lib/fhir/helpers';
 import { isInPersonAppointment, isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { Secrets } from 'utils/lib/secrets';
 import { ServiceMode } from 'utils/lib/types/common';
-import { createClinicalOystehrClient } from '../helpers';
 import { DataComposer, generatePdf, PdfRenderConfig, StyleFactory } from './pdf-common';
 import { rgbNormalized } from './pdf-utils';
 import { composeAttorneyData, createAttorneyInfoSection } from './sections/attorneyInfo';
@@ -34,7 +33,6 @@ import { composePharmacyData, createPharmacyFormsSection } from './sections/phar
 import { composePrimaryCarePhysicianData, createPrimaryCarePhysicianSection } from './sections/primaryCarePhysician';
 import { composeResponsiblePartyData, createResponsiblePartySection } from './sections/responsiblePartyInfo';
 import { composeVisitData, createVisitInfoSection } from './sections/visitInfo';
-import { fetchServiceCategoryCatalog } from './service-category-catalog';
 import { AssetPaths, PdfResult, VisitDetailsData, VisitDetailsInput } from './types';
 
 // Build the same `AppointmentContext` the EHR's VisitDetailsPage feeds into
@@ -193,14 +191,11 @@ export const createVisitDetailsPdf = async (
   secrets: Secrets | null,
   token: string
 ): Promise<PdfResult> => {
-  const serviceCategories =
-    input.serviceCategories ?? (await fetchServiceCategoryCatalog(createClinicalOystehrClient(token, secrets)));
-
   const visitDate = DateTime.fromISO(input.appointment.start ?? '').setZone(input.timezone);
   const title = visitDate.isValid ? `Visit Details: ${visitDate.toFormat('MM-dd-yyyy')}` : 'Visit Details';
 
   return generatePdf(
-    { ...input, serviceCategories },
+    input,
     composeVisitDetailsData,
     visitDetailsRenderConfig,
     {

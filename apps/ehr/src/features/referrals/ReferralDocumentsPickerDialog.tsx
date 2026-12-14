@@ -76,7 +76,11 @@ export const ReferralDocumentsPickerDialog: FC<ReferralDocumentsPickerDialogProp
       maxWidth="lg"
       fullWidth
       dataTestId={dataTestIds.referrals.documentsPicker}
-      description={<PatientDocumentsExplorer patientId={patientId} picker={picker} />}
+      description={
+        <Box sx={{ pt: 1 }}>
+          <PatientDocumentsExplorer patientId={patientId} picker={picker} />
+        </Box>
+      }
       actions={
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
           <Typography variant="body2" color={tooMany ? 'error' : 'text.secondary'} sx={{ flexGrow: 1 }}>

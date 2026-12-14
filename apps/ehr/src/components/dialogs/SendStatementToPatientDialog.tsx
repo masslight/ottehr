@@ -26,6 +26,7 @@ import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import { generateStatement, StatementDetails } from 'utils/lib/statements/generate-statement';
 import { InvoiceablePatientReport } from 'utils/lib/types/api/invoicing.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { useApiClients } from '../../hooks/useAppClients';
 import { RoundedButton } from '../RoundedButton';
 
@@ -91,7 +92,7 @@ export default function SendStatementToPatientDialog({
       setIsPreviewLoading(true);
       setPreviewError('');
       try {
-        const [response, statementDetailsResponse] = await Promise.all([
+        const [templateResult, statementDetailsResult] = await Promise.allSettled([
           oystehrZambda.zambda.execute({
             id: 'get-statement-template',
             template: 'statement-template',
@@ -102,9 +103,15 @@ export default function SendStatementToPatientDialog({
             encounterId,
           }),
         ]);
+        const template = settledValueOrThrow(templateResult);
+        const statementDetailsOutput = settledValueOrThrow(statementDetailsResult);
 
-        const templateResponse = chooseJson(response) as { template: string; fileName: string; logoBase64: string };
-        const statementDetails = chooseJson(statementDetailsResponse) as StatementDetails;
+        const templateResponse = chooseJson(template) as {
+          template: string;
+          fileName: string;
+          logoBase64: string;
+        };
+        const statementDetails = chooseJson(statementDetailsOutput) as StatementDetails;
         const html = generateStatement(templateResponse.template, statementDetails);
         setGeneratedHtml(html);
       } catch (error) {

@@ -121,6 +121,7 @@ const makeEra = (): EraDetailResponse => ({
   source: 'clearing-house',
   versionId: '1',
   attachments: [],
+  tags: [],
   checkNumber: 'CHK-100',
   checkDate: '2026-07-18',
   createdDate: '2026-07-20T10:00:00Z',

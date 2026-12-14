@@ -25,6 +25,7 @@ import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { AvailableLocationInformation, Timezone } from 'utils/lib/types/common';
 import { GetScheduleResponse, PickableLocation } from 'utils/lib/types/data/get-schedule.types';
 import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import {
   fhirTypeForScheduleType,
   getAvailableSlotsForSchedules,
@@ -39,7 +40,6 @@ import { getAuth0Token } from '../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
-import { settledValueOrThrow } from '../../shared/settled';
 import { ZambdaInput } from '../../shared/types/common';
 import { isEntryAtBookableLocation } from './helpers';
 import { validateRequestParameters } from './validateRequestParameters';

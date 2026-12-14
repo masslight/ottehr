@@ -31,7 +31,9 @@ export const pathForTarget = (target: ProviderNotificationTarget | undefined): s
     case 'inboundFax':
       return inboundFaxMatchPath(target.faxCommunicationId);
     case 'referral':
-      return target.appointmentId ? visitPlanPath(target.appointmentId) : patientReferralsPath(target.patientId);
+      return target.appointmentId
+        ? visitPlanPath(target.appointmentId, target.referralId)
+        : patientReferralsPath(target.patientId, target.referralId);
   }
 };
 

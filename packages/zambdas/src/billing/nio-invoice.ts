@@ -11,9 +11,9 @@ import {
   INVALID_INPUT_ERROR,
   RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { readInvoicingConfig } from '../rcm/invoice-config/helpers';
 import { NioInvoicePdfData } from '../shared/pdf/nio-invoice-pdf';
-import { settledValueOrThrow } from '../shared/settled';
 import { buildClaimLookups, getClaimServiceDay, mapClaimToItem } from './claim-search';
 import { INVOICE_ISSUER_CLAIM_INCLUDES, resolveClaimInvoiceIssuer } from './invoice-issuer';
 import { fetchActiveClaimInvoices } from './invoices';

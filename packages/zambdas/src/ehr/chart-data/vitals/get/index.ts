@@ -38,6 +38,7 @@ import {
   INVALID_INPUT_ERROR,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import * as z from 'zod';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
@@ -58,11 +59,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
   console.log(`Performing complex validation for encounterId: ${encounterId}, mode: ${mode}`);
-  const [effectInput, vitalsAlertConfig] = await Promise.all([
-    complexValidation({ encounterId, mode, secrets }, oystehr),
-    getVitalsEngineConfig(oystehr),
-  ]);
-  const results = await performEffect(effectInput, vitalsAlertConfig, oystehr);
+  const effectInput = await complexValidation({ encounterId, mode, secrets }, oystehr);
+  const results = await performEffect(effectInput, oystehr);
 
   return {
     body: JSON.stringify(results),
@@ -70,12 +68,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
-const performEffect = async (
-  input: EffectInput,
-  vitalsAlertConfig: VitalsSchema,
-  oystehr: Oystehr
-): Promise<GetVitalsResponseData> => {
-  const { encounter, mode, patient, timezone, visitStart } = input;
+const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<GetVitalsResponseData> => {
+  const { encounter, mode, patient, timezone, visitStart, vitalsAlertConfig } = input;
   const alertContext: VitalAlertContext = {
     patientDOB: patient.birthDate,
     patientSex: patient.gender,
@@ -449,7 +443,7 @@ interface EncounterWithId extends Encounter {
   id: string;
 }
 
-interface EffectInput {
+interface EncounterInput {
   encounter: EncounterWithId;
   mode: { historical: true; searchBefore: string } | { historical: false };
   patientId: string;
@@ -458,7 +452,22 @@ interface EffectInput {
   visitStart?: string;
 }
 
+interface EffectInput extends EncounterInput {
+  vitalsAlertConfig: VitalsSchema;
+}
+
 const complexValidation = async (input: InputParameters, oystehr: Oystehr): Promise<EffectInput> => {
+  const [encounterInputResult, vitalsAlertConfigResult] = await Promise.allSettled([
+    validateEncounter(input, oystehr),
+    getVitalsEngineConfig(oystehr),
+  ]);
+  return {
+    ...settledValueOrThrow(encounterInputResult),
+    vitalsAlertConfig: settledValueOrThrow(vitalsAlertConfigResult),
+  };
+};
+
+const validateEncounter = async (input: InputParameters, oystehr: Oystehr): Promise<EncounterInput> => {
   // Add any complex validation logic here if needed
   const { encounterId, mode } = input;
   const resourcesFound = (

@@ -7,6 +7,7 @@ import {
   CreateFormTemplateUploadUrlOutput,
 } from 'utils/lib/types/api/form-template.types';
 import { MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken, requireAdminTierUser } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -95,10 +96,12 @@ const performEffect = async (
   // Compared against undefined rather than tested for truth: that is the discriminant between the two
   // input shapes, and truthiness would not narrow it because a string can itself be falsy.
   if (validatedInput.documentReferenceId !== undefined) {
-    const [presignedUploadUrl] = await Promise.all([
+    const [presignedUploadUrlResult, templateResult] = await Promise.allSettled([
       createPresignedUrl(token, z3Url, 'upload'),
       getFormTemplateOrThrow(oystehr, validatedInput.documentReferenceId),
     ]);
+    const presignedUploadUrl = settledValueOrThrow(presignedUploadUrlResult);
+    settledValueOrThrow(templateResult);
     return { documentReferenceId: validatedInput.documentReferenceId, objectName, presignedUploadUrl };
   }
 

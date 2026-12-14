@@ -14,6 +14,7 @@ import {
   CreateInHouseLabOrderParameters,
 } from 'utils/lib/types/data/in-house/in-house.types';
 import { APIError, IN_HOUSE_LAB_ERROR, isApiError } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import {
@@ -24,7 +25,6 @@ import {
 import { gatherInHouseLabOrderContext } from '../../../../shared/in-house-lab/gather-context';
 import { parseCreatedResourcesBundle } from '../../../../shared/resources.helpers';
 import { wrapHandler } from '../../../../shared/sentry';
-import { settledValueOrThrow } from '../../../../shared/settled';
 import { ZambdaInput } from '../../../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 

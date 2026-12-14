@@ -1,4 +1,5 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { wrapHandler } from '../../../shared/sentry';
 import { getStripeClient } from '../../../shared/stripeIntegration';
@@ -53,8 +54,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       stripeClient.accounts.retrieve(stripeAccountId),
       stripeClient.terminal.locations.list({ limit: 100 }, { stripeAccount: stripeAccountId }),
     ]);
-    if (accountResult.status === 'rejected') throw accountResult.reason;
-    const account = accountResult.value;
+    const account = settledValueOrThrow(accountResult);
 
     const businessName = account.business_profile?.name ?? null;
     const dbaName = account.settings?.dashboard?.display_name ?? null;
@@ -73,8 +73,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
         }
       : null;
 
-    if (terminalLocationsResult.status === 'rejected') throw terminalLocationsResult.reason;
-    const terminalLocationsResponse = terminalLocationsResult.value;
+    const terminalLocationsResponse = settledValueOrThrow(terminalLocationsResult);
 
     const terminalLocations: StripeTerminalLocationInfo[] = terminalLocationsResponse.data.map((loc) => ({
       id: loc.id,

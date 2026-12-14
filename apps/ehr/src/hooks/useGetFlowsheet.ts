@@ -5,11 +5,11 @@ import { useApiClients } from './useAppClients';
 
 export const useGetFlowsheet = (input: GetFlowsheetInput): UseQueryResult<GetFlowsheetOutput, Error> => {
   const { oystehrZambda } = useApiClients();
-  const { patientId, flowsheetId, currentEncounterId } = input;
 
   return useQuery({
-    queryKey: ['get-flowsheet', patientId, flowsheetId, currentEncounterId],
+    queryKey: ['get-flowsheet', input],
     queryFn: () => getFlowsheet(oystehrZambda!, input),
-    enabled: Boolean(oystehrZambda),
+    enabled: Boolean(oystehrZambda && input.patientId),
+    gcTime: 0,
   });
 };

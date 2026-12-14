@@ -25,13 +25,13 @@ import {
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { resolveFlowCanonicalForServiceMode } from '../../../ehr/paperwork-flow/shared';
 import { checkIsEHRUser, checkOrCreateM2MClientToken, getUser } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { assertScheduleLocationActorBookable } from './helpers';
 
@@ -385,7 +385,10 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
       }
       // Pull the group HS and its Locations (for membership + inactive
       // filtering) in one search.
-      const [groupBundle, actorRole] = await Promise.all([
+      const throwActorRoleNotFound: () => never = () => {
+        throw INVALID_INPUT_ERROR(`Schedule actor PractitionerRole not found: ${actorId}`);
+      };
+      const [groupBundleResult, actorRoleResult] = await Promise.allSettled([
         oystehr.fhir
           .search<HealthcareService | Location>({
             resourceType: 'HealthcareService',
@@ -398,10 +401,10 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
         actorType === 'PractitionerRole'
           ? oystehr.fhir
               .get<PractitionerRole>({ resourceType: 'PractitionerRole', id: actorId })
-              .then((role): PractitionerRole | undefined => role)
-              .catch(() => undefined)
-          : Promise.resolve(undefined),
+              .catch(throwActorRoleNotFound)
+          : undefined,
       ]);
+      const groupBundle = settledValueOrThrow(groupBundleResult);
       const group = groupBundle.find(
         (r): r is HealthcareService => r.resourceType === 'HealthcareService' && r.id === bookedViaGroupId
       );
@@ -432,9 +435,8 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
         // PR-actored: defer to the membership walker so back-ref, location-
         // overlap, and all-locations widening all resolve consistently with
         // how slot-vending decides membership.
-        if (!actorRole) {
-          throw INVALID_INPUT_ERROR(`Schedule actor PractitionerRole not found: ${actorId}`);
-        }
+        const actorRole = settledValueOrThrow(actorRoleResult);
+        if (!actorRole) throwActorRoleNotFound();
         const allLocationsFlag = getGroupAllLocations(group) === true;
         if (!isPractitionerRoleMemberOfGroup({ role: actorRole, group, allLocationsFlag, inactiveLocationIds })) {
           throw INVALID_INPUT_ERROR(
@@ -486,10 +488,8 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
     validateBookedViaGroup(),
     resolveFlowCanonical(),
   ]);
-  if (atLocationCheck.status === 'rejected') throw atLocationCheck.reason;
-  if (bookedViaGroupCheck.status === 'rejected') throw bookedViaGroupCheck.reason;
-  const shouldStampAtLocation = atLocationCheck.value;
-  const shouldStampBookedViaGroup = bookedViaGroupCheck.value;
+  const shouldStampAtLocation = settledValueOrThrow(atLocationCheck);
+  const shouldStampBookedViaGroup = settledValueOrThrow(bookedViaGroupCheck);
 
   // setZone: true preserves the timezone from the input ISO string instead of converting to system timezone
   // This prevents DST offset issues when the system timezone differs from the intended timezone
@@ -526,8 +526,7 @@ const complexValidation = async (input: BasicInput, oystehr: Oystehr): Promise<E
     extension.push(makeBookingOriginExtensionEntry(originalBookingUrl));
   }
 
-  if (flowCanonicalCheck.status === 'rejected') throw flowCanonicalCheck.reason;
-  const flowCanonical = flowCanonicalCheck.value;
+  const flowCanonical = settledValueOrThrow(flowCanonicalCheck);
 
   const winningQuestionnaireCanonical = flowCanonical ?? questionnaireCanonical;
 

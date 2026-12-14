@@ -32,6 +32,7 @@ import { useExcusePresignedFiles } from 'src/shared/hooks/useExcusePresignedFile
 import { formatList } from 'src/shared/utils/formatList';
 import { SCHOOL_NOTE_CODE, WORK_NOTE_CODE } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { isReferralOpen } from 'utils/lib/types/api/referrals/referrals.types';
+import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { useProgressNoteSigning } from '../../hooks/useProgressNoteSigning';
 import { useVisitNote } from '../../hooks/useVisitNote';
 import { useAppointmentData } from '../../stores/appointment/appointment.store';
@@ -326,10 +327,7 @@ export const DischargeDialog: FC<DischargeDialogProps> = ({ onClose, encounterId
       }
 
       const printResults = await Promise.allSettled(printPromises);
-      const failedPrint = printResults.find((result) => result.status === 'rejected');
-      if (failedPrint) {
-        throw failedPrint.reason;
-      }
+      throwIfAnyRejected(printResults);
 
       if (!completedSteps.current.discharged) {
         await handleDischarge(encounterId, oystehrZambda);

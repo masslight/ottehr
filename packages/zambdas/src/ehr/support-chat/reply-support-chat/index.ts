@@ -4,11 +4,11 @@ import { DateTime } from 'luxon';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { ReplySupportChatInputSchema } from 'utils/lib/types/api/support-chat.types';
 import { INVALID_INPUT_ERROR, NOT_AUTHORIZED } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { practitionerRefForUser } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { notifyPatient } from '../../../shared/support-chat/notify-patient';
 import { getTaskPatientId } from '../../../shared/support-chat/request-task';
 import {

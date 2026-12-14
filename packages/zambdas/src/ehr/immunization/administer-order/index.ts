@@ -32,11 +32,11 @@ import {
   ImmunizationEmergencyContact,
 } from 'utils/lib/types/data/immunization/types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../../shared/helpers';
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import {
   CONTAINED_EMERGENCY_CONTACT_ID,
@@ -58,8 +58,26 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
   const userToken = input.headers.Authorization.replace('Bearer ', '');
+  const validatedInput = await complexValidation(oystehr, validatedParameters, userToken);
+  const response = await administerImmunizationOrder(oystehr, validatedParameters, validatedInput);
+  return {
+    statusCode: 200,
+    body: JSON.stringify(response),
+  };
+});
+
+export interface AdministerImmunizationOrderValidationOutput {
+  userPractitioner: Practitioner;
+  medicationAdministration: MedicationAdministration;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  input: AdministerImmunizationOrderRequest & Pick<ZambdaInput, 'secrets'>,
+  userToken: string
+): Promise<AdministerImmunizationOrderValidationOutput> {
   const [userPractitionerResult, medicationAdministrationResult] = await Promise.allSettled([
-    getMyPractitionerId(userToken, validatedParameters.secrets).then((userPractitionerId) =>
+    getMyPractitionerId(userToken, input.secrets).then((userPractitionerId) =>
       oystehr.fhir.get<Practitioner>({
         resourceType: 'Practitioner',
         id: userPractitionerId,
@@ -67,36 +85,21 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     ),
     oystehr.fhir.get<MedicationAdministration>({
       resourceType: 'MedicationAdministration',
-      id: validatedParameters.orderId,
+      id: input.orderId,
     }),
   ]);
-  const userPractitioner = settledValueOrThrow(userPractitionerResult);
-  const medicationAdministration = settledValueOrThrow(medicationAdministrationResult);
-  const response = await administerImmunizationOrder(
-    oystehr,
-    validatedParameters,
-    userPractitioner,
-    medicationAdministration
-  );
   return {
-    statusCode: 200,
-    body: JSON.stringify(response),
+    userPractitioner: settledValueOrThrow(userPractitionerResult),
+    medicationAdministration: settledValueOrThrow(medicationAdministrationResult),
   };
-});
+}
 
 export async function administerImmunizationOrder(
   oystehr: Oystehr,
   input: AdministerImmunizationOrderRequest,
-  userPractitioner: Practitioner,
-  prefetchedMedicationAdministration?: MedicationAdministration
+  { userPractitioner, medicationAdministration }: AdministerImmunizationOrderValidationOutput
 ): Promise<CreateUpdateImmunizationOrderResponse> {
-  const { orderId, type, reason, details, administrationDetails } = input;
-  const medicationAdministration =
-    prefetchedMedicationAdministration ??
-    (await oystehr.fhir.get<MedicationAdministration>({
-      resourceType: 'MedicationAdministration',
-      id: orderId,
-    }));
+  const { type, reason, details, administrationDetails } = input;
 
   const allowedStatuses = ['in-progress', 'completed', 'on-hold', 'not-done'];
   if (!allowedStatuses.includes(medicationAdministration.status)) {

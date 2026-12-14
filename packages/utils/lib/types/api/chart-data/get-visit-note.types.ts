@@ -30,6 +30,10 @@ export interface VisitNoteResponse {
   exam: ExamSectionData;
   assessment: AssessmentSectionData;
   plan: PlanSectionData;
+  /**
+   * The note types the visit note shows, scoped per type like the notes section: the history-style types include
+   * earlier visits' notes, which the note itself leaves out (thisVisitNotes).
+   */
   notes: NotesSectionData;
   aiChat: AiChatSectionData;
   vitalsObservations: VitalsObservationDTO[];

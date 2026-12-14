@@ -15,12 +15,12 @@ import {
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { SaveRadiologyReportZambdaOutput } from 'utils/lib/types/api/radiology';
 import { RADIOLOGY_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { resolveCallerPractitionerRef } from '../../../shared/practitioners';
 import { savePerformedBy } from '../../../shared/radiology';
 import { wrapHandler } from '../../../shared/sentry';
-import { settledValueOrThrow } from '../../../shared/settled';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateICD10Codes } from '../create-order/validation';
 import { extractDiagnosticsFromAdvaPACSErrorBody } from '../shared';
@@ -77,7 +77,8 @@ async function performEffect(
   console.debug('Service request fetched successfully');
 
   console.group('Validating the order accepts a preliminary report');
-  validateOrderAcceptsPreliminaryReport(serviceRequest, existingReportsResult);
+  validateOrderAcceptsPreliminaryReport(serviceRequest);
+  validateNoReportSavedYet(settledValueOrThrow(existingReportsResult));
   console.groupEnd();
 
   // Record who performed the study before writing the report; a report failure downstream then leaves the
@@ -110,7 +111,7 @@ async function performEffect(
         Array.isArray(serviceRequest.reasonCode) && serviceRequest.reasonCode.length > 0
       )
     : undefined;
-  console.group('Updating service request diagnosis in Oystehr');
+  console.group('Fetching service request from AdvaPACS');
   const [reasonCodePatchResult, advaPacsServiceRequestResult] = await Promise.allSettled([
     reasonCodeOperation
       ? oystehr.fhir.patch({
@@ -123,10 +124,9 @@ async function performEffect(
     fetchServiceRequestFromAdvaPACS(accessionNumber, secrets),
   ]);
   settledValueOrThrow(reasonCodePatchResult);
-  console.groupEnd();
   if (reasonCodeOperation) console.debug('Service request diagnosis updated successfully');
-
   const advaPacsServiceRequest = settledValueOrThrow(advaPacsServiceRequestResult);
+  console.groupEnd();
   console.debug('AdvaPACS service request fetched successfully');
 
   // Create a DiagnosticReport in AdvaPACS with the preliminary report
@@ -149,7 +149,7 @@ async function performEffect(
   if (markAsFinal) {
     console.group('Marking the preliminary report as final');
     try {
-      await finalizeRadiologyReport(serviceRequestId, preliminaryReport, async () => author, oystehr);
+      await finalizeRadiologyReport(serviceRequestId, preliminaryReport, author, oystehr);
     } catch (error) {
       console.error('Failed to mark the preliminary report as final', error);
       throw RADIOLOGY_ERROR(
@@ -193,10 +193,7 @@ export const buildReasonCodeOperation = (
  * In-house, performed, not yet reported — checked here because the performer patch below runs before AdvaPACS
  * gets a chance to reject a duplicate report, and would rewrite an already-locked `performer`.
  */
-const validateOrderAcceptsPreliminaryReport = (
-  serviceRequest: ServiceRequest,
-  existingReportsResult: PromiseSettledResult<DiagnosticReport4B[]>
-): void => {
+const validateOrderAcceptsPreliminaryReport = (serviceRequest: ServiceRequest): void => {
   const isExternal = !!getExtension(serviceRequest, FHIR_EXTENSION.ServiceRequest.externalRadiologyOrder.url)
     ?.valueBoolean;
   if (isExternal) {
@@ -207,8 +204,9 @@ const validateOrderAcceptsPreliminaryReport = (
   if (serviceRequest.status !== 'completed') {
     throw RADIOLOGY_ERROR('This study has not been performed yet, a preliminary report cannot be saved.');
   }
+};
 
-  const existingReports = settledValueOrThrow(existingReportsResult);
+const validateNoReportSavedYet = (existingReports: DiagnosticReport4B[]): void => {
   if (existingReports.length > 0) {
     throw RADIOLOGY_ERROR('This report has already been saved, please refresh the page.');
   }
