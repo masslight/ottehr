@@ -145,8 +145,8 @@ type PrimaryCoverageNeed = 'planType' | 'subscriber';
 
 // Per lookup: what each filter asks it for (`need`), and what it hands the filters' checks (`data`).
 interface ClaimLookupTypes {
-  // The searchable names (lowercased) of each provider or facility reference.
-  referenceNames: { need: ClaimNamedReferenceField; data: Map<string, string[]> };
+  // How each provider or facility reference matches a typed name (see referenceNameMatcher).
+  referenceNames: { need: ClaimNamedReferenceField; data: Map<string, NameMatcher> };
   // The claim's primary coverage, and (when a filter needs it) the coverage's subscriber.
   primaryCoverage: {
     need: PrimaryCoverageNeed;
@@ -433,31 +433,79 @@ const conditionNames = (condition: ClaimSelectionCondition): string[] => [
   ...new Set(condition.values.map((value) => value.label.trim()).filter(Boolean)),
 ];
 
-// One search per resource type the reference may point at, each matching any of the names on the
-// referenced copy (FHIR string search: a name or name part starting with it, case ignored).
-const namedReferenceAlternatives = (field: ClaimNamedReferenceField, names: string[]): ClaimSearchParam[][] =>
-  NAMED_REFERENCE_TYPES[field].map((resourceType) => [
-    param(`${NAMED_REFERENCE_SEARCH_PARAMS[field]}:${resourceType}.name`, names.map(escapeSearchValue).join(',')),
-  ]);
+// Whether a provider or facility answers to a typed name.
+type NameMatcher = (typed: string) => boolean;
 
-// The strings a FHIR `name` search matches on a Practitioner, Organization or Location, lowercased.
-function searchableNames(resource: FhirResource): string[] {
-  const strings: (string | undefined)[] = [];
+// The words of a typed or written name, lowercased: "Smith, John" is ["smith", "john"].
+const nameWords = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+
+// A person's name, given in parts (family, given names, ...): every typed word starts one of the
+// parts, case ignored, in any order, so "Smith, John", "John Smith" and "jo smi" all match John Smith.
+// This is what the search does with one `name` param per word (see namedReferenceAlternatives).
+const personNameMatcher =
+  (parts: string[]): NameMatcher =>
+  (typed) => {
+    const lowered = parts.map((part) => part.toLowerCase());
+    const words = nameWords(typed);
+    return words.length > 0 && words.every((word) => lowered.some((part) => part.startsWith(word)));
+  };
+
+// An organization's or a place's name, one string: it starts with the typed name, case ignored, as
+// the FHIR search does ("Midtown" matches "Midtown Clinic", "Clinic" doesn't).
+const wholeNameMatcher =
+  (names: string[]): NameMatcher =>
+  (typed) => {
+    const wanted = typed.trim().toLowerCase();
+    return !!wanted && names.some((name) => name.toLowerCase().startsWith(wanted));
+  };
+
+const noNameMatches: NameMatcher = () => false;
+
+// How a Practitioner, Organization or Location matches a typed name.
+function referenceNameMatcher(resource: FhirResource): NameMatcher {
+  const present = (values: (string | undefined)[]): string[] =>
+    values.flatMap((value) => (value?.trim() ? [value.trim()] : []));
   if (resource.resourceType === 'Practitioner') {
-    (resource.name ?? []).forEach((name) =>
-      strings.push(name.text, name.family, ...(name.given ?? []), ...(name.prefix ?? []), ...(name.suffix ?? []))
+    return personNameMatcher(
+      present(
+        (resource.name ?? []).flatMap((name) => [
+          name.text,
+          name.family,
+          ...(name.given ?? []),
+          ...(name.prefix ?? []),
+          ...(name.suffix ?? []),
+        ])
+      )
     );
-  } else if (resource.resourceType === 'Organization' || resource.resourceType === 'Location') {
-    strings.push(resource.name, ...(resource.alias ?? []));
   }
-  return strings.flatMap((value) => (value?.trim() ? [value.trim().toLowerCase()] : []));
+  if (resource.resourceType === 'Organization' || resource.resourceType === 'Location') {
+    return wholeNameMatcher(present([resource.name, ...(resource.alias ?? [])]));
+  }
+  return noNameMatches;
 }
 
-// As the FHIR search does it: one of the names starts with the typed name, case ignored.
-const nameMatches = (names: string[], typed: string): boolean => {
-  const wanted = typed.trim().toLowerCase();
-  return names.some((name) => name.startsWith(wanted));
-};
+// The searches for the claims whose reference has one of the names, one or more per resource type
+// the reference may point at (their matches are merged). A Practitioner's name is searched a word at
+// a time, ANDed, so each typed name of several words takes a search of its own; the one-word names
+// share one. An Organization's or a Location's name is searched whole.
+function namedReferenceAlternatives(field: ClaimNamedReferenceField, names: string[]): ClaimSearchParam[][] {
+  return NAMED_REFERENCE_TYPES[field].flatMap((resourceType) => {
+    const chain = `${NAMED_REFERENCE_SEARCH_PARAMS[field]}:${resourceType}.name`;
+    if (resourceType !== 'Practitioner') return [[param(chain, names.map(escapeSearchValue).join(','))]];
+    const wordsOfNames = names.map(nameWords).filter((words) => words.length > 0);
+    const oneWord = wordsOfNames.filter((words) => words.length === 1).map(([word]) => word);
+    return [
+      ...(oneWord.length ? [[param(chain, oneWord.map(escapeSearchValue).join(','))]] : []),
+      ...wordsOfNames
+        .filter((words) => words.length > 1)
+        .map((words) => words.map((word) => param(chain, escapeSearchValue(word)))),
+    ];
+  });
+}
 
 // ---------------------------------------------------------------------------------------------------
 // How each field is applied
@@ -520,7 +568,8 @@ const patientFilter: ConditionCompiler<ClaimSelectionCondition> = async (conditi
   };
 };
 
-// A provider or facility matches by the name on the working copy the claim points at. Including is a
+// A provider or facility matches by the name on the working copy the claim points at (a person's by
+// every typed word, an organization's or place's whole; see referenceNameMatcher). Including is a
 // FHIR search, except for the rendering provider: `care-team` matches any care team member, so the
 // rendering one is then checked in memory. Excluding is in memory (FHIR has no :not on a chain).
 const namedReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
@@ -532,10 +581,10 @@ const namedReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = (condit
     lookup: 'referenceNames',
     need: field,
     elements: [NAMED_REFERENCE_ELEMENTS[field]],
-    matches: (claim, namesByReference) => {
+    matches: (claim, matcherByReference) => {
       const reference = namedReferenceOf[field](claim);
-      const have = reference ? namesByReference.get(reference) ?? [] : [];
-      const matched = names.some((name) => nameMatches(have, name));
+      const matcher = (reference && matcherByReference.get(reference)) || noNameMatches;
+      const matched = names.some(matcher);
       return included ? matched : !matched;
     },
   };
@@ -546,16 +595,13 @@ const namedReferenceFilter: ConditionCompiler<ClaimSelectionCondition> = (condit
   };
 };
 
-// The names a service line's ordering provider goes by: the name written on the claim with it (the
-// reference's display, "Family, Given Middle", set for referenced and manually entered providers
-// alike), whole and in its parts, lowercased.
-function orderingProviderNames(line: ClaimItem): string[] {
-  const display = line.extension
-    ?.find((ext) => ext.url === EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER)
-    ?.valueReference?.display?.trim()
-    .toLowerCase();
-  if (!display) return [];
-  return [display, ...display.split(/[\s,]+/).filter(Boolean)];
+// How a service line's ordering provider matches a typed name: by the name written on the claim with
+// it (the reference's display, "Family, Given Middle", set for referenced and manually entered
+// providers alike), as a person's name.
+function orderingProviderMatcher(line: ClaimItem): NameMatcher {
+  const display = line.extension?.find((ext) => ext.url === EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER)?.valueReference
+    ?.display;
+  return display ? personNameMatcher(nameWords(display)) : noNameMatches;
 }
 
 // An ordering provider matches by name, as the other providers do. "Any of" holds on one line, with
@@ -563,7 +609,7 @@ function orderingProviderNames(line: ClaimItem): string[] {
 // line's ordering provider has any of the names.
 const orderingProviderFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
   const names = conditionNames(condition);
-  const lineHas = (line: ClaimItem, name: string): boolean => nameMatches(orderingProviderNames(line), name);
+  const lineHas = (line: ClaimItem, name: string): boolean => orderingProviderMatcher(line)(name);
   if (condition.op === 'anyOf') {
     return { inMemory: { kind: 'line', matches: (line) => names.some((name) => lineHas(line, name)) } };
   }
@@ -944,10 +990,10 @@ const REFERENCE_READ_CHUNK_SIZE = 100;
 const REFERENCE_READ_CONCURRENCY = 4;
 
 /**
- * For each reference ("Practitioner/abc"), the names a FHIR name search would match on the resource
- * it points at, lowercased (see searchableNames). A reference that can't be read has none.
+ * For each reference ("Practitioner/abc"), how the resource it points at matches a typed name (see
+ * referenceNameMatcher). A reference that can't be read matches none.
  */
-export async function resolveReferenceNames(oystehr: Oystehr, references: string[]): Promise<Map<string, string[]>> {
+export async function resolveReferenceNames(oystehr: Oystehr, references: string[]): Promise<Map<string, NameMatcher>> {
   const idsByType = new Map<string, Set<string>>();
   references.forEach((reference) => {
     const [type, id] = reference.split('/');
@@ -978,10 +1024,10 @@ export async function resolveReferenceNames(oystehr: Oystehr, references: string
     )
   ).flat();
 
-  const namesByReference = new Map(
-    resources.map((resource) => [`${resource.resourceType}/${resource.id}`, searchableNames(resource)])
+  const matcherByReference = new Map(
+    resources.map((resource) => [`${resource.resourceType}/${resource.id}`, referenceNameMatcher(resource)])
   );
-  return new Map(references.map((reference) => [reference, namesByReference.get(reference) ?? []]));
+  return new Map(references.map((reference) => [reference, matcherByReference.get(reference) ?? noNameMatches]));
 }
 
 async function fetchClaimPaymentAmounts(oystehr: Oystehr, claims: Claim[]): Promise<Map<string, PaymentAmounts>> {

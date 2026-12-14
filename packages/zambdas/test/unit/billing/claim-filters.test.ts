@@ -275,20 +275,36 @@ describe('compileClaimFilters: provider and facility names', () => {
 
   it('searches a billing provider by name, as a Practitioner and as an Organization, with no lookup', async () => {
     const compiled = await compile([
-      { field: 'billingProvider', op: 'anyOf', values: [named('Smith'), named('Acme Medical')] },
+      { field: 'billingProvider', op: 'anyOf', values: [named('Smith'), named('Lee'), named('Acme Medical')] },
     ]);
 
     const branches = claimSearchBranches(compiled);
-    expect(branches).toHaveLength(2);
     expect(branches.map((branch) => branch.filter((p) => p.name.startsWith('provider:')))).toEqual([
-      [{ name: 'provider:Practitioner.name', value: 'Smith,Acme Medical' }],
-      [{ name: 'provider:Organization.name', value: 'Smith,Acme Medical' }],
+      // A Practitioner's name a word at a time: the one-word names share a search, each longer one
+      // takes its own, its words ANDed.
+      [{ name: 'provider:Practitioner.name', value: 'smith,lee' }],
+      [
+        { name: 'provider:Practitioner.name', value: 'acme' },
+        { name: 'provider:Practitioner.name', value: 'medical' },
+      ],
+      // An Organization's name whole.
+      [{ name: 'provider:Organization.name', value: 'Smith,Lee,Acme Medical' }],
     ]);
-    // Both branches keep the sort.
+    // Every branch keeps the sort.
     branches.forEach((branch) => expect(branch[0]).toEqual({ name: '_sort', value: '-_lastUpdated' }));
     // The searches' matches are merged, but nothing more is read for them.
     expect(compiled.lookups).toEqual([]);
     expect(compiled.claimMatchers).toEqual([]);
+  });
+
+  it('splits a typed person name into words, whatever the order or punctuation', async () => {
+    const searched = async (label: string): Promise<string[][]> =>
+      claimSearchBranches(await compile([{ field: 'billingProvider', op: 'anyOf', values: [named(label)] }]))
+        .filter((branch) => branch.some((p) => p.name === 'provider:Practitioner.name'))
+        .map((branch) => paramsNamed(branch, 'provider:Practitioner.name'));
+
+    expect(await searched('Smith, John')).toEqual([['smith', 'john']]);
+    expect(await searched('  John   Smith ')).toEqual([['john', 'smith']]);
   });
 
   it('searches a facility by its Location name', async () => {
@@ -312,7 +328,7 @@ describe('compileClaimFilters: provider and facility names', () => {
     expect(
       claimSearchBranches(compiled).map((branch) => branch.filter((p) => p.name.startsWith('care-team:')))
     ).toEqual([
-      [{ name: 'care-team:Practitioner.name', value: 'Smith' }],
+      [{ name: 'care-team:Practitioner.name', value: 'smith' }],
       [{ name: 'care-team:Organization.name', value: 'Smith' }],
     ]);
     expect(compiled.lookups.map((filter) => filter.lookup)).toEqual(['referenceNames']);
@@ -530,6 +546,8 @@ describe('compileClaimFilters: conditions matched over the claim', () => {
     // A name part, the whole name as written, or a manually entered provider; an id is ignored.
     expect(await matches([ordering('anyOf', 'mar')], subject)).toBe(true);
     expect(await matches([ordering('anyOf', 'Smith, Ann')], subject)).toBe(true);
+    expect(await matches([ordering('anyOf', 'ann smith')], subject)).toBe(true);
+    expect(await matches([ordering('anyOf', 'Ann Lee')], subject)).toBe(false);
     expect(await matches([ordering('anyOf', 'LEE')], subject)).toBe(true);
     expect(await matches([ordering('anyOf', 'Jones')], subject)).toBe(false);
     expect(
@@ -619,6 +637,34 @@ describe('applyInMemoryClaimFilters', () => {
         expect.arrayContaining([{ name: '_elements', value: 'id,name,alias' }]),
       ])
     );
+  });
+
+  it("matches a person's name by every typed word, an organization's by its start", async () => {
+    const search = vi.fn(async ({ resourceType }: { resourceType: string; params: unknown[] }) =>
+      bundleOf(
+        (resourceType === 'Practitioner'
+          ? [{ resourceType, id: 'doc', name: [{ family: 'Smith', given: ['John', 'Paul'], prefix: ['Dr.'] }] }]
+          : [{ resourceType, id: 'org', name: 'Midtown Clinic', alias: ['MTC'] }]) as FhirResource[]
+      )
+    );
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
+    const claims = [
+      claim('by-doc', { provider: { reference: 'Practitioner/doc' } }),
+      claim('by-org', { provider: { reference: 'Organization/org' } }),
+    ];
+    const excluded = async (label: string): Promise<string[]> => {
+      const compiled = await compile([{ field: 'billingProvider', op: 'noneOf', values: [{ label }] }], oystehr);
+      const { claims: kept } = await applyInMemoryClaimFilters({ oystehr, claims, compiled });
+      return claims.filter((c) => !kept.includes(c)).map((c) => c.id as string);
+    };
+
+    expect(await excluded('Smith, John')).toEqual(['by-doc']);
+    expect(await excluded('john smith')).toEqual(['by-doc']);
+    expect(await excluded('Dr. Jo Pa Smi')).toEqual(['by-doc']);
+    expect(await excluded('Smith Jane')).toEqual([]);
+    expect(await excluded('Midtown Cl')).toEqual(['by-org']);
+    expect(await excluded('mtc')).toEqual(['by-org']);
+    expect(await excluded('Clinic')).toEqual([]);
   });
 
   it('excludes plan types, keeping claims without a coverage', async () => {
