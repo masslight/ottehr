@@ -869,6 +869,7 @@ interface AggSection {
   contextCharted: number;
   unvoicedGold: number;
   unvoicedMatched: number;
+  notedMatched: number;
   precision: number | null;
   recall: number | null;
 }
@@ -999,6 +1000,7 @@ function aggregateChart(scores: CaseScore[]): AggChart {
       unvoicedGold,
       unvoicedMatched,
       precision: !sharedPool && precDenom > 0 ? matched / precDenom : null,
+      notedMatched: noted,
       recall: gold > 0 ? (matched + noted) / gold : null,
     };
   }
@@ -1371,6 +1373,23 @@ function runSelfTest(): void {
     check('A meds contextCharted', f.medsCombined.contextCharted, 1);
     check('A meds combined precision', f.medsCombined.precision, 1);
     check('A contextCharted.labOrderDiagnoses', s.contextCharted.labOrderDiagnoses, 1);
+  }
+
+  // Fixture A2 — a prescription kept as an eRx provider note counts for recall, never for the shared pool.
+  {
+    const gold = emptyGold();
+    gold.medications.prescribed = [{ name: 'Amoxicillin 875 MG Oral Tablet' }, { name: 'Insulin glargine' }];
+    const st = emptySimState();
+    st.medications = [{ display: 'Lisinopril 10 mg tablet' }];
+    st.providerNotes = ['Prescribe amoxicillin 875 mg BID x 10 days via eRx.', 'Prescribe insulin lispro via eRx.'];
+    const f = scoreCase('fixtureA2', gold, st);
+    check('A2 meds noted', f.medsPrescribed.notedMatched, 1);
+    check('A2 meds prescribed matched (pool only)', f.medsPrescribed.matched, 0);
+    check('A2 meds prescribed recall', f.medsPrescribed.recall, 0.5);
+    check('A2 meds combined matched', f.medsCombined.matched, 0);
+    const agg = aggregateScores([f]);
+    check('A2 agg noted', agg.sections.medsPrescribed.notedMatched, 1);
+    check('A2 agg recall', agg.sections.medsPrescribed.recall, 0.5);
   }
 
   // Fixture B — exam: a field charted twice counts once on both sides, so recall stays within 1.
