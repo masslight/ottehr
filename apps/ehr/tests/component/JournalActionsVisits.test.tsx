@@ -152,6 +152,26 @@ describe('journal row actions and the row visits', () => {
     expect(handlers.onAddendum).toHaveBeenCalledWith(recentRow, last);
   });
 
+  it('adds the addendum to the visit Progress Note opens when to-dos are on several visits', () => {
+    const older = visit('older', { start: '2026-11-03T14:00:00Z', status: 'completed' });
+    const newer = visit('newer', { start: '2026-11-08T14:00:00Z', status: 'completed' });
+    const today = visit('today', { status: 'discharged' });
+    const recentRow: JournalRow = { patient, visits: [newer, older], items: [todo('enc-newer'), todo('enc-older')] };
+    handlers.onAddendum.mockClear();
+    byKey(actions('rc', recentRow), 'addendum')?.onClick?.();
+    expect(handlers.onAddendum).toHaveBeenCalledWith(recentRow, newer);
+    const todayRow: JournalRow = {
+      patient,
+      visit: today,
+      visits: [today, older],
+      items: [todo('enc-today'), todo('enc-older')],
+    };
+    handlers.onAddendum.mockClear();
+    byKey(actions('td', todayRow), 'addendum')?.onClick?.();
+    expect(handlers.onAddendum).toHaveBeenCalledWith(todayRow, today);
+    expect(handlers.onSelect).not.toHaveBeenCalled();
+  });
+
   it("gives a clinician's virtual Ready row Start Intake, as the tracking board does; the provider's opens the chart", () => {
     const ready = visit('tm', { status: 'ready', isTelemed: true, hasProgressNote: false });
     const clinician = actions('cu', { patient, visit: ready, visits: [ready], items: [] }, 'clinician');

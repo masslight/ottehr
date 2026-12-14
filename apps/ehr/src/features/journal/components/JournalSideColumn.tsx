@@ -18,7 +18,7 @@ import {
   countTodayVisits,
   formatAge,
   formatSeenAgo,
-  getRowVisit,
+  getChartVisit,
   inProgressLabel,
   isFlaggedReason,
   isInProgress,
@@ -355,8 +355,8 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
       </>
     );
   } else {
-    // The visit the row's buttons act on, then every to-do, as on the row.
-    const visit = getRowVisit(selected);
+    // The visit Progress Note opens (on Today, today's visit), then every to-do, as on the row.
+    const visit = getChartVisit(selected);
     if (section !== 'td' && row.lastSeen) {
       meta = `Seen ${formatSeenAgo(row.lastSeen, now)} ago`;
     }
