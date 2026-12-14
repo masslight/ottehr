@@ -9,6 +9,7 @@ import {
 } from 'utils/lib/fhir/radiology';
 import { Secrets } from 'utils/lib/secrets';
 import { SendForFinalReadZambdaOutput } from 'utils/lib/types/api/radiology';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { resolveCallerPractitionerRef } from '../../../shared/practitioners';
@@ -54,10 +55,15 @@ async function performEffect(
 
   // Get the existing service request from Oystehr
   console.group('Fetching service request from Oystehr');
-  const serviceRequest: ServiceRequest = await oystehr.fhir.get({
-    resourceType: 'ServiceRequest',
-    id: serviceRequestId,
-  });
+  const [serviceRequestResult, sentByResult] = await Promise.allSettled([
+    oystehr.fhir.get<ServiceRequest>({
+      resourceType: 'ServiceRequest',
+      id: serviceRequestId,
+    }),
+    // Who sent it, recorded alongside when — the "pending final" history row's own performer.
+    resolveCallerPractitionerRef(validatedInput.callerAccessToken, secrets, oystehr),
+  ]);
+  const serviceRequest = settledValueOrThrow(serviceRequestResult);
   console.groupEnd();
   console.debug('Service request fetched successfully');
 
@@ -79,8 +85,7 @@ async function performEffect(
     throw new Error('Service request has already been sent for final read');
   }
 
-  // Who sent it, recorded alongside when — the "pending final" history row's own performer.
-  const sentBy = await resolveCallerPractitionerRef(validatedInput.callerAccessToken, secrets, oystehr);
+  const sentBy = settledValueOrThrow(sentByResult);
 
   // Built explicitly rather than through getPatchOperationToUpdateExtension: that helper mutates the
   // resource's extension array in place, so two calls against one resource alias each other's output.

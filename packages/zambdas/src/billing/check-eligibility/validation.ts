@@ -4,6 +4,7 @@ import { DateTime } from 'luxon';
 import { CheckEligibilityInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingCoverageOption, ClaimCoverageType } from 'utils/lib/types/data/billing/billing.types';
 import { BILLING_PROVIDER_RESOURCE_NOT_FOUND, FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { ValidatedZambdaInput } from '../../shared/validation';
 import { getPatientCoverages } from '../get-patient-coverages';
 import { getAllBillingProviders, isDefaultBillingProvider } from '../shared';
@@ -25,10 +26,8 @@ export const complexValidation = async (
     resolveBillingProviderReference(billingProviderRef, oystehr),
     getPatientCoverages(oystehr, { patientId, secrets: input.secrets }),
   ]);
-  if (billingProviderResult.status === 'rejected') throw billingProviderResult.reason;
-  const billingProvider = billingProviderResult.value;
-  if (coverageResourcesResult.status === 'rejected') throw coverageResourcesResult.reason;
-  const coverageResources = coverageResourcesResult.value;
+  const billingProvider = settledValueOrThrow(billingProviderResult);
+  const coverageResources = settledValueOrThrow(coverageResourcesResult);
   const coverageToUse = getCoverageToUse(coverageType, coverageResources.coverages);
   if (!coverageToUse) {
     throw FHIR_RESOURCE_NOT_FOUND('Coverage');

@@ -6,6 +6,7 @@ import { parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
 import { findOrgMatchingReference, getPayerUrl, isCustomInsuranceOrgReferenceUrl } from 'utils/lib/helpers/helpers';
 import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
 import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 
 interface InsuranceIds {
   primary: string;
@@ -16,12 +17,12 @@ export const getInsurancePlansAndOrgs = async (
   planIds: InsuranceIds,
   oystehrClient: Oystehr
 ): Promise<Organization[]> => {
-  const orgs = [
-    await oystehrClient.rcm.getPayer({ id: planIds.primary }),
-    ...(planIds.secondary ? [await oystehrClient.rcm.getPayer({ id: planIds.secondary })] : []),
-  ];
+  const results = await Promise.allSettled([
+    oystehrClient.rcm.getPayer({ id: planIds.primary }),
+    ...(planIds.secondary ? [oystehrClient.rcm.getPayer({ id: planIds.secondary })] : []),
+  ]);
 
-  return orgs;
+  return results.map(settledValueOrThrow);
 };
 
 export const parseEligibilityCheckResponsePromiseResult = async (
