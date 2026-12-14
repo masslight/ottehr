@@ -8,7 +8,7 @@ const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('getPresignedURL', () => {
-  // The SDK sends a Request; the second argument is only there when a signal is passed on.
+  // The SDK sends a Request and nothing else.
   const fetchMock = vi.fn(async (_request: Request, _init?: RequestInit) => json({ signedUrl: SIGNED_URL }));
 
   beforeEach(() => {
@@ -46,26 +46,6 @@ describe('getPresignedURL', () => {
     await getPresignedURL(url, 'token');
 
     expect(fetchMock.mock.calls[0][0].url).toBe(url);
-  });
-
-  it('passes the abort signal to the request, which also governs reading its response', async () => {
-    const controller = new AbortController();
-
-    await getPresignedURL(Z3_URL, 'token', 'download', controller.signal);
-
-    expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
-  });
-
-  it('fails as the abort when the request is aborted', async () => {
-    const controller = new AbortController();
-    fetchMock.mockImplementationOnce(async (_request, init) => {
-      controller.abort();
-      throw init?.signal?.reason;
-    });
-
-    await expect(getPresignedURL(Z3_URL, 'token', 'download', controller.signal)).rejects.toMatchObject({
-      name: 'AbortError',
-    });
   });
 
   it('fails with the URL when the project API refuses', async () => {

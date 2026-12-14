@@ -60,7 +60,7 @@ export function parseZ3Url(url: string): { projectApiUrl: string; object: Z3Obje
  * URL and a token rather than an Oystehr client. The token only goes to the project API of the URL, which
  * assertZ3Url has checked is Oystehr's.
  *
- * `fetchRequest` replaces how each request is sent, to pass an abort signal or to see the response.
+ * `fetchRequest` replaces how each request is sent, to see the response.
  */
 export function z3ForUrl(
   url: string,
@@ -75,20 +75,16 @@ export function z3ForUrl(
 export async function getPresignedURL(
   url: string,
   oystehrToken: string,
-  action: Z3GetPresignedUrlParams['action'] = 'download',
-  signal?: AbortSignal
+  action: Z3GetPresignedUrlParams['action'] = 'download'
 ): Promise<string> {
   console.log('getting presigned url');
 
-  // The signal also governs reading the response, as it does for a fetch it is passed to.
-  const { z3, object } = z3ForUrl(url, oystehrToken, signal && ((request) => fetch(request, { signal })));
+  const { z3, object } = z3ForUrl(url, oystehrToken);
 
   try {
     const { signedUrl } = await z3.getPresignedUrl({ ...object, action });
     return signedUrl;
   } catch {
-    // An aborted request fails as the abort it is, which is what its caller is waiting for.
-    if (signal?.aborted) throw signal.reason;
     throw new Error(`Failed to fetch presigned URL for ${url}`);
   }
 }
