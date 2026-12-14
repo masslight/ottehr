@@ -856,6 +856,12 @@ export function createMasterRecordPatchOperations(
   const guardianTelecomIntents: TelecomIntent[] = [];
   let isUseMissedInPatientName = false;
 
+  // When the patient ticked "I do not have a PCP", detail fields that survived upstream
+  // filtering (e.g. when the questionnaire's filterWhen isn't active) must still be dropped.
+  const pcpNoneTrue = flattenedPaperwork.some(
+    (item) => item.linkId === 'pcp-none' && item.answer?.[0]?.valueBoolean === true
+  );
+
   flattenedPaperwork.forEach((item) => {
     const value = extractValueFromItem(item);
 
@@ -869,7 +875,9 @@ export function createMasterRecordPatchOperations(
     }
 
     if (PCP_FIELDS.includes(item.linkId)) {
-      pcpItems.push(item);
+      if (!pcpNoneTrue) {
+        pcpItems.push(item);
+      }
       return;
     }
 
