@@ -30,7 +30,7 @@ import { getPractitionerMissingFields } from 'src/shared/utils/practitioner.help
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { safelyCaptureMessage } from 'utils/lib/frontend/sentry';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
-import { RoleType } from 'utils/lib/types/api/user.types';
+import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { dataTestIds } from '../../constants/data-test-ids';
 import { FEATURE_FLAGS } from '../../constants/feature-flags';
 import useEvolveUser from '../../hooks/useEvolveUser';
@@ -40,7 +40,7 @@ export const UserMenu: FC = () => {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   const [pendingReviewOpen, setPendingReviewOpen] = useState<boolean>(false);
   const user = useEvolveUser();
-  const showProviderNotifications = user?.hasRole([RoleType.Provider, RoleType.Clinician]);
+  const showNotifications = user?.hasRole(ALL_EHR_STAFF_ROLES);
   const userIsProvider = user?.hasRole([RoleType.Provider]);
 
   const practitioner = user?.profileResource;
@@ -111,7 +111,7 @@ export const UserMenu: FC = () => {
       <CommandPaletteSearchButton sx={{ mr: 2 }} />
       {FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED && <UnsolicitedResultsIcon />}
       {FEATURE_FLAGS.EMPLOYEE_CHAT_ENABLED && <EmployeeChatButton />}
-      {showProviderNotifications && <ProviderNotifications />}
+      {showNotifications && <ProviderNotifications />}
       <ListItem disablePadding sx={{ width: 'fit-content' }}>
         <ListItemButton onClick={(event: MouseEvent<HTMLElement>) => setAnchorElement(event.currentTarget)}>
           <ListItemAvatar sx={{ minWidth: 'auto', mr: { xs: '0', sm: 2 } }}>
