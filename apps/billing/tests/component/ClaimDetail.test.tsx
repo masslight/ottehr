@@ -286,6 +286,7 @@ describe('ClaimDetail — payer links', () => {
               updateResource={vi.fn()}
               showAddButton={false}
               onAdd={vi.fn()}
+              refetchClaim={vi.fn()}
             />
           </QueryClientProvider>
         </MemoryRouter>

@@ -2,8 +2,13 @@ import { FormFieldsDisplayItem, FormFieldsInputItem } from 'config-types/config/
 import { DateTime } from 'luxon';
 import { FieldError, RegisterOptions } from 'react-hook-form';
 import { evaluateFieldTriggers } from 'utils/lib/config-helpers/patient-record';
+import { ADDRESS_LINE_1_FIELDS } from 'utils/lib/helpers/paperwork/validation';
 import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
-import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
+import {
+  ADDRESS_LINE_1_MAX_LENGTH,
+  ADDRESS_LINE_1_TOO_LONG_MESSAGE,
+  REQUIRED_FIELD_ERROR_MESSAGE,
+} from 'utils/lib/validation/constants';
 import { ssnRegex, zipRegex } from 'utils/lib/validation/regex';
 
 type ValidationResolver = (values: any) => Promise<{ values: any; errors: Record<string, FieldError> }>;
@@ -36,6 +41,10 @@ export const generateFieldValidationRules = (
 
   if (isRequired) {
     rules.required = REQUIRED_FIELD_ERROR_MESSAGE;
+  }
+
+  if (ADDRESS_LINE_1_FIELDS.includes(item.key)) {
+    rules.maxLength = { value: ADDRESS_LINE_1_MAX_LENGTH, message: ADDRESS_LINE_1_TOO_LONG_MESSAGE };
   }
 
   if (item.dataType === 'ZIP') {
@@ -323,6 +332,14 @@ export const createDynamicValidationResolver = (options?: {
             type: 'pattern',
             message: (rules.pattern as any).message || 'Invalid format',
           };
+          continue;
+        }
+      }
+
+      if (rules.maxLength && typeof value === 'string') {
+        const { value: maxLength, message } = rules.maxLength as { value: number; message: string };
+        if (value.trim().length > maxLength) {
+          errors[fieldKey] = { type: 'maxLength', message };
           continue;
         }
       }

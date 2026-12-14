@@ -15,7 +15,7 @@ import {
   useSyncERXPatient,
 } from '../stores/appointment/appointment.queries';
 import { useAppointmentData } from '../stores/appointment/appointment.store';
-import { getErxPatientSyncErrorMessage } from '../utils/erxErrors';
+import { getErxPatientSyncErrorMessage, getErxPractitionerEnrollmentErrorMessage } from '../utils/erxErrors';
 import { ERXDialog } from './ERXDialog';
 export enum ERXStatus {
   INITIAL,
@@ -118,7 +118,7 @@ export const ERX: FC<{
   } = useEnrollPractitionerToERX({
     onError: (error) => {
       safelyCaptureException(error);
-      enqueueSnackbar('Enrolling practitioner to eRx failed', { variant: 'error' });
+      enqueueSnackbar(getErxPractitionerEnrollmentErrorMessage(error), { variant: 'error' });
       onStatusChanged(ERXStatus.ERROR);
     },
   });
