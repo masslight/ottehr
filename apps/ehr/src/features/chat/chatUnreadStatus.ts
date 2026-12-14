@@ -33,6 +33,18 @@ export const syncChatUnreadStatuses = (
   });
 };
 
+// A request already in flight may have been answered before the messages were marked read, so it is cancelled
+// rather than reused.
+export const recheckChatUnreadStatus = async (
+  queryClient: QueryClient,
+  patientId: string,
+  queryFn: () => Promise<GetChatUnreadStatusResponse>
+): Promise<GetChatUnreadStatusResponse> => {
+  const queryKey = chatUnreadStatusQueryKey(patientId);
+  await queryClient.cancelQueries({ queryKey });
+  return queryClient.fetchQuery({ queryKey, queryFn, staleTime: 0 });
+};
+
 export const clearChatUnreadStatus = (queryClient: QueryClient, patientId: string): void => {
   const queryKey = chatUnreadStatusQueryKey(patientId);
   void queryClient.cancelQueries({ queryKey });

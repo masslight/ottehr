@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import {
   chatUnreadStatusQueryKey,
   clearChatUnreadStatus,
+  recheckChatUnreadStatus,
   syncChatUnreadStatuses,
 } from 'src/features/chat/chatUnreadStatus';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,5 +59,21 @@ describe('shared chat unread status', () => {
     syncChatUnreadStatuses(queryClient, [row('p-1', true)], Date.now());
 
     expect(dotOf('p-1')).toBe(true);
+  });
+
+  it('re-checks with a new request instead of reusing one started before the messages were marked read', async () => {
+    vi.useRealTimers();
+    let answerStaleRequest: (value: { hasUnreadMessages: boolean }) => void = () => {};
+    const staleRequest = queryClient.fetchQuery({
+      queryKey: chatUnreadStatusQueryKey('p-1'),
+      queryFn: () => new Promise<{ hasUnreadMessages: boolean }>((resolve) => (answerStaleRequest = resolve)),
+    });
+    staleRequest.catch(() => undefined);
+
+    const recheck = recheckChatUnreadStatus(queryClient, 'p-1', async () => ({ hasUnreadMessages: false }));
+    answerStaleRequest({ hasUnreadMessages: true });
+
+    expect(await recheck).toEqual({ hasUnreadMessages: false });
+    expect(dotOf('p-1')).toBe(false);
   });
 });

@@ -4,7 +4,12 @@ import { useCallback } from 'react';
 import { GetChatUnreadStatusResponse } from 'utils/lib/types/api/chat-data.types';
 import { getChatUnreadStatus } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
-import { CHAT_UNREAD_STATUS_POLL_MS, chatUnreadStatusQueryKey, clearChatUnreadStatus } from './chatUnreadStatus';
+import {
+  CHAT_UNREAD_STATUS_POLL_MS,
+  chatUnreadStatusQueryKey,
+  clearChatUnreadStatus,
+  recheckChatUnreadStatus,
+} from './chatUnreadStatus';
 
 const fetchChatUnreadStatus =
   (oystehr: Oystehr | undefined, patientId: string | undefined) => (): Promise<GetChatUnreadStatusResponse> => {
@@ -29,6 +34,7 @@ export const usePolledChatUnreadStatus = (patientId: string | undefined, enabled
     queryKey: chatUnreadStatusQueryKey(patientId ?? ''),
     queryFn: fetchChatUnreadStatus(oystehrZambda, patientId),
     enabled: enabled && Boolean(oystehrZambda && patientId),
+    staleTime: CHAT_UNREAD_STATUS_POLL_MS,
     refetchInterval: CHAT_UNREAD_STATUS_POLL_MS,
     refetchIntervalInBackground: false,
   });
@@ -50,13 +56,9 @@ export const useChatReadCallbacks = (patientId: string | undefined): ChatReadCal
 
   const onReadStateSettled = useCallback(() => {
     if (!patientId || !oystehrZambda) return;
-    queryClient
-      .fetchQuery({
-        queryKey: chatUnreadStatusQueryKey(patientId),
-        queryFn: fetchChatUnreadStatus(oystehrZambda, patientId),
-        staleTime: 0,
-      })
-      .catch((error) => console.error('failed to re-check unread chat messages: ', error));
+    recheckChatUnreadStatus(queryClient, patientId, fetchChatUnreadStatus(oystehrZambda, patientId)).catch((error) =>
+      console.error('failed to re-check unread chat messages: ', error)
+    );
   }, [queryClient, oystehrZambda, patientId]);
 
   return { onMarkAllRead, onReadStateSettled };
