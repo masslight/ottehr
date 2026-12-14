@@ -1261,6 +1261,10 @@ export interface ClaimSearchPage {
   // How many claims match in all, and whether the scan limits left some out.
   total: number;
   incomplete: boolean;
+  // How far the page moved through the matches: the next page starts this far on. Usually the
+  // claims' count, but a scanned page counts the scanned matches it was cut from, claims deleted
+  // since the scan among them, so a page of deleted claims is passed rather than read as the end.
+  consumed: number;
 }
 
 interface ClaimSearch {
@@ -1292,10 +1296,11 @@ export async function searchClaims({
 /**
  * Every page of a claims list search, in an order an edit can't shift mid-walk, for a caller reading
  * all the matches (the CSV export). When the matches have to be scanned, they're scanned once and the
- * pages cut from the scan; otherwise each page is one server search. Stops at the last page, or at an
- * empty one (no matches, or claims deleted mid-walk). The empty page is yielded too: a capped scan
- * can find no matches among the claims it checked yet leave others unchecked, and its `incomplete`
- * must reach the caller.
+ * pages cut from the scan; otherwise each page is one server search. Stops at the last page, or at one
+ * that moves no further (no matches left). A scanned page whose claims were all deleted since the
+ * scan is empty but moves on, so the walk goes on past it. An empty page is yielded too: a capped
+ * scan can find no matches among the claims it checked yet leave others unchecked, and its
+ * `incomplete` must reach the caller.
  */
 export async function* walkClaims({
   pageSize,
@@ -1306,8 +1311,8 @@ export async function* walkClaims({
   for (;;) {
     const page = await search.page(offset, pageSize);
     yield page;
-    if (page.claims.length === 0) return;
-    offset += page.claims.length;
+    if (page.consumed === 0) return;
+    offset += page.consumed;
     if (offset >= page.total) return;
   }
 }
@@ -1342,11 +1347,9 @@ async function openClaimSearch(options: ClaimSearchOptions): Promise<ClaimSearch
       page: async (offset, count) => {
         scan ??= scanSorted();
         const { claims: matching, incomplete } = await scan;
-        const page = await fetchClaimsPageByIds({
-          oystehr,
-          claimIds: matching.slice(offset, offset + count).map((claim) => claim.id),
-        });
-        return { ...page, total: matching.length, incomplete };
+        const claimIds = matching.slice(offset, offset + count).map((claim) => claim.id);
+        const page = await fetchClaimsPageByIds({ oystehr, claimIds });
+        return { ...page, total: matching.length, incomplete, consumed: claimIds.length };
       },
     };
   }
@@ -1364,17 +1367,18 @@ async function openClaimSearch(options: ClaimSearchOptions): Promise<ClaimSearch
         ],
       });
       const entries = bundle.entry ?? [];
+      const claims = entries
+        .filter((entry) => entry.search?.mode !== 'include')
+        .map((entry) => entry.resource)
+        .filter(
+          (resource): resource is FhirResourceReturnValue<Claim> => resource?.resourceType === 'Claim' && !!resource.id
+        );
       return {
-        claims: entries
-          .filter((entry) => entry.search?.mode !== 'include')
-          .map((entry) => entry.resource)
-          .filter(
-            (resource): resource is FhirResourceReturnValue<Claim> =>
-              resource?.resourceType === 'Claim' && !!resource.id
-          ),
+        claims,
         includedResources: entries.map((entry) => entry.resource).filter(Boolean) as Resource[],
         total: bundle.total ?? 0,
         incomplete: false,
+        consumed: claims.length,
       };
     },
   };

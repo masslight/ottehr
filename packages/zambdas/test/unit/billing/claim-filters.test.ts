@@ -33,12 +33,14 @@ import {
   CLAIM_PAYMENT_FILTER_LIMIT,
   claimMatchesCompiledFilters,
   claimSearchBranches,
+  ClaimSearchPage,
   compareNumber,
   compileClaimFilters,
   hasInMemoryClaimFilters,
   matchesSelection,
   mergeClaimFilterPlans,
   scanMatchingClaims,
+  walkClaims,
 } from '../../../src/billing/claim-filters';
 import { EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER } from '../../../src/billing/shared';
 import { fetchWriteOffsByClaimIds } from '../../../src/billing/write-offs';
@@ -462,6 +464,49 @@ describe('compileClaimFilters: provider and facility names', () => {
 
     expect(kept.map((c) => c.id)).toEqual(['by-smith']);
     expect(incomplete).toBe(false);
+  });
+});
+
+describe('walkClaims', () => {
+  // A search over claims a..e that has to be scanned (a payer exclusion is checked in memory), with
+  // the claims in `deleted` gone by the time a page reads them by id.
+  const walk = async (deleted: string[], pageSize: number): Promise<ClaimSearchPage[]> => {
+    const all = ['a', 'b', 'c', 'd', 'e'].map((id) => claim(id));
+    const search = vi.fn(async ({ params }: { resourceType: string; params: { name: string; value: string }[] }) => {
+      const ids = paramsNamed(params, '_id')[0]?.split(',');
+      if (!ids) return bundleOf(all);
+      return bundleOf(all.filter((c) => ids.includes(c.id as string) && !deleted.includes(c.id as string)));
+    });
+    const oystehr = { fhir: { search } } as unknown as Oystehr;
+    const pages: ClaimSearchPage[] = [];
+    for await (const page of walkClaims({
+      oystehr,
+      params: { filters: [{ field: 'payer', op: 'noneOf', values: [value('P1')] }] },
+      pageSize,
+    })) {
+      pages.push(page);
+    }
+    return pages;
+  };
+
+  it('walks on past a page whose claims were all deleted since the scan', async () => {
+    const pages = await walk(['c', 'd'], 2);
+
+    expect(pages.map((page) => page.claims.map((c) => c.id))).toEqual([['a', 'b'], [], ['e']]);
+    expect(pages.map((page) => page.consumed)).toEqual([2, 2, 1]);
+    expect(pages.every((page) => page.total === 5 && !page.incomplete)).toBe(true);
+  });
+
+  it('reads no claim twice when some of a page were deleted', async () => {
+    const pages = await walk(['b'], 2);
+
+    expect(pages.map((page) => page.claims.map((c) => c.id))).toEqual([['a'], ['c', 'd'], ['e']]);
+  });
+
+  it('stops at the end of the matches', async () => {
+    const pages = await walk([], 5);
+
+    expect(pages.map((page) => page.claims.length)).toEqual([5]);
   });
 });
 

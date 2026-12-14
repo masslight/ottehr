@@ -100,7 +100,8 @@ async function buildRows(
   let total = 0;
   let incomplete = false;
   for await (const page of walkClaims({ oystehr, params: filters, pageSize: EXPORT_PAGE_SIZE })) {
-    walked += page.claims.length;
+    // Deleted claims count as walked: they're matches the export has passed.
+    walked += page.consumed;
     total = page.total;
     incomplete = page.incomplete;
 
