@@ -1,0 +1,78 @@
+{
+  "id": "components/PatientEncountersGrid.deleteFreeForm",
+  "status": "ok",
+  "title": "Delete free-form note",
+  "source": "apps/ehr/src/components/PatientEncountersGrid.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Patient record → Visits grid → free-form note row → delete icon",
+  "route": "/patient/8a1f3c52-6d0e-4b7a-9c11-2f5e7d8a9b01",
+  "routePath": "/patient/:id",
+  "shot": "components__PatientEncountersGrid.deleteFreeForm.png",
+  "full": "components__PatientEncountersGrid.deleteFreeForm.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 210,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete Free Form",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px",
+      "labels": [
+        "Keep",
+        "Delete"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Keep",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 368
+      },
+      {
+        "label": "Delete",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 476
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/admin-list-service-categories/execute"
+  ]
+}

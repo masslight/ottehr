@@ -49,26 +49,34 @@ const performEffect = async (validatedInput: ValidatedInput, secrets: Secrets, o
   const oystehrServiceRequest = await patchServiceRequestToRevokedInOystehr(
     validatedInput.body.serviceRequestId,
     validatedInput.serviceRequest,
+    secrets,
     oystehr
   );
 
   // External (print-only) orders are never transmitted to AdvaPACS, so there is nothing to revoke there.
-  const isExternal =
-    oystehrServiceRequest.extension?.find((ext) => ext.url === FHIR_EXTENSION.ServiceRequest.externalRadiologyOrder.url)
-      ?.valueBoolean === true;
-  if (isExternal) {
+  if (isExternalOrder(oystehrServiceRequest)) {
     return;
   }
 
   await updateServiceRequestToRevokedInAdvaPacs(oystehrServiceRequest, secrets);
 };
 
+const isExternalOrder = (serviceRequest: ServiceRequest): boolean =>
+  serviceRequest.extension?.find((ext) => ext.url === FHIR_EXTENSION.ServiceRequest.externalRadiologyOrder.url)
+    ?.valueBoolean === true;
+
 const patchServiceRequestToRevokedInOystehr = async (
   serviceRequestId: string,
   currentServiceRequest: ServiceRequest,
+  secrets: Secrets,
   oystehr: Oystehr
 ): Promise<ServiceRequest> => {
   console.log('setting status to revoked for service request', serviceRequestId);
+
+  // An AdvaPACS order revoked here without AdvaPACS creds would stay active in AdvaPACS, so fail before revoking.
+  if (!isExternalOrder(currentServiceRequest) && (!secrets.ADVAPACS_CLIENT_ID || !secrets.ADVAPACS_CLIENT_SECRET)) {
+    throw new Error('Missing required secrets');
+  }
 
   const currentStatus = currentServiceRequest.status;
   console.log(`Saving previous status '${currentStatus}' for potential restoration`);

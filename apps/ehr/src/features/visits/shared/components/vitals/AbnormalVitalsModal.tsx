@@ -25,7 +25,7 @@ export const AbnormalVitalsModal: React.FC<AbnormalVitalsModalProps> = ({ abnorm
 
   return (
     <ConfirmationModal
-      title="Critical & Abnormal Vital Values"
+      title="Critical & abnormal vital values"
       description="You have entered critical and/or abnormal value(s). Please verify:"
       ContentComponent={
         <Stack spacing={1}>
@@ -101,8 +101,8 @@ export const AbnormalVitalsModal: React.FC<AbnormalVitalsModalProps> = ({ abnorm
           )}
         </Stack>
       }
-      confirmText="Back"
-      closeButtonText="Continue"
+      stayLabel="Back"
+      proceedLabel="Continue"
     />
   );
 };

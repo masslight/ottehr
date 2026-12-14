@@ -3,6 +3,8 @@ import VideocamOffIcon from '@mui/icons-material/VideocamOff';
 import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined';
 import { Box, Button, Card, FormControl, IconButton, InputLabel, MenuItem, Select, Typography } from '@mui/material';
 import { FC, RefObject } from 'react';
+import { MediaInputFailure } from 'src/telemed/features/video-call/media-input-failure';
+import { MediaInputFailureAlert } from 'src/telemed/features/video-call/MediaInputFailureAlert';
 import { otherColors } from '../../../IntakeThemeProvider';
 
 type CameraSettingsProps = {
@@ -12,11 +14,19 @@ type CameraSettingsProps = {
   videoPreviewRef: RefObject<HTMLVideoElement>;
   isCameraOpen: boolean;
   setIsCameraOpen: (value: boolean) => void;
+  failure: MediaInputFailure | null;
 };
 
 export const CameraSettings: FC<CameraSettingsProps> = (props) => {
-  const { selectedVideoDevice, setSelectedVideoDevice, videoDevices, videoPreviewRef, isCameraOpen, setIsCameraOpen } =
-    props;
+  const {
+    selectedVideoDevice,
+    setSelectedVideoDevice,
+    videoDevices,
+    videoPreviewRef,
+    isCameraOpen,
+    setIsCameraOpen,
+    failure,
+  } = props;
 
   const toggleCamera = (): void => {
     setIsCameraOpen(!isCameraOpen);
@@ -73,6 +83,15 @@ export const CameraSettings: FC<CameraSettingsProps> = (props) => {
           {isCameraOpen ? <VideocamOffIcon fontSize="small" /> : <VideocamIcon fontSize="small" />}
         </IconButton>
       </Card>
+
+      {failure && (
+        <MediaInputFailureAlert
+          kind="camera"
+          failure={failure}
+          context="settings"
+          onRetry={() => setIsCameraOpen(true)}
+        />
+      )}
 
       {isCameraOpen && (
         <>

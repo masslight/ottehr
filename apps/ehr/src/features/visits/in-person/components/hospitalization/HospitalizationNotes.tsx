@@ -11,7 +11,7 @@ const hospitalizationNotesConfig: GenericNotesConfig = {
   locales: {
     ...defaultNoteLocales,
     entityLabel: 'hospitalization note',
-    editModalTitle: 'Edit Hospitalization Note',
+    editModalTitle: 'Edit hospitalization note',
     editModalPlaceholder: 'Hospitalization Note',
   },
 };

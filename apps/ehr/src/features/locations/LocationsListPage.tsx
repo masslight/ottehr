@@ -3,10 +3,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   MenuItem,
   Paper,
   Table,
@@ -22,6 +18,7 @@ import { Address } from 'fhir/r4b';
 import { ReactElement, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BooleanStateChip } from 'src/components/BooleanStateChip';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useCreateLocationMutation, useLocationsListQuery } from './location.queries';
 
 const addressString = (address: Address): string =>
@@ -43,15 +40,23 @@ export default function LocationsListPage(): ReactElement {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [addOpen, setAddOpen] = useState(false);
   const [newName, setNewName] = useState('');
+  // The name error shows only once Create has been tried, and is forgotten when the dialog closes.
+  const [createAttempted, setCreateAttempted] = useState(false);
+  const nameError = createAttempted && !newName.trim() ? 'Name is required' : undefined;
+  const closeAdd = (): void => {
+    setAddOpen(false);
+    setCreateAttempted(false);
+  };
 
   const handleCreate = (): void => {
     const name = newName.trim();
+    setCreateAttempted(true);
     if (!name) return;
     createMutation.mutate(
       { name },
       {
         onSuccess: (created) => {
-          setAddOpen(false);
+          closeAdd();
           setNewName('');
           if (created.id) navigate(`/admin/locations/${created.id}`);
         },
@@ -156,40 +161,39 @@ export default function LocationsListPage(): ReactElement {
         </Table>
       </TableContainer>
 
-      <Dialog open={addOpen} onClose={() => setAddOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>Add location</DialogTitle>
-        <DialogContent>
-          <TextField
-            autoFocus
-            label="Name"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleCreate();
-              }
-            }}
-            fullWidth
-            sx={{ mt: 1 }}
-          />
-          <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-            Creates an active, in-person location with a slug derived from the name — configure address, modes, and the
-            rest on the next page.
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setAddOpen(false)}>Cancel</Button>
-          <Button
-            variant="contained"
-            onClick={handleCreate}
-            loading={createMutation.isPending}
-            disabled={!newName.trim()}
-          >
-            Create
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="form"
+        size="s"
+        open={addOpen}
+        onClose={closeAdd}
+        title="Add location"
+        primary={{
+          label: 'Create',
+          onClick: handleCreate,
+          loading: createMutation.isPending,
+        }}
+      >
+        <TextField
+          autoFocus
+          label="Name"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              handleCreate();
+            }
+          }}
+          fullWidth
+          error={Boolean(nameError)}
+          helperText={nameError}
+          sx={{ mt: 1 }}
+        />
+        <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+          Creates an active, in-person location with a slug derived from the name — configure address, modes, and the
+          rest on the next page.
+        </Typography>
+      </AppDialog>
     </Paper>
   );
 }

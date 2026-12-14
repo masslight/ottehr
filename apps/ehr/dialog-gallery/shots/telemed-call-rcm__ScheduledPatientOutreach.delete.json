@@ -1,0 +1,76 @@
+{
+  "id": "telemed-call-rcm/ScheduledPatientOutreach.delete",
+  "status": "ok",
+  "title": "Delete outreach action",
+  "source": "apps/ehr/src/rcm/features/scheduled-patient-outreach/ScheduledPatientOutreach.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Outreach → Patient outreach → Configuration → trash icon on an action row",
+  "notes": "Real page with a mocked outreach config (3 actions); the first listed action is the one being deleted.",
+  "route": "/admin/outreach/patient-outreach/configuration",
+  "shot": "telemed-call-rcm__ScheduledPatientOutreach.delete.png",
+  "full": "telemed-call-rcm__ScheduledPatientOutreach.delete.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 274,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete outreach action",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Delete Action"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Delete Action",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 297
+      }
+    ]
+  },
+  "unmatched": []
+}

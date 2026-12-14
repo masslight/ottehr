@@ -46,8 +46,9 @@ const performEffect = async (input: Input, oystehr: Oystehr): Promise<PatientAcc
     getPatientCoverageChecks(patientId, oystehr),
   ]);
   const accountAndCoverages = settledValueOrThrow(accountAndCoveragesResult);
+  const pcpReference = accountAndCoverages.patient?.generalPractitioner?.[0]?.reference;
   const primaryCarePhysician = accountAndCoverages.patient?.contained?.find(
-    (resource) => resource.resourceType === 'Practitioner' && resource.active === true
+    (resource) => resource.resourceType === 'Practitioner' && `#${resource.id}` === pcpReference
   ) as Practitioner;
   const coverageChecks = settledValueOrThrow(coverageChecksResult);
   const { patient } = accountAndCoverages;

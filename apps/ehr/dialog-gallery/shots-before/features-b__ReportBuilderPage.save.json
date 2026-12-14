@@ -1,0 +1,88 @@
+{
+  "id": "features-b/ReportBuilderPage.save",
+  "status": "ok",
+  "title": "Save ad-hoc report",
+  "source": "apps/ehr/src/features/report-builder/page/ReportBuilderPage.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Reports → Ad-Hoc Report → generated report header → \"Save\" / \"Save report\" (Administrator only)",
+  "notes": "Captured for a report opened from Saved reports (?saved=…), so the dialog shows \"Save as New\" + \"Update\". For a freshly generated, never-saved report the same dialog has an empty-or-suggested name and a single \"Save\" button — that variant needs the AI generation flow and was not captured. Saved report, dataset rows and user role are mocked; the sandboxed report frame behind the dialog does not render in the harness.",
+  "route": "/reports/ad-hoc?saved=rep-1",
+  "shot": "features-b__ReportBuilderPage.save.png",
+  "full": "features-b__ReportBuilderPage.save.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 335,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Save report",
+      "isDialogTitle": true,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgba(0, 0, 0, 0.87)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px",
+      "labels": [
+        "Cancel",
+        "Save as new",
+        "Update"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 120
+      },
+      {
+        "label": "Save as new",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 228
+      },
+      {
+        "label": "Update",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 336
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -15,6 +15,7 @@ export const StartAdHocReportInputSchema = z.object({
   datasetId: z.string().min(1),
   dateRange: DateRangeSchema,
   options: z.record(z.boolean()).optional(),
+  savedReportId: z.string().min(1).optional(),
 });
 
 export type StartAdHocReportInput = z.infer<typeof StartAdHocReportInputSchema>;

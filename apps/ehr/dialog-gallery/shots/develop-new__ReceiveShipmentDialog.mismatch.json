@@ -1,0 +1,75 @@
+{
+  "id": "develop-new/ReceiveShipmentDialog.mismatch",
+  "status": "ok",
+  "title": "Receive shipment: confirm a different medication",
+  "source": "apps/ehr/src/features/admin/inventory/ReceiveShipmentDialog.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Receive Shipment → NDC the FDA directory lists as another drug → Receive",
+  "notes": "FDA NDC lookup mocked as a mismatch (the NDC is another drug); lot, expiration and quantity typed, then Receive clicked, which asks for confirmation.",
+  "shot": "develop-new__ReceiveShipmentDialog.mismatch.png",
+  "full": "develop-new__ReceiveShipmentDialog.mismatch.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 244,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Receive under a different medication?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Receive 12 Vials"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Receive 12 Vials",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 282
+      }
+    ]
+  },
+  "unmatched": []
+}

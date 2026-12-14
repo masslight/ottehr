@@ -1489,14 +1489,20 @@ describe('ad-hoc Encounters: layers mapped with the app mappers (fixture)', () =
             unit: 'mg/dL',
             result: { entry: '95', interpretationCode: 'N' },
           },
+          {
+            componentName: 'TcB',
+            dataType: 'Quantity',
+            unit: 'mg/dL',
+            result: { entry: '12.5' },
+          },
           { componentName: 'Comment', dataType: 'string' },
         ],
       },
     } as unknown as DataEntryTestItem;
     expect(inHouseResults(labDetails)).toEqual({
-      resultComponents: ['Strep A', 'Glucose'],
-      resultValues: ['Positive', '95 mg/dL'],
-      resultInterpretations: ['A', 'N'],
+      resultComponents: ['Strep A', 'Glucose', 'TcB'],
+      resultValues: ['Positive', '95 mg/dL', '12.5 mg/dL'],
+      resultInterpretations: ['A', 'N', ''],
     });
   });
 

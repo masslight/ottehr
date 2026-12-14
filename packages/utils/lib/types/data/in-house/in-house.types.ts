@@ -19,7 +19,7 @@ export interface LabComponentValueSetConfig {
 }
 export interface TestComponentResult {
   entry: string;
-  interpretationCode: ObservationCode;
+  interpretationCode?: ObservationCode;
 }
 
 interface BaseDataEntryComponent {
@@ -232,8 +232,8 @@ export type MarkAsCollectedData = {
 
 // types - there are separated types and seed object which is used for the creation script only:
 export interface QuantityRange {
-  low: number;
-  high: number;
+  low?: number;
+  high?: number;
   unit: string;
   precision?: number;
 }

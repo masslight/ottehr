@@ -211,8 +211,9 @@ export const performEffect = async (
     attorneyRelatedPerson,
     employerOrganization,
   } = accountResources;
+  const pcpReference = accountResources.patient?.generalPractitioner?.[0]?.reference;
   const primaryCarePhysician = accountResources.patient?.contained?.find(
-    (resource) => resource.resourceType === 'Practitioner' && resource.active === true
+    (resource) => resource.resourceType === 'Practitioner' && `#${resource.id}` === pcpReference
   ) as Practitioner;
   const pharmacy = accountResources.patient?.contained?.find(
     (resource) => resource.resourceType === 'Organization' && resource.id === PATIENT_CONTAINED_PHARMACY_ID

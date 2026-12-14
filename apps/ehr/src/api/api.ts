@@ -57,6 +57,12 @@ import {
 import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
 import {
+  MarkChatMessagesReadInput,
+  MarkChatMessagesReadResponse,
+  SendChatMessageInput,
+  SendChatMessageResponse,
+} from 'utils/lib/types/api/chat-messaging.types';
+import {
   CheckDuplicatePatientsInput,
   CheckDuplicatePatientsResponse,
 } from 'utils/lib/types/api/check-duplicate-patients.types';
@@ -69,6 +75,7 @@ import {
 import {
   AdjustMedicationInventoryInput,
   AdjustMedicationInventoryResponse,
+  CreateCatalogVaccineInput,
   CreateInHouseMedicationInput,
   GetMedicationInventoryInput,
   GetMedicationInventoryResponse,
@@ -107,6 +114,10 @@ import {
   UpdateDmeOrderInput,
   UpdateDmeOrderResponse,
 } from 'utils/lib/types/api/dme.types';
+import {
+  GetEligibilityConfigOutput,
+  UpdateEligibilityConfigInput,
+} from 'utils/lib/types/api/eligibility-config/eligibility-config.types';
 import {
   GetEmployeeChatsResponse,
   OpenEmployeeChatInput,
@@ -1309,6 +1320,38 @@ export const getChatData = async (oystehr: Oystehr, parameters: GetChatDataInput
   }
 };
 
+export const sendChatMessage = async (
+  oystehr: Oystehr,
+  parameters: SendChatMessageInput
+): Promise<SendChatMessageResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'send-chat-message',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const markChatMessagesRead = async (
+  oystehr: Oystehr,
+  parameters: MarkChatMessagesReadInput
+): Promise<MarkChatMessagesReadResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'mark-chat-messages-read',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const getConversation = async (
   oystehr: Oystehr,
   parameters: GetConversationInput
@@ -2093,7 +2136,7 @@ export const deleteInHouseLabOrder = async (
 
 export const createInHouseMedication = async (
   oystehr: Oystehr,
-  parameters: CreateInHouseMedicationInput
+  parameters: CreateInHouseMedicationInput | CreateCatalogVaccineInput
 ): Promise<Medication> => {
   try {
     if (CREATE_IN_HOUSE_MEDICATION == null) {
@@ -2106,7 +2149,7 @@ export const createInHouseMedication = async (
     return chooseJson(response);
   } catch (error: unknown) {
     console.log(error);
-    throw error;
+    throw apiErrorToThrow(error);
   }
 };
 
@@ -3121,6 +3164,28 @@ export const adminUpdateProgressNoteConfig = async (
       id: 'admin-update-progress-note-config',
       ...parameters,
     });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getEligibilityConfig = async (oystehr: Oystehr): Promise<GetEligibilityConfigOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-eligibility-config' });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const adminUpdateEligibilityConfig = async (
+  oystehr: Oystehr,
+  parameters: UpdateEligibilityConfigInput
+): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({ id: 'admin-update-eligibility-config', ...parameters });
   } catch (error: unknown) {
     console.log(error);
     throw apiErrorToThrow(error);

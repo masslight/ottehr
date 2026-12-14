@@ -15,11 +15,13 @@ import {
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { LOINC_SYSTEM } from 'utils/lib/fhir/vitals';
+import { hasQuantityRange } from 'utils/lib/helpers/in-house-labs';
 import { CODE_SYSTEM_CPT } from 'utils/lib/helpers/rcm/constants';
 import {
+  DEFAULT_OBSERVATION_DEFINITION_CODING,
   IN_HOUSE_LAB_LATEST_TAG_DEFINITION,
   IN_HOUSE_LAB_OD_NULL_OPTION_CONFIG,
-  IN_HOUSE_PARTICIPANT_ROLE_SYSTEM,
   IN_HOUSE_RESULTS_VALUESET_SYSTEM,
   IN_HOUSE_TAG_DEFINITION,
   IN_HOUSE_TEST_CODE_SYSTEM,
@@ -35,8 +37,8 @@ import {
   REFLEX_TEST_TO_RUN_URL,
   REPEATABLE_TEXT_EXTENSION_CONFIG,
 } from 'utils/lib/types/data/in-house/in-house.constants';
-import { LabComponentValueSetConfig, Validation } from 'utils/lib/types/data/in-house/in-house.types';
-import { sanitizeForId } from '../../ehr/lab/shared/in-house-labs';
+import { LabComponentValueSetConfig, QuantityRange, Validation } from 'utils/lib/types/data/in-house/in-house.types';
+import { getParticipant, sanitizeForId } from '../../ehr/lab/shared/in-house-labs';
 import { makeCptModifierExtension } from '../../shared/candid';
 import { getAuth0Token } from '../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -105,15 +107,16 @@ const makeQuantitativeDetails = (item: QuantityComponent): ObservationDefinition
   };
 };
 
-const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval => {
+const makeQualifiedInterval = (item: QuantityComponent): ObservationDefinitionQualifiedInterval | undefined => {
   if (!item.normalRange) {
     throw new Error(`Cannot make QualifiedInterval for ${JSON.stringify(item)}`);
   }
+  if (!hasQuantityRange(item.normalRange)) return undefined;
   return {
     category: 'reference',
     range: {
-      low: item.normalRange.low !== undefined ? { value: item.normalRange.low } : undefined,
-      high: item.normalRange.high !== undefined ? { value: item.normalRange.high } : undefined,
+      low: { value: item.normalRange.low },
+      high: { value: item.normalRange.high },
     },
   };
 };
@@ -236,11 +239,11 @@ const getComponentObservationDefinition = (
     )}-component-${item.dataType.toLowerCase()}-observationDef-id`,
     resourceType: 'ObservationDefinition',
     code: {
-      coding: [
-        ...item.loincCode.map((loincCode) => {
-          return { system: 'http://loinc.org', code: loincCode };
-        }),
-      ],
+      coding: item.loincCode.length
+        ? item.loincCode.map((loincCode) => {
+            return { system: LOINC_SYSTEM, code: loincCode };
+          })
+        : [DEFAULT_OBSERVATION_DEFINITION_CODING],
       text: componentName,
     },
     permittedDataType: [item.dataType],
@@ -302,7 +305,8 @@ const getComponentObservationDefinition = (
     }
 
     obsDef.quantitativeDetails = makeQuantitativeDetails(item);
-    obsDef.qualifiedInterval = [makeQualifiedInterval(item)];
+    const qualifiedInterval = makeQualifiedInterval(item);
+    if (qualifiedInterval) obsDef.qualifiedInterval = [qualifiedInterval];
     obsDef.extension = makeObsDefExtension(item);
     contained.push(obsDef);
   } else if (item.dataType === 'string') {
@@ -402,26 +406,12 @@ export const buildInHouseLabActivityDefinitions = (
               ...(cptCode.modifier ? { extension: [makeCptModifierExtension(cptCode.modifier)] } : {}),
             };
           }),
+          ...testItem.loincCode.map((code) => ({ system: LOINC_SYSTEM, code })),
         ],
       },
       title: testItem.name,
       name: testItem.name,
-      participant: [
-        {
-          type: 'device',
-          role: {
-            coding: [
-              ...Object.entries(testItem.methods)
-                .filter((entry): entry is [string, { device: string }] => entry[1] !== undefined)
-                .map(([key, value]) => ({
-                  system: IN_HOUSE_PARTICIPANT_ROLE_SYSTEM,
-                  code: key,
-                  display: value.device,
-                })),
-            ],
-          },
-        },
-      ],
+      participant: getParticipant(testItem.methods, testItem.device),
       // specimenRequirement -- nothing in the test requirements describes this
       observationRequirement: obsDefReferences,
       contained: contained,
@@ -610,12 +600,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
 }
 
 // types - there are separated types and seed object which is used for the creation script only:
-interface QuantityRange {
-  low: number;
-  high: number;
-  unit: string;
-  precision?: number;
-}
 interface TestItemMethods {
   manual?: { device: string };
   analyzer?: { device: string };

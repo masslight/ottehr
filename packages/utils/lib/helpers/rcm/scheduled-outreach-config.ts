@@ -84,6 +84,28 @@ export const STATEMENT_TYPE_LABELS: Record<OutreachStatementType, string> = {
   'final-notice': 'Final Notice',
 };
 
+/** Normalise a trigger offset to a day-equivalent value for colour selection. */
+export function triggerToDayEquivalent(trigger: OutreachAction['trigger']): number {
+  const unit = trigger.timeUnit || 'days';
+  if (unit === 'hours') return trigger.daysAfter / 24;
+  if (unit === 'minutes') return trigger.daysAfter / 1440;
+  return trigger.daysAfter;
+}
+
+/** Returns a gradient background from light green (day 0) to light purple (day 90+). */
+export function dayChipBackground(trigger: OutreachAction['trigger']): string {
+  const t = Math.min(triggerToDayEquivalent(trigger) / 90, 1);
+  // Interpolate HSL: green (140°) → purple (280°)
+  const h = Math.round(140 + t * 140);
+  return `hsl(${h}, 60%, 90%)`;
+}
+
+export function dayChipTextColor(trigger: OutreachAction['trigger']): string {
+  const t = Math.min(triggerToDayEquivalent(trigger) / 90, 1);
+  const h = Math.round(140 + t * 140);
+  return `hsl(${h}, 50%, 30%)`;
+}
+
 export const OUTREACH_TIMEZONE_OPTIONS: readonly { value: string; label: string }[] = [
   { value: 'America/New_York', label: 'Eastern (America/New_York)' },
   { value: 'America/Chicago', label: 'Central (America/Chicago)' },

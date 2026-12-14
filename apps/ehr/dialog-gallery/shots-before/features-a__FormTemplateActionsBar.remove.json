@@ -1,0 +1,14 @@
+{
+  "id": "features-a/FormTemplateActionsBar.remove",
+  "status": "error",
+  "title": "Remove form template",
+  "source": "apps/ehr/src/features/form-templates/FormTemplateActionsBar.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Form Templates → a template → \"Remove template\"",
+  "notes": "New dialog: it replaces a native window.confirm, so there is no \"before\" screenshot. Opened through confirmDestructive() from the real actions bar.",
+  "error": "Unable to find an element with the text: Remove template?. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiStack-root css-1u1mord-MuiStack-root\"\n    >\n      <label\n        aria-label=\"Make available in patient charts\"\n        class=\"MuiFormControlLabel-root MuiFormControlLabel-labelPlacementEnd css-19opgx6-MuiFormControlLabel-root\"\n        data-mui-internal-clone-element=\"true\"\n      >\n        <span\n          class=\"MuiSwitch-root MuiSwitch-sizeMedium css-rehya9-MuiSwitch-root\"\n        >\n          <span\n            class=\"MuiButtonBase-root MuiSwitch-switchBase MuiSwitch-colorPrimary PrivateSwitchBase-root MuiSwitch-switchBase MuiSwitch-colorPrimary css-aj4ztc-MuiButtonBase-root-MuiSwitchBase-root-MuiSwitch-switchBase\"\n          >\n            <input\n              class=\"PrivateSwitchBase-input MuiSwitch-input css-12xagqm-MuiSwitchBase-root\"\n              role=\"switch\"\n              type=\"checkbox\"\n            />\n            <span\n              class=\"MuiSwitch-thumb css-1mw77bv-MuiSwitch-thumb\"\n            />\n          </span>\n          <span\n            class=\"MuiSwitch-track css-1kf3qur-MuiSwitch-track\"\n          />\n        </span>\n        <p\n          class=\"MuiTypography-root MuiTypography-body2 css-vpe6ow-MuiTypography-root\"\n        >\n          Draft — ",
+  "logs": [
+    "[gallery] story failed TestingLibraryElementError: Unable to find an element with the text: Remove template?. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiStack-root css-1u1mo"
+  ]
+}

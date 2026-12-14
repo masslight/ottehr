@@ -4,8 +4,6 @@ import {
   Box,
   Button,
   Checkbox,
-  DialogActions,
-  DialogContent,
   FormControlLabel,
   FormGroup,
   FormHelperText,
@@ -40,7 +38,8 @@ interface SendDocumentsFormProps {
   visits?: PacketVisitOption[];
   isSending: boolean;
   onSubmit: (values: SendDocumentsFormValues) => void;
-  onCancel: () => void;
+  /** The `id` of the `<form>`: the dialog's Send Documents button, which lives in the dialog footer, submits it. */
+  formId: string;
 }
 
 export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
@@ -50,7 +49,7 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
   visits,
   isSending,
   onSubmit,
-  onCancel,
+  formId,
 }) => {
   const theme = useTheme();
 
@@ -72,6 +71,14 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
   const managesPcp = Boolean(preview) && !isReferral;
   const sendEnabled =
     canSend(recipients, preview ? included.length > 0 : true) && visitSelectionValid && !tooManyVisits;
+
+  // The Send Documents button is never disabled for incomplete input. A submit first lets the fields show
+  // their own errors (`handleSubmit`), and is then dropped here while anything else is missing; the
+  // visit picker already says what, under its checkboxes.
+  const canSendNow = sendEnabled && !(preview ? hasNothingToSend(preview.documents) : false);
+  const submitIfComplete = (values: SendDocumentsFormValues): void => {
+    if (canSendNow) onSubmit(values);
+  };
 
   const documentsTooltip = (
     <Box>
@@ -108,126 +115,107 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
 
   return (
     <FormProvider {...methods}>
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <DialogContent>
-          {preview && (
-            <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
-              <Typography>
-                {isReferral ? 'Send the referral form and its documents' : 'Send all visit-related documents'}
-              </Typography>
-              <Tooltip title={documentsTooltip} placement="top">
-                <InfoOutlinedIcon fontSize="small" sx={{ color: theme.palette.text.secondary }} />
-              </Tooltip>
-            </Stack>
-          )}
-
-          {showVisitPicker && (
-            <>
-              <Typography variant="subtitle1" sx={{ color: theme.palette.primary.dark, fontWeight: 600, mb: 1 }}>
-                Select Visits
-              </Typography>
-              <Controller
-                name="selectedAppointmentIds"
-                control={control}
-                render={({ field }) => (
-                  <FormGroup sx={{ mb: 2 }}>
-                    {visits?.map((visit) => (
-                      <FormControlLabel
-                        key={visit.appointmentId}
-                        label={visit.label}
-                        control={
-                          <Checkbox
-                            checked={(field.value ?? []).includes(visit.appointmentId)}
-                            data-testid={`${dataTestIds.sendDocumentsDialog.visitCheckbox}-${visit.appointmentId}`}
-                            onChange={(event) =>
-                              field.onChange(
-                                event.target.checked
-                                  ? [...(field.value ?? []), visit.appointmentId]
-                                  : (field.value ?? []).filter((id: string) => id !== visit.appointmentId)
-                              )
-                            }
-                          />
-                        }
-                      />
-                    ))}
-                    {!visitSelectionValid && <FormHelperText error>Select at least one visit</FormHelperText>}
-                    {tooManyVisits && (
-                      <FormHelperText
-                        error
-                      >{`A fax can carry at most ${DOCUMENT_PACKET_MAX_VISITS} visits`}</FormHelperText>
-                    )}
-                  </FormGroup>
-                )}
-              />
-            </>
-          )}
-
-          <Typography variant="subtitle1" sx={{ color: theme.palette.primary.dark, fontWeight: 600, mb: 2 }}>
-            Recipient Information
-          </Typography>
-
-          {recipientsArray.fields.map((field, index) => (
-            <RecipientFields
-              key={field.id}
-              index={index}
-              isPcp={Boolean(recipients[index]?.saveAsPcp)}
-              // Only a single-visit preview offers PCP management. The record holds exactly one PCP,
-              // so selecting one recipient clears the flag from the others.
-              onSaveAsPcpChange={
-                managesPcp
-                  ? (value) => recipientsArray.replace(applySaveAsPcp(getValues('recipients'), index, value))
-                  : undefined
-              }
-              onRemove={index > 0 ? () => recipientsArray.remove(index) : undefined}
-            />
-          ))}
-
-          <Box>
-            <Button
-              variant="text"
-              startIcon={<AddIcon fontSize="small" />}
-              onClick={() => recipientsArray.append(emptyRecipient())}
-              disabled={!canAddRecipient(recipients)}
-              sx={{ textTransform: 'none', fontWeight: 500 }}
-              data-testid={dataTestIds.sendDocumentsDialog.addRecipient}
-            >
-              Add Recipient
-            </Button>
-          </Box>
-
-          {/* Not editable: every fax leaves from the practice's one configured number. It sits at the end
-              as a footnote so it doesn't compete with the fields the user actually fills in. */}
-          {senderFaxNumber && (
-            <Typography
-              variant="body2"
-              sx={{ color: theme.palette.text.secondary, mt: 1 }}
-              data-testid={dataTestIds.sendDocumentsDialog.senderFax}
-            >
-              Sender fax number: {formatPhoneNumberDisplay(senderFaxNumber)}
+      <form id={formId} onSubmit={handleSubmit(submitIfComplete)}>
+        {preview && (
+          <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 2 }}>
+            <Typography>
+              {isReferral ? 'Send the referral form and its documents' : 'Send all visit-related documents'}
             </Typography>
-          )}
-        </DialogContent>
+            <Tooltip title={documentsTooltip} placement="top">
+              <InfoOutlinedIcon fontSize="small" sx={{ color: theme.palette.text.secondary }} />
+            </Tooltip>
+          </Stack>
+        )}
 
-        <DialogActions sx={{ justifyContent: 'space-between', px: 3, pb: 2 }}>
+        {showVisitPicker && (
+          <>
+            <Typography variant="subtitle1" sx={{ color: theme.palette.primary.dark, fontWeight: 600, mb: 1 }}>
+              Select Visits
+            </Typography>
+            <Controller
+              name="selectedAppointmentIds"
+              control={control}
+              render={({ field }) => (
+                <FormGroup sx={{ mb: 2 }}>
+                  {visits?.map((visit) => (
+                    <FormControlLabel
+                      key={visit.appointmentId}
+                      label={visit.label}
+                      control={
+                        <Checkbox
+                          checked={(field.value ?? []).includes(visit.appointmentId)}
+                          data-testid={`${dataTestIds.sendDocumentsDialog.visitCheckbox}-${visit.appointmentId}`}
+                          onChange={(event) =>
+                            field.onChange(
+                              event.target.checked
+                                ? [...(field.value ?? []), visit.appointmentId]
+                                : (field.value ?? []).filter((id: string) => id !== visit.appointmentId)
+                            )
+                          }
+                        />
+                      }
+                    />
+                  ))}
+                  {!visitSelectionValid && <FormHelperText error>Select at least one visit</FormHelperText>}
+                  {tooManyVisits && (
+                    <FormHelperText
+                      error
+                    >{`A fax can carry at most ${DOCUMENT_PACKET_MAX_VISITS} visits`}</FormHelperText>
+                  )}
+                </FormGroup>
+              )}
+            />
+          </>
+        )}
+
+        <Typography variant="subtitle1" sx={{ color: theme.palette.primary.dark, fontWeight: 600, mb: 2 }}>
+          Recipient Information
+        </Typography>
+
+        {recipientsArray.fields.map((field, index) => (
+          <RecipientFields
+            key={field.id}
+            index={index}
+            isPcp={Boolean(recipients[index]?.saveAsPcp)}
+            // Only a single-visit preview offers PCP management. The record holds exactly one PCP,
+            // so selecting one recipient clears the flag from the others.
+            onSaveAsPcpChange={
+              managesPcp
+                ? (value) => recipientsArray.replace(applySaveAsPcp(getValues('recipients'), index, value))
+                : undefined
+            }
+            onRemove={index > 0 ? () => recipientsArray.remove(index) : undefined}
+          />
+        ))}
+
+        <Box>
           <Button
-            variant="outlined"
-            onClick={onCancel}
-            sx={{ borderRadius: '100px', textTransform: 'none', fontWeight: 500 }}
-            data-testid={dataTestIds.sendDocumentsDialog.cancelButton}
+            variant="text"
+            startIcon={<AddIcon fontSize="small" />}
+            onClick={() => recipientsArray.append(emptyRecipient())}
+            disabled={!canAddRecipient(recipients)}
+            sx={{ textTransform: 'none', fontWeight: 500 }}
+            data-testid={dataTestIds.sendDocumentsDialog.addRecipient}
           >
-            Cancel
+            Add Recipient
           </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            loading={isSending}
-            disabled={!sendEnabled || (preview ? hasNothingToSend(preview.documents) : false)}
-            sx={{ borderRadius: '100px', textTransform: 'none', fontWeight: 500 }}
-            data-testid={dataTestIds.sendDocumentsDialog.sendButton}
+        </Box>
+
+        {/* Not editable: every fax leaves from the practice's one configured number. It sits at the end
+            as a footnote so it doesn't compete with the fields the user actually fills in. */}
+        {senderFaxNumber && (
+          <Typography
+            variant="body2"
+            sx={{ color: theme.palette.text.secondary, mt: 1 }}
+            data-testid={dataTestIds.sendDocumentsDialog.senderFax}
           >
-            Send
-          </Button>
-        </DialogActions>
+            Sender fax number: {formatPhoneNumberDisplay(senderFaxNumber)}
+          </Typography>
+        )}
+
+        {/* The visible Send Documents button is in the dialog footer, outside this form. This one keeps Enter
+            in a field submitting the form, under the same conditions as that button. */}
+        <button type="submit" hidden disabled={isSending} />
       </form>
     </FormProvider>
   );

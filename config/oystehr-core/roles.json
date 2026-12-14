@@ -311,6 +311,7 @@
             "Zambda:Function:list-billing-outreach-tasks",
             "Zambda:Function:retry-billing-outreach-task",
             "Zambda:Function:cancel-billing-outreach-task",
+            "Zambda:Function:get-billing-outreach-history",
             "Zambda:Function:create-billing-invoice",
             "Zambda:Function:check-billing-nio-invoice",
             "Zambda:Function:preview-billing-nio-invoice",

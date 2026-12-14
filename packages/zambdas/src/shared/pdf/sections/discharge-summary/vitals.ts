@@ -7,6 +7,7 @@ import { compareDates } from 'utils/lib/utils/dateUtils';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
 import { PdfSection, VitalsDataInDischargeSummary } from '../../types';
 import { AllChartData } from '../../visit-details-pdf/types';
+import { VITAL_LABELS, vitalsNoteTexts } from '../visit-note/vitals';
 
 export const composeVitalsForDischargeSummary: DataComposer<
   { allChartData: AllChartData; timezone: string; birthDate?: string; visitStart?: string },
@@ -56,6 +57,7 @@ export const composeVitalsForDischargeSummary: DataComposer<
       vision: acuityDisplayLines[0] ?? '',
       dotVisionScreening: getDotVisionScreeningLines(latestDotEntry?.dotVisionScreening, { includeDocument: true }),
       lastMenstrualPeriod: vitals?.['vital-last-menstrual-period']?.[0] ?? '',
+      notes: vitalsNoteTexts(additionalChartData),
     },
   };
 };
@@ -86,13 +88,14 @@ export const createVitalsSectionForDischargeSummary = <
         ...(leftColumn[index] ?? ['', '']),
         ...(rightColumn[index] ?? []),
       ]);
-      const vitals = [
+      const rows = [
         ...gridRows,
         ...[
           ['Last Menstrual Period', data.vitals.lastMenstrualPeriod],
           ['Vision', data.vitals.vision],
         ].filter(([, value]) => value),
       ];
+      const vitals = rows.some(([, value1, , value2]) => value1 || value2) ? rows : [];
 
       const leftX = client.getLeftBound();
       const fullWidth = { leftBound: leftX, rightBound: client.getRightBound() };
@@ -193,13 +196,17 @@ export const createVitalsSectionForDischargeSummary = <
       client.setPageByIndex(rowStartPage);
       client.setY(rowStartY);
 
-      const dotLines = data.vitals.dotVisionScreening ?? [];
-      if (dotLines.length > 0) {
-        client.drawTextSequential('DOT Vision Screening', { ...styles.textStyles.bold, newLineAfter: true }, fullWidth);
-        dotLines.forEach((line) => {
-          client.drawTextSequential(line, { ...styles.textStyles.regular, newLineAfter: true }, fullWidth);
-        });
-      }
+      const drawBlock = (heading: string, lines: string[]): void => {
+        if (lines.length === 0) return;
+        client.drawTextSequential(heading, { ...styles.textStyles.bold, newLineAfter: true }, fullWidth);
+        lines
+          .flatMap((text) => text.split(/\r?\n/))
+          .forEach((line) => {
+            client.drawTextSequential(line, { ...styles.textStyles.regular, newLineAfter: true }, fullWidth);
+          });
+      };
+      drawBlock('DOT Vision Screening', data.vitals.dotVisionScreening ?? []);
+      drawBlock(VITAL_LABELS.notes, data.vitals.notes ?? []);
 
       client.drawSeparatedLine(styles.lineStyles.separator);
     },

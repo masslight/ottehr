@@ -64,6 +64,7 @@ export function AutocompleteInput<Value>({
   const { control } = useFormContext();
   // Options left after filtering by the search text — what "Select all" applies to.
   const visibleOptionsRef = useRef<Value[]>([]);
+  const inputRef = useRef<HTMLInputElement>(null);
   const selectAllEnabled = Boolean(withSelectAll && multiple);
   if (loading && !options) {
     return <Skeleton variant="rectangular" width="100%" height={size === 'medium' ? 56 : 40} />;
@@ -151,6 +152,7 @@ export function AutocompleteInput<Value>({
                 ? selectedValues.filter((value) => !visible.some((option) => isEqual(option, value)))
                 : [...selectedValues, ...visible.filter((option) => !isSelected(option))]
             );
+            if (!allVisibleSelected && limitTags != null) inputRef.current?.blur();
             return;
           }
           field.onChange(option ?? null);
@@ -186,6 +188,7 @@ export function AutocompleteInput<Value>({
                   label={label + (required ? '*' : '')}
                   placeholder={!multiple ? label : undefined}
                   inputProps={{ ...params.inputProps, readOnly: selectOnly }}
+                  inputRef={inputRef}
                   error={error != null}
                   size={size ?? 'small'}
                   onChange={onInputTextChanged ? (e) => onInputTextChanged(e.target.value) : undefined}

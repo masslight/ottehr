@@ -639,8 +639,14 @@ export async function fetchAdHocBillingRows(
     );
 
     for (const { row, primary, secondary } of rowEligibilityCheckIds) {
-      const primaryCheck = eligibilityCheckFields(primary ? checks.get(primary) : undefined);
-      const secondaryCheck = eligibilityCheckFields(secondary ? checks.get(secondary) : undefined);
+      const primaryCheck = eligibilityCheckFields(
+        primary ? checks.get(primary) : undefined,
+        eligibility.copayServiceTypeCode
+      );
+      const secondaryCheck = eligibilityCheckFields(
+        secondary ? checks.get(secondary) : undefined,
+        eligibility.copayServiceTypeCode
+      );
       row.eligibilityStatus = primaryCheck.status;
       row.eligibilityCheckedAt = primaryCheck.checkedAt;
       row.eligibilityErrors = primaryCheck.errors;

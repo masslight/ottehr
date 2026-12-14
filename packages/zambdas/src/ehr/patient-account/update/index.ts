@@ -1,4 +1,4 @@
-import Oystehr, { BatchInputPatchRequest } from '@oystehr/sdk';
+import Oystehr, { BatchInputPatchRequest, User } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Operation } from 'fast-json-patch';
 import type { Account, DocumentReference, Encounter, Patient, Questionnaire } from 'fhir/r4b';
@@ -43,13 +43,13 @@ import { getStripeClient } from '../../../shared/stripeIntegration';
 import { ZambdaInput } from '../../../shared/types/common';
 import { safeJsonParse } from '../../../shared/validation';
 import {
-  createMasterRecordPatchOperations,
   createUpdatePharmacyPatchOps,
   getAccountAndCoverageResourcesForPatient,
   mergeEncounterAccounts,
   updatePatientAccountFromQuestionnaire,
   updateStripeCustomer,
 } from '../../shared/harvest';
+import { patchPatientFromAccountItems } from './helpers';
 
 const ZAMBDA_NAME = 'update-patient-account';
 
@@ -82,42 +82,24 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
     providerProfileReference,
     preserveOmittedCoverages,
     questionnaireForEnableWhenFiltering,
+    user,
   } = input;
 
-  let patientResource = await oystehr.fhir.get<Patient>({
-    resourceType: 'Patient',
-    id: patientId,
-  });
-
-  console.log('creating patch operations');
-  const patientPatchOps = createMasterRecordPatchOperations(
-    {
-      questionnaireResponseItems: items || [],
-      sourceQuestionnaire: questionnaireForEnableWhenFiltering,
-      options: { filterByEnableWhen: true },
-    },
-    patientResource
+  console.time('patching patient resource');
+  const patientResource = await patchPatientFromAccountItems(
+    oystehr,
+    patientId,
+    items || [],
+    questionnaireForEnableWhenFiltering,
+    user
   );
-
-  console.log('All Patient patch operations being attempted: ', JSON.stringify(patientPatchOps, null, 2));
-
-  if (patientPatchOps.patient.patchOpsForDirectUpdate.length > 0) {
-    console.time('patching patient resource');
-    patientResource = await oystehr.fhir.patch({
-      resourceType: 'Patient',
-      id: patientResource.id!,
-      operations: patientPatchOps.patient.patchOpsForDirectUpdate,
-    });
-    console.timeEnd('patching patient resource');
-  } else {
-    console.log('no patient patch operations to perform--skipping');
-  }
+  console.timeEnd('patching patient resource');
   const pharmacyPatchOps = createUpdatePharmacyPatchOps(patientResource, flattenQuestionnaireAnswers(items));
   console.log('Pharmacy patch operations being attempted: ', JSON.stringify(pharmacyPatchOps, null, 2));
   if (pharmacyPatchOps.length > 0) {
     await oystehr.fhir.patch<Patient>({
       resourceType: 'Patient',
-      id: patientResource.id!,
+      id: patientResource.id,
       operations: pharmacyPatchOps,
     });
   } else {
@@ -473,6 +455,7 @@ const validateRequestParameters = (input: ZambdaInput): BasicInput => {
 };
 
 interface FinishedInput extends BasicInput {
+  user: User;
   providerProfileReference: string;
   items: QuestionnaireResponseItem[];
   preserveOmittedCoverages: boolean;
@@ -563,6 +546,7 @@ const complexValidation = async (input: BasicInput): Promise<FinishedInput> => {
 
   return {
     ...input,
+    user,
     providerProfileReference,
     items,
     preserveOmittedCoverages,

@@ -1,0 +1,87 @@
+{
+  "id": "dialogs/PaymentDetailsDialog.refunded",
+  "status": "ok",
+  "title": "Payment details (partially refunded)",
+  "source": "apps/ehr/src/components/dialogs/PaymentDetailsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Patient payments list → click a payment row that has a refund",
+  "notes": "Same dialog as PaymentDetailsDialog, with a mock partial refund so the status chip, alert and Transactions table render.",
+  "shot": "dialogs__PaymentDetailsDialog.refunded.png",
+  "full": "dialogs__PaymentDetailsDialog.refunded.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 725,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Payment details",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Refund Payment",
+        "Record External Refund",
+        "Close"
+      ]
+    },
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Refund Payment",
+        "variant": "outlined",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 450
+      },
+      {
+        "label": "Record External Refund",
+        "variant": "outlined",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 604
+      },
+      {
+        "label": "Close",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 807
+      }
+    ]
+  },
+  "unmatched": []
+}
