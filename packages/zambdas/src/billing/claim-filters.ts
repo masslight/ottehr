@@ -1203,7 +1203,9 @@ export async function searchClaims({
  * Every page of a claims list search, in an order an edit can't shift mid-walk, for a caller reading
  * all the matches (the CSV export). When the matches have to be scanned, they're scanned once and the
  * pages cut from the scan; otherwise each page is one server search. Stops at the last page, or at an
- * empty one (claims deleted mid-walk).
+ * empty one (no matches, or claims deleted mid-walk). The empty page is yielded too: a capped scan
+ * can find no matches among the claims it checked yet leave others unchecked, and its `incomplete`
+ * must reach the caller.
  */
 export async function* walkClaims({
   pageSize,
@@ -1213,8 +1215,8 @@ export async function* walkClaims({
   let offset = 0;
   for (;;) {
     const page = await search.page(offset, pageSize);
-    if (page.claims.length === 0) return;
     yield page;
+    if (page.claims.length === 0) return;
     offset += page.claims.length;
     if (offset >= page.total) return;
   }
