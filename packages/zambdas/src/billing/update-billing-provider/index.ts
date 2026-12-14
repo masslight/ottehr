@@ -2,7 +2,9 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Organization, Practitioner, ProvenanceAgent } from 'fhir/r4b';
 import { setNpi } from 'utils/lib/fhir/helpers';
+import { DEFAULT_BILLING_PROVIDER_EXTENSION_URL } from 'utils/lib/types/data/billing/billing.constants';
 import { UpdateBillingProviderInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
+import { BILLING_PROVIDER_NO_DISABLE_DEFAULT, BILLING_PROVIDER_NO_WORKING_COPY_DEFAULT } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
@@ -13,6 +15,9 @@ import {
   buildAddress,
   createBillingClient,
   fetchById,
+  getAllBillingProviders,
+  isDefaultBillingProvider,
+  isWorkingCopy,
   LICENSE_TAG,
   PROVIDER_ROLE_BILLING,
   PROVIDER_ROLE_RENDERING,
@@ -57,7 +62,15 @@ export async function complexValidation(
       ? fetchById<Practitioner>(oystehr, 'Practitioner', params.providerId)
       : fetchById<Organization>(oystehr, 'Organization', params.providerId),
   ]);
-  return { agent: settledValueOrThrow(agentResult), provider: settledValueOrThrow(providerResult) };
+  const agent = settledValueOrThrow(agentResult);
+  const provider = settledValueOrThrow(providerResult);
+  if (params.isDefaultBillingProvider === false && isDefaultBillingProvider(provider)) {
+    throw BILLING_PROVIDER_NO_DISABLE_DEFAULT;
+  }
+  if (params.isDefaultBillingProvider === true && isWorkingCopy(provider)) {
+    throw BILLING_PROVIDER_NO_WORKING_COPY_DEFAULT;
+  }
+  return { agent, provider };
 }
 
 export async function performEffect(
@@ -65,21 +78,50 @@ export async function performEffect(
   params: UpdateBillingProviderParams,
   { agent, provider }: UpdateBillingProviderInput
 ): Promise<{ id: string }> {
+  // CW TODO: copying a provider to a claim's working copy should not carry over default
+  const defaultChanging = params.isDefaultBillingProvider === true && !isDefaultBillingProvider(provider);
   const before = structuredClone(provider);
+  let res: { id: string };
   if (params.kind === 'individual') {
     const practitioner = provider as Practitioner;
     practitioner.name = [{ family: params.lastName, given: [params.firstName] }];
     applyIdentifiersAndAddress(practitioner, params);
     applyTags(practitioner, params.roles, params.license?.type);
     setStateLicense(practitioner, params.license);
-    return save(oystehr, params, practitioner, before, agent);
+    applyIsDefault(practitioner, params.isDefaultBillingProvider);
+    res = await save(oystehr, params, practitioner, before, agent);
+  } else {
+    const organization = provider as Organization;
+    organization.name = params.name;
+    applyIdentifiersAndAddress(organization, params);
+    applyTags(organization, params.roles, undefined);
+    applyIsDefault(organization, params.isDefaultBillingProvider);
+    res = await save(oystehr, params, organization, before, agent);
   }
-
-  const organization = provider as Organization;
-  organization.name = params.name;
-  applyIdentifiersAndAddress(organization, params);
-  applyTags(organization, params.roles, undefined);
-  return save(oystehr, params, organization, before, agent);
+  if (defaultChanging) {
+    const billingProviders = await getAllBillingProviders(oystehr);
+    const otherDefaultBillingProviders = billingProviders.filter(
+      (bp) => bp.id !== res.id && isDefaultBillingProvider(bp)
+    );
+    if (otherDefaultBillingProviders.length) {
+      await oystehr.fhir.transaction<Organization | Practitioner>({
+        requests: otherDefaultBillingProviders.map((bp) => ({
+          url: `/${bp.resourceType}/${bp.id}`,
+          method: 'PATCH',
+          operations: [
+            {
+              op: 'replace',
+              path: '/extension',
+              value: bp.extension
+                ? bp.extension.filter((ext) => ext.url !== DEFAULT_BILLING_PROVIDER_EXTENSION_URL)
+                : undefined,
+            },
+          ],
+        })),
+      });
+    }
+  }
+  return res;
 }
 
 // Claim-scoped edits write the update and its claim-history Provenance in one transaction;
@@ -138,4 +180,15 @@ function applyIdentifiersAndAddress(
 
   if (params.address) resource.address = [buildAddress(params.address)];
   else delete resource.address;
+}
+
+function applyIsDefault(resource: Practitioner | Organization, isDefaultBillingProvider: boolean): void {
+  const ext = (resource.extension ?? []).filter((e) => e.url !== DEFAULT_BILLING_PROVIDER_EXTENSION_URL);
+  if (isDefaultBillingProvider) {
+    ext.push({
+      url: DEFAULT_BILLING_PROVIDER_EXTENSION_URL,
+      valueBoolean: true,
+    });
+  }
+  resource.extension = ext;
 }

@@ -3,7 +3,9 @@ import {
   Claim,
   Coding,
   Coverage,
+  CoverageEligibilityRequest,
   CoverageEligibilityResponse,
+  DomainResource,
   Extension,
   Location,
   Organization,
@@ -38,6 +40,7 @@ import {
   PatientPaymentBenefit,
 } from '../types/data/telemed/eligibility.types';
 import { APIErrorCode } from '../types/errors';
+import { removeTimeFromDate } from '../utils/date';
 import { CPT_BILLABLE_UNITS_EXTENSION_URL } from './constants';
 import { getNPI, getTaxID } from './helpers';
 import { CANDID_PLAN_TYPE_SYSTEM, INSURANCE_CANDID_PLAN_TYPE_CODES } from './insurance';
@@ -109,6 +112,60 @@ const getBillingProviderDataFromResource = (
     taxId,
     address,
   };
+};
+
+export interface MakeCoverageEligibilityRequestInput {
+  coverageReference: string;
+  payorReference: string;
+  providerReference: string;
+  patientReference: string;
+  /** Date of service (yyyy-MM-dd) the benefits are checked for. Defaults to today. */
+  servicedDate?: string;
+  contained?: DomainResource['contained'];
+}
+
+export const makeCoverageEligibilityRequest = (
+  input: MakeCoverageEligibilityRequestInput
+): CoverageEligibilityRequest => {
+  const { coverageReference, patientReference, payorReference, providerReference, servicedDate, contained } = input;
+  const today = removeTimeFromDate(DateTime.now().toISO());
+  const coverageEligibilityRequest: CoverageEligibilityRequest = {
+    resourceType: 'CoverageEligibilityRequest',
+    status: 'active',
+    purpose: ['benefits'],
+    created: today,
+    servicedDate: servicedDate ?? today,
+    contained,
+    patient: {
+      reference: patientReference,
+    },
+    insurer: {
+      reference: payorReference,
+    },
+    provider: {
+      reference: providerReference,
+    },
+    item: [
+      {
+        category: {
+          coding: [
+            {
+              system: 'http://terminology.oystehr.com/CodeSystem/benefit-category',
+              code: ELIGIBILITY_BENEFIT_CODES,
+            },
+          ],
+        },
+      },
+    ],
+    insurance: [
+      {
+        coverage: {
+          reference: coverageReference,
+        },
+      },
+    ],
+  };
+  return coverageEligibilityRequest;
 };
 
 export const parseCoverageEligibilityResponse = (
