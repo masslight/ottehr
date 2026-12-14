@@ -1,0 +1,62 @@
+import { QueryClient } from '@tanstack/react-query';
+import {
+  chatUnreadStatusQueryKey,
+  clearChatUnreadStatus,
+  syncChatUnreadStatuses,
+} from 'src/features/chat/chatUnreadStatus';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const row = (patientId: string, hasUnreadMessages?: boolean): Parameters<typeof syncChatUnreadStatuses>[1][number] => ({
+  patient: { id: patientId },
+  ...(hasUnreadMessages === undefined ? {} : { smsModel: { hasUnreadMessages } }),
+});
+
+let queryClient: QueryClient;
+const dotOf = (patientId: string): boolean | undefined =>
+  queryClient.getQueryData<{ hasUnreadMessages: boolean }>(chatUnreadStatusQueryKey(patientId))?.hasUnreadMessages;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'));
+  queryClient = new QueryClient();
+});
+
+afterEach(() => {
+  queryClient.clear();
+  vi.useRealTimers();
+});
+
+describe('shared chat unread status', () => {
+  it("gives every visit of a patient one dot, set when any of the board's rows has unread messages", () => {
+    syncChatUnreadStatuses(
+      queryClient,
+      [row('p-1', false), row('p-1', true), row('p-2', false), row('p-3')],
+      Date.now()
+    );
+
+    expect(dotOf('p-1')).toBe(true);
+    expect(dotOf('p-2')).toBe(false);
+    expect(dotOf('p-3')).toBeUndefined();
+  });
+
+  it('clears the dot for all of the patient’s rows at once, and a board request started before that does not bring it back', () => {
+    const boardRequestedAt = Date.now();
+    syncChatUnreadStatuses(queryClient, [row('p-1', true)], boardRequestedAt);
+
+    vi.advanceTimersByTime(1_000);
+    clearChatUnreadStatus(queryClient, 'p-1');
+    expect(dotOf('p-1')).toBe(false);
+
+    syncChatUnreadStatuses(queryClient, [row('p-1', true)], boardRequestedAt + 500);
+    expect(dotOf('p-1')).toBe(false);
+  });
+
+  it('lets a board request started after the dot was cleared show a new unread message', () => {
+    clearChatUnreadStatus(queryClient, 'p-1');
+
+    vi.advanceTimersByTime(30_000);
+    syncChatUnreadStatuses(queryClient, [row('p-1', true)], Date.now());
+
+    expect(dotOf('p-1')).toBe(true);
+  });
+});

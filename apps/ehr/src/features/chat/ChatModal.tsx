@@ -85,6 +85,7 @@ const ChatModal = memo(
     patient,
     onClose,
     onMarkAllRead,
+    onReadStateSettled,
     quickTextsContext,
     sendDisabled = false,
   }: {
@@ -93,6 +94,7 @@ const ChatModal = memo(
     currentLocation?: Location;
     onClose: () => void;
     onMarkAllRead: () => void;
+    onReadStateSettled?: () => void;
     quickTextsContext: QuickTextsContext;
     sendDisabled?: boolean;
   }): ReactElement => {
@@ -195,6 +197,7 @@ const ChatModal = memo(
     const markAllRead = async (): Promise<void> => {
       const unreadPatientMessageIds = messages.filter((m) => !m.isRead && m.isFromPatient).map((m) => m.id);
       if (currentUser && oystehrZambda && hasUnreadMessages && unreadPatientMessageIds.length > 0) {
+        onMarkAllRead();
         try {
           await markChatMessagesRead(oystehrZambda, {
             patientId: patientFromAppointment.id,
@@ -208,9 +211,10 @@ const ChatModal = memo(
               };
             })
           );
-          onMarkAllRead();
         } catch (e) {
           console.error('failed to mark messages as read: ', e);
+        } finally {
+          onReadStateSettled?.();
         }
       }
     };
