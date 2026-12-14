@@ -725,6 +725,10 @@ const DATE_FILTERS: Record<ClaimDateFilterField, ConditionCompiler<ClaimDateCond
   serviceDate: ({ op, date, from, to }) => {
     const elements = [...CLAIM_SERVICE_DATE_ELEMENTS];
     if (op === 'between') {
+      // The range check skips a bound it can't read, which would widen the range unnoticed.
+      for (const bound of [from, to]) {
+        if (bound && !toServiceDay(bound)) throw INVALID_INPUT_ERROR(`"${bound}" is not a valid service date`);
+      }
       return {
         inMemory: { kind: 'claim', elements, matches: (claim) => claimMatchesServiceDateRange(claim, from, to) },
       };

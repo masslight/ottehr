@@ -452,6 +452,15 @@ describe('compileClaimFilters: refused', () => {
       message: expect.stringContaining('must be chosen from the list, not typed ("Smith")'),
     });
   });
+
+  it.each([{ from: 'not-a-date', to: '2026-01-31' }, { from: '2026-01-01', to: 'not-a-date' }, { from: 'not-a-date' }])(
+    'refuses a service date range with an unreadable bound rather than dropping it: %o',
+    async (range) => {
+      await expect(compile([{ field: 'serviceDate', op: 'between', ...range }])).rejects.toMatchObject({
+        message: '"not-a-date" is not a valid service date',
+      });
+    }
+  );
 });
 
 describe('compileClaimFilters: patient', () => {
