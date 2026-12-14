@@ -55,7 +55,7 @@ export const useChatReadCallbacks = (patientId: string | undefined): ChatReadCal
   }, [queryClient, patientId]);
 
   const onReadStateSettled = useCallback(() => {
-    if (!patientId || !oystehrZambda) return;
+    if (!patientId) return;
     recheckChatUnreadStatus(queryClient, patientId, fetchChatUnreadStatus(oystehrZambda, patientId)).catch((error) =>
       console.error('failed to re-check unread chat messages: ', error)
     );

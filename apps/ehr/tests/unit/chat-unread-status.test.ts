@@ -52,12 +52,42 @@ describe('shared chat unread status', () => {
     expect(dotOf('p-1')).toBe(false);
   });
 
-  it('lets a board request started after the dot was cleared show a new unread message', () => {
+  it('lets a board request started after the messages were marked read show a new unread message', async () => {
     clearChatUnreadStatus(queryClient, 'p-1');
+    await recheckChatUnreadStatus(queryClient, 'p-1', async () => ({ hasUnreadMessages: false }));
 
     vi.advanceTimersByTime(30_000);
     syncChatUnreadStatuses(queryClient, [row('p-1', true)], Date.now());
 
+    expect(dotOf('p-1')).toBe(true);
+  });
+
+  it('ignores a board request started while marking read is still pending', async () => {
+    clearChatUnreadStatus(queryClient, 'p-1');
+
+    vi.advanceTimersByTime(500);
+    syncChatUnreadStatuses(queryClient, [row('p-1', true), row('p-2', true)], Date.now());
+    expect(dotOf('p-1')).toBe(false);
+    expect(dotOf('p-2')).toBe(true);
+
+    const requestedWhilePending = Date.now();
+    vi.advanceTimersByTime(500);
+    await recheckChatUnreadStatus(queryClient, 'p-1', async () => ({ hasUnreadMessages: false }));
+
+    syncChatUnreadStatuses(queryClient, [row('p-1', true)], requestedWhilePending);
+    expect(dotOf('p-1')).toBe(false);
+  });
+
+  it('stops ignoring the board once the re-check settles, even if it fails', async () => {
+    clearChatUnreadStatus(queryClient, 'p-1');
+    await expect(
+      recheckChatUnreadStatus(queryClient, 'p-1', async () => {
+        throw new Error('offline');
+      })
+    ).rejects.toThrow('offline');
+
+    vi.advanceTimersByTime(500);
+    syncChatUnreadStatuses(queryClient, [row('p-1', true)], Date.now());
     expect(dotOf('p-1')).toBe(true);
   });
 

@@ -1,5 +1,5 @@
 import { MessagingGetMessagingConfigResponse } from '@oystehr/sdk';
-import { useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
+import { QueryClient, useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
@@ -14,6 +14,17 @@ import { MessageModel } from './ChatModal';
 export const CHAT_MESSAGES_QUERY_KEY = 'chat-messages';
 export const PATIENT_CHAT_DATA_QUERY_KEY = 'patient-chat-data';
 export const CHAT_MESSAGES_POLL_MS = 10_000;
+
+export const markChatMessagesReadInCache = (
+  queryClient: QueryClient,
+  patientId: string,
+  messageIds: Set<string>
+): void => {
+  queryClient.setQueriesData<ConversationMessage[] | null>(
+    { queryKey: [CHAT_MESSAGES_QUERY_KEY, patientId] },
+    (current) => current?.map((message) => (messageIds.has(message.id) ? { ...message, isRead: true } : message))
+  );
+};
 
 export const useFetchChatMessagesQuery = (
   timezone: string,

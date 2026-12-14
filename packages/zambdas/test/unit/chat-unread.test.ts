@@ -71,6 +71,9 @@ describe('getPatientIdsWithUnreadMessages', () => {
       ['Patient/a', 'Patient/b'],
       ['Patient/b'],
     ]);
+    expect(
+      search.mock.calls.map(([{ params }]) => params.find((p: { name: string }) => p.name === '_count')?.value)
+    ).toEqual([String(UNREAD_SEARCH_PAGE_SIZE), '1']);
   });
 
   it('searches nothing for no patients', async () => {

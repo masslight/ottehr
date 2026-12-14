@@ -11,6 +11,8 @@ export const getPatientIdsWithUnreadMessages = async (oystehr: Oystehr, patientI
   const searchChunk = async (chunk: string[]): Promise<void> => {
     let remaining = chunk;
     while (remaining.length > 0) {
+      // Every result is unread, so one is enough to answer for a single patient.
+      const pageSize = remaining.length === 1 ? 1 : UNREAD_SEARCH_PAGE_SIZE;
       const resources = (
         await oystehr.fhir.search<Communication | RelatedPerson>({
           resourceType: 'Communication',
@@ -19,7 +21,7 @@ export const getPatientIdsWithUnreadMessages = async (oystehr: Oystehr, patientI
             { name: 'medium', value: ZAP_SMS_MEDIUM_CODE },
             { name: '_tag:not', value: `${PATIENT_MESSAGE_SYSTEM}|${PATIENT_MESSAGE_CODE}` },
             { name: '_include', value: 'Communication:sender:RelatedPerson' },
-            { name: '_count', value: String(UNREAD_SEARCH_PAGE_SIZE) },
+            { name: '_count', value: String(pageSize) },
           ],
         })
       ).unbundle();
@@ -39,7 +41,7 @@ export const getPatientIdsWithUnreadMessages = async (oystehr: Oystehr, patientI
       );
       foundNow.forEach((id) => found.add(id));
       // A full page may be one patient's backlog hiding the others, so search again without those already found.
-      if (messages.length < UNREAD_SEARCH_PAGE_SIZE || foundNow.size === 0) return;
+      if (messages.length < pageSize || foundNow.size === 0) return;
       remaining = remaining.filter((id) => !foundNow.has(id));
     }
   };
