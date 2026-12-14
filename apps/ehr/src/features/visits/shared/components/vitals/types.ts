@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { ChangeEvent } from 'react';
 import {
   VitalsBloodPressureObservationDTO,
+  VitalsHeadCircumferenceObservationDTO,
   VitalsHeartbeatObservationDTO,
   VitalsHeightObservationDTO,
   VitalsLastMenstrualPeriodObservationDTO,
@@ -13,7 +14,7 @@ import {
   VitalsVisionOption,
   VitalsWeightObservationDTO,
   VitalsWeightOption,
-} from 'utils';
+} from 'utils/lib/types/api/chart-data/chart-data.types';
 import { VitalField } from './hooks/useVitalsManagement';
 
 export interface VitalsCardProps<TypeObsDTO extends VitalsObservationDTO> {
@@ -44,6 +45,7 @@ export interface BloodPressureLocalState {
   diastolicValue: string;
   observationQualifier: string;
   validationError: boolean;
+  validationErrorMessage?: string;
   isSystolicInvalid: boolean;
   isDiastolicInvalid: boolean;
   isDisabled: boolean;
@@ -98,24 +100,37 @@ export interface RespirationRateLocalState {
   getDTO: () => VitalsRespirationRateObservationDTO | null;
 }
 
-export interface OxygenSatLocalState {
+export interface OxygenSatForm {
   value: string;
   observationQualifier: string;
+  flowRate: string;
+  deliveryType: string;
+  deliveryTypeOther: string;
+}
+
+export interface OxygenSatLocalState extends OxygenSatForm {
   validationError: boolean;
+  isValueInvalid: boolean;
+  isFlowRateInvalid: boolean;
   isDisabled: boolean;
   hasData: boolean;
   isValid: boolean;
   handleValueChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   handleQualifierChange: (qualifier: string) => void;
+  handleFlowRateChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  handleDeliveryTypeChange: (deliveryType: string) => void;
+  handleDeliveryTypeOtherChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   setValidationError: (error: boolean) => void;
   clearForm: () => void;
   getDTO: () => VitalsOxygenSatObservationDTO | null;
+  getForm: () => OxygenSatForm;
 }
 
 export interface HeightLocalState {
   valueCm: string;
   valueInches: string;
   valueFeet: string;
+  valueInchRemainder: string;
   validationError: boolean;
   isDisabled: boolean;
   hasData: boolean;
@@ -123,9 +138,24 @@ export interface HeightLocalState {
   handleCmChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   handleInchesChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   handleFeetChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  handleInchRemainderChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   setValidationError: (error: boolean) => void;
   clearForm: () => void;
   getDTO: () => VitalsHeightObservationDTO | null;
+}
+
+export interface HeadCircumferenceLocalState {
+  valueCm: string;
+  valueInches: string;
+  validationError: boolean;
+  isDisabled: boolean;
+  hasData: boolean;
+  isValid: boolean;
+  handleCmChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  handleInchesChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+  setValidationError: (error: boolean) => void;
+  clearForm: () => void;
+  getDTO: () => VitalsHeadCircumferenceObservationDTO | null;
 }
 
 export interface VisionLocalState {
@@ -173,5 +203,6 @@ export type VitalLocalState =
   | OxygenSatLocalState
   | WeightLocalState
   | HeightLocalState
+  | HeadCircumferenceLocalState
   | VisionLocalState
   | LMPLocalState;

@@ -1,32 +1,37 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Button, Paper, Stack, Typography } from '@mui/material';
-import { VisitType } from 'config-types';
+import { VisitType } from 'config-types/config/booking';
 import { DateTime } from 'luxon';
 import { ReactElement, useEffect, useMemo } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { PROVIDERS_FILTER } from 'src/shared/utils';
-import { AppointmentType, BOOKING_CONFIG } from 'utils';
-import { DateInput } from './input/DateInput';
+import { PROVIDERS_FILTER } from 'src/shared/utils/employeeFilters';
+import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
+import { AppointmentType } from 'utils/lib/types/api/appointment.types';
+import { MAX_APPOINTMENT_SEARCH_RANGE_DAYS } from 'utils/lib/types/constants';
+import { useMergedServiceCategories } from '../hooks/useMergedServiceCategories';
+import { DateRangeInput } from './input/DateRangeInput';
 import { EmployeeSelectInput } from './input/EmployeeSelectInput';
 import { LocationSelectInput } from './input/LocationSelectInput';
 import { SelectInput } from './input/SelectInput';
 
 // keys are the appointment-type strings get-appointments uses:
-// `${'in-person' | 'virtual'}-${AppointmentType}`
+// `${'in-person' | 'virtual'}-${AppointmentType}` for standard visit types,
+// plus 'in-person-scheduled-follow-up' for scheduled follow-up appointments.
 const ALL_VISIT_TYPE_LABELS = {
   'in-person-walk-in': 'Walk-in In Person Visit',
   'in-person-pre-booked': 'Pre-booked In Person Visit',
   'in-person-post-telemed': 'Post Telemed Lab Only',
+  'in-person-scheduled-follow-up': 'Scheduled follow-up',
   'virtual-walk-in': 'On-demand Telemed',
   'virtual-pre-booked': 'Pre-booked Telemed',
-} as const satisfies Partial<Record<`${'in-person' | 'virtual'}-${AppointmentType}`, string>>;
+} as const satisfies Partial<Record<`${'in-person' | 'virtual'}-${AppointmentType | 'scheduled-follow-up'}`, string>>;
 type VisitTypeFilterKey = keyof typeof ALL_VISIT_TYPE_LABELS;
 
 // this map bridges visit and appointment types so we can filter only the options configured for the
-// project
-const FILTER_KEY_TO_BOOKING_OPTION_ID: Record<VisitTypeFilterKey, VisitType> = {
+// project. Keys without an entry here are always shown regardless of booking config.
+const FILTER_KEY_TO_BOOKING_OPTION_ID: Partial<Record<VisitTypeFilterKey, VisitType>> = {
   'in-person-walk-in': VisitType.InPersonWalkIn,
   'in-person-pre-booked': VisitType.InPersonPreBook,
   'in-person-post-telemed': VisitType.InPersonPostTelemed,
@@ -37,21 +42,103 @@ const FILTER_KEY_TO_BOOKING_OPTION_ID: Record<VisitTypeFilterKey, VisitType> = {
 const getVisitTypeToLabel = (): Partial<typeof ALL_VISIT_TYPE_LABELS> => {
   const enabledBookingOptionIds = new Set(BOOKING_CONFIG.ehrBookingOptions.map((opt) => opt.id));
   return Object.fromEntries(
-    (Object.entries(ALL_VISIT_TYPE_LABELS) as [VisitTypeFilterKey, string][]).filter(([key]) =>
-      enabledBookingOptionIds.has(FILTER_KEY_TO_BOOKING_OPTION_ID[key])
-    )
+    (Object.entries(ALL_VISIT_TYPE_LABELS) as [VisitTypeFilterKey, string][]).filter(([key]) => {
+      const bookingOptionId = FILTER_KEY_TO_BOOKING_OPTION_ID[key];
+      return !bookingOptionId || enabledBookingOptionIds.has(bookingOptionId);
+    })
   );
 };
 
-const LOCAL_STORAGE_FILTERS_KEY = 'appointments.filters';
+export const LOCAL_STORAGE_FILTERS_KEY = 'appointments.filters';
+// Persisted filters carry this marker. So we can add new filter options and silently select them for users
+const PERSISTED_FILTERS_VERSION = 1;
+// The tracking-board date range is kept in sessionStorage (not localStorage) so it survives
+// in-app navigation but resets to today on a new browser session.
+export const SESSION_STORAGE_DATE_RANGE_KEY = 'appointments.dateRange';
+
+// Filter params owned by this component; any other param (e.g. `tab`) is preserved.
+const FILTER_PARAM_KEYS = ['location', 'visitType', 'serviceCategory', 'dateFrom', 'dateTo', 'provider'] as const;
+
+interface FilterEntity {
+  id: string;
+}
+
+interface AppointmentsFilterValues {
+  location: FilterEntity[];
+  visitType: string[];
+  serviceCategory: string[];
+  dateFrom: string | null;
+  dateTo: string | null;
+  provider: FilterEntity[];
+}
+
+const defaultFilterValues: AppointmentsFilterValues = {
+  location: [],
+  visitType: [],
+  serviceCategory: [],
+  dateFrom: null,
+  dateTo: null,
+  provider: [],
+};
+
+const isValidIsoDate = (date: string | null | undefined): date is string => {
+  if (!date) {
+    return false;
+  }
+
+  return DateTime.fromISO(date).isValid;
+};
+
+const getDateRangeFromSearchParams = (
+  searchParams: URLSearchParams
+): Pick<AppointmentsFilterValues, 'dateFrom' | 'dateTo'> => {
+  const dateFrom = searchParams.get('dateFrom');
+  const dateTo = searchParams.get('dateTo');
+
+  return {
+    dateFrom: isValidIsoDate(dateFrom) ? dateFrom : null,
+    dateTo: isValidIsoDate(dateTo) ? dateTo : null,
+  };
+};
+
+const getPersistedDateRange = (): Pick<AppointmentsFilterValues, 'dateFrom' | 'dateTo'> => {
+  const today = DateTime.now().toISODate();
+  const defaultDateRange = { dateFrom: today, dateTo: today };
+
+  const persistedRange = sessionStorage.getItem(SESSION_STORAGE_DATE_RANGE_KEY);
+  if (persistedRange) {
+    try {
+      const parsed = JSON.parse(persistedRange) as { dateFrom?: string | null; dateTo?: string | null };
+      // Only restore a persisted range when both sides are valid. A half-cleared range is dropped
+      // rather than silently completed with today, which would load a span the user never chose.
+      if (isValidIsoDate(parsed.dateFrom) && isValidIsoDate(parsed.dateTo)) {
+        return { dateFrom: parsed.dateFrom, dateTo: parsed.dateTo };
+      }
+      sessionStorage.removeItem(SESSION_STORAGE_DATE_RANGE_KEY);
+    } catch {
+      sessionStorage.removeItem(SESSION_STORAGE_DATE_RANGE_KEY);
+    }
+  }
+
+  return defaultDateRange;
+};
 
 export default function AppointmentsFilters(): ReactElement {
   const visitTypeToLabel = useMemo(() => getVisitTypeToLabel(), []);
+  const serviceCategories = useMergedServiceCategories();
 
-  const methods = useForm();
+  const methods = useForm<AppointmentsFilterValues>({ defaultValues: defaultFilterValues, mode: 'onChange' });
   const [searchParams, setSearchParams] = useSearchParams();
+  const hasTrackingBoardFilterParams = FILTER_PARAM_KEYS.some((key) => searchParams.has(key));
 
   useEffect(() => {
+    if (!hasTrackingBoardFilterParams) {
+      return;
+    }
+
+    const dateRange = getDateRangeFromSearchParams(searchParams);
+
+    // Mirror the URL into the form only when it carries filters; otherwise let the restore effect recover them.
     const values = {
       location:
         searchParams
@@ -60,15 +147,15 @@ export default function AppointmentsFilters(): ReactElement {
           .map((id) => ({ id })) ?? [],
       visitType: searchParams.get('visitType')?.split(',') ?? [],
       serviceCategory: searchParams.get('serviceCategory')?.split(',') ?? [],
-      date: searchParams.get('date'),
+      ...dateRange,
       provider:
         searchParams
           .get('provider')
           ?.split(',')
           .map((id) => ({ id })) ?? [],
     };
-    methods.reset(values);
-  }, [searchParams, methods]);
+    methods.reset({ ...defaultFilterValues, ...values });
+  }, [hasTrackingBoardFilterParams, searchParams, methods]);
 
   useEffect(() => {
     const callback = methods.subscribe({
@@ -76,20 +163,38 @@ export default function AppointmentsFilters(): ReactElement {
         values: true,
       },
       callback: ({ values }) => {
-        const queryParams = new URLSearchParams();
-        for (const key in values) {
-          const value = Array.isArray(values[key])
-            ? values[key].map((val) => val.id ?? val).join(',')
-            : values[key]?.id ?? values[key];
-          if (value) {
-            queryParams.set(key, value);
+        setSearchParams((prev) => {
+          // Rewrite filter params while preserving any other param (e.g. `tab`).
+          const next = new URLSearchParams(prev);
+          FILTER_PARAM_KEYS.forEach((key) => next.delete(key));
+          for (const key in values) {
+            const fieldKey = key as keyof AppointmentsFilterValues;
+            const fieldValue = values[fieldKey];
+            const serializedValue: string | null = Array.isArray(fieldValue)
+              ? fieldValue.map((val) => (typeof val === 'string' ? val : val.id)).join(',')
+              : fieldValue;
+            if (serializedValue) {
+              next.set(key, serializedValue);
+            }
           }
-        }
-        setSearchParams(queryParams);
+          return next;
+        });
         if (values) {
-          localStorage.setItem(LOCAL_STORAGE_FILTERS_KEY, JSON.stringify(values));
+          const { dateFrom, dateTo, ...rest } = values;
+          localStorage.setItem(
+            LOCAL_STORAGE_FILTERS_KEY,
+            JSON.stringify({ ...rest, version: PERSISTED_FILTERS_VERSION })
+          );
+          if (dateFrom && dateTo) {
+            // Persist only a complete range; a half-cleared range is invalid for the board, so it is
+            // dropped here (and on restore) rather than stored and silently completed with today.
+            sessionStorage.setItem(SESSION_STORAGE_DATE_RANGE_KEY, JSON.stringify({ dateFrom, dateTo }));
+          } else {
+            sessionStorage.removeItem(SESSION_STORAGE_DATE_RANGE_KEY);
+          }
         } else {
           localStorage.removeItem(LOCAL_STORAGE_FILTERS_KEY);
+          sessionStorage.removeItem(SESSION_STORAGE_DATE_RANGE_KEY);
         }
       },
     });
@@ -97,78 +202,120 @@ export default function AppointmentsFilters(): ReactElement {
   }, [methods, setSearchParams]);
 
   useEffect(() => {
+    // Restore persisted filters when the URL carries none (e.g. only `?tab=` after an approval).
+    if (hasTrackingBoardFilterParams) {
+      return;
+    }
+
+    // Defer seeding until AppointmentTabs, which renders these filters in its header, has written
+    // `?tab=` on mount, so the two URL writes stay deterministic.
+    if (!searchParams.has('tab')) {
+      return;
+    }
+
+    const persistedDateRange = getPersistedDateRange();
+    const defaultValues = {
+      visitType: Object.keys(visitTypeToLabel),
+      ...persistedDateRange,
+    };
+
     const persistedValues = localStorage.getItem(LOCAL_STORAGE_FILTERS_KEY);
-    if (searchParams.size === 0 && persistedValues) {
-      methods.reset(JSON.parse(persistedValues));
+
+    if (!persistedValues) {
+      methods.reset({ ...defaultFilterValues, ...defaultValues });
+      return;
     }
-    if (searchParams.size === 0 && !persistedValues) {
+
+    try {
+      const { version, ...parsed } = JSON.parse(persistedValues);
+      const isLegacy = version == null;
       methods.reset({
-        visitType: Object.keys(visitTypeToLabel),
-        date: DateTime.now().toISODate(),
+        ...defaultFilterValues,
+        ...parsed,
+        ...persistedDateRange,
+        visitType: isLegacy ? defaultValues.visitType : parsed.visitType ?? defaultValues.visitType,
       });
+    } catch {
+      // Corrupt/legacy localStorage: drop it and fall back to defaults instead of crashing.
+      localStorage.removeItem(LOCAL_STORAGE_FILTERS_KEY);
+      methods.reset({ ...defaultFilterValues, ...defaultValues });
     }
-  }, [methods, searchParams, visitTypeToLabel]);
+  }, [hasTrackingBoardFilterParams, methods, searchParams, visitTypeToLabel]);
 
   return (
     <FormProvider {...methods}>
       <Paper sx={{ padding: 2 }}>
-        <Stack direction="row" spacing={2} alignItems="flex-start">
-          <Box style={{ flex: 1 }}>
-            <LocationSelectInput
-              name="location"
-              label="Location"
-              size="medium"
-              dataTestId={dataTestIds.dashboard.locationSelect}
-              multiple
-            />
-          </Box>
-          <Box style={{ flex: 1.5 }}>
-            <SelectInput
-              name="visitType"
-              label="Visit type"
-              options={Object.keys(visitTypeToLabel)}
-              getOptionLabel={(option) => {
-                return (visitTypeToLabel as Record<string, string>)[option];
-              }}
-              size="medium"
-              multiple
-            />
-          </Box>
-          <Box style={{ flex: 1 }}>
-            <SelectInput
-              name="serviceCategory"
-              label="Service category"
-              options={BOOKING_CONFIG.serviceCategories.map((sc) => sc.category.code)}
-              getOptionLabel={(option) =>
-                BOOKING_CONFIG.serviceCategories.find((sc) => sc.category.code === option)?.category.display ??
-                'Unknown'
-              }
-              size="medium"
-              multiple
-            />
-          </Box>
-          <Box style={{ flex: 0.75 }}>
-            <DateInput name="date" label="Select Date" size="medium" showTodayButton />
-          </Box>
-          <Box style={{ flex: 1 }}>
-            <EmployeeSelectInput name="provider" label="Providers" filter={PROVIDERS_FILTER} size="medium" multiple />
-          </Box>
-          <Link to="/visits/add">
-            <Button
-              data-testid={dataTestIds.dashboard.addPatientButton}
-              sx={{
-                borderRadius: 100,
-                textTransform: 'none',
-                fontWeight: 600,
-                marginTop: '8px',
-              }}
-              color="primary"
-              variant="contained"
-            >
-              <AddIcon />
-              <Typography fontWeight="bold">Visit</Typography>
-            </Button>
-          </Link>
+        <Stack spacing={2}>
+          {/* useFlexGap: the Link below is `display: contents`, so the margin Stack uses for `spacing`
+              by default would be dropped, leaving the button flush against the Visit Type filter. */}
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="flex-start" useFlexGap>
+            <Box sx={{ flex: 1, width: '100%' }}>
+              <SelectInput
+                name="visitType"
+                label="Visit Type"
+                options={Object.keys(visitTypeToLabel)}
+                getOptionLabel={(option) => {
+                  return (visitTypeToLabel as Record<string, string>)[option];
+                }}
+                size="medium"
+                multiple
+                withSelectAll
+              />
+            </Box>
+            <Link to="/visits/add" style={{ display: 'contents' }}>
+              <Button
+                data-testid={dataTestIds.dashboard.addPatientButton}
+                sx={{
+                  borderRadius: 100,
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  marginTop: '8px',
+                  display: { xs: 'none', sm: 'inline-flex' },
+                }}
+                color="primary"
+                variant="contained"
+              >
+                <AddIcon />
+                <Typography fontWeight="bold">Visit</Typography>
+              </Button>
+            </Link>
+          </Stack>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="flex-start">
+            <Box sx={{ flex: 1, width: '100%' }}>
+              <LocationSelectInput
+                name="location"
+                label="Location"
+                size="medium"
+                dataTestId={dataTestIds.dashboard.locationSelect}
+                multiple
+                withSelectAll
+                limitTags={2}
+              />
+            </Box>
+            <Box sx={{ flex: 1, width: '100%' }}>
+              <SelectInput
+                name="serviceCategory"
+                label="Service Category"
+                options={serviceCategories.map((sc) => sc.code)}
+                getOptionLabel={(option) => serviceCategories.find((sc) => sc.code === option)?.display ?? 'Unknown'}
+                size="medium"
+                multiple
+              />
+            </Box>
+            <Box sx={{ flex: 1, width: '100%' }}>
+              <DateRangeInput
+                dateFromName="dateFrom"
+                dateToName="dateTo"
+                label="Date"
+                size="medium"
+                dataTestId={dataTestIds.dashboard.dateFilter}
+                maxRangeDays={MAX_APPOINTMENT_SEARCH_RANGE_DAYS}
+              />
+            </Box>
+            <Box sx={{ flex: 1, width: '100%' }}>
+              <EmployeeSelectInput name="provider" label="Provider" filter={PROVIDERS_FILTER} size="medium" multiple />
+            </Box>
+          </Stack>
         </Stack>
       </Paper>
     </FormProvider>

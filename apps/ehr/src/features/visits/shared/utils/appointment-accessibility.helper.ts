@@ -1,14 +1,11 @@
 import { Appointment, Encounter, Location } from 'fhir/r4b';
 import { EvolveUser } from 'src/hooks/useEvolveUser';
-import {
-  allLicensesForPractitioner,
-  checkEncounterHasPractitioner,
-  EncounterVisitType,
-  getEncounterVisitType,
-  isAppointmentLocked,
-  PractitionerLicense,
-  StateType,
-} from 'utils';
+import { EncounterVisitType, getEncounterVisitType } from 'utils/lib/fhir/encounter';
+import { allLicensesForPractitioner } from 'utils/lib/fhir/helpers';
+import { checkEncounterHasPractitioner } from 'utils/lib/fhir/patient';
+import { isVisitChartLocked } from 'utils/lib/fhir/visit-lock';
+import { PractitionerLicense } from 'utils/lib/types/api/practitioner.types';
+import { StateType } from 'utils/lib/types/common';
 
 export type GetAppointmentAccessibilityDataProps = {
   locationVirtual?: Location;
@@ -24,7 +21,6 @@ export type GetAppointmentAccessibilityDataResult = {
   isPractitionerLicensedInState: boolean;
   isEncounterAssignedToCurrentPractitioner: boolean;
   isAppointmentReadOnly: boolean;
-  isAppointmentLocked: boolean;
   visitType: EncounterVisitType;
 };
 
@@ -44,23 +40,13 @@ export const getAppointmentAccessibilityData = ({
   const isEncounterAssignedToCurrentPractitioner =
     !!user?.profileResource && !!encounter && checkEncounterHasPractitioner(encounter, user.profileResource);
 
-  // Check if appointment is locked via meta tag
-  const isAppointmentLockedByMetaTag = appointment ? isAppointmentLocked(appointment) : false;
-  const visitType = getEncounterVisitType(encounter);
-  const isFollowup = visitType === 'follow-up';
-
-  const isAppointmentReadOnly = (() => {
-    return isAppointmentLockedByMetaTag && !isFollowup;
-  })();
-
   return {
     allLicenses,
     licensedPractitionerStates,
     state,
     isPractitionerLicensedInState,
     isEncounterAssignedToCurrentPractitioner,
-    isAppointmentReadOnly,
-    isAppointmentLocked: isAppointmentLockedByMetaTag,
-    visitType,
+    isAppointmentReadOnly: isVisitChartLocked(encounter, appointment),
+    visitType: getEncounterVisitType(encounter),
   };
 };

@@ -1,22 +1,23 @@
 import { DeleteOutlined as DeleteIcon } from '@mui/icons-material';
-import ErrorIcon from '@mui/icons-material/Error';
-import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import { Box, IconButton, Typography, useTheme } from '@mui/material';
 import { DateTime } from 'luxon';
 import React, { JSX, useState } from 'react';
+import { vitalsConfig } from 'utils/lib/helpers/vitals/config-schema';
+import { formatBMIWithUnit } from 'utils/lib/helpers/vitals/vitals-bmi.helper';
+import { formatHeadCircumferenceObservationValue } from 'utils/lib/helpers/vitals/vitals-head-circumference.helper';
+import { formatHeightObservationValue } from 'utils/lib/helpers/vitals/vitals-height.helper';
+import { formatOxygenSatObservationMethod } from 'utils/lib/helpers/vitals/vitals-oxygen-saturation.helper';
+import { celsiusToFahrenheit, roundTemperatureValue } from 'utils/lib/helpers/vitals/vitals-temperature.helper';
 import {
-  celsiusToFahrenheit,
-  cmToFeet,
-  cmToInches,
-  formatDateTimeToLocalTimezone,
-  formatWeightKg,
-  formatWeightLbs,
+  getDotVisionScreeningLines,
   getVisionExtraOptionsFormattedString,
-  roundTemperatureValue,
-  vitalsConfig,
-  VitalsObservationDTO,
-} from 'utils';
+} from 'utils/lib/helpers/vitals/vitals-vision.helper';
+import { formatWeightKg, formatWeightLbs } from 'utils/lib/helpers/vitals/vitals-weight.helper';
+import { VitalsObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { formatDateTimeToLocalTimezone } from 'utils/lib/utils/date';
 import { DeleteVitalModal } from '../DeleteVitalModal';
+import DotVisionDocumentChip from '../vision/DotVisionDocumentChip';
+import { VitalAlertIcon } from './VitalAlertIcon';
 
 type VitalHistoryElementProps<T extends VitalsObservationDTO = VitalsObservationDTO> = {
   historyEntry: T;
@@ -61,11 +62,7 @@ export const VitalHistoryElement: React.FC<VitalHistoryElementProps> = ({
           {observationValueElements.map((value, index) => {
             if (typeof value === 'string') {
               return (
-                <Typography
-                  key={index}
-                  component="span"
-                  sx={{ fontWeight: index === 0 ? 'bold' : 'normal', color: lineColor }}
-                >
+                <Typography key={index} component="span" sx={{ fontWeight: 'bold', color: lineColor }}>
                   {value}
                 </Typography>
               );
@@ -73,15 +70,7 @@ export const VitalHistoryElement: React.FC<VitalHistoryElementProps> = ({
               return { ...value, key: index };
             }
           })}
-          {historyEntry.alertCriticality === 'critical' && (
-            <ErrorIcon fontSize="small" sx={{ ml: '4px', verticalAlign: 'middle', color: lineColor }} />
-          )}
-          {historyEntry.alertCriticality === 'abnormal' && (
-            <WarningAmberOutlinedIcon
-              fontSize="small"
-              sx={{ ml: '4px', verticalAlign: 'middle', color: theme.palette.warning.light }}
-            />
-          )}
+          <VitalAlertIcon criticality={historyEntry.alertCriticality} />
           {observationMethod && ` (${observationMethod})`}
         </Typography>
 
@@ -108,9 +97,11 @@ export const VitalHistoryElement: React.FC<VitalHistoryElementProps> = ({
 };
 
 const getObservationMethod = (historyEntry: VitalsObservationDTO): string | undefined => {
+  if (historyEntry.field === 'vital-oxygen-sat') {
+    return formatOxygenSatObservationMethod(historyEntry);
+  }
   if (
     historyEntry.field === 'vital-temperature' ||
-    historyEntry.field === 'vital-oxygen-sat' ||
     historyEntry.field === 'vital-heartbeat' ||
     historyEntry.field === 'vital-blood-pressure'
   ) {
@@ -128,7 +119,7 @@ export const getObservationValueElements = (
     case 'vital-temperature':
       return [
         `${roundTemperatureValue(historyEntry.value)} C`,
-        ` = ${celsiusToFahrenheit(historyEntry.value).toFixed(1)} F`,
+        ` ≈ ${celsiusToFahrenheit(historyEntry.value).toFixed(1)} F`,
       ];
     case 'vital-oxygen-sat':
       return [`${historyEntry.value}%`];
@@ -146,20 +137,40 @@ export const getObservationValueElements = (
         const kgStr = formatWeightKg(historyEntry.value) + ' kg';
         const lbsStr = formatWeightLbs(historyEntry.value) + ' lbs';
         if (vitalsConfig['vital-weight'].unit == 'kg') {
-          return [kgStr, ` = ${lbsStr}`];
+          return [kgStr, ` ≈ ${lbsStr}`];
         } else {
-          return [lbsStr, ` = ${kgStr}`];
+          return [lbsStr, ` ≈ ${kgStr}`];
         }
       }
       return [];
     }
     case 'vital-height':
-      return [
-        `${historyEntry.value} cm`,
-        ` = ${cmToInches(historyEntry.value).toFixed(1)} in`,
-        ` = ${cmToFeet(historyEntry.value).toFixed(1)} ft`,
-      ];
-    case 'vital-vision':
+      return [formatHeightObservationValue(historyEntry.value)];
+    case 'vital-head-circumference':
+      return [formatHeadCircumferenceObservationValue(historyEntry.value)];
+    case 'vital-bmi':
+      return [formatBMIWithUnit(historyEntry.value)];
+    case 'vital-vision': {
+      const dotLines = getDotVisionScreeningLines(historyEntry.dotVisionScreening);
+      if (dotLines.length > 0) {
+        const dotDocument = historyEntry.dotVisionScreening?.document;
+        return [
+          <Box key="dot" component="span" sx={{ display: 'block' }}>
+            {dotLines.map((line, idx) => {
+              const [label, value] = line.split(/:(.+)/);
+              return (
+                <Typography key={idx} component="div" sx={{ color: lineColor }}>
+                  {label}:
+                  <Typography component="span" sx={{ fontWeight: 'bold', color: lineColor }}>
+                    {value}
+                  </Typography>
+                </Typography>
+              );
+            })}
+            {dotDocument && <DotVisionDocumentChip document={dotDocument} />}
+          </Box>,
+        ];
+      }
       return [
         <>
           {historyEntry.leftEyeVisionText && (
@@ -182,6 +193,7 @@ export const getObservationValueElements = (
           </Typography>
         </>,
       ];
+    }
     case 'vital-last-menstrual-period': {
       if (!historyEntry.value && historyEntry.isUnsure) {
         return ['unsure'];

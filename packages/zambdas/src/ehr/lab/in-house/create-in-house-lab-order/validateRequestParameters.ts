@@ -1,5 +1,7 @@
-import { CreateInHouseLabOrderParameters, Secrets } from 'utils';
-import { ZambdaInput } from '../../../../shared';
+import { Secrets } from 'utils/lib/secrets';
+import { CreateInHouseLabOrderParameters } from 'utils/lib/types/data/in-house/in-house.types';
+import { ZambdaInput } from '../../../../shared/types/common';
+import { safeJsonParse } from '../../../../shared/validation';
 
 export function validateRequestParameters(
   input: ZambdaInput
@@ -18,7 +20,7 @@ export function validateRequestParameters(
   let params: CreateInHouseLabOrderParameters;
 
   try {
-    params = JSON.parse(input.body);
+    params = safeJsonParse(input.body);
   } catch {
     throw Error('Invalid JSON in request body');
   }
@@ -51,5 +53,7 @@ export function validateRequestParameters(
     throw new Error('Notes optional field, but if provided must be a string');
   }
 
-  return { userToken, secrets, ...params };
+  const notes = typeof params.notes === 'string' && params.notes.trim() ? params.notes : undefined;
+
+  return { userToken, secrets, ...params, notes };
 }

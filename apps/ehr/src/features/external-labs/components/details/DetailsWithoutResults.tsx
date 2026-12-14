@@ -1,15 +1,17 @@
-import { Alert, Grid, Stack, Typography } from '@mui/material';
+import { Alert, Button, Chip, GridLegacy as Grid, Stack, Typography } from '@mui/material';
 import React from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { PageTitleStyled } from 'src/features/visits/shared/components/PageTitle';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
-import { ExternalLabsStatus, LabOrderDetailedPageDTO, PSC_LOCALE } from 'utils';
+import { PSC_LOCALE } from 'utils/lib/types/data/labs/labs.constants';
+import { ExternalLabsStatus, LabOrderDetailedPageDTO } from 'utils/lib/types/data/labs/labs.types';
 import { LabsOrderStatusChip } from '../ExternalLabsStatusChip';
 import { OrderCollection } from '../OrderCollection';
 
 export const DetailsWithoutResults: React.FC<{
   labOrder: LabOrderDetailedPageDTO;
-}> = ({ labOrder }) => {
+  onBack: () => void;
+}> = ({ labOrder, onBack }) => {
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
 
   return (
@@ -33,6 +35,7 @@ export const DetailsWithoutResults: React.FC<{
             <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 'bold', mr: 1 }}>
               {labOrder.isPSC ? PSC_LOCALE : ''}
             </Typography>
+            {labOrder.isStat && <Chip size="small" color="error" variant="outlined" label="STAT" />}
           </Grid>
           <Grid item>
             <LabsOrderStatusChip status={labOrder.orderStatus} />
@@ -49,7 +52,18 @@ export const DetailsWithoutResults: React.FC<{
         labOrder={labOrder}
         showOrderInfo={labOrder.orderStatus.includes('sent') || labOrder.orderStatus === 'ready'}
         showActionButtons={!isReadOnly}
+        onBack={onBack}
       />
+      {/* OrderCollection hides its own Back button along with the rest of the action row */}
+      {isReadOnly && (
+        <Button
+          variant="outlined"
+          sx={{ borderRadius: '50px', textTransform: 'none', fontWeight: 600, alignSelf: 'flex-start' }}
+          onClick={onBack}
+        >
+          Back
+        </Button>
+      )}
     </Stack>
   );
 };

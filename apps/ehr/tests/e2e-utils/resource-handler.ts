@@ -1,49 +1,43 @@
-import Oystehr, { BatchInputPostRequest } from '@oystehr/sdk';
+import Oystehr from '@oystehr/sdk';
 import { Page } from '@playwright/test';
 import {
+  Account,
   Address,
   Appointment,
-  ClinicalImpression,
-  Consent,
   ContactPoint,
+  Coverage,
   DocumentReference,
   Encounter,
   FhirResource,
-  List,
   Location,
   Patient,
-  Person,
   Practitioner,
   QuestionnaireResponse,
-  RelatedPerson,
-  Schedule,
-  ServiceRequest,
-  Slot,
 } from 'fhir/r4b';
 import { readFileSync } from 'fs';
-import { DateTime } from 'luxon';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import {
-  cleanAppointmentGraph,
-  CreateAppointmentResponse,
-  createFetchClientWithOystehrAuth,
-  createSampleAppointments,
-  E2E_TEST_RESOURCE_PROCESS_ID_SYSTEM,
   FHIR_APPOINTMENT_INTAKE_HARVESTING_COMPLETED_TAG,
   FHIR_APPOINTMENT_PREPROCESSED_TAG,
-  formatPhoneNumber,
-  genderMap,
+} from 'utils/lib/fhir/constants';
+import { genderMap } from 'utils/lib/fhir/helpers';
+import { RelationshipOption } from 'utils/lib/fhir/patientMasterRecord';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import {
+  createSampleAppointments,
   GetPaperworkAnswers,
-  getTimezone,
-  IN_PERSON_INTAKE_PAPERWORK_CANONICAL,
-  RelationshipOption,
   SampleAppointmentResponse,
-  ServiceMode,
-  VALUE_SETS,
-} from 'utils';
+} from 'utils/lib/helpers/create-demo-visits';
+import { createFetchClientWithOystehrAuth, formatPhoneNumber } from 'utils/lib/helpers/helpers';
+import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
+import { CreateAppointmentResponse } from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
+import { ServiceMode } from 'utils/lib/types/common';
+import { E2E_TEST_RESOURCE_PROCESS_ID_SYSTEM } from 'utils/lib/types/constants';
+import { cleanAppointmentGraph } from 'utils/lib/utils/e2eCleanup';
 import { VisitDetailsPage } from '../../tests/e2e/page/VisitDetailsPage';
 import { getAuth0Token } from './auth/getAuth0Token';
+import { createE2eTestOystehrClient } from './helpers/tests-utils';
 import {
   inviteTestEmployeeUser,
   removeUser,
@@ -51,7 +45,6 @@ import {
   TEST_EMPLOYEE_2,
   TestEmployee,
 } from './resource/employees';
-import fastSeedData from './seed-data';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -161,11 +154,7 @@ export class ResourceHandler {
 
   public static async getOystehr(): Promise<Oystehr> {
     const authToken = await getAuth0Token();
-    const oystehr = new Oystehr({
-      accessToken: authToken,
-      fhirApiUrl: process.env.FHIR_API,
-      projectApiUrl: process.env.PROJECT_API_ZAMBDA_URL,
-    });
+    const oystehr = createE2eTestOystehrClient(authToken);
     return oystehr;
   }
 
@@ -177,11 +166,7 @@ export class ResourceHandler {
     this.#authToken = getAuth0Token();
 
     this.#apiClient = this.#authToken.then((authToken) => {
-      return new Oystehr({
-        accessToken: authToken,
-        fhirApiUrl: process.env.FHIR_API,
-        projectApiUrl: process.env.PROJECT_API_ZAMBDA_URL,
-      });
+      return createE2eTestOystehrClient(authToken);
     });
   }
 
@@ -280,6 +265,7 @@ export class ResourceHandler {
       console.log(formatPhoneNumber(PATIENT_PHONE_NUMBER)!, phoneNumber);
 
       // Create appointment and related resources using zambda
+      const createStartedAt = Date.now();
       const appointmentData = await createSampleAppointments({
         oystehr: await this.apiClient,
         authToken: getAccessTokenFromUserJson(),
@@ -296,12 +282,22 @@ export class ResourceHandler {
         skipPaperwork: inputParams?.skipPaperwork,
         serviceCategory: inputParams?.serviceCategory,
       });
+      // Hooks are the largest single category in the EHR profile, and the readiness polls inside them
+      // turned out to cost almost nothing — nearly every one succeeds on its first attempt. That
+      // leaves the create-appointment call itself as the candidate, so time it explicitly rather than
+      // inferring it from what is left over.
+      console.log(`⏱ create-appointment took ${((Date.now() - createStartedAt) / 1000).toFixed(1)}s`);
+
       if (!appointmentData?.resources) {
         throw new Error('Appointment not created');
       }
 
+      // Tag the log line with the suite process id and worker so a run's appointment creations can be
+      // attributed to a spec and a worker — that is what shows whether a describe's beforeAll is being
+      // re-run once per worker rather than once per file.
+      const creationContext = `[${this.#processId} worker=${process.env.TEST_WORKER_INDEX ?? '?'}]`;
       Object.values(appointmentData.resources).forEach((resource) => {
-        console.log(`✅ created ${resource.resourceType}: ${resource.id}`);
+        console.log(`✅ created ${resource.resourceType}: ${resource.id} ${creationContext}`);
       });
 
       if (appointmentData.relatedPersonId) {
@@ -328,94 +324,6 @@ export class ResourceHandler {
     };
   }
 
-  public async setResourcesFast(_params?: CreateTestAppointmentInput): Promise<void> {
-    if (process.env.LOCATION_ID == null) {
-      throw new Error('LOCATION_ID is not set');
-    }
-
-    const apiClient = await this.apiClient;
-
-    const schedule = (
-      await apiClient.fhir.search<Schedule>({
-        resourceType: 'Schedule',
-        params: [
-          {
-            name: 'actor',
-            value: `Location/${process.env.LOCATION_ID}`,
-          },
-        ],
-      })
-    ).unbundle()[0] as Schedule;
-
-    // Seed data only needs the canonical URL+version pair, not a full Q body.
-    const { url, version } = IN_PERSON_INTAKE_PAPERWORK_CANONICAL;
-
-    // Use the location's timezone (not UTC) so the seeded appointment lands on the same
-    // calendar day the tracking board searches — it filters in the location's timezone,
-    // so a UTC-keyed date is wrong in the evenings local time (e.g. 8pm-midnight ET).
-    const locationTimezone = getTimezone(schedule);
-    let seedDataString = JSON.stringify(fastSeedData);
-    seedDataString = seedDataString.replace(/\{\{locationId\}\}/g, process.env.LOCATION_ID);
-    seedDataString = seedDataString.replace(/\{\{scheduleId\}\}/g, schedule.id!);
-    seedDataString = seedDataString.replace(/\{\{questionnaireUrl\}\}/g, `${url}|${version}`);
-    seedDataString = seedDataString.replace(
-      /\{\{date\}\}/g,
-      DateTime.now().setZone(locationTimezone).toFormat('yyyy-MM-dd')
-    );
-
-    // TODO do something about the DocumentReference attachments? For the moment all of these tests point to the exact same files. Maybe that's great. Or maybe we should upload images each time?
-
-    const hydratedFastSeedJSON = JSON.parse(seedDataString);
-
-    const createdResources =
-      (
-        await apiClient.fhir.transaction<
-          | Patient
-          | RelatedPerson
-          | Person
-          | Appointment
-          | Encounter
-          | Slot
-          | List
-          | Consent
-          | DocumentReference
-          | QuestionnaireResponse
-          | ServiceRequest
-          | ClinicalImpression
-        >({
-          requests: hydratedFastSeedJSON.entry.map((entry: any): BatchInputPostRequest<FhirResource> => {
-            if (entry.request.method !== 'POST') {
-              throw new Error('Only POST method is supported in fast mode');
-            }
-            let resource: FhirResource = entry.resource;
-            if (resource.resourceType === 'Appointment') {
-              resource = addProcessIdMetaTagToResource(resource, this.#processId!);
-            }
-            return {
-              method: entry.request.method,
-              url: entry.request.url,
-              fullUrl: entry.fullUrl,
-              resource: entry.resource,
-            };
-          }),
-        })
-      ).entry
-        ?.map((entry) => entry.resource)
-        .filter((entry) => entry !== undefined) ?? [];
-    this.#resources = {
-      patient: createdResources.find((resource) => resource!.resourceType === 'Patient') as Patient,
-      relatedPerson: {
-        id: (createdResources.find((resource) => resource!.resourceType === 'RelatedPerson') as RelatedPerson).id!,
-        resourceType: 'RelatedPerson',
-      },
-      appointment: createdResources.find((resource) => resource!.resourceType === 'Appointment') as Appointment,
-      encounter: createdResources.find((resource) => resource!.resourceType === 'Encounter') as Encounter,
-      questionnaire: createdResources.find(
-        (resource) => resource!.resourceType === 'QuestionnaireResponse'
-      ) as QuestionnaireResponse,
-    };
-  }
-
   public async cleanupResources(page?: Page): Promise<void> {
     if (process.env.SMOKE_TEST === 'true') {
       console.log('Smoke test mode detected, canceling visits through UI');
@@ -433,16 +341,21 @@ export class ResourceHandler {
     console.log('Starting resource cleanup');
     // TODO: here we should change appointment id to encounter id when we'll fix this bug in frontend,
     // because for this moment frontend creates order with appointment id in place of encounter one
+    const cleanupStartedAt = Date.now();
     const metaTagCoding = getProcessMetaTag(this.#processId!);
     if (metaTagCoding?.tag?.[0]) {
       await cleanAppointmentGraph(metaTagCoding.tag[0], await this.apiClient);
     }
+    // Teardown is hook time too, and it is paid on exactly the same schedule as setup. If it turns
+    // out to rival creation, moving work off the critical path is as valuable as making it faster.
+    console.log(`⏱ cleanup took ${((Date.now() - cleanupStartedAt) / 1000).toFixed(1)}s`);
   }
 
   async waitTillAppointmentPreprocessed(id: string): Promise<void> {
     const apiClient = await this.apiClient;
     const maxAttempts = 30; // Increased from 20 to 30 (150 seconds total)
     const delayMs = 5_000;
+    const startTime = Date.now();
 
     try {
       for (let i = 0; i < maxAttempts; i++) {
@@ -467,7 +380,9 @@ export class ResourceHandler {
         const tags = appointment?.meta?.tag || [];
         const isProcessed = tags.some((tag) => tag?.code === FHIR_APPOINTMENT_PREPROCESSED_TAG.code);
         if (isProcessed) {
-          console.log(`Appointment ${id} preprocessed after ${i + 1} attempts (${((i + 1) * delayMs) / 1000}s)`);
+          console.log(
+            `Appointment ${id} preprocessed after ${i + 1} attempts (${((Date.now() - startTime) / 1000).toFixed(1)}s)`
+          );
           return;
         }
 
@@ -491,6 +406,7 @@ export class ResourceHandler {
     const apiClient = await this.apiClient;
     const maxAttempts = 30; // Increased from 20 to 30 (150 seconds total)
     const delayMs = 5_000;
+    const startTime = Date.now();
 
     try {
       let isHarvestingDone = false;
@@ -516,7 +432,10 @@ export class ResourceHandler {
         const tags = appointment?.meta?.tag || [];
         if (tags.some((tag) => tag?.code === FHIR_APPOINTMENT_INTAKE_HARVESTING_COMPLETED_TAG.code)) {
           console.log(
-            `Appointment ${appointmentId} harvesting done after ${i + 1} attempts (${((i + 1) * delayMs) / 1000}s)`
+            `Appointment ${appointmentId} harvesting done after ${i + 1} attempts (${(
+              (Date.now() - startTime) /
+              1000
+            ).toFixed(1)}s)`
           );
           isHarvestingDone = true;
           break;
@@ -566,6 +485,99 @@ export class ResourceHandler {
       console.error('Error during waitTillHarvestingDone', e);
       throw e;
     }
+  }
+
+  // The harvesting-completed tag can be set before the incremental sub-harvest-paperwork page
+  // Tasks finish writing the Coverage resources, so waitTillHarvestingDone returning does not
+  // guarantee the patient's Coverages are queryable. Poll for them directly. Throws on timeout so a
+  // genuinely dropped/never-created Coverage surfaces as an explicit "only had X/Y" failure (a
+  // harvest bug) rather than an opaque downstream UI timeout.
+  async waitTillCoveragesExist(patientId: string, expectedCount: number): Promise<void> {
+    const apiClient = await this.apiClient;
+    const maxAttempts = 30;
+    const delayMs = 2_000;
+    const startTime = Date.now();
+    let count = 0;
+    for (let i = 0; i < maxAttempts; i++) {
+      count = (
+        await apiClient.fhir.search<Coverage>({
+          resourceType: 'Coverage',
+          params: [
+            { name: 'patient', value: `Patient/${patientId}` },
+            { name: 'status', value: 'active' },
+          ],
+        })
+      ).unbundle().length;
+      if (count >= expectedCount) {
+        console.log(
+          `Patient ${patientId} has ${count} coverage(s) after ${((Date.now() - startTime) / 1000).toFixed(1)}s`
+        );
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    throw new Error(
+      `Patient ${patientId} only had ${count}/${expectedCount} active coverages after ${
+        (maxAttempts * delayMs) / 1000
+      }s — harvest did not create the expected Coverage resources. Before suspecting the harvest ` +
+        `subscriptions: check the log above for "Error processing paperwork" (paperwork patch/submit ` +
+        `failures are logged but swallowed, and an unsubmitted QuestionnaireResponse never triggers ` +
+        `harvest), and verify the insurance-carrier answers resolved — carriers are sourced from the ` +
+        `Oystehr payer list (oystehr.rcm.listPayers), and an unresolved carrier invalidates the ` +
+        `payment-option-page patch.`
+    );
+  }
+
+  // The patient record's insurance cards are rendered from the billing Account's coverage array —
+  // priority 1 is primary, priority 2 is secondary (see getCoverageUpdateResourcesFromUnbundled) —
+  // not from a Coverage search. Harvest writes the Coverage resources and the Account's entries
+  // separately, so the Coverages can be queryable while the Account still lists none; the page then
+  // renders fewer cards than the test expects, and the missing card never appears because the page
+  // only fetches on mount. Poll what the read path actually reads.
+  async waitTillAccountCoveragesExist(patientId: string, expectedCount: number): Promise<void> {
+    const apiClient = await this.apiClient;
+    // 150s, matching waitTillHarvestingDone. Harvest attaches these entries, so this step cannot
+    // finish before harvesting does — giving it a shorter ceiling than harvesting's own only produces
+    // spurious failures while the work is still legitimately in flight. It first shipped at 60s and
+    // timed out on a loaded runner for exactly that reason.
+    const maxAttempts = 30;
+    const delayMs = 5_000;
+    const startTime = Date.now();
+    let count = 0;
+    let accountCount = 0;
+    for (let i = 0; i < maxAttempts; i++) {
+      const accounts = (
+        await apiClient.fhir.search<Account>({
+          resourceType: 'Account',
+          params: [
+            { name: 'patient', value: `Patient/${patientId}` },
+            { name: 'status', value: 'active' },
+          ],
+        })
+      ).unbundle();
+      // Concurrent harvest Tasks can briefly leave more than one active Account, one populated and the
+      // rest empty, so take the best-populated one rather than assuming a single Account.
+      accountCount = accounts.length;
+      count = accounts.reduce((max, account) => Math.max(max, account.coverage?.length ?? 0), 0);
+      if (count >= expectedCount) {
+        console.log(
+          `Patient ${patientId} account lists ${count} coverage(s) after ${((Date.now() - startTime) / 1000).toFixed(
+            1
+          )}s`
+        );
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    throw new Error(
+      accountCount === 0
+        ? `Patient ${patientId} had no active billing Account after ${
+            (maxAttempts * delayMs) / 1000
+          }s — harvest never created one`
+        : `Patient ${patientId} had ${accountCount} active billing Account(s), the best listing ${count}/${expectedCount} coverages after ${
+            (maxAttempts * delayMs) / 1000
+          }s — harvest created the Account but did not attach the expected Coverages`
+    );
   }
 
   async waitTillVisitNotePdfCreated(): Promise<DocumentReference> {
@@ -675,9 +687,11 @@ export class ResourceHandler {
       resourceType: 'Appointment',
       id: appointmentId,
     });
-    const patientId = appointment.participant
-      .find((participant) => participant.actor?.reference?.startsWith('Patient/'))
-      ?.actor?.reference?.split('/')[1];
+    const patientId = getIdFromReference(
+      appointment.participant.find((participant) => participant.actor?.reference?.startsWith('Patient/'))?.actor
+        ?.reference,
+      'Patient'
+    );
     if (patientId == null) {
       throw new Error(`Patient for appointment ${appointmentId} not found`);
     }

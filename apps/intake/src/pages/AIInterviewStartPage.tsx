@@ -1,13 +1,12 @@
 import { ArrowBack } from '@mui/icons-material';
-import { LoadingButton } from '@mui/lab';
 import { Box, Button, Checkbox, Modal, Typography } from '@mui/material';
 import { Stack } from '@mui/system';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from 'src/api/ottehrApi';
 import { intakeFlowPageRoute } from 'src/App';
+import { PageContainer } from 'src/components/CustomContainer';
 import { useUCZambdaClient } from 'src/hooks/useUCZambdaClient';
-import { PageContainer } from '../components';
 
 const MODAL_STYLE = {
   position: 'absolute' as const,
@@ -89,7 +88,7 @@ const AIInterviewStartPage = (): JSX.Element => {
             >
               Cancel
             </Button>
-            <LoadingButton
+            <Button
               loading={aiChatStartButtonLoading}
               variant="contained"
               color="secondary"
@@ -97,7 +96,7 @@ const AIInterviewStartPage = (): JSX.Element => {
               onClick={saveAiChatConsentAndStartChat}
             >
               Start chat
-            </LoadingButton>
+            </Button>
           </Box>
         </Box>
       </Modal>

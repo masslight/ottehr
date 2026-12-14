@@ -38,6 +38,7 @@ This directory contains per-environment configuration files for Ottehr. The file
 | `AUTH0_SECRET` | Auth0 client secret corresponding to `AUTH0_CLIENT`. **Keep this confidential.** |
 | `AUTH0_CLIENT_TESTS` | Separate Auth0 client ID used exclusively by integration/E2E tests. |
 | `AUTH0_SECRET_TESTS` | Auth0 client secret corresponding to `AUTH0_CLIENT_TESTS`. **Keep this confidential.** |
+| `DOCUMENT_LINK_SECRET` | HMAC key that signs the expiring document links emailed from the EHR. Any long random string; rotating it invalidates every outstanding link. **Keep this confidential.** |
 
 ### Application Identity
 
@@ -84,6 +85,8 @@ This directory contains per-environment configuration files for Ottehr. The file
 | `CANDID_CLIENT_ID` | OAuth client ID for the Candid Health billing API. Used to submit medical encounters for insurance claim processing. |
 | `CANDID_CLIENT_SECRET` | Client secret for Candid Health API authentication. **Keep this confidential.** |
 | `CANDID_ENV` | Candid Health environment to target (`SANDBOX` for testing, `PRODUCTION` for live billing). |
+| `BILLING_INTEGRATION` | Where claims are routed: `candid`, `ottehr`, or `all`. Defaults to `candid` when unset. Must be `ottehr` or `all` when the `nonInsuranceOrganizationsEnabled` feature flag is on — Ottehr billing is the system of record for non-insurance organizations, with `all` sending comparison claims to Candid (without the NIO employer); candid-only routing fails terraform generation. Also decides which Patient Invoicing pages (Candid / Ottehr Billing) the EHR admin shows. |
+| `PATIENT_BALANCE_SOURCE` | Data source for the visit details patient balance feature, `candid` or `ottehr`. Defaults to `candid` when unset. |
 
 ### Payments -- Stripe
 
@@ -92,6 +95,37 @@ This directory contains per-environment configuration files for Ottehr. The file
 | `STRIPE_PUBLIC_KEY` | Stripe publishable (public) API key. Used client-side to initialize Stripe.js for payment UIs. |
 | `STRIPE_SECRET_KEY` | Stripe secret API key. Used server-side to create payment intents, charge invoices, and manage customers. **Keep this confidential.** |
 | `STRIPE_PAYMENT_METHOD_TYPES` | Comma-separated list of payment method types accepted by your Stripe account (e.g., `card`). |
+| `STRIPE_WEBHOOK_SECRET` | Webhook signing secret or array of signing-secret/account-ID entries, as shown below. A single signing secret remains supported. **Keep this confidential.** |
+| `STRIPE_PLATFORM_WEBHOOK_SECRET` | Optional additional signing secret for the platform-account webhook destination. Existing configurations remain supported alongside `STRIPE_WEBHOOK_SECRET`. **Keep this confidential.** |
+| `STRIPE_CLINICAL_WEBHOOK_SECRET` | Signing secret or account-entry array for the clinical Stripe webhook. Uses the same format below, with the clinical destinations’ signing secrets. |
+
+In `config/.env/<env>.json`:
+
+```json
+{
+  "STRIPE_WEBHOOK_SECRET": [
+    { "name": "Clinic A", "accountId": "acct_123", "signingSecret": "whsec_first" },
+    { "name": "Clinic B", "accountId": "acct_456", "signingSecret": "whsec_second" },
+    { "name": "Platform", "signingSecret": "whsec_platform" }
+  ]
+}
+```
+
+The generator stores the array as a JSON string in Oystehr. Any number of accounts can use the same
+project webhook URL. `name` is an optional label; `accountId` is used when the event has no `account`
+field. Omit `accountId` for platform or Connect destinations.
+If both the entry and event specify an account, they must match. A signing secret must have the same
+account mapping everywhere it appears, including `STRIPE_PLATFORM_WEBHOOK_SECRET`.
+
+Configure each Stripe destination with these events:
+
+| Webhook | Events |
+|---|---|
+| `billing-stripe-webhook` | `charge.succeeded`, `charge.updated`, `refund.created`, `refund.updated`, `refund.failed`, `invoice.paid` |
+| `clinical-stripe-webhook` | `refund.created`, `refund.updated`, `refund.failed`, `invoice.paid`, `invoice.voided`, `invoice.marked_uncollectible` |
+
+Store clinical destination secrets in `STRIPE_CLINICAL_WEBHOOK_SECRET`
+in that project's `config/.env/<env>.json`. The existing `STRIPE_SECRET_KEY` is used for Stripe API calls.
 
 ### Radiology / PACS -- Advapacs
 

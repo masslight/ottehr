@@ -1,6 +1,6 @@
-import { VisitStatusLabel } from '../../../api';
+import { AnswerOptionSource } from '../../../../../../config-types/config/fhir';
+import { VisitStatusLabel } from '../../../api/appointment.types';
 import { FileURLInfo, FileURLs } from '../../../common';
-import { AnswerOptionSource } from '../../paperwork';
 import { PatientInfo } from './create-appointment.types';
 export interface CancelAppointmentRequestParams {
   appointmentID: string;
@@ -50,12 +50,20 @@ export interface FollowUpDetails {
   documents: FileURLs;
 }
 
+export interface ReviewedRadiologyResult {
+  studyType: string;
+  report: string;
+  performedBy?: string;
+  files: FileURLInfo[];
+}
+
 export interface GetVisitDetailsResponse {
   files: FileURLs;
   medications: PrescribedMedication[];
   appointmentTime: string;
   followUps: FollowUpDetails[];
   reviewedLabResults: FileURLInfo[]; // external labs are "reviewed" after a practitioner clicks "Mark as Reviewed" and inhouse labs are "reviewed" at result entry
+  reviewedRadiologyResults: ReviewedRadiologyResult[];
 }
 
 export interface PaymentDataResponse {

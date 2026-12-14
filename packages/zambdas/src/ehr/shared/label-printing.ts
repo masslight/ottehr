@@ -11,21 +11,18 @@ import {
   Specimen,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  DYMO_30334_LABEL_CONFIG,
-  ExternalLabsLabelConfig,
-  getMiddleName,
-  getOrderNumber,
-  getPatientFirstName,
-  getPatientLastName,
-  getTimezone,
-  LAB_ACCOUNT_NUMBER_SYSTEM,
-  LABEL_PRINTING_ERROR,
-  makeExternalLabLabelConfig,
-} from 'utils';
+import { getMiddleName, getPatientFirstName, getPatientFriendlyId, getPatientLastName } from 'utils/lib/fhir/patient';
+import { getOrderNumber, makeExternalLabLabelConfig } from 'utils/lib/helpers/labs/helpers';
+import { DYMO_30334_LABEL_CONFIG, LAB_ACCOUNT_NUMBER_SYSTEM } from 'utils/lib/types/data/labs/labs.constants';
+import { ExternalLabsLabelConfig } from 'utils/lib/types/data/labs/labs.types';
+import { LABEL_PRINTING_ERROR } from 'utils/lib/types/errors';
+import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { VisitLabelConfig } from '../../shared/pdf/visit-label-pdf';
 
-export const getVisitLabelConfig = async (oystehr: Oystehr, encounterId: string): Promise<VisitLabelConfig> => {
+export const getVisitLabelConfig = async (
+  oystehr: Oystehr,
+  encounterId: string
+): Promise<{ labelConfig: VisitLabelConfig; patientId: string }> => {
   const resources = (
     await oystehr.fhir.search<Encounter | Patient | Appointment | Slot | Schedule>({
       resourceType: 'Encounter',
@@ -77,7 +74,7 @@ export const getVisitLabelConfig = async (oystehr: Oystehr, encounterId: string)
   const labelConfig: VisitLabelConfig = {
     labelConfig: DYMO_30334_LABEL_CONFIG, // future todo: this is a bit of a vestige at this point, should clean up at some point
     content: {
-      patientId: patient.id!,
+      patientId: getPatientFriendlyId(patient) || patient.id!,
       patientFirstName: getPatientFirstName(patient) ?? '',
       patientMiddleName: getMiddleName(patient),
       patientLastName: getPatientLastName(patient) ?? '',
@@ -89,7 +86,7 @@ export const getVisitLabelConfig = async (oystehr: Oystehr, encounterId: string)
     type: 'visit',
   };
 
-  return labelConfig;
+  return { labelConfig, patientId: patient.id! };
 };
 
 export const getExternalLabLabelConfig = async (
@@ -196,5 +193,6 @@ export const getExternalLabLabelConfig = async (
     labOrganization,
     specimenCollectionDateTime,
     userTimezone,
+    serviceRequest,
   });
 };

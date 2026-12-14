@@ -1,14 +1,8 @@
-import CloseIcon from '@mui/icons-material/Close';
 import {
   Alert,
   Box,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormControlLabel,
-  IconButton,
   Radio,
   RadioGroup,
   Stack,
@@ -23,24 +17,22 @@ import {
   useTheme,
 } from '@mui/material';
 import { useMutation } from '@tanstack/react-query';
-import { useQueryClient } from '@tanstack/react-query';
 import { Organization, Patient, Questionnaire, QuestionnaireItem, QuestionnaireResponseItem } from 'fhir/r4b';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useMemo, useState } from 'react';
 import { Controller, FormProvider, useForm } from 'react-hook-form';
 import { ContainedPrimaryToggleButton } from 'src/components/ContainedPrimaryToggleButton';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useOystehrAPIClient } from 'src/features/visits/shared/hooks/useOystehrAPIClient';
 import { structureQuestionnaireResponse } from 'src/helpers/qr-structure';
-import {
-  extractFirstValueFromAnswer,
-  flattenItems,
-  OrderedCoveragesWithSubscribers,
-  PATIENT_RECORD_QUESTIONNAIRE,
-  prepopulatePatientRecordItems,
-  pruneEmptySections,
-} from 'utils';
+import { prepopulatePatientRecordItems } from 'utils/lib/config-helpers/patient-record';
+import { pruneEmptySections } from 'utils/lib/helpers/paperwork/paperwork';
+import { extractFirstValueFromAnswer } from 'utils/lib/helpers/paperwork/prePopulation';
+import { flattenItems } from 'utils/lib/helpers/paperwork/validation';
+import { PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
+import { MergePatientsResponse } from 'utils/lib/types/api/patient-account';
+import { OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
 import { useGetPatientAccount, useGetPatientCoverages } from '../../hooks/useGetPatient';
-import { RoundedButton } from '../RoundedButton';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -177,8 +169,8 @@ type PatientMergeDifferenceProps = {
   open: boolean;
   close: () => void;
   patientIds: [string, string];
-  /** Called after a successful merge so the parent can refresh data. */
-  onSuccess?: () => void;
+  /** Called after a merge has been kicked off so the parent can track its progress. */
+  onSuccess?: (result: MergePatientsResponse & { mainPatientId: string; otherPatientId: string }) => void;
 };
 
 export const PatientsMergeDifference: FC<PatientMergeDifferenceProps> = (props) => {
@@ -195,7 +187,6 @@ export const PatientsMergeDifference: FC<PatientMergeDifferenceProps> = (props) 
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const apiClient = useOystehrAPIClient();
-  const queryClient = useQueryClient();
 
   // ── Fetch patient account data using the same hooks as PatientInformationPage ──
 
@@ -335,14 +326,15 @@ export const PatientsMergeDifference: FC<PatientMergeDifferenceProps> = (props) 
         questionnaireResponse: params.questionnaireResponse,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (data, variables) => {
       // Merge is now async — the merge actually runs in a subscription zambda.
-      // Refresh the active-merge-task query so the parent page shows the
-      // in-progress banner immediately. Patient/account/coverage queries will
-      // be invalidated when the task transitions to a terminal state.
-      await queryClient.invalidateQueries({ queryKey: ['active-merge-task'] });
+      // Hand the authoritative kickoff result to the parent so it can seed the
+      // active-merge-task cache and show the in-progress banner immediately.
+      // Polling can't be relied on for this: the background merge often finishes
+      // before the first 3s poll, so a poll-driven banner/snackbar would be
+      // missed entirely.
       enqueueSnackbar('Patients merge started', { variant: 'success' });
-      onSuccess?.();
+      onSuccess?.({ ...data, mainPatientId: variables.mainPatientId, otherPatientId: variables.otherPatientId });
       close();
     },
     onError: (error) => {
@@ -423,16 +415,20 @@ export const PatientsMergeDifference: FC<PatientMergeDifferenceProps> = (props) 
 
   return (
     <FormProvider {...methods}>
-      <Dialog open={open} onClose={close} maxWidth="lg" fullWidth>
-        <IconButton size="small" onClick={close} sx={{ position: 'absolute', right: 16, top: 16 }}>
-          <CloseIcon fontSize="small" />
-        </IconButton>
-
-        <Stack spacing={2} sx={{ p: 3 }}>
+      <AppDialog
+        variant="form"
+        size="m"
+        open={open}
+        onClose={close}
+        title="Merge patients"
+        primary={{
+          label: mergeMutation.isPending ? 'Merging...' : 'Merge Patients',
+          disabled: isLoading || mergeMutation.isPending,
+          onClick: () => setConfirmOpen(true),
+        }}
+      >
+        <Stack spacing={2}>
           <Stack spacing={1}>
-            <Typography variant="h4" color="primary.dark">
-              Merge Patients
-            </Typography>
             <Typography>
               Compare patient records and select which value to keep for each field. The selected values will be saved
               to the Main Patient record.
@@ -546,55 +542,30 @@ export const PatientsMergeDifference: FC<PatientMergeDifferenceProps> = (props) 
                   </TableBody>
                 </Table>
               </TableContainer>
-
-              <Stack direction="row" spacing={2} justifyContent="space-between">
-                <RoundedButton onClick={close}>Cancel</RoundedButton>
-                <RoundedButton
-                  variant="contained"
-                  onClick={() => setConfirmOpen(true)}
-                  disabled={isLoading || mergeMutation.isPending}
-                >
-                  {mergeMutation.isPending ? 'Merging...' : 'Merge Patients'}
-                </RoundedButton>
-              </Stack>
             </>
           )}
         </Stack>
-      </Dialog>
+      </AppDialog>
 
-      <Dialog open={confirmOpen} onClose={() => setConfirmOpen(false)} maxWidth="xs" fullWidth>
-        <IconButton
-          size="small"
-          onClick={() => setConfirmOpen(false)}
-          sx={{ position: 'absolute', right: 16, top: 16 }}
-        >
-          <CloseIcon fontSize="small" />
-        </IconButton>
-        <DialogTitle component={Typography} variant="h5" color="primary.dark" sx={{ pb: 1 }}>
-          Merge Patient
-        </DialogTitle>
-        <DialogContent sx={{ pb: 2 }}>
-          <Stack spacing={2}>
-            <Typography>Are you sure you want to merge patient records? Merged records will be deactivated.</Typography>
-            <Stack>
-              <Typography fontWeight={600}>Merged patient record PID:</Typography>
-              <Typography sx={{ wordBreak: 'break-all' }}>{otherPatientId}</Typography>
-            </Stack>
-            <Stack>
-              <Typography fontWeight={600}>Main patient record PID:</Typography>
-              <Typography sx={{ wordBreak: 'break-all' }}>{mainPatientId}</Typography>
-            </Stack>
+      <AppDialog
+        variant="destructive"
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Merge patient"
+        primary={{ label: 'Confirm Merge', onClick: onSave }}
+      >
+        <Stack spacing={2}>
+          <Typography>Are you sure you want to merge patient records? Merged records will be deactivated.</Typography>
+          <Stack>
+            <Typography fontWeight={600}>Merged patient record PID:</Typography>
+            <Typography sx={{ wordBreak: 'break-all' }}>{otherPatientId}</Typography>
           </Stack>
-        </DialogContent>
-        <DialogActions sx={{ p: 3 }}>
-          <Stack direction="row" spacing={2}>
-            <RoundedButton onClick={() => setConfirmOpen(false)}>Cancel</RoundedButton>
-            <RoundedButton variant="contained" onClick={onSave}>
-              Confirm merge
-            </RoundedButton>
+          <Stack>
+            <Typography fontWeight={600}>Main patient record PID:</Typography>
+            <Typography sx={{ wordBreak: 'break-all' }}>{mainPatientId}</Typography>
           </Stack>
-        </DialogActions>
-      </Dialog>
+        </Stack>
+      </AppDialog>
     </FormProvider>
   );
 };

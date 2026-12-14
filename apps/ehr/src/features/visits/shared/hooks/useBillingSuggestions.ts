@@ -1,22 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { usePatientRadiologyOrders } from 'src/features/radiology/components/usePatientRadiologyOrders';
+import { hashInput } from 'src/helpers/hash';
+import { isNewPatient } from 'utils/lib/helpers/screening-questions/new-patient.helper';
+import { getRosFindingStateFromKey, rosField } from 'utils/lib/ottehr-config/review-of-systems';
+import { InPersonRosConfig, RosFindingState } from 'utils/lib/ottehr-config/review-of-systems/in-person.config';
 import {
   BillingSuggestionInput,
   BillingSuggestionOutput,
   CPTCodeDTO,
   DiagnosisDTO,
-  getRosFindingStateFromKey,
-  InPersonRosConfig,
-  rosField,
-  RosFindingState,
-} from 'utils';
-import { getReturningPatient } from '../components/additional-questions/AdditionalQuestionsPatientColumn';
-import { useAppointmentData, useChartData } from '../stores/appointment/appointment.store';
+} from 'utils/lib/types/api/chart-data/chart-data.types';
+import { useAppointmentData } from '../stores/appointment/appointment.store';
 import { useRosObservationsStore } from '../stores/appointment/ros-observations.store';
-import { useChartFields } from './useChartFields';
+import { useChartData } from './useChartData';
 import { useEMCodes } from './useEMCodes';
 import { useOystehrAPIClient } from './useOystehrAPIClient';
+import { useVisitNote } from './useVisitNote';
 
 export interface BillingSuggestionsResult {
   icdCodesSuggest: { code: string; description: string; reason: string }[] | undefined;
@@ -108,18 +108,9 @@ export function buildBillingSuggestionInput(params: {
     });
   }
 
-  // Patient status (new vs established)
-  let newPatient = undefined;
-  const newPatientFromChart = chartData?.observations?.find(
-    (observation) => observation.field === 'seen-in-last-three-years' || observation.field === 'seen-in-last-3-years'
-  );
-  const newPatientFromAppointmentCreation = !getReturningPatient(chartData, appointment);
-
-  if (newPatientFromChart) {
-    newPatient = newPatientFromChart?.value === 'no' || newPatientFromChart?.value === false;
-  } else {
-    newPatient = newPatientFromAppointmentCreation;
-  }
+  const newPatient = isNewPatient(chartData?.patientHasPreviousVisits ?? false, [
+    { observations: chartData?.observations, appointment },
+  ]);
 
   // Patient demographics
   let patientAge: string | undefined;
@@ -151,13 +142,10 @@ export function buildBillingSuggestionInput(params: {
     radiologyReports: radiologyReportsString,
     procedures: proceduresParts.join('\n'),
     rosFindings: rosFindings || '',
+    prescribedMedications: chartDataFields?.prescribedMedications,
+    // the provider-reconciled medication list, i.e. what the chart shows under Current medications
+    currentMedications: chartData?.medications,
   };
-}
-
-// ── Stable hash of the input for use as a React Query cache key ─────────────
-
-function hashInput(input: BillingSuggestionInput): string {
-  return JSON.stringify(input);
 }
 
 // ── Main hook ───────────────────────────────────────────────────────────────
@@ -168,22 +156,18 @@ export const useBillingSuggestions = (): BillingSuggestionsResult => {
   const { appointment, encounter, patient } = useAppointmentData();
   const encounterId = encounter.id;
 
-  const {
-    data: chartDataFields,
-    isLoading: chartDataFieldsLoading,
-    isFetching: chartDataFieldsFetching,
-  } = useChartFields({
-    requestedFields: {
-      chiefComplaint: {
-        _tag: 'chief-complaint',
+  const { data: visitNote, isLoading: chartDataFieldsLoading, isFetching: chartDataFieldsFetching } = useVisitNote();
+  const chartDataFields = useMemo(
+    () =>
+      visitNote && {
+        chiefComplaint: visitNote.encounterNotes.chiefComplaint,
+        medicalDecision: visitNote.encounterNotes.medicalDecision,
+        inHouseLabResults: visitNote.inHouseLabResults,
+        externalLabResults: visitNote.externalLabResults,
+        prescribedMedications: visitNote.plan.prescribedMedications,
       },
-      medicalDecision: {
-        _tag: 'medical-decision',
-      },
-      inHouseLabResults: {},
-      externalLabResults: {},
-    },
-  });
+    [visitNote]
+  );
 
   const { orders: radiologyOrders } = usePatientRadiologyOrders({
     encounterIds: encounterId,

@@ -1,13 +1,12 @@
 import { otherColors } from '@ehrTheme/colors';
 import ErrorOutlineOutlined from '@mui/icons-material/ErrorOutlineOutlined';
-import { LoadingButton } from '@mui/lab';
-import { FormControl, FormControlLabel, Radio, RadioGroup, Typography, useTheme } from '@mui/material';
+import { Button, FormControl, FormControlLabel, Radio, RadioGroup, Typography, useTheme } from '@mui/material';
 import { Stack } from '@mui/system';
 import { useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useState } from 'react';
 import { migrateExamData } from 'src/api/api';
-import { CHART_DATA_QUERY_KEY } from 'src/constants';
+import { invalidateChartSections } from 'src/features/visits/shared/hooks/chartSectionCache';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { useAppointmentData } from '../../stores/appointment/appointment.store';
 import { useExamObservationsStore } from '../../stores/appointment/exam-observations.store';
@@ -45,11 +44,8 @@ export const ExamMigrationWarning: FC<ExamMigrationWarningProps> = ({ unmatchedF
         Object.entries(currentState).filter(([key]) => !unmatchedFields.includes(key))
       );
       useExamObservationsStore.setState(filteredState, true);
-      // Refetch chart data to pull in the newly migrated observations
-      await queryClient.invalidateQueries({
-        queryKey: [CHART_DATA_QUERY_KEY, resources.encounter.id],
-        refetchType: 'active',
-      });
+      // Re-read the exam section to pull in the newly migrated observations
+      await invalidateChartSections(queryClient, resources.encounter.id, ['exam']);
     } catch (error) {
       console.error('Migration failed:', error);
       enqueueSnackbar('Failed to migrate exam data. Please try again.', { variant: 'error' });
@@ -115,7 +111,7 @@ export const ExamMigrationWarning: FC<ExamMigrationWarningProps> = ({ unmatchedF
           </FormControl>
         </Stack>
       )}
-      <LoadingButton
+      <Button
         variant="contained"
         size="small"
         onClick={handleMigrate}
@@ -124,7 +120,7 @@ export const ExamMigrationWarning: FC<ExamMigrationWarningProps> = ({ unmatchedF
         sx={{ textTransform: 'none', borderRadius: '16px', ml: '32px' }}
       >
         Migrate Exam Data
-      </LoadingButton>
+      </Button>
     </Stack>
   );
 };

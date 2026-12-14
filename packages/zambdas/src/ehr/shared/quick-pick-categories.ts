@@ -1,5 +1,6 @@
 import {
   AllergyQuickPickData,
+  DmeQuickPickData,
   ImmunizationQuickPickData,
   InHouseMedicationQuickPickData,
   InsuranceQuickPickData,
@@ -9,7 +10,7 @@ import {
   ProcedureQuickPickData,
   QuickTextQuickPickData,
   RadiologyQuickPickData,
-} from 'utils';
+} from 'utils/lib/types/api/quick-picks.types';
 import { QuickPickCategory } from './quick-pick-helpers';
 
 export const PROCEDURE_QUICK_PICK_CATEGORY: QuickPickCategory<ProcedureQuickPickData> = {
@@ -20,6 +21,18 @@ export const PROCEDURE_QUICK_PICK_CATEGORY: QuickPickCategory<ProcedureQuickPick
     id,
     name: title,
     ...(config as Omit<ProcedureQuickPickData, 'id' | 'name'>),
+  }),
+};
+
+export const DME_QUICK_PICK_CATEGORY: QuickPickCategory<DmeQuickPickData> = {
+  tagCode: 'dme-quick-pick',
+  displayNameKey: 'name',
+  getDisplayName: (data) => data.name,
+  // menuItemId is left over from picks saved before the DME menu was removed
+  fromParsed: (id, title, { menuItemId: _menuItemId, ...config }) => ({
+    id,
+    name: title,
+    ...(config as Omit<DmeQuickPickData, 'id' | 'name'>),
   }),
 };
 

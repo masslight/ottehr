@@ -2,17 +2,24 @@ import { Box, Stack, Typography } from '@mui/material';
 import React, { useLayoutEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AccordionCard } from 'src/components/AccordionCard';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
+import { replaceUrlKeepingRouterState } from 'src/helpers/misc.helper';
 import { useGetImmunizationOrders } from '../../visits/in-person/hooks/useImmunization';
 import { ordersRecentFirstComparator } from '../common';
 import { ImmunizationNotes } from './ImmunizationNotes';
 import { OrderHistoryTable } from './OrderHistoryTable';
 import { VaccineDetailsCard } from './VaccineDetailsCard';
 
-export const VaccineDetailsCardList: React.FC = () => {
+interface Props {
+  onOrderFinished?: () => void;
+  scrollToOrderId?: string;
+}
+
+export const VaccineDetailsCardList: React.FC<Props> = ({ onOrderFinished, scrollToOrderId }) => {
   const { id: appointmentId } = useParams();
   const [searchParams] = useSearchParams();
-  const scrollTo = searchParams.get('scrollTo');
+  const scrollTo = scrollToOrderId ?? searchParams.get('scrollTo');
   const [isImmunizationHistoryCollapsed, setIsImmunizationHistoryCollapsed] = useState(false);
 
   const {
@@ -34,12 +41,14 @@ export const VaccineDetailsCardList: React.FC = () => {
         const element = document.getElementById(`order-${scrollTo}`);
         element?.scrollIntoView?.({ behavior: 'auto', block: 'start', inline: 'nearest' });
 
-        const url = new URL(window.location.href);
-        url.searchParams.delete('scrollTo');
-        window.history.replaceState({}, '', url.toString());
+        if (!scrollToOrderId) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('scrollTo');
+          replaceUrlKeepingRouterState(url.toString());
+        }
       });
     }
-  }, [scrollTo, nonCancelledOrders]);
+  }, [scrollTo, nonCancelledOrders, scrollToOrderId]);
 
   if (nonCancelledOrders.length === 0) {
     return <Typography>No orders found.</Typography>;
@@ -62,8 +71,9 @@ export const VaccineDetailsCardList: React.FC = () => {
           }}
           key={order.id}
           id={`order-${order.id}`}
+          data-testid={dataTestIds.immunizationPage.vaccineDetailsCard}
         >
-          <VaccineDetailsCard order={order} />
+          <VaccineDetailsCard order={order} onFinished={onOrderFinished} />
         </Box>
       ))}
       <ImmunizationNotes />

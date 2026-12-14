@@ -5,7 +5,7 @@ import {
   Box,
   FormControl,
   FormControlLabel,
-  Grid,
+  GridLegacy as Grid,
   Radio,
   RadioGroup,
   RadioGroupProps,
@@ -15,12 +15,13 @@ import {
 import { FC, SyntheticEvent, useContext, useRef } from 'react';
 import { Controller, FieldValues, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { IntakeThemeContext } from '../../contexts';
+import { IntakeThemeContext } from 'src/contexts/IntakeThemeContext';
+import { RadioOption } from 'src/types/types';
+import { BoldPurpleInputLabel } from 'ui-components/lib/components/paperwork/form-components/BoldPurpleInputLabel';
+import { LightToolTip } from 'ui-components/lib/components/paperwork/form-components/LightToolTip';
+import { RadioStyling } from 'ui-components/lib/components/paperwork/types';
 import { useLabelDimensions } from '../../hooks/useLabelDimensions';
-import { RadioOption, RadioStyling } from '../../types';
-import { BoldPurpleInputLabel } from './BoldPurpleInputLabel';
 import { InputHelperText } from './InputHelperText';
-import { LightToolTip } from './LightToolTip';
 
 type RadioInputProps = {
   name: string;
@@ -170,7 +171,7 @@ const RadioInput: FC<RadioInputProps> = ({
                             paddingBottom: '0.5rem',
                             [theme.breakpoints.down('md')]: {
                               paddingTop: '0.1rem',
-                              '&.MuiGrid-item': { marginTop: '0px' },
+                              '&.MuiGridLegacy-item': { marginTop: '0px' },
                             },
                           }}
                         >

@@ -7,12 +7,10 @@ import {
   MedicationRequest,
   MedicationStatement,
 } from 'fhir/r4b';
+import { createReference } from 'utils/lib/fhir/helpers';
+import { getCreatedTheOrderProviderId } from 'utils/lib/fhir/medication-administration';
+import { CODE_SYSTEM_ACT_CODE_V3 } from 'utils/lib/helpers/rcm/constants';
 import {
-  AllergyInteraction,
-  CODE_SYSTEM_ACT_CODE_V3,
-  createReference,
-  DrugInteraction,
-  getCreatedTheOrderProviderId,
   IN_HOUSE_CONTAINED_MEDICATION_ID,
   INTERACTION_OVERRIDE_REASON_CODE_SYSTEM,
   INTERACTIONS_UNAVAILABLE,
@@ -25,15 +23,20 @@ import {
   MEDICATION_ADMINISTRATION_ROUTES_CODES_SYSTEM,
   MEDICATION_ADMINISTRATION_UNITS_SYSTEM,
   MEDICATION_DISPENSABLE_DRUG_ID,
+  PRACTITIONER_ADMINISTERED_MEDICATION_CODE,
+  PRACTITIONER_ORDERED_BY_MEDICATION_CODE,
+  PRACTITIONER_ORDERED_MEDICATION_CODE,
+} from 'utils/lib/types/api/medication-administration.constants';
+import {
+  AllergyInteraction,
+  DrugInteraction,
   MedicationApplianceLocation,
   MedicationApplianceRoute,
   MedicationData,
   MedicationInteractions,
-  PRACTITIONER_ADMINISTERED_MEDICATION_CODE,
-  PRACTITIONER_ORDERED_BY_MEDICATION_CODE,
-  PRACTITIONER_ORDERED_MEDICATION_CODE,
-} from 'utils';
-import { fillMeta } from '../../shared';
+} from 'utils/lib/types/api/medication-administration.types';
+import { isValidUUID } from 'utils/lib/validation/helper';
+import { fillMeta } from '../../shared/helpers';
 
 export interface MedicationAdministrationData {
   orderData: MedicationData;
@@ -146,6 +149,13 @@ export function createMedicationAdministrationResource(data: MedicationAdministr
     };
   }
 
+  // reason notes are replaced on every save, so a newly selected reason isn't shadowed by a stale one
+  resource.note = resource.note?.filter(
+    (note) =>
+      note.authorString !== MEDICATION_ADMINISTRATION_REASON_CODE &&
+      note.authorString !== MEDICATION_ADMINISTRATION_OTHER_REASON_CODE
+  );
+  if (resource.note?.length === 0) delete resource.note;
   if (orderData.reason) {
     if (!resource.note) resource.note = [];
     resource.note.push({
@@ -184,7 +194,12 @@ export function createMedicationAdministrationResource(data: MedicationAdministr
         },
       ],
     };
-  if (orderData.associatedDx) resource.reasonReference = [{ reference: `Condition/${orderData.associatedDx}` }];
+  if (orderData.associatedDx)
+    resource.reasonReference = [
+      {
+        reference: isValidUUID(orderData.associatedDx) ? `Condition/${orderData.associatedDx}` : orderData.associatedDx,
+      },
+    ];
 
   // Store user-selected CPT/HCPCS codes on the MedicationAdministration
   if (orderData.cptCodes && orderData.cptCodes.length > 0) {

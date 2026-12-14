@@ -1,16 +1,14 @@
-import {
-  type PaperworkConfig,
-  PaperworkConfigSchema,
-  PaperworkFormFields,
-  type QuestionnaireBase,
-  type QuestionnaireConfigType,
-  type ResolvedConsentFormConfig,
-  type ValueSetsConfig,
-} from 'config-types';
+import type { ResolvedConsentFormConfig } from 'config-types/config/consent-forms';
+import type { QuestionnaireConfigType } from 'config-types/config/form-fields';
+import type { PaperworkConfig } from 'config-types/config/intake-paperwork';
+import { PaperworkConfigSchema, PaperworkFormFields } from 'config-types/config/intake-paperwork';
+import type { FormFieldTrigger, QuestionnaireBase } from 'config-types/config/questionnaire';
+import type { ValueSetsConfig } from 'config-types/config/value-sets';
 import { Questionnaire } from 'fhir/r4b';
 import { mergeAndFreezeConfigObjects } from '../../config-helpers/helpers';
 import { buildConsentFormCheckboxItems } from '../../config-helpers/intake-paperwork';
 import { createQuestionnaireFromConfig } from '../../config-helpers/shared-questionnaire';
+import { RELATIONSHIP_OPTIONS } from '../../fhir/patientMasterRecord';
 import { INSURANCE_CARD_CODE } from '../../types/data/paperwork/paperwork.constants';
 import { BRANDING_CONFIG } from '../branding';
 import { getConsentFormsForLocation } from '../consent-forms';
@@ -30,13 +28,18 @@ import {
 // bare-specifier subpaths, so the only reliably-importable surface is utils's
 // main barrel — which already loads this module.
 export const IN_PERSON_INTAKE_PAPERWORK_URL = 'https://ottehr.com/FHIR/Questionnaire/intake-paperwork-inperson';
-export const IN_PERSON_INTAKE_PAPERWORK_VERSION = '1.2.0';
+export const IN_PERSON_INTAKE_PAPERWORK_VERSION = '1.2.11';
 export const IN_PERSON_INTAKE_PAPERWORK_CANONICAL = {
   url: IN_PERSON_INTAKE_PAPERWORK_URL,
   version: IN_PERSON_INTAKE_PAPERWORK_VERSION,
 } as const;
 
 const hiddenFormSections: string[] = [];
+
+const PcpFieldNoPcpTriggers: FormFieldTrigger[] = [
+  { targetQuestionLinkId: 'pcp-none', effect: ['enable'], operator: '!=', answerBoolean: true },
+  { targetQuestionLinkId: 'pcp-none', effect: ['filter'], operator: '=', answerBoolean: true },
+];
 
 const questionnaireBaseDefaults = {
   resourceType: 'Questionnaire',
@@ -99,6 +102,28 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
         },
       },
       items: {
+        caption: {
+          key: 'photo-id-page-caption',
+          text: "Please upload a Photo ID, Driver's License, or Passport for an adult, either yourself or the parent/guardian when accompanying a child. ",
+          type: 'display',
+          element: 'p',
+        },
+        photoIdFront: {
+          key: 'photo-id-front',
+          label: 'Take a picture of the front side of your Photo ID (optional)',
+          type: 'attachment',
+          dataType: 'Image',
+          attachmentText: 'Take a picture of the **front side** of your Photo ID',
+          documentType: '55188-7',
+        },
+        photoIdBack: {
+          key: 'photo-id-back',
+          label: 'Take a picture of the back side of your Photo ID (optional)',
+          type: 'attachment',
+          dataType: 'Image',
+          attachmentText: 'Take a picture of the **back side** of your Photo ID',
+          documentType: '55188-7',
+        },
         addressText: {
           key: 'contact-page-address-text',
           text: 'Primary address',
@@ -151,6 +176,26 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           type: 'string',
           dataType: 'Email',
           autocomplete: 'section-patient shipping email',
+          triggers: [
+            {
+              targetQuestionLinkId: 'patient-no-email',
+              effect: ['enable'],
+              operator: '!=',
+              answerBoolean: true,
+            },
+            {
+              targetQuestionLinkId: 'patient-no-email',
+              effect: ['filter'],
+              operator: '=',
+              answerBoolean: true,
+            },
+          ],
+          disabledDisplay: 'hidden',
+        },
+        noEmail: {
+          key: 'patient-no-email',
+          label: "Don't have email",
+          type: 'boolean',
         },
         phoneNumber: {
           key: 'patient-number',
@@ -169,6 +214,7 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           key: 'mobile-opt-in',
           label: `Yes! I would like to receive helpful text messages from ${BRANDING_CONFIG.projectName} regarding patient education, events, and general information about our offices. Message frequency varies, and data rates may apply.`,
           type: 'boolean',
+          hideControlLabel: true,
         },
       },
       hiddenFields: [],
@@ -277,12 +323,19 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
         },
       ],
       items: {
+        noPcp: {
+          key: 'pcp-none',
+          label: 'I do not have a Primary Care Physician',
+          type: 'boolean',
+        },
         firstName: {
           key: 'pcp-first',
           label: 'Provider first name',
           type: 'string',
           inputWidth: 'm',
           autocomplete: 'section-pcp shipping given-name',
+          triggers: PcpFieldNoPcpTriggers,
+          disabledDisplay: 'hidden',
         },
         lastName: {
           key: 'pcp-last',
@@ -290,11 +343,15 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           type: 'string',
           inputWidth: 'm',
           autocomplete: 'section-pcp shipping family-name',
+          triggers: PcpFieldNoPcpTriggers,
+          disabledDisplay: 'hidden',
         },
         practiceName: {
           key: 'pcp-practice',
           label: 'Practice name',
           type: 'string',
+          triggers: PcpFieldNoPcpTriggers,
+          disabledDisplay: 'hidden',
         },
         address: {
           key: 'pcp-address',
@@ -302,6 +359,8 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           type: 'string',
           placeholder: 'Street address, City, State, ZIP',
           autocomplete: 'section-pcp shipping street-address',
+          triggers: PcpFieldNoPcpTriggers,
+          disabledDisplay: 'hidden',
         },
         phoneNumber: {
           key: 'pcp-number',
@@ -309,6 +368,8 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           type: 'string',
           dataType: 'Phone Number',
           autocomplete: 'section-pcp shipping tel',
+          triggers: PcpFieldNoPcpTriggers,
+          disabledDisplay: 'hidden',
         },
       },
       hiddenFields: [],
@@ -337,6 +398,11 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
             pharmacyPlacesAddress: {
               key: 'pharmacy-places-address',
               label: 'places address',
+              type: 'string',
+            },
+            pharmacyPlacesPhone: {
+              key: 'pharmacy-places-phone',
+              label: 'places phone',
               type: 'string',
             },
             pharmacyPlacesSaved: {
@@ -371,6 +437,7 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           label: "Can't find? Add manually",
           type: 'boolean',
           element: 'Link',
+          hideControlLabel: true,
           triggers: [
             {
               targetQuestionLinkId: 'pharmacy-collection.pharmacy-places-saved',
@@ -412,6 +479,27 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           key: 'pharmacy-address',
           label: 'Pharmacy address',
           type: 'string',
+          triggers: [
+            {
+              targetQuestionLinkId: 'pharmacy-page-manual-entry',
+              effect: ['enable'],
+              operator: '=',
+              answerBoolean: true,
+            },
+            {
+              targetQuestionLinkId: 'pharmacy-page-manual-entry',
+              effect: ['filter'],
+              operator: '!=',
+              answerBoolean: true,
+            },
+          ],
+          disabledDisplay: 'hidden',
+        },
+        phone: {
+          key: 'pharmacy-phone',
+          label: 'Pharmacy phone',
+          type: 'string',
+          dataType: 'Phone Number',
           triggers: [
             {
               targetQuestionLinkId: 'pharmacy-page-manual-entry',
@@ -520,6 +608,52 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
               targetQuestionLinkId: 'payment-option',
               effect: ['enable'],
               operator: '=',
+              answerString: INSURANCE_PAY_OPTION,
+            },
+          ],
+          disabledDisplay: 'hidden',
+        },
+        insuranceCardFront: {
+          key: 'insurance-card-front',
+          label: 'Front side of the insurance card (optional)',
+          type: 'attachment',
+          attachmentText: 'Take a picture of the **front side** of your card and upload it here',
+          dataType: 'Image',
+          documentType: INSURANCE_CARD_CODE,
+          triggers: [
+            {
+              targetQuestionLinkId: 'payment-option',
+              effect: ['enable'],
+              operator: '=',
+              answerString: INSURANCE_PAY_OPTION,
+            },
+            {
+              targetQuestionLinkId: 'payment-option',
+              effect: ['filter'],
+              operator: '!=',
+              answerString: INSURANCE_PAY_OPTION,
+            },
+          ],
+          disabledDisplay: 'hidden',
+        },
+        insuranceCardBack: {
+          key: 'insurance-card-back',
+          label: 'Back side of the insurance card (optional)',
+          type: 'attachment',
+          attachmentText: 'Take a picture of the **back side** of your card and upload it here',
+          dataType: 'Image',
+          documentType: INSURANCE_CARD_CODE,
+          triggers: [
+            {
+              targetQuestionLinkId: 'payment-option',
+              effect: ['enable'],
+              operator: '=',
+              answerString: INSURANCE_PAY_OPTION,
+            },
+            {
+              targetQuestionLinkId: 'payment-option',
+              effect: ['filter'],
+              operator: '!=',
               answerString: INSURANCE_PAY_OPTION,
             },
           ],
@@ -677,6 +811,7 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           label: "Policy holder address is the same as patient's address",
           type: 'boolean',
           disabledDisplay: 'hidden',
+          hideControlLabel: true,
           triggers: [
             {
               targetQuestionLinkId: 'payment-option',
@@ -858,13 +993,12 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
             },
           ],
         },
-        insuranceCardFront: {
-          key: 'insurance-card-front',
-          label: 'Front side of the insurance card (optional)',
-          type: 'attachment',
-          attachmentText: 'Take a picture of the **front side** of your card and upload it here',
-          dataType: 'Image',
-          documentType: INSURANCE_CARD_CODE,
+        patientRelationshipToInsuredOther: {
+          key: 'patient-relationship-to-insured-other',
+          label: 'Other relationship',
+          type: 'string',
+          placeholder: 'Please specify...',
+          disabledDisplay: 'hidden',
           triggers: [
             {
               targetQuestionLinkId: 'payment-option',
@@ -873,27 +1007,10 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
               answerString: INSURANCE_PAY_OPTION,
             },
             {
-              targetQuestionLinkId: 'payment-option',
-              effect: ['filter'],
-              operator: '!=',
-              answerString: INSURANCE_PAY_OPTION,
-            },
-          ],
-          disabledDisplay: 'hidden',
-        },
-        insuranceCardBack: {
-          key: 'insurance-card-back',
-          label: 'Back side of the insurance card (optional)',
-          type: 'attachment',
-          attachmentText: 'Take a picture of the **back side** of your card and upload it here',
-          dataType: 'Image',
-          documentType: INSURANCE_CARD_CODE,
-          triggers: [
-            {
-              targetQuestionLinkId: 'payment-option',
+              targetQuestionLinkId: 'patient-relationship-to-insured',
               effect: ['enable'],
               operator: '=',
-              answerString: INSURANCE_PAY_OPTION,
+              answerString: RELATIONSHIP_OPTIONS.Other,
             },
             {
               targetQuestionLinkId: 'payment-option',
@@ -902,13 +1019,14 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
               answerString: INSURANCE_PAY_OPTION,
             },
           ],
-          disabledDisplay: 'hidden',
+          enableBehavior: 'all',
         },
         displaySecondaryInsurance: {
           key: 'display-secondary-insurance',
           label: 'Add secondary insurance',
           type: 'boolean',
           element: 'Button',
+          hideControlLabel: true,
           triggers: [
             {
               targetQuestionLinkId: 'payment-option',
@@ -941,6 +1059,22 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
               key: 'insurance-details-text-2',
               text: 'Secondary insurance details',
               type: 'display',
+            },
+            insuranceCardFront: {
+              key: 'insurance-card-front-2',
+              label: 'Front side of the insurance card (optional)',
+              type: 'attachment',
+              attachmentText: 'Take a picture of the **front side** of your card and upload it here',
+              dataType: 'Image',
+              documentType: INSURANCE_CARD_CODE,
+            },
+            insuranceCardBack: {
+              key: 'insurance-card-back-2',
+              label: 'Back side of the insurance card (optional)',
+              type: 'attachment',
+              attachmentText: 'Take a picture of the **back side** of your card and upload it here',
+              dataType: 'Image',
+              documentType: INSURANCE_CARD_CODE,
             },
             insuranceCarrier: {
               key: 'insurance-carrier-2',
@@ -996,6 +1130,7 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
               key: 'policy-holder-address-as-patient-2',
               label: "Policy holder address is the same as patient's address",
               type: 'boolean',
+              hideControlLabel: true,
             },
             policyHolderAddress: {
               key: 'policy-holder-address-2',
@@ -1084,21 +1219,20 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
               type: 'choice',
               options: valueSets.relationshipToInsuredOptions,
             },
-            insuranceCardFront: {
-              key: 'insurance-card-front-2',
-              label: 'Front side of the insurance card (optional)',
-              type: 'attachment',
-              attachmentText: 'Take a picture of the **front side** of your card and upload it here',
-              dataType: 'Image',
-              documentType: INSURANCE_CARD_CODE,
-            },
-            insuranceCardBack: {
-              key: 'insurance-card-back-2',
-              label: 'Back side of the insurance card (optional)',
-              type: 'attachment',
-              attachmentText: 'Take a picture of the **back side** of your card and upload it here',
-              dataType: 'Image',
-              documentType: INSURANCE_CARD_CODE,
+            patientRelationshipToInsuredOther: {
+              key: 'patient-relationship-to-insured-other-2',
+              label: 'Other relationship',
+              type: 'string',
+              placeholder: 'Please specify...',
+              disabledDisplay: 'hidden',
+              triggers: [
+                {
+                  targetQuestionLinkId: 'secondary-insurance.patient-relationship-to-insured-2',
+                  effect: ['enable'],
+                  operator: '=',
+                  answerString: RELATIONSHIP_OPTIONS.Other,
+                },
+              ],
             },
           },
           triggers: [
@@ -1218,12 +1352,26 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           label: '',
           type: 'boolean',
           dataType: 'Payment Validation',
+          triggers: [
+            {
+              targetQuestionLinkId: 'patient-has-medicaid',
+              effect: ['require'],
+              operator: '!=',
+              answerBoolean: true,
+            },
+          ],
         },
         detailsText: {
           key: 'card-payment-details-text',
           text: 'If you choose not to enter your credit card information in advance, payment (cash or credit) will be required upon arrival.',
           type: 'display',
           element: 'p',
+        },
+        patientHasMedicaid: {
+          key: 'patient-has-medicaid',
+          label: 'I have Medicaid insurance coverage, credit card information not required',
+          type: 'boolean',
+          hideControlLabel: true,
         },
       },
       hiddenFields: [],
@@ -1259,6 +1407,21 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           label: 'Relationship to the patient',
           type: 'choice',
           options: valueSets.relationshipOptions,
+        },
+        otherRelationship: {
+          key: 'responsible-party-relationship-other',
+          label: 'Other relationship',
+          type: 'string',
+          placeholder: 'Please specify...',
+          disabledDisplay: 'hidden',
+          triggers: [
+            {
+              targetQuestionLinkId: 'responsible-party-relationship',
+              effect: ['enable'],
+              operator: '=',
+              answerString: RELATIONSHIP_OPTIONS.Other,
+            },
+          ],
         },
         firstName: {
           key: 'responsible-party-first-name',
@@ -1328,6 +1491,7 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           key: 'responsible-party-address-as-patient',
           label: "Responsible party's address is the same as patient's address",
           type: 'boolean',
+          hideControlLabel: true,
           triggers: [
             {
               targetQuestionLinkId: 'responsible-party-relationship',
@@ -1481,9 +1645,43 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
               operator: '!=',
               answerString: 'Self',
             },
+            {
+              targetQuestionLinkId: 'responsible-party-relationship',
+              effect: ['filter'],
+              operator: '=',
+              answerString: 'Self',
+            },
+            {
+              targetQuestionLinkId: 'responsible-party-no-email',
+              effect: ['enable'],
+              operator: '!=',
+              answerBoolean: true,
+            },
+            {
+              targetQuestionLinkId: 'responsible-party-no-email',
+              effect: ['filter'],
+              operator: '=',
+              answerBoolean: true,
+            },
           ],
+          enableBehavior: 'all',
           disabledDisplay: 'disabled',
           dynamicPopulation: { sourceLinkId: 'patient-email' },
+        },
+        noEmail: {
+          key: 'responsible-party-no-email',
+          label: "Don't have email",
+          type: 'boolean',
+          triggers: [
+            {
+              targetQuestionLinkId: 'responsible-party-relationship',
+              effect: ['enable'],
+              operator: '!=',
+              answerString: 'Self',
+            },
+          ],
+          disabledDisplay: 'protected',
+          dynamicPopulation: { sourceLinkId: 'patient-no-email' },
         },
       },
       hiddenFields: [],
@@ -1636,6 +1834,7 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
           key: 'emergency-contact-address-as-patient',
           label: "Same as patient's address",
           type: 'boolean',
+          hideControlLabel: true,
         },
         streetAddress: {
           key: 'emergency-contact-address',
@@ -1844,36 +2043,6 @@ function buildFormFields(valueSets: ValueSetsConfig): PaperworkFormFields {
       },
       hiddenFields: [],
       requiredFields: ['attorney-mva-has-attorney'],
-    },
-    photoId: {
-      linkId: 'photo-id-page',
-      title: 'Photo ID',
-      items: {
-        caption: {
-          key: 'photo-id-page-caption',
-          text: "Please upload a Photo ID, Driver's License, or Passport for an adult, either yourself or the parent/guardian when accompanying a child. ",
-          type: 'display',
-          element: 'p',
-        },
-        photoIdFront: {
-          key: 'photo-id-front',
-          label: 'Take a picture of the front side of your Photo ID (optional)',
-          type: 'attachment',
-          dataType: 'Image',
-          attachmentText: 'Take a picture of the **front side** of your Photo ID',
-          documentType: '55188-7',
-        },
-        photoIdBack: {
-          key: 'photo-id-back',
-          label: 'Take a picture of the back side of your Photo ID (optional)',
-          type: 'attachment',
-          dataType: 'Image',
-          attachmentText: 'Take a picture of the **back side** of your Photo ID',
-          documentType: '55188-7',
-        },
-      },
-      hiddenFields: [],
-      requiredFields: [],
     },
     consentForms: {
       linkId: 'consent-forms-page',

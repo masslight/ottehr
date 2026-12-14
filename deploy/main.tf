@@ -5,19 +5,21 @@ terraform {
   #   path = "terraform.tfstate"
   # }
   backend "s3" {
-    bucket  = "YOUR_TF_BUCKET_NAME"
-    region  = "us-east-1"
-    profile = "YOUR_AWS_PROFILE_NAME"
-    key     = "terraform.tfstate"
+    bucket       = "YOUR_TF_BUCKET_NAME"
+    region       = "us-east-1"
+    profile      = "YOUR_AWS_PROFILE_NAME"
+    key          = "terraform.tfstate"
+    use_lockfile = true
   }
-  required_version = ">= 1.12.0"
+  required_version = "~> 1.16.0"
   required_providers {
     sendgrid = {
       source  = "arslanbekov/sendgrid"
       version = "~> 2.0"
     }
     oystehr = {
-      source = "registry.terraform.io/masslight/oystehr"
+      source  = "registry.terraform.io/masslight/oystehr"
+      version = "0.0.27"
     }
     aws = {
       source = "hashicorp/aws"
@@ -33,11 +35,12 @@ locals {
   # `1` is the magic number to run a module that checks this local variable.
   # switch which line is commented out to run non-local modules like aws_infra
   # while still in the `local` environment
-  is_local                     = contains(["local", "e2e", "e2e2", "e2e3"], var.environment)
+  is_local                     = contains(["local", "e2e", "e2e2", "e2e3", "e2e4", "e2e5"], var.environment)
   not_local_env_resource_count = local.is_local ? 0 : 1
   # not_local_env_resource_count = 1
 
-  sendgrid_config         = jsondecode(file("../config/sendgrid/sendgrid.json"))
+  sendgrid_config_path    = "../config/sendgrid/sendgrid.json"
+  sendgrid_config         = jsondecode(fileexists(local.sendgrid_config_path) ? file(local.sendgrid_config_path) : "{}")
   sendgrid_enabled        = try(local.sendgrid_config.featureFlag, false)
   sendgrid_resource_count = local.sendgrid_enabled ? 1 : 0
 }
@@ -78,14 +81,32 @@ module "oystehr" {
   providers = {
     oystehr = oystehr
   }
+  sendgrid_enabled            = local.sendgrid_enabled
   sendgrid_template_ids       = local.sendgrid_enabled ? one(module.sendgrid[*].template_ids) : null
-  sendgrid_send_email_api_key = local.sendgrid_enabled ? var.sendgrid_api_key : null
+  sendgrid_send_email_api_key = local.sendgrid_enabled ? one(module.sendgrid[*].sendgrid_api_key) : null
   ehr_domain                  = var.ehr_domain == null ? var.aws_profile == null ? null : one(module.infra[*].ehr_domain) : var.ehr_domain
   patient_portal_domain       = var.patient_portal_domain == null ? var.aws_profile == null ? null : one(module.infra[*].patient_portal_domain) : var.patient_portal_domain
+  environment                 = var.environment
+}
+
+module "billing_app" {
+  source = "./billing_app"
+
+  project_id                   = var.project_id
+  environment                  = var.environment
+  is_local                     = local.is_local
+  aws_profile                  = var.aws_profile
+  not_local_env_resource_count = local.not_local_env_resource_count
+
+  billing_bucket_name = var.billing_bucket_name
+  billing_domain      = var.billing_domain
+  billing_cert_domain = var.billing_cert_domain
+  ehr_app_url         = var.ehr_domain == null ? "http://localhost:4002" : "https://${var.ehr_domain}"
+  stripe_public_key   = module.oystehr.stripe_public_key
 }
 
 module "ottehr_apps" {
-  depends_on  = [module.oystehr, module.infra]
+  depends_on  = [module.oystehr, module.infra, module.billing_app]
   source      = "./ottehr_apps"
   environment = var.environment
   is_local    = local.is_local
@@ -99,12 +120,12 @@ module "ottehr_apps" {
     OYSTEHR_APPLICATION_CLIENT_ID    = module.oystehr.app_ehr_client_id
     OYSTEHR_APPLICATION_REDIRECT_URL = module.oystehr.app_ehr_redirect_url
     OYSTEHR_CONNECTION_NAME          = module.oystehr.app_ehr_connection_name == null ? "" : module.oystehr.app_ehr_connection_name
-    MUI_X_LICENSE_KEY                = module.oystehr.MUI_X_LICENSE_KEY
     OYSTEHR_APPLICATION_ID           = module.oystehr.app_ehr_id
     PROJECT_API_ZAMBDA_URL           = local.is_local ? "http://localhost:3000/local" : "https://project-api.zapehr.com/v1"
     PATIENT_APP_URL                  = var.patient_portal_domain == null ? one(module.infra[*].patient_portal_domain) == null ? "http://localhost:3002" : "https://${one(module.infra[*].patient_portal_domain)}" : "https://${var.patient_portal_domain}"
     STRIPE_PUBLIC_KEY                = module.oystehr.stripe_public_key
     DYNAMSOFT_LICENSE_KEY            = module.oystehr.DYNAMSOFT_LICENSE_KEY
+    BILLING_INTEGRATION              = module.oystehr.BILLING_INTEGRATION
     SENTRY_AUTH_TOKEN                = module.oystehr.sentry_auth_token
     SENTRY_ORG                       = module.oystehr.sentry_org
     SENTRY_PROJECT                   = module.oystehr.sentry_apps_project
@@ -120,7 +141,6 @@ module "ottehr_apps" {
     OYSTEHR_APPLICATION_CLIENT_ID = module.oystehr.app_patient_portal_client_id
     PROJECT_API_URL               = local.is_local ? "http://localhost:3000/local" : "https://project-api.zapehr.com/v1"
     PROJECT_API_ZAMBDA_URL        = local.is_local ? "http://localhost:3000/local" : ""
-    DEFAULT_WALKIN_LOCATION_NAME  = module.oystehr.DEFAULT_WALKIN_LOCATION_NAME
     MIXPANEL_TOKEN                = module.oystehr.MIXPANEL_TOKEN
     GTM_ID                        = module.oystehr.GTM_ID
     STRIPE_PUBLIC_KEY             = module.oystehr.stripe_public_key
@@ -131,7 +151,7 @@ module "ottehr_apps" {
     SENTRY_ENV                    = var.environment
     SENTRY_TAGS                   = module.oystehr.sentry_tags
   }
-  zambda_secrets_for_local_server = module.oystehr.zambda_secrets_for_local_server
+  zambda_secrets_for_local_server = merge(module.oystehr.zambda_secrets_for_local_server, module.billing_app.zambda_secrets_for_local_server)
 }
 
 module "apps_upload" {
@@ -145,4 +165,20 @@ module "apps_upload" {
   patient_portal_cdn_distribution_id = one(module.infra[*].patient_portal_cdn_distribution_id)
   ehr_hash                           = one(module.ottehr_apps[*].ehr_hash)
   patient_portal_hash                = one(module.ottehr_apps[*].patient_portal_hash)
+}
+
+# After the apps upload, so a failed migration can't hold back the new EHR.
+module "oystehr_migrations" {
+  source      = "./oystehr/migrations"
+  environment = var.environment
+
+  depends_on = [module.apps_upload]
+}
+
+output "sendgrid_config_present" {
+  value = true
+  precondition {
+    condition     = fileexists(local.sendgrid_config_path)
+    error_message = "config/sendgrid/sendgrid.json is missing; run `npm run generate` first."
+  }
 }

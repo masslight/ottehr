@@ -2,18 +2,18 @@ import { BatchInputRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Operation } from 'fast-json-patch';
 import { Encounter, FhirResource, Provenance } from 'fhir/r4b';
-import {
-  createExtensionValue,
-  findExtensionIndex,
-  getEncounterStatusHistoryUpdateOp,
-  getPatchBinary,
-  getTaskResource,
-  PendingSupervisorApprovalInputValidated,
-  TaskIndicator,
-  visitStatusToFhirEncounterStatusMap,
-} from 'utils';
-import { checkOrCreateM2MClientToken, createOystehrClient, wrapHandler, ZambdaInput } from '../../shared';
+import { getEncounterStatusHistoryUpdateOp } from 'utils/lib/fhir/encounter';
+import { createExtensionValue, findExtensionIndex, getTaskResource } from 'utils/lib/fhir/helpers';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
+import { visitStatusToFhirEncounterStatusMap } from 'utils/lib/types/api/appointment.types';
+import { TaskIndicator } from 'utils/lib/types/common';
+import { PendingSupervisorApprovalInputValidated } from 'utils/lib/types/data/appointments/appointments.types';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createProvenanceForEncounter } from '../../shared/createProvenanceForEncounter';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
@@ -21,8 +21,6 @@ let m2mToken: string;
 export const index = wrapHandler(
   'pending-supervisor-approval',
   async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-    console.log(`pending-supervisor-approval started, input: ${JSON.stringify(input)}`);
-
     let validatedParameters: PendingSupervisorApprovalInputValidated;
 
     try {
@@ -38,7 +36,7 @@ export const index = wrapHandler(
 
     const { encounterId, practitionerId, secrets } = validatedParameters;
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-    const oystehr = createOystehrClient(m2mToken, secrets);
+    const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
     const encounter = (
       await oystehr.fhir.search<Encounter>({
@@ -109,7 +107,7 @@ export const index = wrapHandler(
     });
 
     console.log(`Updated encounter: ${encounter.id}.`);
-    const appointmentId = encounter.appointment?.[0].reference?.split('/')[1];
+    const appointmentId = getIdFromReference(encounter.appointment?.[0].reference);
 
     if (appointmentId === undefined) {
       throw new Error('Appointment ID is not defined');

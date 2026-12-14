@@ -3,8 +3,10 @@ import { ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock the hook
-vi.mock('src/features/visits/shared/hooks/useExternalMedicationHistory', () => ({
+// Mock the hook, but keep the module's real exports — the message constants live alongside it and the
+// component renders them, so a wholesale mock would render `undefined` for every empty/error state.
+vi.mock('src/features/visits/shared/hooks/useExternalMedicationHistory', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/features/visits/shared/hooks/useExternalMedicationHistory')>()),
   useExternalMedicationHistory: vi.fn(),
 }));
 
@@ -61,22 +63,44 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: false,
       externalMedications: [],
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
     expect(screen.getByText(/loading external medication history/i)).toBeInTheDocument();
   });
 
-  it('shows not available state', () => {
+  // A failed request must never be reported as "no medications found" — that tells the user something
+  // false about their patient. This is the regression guard for the Clinician empty-state bug, where a
+  // swallowed 403 resolved to [] and rendered the empty state.
+  it('reports a failed request as unavailable, not as an empty medication list', () => {
     vi.mocked(useExternalMedicationHistory).mockReturnValue({
       isLoading: false,
       isAvailable: false,
       externalMedications: [],
-      error: null,
+      error: new Error('Internal server error'),
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
-    expect(screen.getByText(/not available/i)).toBeInTheDocument();
+    expect(screen.getByText(/couldn't load external medication history/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no external medications found/i)).not.toBeInTheDocument();
+  });
+
+  // The error carries an eRx-style internal code rather than 403, documenting that the component does
+  // not derive the flag itself — the hook does, and it may miss (see utils/erxErrors.ts).
+  it('says why the history is unavailable when the role lacks access', () => {
+    vi.mocked(useExternalMedicationHistory).mockReturnValue({
+      isLoading: false,
+      isAvailable: false,
+      externalMedications: [],
+      error: Object.assign(new Error('Forbidden'), { name: 'OystehrSdkError', code: 4006 }),
+      isPermissionDenied: true,
+    });
+
+    render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
+    expect(screen.getByText(/your role does not have access to external medication history/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no external medications found/i)).not.toBeInTheDocument();
   });
 
   it('shows empty state when all meds reconciled', () => {
@@ -85,6 +109,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: [],
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
@@ -97,6 +122,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: [makeMatchedMed('Omeprazole', '20 mg')],
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
@@ -109,6 +135,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: [makeExternalMed({ name: 'UnknownDrug' })],
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
@@ -135,6 +162,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: [med],
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
@@ -151,6 +179,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: meds,
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} onSelectMedication={onSelect} />, { wrapper });
@@ -190,6 +219,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: [med],
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} onSelectMedication={onSelect} />, { wrapper });
@@ -199,7 +229,27 @@ describe('ExternalRxSuggestions', () => {
       medication: expect.objectContaining({ id: 42, name: 'Omeprazole' }),
       dose: '20 mg',
       directions: 'Take daily',
+      lastFilledDate: '2026-01-15',
+      refills: 0,
     });
+  });
+
+  it('passes the last fill date and refills through, dropping values that are missing or not numeric', () => {
+    const onSelect = vi.fn();
+    const med = { ...makeMatchedMed('Atorvastatin', '40 mg'), lastFillDate: null, refills: 'PRN' };
+
+    vi.mocked(useExternalMedicationHistory).mockReturnValue({
+      isLoading: false,
+      isAvailable: true,
+      externalMedications: [med],
+      error: null,
+      isPermissionDenied: false,
+    });
+
+    render(<ExternalRxSuggestions chartedMedications={[]} onSelectMedication={onSelect} />, { wrapper });
+    fireEvent.click(screen.getByText(/atorvastatin/i));
+
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ lastFilledDate: undefined, refills: undefined }));
   });
 
   it('does not call onSelectMedication for unmatched medications', () => {
@@ -210,6 +260,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: [makeExternalMed({ name: 'UnknownDrug' })],
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} onSelectMedication={onSelect} />, { wrapper });
@@ -221,6 +272,19 @@ describe('ExternalRxSuggestions', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('shows "Prescribed: Date unknown" when writtenDate is null', () => {
+    vi.mocked(useExternalMedicationHistory).mockReturnValue({
+      isLoading: false,
+      isAvailable: true,
+      externalMedications: [makeExternalMed({ name: 'TestMed', writtenDate: null, lastFillDate: null })],
+      error: null,
+      isPermissionDenied: false,
+    });
+
+    render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });
+    expect(screen.getByText(/Prescribed: Date unknown/)).toBeInTheDocument();
+  });
+
   it('shows "Show more" when more than 5 medications', () => {
     const meds = Array.from({ length: 7 }, (_, i) => makeMatchedMed(`Med${i}`, `${i * 10} mg`));
 
@@ -229,6 +293,7 @@ describe('ExternalRxSuggestions', () => {
       isAvailable: true,
       externalMedications: meds,
       error: null,
+      isPermissionDenied: false,
     });
 
     render(<ExternalRxSuggestions chartedMedications={[]} />, { wrapper });

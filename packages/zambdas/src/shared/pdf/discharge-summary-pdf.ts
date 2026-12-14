@@ -1,147 +1,97 @@
-import { BUCKET_NAMES, Secrets } from 'utils';
-import { DataComposer, generatePdf, PdfRenderConfig, StyleFactory } from './pdf-common';
-import { rgbNormalized } from './pdf-utils';
+import { BUCKET_NAMES } from 'utils/lib/fhir/constants';
+import { Secrets } from 'utils/lib/secrets';
+import { createClinicalOystehrClient } from '../helpers';
+import { clinicalDocumentAssetPaths, createClinicalDocumentStyles } from './clinical-document-theme';
+import { DataComposer, generatePdf, PdfRenderConfig } from './pdf-common';
+import { createAllergiesSectionForDischargeSummary } from './sections/discharge-summary/allergies';
+import { createMedicationsSectionForDischargeSummary } from './sections/discharge-summary/currentMedications';
+import { composeDiagnoses, createDiagnosesSection } from './sections/discharge-summary/diagnoses';
+import { composeDisposition, createDispositionSection } from './sections/discharge-summary/disposition';
 import {
-  composeAllergies,
-  composeDiagnoses,
-  composeDisposition,
   composeEducationalDocuments,
-  composeErxMedications,
-  composeExternalLabs,
-  composeInHouseLabs,
-  composeInHouseMedicationsForDischargeSummary,
-  composeMedications,
-  composePatientInformationForDischargeSummary,
-  composePatientInstructions,
-  composePhysician,
-  composeRadiology,
-  composeVisitData,
-  composeVitalsForDischargeSummary,
-  composeWorkSchoolExcuseSection,
-  createAllergiesSectionForDischargeSummary,
-  createDiagnosesSection,
-  createDispositionSection,
   createEducationalDocumentsSection,
-  createErxMedicationsSection,
-  createExternalLabsSection,
-  createInHouseLabsSection,
+} from './sections/discharge-summary/educationalDocuments';
+import { composeErxMedications, createErxMedicationsSection } from './sections/discharge-summary/erxMedications';
+import {
+  composeInHouseMedicationsForDischargeSummary,
   createInHouseMedicationsSectionForDischargeSummary,
-  createMedicationsSectionForDischargeSummary,
-  createPatientHeaderForDischargeSummary,
+} from './sections/discharge-summary/inHouseMedications';
+import {
+  composePatientInformationForDischargeSummary,
+  createCompactPatientHeader,
+} from './sections/discharge-summary/patientInfo';
+import {
+  composePatientInstructions,
   createPatientInstructionsSection,
-  createPhysicianSection,
-  createRadiologySection,
-  createReasonForVisitSection,
-  createVisitInfoSection,
+} from './sections/discharge-summary/patientInstructions';
+import { composePhysician, createPhysicianSection } from './sections/discharge-summary/physicianInfo';
+import { composeRadiology, createRadiologySection } from './sections/discharge-summary/radiology';
+import { createReasonForVisitSection } from './sections/discharge-summary/reasonForVisit';
+import { composeReferralsForDischargeSummary } from './sections/discharge-summary/referrals';
+import {
+  composeVitalsForDischargeSummary,
   createVitalsSectionForDischargeSummary,
+} from './sections/discharge-summary/vitals';
+import {
+  composeWorkSchoolExcuseSection,
   createWorkSchoolExcuseSection,
-} from './sections';
-import { AssetPaths, DischargeSummaryData, DischargeSummaryInput, PdfResult } from './types';
+} from './sections/discharge-summary/workSchoolExcuse';
+import { createReferralsSection } from './sections/referrals';
+import { composeUpcomingVisits, createUpcomingVisitsSection } from './sections/upcomingVisits';
+import { composeAllergies } from './sections/visit-note/allergiesInfo';
+import { composeDmeOrders, createDmeOrdersSection } from './sections/visit-note/dme';
+import { composeExternalLabs, createExternalLabsSection } from './sections/visit-note/externalLabsInfo';
+import { composeInHouseLabs, createInHouseLabsSection } from './sections/visit-note/inHouseLabsInfo';
+import { composeMedications } from './sections/visit-note/medicationsInfo';
+import { composeProcedures, createProceduresSection } from './sections/visit-note/procedures';
+import { composeVisitData, createVisitInfoSection } from './sections/visitInfo';
+import { fetchServiceCategoryCatalog } from './service-category-catalog';
+import { DischargeSummaryData, DischargeSummaryInput, PdfResult } from './types';
 
 const composeDischargeSummaryData: DataComposer<DischargeSummaryInput, DischargeSummaryData> = (input) => {
-  const { allChartData, appointmentPackage } = input;
+  const { allChartData, appointmentPackage, upcomingFollowUps } = input;
   const { appointment, location, timezone } = appointmentPackage;
-  const visit = composeVisitData({ appointment, location, timezone });
+  const visit = composeVisitData({ appointment, location, timezone, serviceCategories: input.serviceCategories });
   const workSchoolExcuse = composeWorkSchoolExcuseSection({ allChartData });
   return {
     patient: composePatientInformationForDischargeSummary({ appointmentPackage }),
     visit,
-    vitals: composeVitalsForDischargeSummary({ allChartData }),
+    vitals: composeVitalsForDischargeSummary({
+      allChartData,
+      timezone,
+      birthDate: appointmentPackage.patient?.birthDate,
+      visitStart: appointment?.start,
+    }),
     medications: composeMedications({ allChartData }),
     allergies: composeAllergies({ allChartData }),
     inHouseLabs: composeInHouseLabs({ allChartData }),
     externalLabs: composeExternalLabs({ allChartData }),
     radiology: composeRadiology({ allChartData }),
     inHouseMedications: composeInHouseMedicationsForDischargeSummary({ allChartData, appointmentPackage }),
-    erxMedications: composeErxMedications({ allChartData, appointmentPackage }),
+    erxMedications: composeErxMedications({ allChartData, appointmentPackage, erxPharmacies: input.erxPharmacies }),
     diagnoses: composeDiagnoses({ allChartData }),
+    procedures: composeProcedures({ allChartData, appointmentPackage }),
+    dmeOrders: composeDmeOrders({ dmeOrders: input.dmeOrders }),
     patientInstructions: composePatientInstructions({ allChartData }),
-    educationDocuments: composeEducationalDocuments(null),
+    educationDocuments: composeEducationalDocuments({ allChartData }),
     disposition: composeDisposition({ allChartData }),
+    referrals: composeReferralsForDischargeSummary({ referrals: input.referrals, timezone }),
     physician: composePhysician({ appointmentPackage }),
     workSchoolExcuse,
+    upcomingVisits: composeUpcomingVisits({ upcomingFollowUps }),
     attachmentDocRefs: workSchoolExcuse.attachmentDocRefs,
   };
 };
 
-const dischargeSummaryAssetPaths: AssetPaths = {
-  fonts: {
-    regular: './assets/Rubik-Regular.otf',
-    bold: './assets/Rubik-Medium.ttf',
-  },
-  icons: {
-    call: './assets/call.png',
-    inconclusive: './assets/inconclusive.png',
-    abnormal: './assets/abnormal.png',
-    normal: './assets/normal.png',
-  },
-};
-
-const createDischargeSummaryStyles: StyleFactory = (assets) => ({
-  textStyles: {
-    header: {
-      fontSize: 16,
-      font: assets.fonts.bold,
-      side: 'right',
-      spacing: 5,
-      newLineAfter: true,
-    },
-    patientName: {
-      fontSize: 16,
-      font: assets.fonts.bold,
-      spacing: 5,
-      newLineAfter: true,
-    },
-    subHeader: {
-      fontSize: 14,
-      font: assets.fonts.bold,
-      spacing: 5,
-      newLineAfter: true,
-    },
-    attachmentTitle: {
-      fontSize: 12,
-      font: assets.fonts.regular,
-      color: rgbNormalized(102, 102, 102),
-      spacing: 2,
-      newLineAfter: true,
-    },
-    regular: {
-      fontSize: 12,
-      font: assets.fonts.regular,
-      spacing: 2,
-      newLineAfter: true,
-    },
-    regularText: {
-      fontSize: 12,
-      font: assets.fonts.regular,
-      spacing: 2,
-      newLineAfter: true,
-    },
-    bold: {
-      fontSize: 12,
-      font: assets.fonts.bold,
-      spacing: 2,
-      newLineAfter: true,
-    },
-  },
-  lineStyles: {
-    separator: {
-      thickness: 1,
-      color: rgbNormalized(227, 230, 239),
-      margin: { top: 8, bottom: 8 },
-    },
-  },
-});
-
 const dischargeSummaryRenderConfig: PdfRenderConfig<DischargeSummaryData> = {
   header: {
     title: 'DISCHARGE SUMMARY',
-    leftSection: createPatientHeaderForDischargeSummary(),
+    leftSection: createCompactPatientHeader(),
     rightSection: createVisitInfoSection(),
   },
   headerBodySeparator: true,
-  assetPaths: dischargeSummaryAssetPaths,
-  styleFactory: createDischargeSummaryStyles,
+  assetPaths: clinicalDocumentAssetPaths,
+  styleFactory: createClinicalDocumentStyles,
   sections: [
     createReasonForVisitSection(),
     createMedicationsSectionForDischargeSummary(),
@@ -153,10 +103,14 @@ const dischargeSummaryRenderConfig: PdfRenderConfig<DischargeSummaryData> = {
     createInHouseMedicationsSectionForDischargeSummary(),
     createErxMedicationsSection(),
     createDiagnosesSection(),
+    createProceduresSection(),
+    createDmeOrdersSection(),
     createPatientInstructionsSection(),
     createEducationalDocumentsSection(),
     createDispositionSection(),
+    createReferralsSection(),
     createWorkSchoolExcuseSection(),
+    createUpcomingVisitsSection(),
     createPhysicianSection(),
   ],
 };
@@ -166,8 +120,9 @@ export const createDischargeSummaryPdf = async (
   secrets: Secrets | null,
   token: string
 ): Promise<PdfResult> => {
+  const serviceCategories = await fetchServiceCategoryCatalog(createClinicalOystehrClient(token, secrets));
   return generatePdf(
-    input,
+    { ...input, serviceCategories },
     composeDischargeSummaryData,
     dischargeSummaryRenderConfig,
     {

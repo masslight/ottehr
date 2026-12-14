@@ -1,5 +1,14 @@
-import { MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils';
-import { ZambdaInput } from '../../../shared';
+import { MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
+import { optionalTextSchema, requiredTextSchema } from 'utils/lib/types/text-schemas';
+import { z } from 'zod';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeJsonParse, safeValidate } from '../../../shared/validation';
+
+const CreateFeeScheduleBodySchema = z.object({
+  name: requiredTextSchema,
+  effectiveDate: z.string().min(1),
+  description: optionalTextSchema,
+});
 
 export interface CreateFeeScheduleParams {
   name: string;
@@ -13,11 +22,7 @@ export function validateRequestParameters(input: ZambdaInput): CreateFeeSchedule
     throw MISSING_REQUEST_BODY;
   }
 
-  const { name, effectiveDate, description } = JSON.parse(input.body);
-
-  if (!name || !effectiveDate) {
-    throw MISSING_REQUIRED_PARAMETERS(['name', 'effectiveDate']);
-  }
+  const { name, effectiveDate, description } = safeValidate(CreateFeeScheduleBodySchema, safeJsonParse(input.body));
 
   return {
     name,

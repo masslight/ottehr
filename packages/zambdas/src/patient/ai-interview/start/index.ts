@@ -2,19 +2,22 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Patient, QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  AI_QUESTIONNAIRE_ID,
-  createOystehrClient,
-  getSecret,
-  Secrets,
-  SecretsKeys,
-  SERVICE_CATEGORY_SYSTEM,
-  StartInterviewInput,
-} from 'utils';
-import { getAuth0Token, validateJsonBody, validateString, wrapHandler, ZambdaInput } from '../../../shared';
+import { SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
+import { createOystehrClient } from 'utils/lib/helpers/helpers';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { StartInterviewInput } from 'utils/lib/types/api/ai-interview.types';
+import { AI_QUESTIONNAIRE_ID } from 'utils/lib/types/constants';
 import { invokeChatbot } from '../../../shared/ai';
+import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { validateJsonBody, validateString } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 
 export const INTERVIEW_COMPLETED = 'Interview completed.';
+
+export const LANGUAGE_INSTRUCTION = 'Always reply in the language of my most recent answer, switching whenever I do.';
+
+export const CLOSING_INSTRUCTION = `When you have gathered all useful information, end by telling me there are no further questions, thanking me for chatting, saying the information was sent to my nurse or doctor to review, and that this interview is complete. Then add "${INTERVIEW_COMPLETED}" untranslated, which I will not see.`;
 
 function getInitialUserMessageUrgentCare(patientInfo: string): string {
   return `Perform a medical history intake session in the manner of a physician preparing me or my dependent for an urgent care visit, without using a fake name:
@@ -27,7 +30,8 @@ function getInitialUserMessageUrgentCare(patientInfo: string): string {
   •	Cover all the major domains efficiently: chief complaint, history of present illness, past medical history, past surgical history, medications, allergies, family history, social history, hospitalizations, and relevant review of systems.
   •	Phrase questions in a clear, patient-friendly way that keeps the conversation moving quickly.
   •	If I give vague or incomplete answers, ask a brief follow-up before moving on.
-  •	When you have gathered all useful information, end by saying: "No further questions, thanks for chatting. We've sent the information to your nurse or doctor to review. ${INTERVIEW_COMPLETED}"
+  •	${LANGUAGE_INSTRUCTION}
+  •	${CLOSING_INSTRUCTION}
   Begin taking the history by saying "I am an AI assistant who will ask you some questions to help your nurse or doctor prepare for your visit. Are you the patient or are you their parent or guardian?"`;
 }
 
@@ -63,7 +67,8 @@ function getInitialUserMessageWorkerComp(patientInfo: string): string {
   If time permits ask about past medical history, past surgical history, medications, allergies, family history, social history, hospitalizations, and relevant review of systems.
   • Phrase questions in a clear, patient-friendly way that keeps the conversation moving quickly.
   • If I give vague or incomplete answers, ask a brief follow-up before moving on.
-  • When you have gathered all useful information, end by saying: "No further questions, thanks for chatting. We've sent the information to your nurse or doctor to review. ${INTERVIEW_COMPLETED}"
+  • ${LANGUAGE_INSTRUCTION}
+  • ${CLOSING_INSTRUCTION}
   Begin taking the history by saying "I am an AI assistant who will ask you some questions to help your nurse or doctor prepare for your visit. Are you the patient or are you their parent or guardian?"`;
 }
 
@@ -75,9 +80,13 @@ interface Input extends StartInterviewInput {
 
 const ZAMBDA_NAME = 'ai-interview-start';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  console.log(`Input: ${JSON.stringify(input)}`);
+  const startedAt = Date.now();
+  const logStep = (step: string): void => console.log(`[${ZAMBDA_NAME}] ${step} done at ${Date.now() - startedAt}ms`);
+
   const { appointmentId, secrets } = validateInput(input);
+  console.log(`[${ZAMBDA_NAME}] start appointmentId=${appointmentId}`);
   const oystehr = await createOystehr(secrets);
+  logStep('oystehr client setup');
 
   const resources = (
     await oystehr.fhir.search<Encounter | Appointment | Patient>({
@@ -98,6 +107,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       ],
     })
   ).unbundle();
+  logStep('Encounter search');
   const encounter = resources.find((resource) => resource.resourceType === 'Encounter');
   const encounterId = encounter?.id;
   if (encounter == null || encounterId == null) {
@@ -112,6 +122,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const patient = resources.find((resource) => resource.resourceType === 'Patient');
   let questionnaireResponse: QuestionnaireResponse;
   const existingQuestionnaireResponse = await findAIInterviewQuestionnaireResponse(encounterId, oystehr);
+  logStep('QuestionnaireResponse search');
   const patientInfoDetails = [];
   if (patient) {
     if (patient.name && patient.name.length > 0) {
@@ -148,6 +159,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     questionnaireResponse = existingQuestionnaireResponse;
   } else {
     questionnaireResponse = await createQuestionnaireResponse(encounterId, prompt, oystehr, secrets);
+    logStep('chatbot call and QuestionnaireResponse create');
   }
   return {
     statusCode: 200,

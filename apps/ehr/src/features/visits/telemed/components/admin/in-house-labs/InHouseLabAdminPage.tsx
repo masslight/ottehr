@@ -1,9 +1,9 @@
 import { Add } from '@mui/icons-material';
 import SearchIcon from '@mui/icons-material/Search';
 import {
+  Box,
   Button,
-  Grid,
-  Paper,
+  MenuItem,
   Skeleton,
   Table,
   TableBody,
@@ -20,20 +20,28 @@ import { ReactElement, useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BooleanStateChip } from 'src/components/BooleanStateChip';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { AdminHeaderActionSlot } from 'src/features/admin/AdminPageHeader';
 import { useAdminListInHouseLabs } from 'src/features/visits/telemed/components/admin/admin.queries';
-import { InHouseLabsAdminListItem } from 'utils';
+import { InHouseLabsAdminListItem } from 'utils/lib/types/data/in-house/in-house.types';
 
 const DEFAULT_ROWS_PER_PAGE = 10;
+
+type StatusFilter = 'all' | 'active' | 'inactive';
 
 export default function InHouseLabAdminPage(): ReactElement {
   const theme = useTheme();
   const { data, isPending, isError } = useAdminListInHouseLabs();
   const [labFilter, setLabFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [pageNumber, setPageNumber] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
 
   const filteredLabs: InHouseLabsAdminListItem[] =
-    data?.labs?.filter((lab) => lab.name.toLowerCase().includes(labFilter.toLowerCase())) ?? [];
+    data?.labs?.filter((lab) => {
+      if (statusFilter === 'active' && lab.status !== 'active') return false;
+      if (statusFilter === 'inactive' && lab.status === 'active') return false;
+      return lab.name.toLowerCase().includes(labFilter.toLowerCase());
+    }) ?? [];
 
   const currentPageLabs = filteredLabs.slice(pageNumber * rowsPerPage, (pageNumber + 1) * rowsPerPage);
 
@@ -78,38 +86,42 @@ export default function InHouseLabAdminPage(): ReactElement {
     </TableRow>
   );
 
-  console.log('>>> this is labs data', data);
-
   return (
-    <Paper sx={{ padding: 2, marginTop: 2 }}>
+    <Box>
+      <AdminHeaderActionSlot>
+        <Button component={Link} to="/admin/in-house-labs/add" color="primary" variant="contained" startIcon={<Add />}>
+          Add In House Lab
+        </Button>
+      </AdminHeaderActionSlot>
       <TableContainer sx={{ overflowX: 'auto' }}>
-        {/* Filter fields grid container */}
-        <Grid container spacing={2} display="flex" alignItems="center" justifyContent="space-between">
-          <Grid item xs={12} sm={10}>
-            <TextField
-              fullWidth
-              id="lab-search-field"
-              label="In-House Lab"
-              onChange={(e) => {
-                setLabFilter(e.target.value);
-              }}
-              InputProps={{ endAdornment: <SearchIcon /> }}
-              margin="dense"
-            ></TextField>
-          </Grid>
-          <Grid item xs={12} sm={2} display="flex">
-            <Button
-              component={Link}
-              to="/admin/in-house-labs/add"
-              sx={{ marginLeft: 1 }}
-              color="primary"
-              variant="contained"
-              startIcon={<Add />}
-            >
-              Add In House Lab
-            </Button>
-          </Grid>
-        </Grid>
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <TextField
+            fullWidth
+            id="lab-search-field"
+            label="In-House Lab"
+            onChange={(e) => {
+              setLabFilter(e.target.value);
+              setPageNumber(0);
+            }}
+            InputProps={{ endAdornment: <SearchIcon /> }}
+            margin="dense"
+          ></TextField>
+          <TextField
+            select
+            label="Status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as StatusFilter);
+              setPageNumber(0);
+            }}
+            margin="dense"
+            sx={{ width: 200, flexShrink: 0 }}
+          >
+            <MenuItem value="all">All statuses</MenuItem>
+            <MenuItem value="active">Active</MenuItem>
+            <MenuItem value="inactive">Inactive</MenuItem>
+          </TextField>
+        </Box>
 
         <Table sx={{ minWidth: 650 }}>
           <TableHead>
@@ -140,6 +152,6 @@ export default function InHouseLabAdminPage(): ReactElement {
           data-testid={dataTestIds.pagination.paginationContainer}
         />
       </TableContainer>
-    </Paper>
+    </Box>
   );
 }

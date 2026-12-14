@@ -1,9 +1,13 @@
 export type GetOystehrTelemedAPIParams = {
   isAppLocal?: 'true' | 'false';
   initTelemedSessionZambdaID?: string;
-  getChartDataZambdaID?: string;
+  getChartSectionZambdaID?: string;
+  getVisitNoteZambdaID?: string;
   saveChartDataZambdaID?: string;
   deleteChartDataZambdaID?: string;
+  easyChartPlanZambdaID?: string;
+  easyChartNarrativeZambdaID?: string;
+  easyChartSaveTranscriptZambdaID?: string;
   changeInPersonVisitStatusZambdaID?: string;
   assignPractitionerZambdaID?: string;
   unassignPractitionerZambdaID?: string;
@@ -14,7 +18,6 @@ export type GetOystehrTelemedAPIParams = {
   savePatientInstructionZambdaID?: string;
   deletePatientInstructionZambdaID?: string;
   savePatientFollowupZambdaID?: string;
-  icdSearchZambdaId?: string;
   aiSuggestionNotesZambdaID?: string;
   recommendBillingSuggestionsZambdaID?: string;
   recommendBillingCodesZambdaID?: string;
@@ -24,13 +27,19 @@ export type GetOystehrTelemedAPIParams = {
   updatePatientAccountZambdaID?: string;
   removePatientCoverageZambdaID?: string;
   mergePatientsZambdaID?: string;
-  sendFaxZambdaID?: string;
+  sendDocumentPacketZambdaID?: string;
+  getDocumentPacketPreviewZambdaID?: string;
+  getDocumentPacketStatusZambdaID?: string;
   externalLabResourceSearchID?: string;
   getUnsolicitedResultsResourcesID?: string;
   updateLabOrderResourcesID?: string;
   searchPlacesID?: string;
   inhouseLabResourceSearchID?: string;
   makeMedicationHistoryPdfID?: string;
+  generatePatientEducationZambdaID?: string;
+  savePatientEducationPdfZambdaID?: string;
+  listApprovedPatientEducationZambdaID?: string;
+  saveApprovedPatientEducationZambdaID?: string;
+  deleteApprovedPatientEducationZambdaID?: string;
+  updateApprovedPatientEducationCodesZambdaID?: string;
 };
-
-export type { PromiseReturnType } from 'utils';

@@ -1,12 +1,12 @@
 import ArrowBackIcon from '@mui/icons-material/ChevronLeft';
 import ArrowForwardIcon from '@mui/icons-material/ChevronRight';
-import { LoadingButton } from '@mui/lab';
 import { alpha, Box, Button, useTheme } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import React from 'react';
 import { usePractitionerActions } from 'src/features/visits/shared/hooks/usePractitioner';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
-import { getInPersonVisitStatus, PRACTITIONER_CODINGS } from 'utils';
+import { PRACTITIONER_CODINGS } from 'utils/lib/types/data/appointments/appointments.types';
+import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { useInPersonNavigationContext } from '../context/InPersonNavigationContext';
 import { useCompleteIntake } from '../hooks/useCompleteIntake';
 import { ROUTER_PATH } from '../routing/routesInPerson';
@@ -96,7 +96,7 @@ export const BottomNavigation = (): JSX.Element => {
         >
           Back
         </Button>
-        <LoadingButton
+        <Button
           disabled={isNavigationDisabled || isEncounterUpdatePending || (isLastPage && interactionMode === 'main')}
           loading={nextButtonLoading}
           endIcon={<ArrowForwardIcon sx={{ width: '32px', height: '32px' }} />}
@@ -118,7 +118,7 @@ export const BottomNavigation = (): JSX.Element => {
           }}
         >
           {nextButtonText}
-        </LoadingButton>
+        </Button>
       </Box>
     </Box>
   );

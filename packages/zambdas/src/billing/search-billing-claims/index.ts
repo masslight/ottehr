@@ -1,9 +1,22 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Claim, Coverage, Location, Organization, Patient, Practitioner, Resource } from 'fhir/r4b';
-import { BillingClaimItem, getPayerId } from 'utils';
-import { checkOrCreateM2MClientToken, wrapHandler, ZambdaInput } from '../../shared';
-import { createBillingClient, fhirName, findRef, getClaimStatus, sortClaimInsurance } from '../shared';
+import { Claim, Resource } from 'fhir/r4b';
+import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
+import { SearchBillingClaimsResponse } from 'utils/lib/types/data/billing/billing.types';
+import { CLAIM_SEARCH_TOO_BROAD_ERROR } from 'utils/lib/types/errors';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
+import {
+  buildClaimFilterParams,
+  CLAIM_LIST_PARAMS,
+  enrichAndMapClaims,
+  fetchClaimsPageByIds,
+  hasInMemoryClaimFilter,
+  scanMatchingClaims,
+  sortScannedClaims,
+} from '../claim-search';
+import { ClaimSearchParam, createBillingClient } from '../shared';
 import { SearchBillingClaimsParams, validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
@@ -21,101 +34,99 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 async function performEffect(
   oystehr: Oystehr,
   params: SearchBillingClaimsParams
-): Promise<{ claims: BillingClaimItem[]; total: number; offset: number; pageSize: number }> {
+): Promise<SearchBillingClaimsResponse> {
+  const filterParams = await buildClaimFilterParams({
+    oystehr,
+    params,
+  });
+
+  try {
+    return await searchClaims({
+      oystehr,
+      params,
+      filterParams,
+    });
+  } catch (error) {
+    if (isResponseSizeExceededError(error)) {
+      console.error('Claim search exceeded the FHIR response size limit:', error);
+      throw CLAIM_SEARCH_TOO_BROAD_ERROR;
+    }
+    throw error;
+  }
+}
+
+async function searchClaims({
+  oystehr,
+  params,
+  filterParams,
+}: {
+  oystehr: Oystehr;
+  params: SearchBillingClaimsParams;
+  filterParams: ClaimSearchParam[];
+}): Promise<SearchBillingClaimsResponse> {
   const pageSize = params.pageSize ?? 25;
   const offset = params.offset ?? 0;
 
-  const searchParams: { name: string; value: string }[] = [
-    { name: '_include', value: 'Claim:patient' },
-    { name: '_include', value: 'Claim:insurer' },
-    { name: '_include', value: 'Claim:provider' },
-    { name: '_include', value: 'Claim:facility' },
-    { name: '_sort', value: '-_lastUpdated' },
-    { name: '_count', value: String(pageSize) },
-    { name: '_offset', value: String(offset) },
-  ];
+  const filteringByPlanType = Boolean(params.planType?.length);
 
-  if (params.status) searchParams.push({ name: '_tag', value: `current-status|${params.status}` });
-  if (params.createdFrom) searchParams.push({ name: 'created', value: `ge${params.createdFrom}` });
-  if (params.createdTo) searchParams.push({ name: 'created', value: `le${params.createdTo}` });
-  if (params.patientId) searchParams.push({ name: 'patient', value: `Patient/${params.patientId}` });
-  if (params.searchText) searchParams.push({ name: 'patient.name', value: params.searchText });
-  if (params.payerName) searchParams.push({ name: 'insurer.name', value: params.payerName });
-  if (params.payerId) searchParams.push({ name: 'insurer.identifier', value: params.payerId });
+  let pageClaims: Claim[];
+  let includedResources: Resource[];
+  let total: number;
+  let incomplete = false;
 
-  // Use fhir.search directly to access Bundle.total for real pagination
-  const bundle = await oystehr.fhir.search<Claim>({ resourceType: 'Claim', params: searchParams });
-  const total = bundle.total ?? 0;
-
-  const resources = (bundle.entry ?? []).map((e) => e.resource).filter(Boolean) as Resource[];
-  const claims = resources.filter((r) => r.resourceType === 'Claim') as Claim[];
-  const patients = resources.filter((r) => r.resourceType === 'Patient') as Patient[];
-  const orgs = resources.filter((r) => r.resourceType === 'Organization') as Organization[];
-  const locations = resources.filter((r) => r.resourceType === 'Location') as Location[];
-  const practitioners = resources.filter((r) => r.resourceType === 'Practitioner') as Practitioner[];
-
-  // Batch-fetch coverages for the current page
-  const coverageIds = claims
-    .map((c) => sortClaimInsurance(c)[0]?.coverage?.reference?.replace('Coverage/', ''))
-    .filter(Boolean) as string[];
-  const uniqueCoverageIds = [...new Set(coverageIds)];
-
-  let coverages: Coverage[] = [];
-  if (uniqueCoverageIds.length > 0) {
-    const covResult = await oystehr.fhir.search<Coverage>({
-      resourceType: 'Coverage',
-      params: [{ name: '_id', value: uniqueCoverageIds.join(',') }],
+  // Neither a search text nor a service date, service line or plan type filter can be paginated by
+  // the server: FHIR ANDs separate search parameters and only ORs within one, so searching several
+  // fields at once means several searches whose union only exists here (_filter would express it as
+  // one paginated search, but Oystehr discards _filter), and Claim has no search parameter for its
+  // service date, its lines' CPT codes, modifiers or places of service, or its coverage's plan type.
+  // Neither sort field (service date, billed) has one either. All of these
+  // scan for matching ids, sort and page in memory, and hydrate only the page they settle on.
+  if (params.searchText || hasInMemoryClaimFilter(params) || filteringByPlanType || params.sort) {
+    const matched = await scanMatchingClaims({
+      oystehr,
+      params,
+      filterParams,
+      // A sort reads the dates or the total; the in-memory filters ask for the dates themselves.
+      withServiceDate: params.sort?.field === 'serviceDate',
+      withTotal: params.sort?.field === 'billed',
     });
-    coverages = covResult.unbundle();
+    incomplete = matched.incomplete;
+    // A search text's union comes back newest first whatever the requested order, so re-sort it.
+    const matching = params.sort ? sortScannedClaims(matched.claims, params.sort) : matched.claims;
+    total = matching.length;
+    const page = await fetchClaimsPageByIds({
+      oystehr,
+      claimIds: matching.slice(offset, offset + pageSize).map((c) => c.id),
+    });
+    pageClaims = page.claims;
+    includedResources = page.includedResources;
+  } else {
+    const bundle = await oystehr.fhir.search<Claim>({
+      resourceType: 'Claim',
+      params: [
+        ...CLAIM_LIST_PARAMS,
+        ...filterParams,
+        { name: '_count', value: String(pageSize) },
+        { name: '_offset', value: String(offset) },
+        { name: '_total', value: 'accurate' },
+      ],
+    });
+    total = bundle.total ?? 0;
+    includedResources = (bundle.entry ?? []).map((e) => e.resource).filter(Boolean) as Resource[];
+    pageClaims = includedResources.filter((r) => r.resourceType === 'Claim') as Claim[];
   }
 
-  const lookups = { patients, orgs, locations, practitioners, coverages };
-  const items = claims.map((claim) => mapClaimToItem(claim, lookups));
-
-  return { claims: items, total, offset, pageSize };
-}
-
-interface ClaimLookups {
-  patients: Patient[];
-  orgs: Organization[];
-  locations: Location[];
-  practitioners: Practitioner[];
-  coverages: Coverage[];
-}
-
-function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClaimItem {
-  const patient = findRef<Patient>(lookups.patients, claim.patient?.reference);
-  const insurer = findRef<Organization>(lookups.orgs, claim.insurer?.reference);
-  const facility = findRef<Location>(lookups.locations, claim.facility?.reference);
-  const sortedInsurance = sortClaimInsurance(claim);
-  const coverage = findRef<Coverage>(lookups.coverages, sortedInsurance[0]?.coverage?.reference);
-  const billed = claim.total?.value ?? 0;
-
-  const practRef = claim.careTeam?.[0]?.provider?.reference;
-  const pract = findRef<Practitioner>(lookups.practitioners, practRef);
-  const practName = fhirName(pract);
-  const patientName = fhirName(patient);
-
-  const serviceDate = claim.item?.[0]?.servicedPeriod?.start ?? claim.item?.[0]?.servicedDate ?? claim.created ?? '';
+  const items = await enrichAndMapClaims({
+    oystehr,
+    claims: pageClaims,
+    includedResources,
+  });
 
   return {
-    id: claim.id ?? '',
-    status: getClaimStatus(claim),
-    patientName,
-    patientDob: patient?.birthDate ?? '',
-    payerName: insurer?.name ?? '',
-    payerId: getPayerId(insurer) ?? '',
-    memberId: coverage?.subscriberId ?? '',
-    serviceDate,
-    facility: facility?.name ?? '',
-    renderingProvider: practName,
-    billed,
-    // TODO: wire payment data from ClaimResponse/PaymentReconciliation
-    allowed: 0,
-    insurancePaid: 0,
-    patientResp: 0,
-    patientPaid: 0,
-    claimBalance: billed,
-    responsibleParty: 'Primary',
+    claims: items,
+    total,
+    offset,
+    pageSize,
+    incomplete,
   };
 }

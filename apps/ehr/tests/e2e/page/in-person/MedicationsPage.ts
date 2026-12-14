@@ -66,7 +66,7 @@ export class MedicationsPage {
   async addMedicationNote(note: string): Promise<void> {
     await this.#page
       .getByTestId(dataTestIds.screeningPage.screeningNoteField)
-      .locator('input')
+      .locator('textarea')
       .locator('visible=true')
       .fill(note);
     await this.#page.getByTestId(dataTestIds.medicationsPage.addNoteButton).click();
@@ -75,7 +75,7 @@ export class MedicationsPage {
 
   async editMedicationNote(originalNote: string, editedNote: string): Promise<void> {
     const editDialog = await this.#clickEditNoteButton(originalNote);
-    await editDialog.verifyTitle('Edit Medication Note');
+    await editDialog.verifyTitle('Edit medication note');
     await editDialog.clearNote();
     await editDialog.enterNote(editedNote);
     await editDialog.clickProceedButton();

@@ -1,9 +1,8 @@
-import { LoadingButton } from '@mui/lab';
 import {
   Button,
   FormControl,
   FormHelperText,
-  Grid,
+  GridLegacy as Grid,
   InputLabel,
   MenuItem,
   Select,
@@ -14,11 +13,13 @@ import {
 import { Patient, Person, RelatedPerson } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { FC, useCallback, useState } from 'react';
+import { FC, MouseEvent, useCallback, useState } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { AddVisitErrorState, AddVisitFormState, AddVisitPatientInfo } from 'src/pages/AddPatient';
-import { getFirstName, getLastName, getMiddleName, PersonSex } from 'utils';
+import { getFirstName, getLastName, getMiddleName } from 'utils/lib/fhir/patient';
+import { getPhoneNumberDigits } from 'utils/lib/helpers/helpers';
+import { PersonSex } from 'utils/lib/types/common';
 import { AddVisitPatientSearchDialog } from './AddVisitPatientSearchDialog';
 import { AddVisitPatientSearchFields } from './AddVisitPatientSearchFields';
 
@@ -170,7 +171,7 @@ export const AddVisitPatientInformationCard: FC<AddVisitPatientInformationCardPr
         lastName: getLastName(fhirPatient),
         dateOfBirth: fhirPatient.birthDate,
         sex: fhirPatient.gender,
-        phoneNumber: user.telecom?.find((telecom) => telecom.system === 'phone')?.value?.replace('+1', ''),
+        phoneNumber: getPhoneNumberDigits(user.telecom?.find((telecom) => telecom.system === 'phone')?.value),
       };
       parsedPatients.push(formattedPatientInfo);
     });
@@ -205,6 +206,11 @@ export const AddVisitPatientInformationCard: FC<AddVisitPatientInformationCardPr
     setSearching(false);
   };
 
+  const handlePatientSearchClick = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+    void handlePatientSearch();
+  };
+
   const handleManuallyEnterPatientDetails = (): void => {
     setPatientInfo({
       newPatient: true,
@@ -223,7 +229,7 @@ export const AddVisitPatientInformationCard: FC<AddVisitPatientInformationCardPr
         id: selectedPatient.id,
         newPatient: false,
         dateOfBirth: selectedPatient?.dateOfBirth,
-        phoneNumber: selectedPatient?.phoneNumber?.replace('+1', ''),
+        phoneNumber: getPhoneNumberDigits(selectedPatient?.phoneNumber),
         firstName: selectedPatient?.firstName,
         lastName: selectedPatient?.lastName,
         sex: selectedPatient?.sex as PersonSex,
@@ -307,16 +313,17 @@ export const AddVisitPatientInformationCard: FC<AddVisitPatientInformationCardPr
                   }}
                 />
                 <Grid item xs={12} display="flex" justifyContent="flex-end">
-                  <LoadingButton
+                  <Button
                     data-testid={dataTestIds.addPatientPage.searchForPatientsButton}
+                    type="submit"
                     loading={searching}
                     variant="outlined"
                     color="primary"
                     sx={{ borderRadius: 28, p: '8px 22px', textTransform: 'none' }}
-                    onClick={async () => await handlePatientSearch()}
+                    onClick={handlePatientSearchClick}
                   >
                     Search for Patients
-                  </LoadingButton>
+                  </Button>
                 </Grid>
               </Grid>
             </Grid>

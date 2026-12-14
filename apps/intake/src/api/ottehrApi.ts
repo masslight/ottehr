@@ -1,44 +1,64 @@
 // cSpell:ignore fhirify
 import { Consent, QuestionnaireResponse, Slot } from 'fhir/r4b';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { HandleAnswerInput, PersistConsentInput, StartInterviewInput } from 'utils/lib/types/api/ai-interview.types';
+import {
+  GetAppointmentDetailsResponse,
+  UpdateAppointmentParameters,
+  UpdateAppointmentZambdaOutput,
+  WalkinAvailabilityCheckParams,
+  WalkinAvailabilityCheckResult,
+} from 'utils/lib/types/api/appointment.types';
 import {
   CancelAppointmentZambdaInput,
   CancelAppointmentZambdaOutput,
-  CheckInInput,
-  CheckInZambdaOutput,
-  chooseJson,
+} from 'utils/lib/types/api/cancel-appointment.types';
+import { CheckInInput, CheckInZambdaOutput } from 'utils/lib/types/api/check-in.types';
+import {
+  GetBookingQuestionnaireParams,
+  GetBookingQuestionnaireResponse,
+} from 'utils/lib/types/api/get-booking-questionnaire.types';
+import {
+  GetInsuranceCardSuggestionsInput,
+  GetInsuranceCardSuggestionsResponse,
+} from 'utils/lib/types/api/get-insurance-card-suggestions.types';
+import {
+  GetPhotoIdSuggestionsInput,
+  GetPhotoIdSuggestionsResponse,
+} from 'utils/lib/types/api/get-photo-id-suggestions.types';
+import {
+  GetPresignedFileURLInput,
+  PresignUploadUrlResponse,
+} from 'utils/lib/types/api/get-presigned-file-url/get-presigned-file-url.types';
+import {
   CreateAppointmentInputParams,
   CreateAppointmentResponse,
   CreateSlotParams,
-  GetAppointmentDetailsResponse,
-  GetBookingQuestionnaireParams,
-  GetBookingQuestionnaireResponse,
-  GetEligibilityParameters,
-  GetEligibilityResponse,
-  GetPresignedFileURLInput,
-  GetScheduleRequestParams,
-  GetScheduleResponse,
   GetSlotDetailsParams,
   GetSlotDetailsResponse,
-  GetSupportDialogOutput,
-  HandleAnswerInput,
-  isApiError,
+} from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
+import {
+  GetSupportChatInput,
+  GetSupportChatResponse,
+  SendSupportChatMessageInput,
+} from 'utils/lib/types/api/support-chat.types';
+import { ServiceMode } from 'utils/lib/types/common';
+import { GetScheduleRequestParams, GetScheduleResponse } from 'utils/lib/types/data/get-schedule.types';
+import {
   PatchPaperworkParameters,
-  PatientInfo,
-  PersistConsentInput,
-  PresignUploadUrlResponse,
-  SearchPlacesInput,
-  SearchPlacesOutput,
-  ServiceMode,
-  StartInterviewInput,
   SubmitPaperworkParameters,
   UCGetPaperworkResponse,
-  UpdateAppointmentParameters,
-  UpdateAppointmentZambdaOutput,
+} from 'utils/lib/types/data/paperwork/paperwork.types';
+import { GetStandAlonePaperworkInput } from 'utils/lib/types/data/practice-managed-questionnaires/practice-managed-questionnaire.types';
+import { SearchPlacesInput, SearchPlacesOutput } from 'utils/lib/types/data/search-places';
+import { GetSupportDialogOutput } from 'utils/lib/types/data/support-dialog';
+import { PatientInfo } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
+import { GetEligibilityParameters, GetEligibilityResponse } from 'utils/lib/types/data/telemed/eligibility.types';
+import {
   VideoChatNotificationInput,
   VideoChatNotificationResponse,
-  WalkinAvailabilityCheckParams,
-  WalkinAvailabilityCheckResult,
-} from 'utils';
+} from 'utils/lib/types/data/telemed/video-chat-invites.types';
+import { isApiError } from 'utils/lib/types/errors';
 import { ZambdaClient } from '../hooks/useUCZambdaClient';
 import { GetAppointmentParameters, GetPaperworkParameters } from '../types/types';
 import { apiErrorToThrow } from './errorHelpers';
@@ -59,6 +79,8 @@ const TELEMED_GET_APPOINTMENTS_ZAMBDA_ID = 'telemed-get-appointments';
 const IN_PERSON_GET_APPOINTMENTS_ZAMBDA_ID = 'intake-get-appointments';
 const GET_PAPERWORK_ZAMBDA_ID = 'get-paperwork';
 const GET_PRESIGNED_FILE_URL = 'get-presigned-file-url';
+const GET_INSURANCE_CARD_SUGGESTIONS = 'get-insurance-card-suggestions';
+const GET_PHOTO_ID_SUGGESTIONS = 'get-photo-id-suggestions';
 const GET_APPOINTMENT_DETAILS = 'get-appointment-details';
 const PATCH_PAPERWORK_ZAMBDA_ID = 'patch-paperwork';
 const SUBMIT_PAPERWORK_ZAMBDA_ID = 'submit-paperwork';
@@ -70,6 +92,9 @@ const GET_WALKIN_AVAILABILITY_ZAMBDA_ID = 'walkin-check-availability';
 const CREATE_SLOT_ZAMBDA_ID = 'create-slot';
 const GET_SLOT_DETAILS_ZAMBDA_ID = 'get-slot-details';
 const GET_PUBLIC_SUPPORT_DIALOG_ZAMBDA_ID = 'get-public-support-dialog';
+const GET_SUPPORT_CHAT_ZAMBDA_ID = 'get-support-chat';
+const SEND_SUPPORT_CHAT_MESSAGE_ZAMBDA_ID = 'send-support-chat-message';
+const MARK_SUPPORT_CHAT_READ_ZAMBDA_ID = 'mark-support-chat-read';
 
 class API {
   async checkIn(
@@ -176,9 +201,10 @@ class API {
       if (PATCH_PAPERWORK_ZAMBDA_ID == null || REACT_APP_IS_LOCAL == null) {
         throw new Error('update appointment environment variable could not be loaded');
       }
-      const { answers, questionnaireResponseId, appointmentId } = parameters;
+      const { answers, calculatedAnswers, questionnaireResponseId, appointmentId } = parameters;
       const response = await zambdaClient.executePublic(PATCH_PAPERWORK_ZAMBDA_ID, {
         answers,
+        calculatedAnswers,
         questionnaireResponseId,
         appointmentId,
       });
@@ -230,6 +256,35 @@ class API {
     try {
       const response = await zambdaClient.executePublic(GET_PUBLIC_SUPPORT_DIALOG_ZAMBDA_ID, {});
       return chooseJson(response);
+    } catch (error: unknown) {
+      throw apiErrorToThrow(error, false);
+    }
+  }
+
+  async getSupportChat(zambdaClient: ZambdaClient, input: GetSupportChatInput = {}): Promise<GetSupportChatResponse> {
+    try {
+      const response = await zambdaClient.execute(GET_SUPPORT_CHAT_ZAMBDA_ID, input);
+      return chooseJson(response);
+    } catch (error: unknown) {
+      throw apiErrorToThrow(error, false);
+    }
+  }
+
+  async sendSupportChatMessage(
+    zambdaClient: ZambdaClient,
+    input: SendSupportChatMessageInput
+  ): Promise<GetSupportChatResponse> {
+    try {
+      const response = await zambdaClient.execute(SEND_SUPPORT_CHAT_MESSAGE_ZAMBDA_ID, input);
+      return chooseJson(response);
+    } catch (error: unknown) {
+      throw apiErrorToThrow(error, false);
+    }
+  }
+
+  async markSupportChatRead(zambdaClient: ZambdaClient): Promise<void> {
+    try {
+      await zambdaClient.execute(MARK_SUPPORT_CHAT_READ_ZAMBDA_ID, {});
     } catch (error: unknown) {
       throw apiErrorToThrow(error, false);
     }
@@ -301,6 +356,19 @@ class API {
         // todo: fix our awful error handling patterns
         throw apiErrorToThrow(error);
       }
+    }
+  }
+
+  async getStandAlonePaperwork(
+    zambdaClient: ZambdaClient,
+    input: GetStandAlonePaperworkInput
+  ): Promise<UCGetPaperworkResponse> {
+    try {
+      const response = await zambdaClient.execute('get-standalone-paperwork', input);
+      const jsonToUse = chooseJson(response);
+      return jsonToUse as UCGetPaperworkResponse;
+    } catch (error: unknown) {
+      throw apiErrorToThrow(error);
     }
   }
 
@@ -379,6 +447,40 @@ class API {
       throw apiErrorToThrow(error);
     }
   }
+  async getInsuranceCardSuggestions(
+    params: GetInsuranceCardSuggestionsInput,
+    zambdaClient: ZambdaClient
+  ): Promise<GetInsuranceCardSuggestionsResponse> {
+    try {
+      const { appointmentID, fileURL, fileContentType } = params;
+
+      const response = await zambdaClient.executePublic(GET_INSURANCE_CARD_SUGGESTIONS, {
+        appointmentID,
+        fileURL,
+        fileContentType,
+      });
+      return chooseJson(response);
+    } catch (error: unknown) {
+      throw apiErrorToThrow(error);
+    }
+  }
+  async getPhotoIdSuggestions(
+    params: GetPhotoIdSuggestionsInput,
+    zambdaClient: ZambdaClient
+  ): Promise<GetPhotoIdSuggestionsResponse> {
+    try {
+      const { appointmentID, fileURL, fileContentType } = params;
+
+      const response = await zambdaClient.executePublic(GET_PHOTO_ID_SUGGESTIONS, {
+        appointmentID,
+        fileURL,
+        fileContentType,
+      });
+      return chooseJson(response);
+    } catch (error: unknown) {
+      throw apiErrorToThrow(error);
+    }
+  }
   async getEligibility(input: GetEligibilityParameters, zambdaClient: ZambdaClient): Promise<GetEligibilityResponse> {
     try {
       if (GET_ELIGIBILITY_ZAMBDA_ID == null || REACT_APP_IS_LOCAL == null) {
@@ -434,7 +536,7 @@ class API {
       const jsonToUse = chooseJson(response);
       return jsonToUse as QuestionnaireResponse;
     } catch (error: unknown) {
-      throw apiErrorToThrow(error);
+      throw apiErrorToThrow(error, false);
     }
   }
 
@@ -447,7 +549,7 @@ class API {
       const jsonToUse = chooseJson(response);
       return jsonToUse as QuestionnaireResponse;
     } catch (error: unknown) {
-      throw apiErrorToThrow(error);
+      throw apiErrorToThrow(error, false);
     }
   }
 

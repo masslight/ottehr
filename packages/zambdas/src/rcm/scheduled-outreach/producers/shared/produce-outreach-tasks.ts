@@ -1,20 +1,36 @@
 import Oystehr from '@oystehr/sdk';
 import { BatchInputRequest } from '@oystehr/sdk';
-import { PlanDefinition, Reference, Task } from 'fhir/r4b';
+import { Coding, Patient, PlanDefinition, Reference, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { FEATURE_FLAGS_CONFIG, PRIVATE_EXTENSION_BASE_URL } from 'utils';
+import { phone } from 'phone';
+import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
+import { resourceHasTag } from 'utils/lib/fhir/helpers';
+import { getPatientContactEmail, getPhoneNumberForIndividual } from 'utils/lib/fhir/patient';
+import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
+import { isEmailValid } from 'utils/lib/helpers/helpers';
+import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
+import { ActionType, OutreachAction, TriggerEvent } from 'utils/lib/types/api/scheduled-outreach.types';
 import { getPatchBinary } from '../../../../shared/helpers';
-import {
-  ActionType,
-  getOrCreateOutreachConfig,
-  OutreachAction,
-  parsePlanDefinitionToActions,
-  TriggerEvent,
-} from '../../../scheduled-outreach-config/helpers';
+import { getOrCreateOutreachConfig, parsePlanDefinitionToActions } from '../../../scheduled-outreach-config/helpers';
 
 const RCM_TAG_SYSTEM = `${PRIVATE_EXTENSION_BASE_URL}/rcm`;
 export const OUTREACH_TASK_TAG_SYSTEM = `${PRIVATE_EXTENSION_BASE_URL}/outreach-task`;
-const OUTREACH_ACTION_TYPE_SYSTEM = 'https://ottehr.com/CodeSystem/outreach-action-type';
+export const OUTREACH_ACTION_ID_TAG_SYSTEM = `${OUTREACH_TASK_TAG_SYSTEM}/action-id`;
+export const OUTREACH_ACTION_TYPE_SYSTEM = 'https://ottehr.com/CodeSystem/outreach-action-type';
+export const OUTREACH_STRIPE_ACCOUNT_INPUT = 'stripe-account';
+export const OUTREACH_PLATFORM_STRIPE_ACCOUNT = 'platform';
+// Year scoping for patient-birthday tasks so the idempotency check distinguishes
+// one calendar year's birthday outreach from the next. Without this, a completed
+// prior-year task permanently blocks creation of the current year's task.
+export const OUTREACH_BIRTHDAY_YEAR_TAG_SYSTEM = `${OUTREACH_TASK_TAG_SYSTEM}/birthday-year`;
+// Statuses that count as an existing outreach task for idempotency/dedup purposes.
+// 'cancelled' is intentionally excluded so a cancelled task does not block re-creation.
+const OUTREACH_TASK_DEDUP_STATUSES = 'draft,requested,in-progress,completed,failed';
+// On a Task that staff cancelled. Its action is not scheduled again.
+export const OUTREACH_CANCELLED_BY_STAFF_TAG: Coding = {
+  system: `${OUTREACH_TASK_TAG_SYSTEM}/cancelled-by`,
+  code: 'staff',
+};
 
 export interface ProduceOutreachTasksParams {
   triggerEvent: TriggerEvent;
@@ -23,8 +39,14 @@ export interface ProduceOutreachTasksParams {
   appointment?: Reference; // Appointment linked to the triggering event
   eventTimestamp: string; // ISO datetime the event occurred/is scheduled
   oystehr: Oystehr;
+  /** Stripe account owning the triggering invoice; OUTREACH_PLATFORM_STRIPE_ACCOUNT for platform, undefined if unknown. */
+  stripeAccount?: string;
   /** Optional filter to only produce tasks for specific actions. If omitted, all matching actions are produced. */
   actionFilter?: (action: OutreachAction) => boolean;
+  /** Task.code system the executor Subscriptions match on. */
+  taskCodeSystem?: string;
+  /** Skips the producer-time contact check and leaves validation to delivery. */
+  skipContactValidation?: boolean;
 }
 
 export interface OutreachTaskResult {
@@ -38,7 +60,18 @@ export interface OutreachTaskResult {
  * matching action with executionPeriod.start calculated from event time + offset.
  */
 export async function produceOutreachTasks(params: ProduceOutreachTasksParams): Promise<OutreachTaskResult> {
-  const { triggerEvent, patient, focus, appointment, eventTimestamp, oystehr, actionFilter } = params;
+  const {
+    triggerEvent,
+    patient,
+    focus,
+    appointment,
+    eventTimestamp,
+    oystehr,
+    stripeAccount,
+    actionFilter,
+    taskCodeSystem,
+    skipContactValidation,
+  } = params;
 
   if (!FEATURE_FLAGS_CONFIG.automatedPatientOutreachEnabled) {
     console.log('produceOutreachTasks: automatedPatientOutreachEnabled is disabled, skipping');
@@ -48,10 +81,18 @@ export async function produceOutreachTasks(params: ProduceOutreachTasksParams): 
   const planDefinition = await getOrCreateOutreachConfig(oystehr);
   const actions = parsePlanDefinitionToActions(planDefinition);
 
+  // For patient-birthday outreach the focus is the Patient (stable across years),
+  // so we scope idempotency by the birthday's calendar year derived from the event
+  // timestamp (the patient's next birthday). Other triggers have year-unique foci.
+  const birthdayYear = triggerEvent === 'patient-birthday' ? DateTime.fromISO(eventTimestamp).year : undefined;
+
   let matchingActions = actions.filter((a) => a.trigger.event === triggerEvent);
   if (actionFilter) {
     matchingActions = matchingActions.filter(actionFilter);
   }
+
+  // Skip actions that have been explicitly disabled
+  matchingActions = matchingActions.filter((a) => a.enabled !== false);
 
   if (matchingActions.length === 0) {
     console.log(`No outreach actions configured for trigger event "${triggerEvent}"`);
@@ -59,8 +100,34 @@ export async function produceOutreachTasks(params: ProduceOutreachTasksParams): 
   }
 
   // Check for existing tasks to avoid duplicates
-  const existingTasks = await findExistingOutreachTasks(oystehr, focus, triggerEvent);
+  const existingTasks = await findExistingOutreachTasks(oystehr, focus, triggerEvent, birthdayYear);
   const existingActionIds = new Set(existingTasks.map((t) => extractActionIdFromTask(t)).filter(Boolean));
+
+  // Pre-fetch patient for contact validation on notification actions
+  const hasNotificationActions = matchingActions.some((a) => a.actionType === 'send-notification');
+  let patientResource: Patient | undefined;
+  let hasValidPhone = false;
+  let hasValidEmail = false;
+
+  if (hasNotificationActions && !skipContactValidation) {
+    const patientId = patient.reference?.replace('Patient/', '');
+    if (patientId) {
+      try {
+        patientResource = await oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId });
+        const rawPhone = getPhoneNumberForIndividual(patientResource);
+        hasValidPhone = !!rawPhone && phone(rawPhone, { country: 'USA' }).isValid;
+        const rawEmail = getPatientContactEmail(patientResource);
+        hasValidEmail = isEmailValid(rawEmail);
+        console.log(
+          `produceOutreachTasks: Patient ${patientId} contact validation — phone: ${
+            hasValidPhone ? 'valid' : rawPhone ? 'invalid' : 'missing'
+          }, email: ${hasValidEmail ? 'valid' : rawEmail ? 'invalid' : 'missing'}`
+        );
+      } catch (err) {
+        console.error(`produceOutreachTasks: Failed to fetch Patient/${patientId} for contact validation:`, err);
+      }
+    }
+  }
 
   const result: OutreachTaskResult = { created: [], skipped: [] };
 
@@ -85,10 +152,80 @@ export async function produceOutreachTasks(params: ProduceOutreachTasksParams): 
       }
     }
 
+    // Cancel notification tasks when all electronic notification mediums have invalid/missing contacts.
+    // Only apply this when the Patient was successfully fetched — otherwise a transient fetch failure
+    // (patientResource undefined) would wrongly cancel the task even though contact validity is unknown.
+    if (action.actionType === 'send-notification' && action.sendNotificationConfig) {
+      const mediums = action.sendNotificationConfig.mediums;
+      const electronicMediums = mediums.filter((m) => m !== 'paper-mail');
+      if (electronicMediums.length > 0 && patientResource) {
+        const allElectronicInvalid = electronicMediums.every((m) => {
+          if (m === 'sms') return !hasValidPhone;
+          if (m === 'email') return !hasValidEmail;
+          return false;
+        });
+        // Only cancel if there are no valid electronic channels AND no paper-mail fallback
+        const hasPaperMail = mediums.includes('paper-mail') && FEATURE_FLAGS_CONFIG.mailingPaperStatementsEnabled;
+        if (allElectronicInvalid && !hasPaperMail) {
+          const reasons = electronicMediums
+            .map((m) => {
+              if (m === 'sms') return hasValidPhone ? '' : 'no valid phone number';
+              if (m === 'email') return hasValidEmail ? '' : 'no valid email address';
+              return '';
+            })
+            .filter(Boolean);
+          const cancelReason = `No valid contact methods: ${reasons.join(', ')}`;
+          console.log(`produceOutreachTasks: Creating cancelled task for action ${action.id} — ${cancelReason}`);
+
+          const dueDateTime = calculateDueDateTime(eventTimestamp, action);
+          const taskDraft = buildOutreachTask(
+            action,
+            planDefinition,
+            patient,
+            focus,
+            dueDateTime,
+            appointment,
+            birthdayYear,
+            stripeAccount,
+            taskCodeSystem
+          );
+          const cancelledTask = {
+            ...taskDraft,
+            status: 'cancelled' as const,
+            statusReason: { text: cancelReason },
+          };
+          const created = await oystehr.fhir.create<Task>(cancelledTask as unknown as Task);
+          result.created.push(created);
+          continue;
+        }
+      }
+    }
+
     const dueDateTime = calculateDueDateTime(eventTimestamp, action);
-    const task = buildOutreachTask(action, planDefinition, patient, focus, dueDateTime, appointment);
-    const created = await oystehr.fhir.create<Task>(task);
-    result.created.push(created);
+    const task = buildOutreachTask(
+      action,
+      planDefinition,
+      patient,
+      focus,
+      dueDateTime,
+      appointment,
+      birthdayYear,
+      stripeAccount,
+      taskCodeSystem
+    );
+    // Atomic backstop for the duplicate-creation race (two trigger paths producing the
+    // same task concurrently): a FHIR conditional create (POST + If-None-Exist). If a
+    // matching live task already exists the server returns it instead of creating a second.
+    const ifNoneExist = buildOutreachTaskIdentityQuery(focus, action.trigger.event, action.id, birthdayYear);
+    const outcome = await createOutreachTaskIdempotent(oystehr, task, ifNoneExist);
+    if (outcome.status === 'created') {
+      result.created.push(outcome.resource);
+    } else {
+      result.skipped.push({
+        actionId: action.id,
+        reason: 'Duplicate prevented (conditional create matched an existing task)',
+      });
+    }
   }
 
   console.log(
@@ -102,7 +239,7 @@ export async function produceOutreachTasks(params: ProduceOutreachTasksParams): 
 /**
  * Calculate the absolute due datetime from event timestamp + action offset.
  */
-function calculateDueDateTime(eventTimestamp: string, action: OutreachAction): string {
+export function calculateDueDateTime(eventTimestamp: string, action: OutreachAction): string {
   const eventDt = DateTime.fromISO(eventTimestamp);
   const timeUnit = action.trigger.timeUnit || 'days';
   const direction = action.trigger.direction || 'after';
@@ -116,28 +253,162 @@ function calculateDueDateTime(eventTimestamp: string, action: OutreachAction): s
 
 /**
  * Query for existing outreach tasks for a given focus resource and trigger event.
+ * Includes completed and failed tasks in the check to prevent re-triggering actions that
+ * have already been executed. Including 'failed' stops recurring crons (e.g. invoice-due)
+ * from spawning a brand-new task on every run when a prior attempt failed; a failed task
+ * must instead be re-triggered explicitly via the retry-outreach-task endpoint.
+ * For patient-birthday tasks, an additional birthday-year tag scopes the check so each
+ * calendar year's birthday outreach is treated independently.
  */
 async function findExistingOutreachTasks(
   oystehr: Oystehr,
   focus: Reference,
-  triggerEvent: TriggerEvent
+  triggerEvent: TriggerEvent,
+  birthdayYear?: number
 ): Promise<Task[]> {
+  const params = [
+    { name: 'focus', value: focus.reference! },
+    { name: '_tag', value: `${OUTREACH_TASK_TAG_SYSTEM}|${triggerEvent}` },
+    { name: 'status', value: `${OUTREACH_TASK_DEDUP_STATUSES},cancelled` },
+  ];
+  if (birthdayYear !== undefined) {
+    params.push({ name: '_tag', value: `${OUTREACH_BIRTHDAY_YEAR_TAG_SYSTEM}|${birthdayYear}` });
+  }
   const bundle = await oystehr.fhir.search<Task>({
     resourceType: 'Task',
-    params: [
-      { name: 'focus', value: focus.reference! },
-      { name: '_tag', value: `${OUTREACH_TASK_TAG_SYSTEM}|${triggerEvent}` },
-      { name: 'status', value: 'draft,requested,in-progress' },
-    ],
+    params,
   });
-  return bundle.unbundle();
+  return bundle
+    .unbundle()
+    .filter((task) => task.status !== 'cancelled' || resourceHasTag(task, OUTREACH_CANCELLED_BY_STAFF_TAG));
+}
+
+/**
+ * The dimensions that together uniquely identify a single scheduled outreach task:
+ * its focus resource, trigger event, action id, and (for birthday outreach) the calendar
+ * year. Two tasks sharing the same identity are duplicates of the same scheduled event.
+ *
+ * This is the single source of truth for "what makes two outreach tasks the same". Both the
+ * conditional-create `If-None-Exist` query ({@link buildOutreachTaskIdentityQuery}) and the
+ * promoter's in-memory dedup key ({@link outreachIdentityKey}) are derived from it, so the two
+ * cannot drift apart.
+ */
+export interface OutreachTaskIdentity {
+  focus: string;
+  triggerEvent: string;
+  actionId: string;
+  birthdayYear?: string;
+}
+
+/**
+ * Read the identity dimensions off an existing Task's focus + tags. Returns undefined when the
+ * key cannot be derived (missing focus or action id), in which case callers should treat the task
+ * as unique rather than risk collapsing unrelated tasks.
+ */
+export function getOutreachTaskIdentity(task: Task): OutreachTaskIdentity | undefined {
+  const focus = task.focus?.reference;
+  const triggerEvent = task.meta?.tag?.find((t) => t.system === OUTREACH_TASK_TAG_SYSTEM)?.code;
+  const actionId = task.meta?.tag?.find((t) => t.system === OUTREACH_ACTION_ID_TAG_SYSTEM)?.code;
+  const birthdayYear = task.meta?.tag?.find((t) => t.system === OUTREACH_BIRTHDAY_YEAR_TAG_SYSTEM)?.code;
+  if (!focus || !actionId) return undefined;
+  // Every task created by this system carries the trigger-event tag (see buildOutreachTask), but we
+  // default defensively so a malformed/legacy task still yields a stable key rather than throwing.
+  return { focus, triggerEvent: triggerEvent ?? '', actionId, birthdayYear };
+}
+
+/**
+ * Render an {@link OutreachTaskIdentity} as a stable string key for in-memory grouping/dedup.
+ */
+export function outreachIdentityKey(identity: OutreachTaskIdentity): string {
+  return `${identity.focus}|${identity.triggerEvent}|${identity.actionId}|${identity.birthdayYear ?? ''}`;
+}
+
+/**
+ * Build the FHIR `If-None-Exist` query string identifying a single outreach task by its
+ * focus, trigger event, action id, and (for birthday tasks) calendar year — the same dimensions
+ * as {@link OutreachTaskIdentity}. Used as the atomic conditional-create guard against duplicate
+ * task creation.
+ */
+export function buildOutreachTaskIdentityQuery(
+  focus: Reference,
+  triggerEvent: TriggerEvent,
+  actionId: string,
+  birthdayYear?: number
+): string {
+  const parts = [
+    `focus=${encodeURIComponent(focus.reference!)}`,
+    `_tag=${encodeURIComponent(`${OUTREACH_TASK_TAG_SYSTEM}|${triggerEvent}`)}`,
+    `_tag=${encodeURIComponent(`${OUTREACH_ACTION_ID_TAG_SYSTEM}|${actionId}`)}`,
+    `status=${OUTREACH_TASK_DEDUP_STATUSES}`,
+  ];
+  if (birthdayYear !== undefined) {
+    parts.push(`_tag=${encodeURIComponent(`${OUTREACH_BIRTHDAY_YEAR_TAG_SYSTEM}|${birthdayYear}`)}`);
+  }
+  return parts.join('&');
+}
+
+/**
+ * The Stripe account an outreach task's invoice lives on: the account recorded at creation time
+ * when present ('platform' decodes to undefined), otherwise the focus Encounter's clinic Location.
+ */
+export async function resolveOutreachTaskStripeAccount(task: Task, oystehr: Oystehr): Promise<string | undefined> {
+  const stamped = task.input?.find((i) => i.type?.text === OUTREACH_STRIPE_ACCOUNT_INPUT)?.valueString;
+  if (stamped === OUTREACH_PLATFORM_STRIPE_ACCOUNT) return undefined;
+  if (stamped) return stamped;
+
+  const focusRef = task.focus?.reference;
+  if (!focusRef?.startsWith('Encounter/')) return undefined;
+  const encounterId = focusRef.replace('Encounter/', '');
+  try {
+    return await getStripeAccountForAppointmentOrEncounter({ encounterId }, oystehr);
+  } catch (err) {
+    console.warn(`Could not resolve Stripe account for encounter ${encounterId}, using platform account:`, err);
+    return undefined;
+  }
+}
+
+type IdempotentCreateOutcome = { status: 'created'; resource: Task } | { status: 'duplicate' };
+
+/**
+ * Create an outreach Task with a FHIR conditional create (POST + If-None-Exist) so that two
+ * concurrent producer invocations cannot create duplicate tasks for the same logical action.
+ */
+export async function createOutreachTaskIdempotent(
+  oystehr: Oystehr,
+  task: Task,
+  ifNoneExist: string
+): Promise<IdempotentCreateOutcome> {
+  try {
+    const bundle = await oystehr.fhir.transaction<Task>({
+      requests: [{ method: 'POST', url: '/Task', resource: task, ifNoneExist }],
+    });
+    const entry = bundle.entry?.[0];
+    const resource = entry?.resource;
+    if (!resource) {
+      throw new Error('Conditional create for outreach Task returned no resource in the transaction response');
+    }
+    // 201 = newly created; 200 = matched an existing task (duplicate prevented).
+    if (entry?.response?.status?.startsWith('201')) {
+      return { status: 'created', resource };
+    }
+    return { status: 'duplicate' };
+  } catch (err) {
+    // 412 = multiple existing matches; treat as an already-satisfied duplicate rather than failing.
+    if (err instanceof Oystehr.OystehrSdkError && err.code === 412) {
+      console.log(
+        `createOutreachTaskIdempotent: conditional create matched multiple tasks for "${ifNoneExist}", skipping`
+      );
+      return { status: 'duplicate' };
+    }
+    throw err;
+  }
 }
 
 /**
  * Extract the outreach action ID stored in a task's tag.
  */
 function extractActionIdFromTask(task: Task): string | undefined {
-  return task.meta?.tag?.find((t) => t.system === `${OUTREACH_TASK_TAG_SYSTEM}/action-id`)?.code;
+  return task.meta?.tag?.find((t) => t.system === OUTREACH_ACTION_ID_TAG_SYSTEM)?.code;
 }
 
 /**
@@ -149,11 +420,23 @@ function buildOutreachTask(
   patient: Reference,
   focus: Reference,
   dueDateTime: string,
-  appointment?: Reference
+  appointment?: Reference,
+  birthdayYear?: number,
+  stripeAccount?: string,
+  taskCodeSystem: string = OUTREACH_ACTION_TYPE_SYSTEM
 ): Omit<Task, 'id'> {
   const basedOn: Reference[] = [{ reference: `PlanDefinition/${planDefinition.id}` }];
   if (appointment?.reference) {
     basedOn.push(appointment);
+  }
+
+  const tags = [
+    { system: RCM_TAG_SYSTEM, code: 'rcm' },
+    { system: OUTREACH_TASK_TAG_SYSTEM, code: action.trigger.event },
+    { system: OUTREACH_ACTION_ID_TAG_SYSTEM, code: action.id },
+  ];
+  if (birthdayYear !== undefined) {
+    tags.push({ system: OUTREACH_BIRTHDAY_YEAR_TAG_SYSTEM, code: String(birthdayYear) });
   }
 
   return {
@@ -163,7 +446,7 @@ function buildOutreachTask(
     code: {
       coding: [
         {
-          system: OUTREACH_ACTION_TYPE_SYSTEM,
+          system: taskCodeSystem,
           code: action.actionType,
           display: actionTypeDisplay(action.actionType),
         },
@@ -178,13 +461,9 @@ function buildOutreachTask(
     },
     authoredOn: DateTime.now().toISO()!,
     meta: {
-      tag: [
-        { system: RCM_TAG_SYSTEM, code: 'rcm' },
-        { system: OUTREACH_TASK_TAG_SYSTEM, code: action.trigger.event },
-        { system: `${OUTREACH_TASK_TAG_SYSTEM}/action-id`, code: action.id },
-      ],
+      tag: tags,
     },
-    input: buildTaskInput(action),
+    input: buildTaskInput(action, stripeAccount),
   } as unknown as Task;
 }
 
@@ -192,7 +471,7 @@ function buildOutreachTask(
  * Encode the action details into Task.input so the executor has everything
  * it needs without re-reading the PlanDefinition.
  */
-export function buildTaskInput(action: OutreachAction): Task['input'] {
+export function buildTaskInput(action: OutreachAction, stripeAccount?: string): Task['input'] {
   const inputs: Task['input'] = [
     {
       type: { text: 'action-id' },
@@ -208,19 +487,26 @@ export function buildTaskInput(action: OutreachAction): Task['input'] {
     },
   ];
 
+  if (stripeAccount) {
+    inputs.push({
+      type: { text: OUTREACH_STRIPE_ACCOUNT_INPUT },
+      valueString: stripeAccount,
+    });
+  }
+
   if (action.actionType === 'send-notification' && action.sendNotificationConfig) {
     const cfg = action.sendNotificationConfig;
     inputs.push({
       type: { text: 'mediums' },
       valueString: cfg.mediums.join(','),
     });
-    if (cfg.smsTemplate) {
+    if (cfg.smsTemplate?.trim()) {
       inputs.push({
         type: { text: 'sms-template' },
         valueString: cfg.smsTemplate,
       });
     }
-    if (cfg.emailTemplate) {
+    if (cfg.emailTemplate?.trim()) {
       inputs.push({
         type: { text: 'email-template' },
         valueString: cfg.emailTemplate,
@@ -292,7 +578,8 @@ function triggerOffsetMinutes(action: OutreachAction): number {
 export async function reconcileDraftTasksWithConfig(
   oystehr: Oystehr,
   oldActions: OutreachAction[],
-  newActions: OutreachAction[]
+  newActions: OutreachAction[],
+  taskCodeSystem: string = OUTREACH_ACTION_TYPE_SYSTEM
 ): Promise<{ requests: BatchInputRequest<Task>[]; cancelled: number; updated: number }> {
   const newActionMap = new Map(newActions.map((a) => [a.id, a]));
   const oldActionMap = new Map(oldActions.map((a) => [a.id, a]));
@@ -327,7 +614,7 @@ export async function reconcileDraftTasksWithConfig(
     const draftTasks = await searchDraftTasksByActionIds(oystehr, keptIds);
     for (const task of draftTasks) {
       if (!task.id) continue;
-      const actionId = task.meta?.tag?.find((t) => t.system === `${OUTREACH_TASK_TAG_SYSTEM}/action-id`)?.code;
+      const actionId = task.meta?.tag?.find((t) => t.system === OUTREACH_ACTION_ID_TAG_SYSTEM)?.code;
       if (!actionId) continue;
 
       const oldAction = oldActionMap.get(actionId);
@@ -347,7 +634,9 @@ export async function reconcileDraftTasksWithConfig(
       }
 
       // Config change: rebuild input
-      const newInput = buildTaskInput(newAction);
+      const existingStripeAccount = task.input?.find((i) => i.type?.text === OUTREACH_STRIPE_ACCOUNT_INPUT)
+        ?.valueString;
+      const newInput = buildTaskInput(newAction, existingStripeAccount);
       const oldInputJson = JSON.stringify(task.input);
       const newInputJson = JSON.stringify(newInput);
       if (oldInputJson !== newInputJson) {
@@ -362,7 +651,7 @@ export async function reconcileDraftTasksWithConfig(
           value: {
             coding: [
               {
-                system: OUTREACH_ACTION_TYPE_SYSTEM,
+                system: taskCodeSystem,
                 code: newAction.actionType,
                 display: actionTypeDisplay(newAction.actionType),
               },
@@ -383,7 +672,7 @@ export async function reconcileDraftTasksWithConfig(
         const newTags = [
           { system: `${PRIVATE_EXTENSION_BASE_URL}/rcm`, code: 'rcm' },
           { system: OUTREACH_TASK_TAG_SYSTEM, code: newAction.trigger.event },
-          { system: `${OUTREACH_TASK_TAG_SYSTEM}/action-id`, code: newAction.id },
+          { system: OUTREACH_ACTION_ID_TAG_SYSTEM, code: newAction.id },
         ];
         patchOps.push({ op: 'replace', path: '/meta/tag', value: newTags });
       }

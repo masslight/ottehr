@@ -1,17 +1,15 @@
 import fs from 'node:fs';
-import { FormFieldsDisplayItem, FormFieldSection } from 'config-types';
+import { FormFieldsDisplayItem, FormFieldSection } from 'config-types/config/form-fields';
 import { PDFImage } from 'pdf-lib';
-import {
-  AppointmentContext,
-  evaluateFieldTriggers,
-  getPresignedURL,
-  PATIENT_RECORD_CONFIG,
-  Secrets,
-  uploadPDF,
-} from 'utils';
-import { makeZ3Url } from '../presigned-file-urls';
-import { PDF_CLIENT_STYLES } from './pdf-consts';
-import { createPdfClient, getPdfLogo, PdfInfo } from './pdf-utils';
+import { AppointmentContext, evaluateFieldTriggers } from 'utils/lib/config-helpers/patient-record';
+import { getPresignedURL } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import { Secrets } from 'utils/lib/secrets';
+import { detectMimeTypeFromBytes, MIME_TYPES } from 'utils/lib/utils/file';
+import { uploadPDF } from 'utils/lib/utils/pdf';
+import { makeZ3Url } from '../presigned-file-urls/helpers';
+import { LOGO_BOTTOM_GAP, PDF_CLIENT_STYLES } from './pdf-consts';
+import { createPdfClient, getPdfLogo, getPdfLogoDimensions, PdfInfo } from './pdf-utils';
 import {
   AssetPaths,
   ImageReference,
@@ -31,6 +29,11 @@ export type StyleFactory = (assets: PdfAssets) => PdfStyles;
 
 export interface PdfHeaderConfig<TData extends PdfData> {
   title: string | ((data: TData) => string);
+  /**
+   * `'right'` (default): title in the right column, right section beneath it.
+   * `'banner'`: full-width title on its own row (aligned per the `header` style), sections below it.
+   */
+  titleLayout?: 'right' | 'banner';
   logo?: {
     maxWidth: number;
     maxHeight: number;
@@ -42,6 +45,7 @@ export interface PdfHeaderConfig<TData extends PdfData> {
 export interface PdfRenderConfig<TData extends PdfData> {
   header: PdfHeaderConfig<TData>;
   headerBodySeparator?: boolean;
+  numberPages?: boolean;
   assetPaths: AssetPaths;
   styleFactory: StyleFactory;
   sections: PdfSection<TData, any>[];
@@ -52,7 +56,8 @@ interface ImageLoader {
   embedImage: (client: PdfClient, imageData: ArrayBuffer, url: string) => Promise<PDFImage>;
 }
 
-const createImageLoader = (token: string): ImageLoader => ({
+// exported for unit tests
+export const createImageLoader = (token: string): ImageLoader => ({
   loadImage: async (url: string): Promise<ArrayBuffer> => {
     console.log(`Loading image from: ${url}`);
     const presignedUrl = await getPresignedURL(url, token);
@@ -62,25 +67,32 @@ const createImageLoader = (token: string): ImageLoader => ({
     return await res.arrayBuffer();
   },
 
+  // The decoder is chosen from the BYTES, never from the url: the stored object's extension comes
+  // from the browser's extension-derived File.type, so a JPEG uploaded as "insurance-card-front-2.png"
+  // used to take the PNG branch, throw "The input is not a PNG file!", and get swallowed by
+  // loadAndEmbedImages — the card silently vanished from the PDF. (The same JPEG named "card.dat"
+  // rendered fine, because the unknown-extension branch tried both decoders.)
   embedImage: async (client: PdfClient, imageData: ArrayBuffer, url: string): Promise<PDFImage> => {
-    const urlLower = url.toLowerCase();
-    const isPng = urlLower.endsWith('.png');
-    const isJpeg = urlLower.endsWith('.jpg') || urlLower.endsWith('.jpeg');
+    const bytes = new Uint8Array(imageData);
+    const detectedType = detectMimeTypeFromBytes(bytes);
 
-    if (isPng) {
+    if (detectedType === MIME_TYPES.PNG) {
       console.log(`Embedding PNG image from ${url}`);
-      return await client.embedImage(Buffer.from(imageData));
-    } else if (isJpeg) {
+      return await client.embedImage(Buffer.from(bytes));
+    }
+    if (detectedType === MIME_TYPES.JPEG) {
       console.log(`Embedding JPEG image from ${url}`);
-      return await client.embedJpg(Buffer.from(imageData));
-    } else {
-      console.warn(`Unknown image extension for ${url}, attempting JPEG`);
-      try {
-        return await client.embedJpg(Buffer.from(imageData));
-      } catch {
-        console.warn(`Failed as JPEG, trying PNG for ${url}`);
-        return await client.embedImage(Buffer.from(imageData));
-      }
+      return await client.embedJpg(Buffer.from(bytes));
+    }
+
+    // Not a format we can name (HEIC, a Z3 error document, a truncated upload). Keep the previous
+    // best-effort behavior rather than failing outright: pdf-lib may still accept the bytes.
+    console.warn(`Unrecognized image format for ${url} (${bytes.length} bytes), attempting JPEG`);
+    try {
+      return await client.embedJpg(Buffer.from(bytes));
+    } catch {
+      console.warn(`Failed as JPEG, trying PNG for ${url}`);
+      return await client.embedImage(Buffer.from(bytes));
     }
   },
 });
@@ -151,7 +163,7 @@ const renderPdfHeader = <TData extends PdfData>(
     textStyles: Object.keys(styles.textStyles),
     hasHeaderStyle: !!styles.textStyles.header,
   });
-  const headerStartY = pdfClient.getY();
+  let headerStartY = pdfClient.getY();
   const pageWidth = pdfClient.getRightBound() - pdfClient.getLeftBound();
   const columnWidth = pageWidth / 2;
   const leftX = pdfClient.getLeftBound();
@@ -165,7 +177,7 @@ const renderPdfHeader = <TData extends PdfData>(
 
   if (config.logo && assets.logo) {
     console.log('Rendering logo...');
-    const { width, height } = assets.logo.scaleToFit(config.logo.maxWidth, config.logo.maxHeight);
+    const { width, height } = getPdfLogoDimensions(assets.logo, config.logo);
     console.log('Logo config:', {
       boxWidth: config.logo.maxWidth,
       boxHeight: config.logo.maxHeight,
@@ -176,72 +188,66 @@ const renderPdfHeader = <TData extends PdfData>(
       width,
       height,
     });
+    headerStartY -= height + LOGO_BOTTOM_GAP;
+    pdfClient.setY(headerStartY);
   }
-
-  pdfClient.setLeftBound(rightX + 10);
-  pdfClient.setRightBound(originalRight);
-
-  console.log('Drawing header title:', config.title);
-  console.log('Header text style:', styles.textStyles.header);
 
   const title = typeof config.title === 'function' ? config.title(data) : config.title;
 
-  try {
-    pdfClient.drawText(title, styles.textStyles.header);
-    console.log('Header title drawn successfully');
-  } catch (error) {
-    console.error('ERROR drawing header title:', error);
-    console.error('Text style was:', styles.textStyles.header);
-    throw error;
-  }
-
-  if (config.rightSection) {
-    console.log('Rendering right section...');
+  const renderRightSection = (): void => {
+    if (!config.rightSection) return;
     const rightData = config.rightSection.dataSelector(data);
-    console.log('Right section data:', rightData);
-    if (rightData !== undefined) {
-      const shouldRender = config.rightSection.shouldRender ? config.rightSection.shouldRender(rightData) : true;
+    if (rightData === undefined) return;
+    if (config.rightSection.shouldRender && !config.rightSection.shouldRender(rightData)) return;
+    config.rightSection.render(pdfClient, rightData, createRightAlignedStyles(styles), assets);
+  };
 
-      if (shouldRender) {
-        const rightAlignedStyles = createRightAlignedStyles(styles);
-        config.rightSection.render(pdfClient, rightData, rightAlignedStyles, assets);
-      }
-    }
-  }
-
-  rightHeight = headerStartY - pdfClient.getY();
-
-  if (config.leftSection) {
-    console.log('Rendering left section...');
+  const renderLeftSection = (columnsStartY: number): void => {
+    if (!config.leftSection) return;
     const leftData = config.leftSection.dataSelector(data);
-    console.log('Left section data:', leftData);
-    if (leftData !== undefined) {
-      const shouldRender = config.leftSection.shouldRender ? config.leftSection.shouldRender(leftData) : true;
+    if (leftData === undefined) return;
+    if (config.leftSection.shouldRender && !config.leftSection.shouldRender(leftData)) return;
+    pdfClient.setLeftBound(leftX);
+    pdfClient.setRightBound(leftX + columnWidth - 10);
+    pdfClient.setY(columnsStartY);
+    config.leftSection.render(pdfClient, leftData, styles, assets);
+    leftHeight = columnsStartY - pdfClient.getY();
+  };
 
-      if (shouldRender) {
-        pdfClient.setLeftBound(leftX);
-        pdfClient.setRightBound(leftX + columnWidth - 10);
-        pdfClient.setY(headerStartY);
-
-        try {
-          config.leftSection.render(pdfClient, leftData, styles, assets);
-          console.log('Left section rendered successfully');
-        } catch (error) {
-          console.error('ERROR rendering left section:', error);
-          throw error;
-        }
-
-        leftHeight = headerStartY - pdfClient.getY();
-      }
+  if (config.titleLayout === 'banner') {
+    pdfClient.setLeftBound(originalLeft);
+    pdfClient.setRightBound(originalRight);
+    if (title) {
+      pdfClient.drawText(title, styles.textStyles.header);
     }
+
+    const columnsStartY = pdfClient.getY();
+
+    pdfClient.setLeftBound(rightX + 10);
+    pdfClient.setRightBound(originalRight);
+    pdfClient.setY(columnsStartY);
+    renderRightSection();
+    rightHeight = columnsStartY - pdfClient.getY();
+
+    renderLeftSection(columnsStartY);
+
+    pdfClient.setLeftBound(originalLeft);
+    pdfClient.setRightBound(originalRight);
+    pdfClient.setY(columnsStartY - Math.max(leftHeight, rightHeight));
+  } else {
+    pdfClient.setLeftBound(rightX + 10);
+    pdfClient.setRightBound(originalRight);
+    pdfClient.drawText(title, styles.textStyles.header);
+
+    renderRightSection();
+    rightHeight = headerStartY - pdfClient.getY();
+
+    renderLeftSection(headerStartY);
+
+    pdfClient.setLeftBound(originalLeft);
+    pdfClient.setRightBound(originalRight);
+    pdfClient.setY(headerStartY - Math.max(leftHeight, rightHeight));
   }
-
-  pdfClient.setLeftBound(originalLeft);
-  pdfClient.setRightBound(originalRight);
-
-  const maxHeight = Math.max(leftHeight, rightHeight);
-  pdfClient.setY(headerStartY - maxHeight);
-  console.log('Header rendering complete');
 };
 
 const createRightAlignedStyles = (styles: PdfStyles): PdfStyles => {
@@ -325,6 +331,10 @@ export const renderPdf = async <TData extends PdfData>(
     console.error('ERROR rendering body sections:', error);
     throw error;
   }
+
+  if (config.numberPages) {
+    pdfClient.numberPages(styles.textStyles.pageNumber);
+  }
   console.log('\n=== Saving PDF ===');
   return await pdfClient.save();
 };
@@ -366,7 +376,10 @@ const renderBodySections = <TData extends PdfData>(
 
       let targetY;
       if (leftColumnPage === rightColumnPage) {
-        targetY = Math.max(leftColumnY, rightColumnY);
+        // Y decreases down the page, so the point below BOTH columns is the smaller Y
+        // (the taller column). Using max here would start at the shorter column's baseline
+        // and overlap the taller one by the height delta.
+        targetY = Math.min(leftColumnY, rightColumnY);
       } else if (leftColumnPage > rightColumnPage) {
         targetY = leftColumnY;
       } else {
@@ -444,7 +457,8 @@ const renderBodySections = <TData extends PdfData>(
 
   let finalY;
   if (leftColumnPage === rightColumnPage) {
-    finalY = Math.max(leftColumnY, rightColumnY);
+    // Below both columns is the smaller Y (taller column); see the same-page note above.
+    finalY = Math.min(leftColumnY, rightColumnY);
   } else if (leftColumnPage > rightColumnPage) {
     finalY = leftColumnY;
   } else {
@@ -454,7 +468,7 @@ const renderBodySections = <TData extends PdfData>(
   pdfClient.setY(finalY);
 };
 
-const loadPdfAssets = async (pdfClient: PdfClient, paths: AssetPaths): Promise<PdfAssets> => {
+export const loadPdfAssets = async (pdfClient: PdfClient, paths: AssetPaths): Promise<PdfAssets> => {
   const fonts: PdfAssets['fonts'] = {};
   let icons: PdfAssets['icons'];
   let logo: PdfAssets['logo'];
@@ -480,24 +494,25 @@ const loadPdfAssets = async (pdfClient: PdfClient, paths: AssetPaths): Promise<P
   return { fonts, icons, logo };
 };
 
-const uploadPdfToStorage = async (
+export const uploadPdfToStorage = async (
   pdfBytes: Uint8Array,
   metadata: UploadMetadata,
   secrets: Secrets | null,
   token: string
 ): Promise<PdfInfo> => {
-  const { patientId, fileName, bucketName } = metadata;
+  const { patientId, fileName, title, bucketName, stableKey } = metadata;
 
   const baseFileUrl = makeZ3Url({
     secrets,
     fileName,
     bucketName,
     patientID: patientId,
+    stableKey,
   });
 
   await uploadPDF(pdfBytes, baseFileUrl, token, patientId);
 
-  return { title: fileName, uploadURL: baseFileUrl };
+  return { title: title ?? fileName, uploadURL: baseFileUrl };
 };
 
 export const generatePdf = async <TInput, TData extends PdfData>(

@@ -1,12 +1,11 @@
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
   Button,
   Collapse,
   FormControl,
-  Grid,
+  GridLegacy as Grid,
   IconButton,
   MenuItem,
   Paper,
@@ -24,13 +23,9 @@ import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks
 import { usePrintVisitLabel } from 'src/features/visits/shared/hooks/usePrintVisitLabel';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import useEvolveUser from 'src/hooks/useEvolveUser';
-import {
-  getFormattedDiagnoses,
-  InHouseOrderDetailPageItemDTO,
-  LoadingState,
-  MarkAsCollectedData,
-  PageName,
-} from 'utils';
+import { getFormattedDiagnoses } from 'utils/lib/helpers/in-house-labs';
+import { LoadingState, PageName } from 'utils/lib/types/data/in-house/in-house.constants';
+import { InHouseOrderDetailPageItemDTO, MarkAsCollectedData } from 'utils/lib/types/data/in-house/in-house.types';
 import { useApiClients } from '../../../../hooks/useAppClients';
 import { InHouseLabsDetailsCard } from './InHouseLabsDetailsCard';
 
@@ -453,7 +448,7 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
                 Re-Print Label
               </Button>
 
-              <LoadingButton
+              <Button
                 data-testid={dataTestIds.collectSamplePage.markCollectedButton}
                 loading={loading}
                 variant="contained"
@@ -479,7 +474,7 @@ export const CollectSampleView: React.FC<CollectSampleViewProps> = ({
                 }}
               >
                 Mark as Collected
-              </LoadingButton>
+              </Button>
             </Stack>
 
             {!!error && (

@@ -14,33 +14,45 @@ import {
 import { DateTime } from 'luxon';
 import {
   FHIR_EXTENSION,
-  formatDateConfigurable,
-  GET_INVOICES_TASKS_ZAMBDA_KEY,
-  getAddressForIndividual,
+  LOCATION_REVIEW_LINK_EXTENSION_URL,
+  PATIENT_BILLING_ACCOUNT_TYPE,
+  RCM_TASK_SYSTEM,
+  RcmTaskCode,
+} from 'utils/lib/fhir/constants';
+import {
   getAddressString,
+  getPatientReferenceFromAccount,
+  getResponsiblePartyFromAccount,
+} from 'utils/lib/fhir/helpers';
+import {
+  getAddressForIndividual,
   getEmailForIndividual,
   getFullName,
+  getPhoneNumberForIndividual,
+  mapGenderToLabel,
+} from 'utils/lib/fhir/patient';
+import { standardizePhoneNumber } from 'utils/lib/helpers/helpers';
+import { invoiceTaskSourceSearchParam, parseInvoiceTaskInput } from 'utils/lib/helpers/tasks/invoices-tasks';
+import {
+  GET_INVOICES_TASKS_ZAMBDA_KEY,
   GetInvoicesTasksInput,
   GetInvoicesTasksResponse,
-  getPatientReferenceFromAccount,
-  getPhoneNumberForIndividual,
-  getResponsiblePartyFromAccount,
+  GetInvoicesTasksZambdaInputSchema,
   INVOICE_TASK_BUSINESS_STATUS_SYSTEM,
   INVOICEABLE_PATIENTS_PAGE_SIZE,
   InvoiceablePatientReport,
   InvoiceSortDirectionValues,
   InvoiceSortFieldValues,
-  mapGenderToLabel,
-  parseInvoiceTaskInput,
-  PATIENT_BILLING_ACCOUNT_TYPE,
-  RCM_TASK_SYSTEM,
-  RcmTaskCode,
-  TIMEZONES,
   ZERO_BALANCE_BUSINESS_STATUS_CODE,
-} from 'utils';
-import { checkOrCreateM2MClientToken, createOystehrClient, wrapHandler, ZambdaInput } from '../../shared';
+} from 'utils/lib/types/api/invoicing.types';
+import { TIMEZONES } from 'utils/lib/types/constants';
+import { formatDateConfigurable } from 'utils/lib/utils/dateUtils';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
+import { validateWithSchema } from '../../shared/validation';
 import { accountMatchesType } from '../shared/harvest';
-import { validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
 const ZAMBDA_NAME = GET_INVOICES_TASKS_ZAMBDA_KEY;
@@ -59,12 +71,12 @@ interface TaskGroup {
 }
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  const validatedParams = validateRequestParameters(input);
+  const validatedParams = validateWithSchema(GetInvoicesTasksZambdaInputSchema, input);
   const { secrets } = validatedParams;
   const start = performance.now();
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const oystehr = createOystehrClient(m2mToken, secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
   const fhirSearchStart = performance.now();
   const fhirResources = await getFhirResourcesGrouped(oystehr, validatedParams);
@@ -113,12 +125,19 @@ function performEffect(taskGroups: TaskGroup[], total: number): GetInvoicesTasks
     const visitDate = formatDateConfigurable({ isoDate: appointment?.start, timezone });
     const patientPhoneNumber = group.relatedPerson && getPhoneNumberForIndividual(group.relatedPerson);
 
+    const officePhone = standardizePhoneNumber(group.location?.telecom?.find((t) => t.system === 'phone')?.value);
+    const locationReviewLink = group.location?.extension?.find((ext) => ext.url === LOCATION_REVIEW_LINK_EXTENSION_URL)
+      ?.valueUrl;
+
     reports.push({
       claimId: taskInput.claimId ?? '---',
       finalizationDateISO: taskInput.finalizationDate ?? '---',
       amountInvoiceable: taskInput.amountCents ?? 0,
       visitDate: visitDate ?? '---',
       location: group.location?.name ?? '---',
+      appointmentId: appointment?.id,
+      officePhone,
+      locationReviewLink,
       task: task,
       patient: {
         patientId: patient.id!,
@@ -149,7 +168,7 @@ async function getFhirResourcesGrouped(
   oystehr: Oystehr,
   complexValidatedInput: GetInvoicesTasksInput
 ): Promise<{ taskGroups: TaskGroup[]; bundleTotal: number }> {
-  const { page, status, patientId, sortField, sortDirection, hideZeroBalance } = complexValidatedInput;
+  const { page, status, patientId, sortField, sortDirection, hideZeroBalance, source } = complexValidatedInput;
   const resolvedSortField = sortField ?? InvoiceSortFieldValues.finalizationDate;
   const resolvedSortDirection = sortDirection ?? InvoiceSortDirectionValues.desc;
   const sortPrefix = resolvedSortDirection === InvoiceSortDirectionValues.desc ? '-' : '';
@@ -223,6 +242,9 @@ async function getFhirResourcesGrouped(
       name: 'status',
       value: status,
     });
+  } else {
+    // Cancelled tasks belong to visits the billing app invoices.
+    params.push({ name: 'status:not', value: 'cancelled' });
   }
   if (patientId) {
     console.log('adding patientId to search params: ', patientId);
@@ -236,6 +258,10 @@ async function getFhirResourcesGrouped(
       name: 'business-status:not',
       value: `${INVOICE_TASK_BUSINESS_STATUS_SYSTEM}|${ZERO_BALANCE_BUSINESS_STATUS_CODE}`,
     });
+  }
+  const sourceParam = invoiceTaskSourceSearchParam(source);
+  if (sourceParam) {
+    params.push(sourceParam);
   }
   const bundle = await oystehr.fhir.search({
     resourceType: 'Task',

@@ -1,37 +1,20 @@
 import { Task } from 'fhir/r4b';
-import { InvoiceTaskInput, InvoiceTaskInputSchema, MISSING_REQUEST_BODY, parseInvoiceTaskInput } from 'utils';
-import { ZambdaInput } from '../../../shared';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { parseInvoiceTaskInput } from 'utils/lib/helpers/tasks/invoices-tasks';
+import { InvoiceTaskInput, InvoiceTaskInputSchema } from 'utils/lib/types/api/invoicing.types';
 
-export function validateRequestParameters(
-  input: ZambdaInput
-): { task: Task; taskId: string; encounterId: string; invoiceTaskInput: InvoiceTaskInput } & Pick<
-  ZambdaInput,
-  'secrets'
-> {
-  if (!input.body) throw MISSING_REQUEST_BODY;
-
-  const inputRes = JSON.parse(input.body);
-
-  if (inputRes.resourceType !== 'Task') {
-    throw new Error(`resource parsed should be a Task but was a ${inputRes.resourceType}`);
-  }
-
-  const task = inputRes as Task;
+export function validateRequestParameters(task: Task): {
+  encounterId: string;
+  invoiceTaskInput: InvoiceTaskInput;
+} {
+  const encounterId = getIdFromReference(task.encounter?.reference);
+  if (!encounterId) throw new Error('Encounter id is not found');
 
   const invoiceTaskInput = parseInvoiceTaskInput(task);
   const subSendInvoiceInput = InvoiceTaskInputSchema.parse(invoiceTaskInput);
 
-  const encounterId = task.encounter?.reference?.split('/')[1];
-  if (!encounterId) throw new Error('Encounter id is not found');
-
-  const taskId = task.id;
-  if (!taskId) throw new Error('Task id is not found in the input task');
-
   return {
-    task: task as Task,
-    taskId,
     encounterId,
     invoiceTaskInput: subSendInvoiceInput,
-    secrets: input.secrets,
   };
 }

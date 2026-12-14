@@ -1,13 +1,12 @@
+import { dispositionCheckboxOptions, OTHER_SPECIALTY_TRANSFER_OPTION } from 'utils/lib/fhir/disposition';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import {
-  BRANDING_CONFIG,
-  dispositionCheckboxOptions,
   DispositionDTO,
   DispositionFollowUpType,
   DispositionType,
-  followUpInOptions,
   NOTHING_TO_EAT_OR_DRINK_FIELD,
   REFUSAL_OF_EMS_TRANSPORT_FIELD,
-} from 'utils';
+} from 'utils/lib/types/api/chart-data/chart-data.types';
 
 export const dispositionFieldsPerType: { [key in DispositionType]: string[] } = {
   pcp: ['followUpIn', 'followUpType'],
@@ -26,6 +25,7 @@ export const DEFAULT_DISPOSITION_VALUES: DispositionFormValues = {
   followUpIn: '',
   reason: '',
   specialty: '',
+  specialtyOther: '',
   labService: [],
   virusTest: [],
   dentistry: false,
@@ -51,12 +51,13 @@ export type DispositionFormValues = Pick<
   virusTest: string[];
   reason: string;
   specialty: string;
+  specialtyOther: string;
 };
 
 export const mapFormToDisposition = (values: DispositionFormValues): DispositionDTO => {
   const disposition: DispositionDTO = { type: values.type, note: values.note.trim() || 'N/A' };
 
-  const fields = dispositionFieldsPerType[disposition.type];
+  const fields = dispositionFieldsPerType[disposition.type] ?? [];
 
   if (fields.includes('labService')) {
     disposition.labService = values.labService || [];
@@ -73,6 +74,10 @@ export const mapFormToDisposition = (values: DispositionFormValues): Disposition
 
   if (fields.includes('specialty')) {
     disposition.specialty = values.specialty === '' ? undefined : values.specialty;
+    disposition.specialtyOther =
+      values.specialty === OTHER_SPECIALTY_TRANSFER_OPTION && values.specialtyOther.trim() !== ''
+        ? values.specialtyOther.trim()
+        : undefined;
   }
 
   if (fields.includes('followUpType')) {
@@ -113,7 +118,7 @@ export const mapDispositionToForm = (disposition: DispositionDTO): DispositionFo
   values.type = disposition.type;
   values.note = disposition.note === 'N/A' ? '' : disposition.note;
 
-  const fields = dispositionFieldsPerType[disposition.type];
+  const fields = dispositionFieldsPerType[disposition.type] ?? [];
 
   if (fields.includes('labService')) {
     values.labService = disposition.labService || [];
@@ -130,6 +135,7 @@ export const mapDispositionToForm = (disposition: DispositionDTO): DispositionFo
 
   if (fields.includes('specialty')) {
     values.specialty = disposition.specialty || '';
+    values.specialtyOther = disposition.specialtyOther || '';
   }
 
   if (fields.includes('followUpType')) {
@@ -151,8 +157,6 @@ export const mapDispositionToForm = (disposition: DispositionDTO): DispositionFo
 
   return values;
 };
-
-export { followUpInOptions };
 
 export const SEND_OUT_VIRUS_TEST_LABEL = 'Send out virus test';
 

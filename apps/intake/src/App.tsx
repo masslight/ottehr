@@ -1,12 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Helmet, HelmetProvider } from 'react-helmet-async';
 import { BrowserRouter as Router, Navigate, Route, Routes } from 'react-router-dom';
-import { parseCommaSeparatedTags } from 'utils';
-import { setupSentry } from 'utils/lib/frontend';
+import BookingHome from 'src/pages/BookingHome';
+import GetReadyForVisit from 'src/pages/GetReadyForVisit';
+import NewUser from 'src/pages/NewUser';
+import OpenDocumentLink, { moveDocumentLinkTokenOutOfUrl, OPEN_DOCUMENT_LINK_PATH } from 'src/pages/OpenDocumentLink';
+import Reschedule from 'src/pages/Reschedule';
+import Version from 'src/pages/Version';
+import { ProtectedRoute } from 'src/telemed/features/auth/ProtectedRoute';
+import { ErrorFallbackScreen } from 'src/telemed/features/common/ErrorFallbackScreen';
+import { LoadingScreen } from 'src/telemed/features/common/LoadingScreen';
+import { setupSentry } from 'utils/lib/frontend/configurations/sentry';
+import { parseCommaSeparatedTags } from 'utils/lib/helpers/parseCommaSeparatedTags';
 import { ScrollToTop } from './components/ScrollToTop';
 import { TestErrorPage } from './components/TestErrorPage';
 import { IntakeThemeProvider } from './IntakeThemeProvider';
-import { BookingHome, GetReadyForVisit, NewUser, Reschedule, Version } from './pages';
 import AIInterview from './pages/AIInterview';
 import AIInterviewStartPage from './pages/AIInterviewStartPage';
 import Appointments from './pages/Appointments';
@@ -23,6 +31,7 @@ import PrebookVisit from './pages/PrebookVisit';
 import Review from './pages/Review';
 import ReviewPaperwork from './pages/ReviewPaperwork';
 import SelectServiceCategoryPage from './pages/SelectServiceCategory';
+import StandaloneFormPage from './pages/StandaloneFormPage';
 import StartVirtualVisit from './pages/StartVirtualVisit';
 import ThankYou from './pages/ThankYou';
 import VisitDetails from './pages/VisitDetails';
@@ -30,8 +39,6 @@ import { WalkinLanding } from './pages/WalkinLanding';
 import { IntakeClientsProvider } from './providers/intakeOysterClientProvider';
 import { ErrorAlert } from './telemed/components/ErrorAlert';
 import { IOSMessagesHandler } from './telemed/components/IOSMessagesHandler';
-import { ProtectedRoute } from './telemed/features/auth';
-import { ErrorFallbackScreen, LoadingScreen } from './telemed/features/common';
 import { useIOSAppSync } from './telemed/features/ios-communication/useIOSAppSync';
 import AuthPage from './telemed/pages/AuthPage';
 import CallEndedPage from './telemed/pages/CallEndedPage';
@@ -44,6 +51,7 @@ import WaitingRoom from './telemed/pages/WaitingRoom';
 import Welcome from './telemed/pages/Welcome';
 const { VITE_APP_SENTRY_ENV, VITE_APP_SENTRY_DSN, VITE_APP_SENTRY_TAGS } = import.meta.env;
 
+moveDocumentLinkTokenOutOfUrl();
 setupSentry({
   dsn: VITE_APP_SENTRY_DSN,
   environment: VITE_APP_SENTRY_ENV,
@@ -116,6 +124,10 @@ export const intakeFlowPageRoute = {
     path: `${paperworkBasePath}/:slug`,
     getPage: () => <PaperworkPage />,
   },
+  StandaloneForm: {
+    path: '/forms/:questionnaireResponseId',
+    getPage: () => <StandaloneFormPage />,
+  },
   ReviewPaperwork: {
     path: `${paperworkBasePath}/review`,
     getPage: () => <ReviewPaperwork />,
@@ -178,6 +190,10 @@ export const intakeFlowPageRoute = {
     path: '/invited-call-ended',
     getPage: () => <CallEndedPage />,
   },
+  OpenDocumentLink: {
+    path: OPEN_DOCUMENT_LINK_PATH,
+    getPage: () => <OpenDocumentLink />,
+  },
 
   IOSPatientPhotosEdit: {
     path: '/ios-patient-photos',
@@ -215,6 +231,10 @@ export const intakeFlowPageRoute = {
   },
   SelectServiceCategoryWalkin: {
     path: '/walkin/location/:name/select-service-category',
+    getPage: () => <SelectServiceCategoryPage />,
+  },
+  SelectServiceCategoryWalkinBySchedule: {
+    path: '/walkin/schedule/:id/select-service-category',
     getPage: () => <SelectServiceCategoryPage />,
   },
   StartVirtualVisit: {
@@ -298,6 +318,10 @@ function App(): JSX.Element {
                   element={intakeFlowPageRoute.InvitedWaitingRoom.getPage()}
                 />
                 <Route
+                  path={intakeFlowPageRoute.OpenDocumentLink.path}
+                  element={intakeFlowPageRoute.OpenDocumentLink.getPage()}
+                />
+                <Route
                   path={intakeFlowPageRoute.PrebookVisit.path}
                   element={intakeFlowPageRoute.PrebookVisit.getPage()}
                 />
@@ -324,6 +348,10 @@ function App(): JSX.Element {
                 <Route
                   path={intakeFlowPageRoute.SelectServiceCategoryWalkin.path}
                   element={intakeFlowPageRoute.SelectServiceCategoryWalkin.getPage()}
+                />
+                <Route
+                  path={intakeFlowPageRoute.SelectServiceCategoryWalkinBySchedule.path}
+                  element={intakeFlowPageRoute.SelectServiceCategoryWalkinBySchedule.getPage()}
                 />
                 <Route
                   path={intakeFlowPageRoute.StartVirtualVisit.path}
@@ -383,16 +411,23 @@ function App(): JSX.Element {
                     element={intakeFlowPageRoute.Appointments.getPage()}
                   />
                   <Route
+                    path={intakeFlowPageRoute.StandaloneForm.path}
+                    element={intakeFlowPageRoute.StandaloneForm.getPage()}
+                  />
+                  <Route
                     path={intakeFlowPageRoute.PaperworkHomeRoute.path}
                     element={intakeFlowPageRoute.PaperworkHomeRoute.getPage()}
                   >
-                    <Route
-                      path={intakeFlowPageRoute.PaperworkInformation.path}
-                      element={intakeFlowPageRoute.PaperworkInformation.getPage()}
-                    />
+                    {/* IMPORTANT: Specific path routes must come before the :slug catch-all.
+                        The PaperworkInformation route uses :slug which matches any path segment,
+                        so more specific routes (review) must be listed first. */}
                     <Route
                       path={intakeFlowPageRoute.ReviewPaperwork.path}
                       element={intakeFlowPageRoute.ReviewPaperwork.getPage()}
+                    />
+                    <Route
+                      path={intakeFlowPageRoute.PaperworkInformation.path}
+                      element={intakeFlowPageRoute.PaperworkInformation.getPage()}
                     />
                   </Route>
                   <Route path={intakeFlowPageRoute.ThankYou.path} element={intakeFlowPageRoute.ThankYou.getPage()}>

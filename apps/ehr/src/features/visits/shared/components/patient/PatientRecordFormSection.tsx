@@ -1,12 +1,20 @@
-import { FormFieldItemRecord, FormFieldItemRecordSchema, FormFieldsDisplayItem, FormFieldSection } from 'config-types';
+import {
+  FormFieldItemRecord,
+  FormFieldItemRecordSchema,
+  FormFieldsDisplayItem,
+  FormFieldSection,
+} from 'config-types/config/form-fields';
 import { FC, ReactElement } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { Section } from 'src/components/layout';
-import { evaluateFieldTriggers, PATIENT_RECORD_CONFIG } from 'utils';
+import { Section } from 'src/components/layout/Section';
+import { evaluateFieldTriggers } from 'utils/lib/config-helpers/patient-record';
+import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
 
 interface PatientRecordFormSectionInput {
   formSection: FormFieldSection;
   titleWidget?: ReactElement;
+  /** Resolved title; defaults to the section's config title. */
+  title?: string;
   children?: ReactElement | ReactElement[];
   ordinal?: number;
 }
@@ -14,14 +22,15 @@ const PatientRecordFormSection: FC<PatientRecordFormSectionInput> = ({
   formSection,
   children,
   titleWidget,
+  title,
   ordinal,
 }) => {
-  const { title, linkId, isHidden } = usePatientRecordFormSection({ formSection, index: ordinal });
+  const { title: configTitle, linkId, isHidden } = usePatientRecordFormSection({ formSection, index: ordinal });
   if (isHidden) {
     return null;
   }
   return (
-    <Section title={title} id={linkId} titleWidget={titleWidget}>
+    <Section title={title ?? configTitle} id={linkId} titleWidget={titleWidget}>
       {children}
     </Section>
   );

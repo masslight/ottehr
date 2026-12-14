@@ -1,8 +1,9 @@
 import { DateTime } from 'luxon';
-import { vitalsConfig } from '../../ottehr-config';
+import { VitalFieldNames } from '../../types/api/chart-data/chart-data.constants';
 import {
-  VitalFieldNames,
   VitalsBloodPressureObservationDTO,
+  VitalsBMIObservationDTO,
+  VitalsHeadCircumferenceObservationDTO,
   VitalsHeartbeatObservationDTO,
   VitalsHeightObservationDTO,
   VitalsLastMenstrualPeriodObservationDTO,
@@ -12,17 +13,17 @@ import {
   VitalsTemperatureObservationDTO,
   VitalsVisionObservationDTO,
   VitalsWeightObservationDTO,
-} from '../../types';
-import { formatDateTimeToZone } from '../../utils';
-import {
-  celsiusToFahrenheit,
-  cmToFeet,
-  cmToInches,
-  formatWeightKg,
-  formatWeightLbs,
-  getVisionExtraOptionsFormattedString,
-  VitalsVisitNoteData,
-} from '../vitals';
+} from '../../types/api/chart-data/chart-data.types';
+import { formatDateTimeToZone } from '../../utils/date';
+import { vitalsConfig } from '../vitals/config-schema';
+import { formatBMIWithUnit } from '../vitals/vitals-bmi.helper';
+import { formatHeadCircumferenceObservationValue } from '../vitals/vitals-head-circumference.helper';
+import { formatHeightObservationValue } from '../vitals/vitals-height.helper';
+import { formatOxygenSatObservationMethod } from '../vitals/vitals-oxygen-saturation.helper';
+import { celsiusToFahrenheit } from '../vitals/vitals-temperature.helper';
+import { getDotVisionScreeningLines, getVisionExtraOptionsFormattedString } from '../vitals/vitals-vision.helper';
+import { VitalsVisitNoteData } from '../vitals/vitals-visit-note-data.types';
+import { formatWeightKg, formatWeightLbs } from '../vitals/vitals-weight.helper';
 
 export const mapVitalsToDisplay = (
   vitalsObservations: VitalsObservationDTO[],
@@ -38,7 +39,7 @@ export const mapVitalsToDisplay = (
     switch (field) {
       case VitalFieldNames.VitalTemperature:
         parsed = observation as VitalsTemperatureObservationDTO;
-        text = `${parsed.value} C = ${celsiusToFahrenheit(parsed.value).toFixed(1)} F ${
+        text = `${parsed.value} C ≈ ${celsiusToFahrenheit(parsed.value).toFixed(1)} F ${
           parsed.observationMethod ? ` (${parsed.observationMethod})` : ''
         }`;
         break;
@@ -56,10 +57,12 @@ export const mapVitalsToDisplay = (
           parsed.observationMethod ? ` (${parsed.observationMethod})` : ''
         }`;
         break;
-      case VitalFieldNames.VitalOxygenSaturation:
+      case VitalFieldNames.VitalOxygenSaturation: {
         parsed = observation as VitalsOxygenSatObservationDTO;
-        text = `${parsed.value}%${parsed.observationMethod ? ` (${parsed.observationMethod})` : ''}`;
+        const observationMethod = formatOxygenSatObservationMethod(parsed);
+        text = `${parsed.value}%${observationMethod ? ` (${observationMethod})` : ''}`;
         break;
+      }
       case VitalFieldNames.VitalWeight: {
         parsed = observation as VitalsWeightObservationDTO;
         if (parsed.extraWeightOptions?.includes('patient_refused')) {
@@ -70,19 +73,33 @@ export const mapVitalsToDisplay = (
           const kgStr = formatWeightKg(parsed.value) + ' kg';
           const lbsStr = formatWeightLbs(parsed.value) + ' lbs';
           if (vitalsConfig['vital-weight'].unit === 'kg') {
-            text = `${kgStr} = ${lbsStr}`;
+            text = `${kgStr} ≈ ${lbsStr}`;
           } else {
-            text = `${lbsStr} = ${kgStr}`;
+            text = `${lbsStr} ≈ ${kgStr}`;
           }
         }
         break;
       }
       case VitalFieldNames.VitalHeight:
         parsed = observation as VitalsHeightObservationDTO;
-        text = `${parsed.value} cm = ${cmToInches(parsed.value)} inch = ${cmToFeet(parsed.value)} ft`;
+        text = formatHeightObservationValue(parsed.value);
+        break;
+      case VitalFieldNames.VitalHeadCircumference:
+        parsed = observation as VitalsHeadCircumferenceObservationDTO;
+        text = formatHeadCircumferenceObservationValue(parsed.value);
+        break;
+      case VitalFieldNames.VitalBMI:
+        parsed = observation as VitalsBMIObservationDTO;
+        text = formatBMIWithUnit(parsed.value);
         break;
       case VitalFieldNames.VitalVision: {
         parsed = observation as VitalsVisionObservationDTO;
+        const dotLines = getDotVisionScreeningLines(parsed.dotVisionScreening, { includeDocument: true });
+        if (dotLines.length > 0) {
+          // DOT screening entries are stored as their own observation; render the MCSA-5875 layout.
+          text = dotLines.join('\n');
+          break;
+        }
         const visionParts: string[] = [];
         if (parsed.leftEyeVisionText) visionParts.push(`Left eye: ${parsed.leftEyeVisionText}`);
         if (parsed.rightEyeVisionText) visionParts.push(`Right eye: ${parsed.rightEyeVisionText}`);

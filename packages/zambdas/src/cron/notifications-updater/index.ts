@@ -1,41 +1,82 @@
 import Oystehr, { BatchInputPostRequest, BatchInputRequest } from '@oystehr/sdk';
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, Communication, Encounter, Location, Patient, Practitioner, Resource, Task } from 'fhir/r4b';
+import {
+  Appointment,
+  Coding,
+  Communication,
+  Encounter,
+  Location,
+  Patient,
+  Practitioner,
+  Reference,
+  Resource,
+  Task,
+} from 'fhir/r4b';
 import { DateTime, Duration } from 'luxon';
+import {
+  TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
+  TASK_CATEGORY_IDENTIFIER,
+  VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE,
+} from 'utils/lib/fhir/constants';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { getVideoRoomResourceExtension } from 'utils/lib/fhir/helpers';
+import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
+import {
+  checkEncounterHasPractitioner,
+  getFullestAvailableName,
+  getProviderNotificationPreferencesV2,
+  getProviderNotificationSettingsForPractitioner,
+  hasExplicitProviderNotificationPreferencesV2,
+} from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { getPatchBinary, getPatchOperationForNewMetaTag, normalizePhoneNumber } from 'utils/lib/fhir/resourcePatch';
+import { removePrefix } from 'utils/lib/helpers/helpers';
+import { getOptionalSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import {
   AppointmentProviderNotificationTags,
   AppointmentProviderNotificationTypes,
-  ERX_TASK,
-  getFullestAvailableName,
-  getInPersonVisitStatus,
-  getPatchBinary,
-  getPatchOperationForNewMetaTag,
-  getProviderNotificationSettingsForPractitioner,
-  getVideoRoomResourceExtension,
-  OTTEHR_MODULE,
-  OttehrTaskSystem,
+  CATEGORY_NOTIFICATION_TAG_CODE,
+  CATEGORY_NOTIFICATION_TAG_SYSTEM,
+  PROVIDER_NOTIFICATION_CATEGORY_SYSTEM,
   PROVIDER_NOTIFICATION_TAG_SYSTEM,
   PROVIDER_NOTIFICATION_TYPE_SYSTEM,
   ProviderNotificationMethod,
   ProviderNotificationSettings,
-  removePrefix,
-  RoleType,
-  Secrets,
-  TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
-  USER_TIMEZONE_EXTENSION_URL,
-  VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE,
-  VisitStatusLabel,
-} from 'utils';
+  TASK_NOTE_NOTIFIED_TAG_CODE,
+  TASK_NOTE_NOTIFIED_TAG_SYSTEM,
+  VIRTUAL_VISIT_SCHEDULED_TAG_CODE,
+  VIRTUAL_VISIT_SCHEDULED_TAG_SYSTEM,
+  WAITING_ROOM_NOTIFIED_TAG_CODE,
+  WAITING_ROOM_NOTIFIED_TAG_SYSTEM,
+} from 'utils/lib/types/api/practitioner.types';
 import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  getEmployees,
-  getRoleMembers,
-  getRoles,
-  wrapHandler,
-  ZambdaInput,
-} from '../../shared';
+  getUiTaskCategoryForCode,
+  notificationRowMatchesLocation,
+  NotificationRowPref,
+  ProviderNotificationPreferencesV2,
+  REFERRAL_OVERDUE_NOTIFIED_TAG_CODE,
+  REFERRAL_OVERDUE_NOTIFIED_TAG_SYSTEM,
+  taskCategoryHasDefaultRow,
+  UI_TASK_CATEGORY_LABELS,
+  UiTaskCategoryId,
+} from 'utils/lib/types/api/provider-notifications';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
+import { RoleType } from 'utils/lib/types/api/user.types';
+import { OttehrTaskSystem } from 'utils/lib/types/common';
+import { USER_TIMEZONE_EXTENSION_URL } from 'utils/lib/types/constants';
+import { ERX_TASK, FAX_TASK, getTaskInputValue } from 'utils/lib/types/data/tasks/types';
+import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { reportSmsError } from '../../shared/communication';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { getNoteTaskId, isTaskNote, isTaskNoteUnreadBy, TASK_NOTE_TAG } from '../../shared/notes';
+import { hasOverdueNotifiedTag, OPEN_TASK_STATUSES } from '../../shared/referrals/referral-task';
+import { wrapHandler } from '../../shared/sentry';
+import { getTaskLocation } from '../../shared/tasks';
+import { ZambdaInput } from '../../shared/types/common';
+import { getEmployees, getRoleMembers, getRoles } from '../../shared/users.helper';
 
 export function validateRequestParameters(input: ZambdaInput): { secrets: Secrets | null } {
   return {
@@ -57,68 +98,70 @@ export function resolveTaskRecipients(
   return [];
 }
 
-// protects against "Patient is ready" notification flooding on first deploy
-export function isWaitingRoomTaskAppointmentArrived(task: Task, arrivedAppointmentIds: Set<string>): boolean {
-  const focusRef = task.focus?.reference;
-  if (!focusRef?.startsWith('Appointment/')) return false;
-  return arrivedAppointmentIds.has(focusRef.split('/')[1]);
-}
-
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
 let m2mToken: string;
 
 export const index = wrapHandler('notification-Updater', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  const sendSMSPractitionerCommunications: {
-    [key: string]: { practitioner: Practitioner; communications: Communication[] };
-  } = {};
-  const busyPractitionerIds: Set<string> = new Set();
+  const sendSMSPractitionerCommunications: SMSBufferByPractitionerId = {};
 
   const createCommunicationRequests: BatchInputPostRequest<Communication>[] = [];
   const updateCommunicationRequests: BatchInputRequest<Communication>[] = [];
   const updateAppointmentRequests: BatchInputRequest<Appointment>[] = [];
 
-  const practitionerUnsignedTooLongAppointmentPackagesMap: {
-    [key: string]: { pack: ResourcePackage; isProcessed: boolean }[];
-  } = {};
-
+  // The delivery method is per-notification-row, so callers pass the resolved method.
   function addNewSMSCommunicationForPractitioner(
     practitioner: Practitioner,
     communication: Communication,
-    status: Communication['status']
+    status: Communication['status'],
+    method: ProviderNotificationMethod | undefined
   ): void {
-    const notificationSettings = getProviderNotificationSettingsForPractitioner(practitioner);
     if (
-      notificationSettings &&
-      (status === 'completed' ||
-        (status === 'in-progress' && notificationSettings?.method === ProviderNotificationMethod['phone and computer']))
+      status === 'completed' ||
+      (status === 'in-progress' && method === ProviderNotificationMethod['phone and computer'])
     ) {
-      addOrUpdateSMSPractitionerCommunications(communication, practitioner);
+      addOrUpdateSMSPractitionerCommunications(communication, practitioner, method);
     }
   }
 
-  function addOrUpdateSMSPractitionerCommunications(newCommunication: Communication, practitioner: Practitioner): void {
+  function addOrUpdateSMSPractitionerCommunications(
+    newCommunication: Communication,
+    practitioner: Practitioner,
+    method: ProviderNotificationMethod | undefined
+  ): void {
+    const existing = sendSMSPractitionerCommunications[practitioner.id!]?.communications ?? [];
     sendSMSPractitionerCommunications[practitioner.id!] = {
       practitioner: practitioner,
-      communications: sendSMSPractitionerCommunications[practitioner.id!]?.communications
-        ? [...sendSMSPractitionerCommunications[practitioner.id!].communications, newCommunication]
-        : [newCommunication],
+      communications: [...existing, { communication: newCommunication, method }],
     };
   }
 
-  console.group('validateRequestParameters');
+  // Persist a bell Communication only for computer-destined ('in-progress') rows; phone-only ('completed')
+  // rows are SMS-only and never persisted, so they can't surface in the bell. SMS goes out via the buffer.
+  function enqueueNotification(
+    practitioner: Practitioner,
+    request: BatchInputPostRequest<Communication>,
+    status: Communication['status'],
+    method: ProviderNotificationMethod | undefined
+  ): void {
+    if (status === 'in-progress') {
+      createCommunicationRequests.push(request);
+    }
+    addNewSMSCommunicationForPractitioner(practitioner, request.resource as Communication, status, method);
+  }
+
   const { secrets } = validateRequestParameters(input);
-  console.groupEnd();
-  console.debug('validateRequestParameters success');
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const oystehr = createOystehrClient(m2mToken, secrets);
-  console.log('Created zapToken and fhir client');
+  const oystehr = createClinicalOystehrClient(m2mToken, secrets);
+
+  // Generous 1h lookback; the per-resource idempotency tags — not the window — gate "already notified?".
+  const notificationWindowStart = DateTime.utc().minus({ hours: 1 });
 
   const [
     readyOrUnsignedVisitPackages,
-    assignedOrInProgressVisitPackages,
-    activeProvidersMap,
-    recentlyAssignedTasksMap,
+    { activeStaffMap, activeProvidersMap },
+    recentTaskResources,
+    openReferralTaskResources,
   ] = await Promise.all([
     getResourcePackagesAppointmentsMap(
       oystehr,
@@ -129,52 +172,65 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
       // 'booked' for telemed appointment notifications, 'arrived' for waiting room notifications
       ['booked', 'arrived']
     ),
-    getResourcePackagesAppointmentsMap(
-      oystehr,
-      ['arrived', 'in-progress'],
-      DateTime.utc().minus(Duration.fromISO('PT24H'))
-    ),
-    getAllActiveProviders(oystehr),
-    getRecentlyAssignedTasksMap(oystehr, DateTime.utc().minus({ hours: 1 })),
+    getActiveStaffAndProviders(oystehr),
+    getRecentTaskResources(oystehr, notificationWindowStart),
+    getOpenReferralTaskResources(oystehr),
   ]);
-  // these logs produce far too much detail so reducing them to counts
-  console.log('--- Ready or unsigned visits count: ' + Object.keys(readyOrUnsignedVisitPackages).length);
-  console.log('--- In progress visits count: ' + Object.keys(assignedOrInProgressVisitPackages).length);
-  console.log('--- Active providers count: ' + Object.keys(activeProvidersMap).length);
-  console.log('--- Recently assigned task ids: ' + Object.keys(recentlyAssignedTasksMap).join(', '));
+  const recentlyCreatedTasks = recentTaskResources.filter((res): res is Task => res.resourceType === 'Task');
+  const recentlyAssignedTasksMap = buildRecentlyAssignedTasksMap(recentTaskResources, notificationWindowStart);
+  const overdueReferralTasks = findOverdueReferralTasks(openReferralTaskResources, DateTime.utc());
+  // One line of counts. These were resource dumps, then five count lines; this cron runs often enough
+  // that even the assigned-task id list is worth dropping (the ids are recoverable from FHIR).
+  const runCounts = [
+    `ready or unsigned visits: ${Object.keys(readyOrUnsignedVisitPackages).length}`,
+    `active providers: ${Object.keys(activeProvidersMap).length}`,
+    `active staff: ${Object.keys(activeStaffMap).length}`,
+    `recently created tasks: ${recentlyCreatedTasks.length}`,
+    `recently assigned tasks: ${Object.keys(recentlyAssignedTasksMap).length}`,
+    `overdue referral tasks: ${overdueReferralTasks.length}`,
+  ];
+  console.log(`--- ${runCounts.join(', ')}`);
 
-  // Going through arrived or in-progress visits to determine busy practitioners that should not receive a notification
-  Object.keys(assignedOrInProgressVisitPackages).forEach((appointmentId) => {
-    const { practitioner } = assignedOrInProgressVisitPackages[appointmentId];
-    if (practitioner) {
-      busyPractitionerIds.add(practitioner.id!);
-    }
-  });
-  console.log(`Busy practitioners: ${JSON.stringify(busyPractitionerIds)}`);
+  // Parse each practitioner's V2 preferences (a JSON.parse of an extension blob) at most once per run.
+  const prefsCache = new Map<string, ProviderNotificationPreferencesV2 | undefined>();
+  const getPrefsCached = (practitioner: Practitioner): ProviderNotificationPreferencesV2 | undefined => {
+    const id = practitioner.id;
+    if (!id) return getProviderNotificationPreferencesV2(practitioner);
+    if (!prefsCache.has(id)) prefsCache.set(id, getProviderNotificationPreferencesV2(practitioner));
+    return prefsCache.get(id);
+  };
+
+  // Only staff with an EXPLICITLY saved V2 blob join the category engine — otherwise every un-migrated
+  // staffer would be mass-notified about every new task.
+  const staffWithPreferences: { practitioner: Practitioner; prefs: ProviderNotificationPreferencesV2 }[] =
+    Object.values(activeStaffMap)
+      .filter((practitioner) => hasExplicitProviderNotificationPreferencesV2(practitioner))
+      .map((practitioner) => {
+        const prefs = getPrefsCached(practitioner);
+        return prefs ? { practitioner, prefs } : undefined;
+      })
+      .filter((entry): entry is { practitioner: Practitioner; prefs: ProviderNotificationPreferencesV2 } => !!entry);
 
   // Going through ready or unsigned visits to create notifications and other update logic
   Object.keys(readyOrUnsignedVisitPackages).forEach((appointmentId) => {
     try {
-      const { appointment, encounter, practitioner, location, communications, patient } =
-        readyOrUnsignedVisitPackages[appointmentId];
+      const { appointment, encounter, location, communications, patient } = readyOrUnsignedVisitPackages[appointmentId];
       if (encounter && appointment) {
         const status: VisitStatusLabel | undefined = getInPersonVisitStatus(appointment, encounter);
         if (!status) return;
 
-        // getting communications that were postponed after practitioner will become not busy
-        if (practitioner?.id && communications && !busyPractitionerIds.has(practitioner.id)) {
+        // Backwards-compat during deploy: upgrade any 'preparation' Communications created by the
+        // prior busy-suppression logic. Safe to remove after one full cron window.
+        if (communications?.length) {
           const postponedCommunications = communications.filter(
-            (comm) =>
-              comm.status === 'preparation' &&
-              comm.recipient?.[0].reference &&
-              !busyPractitionerIds.has(comm.recipient?.[0].reference.split('/')[1])
+            (comm) => comm.status === 'preparation' && comm.recipient?.[0].reference
           );
           postponedCommunications.forEach((communication) => {
             const communicationPractitionerId = communication.recipient![0].reference!.split('/')[1];
             const practitioner = activeProvidersMap[communicationPractitionerId];
             const notificationSettings = getProviderNotificationSettingsForPractitioner(practitioner);
             if (notificationSettings && notificationSettings.telemedNotificationsEnabled) {
-              const newStatus = getCommunicationStatus(notificationSettings, busyPractitionerIds, practitioner);
+              const newStatus = getCommunicationStatus(notificationSettings);
               updateCommunicationRequests.push(
                 getPatchBinary({
                   resourceId: communication.id!,
@@ -188,88 +244,106 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
                   ],
                 })
               );
-              addNewSMSCommunicationForPractitioner(practitioner, communication, newStatus);
+              addNewSMSCommunicationForPractitioner(
+                practitioner,
+                communication,
+                newStatus,
+                notificationSettings.method
+              );
             }
           });
         }
-        if (status === 'pending') {
-          // check the tag presence that indicates that communications for "Patient is waiting" notification already exist
-          const isProcessed = appointment.meta?.tag?.find(
-            (tag) =>
-              tag.system === PROVIDER_NOTIFICATION_TAG_SYSTEM &&
-              tag.code === AppointmentProviderNotificationTags.patient_waiting
+
+        const patientName = patient ? getFullestAvailableName(patient) : 'patient';
+        const appointmentTimeForProvider = (provider: Practitioner): string | undefined => {
+          if (!appointment.start) return undefined;
+          const providerTimezone = provider.extension?.find((ext) => ext.url === USER_TIMEZONE_EXTENSION_URL)
+            ?.valueString;
+          return DateTime.fromISO(appointment.start)
+            .setZone(
+              Intl.supportedValuesOf('timeZone').includes(providerTimezone || '')
+                ? providerTimezone
+                : 'America/New_York'
+            )
+            .toFormat('h:mm a');
+        };
+
+        // Notify every provider whose V2 row matches this appointment. Idempotent via an appointment
+        // meta.tag; each row uses its own tag system so the two markers never clobber each other.
+        const emitTelemedNotification = (
+          rowSelector: (prefs: ProviderNotificationPreferencesV2) => NotificationRowPref,
+          notificationType: AppointmentProviderNotificationTypes,
+          tag: { system: string; code: string },
+          buildMessage: (provider: Practitioner) => string,
+          opts?: TelemedNotificationGateOptions
+        ): void => {
+          if (!shouldEmitTelemedNotification(appointment, location, tag, opts)) return;
+
+          updateAppointmentRequests.push(
+            getPatchBinary({
+              resourceId: appointment.id!,
+              resourceType: 'Appointment',
+              patchOperations: [getPatchOperationForNewMetaTag(appointment, tag)],
+            })
           );
-          if (!isProcessed && location?.address?.state) {
-            // add tag into appointment and add to batch request
-            updateAppointmentRequests.push(
-              getPatchBinary({
-                resourceId: appointment.id!,
-                resourceType: 'Appointment',
-                patchOperations: [
-                  getPatchOperationForNewMetaTag(appointment, {
-                    system: PROVIDER_NOTIFICATION_TAG_SYSTEM,
-                    code: AppointmentProviderNotificationTags.patient_waiting,
-                  }),
-                ],
-              })
-            );
-            for (const provider of Object.values(activeProvidersMap)) {
-              const notificationSettings = getProviderNotificationSettingsForPractitioner(provider);
 
-              // - if practitioner has notifications disabled - we don't create notification at all
-              if (notificationSettings?.telemedNotificationsEnabled) {
-                const status = getCommunicationStatus(notificationSettings, busyPractitionerIds, provider);
+          const locationId = location?.id;
+          for (const provider of Object.values(activeProvidersMap)) {
+            const prefs = getPrefsCached(provider);
+            if (!prefs) continue;
+            const row = rowSelector(prefs);
+            const isAssignedToMe = checkEncounterHasPractitioner(encounter, provider);
+            if (!rowMatchesFilters(row, locationId, isAssignedToMe)) continue;
 
-                let patientName: string | undefined = 'patient';
-                if (patient) {
-                  patientName = getFullestAvailableName(patient);
-                }
-                let appointmentTime: string | undefined;
-                if (appointment.start) {
-                  const providerTimezone = provider.extension?.find((ext) => ext.url === USER_TIMEZONE_EXTENSION_URL)
-                    ?.valueString;
-                  appointmentTime = DateTime.fromISO(appointment.start)
-                    .setZone(
-                      Intl.supportedValuesOf('timeZone').includes(providerTimezone || '')
-                        ? providerTimezone
-                        : 'America/New_York'
-                    )
-                    .toFormat('h:mm a');
-                }
-                const message =
-                  patientName && appointmentTime
-                    ? `Virtual visit with ${patientName} at ${appointmentTime}`
-                    : 'Virtual visit with patient soon'; // this should never happen
-
-                const request: BatchInputPostRequest<Communication> = {
-                  method: 'POST',
-                  url: '/Communication',
-                  resource: {
-                    resourceType: 'Communication',
-                    category: [
-                      {
-                        coding: [
-                          {
-                            system: PROVIDER_NOTIFICATION_TYPE_SYSTEM,
-                            code: AppointmentProviderNotificationTypes.patient_waiting,
-                          },
-                        ],
-                      },
-                    ],
-                    sent: DateTime.utc().toISO()!,
-                    // set status to "preparation" for practitioners that should not receive notifications right now
-                    // and "in-progress" to those who should receive it right away
-                    status: status,
-                    encounter: { reference: `Encounter/${encounter.id}` },
-                    recipient: [{ reference: `Practitioner/${provider.id}` }],
-                    payload: [{ contentString: message }],
-                  },
-                };
-                createCommunicationRequests.push(request);
-                addNewSMSCommunicationForPractitioner(provider, request.resource as Communication, status);
-              }
-            }
+            const status = communicationStatusForMethod(row.method);
+            const request: BatchInputPostRequest<Communication> = {
+              method: 'POST',
+              url: '/Communication',
+              resource: {
+                resourceType: 'Communication',
+                category: [{ coding: [{ system: PROVIDER_NOTIFICATION_TYPE_SYSTEM, code: notificationType }] }],
+                sent: DateTime.utc().toISO()!,
+                status: status,
+                encounter: { reference: `Encounter/${encounter.id}` },
+                recipient: [{ reference: `Practitioner/${provider.id}` }],
+                payload: [{ contentString: buildMessage(provider) }],
+              },
+            };
+            enqueueNotification(provider, request, status, row.method);
           }
+        };
+
+        if (status === 'pending') {
+          // 'pending' == appointment.status 'booked' == the patient has scheduled a virtual visit
+          emitTelemedNotification(
+            (prefs) => prefs.virtualVisitScheduled,
+            AppointmentProviderNotificationTypes.virtual_visit_scheduled,
+            { system: VIRTUAL_VISIT_SCHEDULED_TAG_SYSTEM, code: VIRTUAL_VISIT_SCHEDULED_TAG_CODE },
+            (provider) => {
+              const appointmentTime = appointmentTimeForProvider(provider);
+              return appointmentTime
+                ? `Virtual visit with ${patientName} at ${appointmentTime}`
+                : 'Virtual visit with patient soon';
+            },
+            {
+              // Deploy transition: the old cron stamped this legacy tag when it sent its booking-time
+              // notification — treat it as "already notified" so in-flight appointments aren't re-notified.
+              alsoSkipIfTagged: [
+                { system: PROVIDER_NOTIFICATION_TAG_SYSTEM, code: AppointmentProviderNotificationTags.patient_waiting },
+              ],
+            }
+          );
+        } else if (status === 'arrived') {
+          // 'arrived' == the patient has checked in and is ready in the virtual waiting room.
+          // No location-state requirement here (the old check-in path had none) — a misconfigured
+          // Location must not silently swallow "your patient is waiting".
+          emitTelemedNotification(
+            (prefs) => prefs.waitingRoom,
+            AppointmentProviderNotificationTypes.patient_waiting,
+            { system: WAITING_ROOM_NOTIFIED_TAG_SYSTEM, code: WAITING_ROOM_NOTIFIED_TAG_CODE },
+            () => `${patientName} is ready in the virtual waiting room`,
+            { requireLocationState: false }
+          );
         }
       }
     } catch (error) {
@@ -278,17 +352,87 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
     }
   });
 
-  const arrivedAppointmentIds = new Set<string>();
-  for (const [appointmentId, pack] of Object.entries(readyOrUnsignedVisitPackages)) {
-    if (pack.appointment?.status === 'arrived') arrivedAppointmentIds.add(appointmentId);
-  }
-
-  // Process recently assigned tasks to create task assignment notifications
   const updateTaskRequests: BatchInputRequest<Task>[] = [];
   const telemedRelatedTaskCodes = [VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE];
+
+  // Both engines can tag the same task; accumulate tags per task and flush as ONE patch per task — two
+  // patch entries for one resource in a single transaction can clobber each other or be rejected.
+  const taskMetaTagsById = new Map<string, { task: Task; tags: Coding[] }>();
+  const queueTaskMetaTag = (task: Task, tag: Coding): void => {
+    const entry = taskMetaTagsById.get(task.id!);
+    if (!entry) {
+      taskMetaTagsById.set(task.id!, { task, tags: [tag] });
+    } else if (!entry.tags.some((t) => t.system === tag.system && t.code === tag.code)) {
+      entry.tags.push(tag);
+    }
+  };
+
+  // The category engine runs FIRST and records exactly which (task, practitioner) pairs it notified; the
+  // assignment engine defers only for those pairs, instead of re-deriving (and drifting from) this rule.
+  const categoryNotifiedThisRun = new Set<string>();
+
+  // Notify category subscribers about ANY newly-created task in that category, not just tasks
+  // assigned to them.
+  recentlyCreatedTasks.forEach((task) => {
+    try {
+      // idempotency: dedicated tag system so it never clobbers the legacy 'task_assigned' marker
+      if (hasCategoryNotifiedTag(task)) return;
+
+      // telemed / waiting-room tasks are handled exclusively by the telemed appointment path above
+      const taskCodes = task.code?.coding;
+      const ottehrTaskCode = taskCodes?.find((coding) => coding.system === OttehrTaskSystem)?.code;
+      if (ottehrTaskCode && telemedRelatedTaskCodes.includes(ottehrTaskCode)) return;
+
+      const uiCategory = getUiTaskCategoryForCode(task.groupIdentifier?.value);
+      if (!uiCategory) return; // uncategorized tasks can't be matched to a subscription
+
+      const taskLocationId = getTaskLocation(task)?.id;
+
+      // mark processed once we recognize the category, even if nobody is subscribed (avoids rescanning every run)
+      queueTaskMetaTag(task, { system: CATEGORY_NOTIFICATION_TAG_SYSTEM, code: CATEGORY_NOTIFICATION_TAG_CODE });
+
+      // The _lastUpdated window also re-surfaces old, untagged tasks on their first edit — tag them above,
+      // but only genuinely new tasks may fire a "New <Category> task" notification.
+      if (!isTaskNewlyCreated(task, notificationWindowStart)) return;
+
+      for (const { practitioner, prefs } of staffWithPreferences) {
+        const row = prefs.taskCategories[uiCategory];
+        // Only 'anyone' subscriptions fire at creation; 'me' rows (and any assignment case this loop
+        // doesn't reach) are delivered by the assignment engine below.
+        if (row.assignedTo !== 'anyone') continue;
+        if (!rowMatchesFilters(row, taskLocationId, false)) continue;
+
+        const status = communicationStatusForMethod(row.method);
+        const request = buildTaskNotificationRequest({
+          task,
+          type: AppointmentProviderNotificationTypes.task_category_created,
+          uiCategory,
+          recipient: practitioner,
+          status,
+          message: buildCategoryNotificationMessage(uiCategory, task),
+        });
+        enqueueNotification(practitioner, request, status, row.method);
+        categoryNotifiedThisRun.add(categoryNotifiedKey(task.id!, practitioner.id!));
+      }
+    } catch (error) {
+      console.error(`Error trying to process category notification for task ${task.id}`, error);
+      captureException(error);
+    }
+  });
+
+  // Process recently assigned tasks to create task assignment notifications
   Object.keys(recentlyAssignedTasksMap).forEach((taskId) => {
     try {
       const { task, practitioner } = recentlyAssignedTasksMap[taskId];
+
+      const taskCodes = task.code?.coding;
+      const ottehrTaskCode = taskCodes?.find((coding) => coding.system === OttehrTaskSystem)?.code;
+      const erxTaskCode = taskCodes?.find((coding) => coding.system === ERX_TASK.system)?.code;
+      const taskCode = ottehrTaskCode || erxTaskCode || '';
+
+      // Check-ins are emitted by the appointment 'arrived' path; suppress the legacy waiting-room task
+      // fan-out so a single check-in isn't double-notified.
+      if (taskCode === VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE) return;
 
       const isProcessed = task.meta?.tag?.find(
         (tag) =>
@@ -297,81 +441,43 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
       );
       if (isProcessed) return;
 
-      // for unassigned waiting room notifications
-      if (!practitioner && !isWaitingRoomTaskAppointmentArrived(task, arrivedAppointmentIds)) return;
-
       const recipients = resolveTaskRecipients(task, practitioner, Object.values(activeProvidersMap));
       if (recipients.length === 0) return;
 
-      updateTaskRequests.push(
-        getPatchBinary({
-          resourceId: task.id!,
-          resourceType: 'Task',
-          patchOperations: [
-            getPatchOperationForNewMetaTag(task, {
-              system: PROVIDER_NOTIFICATION_TAG_SYSTEM,
-              code: AppointmentProviderNotificationTypes.task_assigned,
-            }),
-          ],
-        })
-      );
-
-      const taskCodes = task.code?.coding;
-      const ottehrTaskCode = taskCodes?.find((coding) => coding.system === OttehrTaskSystem)?.code;
-      const erxTaskCode = taskCodes?.find((coding) => coding.system === ERX_TASK.system)?.code;
-      const taskCode = ottehrTaskCode || erxTaskCode || '';
+      queueTaskMetaTag(task, {
+        system: PROVIDER_NOTIFICATION_TAG_SYSTEM,
+        code: AppointmentProviderNotificationTypes.task_assigned,
+      });
 
       for (const recipient of recipients) {
-        const notificationSettings = getProviderNotificationSettingsForPractitioner(recipient);
+        const delivery = resolveAssignmentDelivery({
+          task,
+          recipient,
+          hasExplicitPrefs: hasExplicitProviderNotificationPreferencesV2(recipient),
+          prefs: getPrefsCached(recipient),
+          legacySettings: getProviderNotificationSettingsForPractitioner(recipient),
+          categoryNotifiedThisRun,
+          taskLocationId: getTaskLocation(task)?.id,
+        });
+        if (!delivery.notify) continue;
+        const method = delivery.method;
 
-        const areNotificationsEnabledForThisTask = telemedRelatedTaskCodes.includes(taskCode)
-          ? notificationSettings?.telemedNotificationsEnabled
-          : notificationSettings?.taskNotificationsEnabled;
-        if (!areNotificationsEnabledForThisTask) continue;
+        const status = communicationStatusForMethod(method);
+        const title = 'A new task has been assigned to you: ' + (task.description ?? `task ID ${task.id}`);
+        // Same category coding the creation-time engine stamps, so a client can tell what an assignment
+        // notification is about without fetching its Task.
+        const uiCategory = getUiTaskCategoryForCode(task.groupIdentifier?.value);
 
-        let title = 'A new task has been assigned to you: ' + (task.description ?? `task ID ${task.id}`);
-        let status = getCommunicationStatus(notificationSettings!, busyPractitionerIds, recipient);
+        const request = buildTaskNotificationRequest({
+          task,
+          type: AppointmentProviderNotificationTypes.task_assigned,
+          uiCategory,
+          recipient,
+          status,
+          message: title,
+        });
 
-        switch (taskCode) {
-          case VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE: {
-            title = task.description ?? `task ID ${task.id}`;
-            status = getStatusOverridingBusy(notificationSettings!);
-            break;
-          }
-          case ERX_TASK.code.providerNotification: {
-            status = getStatusOverridingBusy(notificationSettings!);
-            break;
-          }
-          default: {
-            break;
-          }
-        }
-
-        const request: BatchInputPostRequest<Communication> = {
-          method: 'POST',
-          url: '/Communication',
-          resource: {
-            resourceType: 'Communication',
-            category: [
-              {
-                coding: [
-                  {
-                    system: PROVIDER_NOTIFICATION_TYPE_SYSTEM,
-                    code: AppointmentProviderNotificationTypes.task_assigned,
-                  },
-                ],
-              },
-            ],
-            sent: DateTime.utc().toISO()!,
-            status: status,
-            basedOn: [{ reference: `Task/${task.id}` }],
-            recipient: [{ reference: `Practitioner/${recipient.id}` }],
-            payload: [{ contentString: title }],
-          },
-        };
-
-        createCommunicationRequests.push(request);
-        addNewSMSCommunicationForPractitioner(recipient, request.resource as Communication, status);
+        enqueueNotification(recipient, request, status, method);
       }
     } catch (error) {
       console.error(`Error trying to process task assignment notification for task ${taskId}`, error);
@@ -379,149 +485,149 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
     }
   });
 
-  console.log(`Too long unsigned appointments: ${JSON.stringify(practitionerUnsignedTooLongAppointmentPackagesMap)}`);
-  Object.keys(practitionerUnsignedTooLongAppointmentPackagesMap).forEach((practitionerId) => {
-    const unsignedPractitionerAppointments = practitionerUnsignedTooLongAppointmentPackagesMap[practitionerId];
-    let hasUnprocessed = false;
-    let practitionerResource: Practitioner | undefined = undefined;
-    let encounterResource: Encounter | undefined = undefined;
-    for (const appt of unsignedPractitionerAppointments) {
-      const { pack, isProcessed } = appt;
-      const { practitioner, encounter } = pack;
-      if (!practitionerResource && practitioner) {
-        practitionerResource = practitioner;
-      }
-      if (!encounterResource && encounter) {
-        encounterResource = encounter;
-      }
-      if (!isProcessed) {
-        hasUnprocessed = true;
-      }
-    }
-
-    if (hasUnprocessed && checkPractitionerResourceDefined(practitionerResource)) {
-      // create notification for practitioner that was assigned to this visit
-      const notificationSettings = getProviderNotificationSettingsForPractitioner(practitionerResource);
-      // rules of status described above
-      if (notificationSettings?.telemedNotificationsEnabled) {
-        const unsignedChartsMessage = (length: number): string =>
-          `You have ${length} unsigned charts on Ottehr. Please complete and sign ASAP. Thanks!`;
-
-        const status = getCommunicationStatus(notificationSettings, busyPractitionerIds, practitionerResource);
-        const request: BatchInputPostRequest<Communication> = {
-          method: 'POST',
-          url: '/Communication',
-          resource: {
-            resourceType: 'Communication',
-            category: [
-              {
-                coding: [
-                  {
-                    system: PROVIDER_NOTIFICATION_TYPE_SYSTEM,
-                    code: AppointmentProviderNotificationTypes.unsigned_charts,
-                  },
-                ],
-              },
-            ],
-            sent: DateTime.utc().toISO()!,
-            // set status to "preparation" for practitioners that should not receive notifications right now
-            // and "in-progress" to those who should receive it right away
-            status: status,
-            encounter: encounterResource
-              ? {
-                  reference: `Encounter/${encounterResource.id}`,
-                }
-              : undefined,
-            recipient: [{ reference: `Practitioner/${practitionerResource.id}` }],
-            payload: [
-              {
-                contentString: unsignedChartsMessage(unsignedPractitionerAppointments.length),
-              },
-            ],
-          },
-        };
-
-        createCommunicationRequests.push(request);
-        if (
-          status === 'completed' ||
-          (status === 'in-progress' && notificationSettings.method === ProviderNotificationMethod['phone and computer'])
-        ) {
-          // not to send multiple notifications of the same "Unsigned charts" type by sms one by one - check if theres any and update
-          const existingUnsignedNotificationPending = sendSMSPractitionerCommunications[
-            practitionerResource.id!
-          ]?.communications.find(
-            (comm) =>
-              comm.category?.[0].coding?.[0].system === PROVIDER_NOTIFICATION_TYPE_SYSTEM &&
-              comm.category?.[0].coding?.[0].code === AppointmentProviderNotificationTypes.unsigned_charts
-          );
-          if (existingUnsignedNotificationPending?.payload?.[0]) {
-            existingUnsignedNotificationPending.payload[0].contentString = unsignedChartsMessage(
-              unsignedPractitionerAppointments.length
-            );
-          } else {
-            addOrUpdateSMSPractitionerCommunications(request.resource as Communication, practitionerResource);
-          }
-        }
-      }
-    }
-  });
-
-  // here we need to send SMS to practitioners that are not busy and has some unprocessed communications
-  const sendSMSRequests: Promise<unknown>[] = [];
-  Object.keys(sendSMSPractitionerCommunications).forEach((id) => {
+  overdueReferralTasks.forEach(({ task, owner }) => {
     try {
-      const { practitioner, communications } = sendSMSPractitionerCommunications[id];
-      const notificationSettings = getProviderNotificationSettingsForPractitioner(practitioner);
-      if (
-        practitioner.telecom?.find((tel) => tel.system === 'sms' && Boolean(tel.value)) &&
-        (notificationSettings?.method === ProviderNotificationMethod.phone ||
-          notificationSettings?.method === ProviderNotificationMethod['phone and computer'])
-      ) {
-        communications.forEach((comm) => {
-          if (comm.payload?.[0].contentString) {
-            sendSMSRequests.push(
-              oystehr.transactionalSMS.send({
-                resource: `Practitioner/${practitioner.id!}`,
-                message: comm.payload?.[0].contentString,
-              })
-            );
-          }
-        });
-      }
+      queueTaskMetaTag(task, {
+        system: REFERRAL_OVERDUE_NOTIFIED_TAG_SYSTEM,
+        code: REFERRAL_OVERDUE_NOTIFIED_TAG_CODE,
+      });
+
+      const delivery = resolveAssignmentDelivery({
+        task,
+        recipient: owner,
+        hasExplicitPrefs: hasExplicitProviderNotificationPreferencesV2(owner),
+        prefs: getPrefsCached(owner),
+        legacySettings: getProviderNotificationSettingsForPractitioner(owner),
+        // Overdue is its own event: a creation notification earlier this run must not suppress it.
+        categoryNotifiedThisRun: new Set(),
+        taskLocationId: getTaskLocation(task)?.id,
+      });
+      if (!delivery.notify) return;
+
+      const status = communicationStatusForMethod(delivery.method);
+      const request = buildTaskNotificationRequest({
+        task,
+        type: AppointmentProviderNotificationTypes.task_category_created,
+        uiCategory: 'referrals',
+        recipient: owner,
+        status,
+        message: buildReferralOverdueMessage(task),
+      });
+      enqueueNotification(owner, request, status, delivery.method);
     } catch (error) {
-      console.error(
-        `Error trying to send SMS notifications for practitioner ${sendSMSPractitionerCommunications[id].practitioner.id}`,
-        error
-      );
+      console.error(`Error trying to process referral overdue notification for task ${task.id}`, error);
       captureException(error);
     }
   });
 
-  console.log(`Update appointment requests: ${JSON.stringify(updateAppointmentRequests)}`);
-  console.log(`Create communications requests: ${JSON.stringify(createCommunicationRequests)}`);
+  try {
+    const { newNotes, notesByTaskId, tasksById } = await getRecentTaskNotes(oystehr, notificationWindowStart);
+    const notifiedThisRun = new Set<string>();
+    for (const note of newNotes) {
+      const task = tasksById.get(getNoteTaskId(note) ?? '');
+      if (task) {
+        const uiCategory = getUiTaskCategoryForCode(task.groupIdentifier?.value);
+        for (const recipientId of resolveTaskNoteRecipientIds(task, notesByTaskId.get(task.id!) ?? [], note)) {
+          const recipient = activeStaffMap[recipientId];
+          const key = categoryNotifiedKey(task.id!, recipientId);
+          if (!recipient || notifiedThisRun.has(key)) continue;
+          const delivery = resolveTaskNoteDelivery({
+            hasExplicitPrefs: hasExplicitProviderNotificationPreferencesV2(recipient),
+            prefs: getPrefsCached(recipient),
+            legacySettings: getProviderNotificationSettingsForPractitioner(recipient),
+            taskLocationId: getTaskLocation(task)?.id,
+            uiCategory,
+          });
+          if (!delivery.notify) continue;
+          notifiedThisRun.add(key);
+          const status = communicationStatusForMethod(delivery.method);
+          const request = buildTaskNotificationRequest({
+            task,
+            type: AppointmentProviderNotificationTypes.task_note_added,
+            uiCategory,
+            recipient,
+            status,
+            message: 'New note on task: ' + (task.description ?? `task ID ${task.id}`),
+          });
+          enqueueNotification(recipient, request, status, delivery.method);
+        }
+      }
+      const notifiedTag = { system: TASK_NOTE_NOTIFIED_TAG_SYSTEM, code: TASK_NOTE_NOTIFIED_TAG_CODE };
+      updateCommunicationRequests.push(
+        getPatchBinary({
+          resourceId: note.id!,
+          resourceType: 'Communication',
+          patchOperations: [getPatchOperationForNewMetaTag(note, notifiedTag)],
+        })
+      );
+    }
+  } catch (error) {
+    console.error('Error trying to process task note notifications', error);
+    captureException(error);
+  }
 
-  const requests: Promise<unknown>[] = [];
-  if (
-    updateAppointmentRequests.length > 0 ||
-    createCommunicationRequests.length > 0 ||
-    updateCommunicationRequests.length > 0 ||
-    updateTaskRequests.length > 0
-  ) {
-    requests.push(
-      oystehr.fhir.transaction<Appointment | Communication | Task>({
-        requests: [
-          ...updateAppointmentRequests,
-          ...createCommunicationRequests,
-          ...updateCommunicationRequests,
-          ...updateTaskRequests,
-        ],
-      })
+  // Flush accumulated tags as one patch per task, computing per-tag APPEND ops against a working copy.
+  // Not getPatchOperationsForNewMetaTags: its wholesale /meta/tag replace would clobber tags a concurrent
+  // writer added after our read.
+  for (const { task, tags } of taskMetaTagsById.values()) {
+    const working: Task = {
+      ...task,
+      meta: task.meta ? { ...task.meta, tag: task.meta.tag ? [...task.meta.tag] : undefined } : undefined,
+    };
+    const patchOperations = tags.map((tag) => {
+      const op = getPatchOperationForNewMetaTag(working, tag);
+      working.meta = { ...(working.meta ?? {}), tag: [...(working.meta?.tag ?? []), tag] };
+      return op;
+    });
+    updateTaskRequests.push(getPatchBinary({ resourceId: task.id!, resourceType: 'Task', patchOperations }));
+  }
+
+  // SMS is sent only AFTER the FHIR transaction commits: if the idempotency tags aren't stamped, no SMS
+  // goes out, so the next run can retry without double-texting.
+  const smsToSend = buildSMSSendList(sendSMSPractitionerCommunications);
+
+  // Counts, not payloads: the serialized requests ran to tens of KB per invocation and put notification
+  // text in CloudWatch. Silent on a run with nothing to write, which is most of them.
+  const writeRequestCount =
+    updateAppointmentRequests.length +
+    createCommunicationRequests.length +
+    updateCommunicationRequests.length +
+    updateTaskRequests.length;
+
+  if (writeRequestCount > 0) {
+    console.log(
+      `Writing ${updateAppointmentRequests.length} appointment updates, ` +
+        `${createCommunicationRequests.length} new communications, ` +
+        `${updateCommunicationRequests.length} communication updates, ` +
+        `${updateTaskRequests.length} task updates.`
     );
+    await oystehr.fhir.transaction<Appointment | Communication | Task>({
+      requests: [
+        ...updateAppointmentRequests,
+        ...createCommunicationRequests,
+        ...updateCommunicationRequests,
+        ...updateTaskRequests,
+      ],
+    });
   }
-  if (sendSMSRequests.length > 0) {
-    requests.push(...sendSMSRequests);
+
+  if (smsToSend.length > 0) {
+    const smsResults = await Promise.allSettled(
+      smsToSend.map(({ practitionerRef, message }) =>
+        oystehr.transactionalSMS.send({ resource: practitionerRef, message })
+      )
+    );
+    // Best-effort env for Sentry gating; a missing secret must not crash the notification run.
+    const environment = getOptionalSecret(SecretsKeys.ENVIRONMENT, secrets) ?? '';
+    smsResults.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        const { practitionerRef } = smsToSend[index];
+        console.error(`Error sending SMS notification to ${practitionerRef}`, result.reason);
+        // Classify so a provider's unreachable number (invalid/not routeable) is a warning, not an error.
+        reportSmsError(result.reason, environment, practitionerRef);
+      }
+    });
   }
-  await Promise.all([...requests]);
 
   return {
     statusCode: 200,
@@ -529,15 +635,10 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
   };
 });
 
-function checkPractitionerResourceDefined(resource: Practitioner | undefined | never): resource is Practitioner {
-  return resource !== undefined;
-}
-
 interface ResourcePackage {
   appointment?: Appointment;
   encounter?: Encounter;
   communications: Communication[];
-  practitioner?: Practitioner;
   location?: Location;
   patient?: Patient;
 }
@@ -555,7 +656,7 @@ async function getResourcePackagesAppointmentsMap(
   appointmentStatuses: Appointment['status'][] = ['arrived']
 ): Promise<ResourcePackagesMap> {
   const results = (
-    await oystehr.fhir.search<Appointment | Communication | Encounter | Location | Patient | Practitioner>({
+    await oystehr.fhir.search<Appointment | Communication | Encounter | Location | Patient>({
       resourceType: 'Appointment',
       params: [
         { name: '_tag', value: OTTEHR_MODULE.TM },
@@ -570,10 +671,6 @@ async function getResourcePackagesAppointmentsMap(
         {
           name: '_revinclude',
           value: 'Encounter:appointment',
-        },
-        {
-          name: '_include:iterate',
-          value: 'Encounter:participant:Practitioner',
         },
         {
           name: '_include',
@@ -606,7 +703,6 @@ async function getResourcePackagesAppointmentsMap(
 
   const encounterIdAppointmentIdMap: { [key: NonNullable<Encounter['id']>]: NonNullable<Appointment['id']> } = {};
   const resourcePackagesMap: ResourcePackagesMap = {};
-  const practitionerIdMap: { [key: NonNullable<Practitioner['id']>]: Practitioner } = {};
   const locationIdMap: { [key: NonNullable<Location['id']>]: Location } = {};
   const patientIdMap: { [key: NonNullable<Patient['id']>]: Patient } = {};
   // first fill maps with Appointments and Encounters
@@ -625,10 +721,6 @@ async function getResourcePackagesAppointmentsMap(
       const pack = getOrCreateAppointmentResourcePackage(appointment.id!);
       pack.appointment = appointment;
       resourcePackagesMap[appointment.id!] = pack;
-    } else if (res.resourceType === 'Practitioner') {
-      // create practitioners id map for later optimized mapping
-      const practitioner = res as Practitioner;
-      practitionerIdMap[practitioner.id!] = practitioner;
     } else if (res.resourceType === 'Location') {
       // create locations id map for later optimized mapping
       const location = res as Location;
@@ -653,24 +745,13 @@ async function getResourcePackagesAppointmentsMap(
     }
   });
 
-  // fill in practitioners, locations, and patients
+  // fill in locations and patients
   Object.keys(resourcePackagesMap).forEach((appointmentId) => {
     const encounter = resourcePackagesMap[appointmentId].encounter;
     const appointment = resourcePackagesMap[appointmentId].appointment;
-    const practitionerReference = encounter?.participant?.find(
-      (participant) => participant.individual?.reference?.startsWith('Practitioner')
-    )?.individual?.reference;
-    if (practitionerReference) {
-      const practitionerId = removePrefix('Practitioner/', practitionerReference);
-      if (practitionerId) {
-        const pack = getOrCreateAppointmentResourcePackage(appointmentId);
-        pack.practitioner = practitionerIdMap[practitionerId];
-        resourcePackagesMap[appointmentId] = pack;
-      }
-    }
     const locationReference = encounter?.location?.find((loc) => loc.location.reference)?.location.reference;
     if (locationReference) {
-      const locationId = removePrefix('Location/', locationReference);
+      const locationId = getIdFromReference(locationReference, 'Location');
       if (locationId) {
         const pack = getOrCreateAppointmentResourcePackage(appointmentId);
         pack.location = locationIdMap[locationId];
@@ -681,7 +762,7 @@ async function getResourcePackagesAppointmentsMap(
       (participant) => participant.actor?.reference?.startsWith('Patient')
     )?.actor?.reference;
     if (patientReference) {
-      const patientId = removePrefix('Patient/', patientReference);
+      const patientId = getIdFromReference(patientReference, 'Patient');
       if (patientId) {
         const pack = getOrCreateAppointmentResourcePackage(appointmentId);
         pack.patient = patientIdMap[patientId];
@@ -693,8 +774,15 @@ async function getResourcePackagesAppointmentsMap(
   return resourcePackagesMap;
 }
 
-const getAllActiveProviders = async (oystehr: Oystehr): Promise<ProvidersMap> => {
-  const [employees, roles] = await Promise.all([await getEmployees(oystehr), await getRoles(oystehr)]);
+/**
+ * One fetch for both audiences: `activeStaffMap` is all active staff with a Practitioner profile
+ * regardless of role (so category notifications reach Billing/Coding/etc. — the subscription, not the
+ * role, is the access control); `activeProvidersMap` is the Provider-role subset the telemed paths use.
+ */
+const getActiveStaffAndProviders = async (
+  oystehr: Oystehr
+): Promise<{ activeStaffMap: ProvidersMap; activeProvidersMap: ProvidersMap }> => {
+  const [employees, roles] = await Promise.all([getEmployees(oystehr), getRoles(oystehr)]);
 
   const inactiveRoleId = roles.find((role: any) => role.name === RoleType.Inactive)?.id;
   const providerRoleId = roles.find((role: any) => role.name === RoleType.Provider)?.id;
@@ -702,60 +790,175 @@ const getAllActiveProviders = async (oystehr: Oystehr): Promise<ProvidersMap> =>
     throw new Error('Error searching for Inactive or Provider role.');
   }
 
-  console.log('Preparing the FHIR batch request.');
-
-  const practitionerIds = employees.map((employee) => employee.profile.split('/')[1]);
+  const practitionerIds = employees.map((employee) => getIdFromReference(employee.profile));
 
   const [inactiveRoleMembers, providerRoleMembers, practitionerResources] = await Promise.all([
     getRoleMembers(inactiveRoleId, oystehr),
     getRoleMembers(providerRoleId, oystehr),
-    oystehr.fhir.search<Practitioner>({
-      resourceType: 'Practitioner',
-      params: [
-        {
-          name: '_id',
-          value: practitionerIds.join(','),
-        },
-      ],
-    }),
+    // Paginate: one capped page would silently drop practitioners (and their subscriptions) in a large org.
+    getAllFhirSearchPages<Practitioner>(
+      {
+        resourceType: 'Practitioner',
+        params: [{ name: '_id', value: practitionerIds.join(',') }],
+      },
+      oystehr
+    ),
   ]);
 
-  console.log(
-    `Fetched ${inactiveRoleMembers.length} Inactive and ${providerRoleMembers.length} Provider role members.`
-  );
-
-  // map for getting inactive users by user id
   const inactiveUsersMap = new Map(inactiveRoleMembers.map((user) => [user.id, user]));
-  // map for getting users that have Provider role by user id
   const providerUsersMap = new Map(providerRoleMembers.map((user) => [user.id, user]));
+  const practitionerById = new Map(practitionerResources.map((res) => [res.id, res]));
 
-  // map for getting Practitioner resource associated with a user by user id
-  const userIdPractitionerMap: { [key: string]: Practitioner } = {};
-  for (const entry of providerUsersMap.entries()) {
-    const [userId, user] = entry;
-    const practitionerId = removePrefix('Practitioner/', user.profile || '');
-    if (!practitionerId) continue;
-    const practitioner = practitionerResources.unbundle().find((res) => res.id === practitionerId);
-    if (practitioner) {
-      userIdPractitionerMap[userId] = practitioner;
-    }
-  }
-  // map for getting active practitioners that can operate in each state
+  const activeStaffMap: ProvidersMap = {};
   const activeProvidersMap: ProvidersMap = {};
-
   employees.forEach((employee) => {
-    const isActive = !inactiveUsersMap.has(employee.id);
-    const isProvider = providerUsersMap.has(employee.id);
-    if (!isActive || !isProvider) {
-      return;
-    }
-    const practitioner = userIdPractitionerMap[employee.id];
-    if (practitioner) {
+    if (inactiveUsersMap.has(employee.id)) return;
+    const practitionerId = getIdFromReference(employee.profile, 'Practitioner');
+    const practitioner = practitionerId ? practitionerById.get(practitionerId) : undefined;
+    if (!practitioner) return;
+    activeStaffMap[practitioner.id!] = practitioner;
+    if (providerUsersMap.has(employee.id)) {
       activeProvidersMap[practitioner.id!] = practitioner;
     }
   });
-  return activeProvidersMap;
+  return { activeStaffMap, activeProvidersMap };
 };
+
+/**
+ * One paginated search (a capped page would silently drop tasks in a burst) feeding both engines: all
+ * in-window tasks plus their owner Practitioners. Queries `_lastUpdated` (indexed) rather than
+ * `authoredOn` — the meta.tags de-dup, and `isTaskNewlyCreated` filters merely-edited old tasks.
+ */
+export async function getRecentTaskResources(oystehr: Oystehr, fromDate: DateTime): Promise<(Task | Practitioner)[]> {
+  return getAllFhirSearchPages<Task | Practitioner>(
+    {
+      resourceType: 'Task',
+      params: [
+        { name: 'status', value: 'requested,received,accepted,ready,in-progress' },
+        { name: '_lastUpdated', value: `ge${fromDate.toISO()}` },
+        { name: '_include', value: 'Task:owner' },
+      ],
+    },
+    oystehr
+  );
+}
+
+/** Not windowed: a task goes overdue by the clock, not by an edit, so `_lastUpdated` would miss it. */
+export async function getOpenReferralTaskResources(oystehr: Oystehr): Promise<(Task | Practitioner)[]> {
+  return getAllFhirSearchPages<Task | Practitioner>(
+    {
+      resourceType: 'Task',
+      params: [
+        { name: 'group-identifier', value: `${TASK_CATEGORY_IDENTIFIER}|${REFERRAL_TASK.category}` },
+        { name: 'status', value: OPEN_TASK_STATUSES.join(',') },
+        { name: '_tag:not', value: `${REFERRAL_OVERDUE_NOTIFIED_TAG_SYSTEM}|${REFERRAL_OVERDUE_NOTIFIED_TAG_CODE}` },
+        { name: '_include', value: 'Task:owner' },
+      ],
+    },
+    oystehr
+  );
+}
+
+export function findOverdueReferralTasks(
+  bundle: (Task | Practitioner)[],
+  now: DateTime
+): { task: Task; owner: Practitioner }[] {
+  const practitionerById = new Map<string, Practitioner>();
+  const tasks: Task[] = [];
+  bundle.forEach((res) => {
+    if (res.resourceType === 'Practitioner') practitionerById.set(res.id!, res);
+    else if (res.resourceType === 'Task') tasks.push(res);
+  });
+  return tasks
+    .filter((task) => {
+      if (task.groupIdentifier?.value !== REFERRAL_TASK.category || hasOverdueNotifiedTag(task)) return false;
+      const end = task.restriction?.period?.end ? DateTime.fromISO(task.restriction.period.end) : null;
+      return !!end && end.isValid && end < now;
+    })
+    .flatMap((task) => {
+      const ownerId = getIdFromReference(task.owner?.reference, 'Practitioner');
+      const owner = ownerId ? practitionerById.get(ownerId) : undefined;
+      return owner ? [{ task, owner }] : [];
+    });
+}
+
+export function buildReferralOverdueMessage(task: Task): string {
+  return `Referral overdue: ${task.description ?? `task ID ${task.id}`}`;
+}
+
+export async function getRecentTaskNotes(
+  oystehr: Oystehr,
+  fromDate: DateTime
+): Promise<{ newNotes: Communication[]; notesByTaskId: Map<string, Communication[]>; tasksById: Map<string, Task> }> {
+  const resources = await getAllFhirSearchPages<Communication | Task>(
+    {
+      resourceType: 'Communication',
+      params: [
+        { name: '_tag', value: TASK_NOTE_TAG },
+        { name: '_tag:not', value: `${TASK_NOTE_NOTIFIED_TAG_SYSTEM}|${TASK_NOTE_NOTIFIED_TAG_CODE}` },
+        { name: 'status', value: 'completed' },
+        { name: 'sent', value: `ge${fromDate.toISO()}` },
+        { name: '_include', value: 'Communication:based-on' },
+        { name: '_revinclude:iterate', value: 'Communication:based-on' },
+      ],
+    },
+    oystehr
+  );
+  const tasksById = new Map<string, Task>();
+  const notesById = new Map<string, Communication>();
+  for (const resource of resources) {
+    if (resource.resourceType === 'Task') tasksById.set(resource.id!, resource);
+    else if (isTaskNote(resource) && resource.status === 'completed') notesById.set(resource.id!, resource);
+  }
+  const notesByTaskId = new Map<string, Communication[]>();
+  for (const note of notesById.values()) {
+    const taskId = getNoteTaskId(note) ?? '';
+    const notesOnTask = notesByTaskId.get(taskId);
+    if (notesOnTask) notesOnTask.push(note);
+    else notesByTaskId.set(taskId, [note]);
+  }
+  const newNotes = [...notesById.values()].filter(
+    (note) =>
+      DateTime.fromISO(note.sent ?? '') >= fromDate &&
+      !note.meta?.tag?.some((tag) => tag.system === TASK_NOTE_NOTIFIED_TAG_SYSTEM)
+  );
+  return { newNotes, notesByTaskId, tasksById };
+}
+
+export function resolveTaskNoteRecipientIds(task: Task, notesOnTask: Communication[], note: Communication): string[] {
+  const involved = [task.owner, task.requester, ...notesOnTask.map((other) => other.sender)].map((reference) =>
+    getIdFromReference(reference?.reference, 'Practitioner')
+  );
+  return [...new Set(involved)].filter((id): id is string => !!id && isTaskNoteUnreadBy(note, id));
+}
+
+export function resolveTaskNoteDelivery(
+  input: Pick<AssignmentDeliveryInput, 'hasExplicitPrefs' | 'prefs' | 'legacySettings' | 'taskLocationId'> & {
+    uiCategory: UiTaskCategoryId | undefined;
+  }
+): { notify: false } | { notify: true; method: ProviderNotificationMethod | undefined } {
+  const { hasExplicitPrefs, prefs, legacySettings, taskLocationId, uiCategory } = input;
+  if (hasExplicitPrefs && uiCategory) {
+    const row = prefs?.taskCategories[uiCategory];
+    return row && rowMatchesFilters(row, taskLocationId, true)
+      ? { notify: true, method: row.method }
+      : { notify: false };
+  }
+  return legacySettings?.taskNotificationsEnabled ? { notify: true, method: legacySettings.method } : { notify: false };
+}
+
+/** Whether the task was actually CREATED within the window, as opposed to merely edited inside it. */
+export function isTaskNewlyCreated(task: Task, windowStart: DateTime): boolean {
+  const authoredOn = task.authoredOn ? DateTime.fromISO(task.authoredOn) : null;
+  return !!authoredOn && authoredOn >= windowStart;
+}
+
+/** Whether the category engine has already processed this task (in an earlier run). */
+export function hasCategoryNotifiedTag(task: Task): boolean {
+  return !!task.meta?.tag?.some(
+    (tag) => tag.system === CATEGORY_NOTIFICATION_TAG_SYSTEM && tag.code === CATEGORY_NOTIFICATION_TAG_CODE
+  );
+}
 
 type ProvidersMap = { [key: string]: Practitioner };
 
@@ -767,26 +970,10 @@ interface TaskWithPractitioner {
 
 type RecentlyAssignedTasksMap = { [key: NonNullable<Task['id']>]: TaskWithPractitioner };
 
-async function getRecentlyAssignedTasksMap(oystehr: Oystehr, fromDate: DateTime): Promise<RecentlyAssignedTasksMap> {
-  const bundle = (
-    await oystehr.fhir.search<Task | Practitioner>({
-      resourceType: 'Task',
-      params: [
-        {
-          name: 'status',
-          value: 'requested,received,accepted,ready,in-progress',
-        },
-        {
-          name: '_lastUpdated',
-          value: `ge${fromDate.toISO()}`,
-        },
-        {
-          name: '_include',
-          value: 'Task:owner',
-        },
-      ],
-    })
-  ).unbundle();
+export function buildRecentlyAssignedTasksMap(
+  bundle: (Task | Practitioner)[],
+  fromDate: DateTime
+): RecentlyAssignedTasksMap {
   const resultMap: RecentlyAssignedTasksMap = {};
   const practitionerIdMap: { [key: string]: Practitioner } = {};
   const tasks: Task[] = [];
@@ -808,7 +995,7 @@ async function getRecentlyAssignedTasksMap(oystehr: Oystehr, fromDate: DateTime)
         : null;
 
       if (assignedDateTime && assignedDateTime >= fromDate) {
-        const practitionerId = removePrefix('Practitioner/', task.owner.reference);
+        const practitionerId = getIdFromReference(task.owner.reference, 'Practitioner');
         if (practitionerId && practitionerIdMap[practitionerId]) {
           resultMap[task.id!] = {
             task,
@@ -828,39 +1015,260 @@ async function getRecentlyAssignedTasksMap(oystehr: Oystehr, fromDate: DateTime)
   return resultMap;
 }
 
-// set the status of communication:
-// - if practitioner is not busy and notifications enabled - set it to in-progress
-// - if practitioner is busy - set it to "preparation"
-// - if provider has only "mobile" notification type - we can set the status to "completed" and
-// send the notification to mobile right away
-function getCommunicationStatus(
-  notificationSettings: ProviderNotificationSettings,
-  busyPractitionerIds: Set<string>,
-  practitioner: Practitioner | undefined
-): Communication['status'] {
-  let status: Communication['status'] = 'in-progress';
-  if (busyPractitionerIds.has(practitioner?.id || '')) {
-    status = 'preparation';
-  } else if (notificationSettings.method === ProviderNotificationMethod.phone) {
-    status = 'completed';
-  }
-  return status;
+export function getCommunicationStatus(notificationSettings: ProviderNotificationSettings): Communication['status'] {
+  return communicationStatusForMethod(notificationSettings.method);
 }
 
-// todo: if we remove busy practitioner filtering, rework this logic
-// waiting room practitioners will always become "busy" (status "preparation"), so we force
-// "in-progress" to ensure they receive the notification. similarly, practitioners prescribing eRX
-// are assigned to an appointment already. phone-only notifications require a status of "completed"
-// but phone and computer ones require "in-progress".
-export function getStatusOverridingBusy(notificationSettings: ProviderNotificationSettings): Communication['status'] {
-  return notificationSettings.method === ProviderNotificationMethod.phone ? 'completed' : 'in-progress';
+/** Per-practitioner buffer of notifications that still need an SMS, accumulated over one cron run. */
+export type SMSBufferByPractitionerId = {
+  [practitionerId: string]: {
+    practitioner: Practitioner;
+    communications: { communication: Communication; method: ProviderNotificationMethod | undefined }[];
+  };
+};
+
+/**
+ * Flattens the per-practitioner SMS buffer into the actual send list, at most one text per handset per
+ * distinct message.
+ *
+ * Both telemed notifications fan out to EVERY provider whose row matches, so one event legitimately
+ * produces one Communication per provider. But several Practitioner records can resolve to the SAME
+ * `sms` number — a duplicated staff record, a shared practice line, or (in test environments) one
+ * tester's number saved on several provider accounts — and a single Practitioner can carry the same
+ * number in more than one `sms` telecom. Each of those lands as the same text on the same handset while
+ * only ONE in-app notification exists for the logged-in user, which is exactly the reported
+ * "one notification on the computer but two SMS".
+ *
+ * The bell can't collapse these (it filters Communications by `recipient`, so it only ever shows the
+ * logged-in provider's own copy), so the de-dup has to happen here, on (handset, message).
+ */
+export function buildSMSSendList(buffer: SMSBufferByPractitionerId): { practitionerRef: string; message: string }[] {
+  const smsToSend: { practitionerRef: string; message: string }[] = [];
+  const alreadyQueued = new Set<string>();
+
+  Object.keys(buffer).forEach((id) => {
+    try {
+      const { practitioner, communications } = buffer[id];
+      const smsTelecom = practitioner.telecom?.find((tel) => tel.system === 'sms' && Boolean(tel.value));
+      if (!smsTelecom) return;
+      const practitionerRef = `Practitioner/${practitioner.id!}`;
+      // Key on the number so two Practitioner records sharing a handset collapse into one text; fall back
+      // to the reference when the stored value can't be normalized (then we can only de-dup per record).
+      const handset = normalizePhoneNumber(smsTelecom.value) || practitionerRef;
+
+      communications.forEach(({ communication, method }) => {
+        const smsEligible =
+          method === ProviderNotificationMethod.phone || method === ProviderNotificationMethod['phone and computer'];
+        const message = communication.payload?.[0].contentString;
+        if (!smsEligible || !message) return;
+
+        // Duplicate Practitioner records for one person always produce notifications about the SAME subject,
+        // so `basedOn` is part of the key: without it, two genuinely different events that happen to phrase
+        // themselves identically collapse into one text (two 3-page faxes from the same number in one run
+        // read the same, and the second SMS would be dropped while both tasks still await work). Telemed
+        // notifications set no `basedOn`, so they de-dup on (handset, message) exactly as before. Sorted, so
+        // that two notifications naming the same references in a different order still key the same.
+        const subject = (communication.basedOn ?? [])
+          .map((ref) => ref.reference ?? '')
+          .sort()
+          .join(',');
+        const dedupeKey = `${handset}|${subject}|${message}`;
+        if (alreadyQueued.has(dedupeKey)) {
+          console.log(`Skipping duplicate SMS for ${practitionerRef}: same message already queued for this number`);
+          return;
+        }
+        alreadyQueued.add(dedupeKey);
+        smsToSend.push({ practitionerRef, message });
+      });
+    } catch (error) {
+      console.error(`Error trying to prepare SMS notifications for practitioner ${buffer[id].practitioner.id}`, error);
+      captureException(error);
+    }
+  });
+
+  return smsToSend;
+}
+
+/** Phone-only → 'completed' (drives SMS-only); anything using the computer → 'in-progress' (lights the bell). */
+export function communicationStatusForMethod(method: ProviderNotificationMethod | undefined): Communication['status'] {
+  return method === ProviderNotificationMethod.phone ? 'completed' : 'in-progress';
+}
+
+/** Whether a per-row notification preference matches a task/appointment's location and assignment. */
+export function rowMatchesFilters(
+  row: NotificationRowPref,
+  locationId: string | undefined,
+  isAssignedToRecipient: boolean
+): boolean {
+  if (!row.enabled) return false;
+  if (!notificationRowMatchesLocation(row, locationId)) return false;
+  if (row.assignedTo === 'me' && !isAssignedToRecipient) return false;
+  return true;
+}
+
+/**
+ * Message for a "new task in a category you subscribe to" notification.
+ *
+ * An inbound fax's description is already the whole announcement ("Inbound fax from +1555… (3 pages)" —
+ * the sender and page count are what staff triage by), written once by the fax subscription. Prefixing it
+ * would read redundantly ("New Inbound Fax task: Inbound fax from …") and re-deriving it from the Task
+ * inputs would give staff a second wording to keep in sync with the Tasks queue.
+ */
+export function buildCategoryNotificationMessage(uiCategory: UiTaskCategoryId, task: Task): string {
+  if (uiCategory === 'inboundFax' && task.description) return task.description;
+  return `New ${UI_TASK_CATEGORY_LABELS[uiCategory]} task: ${task.description ?? `task ID ${task.id}`}`;
+}
+
+/**
+ * What a task notification is *about*, when the task points at a resource the recipient needs to open.
+ *
+ * Inbound faxes are the case that needs it: their notification has no encounter, so the bell has no
+ * appointment to navigate to, and the fax itself lives on the Task's input. Stamping the reference here
+ * means the client can resolve a destination straight from the notification — the alternative was
+ * fetching every notification's Task on every poll of a 10-second bell.
+ */
+export function buildTaskNotificationAbout(task: Task): Reference[] | undefined {
+  if (task.groupIdentifier?.value === REFERRAL_TASK.category) {
+    const inputReference = (code: string): string | undefined =>
+      task.input?.find((input) => input.type?.coding?.some((coding) => coding.code === code))?.valueReference
+        ?.reference;
+    const references = [inputReference(REFERRAL_TASK.input.patient), inputReference(REFERRAL_TASK.input.referralId)];
+    const about = references.flatMap((reference) => (reference ? [{ reference }] : []));
+    return about.length ? about : undefined;
+  }
+  if (task.groupIdentifier?.value !== FAX_TASK.category) return undefined;
+  const faxCommunicationId = getTaskInputValue(task, FAX_TASK.input.communicationId);
+  return faxCommunicationId ? [{ reference: `Communication/${faxCommunicationId}` }] : undefined;
+}
+
+/** The `PROVIDER_NOTIFICATION_CATEGORY_SYSTEM` coding for a task notification, so clients can tell categories apart. */
+export function taskCategoryCoding(uiCategory: UiTaskCategoryId): Coding {
+  return {
+    system: PROVIDER_NOTIFICATION_CATEGORY_SYSTEM,
+    code: uiCategory,
+    display: UI_TASK_CATEGORY_LABELS[uiCategory],
+  };
+}
+
+export function buildTaskNotificationRequest({
+  task,
+  type,
+  uiCategory,
+  recipient,
+  status,
+  message,
+}: {
+  task: Task;
+  type: AppointmentProviderNotificationTypes;
+  uiCategory: UiTaskCategoryId | undefined;
+  recipient: Practitioner;
+  status: Communication['status'];
+  message: string;
+}): BatchInputPostRequest<Communication> {
+  const encounter = uiCategory === 'referrals' ? task.encounter : undefined;
+  return {
+    method: 'POST',
+    url: '/Communication',
+    resource: {
+      resourceType: 'Communication',
+      category: [
+        {
+          coding: [
+            { system: PROVIDER_NOTIFICATION_TYPE_SYSTEM, code: type },
+            ...(uiCategory ? [taskCategoryCoding(uiCategory)] : []),
+          ],
+        },
+      ],
+      sent: DateTime.utc().toISO()!,
+      status,
+      basedOn: [{ reference: `Task/${task.id}` }],
+      ...(encounter ? { encounter } : {}),
+      about: buildTaskNotificationAbout(task),
+      recipient: [{ reference: `Practitioner/${recipient.id}` }],
+      payload: [{ contentString: message }],
+    },
+  };
+}
+
+/** Key for the per-run "category engine already notified this person about this task" set. */
+export const categoryNotifiedKey = (taskId: string, practitionerId: string): string => `${taskId}|${practitionerId}`;
+
+export interface AssignmentDeliveryInput {
+  task: Task;
+  recipient: Practitioner;
+  /** Whether the recipient has an explicitly saved V2 preferences blob (migrated staff). */
+  hasExplicitPrefs: boolean;
+  prefs: ProviderNotificationPreferencesV2 | undefined;
+  legacySettings: ProviderNotificationSettings | undefined;
+  /** `categoryNotifiedKey` pairs the category engine notified earlier in this same run. */
+  categoryNotifiedThisRun: Set<string>;
+  taskLocationId: string | undefined;
+}
+
+/**
+ * Whether (and how) the assignment engine notifies a task's owner. Defers ONLY for pairs the category
+ * engine actually recorded this run — anyone it skipped, for any reason (including an owner outside its
+ * active-staff population), is still considered here.
+ */
+export function resolveAssignmentDelivery(
+  input: AssignmentDeliveryInput
+): { notify: false } | { notify: true; method: ProviderNotificationMethod | undefined } {
+  const { task, recipient, hasExplicitPrefs, prefs, legacySettings, categoryNotifiedThisRun, taskLocationId } = input;
+  const uiCategory = getUiTaskCategoryForCode(task.groupIdentifier?.value);
+
+  if (task.owner && hasExplicitPrefs) {
+    // Migrated staff route category task notifications through their V2 preferences.
+    if (uiCategory) {
+      const row = prefs?.taskCategories[uiCategory];
+      if (!row) return { notify: false };
+      // The category engine already told this person about this task this run — don't double-notify.
+      if (categoryNotifiedThisRun.has(categoryNotifiedKey(task.id ?? '', recipient.id ?? ''))) {
+        return { notify: false };
+      }
+      if (!rowMatchesFilters(row, taskLocationId, true)) return { notify: false };
+      return { notify: true, method: row.method };
+    }
+    // Uncategorized task: no V2 row to consult, so the legacy flag decides.
+    if (!legacySettings?.taskNotificationsEnabled) return { notify: false };
+    return { notify: true, method: legacySettings.method };
+  }
+
+  // Non-migrated staff keep legacy behavior, except in a category with its own assignee-only default.
+  if (task.owner && uiCategory && taskCategoryHasDefaultRow(uiCategory)) {
+    const row = prefs?.taskCategories[uiCategory];
+    if (!row || !rowMatchesFilters(row, taskLocationId, true)) return { notify: false };
+    return { notify: true, method: row.method };
+  }
+  if (!legacySettings?.taskNotificationsEnabled) return { notify: false };
+  return { notify: true, method: legacySettings.method };
+}
+
+export interface TelemedNotificationGateOptions {
+  /** Additional tags that mean "already notified" (e.g. the legacy booking marker from older deploys). */
+  alsoSkipIfTagged?: { system: string; code: string }[];
+  /** Default true; the waiting-room path passes false (see call site). */
+  requireLocationState?: boolean;
+}
+
+/** Idempotency + data-sanity gate for the telemed appointment notifications (booking / waiting-room). */
+export function shouldEmitTelemedNotification(
+  appointment: Appointment,
+  location: Location | undefined,
+  tag: { system: string; code: string },
+  opts?: TelemedNotificationGateOptions
+): boolean {
+  const hasTag = (t: { system: string; code: string }): boolean =>
+    !!appointment.meta?.tag?.some((mt) => mt.system === t.system && mt.code === t.code);
+  if (hasTag(tag) || opts?.alsoSkipIfTagged?.some(hasTag)) return false;
+  if ((opts?.requireLocationState ?? true) && !location?.address?.state) return false;
+  return true;
 }
 
 const getTelemedEncounterAppointmentId = (encounterResource: Resource): string | undefined => {
   if (!(encounterResource.resourceType === 'Encounter' && getVideoRoomResourceExtension(encounterResource)))
     return undefined;
   const appointmentReference = (encounterResource as Encounter)?.appointment?.[0].reference || '';
-  const appointmentId = removePrefix('Appointment/', appointmentReference);
+  const appointmentId = getIdFromReference(appointmentReference, 'Appointment');
 
   return appointmentId;
 };

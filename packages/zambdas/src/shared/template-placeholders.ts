@@ -2,18 +2,14 @@ import Oystehr from '@oystehr/sdk';
 import { Appointment, Encounter, Location, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import Stripe from 'stripe';
-import {
-  BRANDING_CONFIG,
-  buildInvoicePlaceholders,
-  getFullName,
-  getSecret,
-  InvoicePlaceholderInput,
-  LOCATION_REVIEW_LINK_EXTENSION_URL,
-  replaceTemplateVariablesHandlebars,
-  Secrets,
-  SecretsKeys,
-} from 'utils';
-import { getStripeClient } from './stripeIntegration';
+import { LOCATION_REVIEW_LINK_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { getFullName } from 'utils/lib/fhir/patient';
+import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
+import { buildInvoicePlaceholders, InvoicePlaceholderInput } from 'utils/lib/helpers/rcm/invoice-config';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { checkForStripeCustomerDeletedError } from 'utils/lib/types/errors';
+import { getStripeClient, STRIPE_METADATA_KEYS } from './stripeIntegration';
 
 // ---------------------------------------------------------------------------
 // Shared template placeholder resolution
@@ -32,6 +28,8 @@ export interface ResolveTemplatePlaceholdersParams {
   patient: Patient;
   /** FHIR Encounter reference, e.g. "Encounter/123". Used to look up visit date, location, and Stripe invoice. */
   encounterRef?: string;
+  /** Connected Stripe account the encounter's invoice lives on; platform account when undefined. */
+  stripeAccount?: string;
   oystehr: Oystehr;
   secrets: Secrets | null;
   /**
@@ -39,6 +37,8 @@ export interface ResolveTemplatePlaceholdersParams {
    * Any field provided here will skip the corresponding remote lookup.
    */
   overrides?: Partial<OutreachPlaceholderInput>;
+  /** Skip the Stripe lookup. A search by visit could return another invoice of the same visit. */
+  skipStripeLookup?: boolean;
 }
 
 /**
@@ -52,7 +52,7 @@ export interface ResolveTemplatePlaceholdersParams {
 export async function resolveTemplatePlaceholders(
   params: ResolveTemplatePlaceholdersParams
 ): Promise<OutreachPlaceholderInput> {
-  const { patient, encounterRef, oystehr, secrets, overrides } = params;
+  const { patient, encounterRef, stripeAccount, oystehr, secrets, overrides, skipStripeLookup } = params;
 
   const input: OutreachPlaceholderInput = {
     patientFullName: overrides?.patientFullName ?? getFullName(patient),
@@ -97,10 +97,10 @@ export async function resolveTemplatePlaceholders(
   }
 
   // Resolve Stripe invoice for amount, due date, invoice link (skip if all already provided)
-  if (encounterId && (!input.amountCents || !input.dueDate || !input.invoiceLink)) {
+  if (!skipStripeLookup && encounterId && (!input.amountCents || !input.dueDate || !input.invoiceLink)) {
     try {
       const stripe = getStripeClient(secrets);
-      const stripeInvoice = await findStripeInvoiceByEncounterId(stripe, encounterId, ['open', 'paid']);
+      const stripeInvoice = await findStripeInvoiceByEncounterId(stripe, encounterId, stripeAccount);
       if (stripeInvoice) {
         if (!input.amountCents) {
           input.amountCents = stripeInvoice.amount_due;
@@ -150,35 +150,22 @@ export async function resolveAndFillTemplate(
 
 /**
  * Find a Stripe invoice by the `oystehr_encounter_id` metadata field.
- * By default searches open invoices; pass additional statuses to broaden.
- * Paginates through all results using Stripe's cursor-based pagination.
  */
 export async function findStripeInvoiceByEncounterId(
   stripe: Stripe,
   encounterId: string,
-  statuses: Stripe.InvoiceListParams['status'][] = ['open']
+  stripeAccount?: string
 ): Promise<Stripe.Invoice | undefined> {
-  // Stripe doesn't support metadata search directly on invoices.list,
-  // so we search invoices by status and filter by metadata.
-  for (const status of statuses) {
-    let startingAfter: string | undefined;
-    let hasMore = true;
-
-    while (hasMore) {
-      const params: Stripe.InvoiceListParams = { status, limit: 100 };
-      if (startingAfter) {
-        params.starting_after = startingAfter;
-      }
-
-      const response = await stripe.invoices.list(params);
-      const match = response.data.find((inv) => inv.metadata?.oystehr_encounter_id === encounterId);
-      if (match) return match;
-
-      hasMore = response.has_more;
-      if (response.data.length > 0) {
-        startingAfter = response.data[response.data.length - 1].id;
-      }
-    }
+  try {
+    const invoices = await stripe.invoices.search(
+      {
+        query: `metadata['${STRIPE_METADATA_KEYS.encounterId}']:"${encounterId}"`,
+      },
+      { stripeAccount }
+    );
+    return invoices.data.find((invoice) => invoice.metadata?.[STRIPE_METADATA_KEYS.encounterId] === encounterId);
+  } catch (error) {
+    console.error('Error fetching payment intents or payment methods for encounter:', error);
+    throw checkForStripeCustomerDeletedError(error);
   }
-  return undefined;
 }

@@ -1,25 +1,29 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
+  Button,
   Checkbox,
   FormControlLabel,
   FormHelperText,
   FormLabel,
-  Grid,
+  GridLegacy as Grid,
   lighten,
   TextField,
   Theme,
   Typography,
   useTheme,
 } from '@mui/material';
-import { OystehrSdkError } from '@oystehr/sdk/dist/cjs/errors';
+import type Oystehr from '@oystehr/sdk';
 import { PropsWithChildren, ReactElement, ReactNode } from 'react';
 import { Controller, FormProvider, useForm } from 'react-hook-form';
-import { AdminInHouseLabItemDefinition, APIError } from 'utils';
-import { AdminInHouseLabItemDefinitionSchema } from 'utils';
+import { AdminInHouseLabItemDefinitionSchema } from 'utils/lib/types/data/in-house/in-house.schema';
+import { AdminInHouseLabItemDefinition } from 'utils/lib/types/data/in-house/in-house.types';
+import { APIError } from 'utils/lib/types/errors';
 import CPTCodeList from './components/CPTCodeList';
+import LoincCodeField from './components/LoincCodeField';
 import TestComponentList from './components/TestComponentList';
+
+type OystehrSdkError = Oystehr.OystehrSdkError;
 
 export interface AdminInHouseLabFormProps {
   defaultValues: AdminInHouseLabItemDefinition;
@@ -139,14 +143,23 @@ export default function AdminInHouseLabform(props: AdminInHouseLabFormProps): Re
           <CPTCodeList theme={theme} />
         </SubSection>
 
+        <SubSection label="LOINC Codes" theme={theme}>
+          <LoincCodeField
+            name="loincCode"
+            id="test-loinc-code-input"
+            label="Test LOINC Code"
+            helperText="Code for the whole test or panel"
+          />
+        </SubSection>
+
         <SubSection label="Test Components" theme={theme}>
           <TestComponentList theme={theme} />
         </SubSection>
 
         <SubSection label={''} theme={theme}>
-          <LoadingButton type="submit" variant="contained" loading={isSubmitting} disabled={disableEdits}>
+          <Button type="submit" variant="contained" loading={isSubmitting} disabled={disableEdits}>
             {submitButtonText}
-          </LoadingButton>
+          </Button>
           {submitError && (
             <FormHelperText sx={{ color: theme.palette.error.main }}>{submitError.message}</FormHelperText>
           )}

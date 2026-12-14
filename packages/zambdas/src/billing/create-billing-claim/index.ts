@@ -1,73 +1,150 @@
-import Oystehr, { BatchInputPostRequest } from '@oystehr/sdk';
+import Oystehr, { BatchInputPostRequest, BatchInputRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { randomUUID } from 'crypto';
-import { Claim, Coverage, Location, Organization, Patient, Person, Practitioner, Resource } from 'fhir/r4b';
+import {
+  Claim,
+  Coverage,
+  FhirResource,
+  Location,
+  Organization,
+  Patient,
+  Person,
+  Practitioner,
+  ProvenanceAgent,
+  RelatedPerson,
+  Resource,
+} from 'fhir/r4b';
+import { getDefaultClaimSubmissionExtensions, setCoveragePlanType } from 'utils/lib/fhir/billing';
+import { getResourcesFromBatchInlineRequests } from 'utils/lib/fhir/helpers';
+import { getCandidPlanTypeCodeFromCoverage } from 'utils/lib/helpers/helpers';
+import { InternalError } from 'utils/lib/helpers/oystehrApi';
 import {
   CODE_SYSTEM_CLAIM_TYPE,
   CODE_SYSTEM_CMS_PLACE_OF_SERVICE,
-  CODE_SYSTEM_HCPCS,
+  CODE_SYSTEM_HL7_HCPCS,
   CODE_SYSTEM_ICD_10,
-  CODE_SYSTEM_OYSTEHR_RCM_CMS1500_PROCEDURE_MODIFIER,
-  CODE_SYSTEM_OYSTEHR_RCM_CMS1500_REFERRING_PROVIDER_TYPE,
+  CODE_SYSTEM_OYSTEHR_CLAIM_PROCEDURE_MODIFIER,
+  CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE,
   CODE_SYSTEM_PROCESS_PRIORITY,
-  FHIR_RESOURCE_NOT_FOUND,
-  getResourcesFromBatchInlineRequests,
-  InternalError,
-} from 'utils';
-import { checkOrCreateM2MClientToken, wrapHandler, ZambdaInput } from '../../shared';
+} from 'utils/lib/helpers/rcm/constants';
+import { CreateBillingClaimInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import {
-  applyNameOverrides,
+  ClaimStatusValues,
+  claimStatusValuesToTags,
+  withArStageInitialization,
+} from 'utils/lib/types/data/billing/claim-status';
+import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
+import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
+import { claimProvenanceRequest, recordedNow, resolveClaimActor } from '../provenance';
+import {
+  assertOrderingProvidersExist,
+  buildClaimItemDrugDetail,
+  buildDiagnosisSequence,
+  copyBillingPatientWithClinicalIds,
   createBillingClient,
   CURRENT_STATUS_TAG_SYSTEM,
+  deriveClaimBillablePeriod,
+  determineRulesEngineForClaim,
+  ensureClaimInsurance,
   findRef,
+  kickOffRulesEngine,
+  payerDisplay,
   prepareWorkingCopy,
+  resolvePayersByRef,
+  resourceDisplayName,
+  setClaimItemOrderingProviders,
 } from '../shared';
-import { CreateClaimParams, validateRequestParameters } from './validateRequestParameters';
 
-type BillingFhirResource = Patient | Coverage | Practitioner | Organization | Location;
+type CreateClaimParams = ValidatedZambdaInput<typeof CreateBillingClaimInputSchema>;
+
+type BillingFhirResource = Patient | Coverage | Practitioner | Organization | Location | RelatedPerson;
+
+// A claim's billing and rendering providers can each be a Practitioner or an Organization.
+type ClaimProvider = Practitioner | Organization;
 
 let m2mToken: string;
 const ZAMBDA_NAME = 'create-billing-claim';
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  const params = validateRequestParameters(input);
+  const params = validateWithSchema(CreateBillingClaimInputSchema, input);
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
+  const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
 
-  const response = await performEffect(oystehr, params);
+  const response = await performEffect(oystehr, params, agent);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
 interface OriginalResources {
   patient: Patient;
   coverage?: Coverage;
-  practitioner?: Practitioner;
+  coverageSubscriber?: RelatedPerson;
+  renderingProvider?: ClaimProvider;
   facility?: Location;
-  billingProvider?: Organization;
-  payor?: Organization;
+  billingProvider?: ClaimProvider;
 }
 
-async function performEffect(oystehr: Oystehr, params: CreateClaimParams): Promise<{ claimId: string }> {
+async function performEffect(
+  oystehr: Oystehr,
+  params: CreateClaimParams,
+  agent: ProvenanceAgent
+): Promise<{ claimId: string }> {
+  // before any working copies get created, so a bad ordering provider leaves nothing behind
+  await assertOrderingProvidersExist(
+    oystehr,
+    (params.serviceLines ?? []).map((line) => line.orderingProvider)
+  );
   const originals = await readOriginals(oystehr, params);
-  const copies = await createWorkingCopies(oystehr, originals, params);
+  const copies = await createWorkingCopies(oystehr, originals);
 
   if (copies.patient?.id) {
     await linkPatientCopyViaPerson(oystehr, params.patientId, copies.patient.id);
   }
 
-  const claim = buildClaim(copies, params);
-  const created = await oystehr.fhir.create<Claim>(claim);
+  // Resolve the payer's display up front so the claim's references (and therefore its history
+  // records) carry friendly names.
+  const payerRef = copies.coverage?.payor?.[0]?.reference;
+  const payerName = payerRef ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef)) : undefined;
+  const claim = buildClaim(copies, params, payerName);
 
-  return { claimId: created.id! };
+  // Create the claim and its creation Provenance atomically; the Provenance targets the claim's
+  // urn:uuid, which the transaction resolves to the real Claim reference.
+  const claimUrn = `urn:uuid:${randomUUID()}`;
+  const provenance = claimProvenanceRequest({
+    targetReference: claimUrn,
+    claimReference: claimUrn,
+    after: claim,
+    agent,
+    activity: 'create',
+    recorded: recordedNow(),
+  });
+  const requests: BatchInputRequest<FhirResource>[] = [
+    { method: 'POST', url: '/Claim', resource: claim, fullUrl: claimUrn },
+    ...(provenance ? [provenance as BatchInputRequest<FhirResource>] : []),
+  ];
+  const tx = await oystehr.fhir.transaction<FhirResource>({ requests });
+  const created = (tx.entry ?? []).map((e) => e.resource).find((r): r is Claim => r?.resourceType === 'Claim');
+  if (!created?.id) throw InternalError;
+
+  const engine = determineRulesEngineForClaim(created);
+  if (engine) await kickOffRulesEngine(oystehr, engine, created.id, agent.who, params.secrets);
+
+  return { claimId: created.id };
 }
 
 async function readOriginals(oystehr: Oystehr, params: CreateClaimParams): Promise<OriginalResources> {
+  const rp = params.renderingProvider;
+  const bp = params.billingProvider;
+
   const searches: string[] = [`/Patient?_id=${params.patientId}`];
-  if (params.coverageId) searches.push(`/Coverage?_id=${params.coverageId}&_include=Coverage:payor`);
-  if (params.practitionerId) searches.push(`/Practitioner?_id=${params.practitionerId}`);
+  if (params.coverageId) searches.push(`/Coverage?_id=${params.coverageId}&_include=Coverage:subscriber`);
+  if (rp) searches.push(`/${rp.type}?_id=${rp.id}`);
   if (params.facilityId) searches.push(`/Location?_id=${params.facilityId}`);
-  if (params.billingProviderId) searches.push(`/Organization?_id=${params.billingProviderId}`);
+  if (bp) searches.push(`/${bp.type}?_id=${bp.id}`);
 
   const resources = await getResourcesFromBatchInlineRequests(oystehr, searches);
 
@@ -75,70 +152,73 @@ async function readOriginals(oystehr: Oystehr, params: CreateClaimParams): Promi
   if (!patient) throw FHIR_RESOURCE_NOT_FOUND('Patient');
 
   const coverage = findRef<Coverage>(resources, params.coverageId ? `Coverage/${params.coverageId}` : undefined);
-  const practitioner = findRef<Practitioner>(
-    resources,
-    params.practitionerId ? `Practitioner/${params.practitionerId}` : undefined
-  );
+  const subscriberRef = coverage?.subscriber?.reference;
+  const coverageSubscriber = subscriberRef?.startsWith('RelatedPerson/')
+    ? findRef<RelatedPerson>(resources, subscriberRef)
+    : undefined;
+  const renderingProvider = findRef<ClaimProvider>(resources, rp ? `${rp.type}/${rp.id}` : undefined);
   const facility = findRef<Location>(resources, params.facilityId ? `Location/${params.facilityId}` : undefined);
-  const billingProvider = findRef<Organization>(
-    resources,
-    params.billingProviderId ? `Organization/${params.billingProviderId}` : undefined
-  );
-  // TODO: payor ref will move to external Oystehr payer URLs (#6603)
-  const payor = findRef<Organization>(resources, coverage?.payor?.[0]?.reference);
-
-  return { patient, coverage, practitioner, facility, billingProvider, payor };
+  const billingProvider = findRef<ClaimProvider>(resources, bp ? `${bp.type}/${bp.id}` : undefined);
+  return { patient, coverage, coverageSubscriber, renderingProvider, facility, billingProvider };
 }
 
-async function createWorkingCopies(
-  oystehr: Oystehr,
-  originals: OriginalResources,
-  params: CreateClaimParams
-): Promise<OriginalResources> {
+export async function createWorkingCopies(oystehr: Oystehr, originals: OriginalResources): Promise<OriginalResources> {
   const requests: BatchInputPostRequest<BillingFhirResource>[] = [];
   const order: string[] = [];
 
   const patientUrn = `urn:uuid:${randomUUID()}`;
-  let patientCopy = prepareWorkingCopy(originals.patient, originals.patient.id!);
-  patientCopy = applyPatientOverrides(patientCopy, params.patientOverrides);
+  const patientCopy = await copyBillingPatientWithClinicalIds({
+    oystehr,
+    patient: originals.patient,
+    workingCopy: true,
+  });
   requests.push({ method: 'POST', url: '/Patient', resource: patientCopy, fullUrl: patientUrn });
   order.push('patient');
 
-  if (originals.payor) {
-    const copy = prepareWorkingCopy(originals.payor, originals.payor.id!);
-    requests.push({ method: 'POST', url: '/Organization', resource: copy, fullUrl: `urn:uuid:${randomUUID()}` });
-    order.push('payor');
-  }
-
   if (originals.coverage) {
-    const copy = prepareWorkingCopy(originals.coverage, originals.coverage.id!);
-    if (params.coverageOverrides?.subscriberId) copy.subscriberId = params.coverageOverrides.subscriberId;
+    let copy = prepareWorkingCopy<Coverage>(originals.coverage, originals.coverage.id!);
+    const planTypeCode = getCandidPlanTypeCodeFromCoverage(originals.coverage);
+    if (planTypeCode) copy = setCoveragePlanType(copy, planTypeCode);
     copy.beneficiary = { reference: patientUrn };
-    copy.subscriber = { reference: patientUrn };
-    // TODO: payor ref will move to external Oystehr payer URLs (#6603)
-    if (originals.payor) {
-      const payorUrn = requests.find((_, i) => order[i] === 'payor')!.fullUrl!;
-      copy.payor = [{ reference: payorUrn }];
+    // Mirror the encounter path: copy the subscriber RelatedPerson so the policy holder is preserved on
+    // the working copy. Self coverages have no separate subscriber and stay pointed at the patient.
+    if (originals.coverageSubscriber) {
+      const subscriberCopy = prepareWorkingCopy<RelatedPerson>(
+        originals.coverageSubscriber,
+        originals.coverageSubscriber.id!
+      );
+      const subscriberUrn = `urn:uuid:${randomUUID()}`;
+      subscriberCopy.patient = { reference: patientUrn };
+      requests.push({ method: 'POST', url: '/RelatedPerson', resource: subscriberCopy, fullUrl: subscriberUrn });
+      order.push('coverageSubscriber');
+      copy.subscriber = { reference: subscriberUrn };
+    } else {
+      copy.subscriber = { reference: patientUrn };
     }
+    // payor is an Oystehr payer list URL kept from the original coverage
     requests.push({ method: 'POST', url: '/Coverage', resource: copy });
     order.push('coverage');
   }
 
-  if (originals.practitioner) {
-    let copy = prepareWorkingCopy(originals.practitioner, originals.practitioner.id!);
-    copy = applyPractitionerOverrides(copy, params.practitionerOverrides);
-    requests.push({ method: 'POST', url: '/Practitioner', resource: copy });
-    order.push('practitioner');
+  if (originals.renderingProvider) {
+    const copy = prepareWorkingCopy<Practitioner | Organization>(
+      originals.renderingProvider,
+      originals.renderingProvider.id
+    );
+    requests.push({ method: 'POST', url: `/${copy.resourceType}`, resource: copy });
+    order.push('renderingProvider');
   }
   if (originals.facility) {
-    const copy = prepareWorkingCopy(originals.facility, originals.facility.id!);
-    if (params.facilityOverrides?.name) copy.name = params.facilityOverrides.name;
+    const copy = prepareWorkingCopy<Location>(originals.facility, originals.facility.id!);
     requests.push({ method: 'POST', url: '/Location', resource: copy });
     order.push('facility');
   }
   if (originals.billingProvider) {
-    const copy = prepareWorkingCopy(originals.billingProvider, originals.billingProvider.id!);
-    requests.push({ method: 'POST', url: '/Organization', resource: copy });
+    const copy = prepareWorkingCopy<Practitioner | Organization>(
+      originals.billingProvider,
+      originals.billingProvider.id
+    );
+    requests.push({ method: 'POST', url: `/${copy.resourceType}`, resource: copy });
     order.push('billingProvider');
   }
 
@@ -157,85 +237,101 @@ async function createWorkingCopies(
   return { patient: originals.patient, ...copies } as OriginalResources;
 }
 
-function applyPatientOverrides(patient: Patient, overrides?: CreateClaimParams['patientOverrides']): Patient {
-  if (!overrides) return patient;
-  let p = applyNameOverrides(patient, overrides);
-  if (overrides.dob !== undefined) p = { ...p, birthDate: overrides.dob };
-  if (overrides.gender !== undefined) p = { ...p, gender: overrides.gender as Patient['gender'] };
-  return p;
-}
+function buildClaim(copies: OriginalResources, params: CreateClaimParams, payerName?: string): Claim {
+  const serviceDate = params.serviceLines?.[0]?.serviceDate ?? new Date().toISOString().slice(0, 10);
 
-function applyPractitionerOverrides(
-  pract: Practitioner,
-  overrides?: CreateClaimParams['practitionerOverrides']
-): Practitioner {
-  if (!overrides) return pract;
-  const p = applyNameOverrides(pract, overrides);
-  if (overrides.npi !== undefined) {
-    const npiIdent = p.identifier?.find((id) => id.type?.coding?.some((c) => c.code === 'NPI'));
-    if (npiIdent) npiIdent.value = overrides.npi;
-  }
-  return p;
-}
-
-function buildClaim(copies: OriginalResources, params: CreateClaimParams): Claim {
-  const now = new Date().toISOString().slice(0, 10);
+  // Status indicators chosen at creation, with the AR stage's progress status auto-initialized.
+  const statusTags = claimStatusValuesToTags(
+    withArStageInitialization((params.statuses ?? {}) as Partial<ClaimStatusValues>)
+  );
 
   const claim: Claim = {
     resourceType: 'Claim',
     status: 'draft',
-    meta: { tag: [{ system: CURRENT_STATUS_TAG_SYSTEM, code: 'open' }] },
+    meta: { tag: [{ system: CURRENT_STATUS_TAG_SYSTEM, code: 'open' }, ...statusTags] },
     type: { coding: [{ system: CODE_SYSTEM_CLAIM_TYPE, code: 'professional' }] },
     use: 'claim',
-    created: now,
+    created: serviceDate,
     patient: { reference: `Patient/${copies.patient.id}` },
     provider: copies.billingProvider?.id
-      ? { reference: `Organization/${copies.billingProvider.id}` }
+      ? {
+          reference: `${copies.billingProvider.resourceType}/${copies.billingProvider.id}`,
+          display: resourceDisplayName(copies.billingProvider),
+        }
       : { display: 'Unknown' },
     priority: { coding: [{ system: CODE_SYSTEM_PROCESS_PRIORITY, code: 'normal' }] },
+    // Constant RCM attributes the Oystehr "Submit Claim" endpoint requires; other extensions layer on top.
+    extension: getDefaultClaimSubmissionExtensions(),
     insurance: [],
     diagnosis: [],
     item: [],
   };
 
-  if (copies.payor?.id) claim.insurer = { reference: `Organization/${copies.payor.id}` };
-  if (copies.facility?.id) claim.facility = { reference: `Location/${copies.facility.id}` };
-  if (copies.coverage?.id) {
-    claim.insurance = [{ sequence: 1, focal: true, coverage: { reference: `Coverage/${copies.coverage.id}` } }];
+  // A purely self-pay claim has no coverage; ensureClaimInsurance inserts the no-coverage stub so the
+  // Claim stays valid (insurance is 1..*). Only set insurer when there's a real coverage to bill.
+  const realInsurance = copies.coverage?.id
+    ? [{ sequence: 1, focal: true, coverage: { reference: `Coverage/${copies.coverage.id}`, display: payerName } }]
+    : [];
+  claim.insurance = ensureClaimInsurance(realInsurance);
+  const payerRef = copies.coverage?.payor?.[0]?.reference;
+  if (payerRef && copies.coverage?.id) claim.insurer = { reference: payerRef, display: payerName };
+  if (copies.facility?.id) {
+    claim.facility = { reference: `Location/${copies.facility.id}`, display: resourceDisplayName(copies.facility) };
   }
 
-  if (copies.practitioner?.id) {
+  if (copies.renderingProvider?.id) {
     claim.careTeam = [
       {
         sequence: 1,
-        provider: { reference: `Practitioner/${copies.practitioner.id}` },
+        provider: {
+          reference: `${copies.renderingProvider.resourceType}/${copies.renderingProvider.id}`,
+          display: resourceDisplayName(copies.renderingProvider),
+        },
         role: {
-          coding: [{ system: CODE_SYSTEM_OYSTEHR_RCM_CMS1500_REFERRING_PROVIDER_TYPE, code: '82' }],
+          coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code: '82' }],
+        },
+      },
+      {
+        sequence: 2,
+        provider: {
+          reference: `${copies.renderingProvider.resourceType}/${copies.renderingProvider.id}`,
+          display: resourceDisplayName(copies.renderingProvider),
+        },
+        role: {
+          coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code: '71' }],
         },
       },
     ];
   }
 
   if (params.diagnoses?.length) {
-    claim.diagnosis = params.diagnoses.map((dx, i) => ({
-      sequence: i + 1,
-      diagnosisCodeableConcept: {
-        coding: [{ system: CODE_SYSTEM_ICD_10, code: dx.code, display: dx.display }],
-      },
-    }));
+    const uniqueDiagnoses = new Set<string>();
+    claim.diagnosis = params.diagnoses
+      .filter((dx) => {
+        if (uniqueDiagnoses.has(dx.code)) return false;
+        uniqueDiagnoses.add(dx.code);
+        return true;
+      })
+      .map((dx, i) => ({
+        sequence: i + 1,
+        diagnosisCodeableConcept: {
+          coding: [{ system: CODE_SYSTEM_ICD_10, code: dx.code, display: dx.display }],
+        },
+      }));
   }
 
   if (params.serviceLines?.length) {
+    const diagnosisCount = claim.diagnosis?.length ?? 0;
     claim.item = params.serviceLines.map((line, i) => ({
       sequence: i + 1,
-      careTeamSequence: copies.practitioner ? [1] : undefined,
-      diagnosisSequence: params.diagnoses?.length ? [1] : undefined,
+      careTeamSequence: copies.renderingProvider ? [1] : undefined,
+      diagnosisSequence: buildDiagnosisSequence(line.diagnosisPointers, diagnosisCount),
       productOrService: {
-        coding: [{ system: CODE_SYSTEM_HCPCS, code: line.cptCode }],
+        coding: [{ system: CODE_SYSTEM_HL7_HCPCS, code: line.cptCode }],
       },
       modifier: line.modifiers?.length
         ? line.modifiers.map((m) => ({
-            coding: [{ system: CODE_SYSTEM_OYSTEHR_RCM_CMS1500_PROCEDURE_MODIFIER, code: m }],
+            coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_PROCEDURE_MODIFIER, code: m }],
           }))
         : undefined,
       servicedPeriod: { start: line.serviceDate },
@@ -244,9 +340,16 @@ function buildClaim(copies: OriginalResources, params: CreateClaimParams): Claim
         : undefined,
       net: { value: line.charges, currency: 'USD' },
       quantity: { value: line.units, unit: 'UN' },
+      detail: buildClaimItemDrugDetail(line.drug),
     }));
+    setClaimItemOrderingProviders(
+      claim,
+      params.serviceLines.map((line) => line.orderingProvider)
+    );
     claim.total = { value: params.serviceLines.reduce((sum, l) => sum + l.charges, 0), currency: 'USD' };
   }
+
+  claim.billablePeriod = deriveClaimBillablePeriod(claim.item);
 
   return claim;
 }

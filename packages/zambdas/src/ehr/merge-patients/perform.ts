@@ -1,4 +1,4 @@
-import Oystehr, { BatchInputPutRequest } from '@oystehr/sdk';
+import Oystehr, { BatchInputGetRequest, BatchInputPutRequest } from '@oystehr/sdk';
 import {
   Account,
   Appointment,
@@ -19,21 +19,27 @@ import {
 import { DateTime } from 'luxon';
 import {
   AUDIT_EVENT_OUTCOME_CODE,
-  ChartDataRequestedFields,
-  createUserResourcesForPatient,
-  flattenQuestionnaireAnswers,
-  getCoding,
-  PATIENT_RECORD_QUESTIONNAIRE,
+  PARTICIPATION_CODE_SYSTEM,
   PRIVATE_EXTENSION_BASE_URL,
-  Secrets,
-} from 'utils';
-import { getStripeClient } from '../../shared';
-import { getChartData } from '../get-chart-data';
+} from 'utils/lib/fhir/constants';
+import { isEmergencyContactRelatedPerson } from 'utils/lib/fhir/emergency-contact';
+import { getCoding } from 'utils/lib/fhir/helpers';
+import { PATIENT_FOLDERS_CODE } from 'utils/lib/fhir/list';
+import { createUserResourcesForPatient } from 'utils/lib/fhir/patient';
+import { PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
+import { Secrets } from 'utils/lib/secrets';
+import { IN_PERSON_NOTE_ID } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { flattenQuestionnaireAnswers } from 'utils/lib/types/data/paperwork/paperwork.types';
+import { encounterScopedSearch, patientScopedSearch } from '../../shared/chart-data/search-requests';
+import { fetchChartResources } from '../../shared/chart-sections/fetch';
+import { getStripeClient } from '../../shared/stripeIntegration';
 import {
   accountMatchesType,
+  coveragesAreSame,
   createMasterRecordPatchOperations,
   createUpdatePharmacyPatchOps,
   getAccountAndCoverageResourcesForPatient,
+  isAttorneyRelatedPerson,
   updatePatientAccountFromQuestionnaire,
   updateStripeCustomer,
 } from '../shared/harvest';
@@ -46,30 +52,41 @@ export interface PerformMergeInput {
   secrets: Secrets | null;
 }
 
-const CONDITIONAL_CHART_DATA_FIELDS: ChartDataRequestedFields = {
-  chiefComplaint: { _tag: 'chief-complaint' },
-  historyOfPresentIllness: { _tag: 'history-of-present-illness' },
-  mechanismOfInjury: { _tag: 'mechanism-of-injury' },
-  ros: { _tag: 'ros' },
-  accident: {},
-  surgicalHistoryNote: { _tag: 'surgical-history-note' },
-  medications: {},
-  inhouseMedications: {},
-  prescribedMedications: {},
-  disposition: {},
-  procedures: {},
-  medicalDecision: { _tag: 'medical-decision' },
-  episodeOfCare: {},
-  notes: { _count: 10000 },
-  observations: {},
-  vitalsObservations: { _search_by: 'encounter' },
-  birthHistory: {},
-  externalLabResults: {},
-  inHouseLabResults: {},
-  reasonForVisit: {},
-  patientInfoConfirmed: {},
-  addendumNote: {},
-};
+/**
+ * Every chart resource of an encounter that a merge has to re-point at the surviving patient: the
+ * patient-level history (conditions, allergies, procedures, medication statements, hospitalizations, birth
+ * history, provider notes) and everything documented on the visit (observations, communications, documents,
+ * service requests, DME orders, prescriptions, the medical decision). The Encounter itself is not in this list:
+ * the merge re-points it in its own request, and a FHIR transaction refuses two updates of one resource.
+ */
+const chartResourceSearches = (encounterId: string): BatchInputGetRequest[] => [
+  patientScopedSearch('AllergyIntolerance', encounterId),
+  patientScopedSearch('Condition', encounterId),
+  patientScopedSearch('Procedure', encounterId),
+  patientScopedSearch('MedicationStatement', encounterId, {
+    _tag: 'current-medication,prescribed-medication,in-house-medication',
+  }),
+  patientScopedSearch('EpisodeOfCare', encounterId),
+  patientScopedSearch('Observation', encounterId, { _tag: `${PRIVATE_EXTENSION_BASE_URL}/birth-history|` }),
+  patientScopedSearch('Communication', encounterId, { _tag: IN_PERSON_NOTE_ID }),
+  encounterScopedSearch('Observation', encounterId),
+  encounterScopedSearch('Communication', encounterId),
+  encounterScopedSearch('DocumentReference', encounterId),
+  encounterScopedSearch('ServiceRequest', encounterId),
+  { method: 'GET', url: `/DeviceRequest?encounter=Encounter/${encounterId}` },
+  encounterScopedSearch('MedicationRequest', encounterId),
+  encounterScopedSearch('ClinicalImpression', encounterId),
+];
+
+async function collectEncounterChartResources(oystehr: Oystehr, encounterId: string): Promise<FhirResource[]> {
+  const { byOwner } = await fetchChartResources(
+    oystehr,
+    encounterId,
+    chartResourceSearches(encounterId).map((request) => ({ owner: 'chart' as const, request })),
+    ['chart']
+  );
+  return byOwner.chart;
+}
 
 function patchPatientRef(resource: Resource, oldPatientId: string, newPatientRef: string): string[] {
   const updated: string[] = [];
@@ -141,13 +158,7 @@ async function collectEncounterResources(
   newPatientRef: string,
   processedIds: Set<string>
 ): Promise<FhirResource[]> {
-  const { chartResources: defaultResources } = await getChartData(oystehr, m2mToken, encounterId);
-  const { chartResources: conditionalResources } = await getChartData(
-    oystehr,
-    m2mToken,
-    encounterId,
-    CONDITIONAL_CHART_DATA_FIELDS
-  );
+  const chartResources = await collectEncounterChartResources(oystehr, encounterId);
 
   const immunizationResources = (
     await oystehr.fhir.search<MedicationAdministration>({
@@ -170,12 +181,7 @@ async function collectEncounterResources(
   ).unbundle();
 
   const resourceMap = new Map<string, Resource>();
-  for (const r of [
-    ...defaultResources,
-    ...conditionalResources,
-    ...immunizationResources,
-    ...medicationOrderResources,
-  ]) {
+  for (const r of [...chartResources, ...immunizationResources, ...medicationOrderResources]) {
     if (r.id) resourceMap.set(`${r.resourceType}/${r.id}`, r);
   }
 
@@ -448,7 +454,7 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
         resourceType: 'List',
         params: [
           { name: 'subject', value: oldPatientRef },
-          { name: 'code', value: 'patient-docs-folder' },
+          { name: 'code', value: PATIENT_FOLDERS_CODE },
           { name: '_count', value: '100' },
         ],
       })
@@ -458,7 +464,7 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
         resourceType: 'List',
         params: [
           { name: 'subject', value: newPatientRef },
-          { name: 'code', value: 'patient-docs-folder' },
+          { name: 'code', value: PATIENT_FOLDERS_CODE },
           { name: '_count', value: '100' },
         ],
       })
@@ -501,21 +507,47 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
     requests.push({ method: 'PUT', url: `/List/${listId}`, resource: list as FhirResource });
   }
 
-  const relatedPersons = (
-    await oystehr.fhir.search<RelatedPerson>({
-      resourceType: 'RelatedPerson',
-      params: [
-        { name: 'patient', value: oldPatientRef },
-        { name: '_count', value: '1000' },
-      ],
-    })
-  ).unbundle();
-  const nonUserRelatedPersons = relatedPersons.filter(
-    (rp) =>
-      getCoding(rp.relationship, `${PRIVATE_EXTENSION_BASE_URL}/relationship`)?.code !== 'user-relatedperson' &&
-      rp.id &&
-      !processedIds.has(`RelatedPerson/${rp.id}`)
+  const [relatedPersons, mainRelatedPersons] = await Promise.all(
+    [oldPatientRef, newPatientRef].map(async (patientRef) =>
+      (
+        await oystehr.fhir.search<RelatedPerson>({
+          resourceType: 'RelatedPerson',
+          params: [
+            { name: 'patient', value: patientRef },
+            { name: '_count', value: '1000' },
+          ],
+        })
+      ).unbundle()
+    )
   );
+  // The main patient keeps at most one emergency contact and one attorney (readers take the first found):
+  // the other patient's moves only when Step 1 left the main patient without one.
+  let mainHasEmergencyContact = mainRelatedPersons.some(isEmergencyContactRelatedPerson);
+  let mainHasAttorney = mainRelatedPersons.some(isAttorneyRelatedPerson);
+  const nonUserRelatedPersons = relatedPersons.filter((rp) => {
+    if (
+      getCoding(rp.relationship, `${PRIVATE_EXTENSION_BASE_URL}/relationship`)?.code === 'user-relatedperson' ||
+      !rp.id ||
+      processedIds.has(`RelatedPerson/${rp.id}`)
+    ) {
+      return false;
+    }
+    if (isEmergencyContactRelatedPerson(rp)) {
+      if (mainHasEmergencyContact) {
+        console.log(`  Left emergency contact RelatedPerson/${rp.id} on ${oldPatientRef}: main patient has one`);
+        return false;
+      }
+      mainHasEmergencyContact = true;
+    }
+    if (isAttorneyRelatedPerson(rp)) {
+      if (mainHasAttorney) {
+        console.log(`  Left attorney RelatedPerson/${rp.id} on ${oldPatientRef}: main patient has one`);
+        return false;
+      }
+      mainHasAttorney = true;
+    }
+    return true;
+  });
   for (const rp of nonUserRelatedPersons) {
     processedIds.add(`RelatedPerson/${rp.id}`);
     rp.patient = { reference: newPatientRef };
@@ -530,6 +562,7 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
     { resourceType: 'Observation' as const, searchParam: 'subject' },
     { resourceType: 'Communication' as const, searchParam: 'subject' },
     { resourceType: 'ServiceRequest' as const, searchParam: 'subject' },
+    { resourceType: 'DeviceRequest' as const, searchParam: 'subject' },
     { resourceType: 'MedicationRequest' as const, searchParam: 'subject' },
     { resourceType: 'ClinicalImpression' as const, searchParam: 'subject' },
     { resourceType: 'EpisodeOfCare' as const, searchParam: 'patient' },
@@ -586,152 +619,41 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
       .then((r) => r.unbundle()),
   ]);
 
-  const isActive = (a: Account): boolean => a.status === 'active';
-  const mainActiveAccounts = mainPatientAccountsRaw.filter(isActive);
-
-  const accountIdRedirects = new Map<string, string>();
-  const mainAccountUpdates = new Map<string, Account>();
-
-  const dedupedRefs = <T extends { reference?: string } | undefined>(items: T[] | undefined): Set<string> =>
-    new Set((items ?? []).map((i) => (i as any)?.reference).filter((s): s is string => !!s));
-
-  const consolidateCoverages = (
-    main: Account['coverage'] = [],
-    other: Account['coverage'] = []
-  ): Account['coverage'] => {
-    const seen = dedupedRefs((main ?? []).map((c) => c.coverage));
-    const merged = [...(main ?? [])];
-    for (const c of other ?? []) {
-      if (c.coverage?.reference && !seen.has(c.coverage.reference)) {
-        merged.push(c);
-        seen.add(c.coverage.reference);
-      }
-    }
-    return merged;
-  };
-
-  const consolidateGuarantors = (
-    mainAccount: Account,
-    other: Account
-  ): { guarantor: Account['guarantor']; contained: Account['contained'] } => {
-    const mainGuarantor = mainAccount.guarantor ?? [];
-    const mainContained = mainAccount.contained ?? [];
-
-    if (mainGuarantor.length > 0) {
-      return { guarantor: mainGuarantor, contained: mainContained };
-    }
-
-    const containedIds = new Set((mainContained ?? []).map((c) => c.id).filter((id): id is string => !!id));
-    const newGuarantor: NonNullable<Account['guarantor']> = [];
-    const newContained = [...(mainContained ?? [])];
-
-    for (const g of other.guarantor ?? []) {
-      const ref = g.party?.reference;
-      if (!ref) continue;
-      if (ref.startsWith('#')) {
-        const sourceId = ref.substring(1);
-        const source = (other.contained ?? []).find((c) => c.id === sourceId);
-        if (!source) continue;
-        let uniqueId = sourceId;
-        let suffix = 1;
-        while (containedIds.has(uniqueId)) {
-          uniqueId = `${sourceId}-${suffix++}`;
-        }
-        containedIds.add(uniqueId);
-        newContained.push({ ...source, id: uniqueId });
-        newGuarantor.push({ ...g, party: { ...g.party!, reference: `#${uniqueId}` } });
-      } else {
-        const repointed = ref === oldPatientRef ? { ...g, party: { ...g.party!, reference: newPatientRef } } : g;
-        newGuarantor.push(repointed);
-      }
-    }
-    return { guarantor: newGuarantor, contained: newContained };
-  };
-
-  for (const oldAccount of oldPatientAccountsRaw) {
-    if (!oldAccount.id || processedIds.has(`Account/${oldAccount.id}`)) continue;
-    processedIds.add(`Account/${oldAccount.id}`);
-
-    const mainMatch = isActive(oldAccount)
-      ? mainActiveAccounts.find(
-          (m) => m.id !== oldAccount.id && oldAccount.type && accountMatchesType(m, oldAccount.type)
-        )
-      : undefined;
-
-    if (mainMatch?.id) {
-      const working = mainAccountUpdates.get(mainMatch.id) ?? { ...mainMatch };
-      working.coverage = consolidateCoverages(working.coverage, oldAccount.coverage);
-      const { guarantor, contained } = consolidateGuarantors(working, oldAccount);
-      working.guarantor = guarantor;
-      working.contained = contained;
-      mainAccountUpdates.set(mainMatch.id, working);
-
-      if (oldAccount.subject) {
-        for (const subj of oldAccount.subject) {
-          if (subj.reference === oldPatientRef) subj.reference = newPatientRef;
-        }
-      }
-      if (oldAccount.guarantor) {
-        for (const g of oldAccount.guarantor) {
-          if (g.party?.reference === oldPatientRef) g.party.reference = newPatientRef;
-        }
-      }
-      oldAccount.status = 'inactive';
-      accountIdRedirects.set(oldAccount.id, mainMatch.id);
-      requests.push({ method: 'PUT', url: `/Account/${oldAccount.id}`, resource: oldAccount as FhirResource });
-      console.log(`  Consolidated Account/${oldAccount.id} into Account/${mainMatch.id}`);
-    } else {
-      let changed = false;
-      if (oldAccount.subject) {
-        for (const subj of oldAccount.subject) {
-          if (subj.reference === oldPatientRef) {
-            subj.reference = newPatientRef;
-            changed = true;
-          }
-        }
-      }
-      if (oldAccount.guarantor) {
-        for (const g of oldAccount.guarantor) {
-          if (g.party?.reference === oldPatientRef) {
-            g.party.reference = newPatientRef;
-            changed = true;
-          }
-        }
-      }
-      if (changed) {
-        requests.push({ method: 'PUT', url: `/Account/${oldAccount.id}`, resource: oldAccount as FhirResource });
-      }
-    }
-  }
-
-  for (const [id, acct] of mainAccountUpdates) {
-    requests.push({ method: 'PUT', url: `/Account/${id}`, resource: acct as FhirResource });
-  }
-
-  const coverages = (
-    await oystehr.fhir.search<Coverage>({
-      resourceType: 'Coverage',
-      params: [
-        { name: 'patient', value: oldPatientRef },
-        { name: '_count', value: '100' },
-      ],
-    })
-  ).unbundle();
-  for (const coverage of coverages) {
-    if (!coverage.id || processedIds.has(`Coverage/${coverage.id}`)) continue;
-    processedIds.add(`Coverage/${coverage.id}`);
-    let changed = false;
-    if (coverage.beneficiary?.reference === oldPatientRef) {
-      coverage.beneficiary.reference = newPatientRef;
-      changed = true;
-    }
-    if (coverage.subscriber?.reference === oldPatientRef) {
-      coverage.subscriber!.reference = newPatientRef;
-      changed = true;
-    }
-    if (!changed) continue;
-    requests.push({ method: 'PUT', url: `/Coverage/${coverage.id}`, resource: coverage as FhirResource });
-  }
+  // Coverages of the merged-away patient that must not stay active on the main patient: duplicates of a main
+  // coverage, or ones competing for a slot (order) the main patient already fills. Main's coverages win, since
+  // Step 1 already applied the insurance the user picked in the merge UI.
+  const [oldPatientCoverages, mainPatientActiveCoverages] = await Promise.all([
+    oystehr.fhir
+      .search<Coverage>({
+        resourceType: 'Coverage',
+        params: [
+          { name: 'patient', value: oldPatientRef },
+          { name: '_count', value: '100' },
+        ],
+      })
+      .then((r) => r.unbundle()),
+    oystehr.fhir
+      .search<Coverage>({
+        resourceType: 'Coverage',
+        params: [
+          { name: 'patient', value: newPatientRef },
+          { name: 'status', value: 'active' },
+          { name: '_count', value: '100' },
+        ],
+      })
+      .then((r) => r.unbundle()),
+  ]);
+  const billingPlan = planBillingConsolidation({
+    oldPatientRef,
+    newPatientRef,
+    oldAccounts: oldPatientAccountsRaw,
+    mainAccounts: mainPatientAccountsRaw,
+    oldCoverages: oldPatientCoverages,
+    mainActiveCoverages: mainPatientActiveCoverages,
+    processedIds,
+  });
+  requests.push(...billingPlan.requests);
+  const accountIdRedirects = billingPlan.accountIdRedirects;
 
   const chargeItems = (
     await oystehr.fhir.search<ChargeItem>({
@@ -841,7 +763,7 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
         type: {
           coding: [
             {
-              system: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType',
+              system: PARTICIPATION_CODE_SYSTEM,
               code: 'AUT',
               display: 'author (originator)',
             },
@@ -919,3 +841,221 @@ export async function performMerge(input: PerformMergeInput, oystehr: Oystehr, m
     console.error(`Error: Step 7 failed to enumerate login phone numbers (non-fatal).`, 'message:', error?.message);
   }
 }
+
+export interface BillingConsolidationInput {
+  oldPatientRef: string;
+  newPatientRef: string;
+  oldAccounts: Account[];
+  mainAccounts: Account[];
+  oldCoverages: Coverage[];
+  mainActiveCoverages: Coverage[];
+  processedIds: Set<string>;
+}
+
+// Pure planning of the Account/Coverage part of a merge: moves the merged-away patient's billing resources to the
+// main patient, folds matching Accounts together and cancels coverages that must not stay active on main.
+export const planBillingConsolidation = ({
+  oldPatientRef,
+  newPatientRef,
+  oldAccounts,
+  mainAccounts,
+  oldCoverages,
+  mainActiveCoverages,
+  processedIds,
+}: BillingConsolidationInput): {
+  requests: BatchInputPutRequest<FhirResource>[];
+  accountIdRedirects: Map<string, string>;
+} => {
+  const requests: BatchInputPutRequest<FhirResource>[] = [];
+  const coverageIdsToCancel = getCoverageIdsToCancel(
+    oldCoverages,
+    mainActiveCoverages,
+    getCoverageSlots([...oldAccounts, ...mainAccounts])
+  );
+
+  const isActive = (a: Account): boolean => a.status === 'active';
+  const mainActiveAccounts = mainAccounts.filter(isActive);
+
+  const accountIdRedirects = new Map<string, string>();
+  const mainAccountUpdates = new Map<string, Account>();
+
+  const dedupedRefs = <T extends { reference?: string } | undefined>(items: T[] | undefined): Set<string> =>
+    new Set((items ?? []).map((i) => (i as any)?.reference).filter((s): s is string => !!s));
+
+  const consolidateCoverages = (
+    main: Account['coverage'] = [],
+    other: Account['coverage'] = []
+  ): Account['coverage'] => {
+    const seen = dedupedRefs((main ?? []).map((c) => c.coverage));
+    const merged = [...(main ?? [])];
+    for (const c of other ?? []) {
+      const coverageId = c.coverage?.reference?.replace('Coverage/', '');
+      if (coverageId && coverageIdsToCancel.has(coverageId)) continue;
+      if (c.coverage?.reference && !seen.has(c.coverage.reference)) {
+        merged.push(c);
+        seen.add(c.coverage.reference);
+      }
+    }
+    return merged;
+  };
+
+  const consolidateGuarantors = (
+    mainAccount: Account,
+    other: Account
+  ): { guarantor: Account['guarantor']; contained: Account['contained'] } => {
+    const mainGuarantor = mainAccount.guarantor ?? [];
+    const mainContained = mainAccount.contained ?? [];
+
+    if (mainGuarantor.length > 0) {
+      return { guarantor: mainGuarantor, contained: mainContained };
+    }
+
+    const containedIds = new Set((mainContained ?? []).map((c) => c.id).filter((id): id is string => !!id));
+    const newGuarantor: NonNullable<Account['guarantor']> = [];
+    const newContained = [...(mainContained ?? [])];
+
+    for (const g of other.guarantor ?? []) {
+      const ref = g.party?.reference;
+      if (!ref) continue;
+      if (ref.startsWith('#')) {
+        const sourceId = ref.substring(1);
+        const source = (other.contained ?? []).find((c) => c.id === sourceId);
+        if (!source) continue;
+        let uniqueId = sourceId;
+        let suffix = 1;
+        while (containedIds.has(uniqueId)) {
+          uniqueId = `${sourceId}-${suffix++}`;
+        }
+        containedIds.add(uniqueId);
+        newContained.push({ ...source, id: uniqueId });
+        newGuarantor.push({ ...g, party: { ...g.party!, reference: `#${uniqueId}` } });
+      } else {
+        const repointed = ref === oldPatientRef ? { ...g, party: { ...g.party!, reference: newPatientRef } } : g;
+        newGuarantor.push(repointed);
+      }
+    }
+    return { guarantor: newGuarantor, contained: newContained };
+  };
+
+  for (const oldAccount of oldAccounts) {
+    if (!oldAccount.id || processedIds.has(`Account/${oldAccount.id}`)) continue;
+    processedIds.add(`Account/${oldAccount.id}`);
+
+    const mainMatch = isActive(oldAccount)
+      ? mainActiveAccounts.find(
+          (m) => m.id !== oldAccount.id && oldAccount.type && accountMatchesType(m, oldAccount.type)
+        )
+      : undefined;
+
+    if (mainMatch?.id) {
+      const working = mainAccountUpdates.get(mainMatch.id) ?? { ...mainMatch };
+      working.coverage = consolidateCoverages(working.coverage, oldAccount.coverage);
+      const { guarantor, contained } = consolidateGuarantors(working, oldAccount);
+      working.guarantor = guarantor;
+      working.contained = contained;
+      mainAccountUpdates.set(mainMatch.id, working);
+
+      if (oldAccount.subject) {
+        for (const subj of oldAccount.subject) {
+          if (subj.reference === oldPatientRef) subj.reference = newPatientRef;
+        }
+      }
+      if (oldAccount.guarantor) {
+        for (const g of oldAccount.guarantor) {
+          if (g.party?.reference === oldPatientRef) g.party.reference = newPatientRef;
+        }
+      }
+      oldAccount.status = 'inactive';
+      accountIdRedirects.set(oldAccount.id, mainMatch.id);
+      requests.push({ method: 'PUT', url: `/Account/${oldAccount.id}`, resource: oldAccount as FhirResource });
+      console.log(`  Consolidated Account/${oldAccount.id} into Account/${mainMatch.id}`);
+    } else {
+      let changed = false;
+      if (oldAccount.subject) {
+        for (const subj of oldAccount.subject) {
+          if (subj.reference === oldPatientRef) {
+            subj.reference = newPatientRef;
+            changed = true;
+          }
+        }
+      }
+      if (oldAccount.guarantor) {
+        for (const g of oldAccount.guarantor) {
+          if (g.party?.reference === oldPatientRef) {
+            g.party.reference = newPatientRef;
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        requests.push({ method: 'PUT', url: `/Account/${oldAccount.id}`, resource: oldAccount as FhirResource });
+      }
+    }
+  }
+
+  for (const [id, acct] of mainAccountUpdates) {
+    requests.push({ method: 'PUT', url: `/Account/${id}`, resource: acct as FhirResource });
+  }
+
+  for (const coverage of oldCoverages) {
+    if (!coverage.id || processedIds.has(`Coverage/${coverage.id}`)) continue;
+    processedIds.add(`Coverage/${coverage.id}`);
+    let changed = false;
+    if (coverage.beneficiary?.reference === oldPatientRef) {
+      coverage.beneficiary.reference = newPatientRef;
+      changed = true;
+    }
+    if (coverage.subscriber?.reference === oldPatientRef) {
+      coverage.subscriber!.reference = newPatientRef;
+      changed = true;
+    }
+
+    if (coverageIdsToCancel.has(coverage.id) && coverage.status !== 'cancelled') {
+      // still move the coverage under the main patient, but mark it cancelled
+      coverage.status = 'cancelled';
+      changed = true;
+    }
+
+    if (!changed) continue;
+
+    requests.push({ method: 'PUT', url: `/Coverage/${coverage.id}`, resource: coverage as FhirResource });
+  }
+
+  return { requests, accountIdRedirects };
+};
+
+// Coverage.order is not populated; the primary/secondary slot lives in Account.coverage[].priority.
+// Priorities are only comparable within one Account type (billing and workers' comp both use priority 1), so
+// a slot is "<account type code>:<priority>". Inactive accounts are ignored: their retained coverage
+// references may carry outdated priorities.
+export const getCoverageSlots = (accounts: Account[]): Map<string, string> => {
+  const slots = new Map<string, string>();
+  for (const account of accounts) {
+    if (account.status !== 'active') continue;
+    const typeCode = account.type?.coding?.[0]?.code ?? '';
+    for (const entry of account.coverage ?? []) {
+      const id = entry.coverage?.reference?.replace('Coverage/', '');
+      if (id && entry.priority !== undefined && !slots.has(id)) slots.set(id, `${typeCode}:${entry.priority}`);
+    }
+  }
+  return slots;
+};
+
+export const getCoverageIdsToCancel = (
+  oldCoverages: Coverage[],
+  mainActiveCoverages: Coverage[],
+  slots: Map<string, string> = new Map()
+): Set<string> => {
+  const typeOf = (c: Coverage): string => {
+    const slot = c.id ? slots.get(c.id) : undefined;
+    return slot !== undefined ? slot.slice(0, slot.lastIndexOf(':')) : '';
+  };
+  const mainTypes = new Set(mainActiveCoverages.map(typeOf));
+  const ids = new Set<string>();
+  for (const coverage of oldCoverages) {
+    if (!coverage.id || coverage.status !== 'active') continue;
+    const isDuplicate = mainActiveCoverages.some((main) => coveragesAreSame(main, coverage));
+    if (isDuplicate || mainTypes.has(typeOf(coverage))) ids.add(coverage.id);
+  }
+  return ids;
+};

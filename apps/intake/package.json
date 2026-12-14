@@ -1,6 +1,6 @@
 {
   "name": "intake-ui",
-  "version": "1.35.10",
+  "version": "1.49.10",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,15 +17,21 @@
     "build:e2e": "ENV=e2e ROBOTS_FILE=lowers npm run build-skeleton",
     "build:e2e2": "ENV=e2e2 ROBOTS_FILE=lowers npm run build-skeleton",
     "build:e2e3": "ENV=e2e3 ROBOTS_FILE=lowers npm run build-skeleton",
+    "build:e2e5": "NODE_OPTIONS=${NODE_OPTIONS:---max-old-space-size=8192} ENV=e2e5 ROBOTS_FILE=lowers npm run build-skeleton",
+    "build:e2e4": "NODE_OPTIONS=${NODE_OPTIONS:---max-old-space-size=8192} ENV=e2e4 ROBOTS_FILE=lowers npm run build-skeleton",
     "build:development": "ENV=development ROBOTS_FILE=lowers npm run build-skeleton",
     "build:testing": "ENV=testing ROBOTS_FILE=lowers npm run build-skeleton",
     "build:staging": "ENV=staging ROBOTS_FILE=lowers npm run build-skeleton",
     "build:demo": "ENV=demo ROBOTS_FILE=lowers npm run build-skeleton",
     "build:production": "ENV=production ROBOTS_FILE=production npm run build-skeleton",
-    "build-skeleton": "tsc && VITE_APP_ENV=${ENV} VITE_APP_SHA=${GIT_HEAD:-$(git rev-parse --short HEAD)} VITE_APP_VERSION=$(node -pe 'require(\"./package.json\").version') vite build --mode ${ENV} && cp src/themes/ottehr/robots-${ROBOTS_FILE}.txt build/robots.txt",
+    "preview": "vite preview --port 3002",
+    "build-skeleton": "tsc && npm run build-bundle",
+    "build-bundle": "VITE_APP_ENV=${ENV} VITE_APP_SHA=${GIT_HEAD:-$(git rev-parse --short HEAD)} VITE_APP_VERSION=$(node -pe 'require(\"./package.json\").version') vite build --mode ${ENV} && cp src/themes/ottehr/robots-${ROBOTS_FILE:-lowers}.txt build/robots.txt",
     "unit-tests": "vitest --config ./vitest.config.ts",
     "component-tests": "vitest --config ./vitest.config.component-tests.ts",
     "test": "npm run unit-tests -- --watch=false && npm run component-tests -- --watch=false",
+    "test:unit:ci": "vitest run --config ./vitest.config.ts --passWithNoTests --reporter=dot --reporter=github-actions",
+    "test:component:ci": "vitest run --config ./vitest.config.component-tests.ts --passWithNoTests --reporter=dot --reporter=github-actions",
     "list-distributions": "aws cloudfront list-distributions --query 'DistributionList.Items[*].Id' --output text",
     "lint": "NODE_OPTIONS='--max-old-space-size=8192' eslint --ext .ts,.tsx,.js,.jsx --report-unused-disable-directives --max-warnings 0 .",
     "lint:fix": "NODE_OPTIONS='--max-old-space-size=8192' eslint --ext .ts,.tsx,.js,.jsx --report-unused-disable-directives --max-warnings 0 --fix .",
@@ -36,11 +42,11 @@
     "e2e:specs:legacy:in-person": "npm run e2e-skeleton -- --project=chromium ./tests/specs/in-person/ --ui",
     "e2e:specs:legacy:telemed": "npm run e2e-skeleton -- --project=chromium ./tests/specs/telemed/ --ui",
     "e2e:manual-login": "node ./auth.setup.js",
-    "e2e-skeleton": "env-cmd -f ./env/tests.${ENV}.json playwright test",
+    "e2e-skeleton": "cross-env NODE_OPTIONS='--preserve-symlinks --import tsx/esm' env-cmd -f ./env/tests.${ENV}.json npx playwright test",
     "setup-test-deps": "node setup-test-deps.js"
   },
   "engines": {
-    "node": ">=22.0.0",
+    "node": ">=22.13.0",
     "npm": ">=10.0.0"
   },
   "browserslist": {
@@ -56,13 +62,13 @@
     ]
   },
   "devDependencies": {
-    "@playwright/test": "^1.57.0",
+    "@playwright/test": "^1.61.0",
     "tsconfig": "*",
-    "vite-plugin-istanbul": "^6.0.2",
-    "vitest": "^3.0.4"
+    "vite-plugin-istanbul": "^9.0.1",
+    "vitest": "^4.1.11"
   },
   "dependencies": {
-    "@mui/icons-material": "^5.11.16",
+    "@mui/icons-material": "^7.3.11",
     "@stripe/react-stripe-js": "^3.0.0",
     "@stripe/stripe-js": "^3.5.0",
     "react-markdown": "^9.0.0",

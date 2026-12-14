@@ -1,21 +1,24 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
+import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
 import {
   CancelTerminalReaderActionInput,
   CancelTerminalReaderActionResponse,
-  getStripeAccountForAppointmentOrEncounter,
+} from 'utils/lib/types/api/patient-payment-types';
+import {
   INVALID_INPUT_ERROR,
-  isValidUUID,
+  isStripeTerminalReaderBusyError,
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
-} from 'utils';
-import {
-  createOystehrClient,
-  getAuth0Token,
-  getStripeClient,
-  lambdaResponse,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../../shared';
+  TERMINAL_READER_BUSY_ERROR,
+} from 'utils/lib/types/errors';
+import { isValidUUID } from 'utils/lib/validation/helper';
+import { getAuth0Token } from '../../../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../../../shared/helpers';
+import { lambdaResponse } from '../../../../shared/lambda';
+import { wrapHandler } from '../../../../shared/sentry';
+import { getStripeClient } from '../../../../shared/stripeIntegration';
+import { ZambdaInput } from '../../../../shared/types/common';
+import { safeJsonParse } from '../../../../shared/validation';
 
 const ZAMBDA_NAME = 'patient-payments-terminal-cancel-reader-action';
 
@@ -28,7 +31,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     oystehrM2MClientToken = await getAuth0Token(input.secrets);
   }
 
-  const oystehrClient = createOystehrClient(oystehrM2MClientToken, input.secrets);
+  const oystehrClient = createClinicalOystehrClient(oystehrM2MClientToken, input.secrets);
   const stripeAccount = await getStripeAccountForAppointmentOrEncounter(
     { encounterId: validatedParameters.encounterId },
     oystehrClient
@@ -36,9 +39,16 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   const stripeClient = getStripeClient(input.secrets);
 
-  await stripeClient.terminal.readers.cancelAction(validatedParameters.readerId, {
-    stripeAccount,
-  });
+  try {
+    await stripeClient.terminal.readers.cancelAction(validatedParameters.readerId, {
+      stripeAccount,
+    });
+  } catch (error) {
+    if (isStripeTerminalReaderBusyError(error)) {
+      throw TERMINAL_READER_BUSY_ERROR;
+    }
+    throw error;
+  }
 
   const response: CancelTerminalReaderActionResponse = {
     success: true,
@@ -52,7 +62,7 @@ const validateRequestParameters = (input: ZambdaInput): CancelTerminalReaderActi
     throw MISSING_REQUEST_BODY;
   }
 
-  const { encounterId, readerId } = JSON.parse(input.body);
+  const { encounterId, readerId } = safeJsonParse(input.body);
 
   const missingParams: string[] = [];
   if (!encounterId) {

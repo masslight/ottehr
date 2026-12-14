@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Patient } from 'fhir/r4b';
 import { ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
-import { GetPatientBalancesZambdaOutput } from 'utils';
+import { GetPatientBalancesZambdaOutput } from 'utils/lib/types/data/payment/payment-method-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { default as PatientBalances } from '../../src/components/PatientBalances';
 
@@ -120,6 +120,7 @@ const mockPatient: Patient = {
 const mockPatientBalances: GetPatientBalancesZambdaOutput = {
   totalBalanceCents: 300,
   pendingPaymentCents: 50,
+  patientCreditCents: 0,
   encounters: [
     {
       encounterId: 'encounter-1',
@@ -301,7 +302,7 @@ describe('PatientBalances', () => {
 
         await waitFor(() => {
           expect(mockExecute).toHaveBeenCalledWith({
-            id: 'patient-payments-post',
+            id: 'post-billing-patient-payment',
             patientId: 'patient-id',
             encounterId: 'encounter-1',
             paymentDetails: {
@@ -328,7 +329,7 @@ describe('PatientBalances', () => {
 
         await waitFor(() => {
           expect(mockExecute).toHaveBeenCalledWith({
-            id: 'patient-payments-post',
+            id: 'post-billing-patient-payment',
             patientId: 'patient-id',
             encounterId: 'encounter-1',
             paymentDetails: {

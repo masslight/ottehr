@@ -1,0 +1,75 @@
+{
+  "id": "components/CardThumbnail.removeImage",
+  "status": "ok",
+  "title": "Remove card image",
+  "source": "apps/ehr/src/components/CardThumbnail.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Visit details → insurance / ID card thumbnail → enlarge → delete icon in the floating preview",
+  "notes": "Card images are inline SVG placeholders. The non-modal FloatingCardPreview the dialog is opened from stays visible behind it, as in the app.",
+  "shot": "components__CardThumbnail.removeImage.png",
+  "full": "components__CardThumbnail.removeImage.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 412,
+      "height": 182,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Remove card image",
+      "isDialogTitle": true,
+      "fontSize": "20px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "start",
+      "padding": "8px 16px",
+      "labels": [
+        "Remove",
+        "Cancel"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Remove",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 148
+      }
+    ]
+  },
+  "unmatched": []
+}

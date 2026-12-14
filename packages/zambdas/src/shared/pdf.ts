@@ -3,9 +3,11 @@ import { remove as removeDiacritics } from 'diacritics';
 import { Patient } from 'fhir/r4b';
 import fs from 'fs';
 import { Color, PageSizes, PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from 'pdf-lib';
-import { ConsentSigner, formatDateTimeToLocaleString, getSecret, Secrets } from 'utils';
+import { getSecret, Secrets } from 'utils/lib/secrets';
+import { ConsentSigner } from 'utils/lib/types/common';
+import { formatDateTimeToLocaleString } from 'utils/lib/utils/date';
 import { triggerSlackAlarm } from './lambda';
-import { getPdfLogo } from './pdf/pdf-utils';
+import { getPdfLogo, getPdfLogoDimensions } from './pdf/pdf-utils';
 
 type PdfInfo = { uploadURL: string; copyFromPath: string; formTitle: string; resourceTitle: string };
 type SectionDetail = { label: string; value: string; valueFont?: PDFFont };
@@ -243,7 +245,7 @@ async function drawFirstPage({
   const logoBuffer = await getPdfLogo();
   if (logoBuffer) {
     const img = await pdfDoc.embedPng(new Uint8Array(logoBuffer));
-    const imgDimensions = img.scale(0.3);
+    const imgDimensions = getPdfLogoDimensions(img);
     currYPos -= imgDimensions.height / 2;
     if (img)
       page.drawImage(img, {
@@ -333,5 +335,3 @@ export async function createPdfBytes(
   const pdfBytes = await newPdf.save();
   return pdfBytes;
 }
-
-export { createPatientPaymentReceiptPdf } from './pdf/patient-payment-receipt-pdf';

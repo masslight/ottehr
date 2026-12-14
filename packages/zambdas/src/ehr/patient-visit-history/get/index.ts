@@ -1,43 +1,51 @@
 import Oystehr, { SearchParam } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, Encounter, Location, Patient, Practitioner, Slot, Task } from 'fhir/r4b';
+import { Appointment, Encounter, Patient, Slot, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { appointmentTypeForAppointment, getReasonForVisitFromAppointment } from 'utils/lib/fhir/appointments';
+import { RCM_TASK_SYSTEM, RcmTaskCode } from 'utils/lib/fhir/constants';
+import { FOLLOWUP_SUBTYPE_SYSTEM } from 'utils/lib/fhir/encounter';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { Secrets } from 'utils/lib/secrets';
+import { AppointmentTypeOptions, AppointmentTypeSchema } from 'utils/lib/types/api/appointment.types';
 import {
   AppointmentHistoryRow,
-  appointmentTypeForAppointment,
-  AppointmentTypeOptions,
-  AppointmentTypeSchema,
-  FHIR_RESOURCE_NOT_FOUND,
-  FOLLOWUP_SUBTYPE_SYSTEM,
-  FOLLOWUP_SYSTEMS,
-  FollowupSubtype,
   FollowUpVisitHistoryRow,
-  getAttendingPractitionerId,
-  getCoding,
-  getFirstName,
-  getInPersonVisitStatus,
-  getLastName,
   GetPatientVisitListInput,
-  getReasonForVisitFromAppointment,
-  getTelemedLength,
-  getVisitStatusHistory,
-  getVisitTotalTime,
+  PatientVisitListResponse,
+} from 'utils/lib/types/api/patient-visit-history.types';
+import { ServiceMode } from 'utils/lib/types/common';
+import { TIMEZONES } from 'utils/lib/types/constants';
+import {
+  FHIR_RESOURCE_NOT_FOUND,
   INVALID_INPUT_ERROR,
-  isTelemedAppointment,
-  isValidUUID,
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
   NOT_AUTHORIZED,
-  PatientVisitListResponse,
-  RCM_TASK_SYSTEM,
-  RcmTaskCode,
-  Secrets,
-  SERVICE_CATEGORY_SYSTEM,
-  ServiceMode,
-  TIMEZONES,
-} from 'utils';
+} from 'utils/lib/types/errors';
+import {
+  getInPersonVisitStatus,
+  getTelemedLength,
+  getVisitStatusHistory,
+  getVisitTotalTime,
+} from 'utils/lib/utils/visitUtils';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import { z } from 'zod';
-import { createOystehrClient, getAuth0Token, lambdaResponse, wrapHandler, ZambdaInput } from '../../../shared';
+import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { lambdaResponse } from '../../../shared/lambda';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
+import { getFreeFormEncounterSearchParams, toFreeFormEncounterRows } from '../../shared/free-form-encounters';
+import {
+  fetchPatientVisits,
+  followUpVisitHistoryRowFromEncounter,
+  getAppointmentServiceCategory,
+  getFollowUpTypeFromEncounter,
+  getLocationTimezone,
+  getProviderFromEncounter,
+} from '../../shared/patient-visits';
 
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
 let oystehrM2MClientToken: string;
@@ -49,7 +57,6 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   let validatedParameters: ReturnType<typeof validateRequestParameters>;
   try {
     validatedParameters = validateRequestParameters(input);
-    console.log(JSON.stringify(validatedParameters, null, 4));
   } catch (error: any) {
     console.log(error);
     return lambdaResponse(400, { message: error.message });
@@ -66,7 +73,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     console.log('already have a token, no need to update');
   }
 
-  const oystehrClient = createOystehrClient(oystehrM2MClientToken, secrets);
+  const oystehrClient = createClinicalOystehrClient(oystehrM2MClientToken, secrets);
 
   const effectInput = await complexValidation(
     {
@@ -82,28 +89,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 });
 
 const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<PatientVisitListResponse> => {
-  const { patientId, type, status, from, to, serviceMode, sortDirection } = input;
+  const { patientId, type, status, from, to, serviceMode, sortDirection, supervisorApprovalEnabled } = input;
 
   const params: SearchParam[] = [
     {
-      name: 'patient._id',
-      value: patientId,
-    },
-    {
-      name: '_revinclude',
-      value: 'Encounter:appointment',
-    },
-    {
       name: '_include:iterate',
       value: 'Appointment:patient',
-    },
-    {
-      name: '_include:iterate',
-      value: 'Encounter:participant:Practitioner',
-    },
-    {
-      name: '_include',
-      value: 'Appointment:location',
     },
     {
       name: '_include:iterate',
@@ -112,14 +103,6 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     {
       name: '_revinclude:iterate',
       value: 'Task:encounter',
-    },
-    {
-      name: '_revinclude:iterate',
-      value: 'Encounter:part-of',
-    },
-    {
-      name: '_include:iterate',
-      value: 'Encounter:location',
     },
     {
       name: '_sort',
@@ -133,60 +116,38 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     params.push({ name: 'date', value: `le${to}` });
   }
 
-  const allResources = (
-    await oystehr.fhir.search<Appointment | Encounter | Practitioner | Location | Slot | Task>({
-      resourceType: 'Appointment',
-      params,
-    })
-  ).unbundle();
+  const [visitResources, freeFormEncounterResources] = await Promise.all([
+    fetchPatientVisits<Patient | Slot | Task>(oystehr, patientId, params),
+    getAllFhirSearchPages<Encounter>(
+      { resourceType: 'Encounter', params: getFreeFormEncounterSearchParams({ patientId, from, to }) },
+      oystehr
+    ),
+  ]);
 
-  const appointments: Appointment[] = [];
+  const { appointments, practitioners, locations } = visitResources;
   const encounters: Encounter[] = [];
-  const practitioners: Practitioner[] = [];
-  const locations: Location[] = [];
-  const slots: Slot[] = [];
-  const tasks: Task[] = [];
+  const slots = visitResources.others.filter((res): res is Slot => res.resourceType === 'Slot');
+  const tasks = visitResources.others.filter((res): res is Task => res.resourceType === 'Task');
   const followUpMap: Record<string, Encounter[]> = {};
   // Track appointment IDs belonging to scheduled follow-up encounters so we can
   // exclude them from top-level appointment rows
   const scheduledFollowUpAppointmentIds = new Set<string>();
-  allResources.forEach((res) => {
-    switch (res.resourceType) {
-      case 'Appointment':
-        appointments.push(res as Appointment);
-        break;
-      case 'Encounter':
-        if (res.partOf && res.partOf.reference && getFollowUpTypeFromEncounter(res)) {
-          const parentEncounterId = res.partOf.reference.replace('Encounter/', '');
-          followUpMap[parentEncounterId] = followUpMap[parentEncounterId] || [];
-          followUpMap[parentEncounterId].push(res);
-          // For scheduled follow-ups (which have their own appointment), track the
-          // appointment ID so we can exclude it from top-level rows
-          const subtypeCoding = (res as Encounter).type
-            ?.flatMap((t) => t.coding ?? [])
-            .find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM);
-          if (subtypeCoding?.code === 'scheduled') {
-            const ownApptRef = res.appointment?.[0]?.reference?.replace('Appointment/', '');
-            if (ownApptRef) {
-              scheduledFollowUpAppointmentIds.add(ownApptRef);
-            }
-          }
-        } else {
-          encounters.push(res as Encounter);
+  visitResources.encounters.forEach((res) => {
+    if (res.partOf && res.partOf.reference && getFollowUpTypeFromEncounter(res)) {
+      const parentEncounterId = res.partOf.reference.replace('Encounter/', '');
+      followUpMap[parentEncounterId] = followUpMap[parentEncounterId] || [];
+      followUpMap[parentEncounterId].push(res);
+      // For scheduled follow-ups (which have their own appointment), track the
+      // appointment ID so we can exclude it from top-level rows
+      const subtypeCoding = res.type?.flatMap((t) => t.coding ?? []).find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM);
+      if (subtypeCoding?.code === 'scheduled') {
+        const ownApptRef = res.appointment?.[0]?.reference?.replace('Appointment/', '');
+        if (ownApptRef) {
+          scheduledFollowUpAppointmentIds.add(ownApptRef);
         }
-        break;
-      case 'Practitioner':
-        practitioners.push(res as Practitioner);
-        break;
-      case 'Location':
-        locations.push(res as Location);
-        break;
-      case 'Slot':
-        slots.push(res as Slot);
-        break;
-      case 'Task':
-        tasks.push(res as Task);
-        break;
+      }
+    } else {
+      encounters.push(res);
     }
   });
 
@@ -209,9 +170,7 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     );
     const provider = getProviderFromEncounter(encounter, practitioners);
 
-    const serviceCategory =
-      getCoding(appointment?.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.code ??
-      getCoding(appointment?.serviceCategory, SERVICE_CATEGORY_SYSTEM)?.display;
+    const serviceCategory = getAppointmentServiceCategory(appointment);
 
     const followUps: FollowUpVisitHistoryRow[] | undefined = encounter
       ? followUpMap[encounter.id || '']
@@ -227,9 +186,11 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
           .filter((fu): fu is FollowUpVisitHistoryRow => fu !== undefined)
       : undefined;
 
-    let timezone = TIMEZONES[0]; // default timezone
-    if (slot && slot.start) {
-      // we can just grab the tz from the slot rather than getting the schedule resource
+    // Location owns the actual IANA zone (and therefore DST abbreviations such as ET/EDT). A Slot
+    // only preserves the offset, so retain that as a legacy fallback for Locations without a zone.
+    const locationTimezone = getLocationTimezone(location);
+    let timezone = locationTimezone ?? TIMEZONES[0];
+    if (!locationTimezone && slot?.start) {
       const slotDateTime = DateTime.fromISO(slot.start, { setZone: true });
       if (slotDateTime.isValid) {
         timezone = slotDateTime.zoneName;
@@ -258,6 +219,7 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
       visitReason: getReasonForVisitFromAppointment(appointment),
       office: location?.name,
       dateTime,
+      timezone: locationTimezone,
       provider,
       encounterId: encounter?.id,
       sendInvoiceTask,
@@ -270,7 +232,7 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     return {
       ...baseRow,
       serviceMode: serviceMode,
-      status: encounter && getInPersonVisitStatus(appointment, encounter),
+      status: encounter && getInPersonVisitStatus(appointment, encounter, supervisorApprovalEnabled),
     };
   });
 
@@ -293,7 +255,11 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<Pati
     return typeMatch && statusMatch && serviceModeMatch;
   });
 
-  return { visits, metadata: { totalCount: visitRows.length, sortDirection } };
+  return {
+    visits,
+    freeFormEncounters: toFreeFormEncounterRows(freeFormEncounterResources, { from, to }),
+    metadata: { totalCount: visitRows.length, sortDirection },
+  };
 };
 
 const complexValidation = async (
@@ -313,6 +279,7 @@ const complexValidation = async (
 
 interface EffectInput extends GetPatientVisitListInput {
   sortDirection: 'asc' | 'desc';
+  supervisorApprovalEnabled: boolean;
 }
 
 const validateRequestParameters = (input: ZambdaInput): EffectInput & { secrets: Secrets | null } => {
@@ -324,7 +291,16 @@ const validateRequestParameters = (input: ZambdaInput): EffectInput & { secrets:
     throw MISSING_REQUEST_BODY;
   }
 
-  const { patientId, type, status, from, to, serviceMode, sortDirection: maybeSortDirection } = JSON.parse(input.body);
+  const {
+    patientId,
+    type,
+    status,
+    from,
+    to,
+    serviceMode,
+    sortDirection: maybeSortDirection,
+    supervisorApprovalEnabled: maybeSupervisorApprovalEnabled,
+  } = JSON.parse(input.body);
   if (!patientId) {
     throw MISSING_REQUIRED_PARAMETERS(['patientId']);
   }
@@ -388,92 +364,8 @@ const validateRequestParameters = (input: ZambdaInput): EffectInput & { secrets:
     status,
     sortDirection,
     serviceMode,
+    supervisorApprovalEnabled:
+      typeof maybeSupervisorApprovalEnabled === 'boolean' ? maybeSupervisorApprovalEnabled : false,
     secrets: input.secrets ?? null,
   };
-};
-
-const getFollowUpTypeFromEncounter = (encounter: Encounter): string | undefined => {
-  const typeCoding = encounter.type?.find(
-    (t) => t.coding?.find((c) => c.system === FOLLOWUP_SYSTEMS.type.url && c.code === FOLLOWUP_SYSTEMS.type.code)
-  );
-  if (!typeCoding) return undefined;
-  let typeText = '-';
-  if (typeCoding.text) {
-    typeText = typeCoding.text;
-  }
-  return typeText;
-};
-
-interface FollowUpContext {
-  practitioners: Practitioner[];
-  locations: Location[];
-  originalEncounter: Encounter;
-  serviceCategory?: string;
-  appointments: Appointment[];
-}
-
-const followUpVisitHistoryRowFromEncounter = (
-  encounter: Encounter,
-  context: FollowUpContext
-): FollowUpVisitHistoryRow | undefined => {
-  if (!encounter.id) {
-    return undefined;
-  }
-  const followUpType = getFollowUpTypeFromEncounter(encounter);
-  const { practitioners, locations, originalEncounter, serviceCategory, appointments } = context;
-
-  const location = locations.find(
-    (location) => encounter?.location?.some((loc) => loc.location?.reference?.replace('Location/', '') === location.id)
-  );
-  const office =
-    location?.address?.state && location?.name ? `${location.address.state.toUpperCase()} - ${location.name}` : '-';
-  const originalAppointmentId = originalEncounter.appointment?.[0]?.reference?.replace('Appointment/', '');
-
-  // Determine follow-up subtype from encounter type coding
-  const subtypeCoding = encounter.type
-    ?.flatMap((t) => t.coding ?? [])
-    .find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM);
-  const followupSubtype: FollowupSubtype = subtypeCoding?.code === 'scheduled' ? 'scheduled' : 'annotation';
-
-  // For scheduled follow-ups, get the encounter's own appointment ID and use its data
-  const ownAppointmentId =
-    followupSubtype === 'scheduled' ? encounter.appointment?.[0]?.reference?.replace('Appointment/', '') : undefined;
-
-  // For scheduled follow-ups, fall back to appointment data for date and reason
-  const ownAppointment = ownAppointmentId ? appointments.find((a) => a.id === ownAppointmentId) : undefined;
-
-  return {
-    encounterId: encounter.id,
-    dateTime: encounter.period?.start || ownAppointment?.start,
-    type: followUpType,
-    serviceCategory,
-    visitReason: encounter.reasonCode?.[0]?.text || ownAppointment?.description,
-    provider: getProviderFromEncounter(encounter, practitioners),
-    office,
-    status: encounter.status ?? '-',
-    originalEncounterId: originalEncounter.id,
-    originalAppointmentId,
-    followupSubtype,
-    appointmentId: ownAppointmentId,
-  };
-};
-
-const getProviderFromEncounter = (
-  encounter: Encounter | undefined,
-  practitioners: Practitioner[]
-): { name: string; id: string } | undefined => {
-  const practitionerId = encounter ? getAttendingPractitionerId(encounter) : undefined;
-  let providerResource: Practitioner | undefined;
-  if (practitionerId) {
-    providerResource = practitioners.find((practitioner) => practitioner.id === practitionerId);
-  }
-  let provider: { name: string; id: string } | undefined;
-
-  if (providerResource && providerResource.id) {
-    provider = {
-      name: `${getFirstName(providerResource)} ${getLastName(providerResource)}`,
-      id: providerResource.id,
-    };
-  }
-  return provider;
 };

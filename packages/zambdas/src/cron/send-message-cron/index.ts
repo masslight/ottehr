@@ -12,44 +12,40 @@ import {
   Slot,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  DATETIME_FULL_NO_YEAR,
-  getAddressStringForScheduleResource,
-  getPatientContactEmail,
-  getRelatedPersonsForPatient,
-  getSecret,
-  getTimezone,
-  InPersonReminderTemplateData,
-  isNonPaperworkQuestionnaireResponse,
-  SecretsKeys,
-} from 'utils';
+import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
+import { getAddressStringForScheduleResource } from 'utils/lib/fhir/helpers';
+import { getPatientContactEmail } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { isNonPaperworkQuestionnaireResponse } from 'utils/lib/helpers/paperwork/paperwork';
+import { InPersonReminderTemplateData } from 'utils/lib/ottehr-config/sendgrid';
+import { getSecret, SecretsKeys } from 'utils/lib/secrets';
+import { getTimezone } from 'utils/lib/utils/scheduleUtils';
+import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { getNameForOwner } from '../../ehr/schedules/shared';
 import {
-  createOystehrClient,
-  getAuth0Token,
-  reportMissingUserRelatedPerson,
-  sendErrors,
-  wrapHandler,
-  ZambdaInput,
-} from '../../shared';
-import {
   getEmailClient,
+  isUndeliverableSmsRecipientError,
   makeAddressUrl,
   makeCancelVisitUrl,
   makeModifyVisitUrl,
   makePaperworkUrl,
   sendSmsToRelatedPersons,
 } from '../../shared/communication';
+import { sendErrors } from '../../shared/errors';
+import { getAuth0Token } from '../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { reportMissingUserRelatedPerson } from '../../shared/invariants';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
 
 let oystehrToken: string;
 
 export const index = wrapHandler('send-message-cron', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  console.log(`Input: ${JSON.stringify(input)}`);
   const { secrets } = input;
   if (!oystehrToken) {
     oystehrToken = await getAuth0Token(secrets);
   }
-  const oystehr = createOystehrClient(oystehrToken, secrets);
+  const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
   const emailClient = getEmailClient(secrets, oystehr);
   const nowUTC = DateTime.now().toUTC();
   const startTime = roundToNearestQuarterHour(nowUTC.plus({ hour: 1 })); // round times to an even quarter minute
@@ -161,9 +157,11 @@ export const index = wrapHandler('send-message-cron', async (input: ZambdaInput)
       console.log(
         'send reminder for appointment with incomplete paperwork scheduled within the next 90 minutes and created 2 hours before visit time'
       );
-      const patientID = fhirAppointment.participant
-        .find((participantTemp) => participantTemp.actor?.reference?.startsWith('Patient/'))
-        ?.actor?.reference?.split('/')[1];
+      const patientID = getIdFromReference(
+        fhirAppointment.participant.find((participantTemp) => participantTemp.actor?.reference?.startsWith('Patient/'))
+          ?.actor?.reference,
+        'Patient'
+      );
       const fhirPatient = allResources.find((resourceTemp) => resourceTemp.id === patientID) as Patient;
       const patientEmail = getPatientContactEmail(fhirPatient);
 
@@ -246,7 +244,11 @@ async function sendAutomatedText(
     await sendSmsToRelatedPersons({ relatedPersons, message, oystehr, env: ENVIRONMENT });
   } catch (error) {
     console.log('error trying to send message: ', error, JSON.stringify(error));
-    await sendErrors(error, ENVIRONMENT);
+    // sendSmsToRelatedPersons already reported an undeliverable recipient number as a warning; don't also
+    // escalate it as an error here.
+    if (!isUndeliverableSmsRecipientError(error)) {
+      await sendErrors(error, ENVIRONMENT);
+    }
   }
 }
 
@@ -254,13 +256,13 @@ const getScheduleForAppointment = (
   appointment: Appointment,
   resourceBundle: FhirResource[]
 ): { schedule?: Schedule; scheduleOwner?: Location | Practitioner } => {
-  const appointmentSlotId = appointment.slot?.[0].reference?.split('/')[1];
+  const appointmentSlotId = getIdFromReference(appointment.slot?.[0].reference);
   if (appointmentSlotId) {
     const slot = resourceBundle.find((res) => res.resourceType === 'Slot' && res.id === appointmentSlotId) as
       | Slot
       | undefined;
     if (slot) {
-      const scheduleId = slot.schedule?.reference?.split('/')[1];
+      const scheduleId = getIdFromReference(slot.schedule?.reference);
       const schedule = resourceBundle.find((res) => res.resourceType === 'Schedule' && res.id === scheduleId) as
         | Schedule
         | undefined;
@@ -268,7 +270,7 @@ const getScheduleForAppointment = (
       let scheduleOwner: Location | Practitioner | undefined;
       if (scheduleOwnerRef) {
         const scheduleOwnerType = scheduleOwnerRef.split('/')[0];
-        const scheduleOwnerId = scheduleOwnerRef.split('/')[1];
+        const scheduleOwnerId = getIdFromReference(scheduleOwnerRef);
         scheduleOwner = resourceBundle.find(
           (res) =>
             res.resourceType === scheduleOwnerType &&

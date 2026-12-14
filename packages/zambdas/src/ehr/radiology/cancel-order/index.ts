@@ -1,17 +1,19 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { ServiceRequest } from 'fhir/r4b';
+import { FHIR_EXTENSION } from 'utils/lib/fhir/constants';
 import {
   ACCESSION_NUMBER_CODE_SYSTEM,
   ADVAPACS_FHIR_BASE_URL,
-  CancelRadiologyOrderZambdaInput,
-  createCancellationTagOperations,
   fetchServiceRequestFromAdvaPACS,
-  getSecret,
-  Secrets,
-  SecretsKeys,
-} from 'utils';
-import { checkOrCreateM2MClientToken, createOystehrClient, wrapHandler, ZambdaInput } from '../../../shared';
+} from 'utils/lib/fhir/radiology';
+import { createCancellationTagOperations } from 'utils/lib/helpers/cancellation-meta.helper';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { CancelRadiologyOrderZambdaInput } from 'utils/lib/types/api/radiology';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 import { validateInput, validateSecrets } from './validation';
 
 // Types
@@ -30,7 +32,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
   const secrets = validateSecrets(unsafeInput.secrets);
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const oystehr = createOystehrClient(m2mToken, secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
   const validatedInput = await validateInput(unsafeInput, oystehr);
 
@@ -45,13 +47,25 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
 const performEffect = async (validatedInput: ValidatedInput, secrets: Secrets, oystehr: Oystehr): Promise<void> => {
   const oystehrServiceRequest = await patchServiceRequestToRevokedInOystehr(
     validatedInput.body.serviceRequestId,
+    secrets,
     oystehr
   );
+
+  // External (print-only) orders are never transmitted to AdvaPACS, so there is nothing to revoke there.
+  if (isExternalOrder(oystehrServiceRequest)) {
+    return;
+  }
+
   await updateServiceRequestToRevokedInAdvaPacs(oystehrServiceRequest, secrets);
 };
 
+const isExternalOrder = (serviceRequest: ServiceRequest): boolean =>
+  serviceRequest.extension?.find((ext) => ext.url === FHIR_EXTENSION.ServiceRequest.externalRadiologyOrder.url)
+    ?.valueBoolean === true;
+
 const patchServiceRequestToRevokedInOystehr = async (
   serviceRequestId: string,
+  secrets: Secrets,
   oystehr: Oystehr
 ): Promise<ServiceRequest> => {
   console.log('setting status to revoked for service request', serviceRequestId);
@@ -61,6 +75,11 @@ const patchServiceRequestToRevokedInOystehr = async (
     resourceType: 'ServiceRequest',
     id: serviceRequestId,
   });
+
+  // An AdvaPACS order revoked here without AdvaPACS creds would stay active in AdvaPACS, so fail before revoking.
+  if (!isExternalOrder(currentServiceRequest) && (!secrets.ADVAPACS_CLIENT_ID || !secrets.ADVAPACS_CLIENT_SECRET)) {
+    throw new Error('Missing required secrets');
+  }
 
   const currentStatus = currentServiceRequest.status;
   console.log(`Saving previous status '${currentStatus}' for potential restoration`);

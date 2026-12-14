@@ -1,18 +1,16 @@
 import { useCallback, useMemo } from 'react';
+import { shouldDisplayScreeningQuestion } from 'utils/lib/helpers/screening-questions/screening-questions-formatting.helper';
+import { patientScreeningQuestionsConfig } from 'utils/lib/ottehr-config/screening-questions';
+import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
+import { Field, NoteField, ObservationDTO } from 'utils/lib/types/data/screening-questions/types';
 import {
-  Field,
-  GetChartDataResponse,
   getFhirValueOrFallback,
   getFieldById,
   getNoteFieldById,
   getUiValueOrFallback,
   isNoteFieldConditional,
-  NoteField,
-  ObservationDTO,
-  patientScreeningQuestionsConfig,
-  shouldDisplayScreeningQuestion,
   shouldWaitForNote,
-} from 'utils';
+} from 'utils/lib/types/data/screening-questions/utils';
 
 type FieldValue = string | boolean | [string | null, string | null] | null;
 
@@ -107,7 +105,7 @@ export const useScreeningQuestionsHandler = (
       const currentObs = getUiData(noteField.fhirField);
       console.log('🔍 Current observation:', currentObs);
 
-      if (!value && parentField.canDelete) {
+      if (!value.trim() && parentField.canDelete) {
         if (currentObs) {
           await deleteObservation(currentObs, noteField.id);
         }
@@ -125,7 +123,7 @@ export const useScreeningQuestionsHandler = (
         ...currentObs,
         field: noteField.fhirField,
         value: correctFhirValue,
-        note: value,
+        note: value.trim() ? value : undefined,
       } as ObservationPayload;
 
       await saveObservation(observation as ObservationDTO, noteField.id);

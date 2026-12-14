@@ -7,12 +7,13 @@ import {
   BundleEntry,
   Coding,
   Communication,
+  Coverage,
   DiagnosticReport,
   DocumentReference,
   Encounter,
   Location,
-  Observation,
   Organization,
+  Patient,
   Practitioner,
   Provenance,
   Questionnaire,
@@ -26,30 +27,45 @@ import {
   Specimen,
   Task,
 } from 'fhir/r4b';
+import { chunkThings } from 'utils/lib/fhir/chat';
+import { getFullestAvailableName } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
-  compareDates,
-  DEFAULT_LABS_ITEMS_PER_PAGE,
-  DiagnosisDTO,
-  DiagnosticReportDrivenResultDTO,
   docRefIsAbnAndCurrent,
   docRefIsOrderPDFAndCurrent,
-  EMPTY_PAGINATION,
-  EXTERNAL_LAB_ERROR,
-  ExternalLabCommunications,
-  ExternalLabDocuments,
   externalLabOrderIsManual,
-  ExternalLabsStatus,
-  GENERIC_LAB_ORDER_TAG,
   getAccountNumberFromLocationAndOrganization,
   getAdditionalPlacerId,
-  getFullestAvailableName,
   getOrderNumber,
   getOrderNumberFromDr,
-  isPositiveNumberOrZero,
+  labOrderHasCptCodes,
+  parseLabInfoFromServiceRequest,
+  paymentMethodFromCoverage,
+} from 'utils/lib/helpers/labs/helpers';
+import { DiagnosisDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import {
+  DEFAULT_LABS_ITEMS_PER_PAGE,
+  EMPTY_PAGINATION,
+  GENERIC_LAB_ORDER_TAG,
   LAB_DR_TYPE_TAG,
   LAB_ORDER_CLINICAL_INFO_COMM_CATEGORY,
   LAB_ORDER_LEVEL_NOTE_CATEGORY,
   LAB_ORDER_TASK,
+  LABS_COMMUNICATION_CATEGORY_SYSTEM,
+  OYSTEHR_LAB_OI_CODE_SYSTEM,
+  OYSTEHR_LAB_ORDER_PLACER_ID_SYSTEM,
+  PROVENANCE_ACTIVITY_CODES,
+  PROVENANCE_ACTIVITY_CODING_ENTITY,
+  PROVENANCE_ACTIVITY_TYPE_SYSTEM,
+  PSC_HOLD_CONFIG,
+  RELATED_SPECIMEN_DEFINITION_SYSTEM,
+  SPECIMEN_CODING_CONFIG,
+} from 'utils/lib/types/data/labs/labs.constants';
+import {
+  DiagnosticReportDrivenResultDTO,
+  ExternalLabCommunications,
+  ExternalLabDocuments,
+  ExternalLabsStatus,
   LabDocumentRelatedToDiagnosticReport,
   LabDrTypeTagCode,
   LabOrderDetailedPageDTO,
@@ -59,32 +75,34 @@ import {
   LabOrderResultDetails,
   LabOrdersSearchBy,
   LabOrderUnreceivedHistoryRow,
-  LABS_COMMUNICATION_CATEGORY_SYSTEM,
+  LabPaymentMethod,
   LabType,
-  OYSTEHR_LAB_OI_CODE_SYSTEM,
-  OYSTEHR_LAB_ORDER_PLACER_ID_SYSTEM,
-  Pagination,
-  parseLabInfoFromServiceRequest,
   PatientLabItem,
-  PROVENANCE_ACTIVITY_CODES,
-  PROVENANCE_ACTIVITY_CODING_ENTITY,
-  PROVENANCE_ACTIVITY_TYPE_SYSTEM,
-  PSC_HOLD_CONFIG,
   QuestionnaireData,
   ReflexLabDTO,
-  RELATED_SPECIMEN_DEFINITION_SYSTEM,
   sampleDTO,
-  SPECIMEN_CODING_CONFIG,
-} from 'utils';
-import { sendErrors } from '../../../../shared';
+} from 'utils/lib/types/data/labs/labs.types';
+import { Pagination } from 'utils/lib/types/data/pagination.types';
+import { EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
+import { compareDates } from 'utils/lib/utils/dateUtils';
+import { isPositiveNumberOrZero } from 'utils/lib/validation/helper';
+import { sendErrors } from '../../../../shared/errors';
 import {
   configAllExternalLabDocuments,
   diagnosticReportIsReflex,
   diagnosticReportSpecificResultType,
+  filterResourcesBasedOnDiagnosticReports,
+  filterResourcesBasedOnServiceRequest,
   formatResourcesIntoDiagnosticReportLabDTO,
   groupResourcesByDr,
+  isTaskCancelledResult,
+  isTaskCorrected,
+  isTaskFinal,
+  isTaskPrelim,
+  isTaskPST,
   parseAccessionNumberFromDr,
   parseAppointmentIdForServiceRequest,
+  parseTaskPST,
   parseTimezoneForAppointmentSchedule,
   ResourcesByDr,
   srHasRejectedAbnExt,
@@ -97,25 +115,42 @@ type Cache = {
   parsedTasks?: ReturnType<typeof parseTasks>;
 };
 
-export const mapResourcesToLabOrderDTOs = <SearchBy extends LabOrdersSearchBy>(
-  searchBy: SearchBy,
-  serviceRequests: ServiceRequest[],
-  tasks: Task[],
-  results: DiagnosticReport[],
-  practitioners: Practitioner[],
-  encounters: Encounter[],
-  locations: Location[],
-  appointments: Appointment[],
-  provenances: Provenance[],
-  organizations: Organization[],
-  questionnaires: QuestionnaireData[],
-  labDocuments: ExternalLabDocuments | undefined,
-  specimens: Specimen[],
-  appointmentScheduleMap: Record<string, Schedule>,
-  communications: ExternalLabCommunications | undefined,
-  ENVIRONMENT: string
-): LabOrderDTO<SearchBy>[] => {
-  console.log('mapResourcesToLabOrderDTOs');
+type LabOrderResources = {
+  tasks: Task[];
+  results: DiagnosticReport[];
+  practitioners: Practitioner[];
+  encounters: Encounter[];
+  locations: Location[];
+  appointments: Appointment[];
+  provenances: Provenance[];
+  organizations: Organization[];
+  questionnaires: QuestionnaireData[];
+  labDocuments: ExternalLabDocuments | undefined;
+  specimens: Specimen[];
+  appointmentScheduleMap: Record<string, Schedule>;
+  communications: ExternalLabCommunications | undefined;
+  coverages: Coverage[];
+};
+
+export type MapResourcesToLabOrderDTOsInput<SearchBy extends LabOrdersSearchBy> = LabOrderResources & {
+  searchBy: SearchBy;
+  serviceRequests: ServiceRequest[];
+  environment: string;
+};
+
+type ParseOrderDataInput<SearchBy extends LabOrdersSearchBy> = LabOrderResources & {
+  searchBy: SearchBy;
+  serviceRequest: ServiceRequest;
+  cache?: Cache;
+};
+
+export const mapResourcesToLabOrderDTOs = <SearchBy extends LabOrdersSearchBy>({
+  searchBy,
+  serviceRequests,
+  environment,
+  ...resources
+}: MapResourcesToLabOrderDTOsInput<SearchBy>): LabOrderDTO<SearchBy>[] => {
+  const { tasks, results } = resources;
   const result: LabOrderDTO<SearchBy>[] = [];
 
   for (const serviceRequest of serviceRequests) {
@@ -131,27 +166,15 @@ export const mapResourcesToLabOrderDTOs = <SearchBy extends LabOrdersSearchBy>(
 
       result.push(
         parseOrderData({
+          ...resources,
           searchBy,
-          tasks,
           serviceRequest,
-          results,
-          appointments,
-          encounters,
-          locations,
-          practitioners,
-          provenances,
-          organizations,
-          questionnaires,
-          labDocuments,
-          specimens,
-          appointmentScheduleMap,
-          communications,
           cache,
         })
       );
     } catch (error) {
       console.error(`Error parsing service request ${serviceRequest.id}:`, error);
-      void sendErrors(error, ENVIRONMENT);
+      void sendErrors(error, environment);
     }
   }
   return result;
@@ -199,38 +222,18 @@ export const parseOrderData = <SearchBy extends LabOrdersSearchBy>({
   specimens,
   appointmentScheduleMap,
   communications,
+  coverages,
   cache,
-}: {
-  searchBy: SearchBy;
-  serviceRequest: ServiceRequest;
-  tasks: Task[];
-  results: DiagnosticReport[];
-  appointments: Appointment[];
-  encounters: Encounter[];
-  locations: Location[];
-  practitioners: Practitioner[];
-  provenances: Provenance[];
-  organizations: Organization[];
-  questionnaires: QuestionnaireData[];
-  labDocuments: ExternalLabDocuments | undefined;
-  specimens: Specimen[];
-  appointmentScheduleMap: Record<string, Schedule>;
-  communications: ExternalLabCommunications | undefined;
-  cache?: Cache;
-}): LabOrderDTO<SearchBy> => {
-  console.log('parsing external lab order data');
+}: ParseOrderDataInput<SearchBy>): LabOrderDTO<SearchBy> => {
   if (!serviceRequest.id) {
     throw new Error('ServiceRequest ID is required');
   }
-  console.log(serviceRequest.id);
 
   const appointmentId = parseAppointmentIdForServiceRequest(serviceRequest, encounters) || '';
   const appointment = appointments.find((a) => a.id === appointmentId);
   const { testName, fillerLab, testItemCode } = parseLabInfoFromServiceRequest(serviceRequest);
   const orderStatus = parseLabOrderStatus(serviceRequest, tasks, results, cache);
-  console.log('external lab orderStatus parsed', orderStatus);
 
-  console.log('formatting external lab listPageDTO');
   const requisitionNumber = getOrderNumber(serviceRequest);
   const abnPdfUrl =
     requisitionNumber && labDocuments?.abnPDFsByRequisitionNumber
@@ -245,6 +248,8 @@ export const parseOrderData = <SearchBy extends LabOrdersSearchBy>({
     serviceRequest
   );
 
+  const coveragesForServiceRequest = parseCoveragesForServiceRequest(coverages, serviceRequest);
+
   const listPageDTO: LabOrderListPageDTO = {
     appointmentId,
     testItem: testName,
@@ -258,6 +263,7 @@ export const parseOrderData = <SearchBy extends LabOrdersSearchBy>({
     orderStatus: orderStatus,
     visitDate: parseVisitDate(appointment),
     isPSC: parseIsPSC(serviceRequest),
+    isStat: serviceRequest.priority === 'stat',
     diagnosesDTO: parseDiagnoses(serviceRequest),
     orderingPhysician: parsePractitionerNameFromServiceRequest(serviceRequest, practitioners),
     diagnoses: parseDx(serviceRequest),
@@ -268,6 +274,10 @@ export const parseOrderData = <SearchBy extends LabOrdersSearchBy>({
     location: parseLocation(serviceRequest, locations),
     orderLevelNoteByUser,
     clinicalInfoNoteByUser,
+    hasCptCodes: labOrderHasCptCodes(serviceRequest),
+    billingType: coveragesForServiceRequest.length
+      ? paymentMethodFromCoverage(coveragesForServiceRequest[0]) // doesn't matter which Coverage we pick, should all be the same type on an SR
+      : LabPaymentMethod.SelfPay, // only insurance and client bill actually put Coverage on the SR
   };
 
   if (searchBy.searchBy.field === 'serviceRequestId') {
@@ -348,8 +358,6 @@ export const parseTasks = ({
     };
   }
 
-  console.log('parsing tasks for service request', serviceRequest.id);
-
   const PST = parseTaskPST(tasks, serviceRequest.id);
 
   // parseResults returns filtered prelim results if there are final results with the same code
@@ -400,8 +408,6 @@ export const parseTasks = ({
     compareDates(a.authoredOn, b.authoredOn)
   );
 
-  console.log('successfully parsed tasks');
-
   return {
     taskPST: PST,
     orderedPrelimTasks,
@@ -430,7 +436,6 @@ export const parseResults = (
   orderedCancelledResults: DiagnosticReport[];
   reflexCancelledResults: DiagnosticReport[];
 } => {
-  console.log('parsing results for serviceRequest', serviceRequest.id);
   if (!serviceRequest.id) {
     throw new Error('ServiceRequest ID is required');
   }
@@ -515,7 +520,6 @@ export const getLabResources = async (
   pagination: Pagination;
   encounters: Encounter[];
   locations: Location[];
-  observations: Observation[];
   appointments: Appointment[];
   provenances: Provenance[];
   organizations: Organization[];
@@ -525,17 +529,12 @@ export const getLabResources = async (
   patientLabItems: PatientLabItem[];
   appointmentScheduleMap: Record<string, Schedule>;
   communications: ExternalLabCommunications | undefined;
+  coverages: Coverage[];
 }> => {
   // does not include the location on the SR
-  const labServiceRequestSearchParams = createLabServiceRequestSearchParams(params);
-  console.log('labServiceRequestSearchParams', JSON.stringify(labServiceRequestSearchParams));
+  const labOrdersResponsePromise = fetchLabOrderResources(oystehr, params);
 
-  const labOrdersResponsePromise = oystehr.fhir.search({
-    resourceType: 'ServiceRequest',
-    params: labServiceRequestSearchParams,
-  });
-
-  const patientLabItemsPromise = (async (): Promise<PatientLabItem[]> => {
+  const getPatientLabItems = async (): Promise<PatientLabItem[]> => {
     if (searchBy.searchBy.field === 'patientId') {
       try {
         const allServiceRequestsForPatient = await getAllServiceRequestsForPatient(oystehr, searchBy.searchBy.value);
@@ -547,38 +546,18 @@ export const getLabResources = async (
       }
     }
     return [] as PatientLabItem[];
-  })();
+  };
 
-  const [labOrdersResponse, patientLabItems] = await Promise.all([labOrdersResponsePromise, patientLabItemsPromise]);
-
-  const labResources =
-    labOrdersResponse.entry
-      ?.map((entry) => entry.resource)
-      .filter(
-        (
-          res
-        ): res is
-          | ServiceRequest
-          | Task
-          | Encounter
-          | DiagnosticReport
-          | Provenance
-          | Organization
-          | QuestionnaireResponse
-          | DocumentReference
-          | Appointment
-          | Schedule
-          | Slot
-          | Specimen
-          | Communication => Boolean(res)
-      ) || [];
+  const [{ resources: labResources, pagination }, patientLabItems] = await Promise.all([
+    labOrdersResponsePromise,
+    getPatientLabItems(),
+  ]);
 
   const {
     serviceRequests,
     tasks: tasksBasedOnSrs,
     encounters,
     diagnosticReports,
-    observations,
     provenances,
     organizations,
     questionnaireResponses,
@@ -588,6 +567,7 @@ export const getLabResources = async (
     appointments,
     appointmentScheduleMap,
     communications,
+    coverages,
   } = extractLabResources(labResources);
 
   // todo labs team
@@ -653,8 +633,6 @@ export const getLabResources = async (
   const locations = srLocationIds.length ? srLocationsBundle.unbundle() : [];
   console.log('These are the returned locations', JSON.stringify(locations));
 
-  const pagination = parsePaginationFromResponse(labOrdersResponse);
-
   return {
     serviceRequests,
     tasks: [...preSubmissionTasks, ...finalAndPrelimAndCorrectedTasks],
@@ -663,7 +641,6 @@ export const getLabResources = async (
     practitioners: allPractitioners,
     encounters,
     locations,
-    observations,
     appointments,
     provenances,
     organizations,
@@ -674,10 +651,12 @@ export const getLabResources = async (
     patientLabItems,
     appointmentScheduleMap,
     communications,
+    coverages,
   };
 };
 
-export const createLabServiceRequestSearchParams = (params: GetZambdaLabOrdersParams): SearchParam[] => {
+/** Paging, sorting and filtering params for the lab ServiceRequest search, without any includes */
+export const createLabServiceRequestFilterParams = (params: GetZambdaLabOrdersParams): SearchParam[] => {
   const { searchBy, visitDate, itemsPerPage = DEFAULT_LABS_ITEMS_PER_PAGE, pageIndex = 0, orderableItemCode } = params;
 
   const searchParams: SearchParam[] = [
@@ -706,47 +685,6 @@ export const createLabServiceRequestSearchParams = (params: GetZambdaLabOrdersPa
       name: 'code:missing',
       value: 'false',
     },
-    {
-      name: '_include',
-      value: 'ServiceRequest:encounter',
-    },
-
-    {
-      name: '_revinclude',
-      value: 'Task:based-on',
-    },
-    {
-      name: '_revinclude',
-      value: 'DiagnosticReport:based-on',
-    },
-
-    // include Observations
-    {
-      name: '_include:iterate',
-      value: 'DiagnosticReport:result',
-    },
-
-    // include Provenance
-    {
-      name: '_revinclude',
-      value: 'Provenance:target',
-    },
-
-    {
-      name: '_include:iterate',
-      value: 'Encounter:appointment',
-    },
-
-    // Include slot to get reliable timezone info
-    {
-      name: '_include:iterate',
-      value: 'Appointment:slot',
-    },
-    {
-      name: '_include:iterate',
-      value: 'Slot:schedule',
-    },
-
     // "revoked" SRs are essentially deleted
     {
       name: 'status:not',
@@ -759,18 +697,6 @@ export const createLabServiceRequestSearchParams = (params: GetZambdaLabOrdersPa
     searchParams.push({
       name: 'encounter',
       value: `Encounter/${searchBy.value}`,
-    });
-
-    // to get the abn
-    searchParams.push({
-      name: '_revinclude:iterate',
-      value: 'DocumentReference:related',
-    });
-
-    // order level note
-    searchParams.push({
-      name: '_revinclude',
-      value: 'Communication:based-on',
     });
   }
 
@@ -796,7 +722,84 @@ export const createLabServiceRequestSearchParams = (params: GetZambdaLabOrdersPa
       name: '_id',
       value: searchBy.value,
     });
+  }
 
+  if (visitDate) {
+    searchParams.push({
+      name: 'encounter.appointment.date',
+      value: visitDate,
+    });
+  }
+
+  return searchParams;
+};
+
+/** The resources included alongside each lab ServiceRequest */
+export const createLabServiceRequestIncludeParams = (searchBy: GetZambdaLabOrdersParams['searchBy']): SearchParam[] => {
+  const searchParams: SearchParam[] = [
+    {
+      name: '_include',
+      value: 'ServiceRequest:encounter',
+    },
+
+    {
+      name: '_revinclude',
+      value: 'Task:based-on',
+    },
+    {
+      name: '_revinclude',
+      value: 'DiagnosticReport:based-on',
+    },
+
+    // grab the coverage via patient
+    {
+      name: '_include',
+      value: 'ServiceRequest:patient',
+    },
+    {
+      name: '_revinclude:iterate',
+      value: 'Coverage:patient',
+    },
+
+    // include Provenance
+    {
+      name: '_revinclude',
+      value: 'Provenance:target',
+    },
+
+    {
+      name: '_include:iterate',
+      value: 'Encounter:appointment',
+    },
+
+    // Include slot to get reliable timezone info
+    {
+      name: '_include:iterate',
+      value: 'Appointment:slot',
+    },
+    {
+      name: '_include:iterate',
+      value: 'Slot:schedule',
+    },
+  ];
+
+  // chart data case
+  if (searchBy.field === 'encounterId') {
+    // to get the abn
+    searchParams.push({
+      name: '_revinclude:iterate',
+      value: 'DocumentReference:related',
+    });
+
+    // order level note
+    searchParams.push({
+      name: '_revinclude',
+      value: 'Communication:based-on',
+    });
+  }
+
+  // detailed page case
+  if (searchBy.field === 'serviceRequestId') {
     // for retrieving accountNumber (from Organization); used on Detailed Page
     searchParams.push({
       name: '_include',
@@ -835,40 +838,89 @@ export const createLabServiceRequestSearchParams = (params: GetZambdaLabOrdersPa
     });
   }
 
-  if (visitDate) {
-    searchParams.push({
-      name: 'encounter.appointment.date',
-      value: visitDate,
-    });
-  }
-
   return searchParams;
 };
 
+// A page of SRs fetched together with all of their includes can exceed Oystehr's 6 MB response limit,
+// so list searches fetch the page as ids only and then fetch the includes this many SRs at a time
+const LAB_ORDER_HYDRATION_CHUNK_SIZE = 10;
+
+type LabSearchResource =
+  | ServiceRequest
+  | Task
+  | DiagnosticReport
+  | Encounter
+  | Provenance
+  | Organization
+  | QuestionnaireResponse
+  | Specimen
+  | Patient
+  | Practitioner
+  | DocumentReference
+  | Appointment
+  | Schedule
+  | Slot
+  | Communication
+  | Coverage;
+
+export const fetchLabOrderResources = async (
+  oystehr: Oystehr,
+  params: GetZambdaLabOrdersParams
+): Promise<{ resources: LabSearchResource[]; pagination: Pagination }> => {
+  const filterParams = createLabServiceRequestFilterParams(params);
+  const includeParams = createLabServiceRequestIncludeParams(params.searchBy);
+
+  // the detail page only ever has one SR, so it is fetched with its includes in one search
+  if (params.searchBy.field === 'serviceRequestId') {
+    const bundle = await oystehr.fhir.search<LabSearchResource>({
+      resourceType: 'ServiceRequest',
+      params: [...filterParams, ...includeParams],
+    });
+    return { resources: bundle.unbundle(), pagination: parsePaginationFromResponse(bundle) };
+  }
+
+  console.log('labServiceRequestFilterParams', JSON.stringify(filterParams));
+  const pageBundle = await oystehr.fhir.search<ServiceRequest>({
+    resourceType: 'ServiceRequest',
+    params: [...filterParams, { name: '_elements', value: 'id' }],
+  });
+  const pagination = parsePaginationFromResponse(pageBundle);
+  const serviceRequestIds = pageBundle
+    .unbundle()
+    .map((sr) => sr.id)
+    .filter((id): id is string => Boolean(id));
+
+  console.log('labServiceRequestIncludeParams', JSON.stringify(includeParams));
+  const chunkBundles = await Promise.all(
+    chunkThings(serviceRequestIds, LAB_ORDER_HYDRATION_CHUNK_SIZE).map((chunk) =>
+      oystehr.fhir.search<LabSearchResource>({
+        resourceType: 'ServiceRequest',
+        params: [
+          { name: '_id', value: chunk.join(',') },
+          { name: '_count', value: `${chunk.length}` },
+          { name: '_sort', value: '-_lastUpdated' },
+          ...includeParams,
+        ],
+      })
+    )
+  );
+
+  // chunks share resources like the Patient, its Coverages and the Encounter, so drop the repeats
+  const resourcesByRef = new Map<string, LabSearchResource>();
+  for (const resource of chunkBundles.flatMap((bundle) => bundle.unbundle())) {
+    resourcesByRef.set(`${resource.resourceType}/${resource.id}`, resource);
+  }
+
+  return { resources: [...resourcesByRef.values()], pagination };
+};
+
 export const extractLabResources = (
-  resources: (
-    | ServiceRequest
-    | Task
-    | DiagnosticReport
-    | Encounter
-    | Observation
-    | Provenance
-    | Organization
-    | QuestionnaireResponse
-    | Specimen
-    | Practitioner
-    | DocumentReference
-    | Appointment
-    | Schedule
-    | Slot
-    | Communication
-  )[]
+  resources: LabSearchResource[]
 ): {
   serviceRequests: ServiceRequest[];
   tasks: Task[];
   diagnosticReports: DiagnosticReport[];
   encounters: Encounter[];
-  observations: Observation[];
   provenances: Provenance[];
   organizations: Organization[];
   questionnaireResponses: QuestionnaireResponse[];
@@ -878,6 +930,7 @@ export const extractLabResources = (
   appointments: Appointment[];
   appointmentScheduleMap: Record<string, Schedule>;
   communications: ExternalLabCommunications | undefined;
+  coverages: Coverage[];
 } => {
   console.log('extracting lab resources');
   console.log(`${resources.length} resources total`);
@@ -886,7 +939,6 @@ export const extractLabResources = (
   const tasks: Task[] = [];
   const diagnosticReports: DiagnosticReport[] = [];
   const encounters: Encounter[] = [];
-  const observations: Observation[] = [];
   const provenances: Provenance[] = [];
   const organizations: Organization[] = [];
   const questionnaireResponses: QuestionnaireResponse[] = [];
@@ -899,6 +951,7 @@ export const extractLabResources = (
   const appointmentScheduleMap: Record<string, Schedule> = {};
   const orderLevelNotesByUser: Communication[] = [];
   const clinicalInfoNotesByUser: Communication[] = [];
+  const coverages: Coverage[] = [];
 
   for (const resource of resources) {
     if (resource.resourceType === 'ServiceRequest') {
@@ -915,8 +968,6 @@ export const extractLabResources = (
       diagnosticReports.push(resource);
     } else if (resource.resourceType === 'Encounter') {
       encounters.push(resource);
-    } else if (resource.resourceType === 'Observation') {
-      observations.push(resource);
     } else if (resource.resourceType === 'Provenance') {
       provenances.push(resource);
     } else if (resource.resourceType === 'Organization') {
@@ -942,6 +993,8 @@ export const extractLabResources = (
       const labCommType = labOrderCommunicationType(resource);
       if (labCommType === 'order-level-note') orderLevelNotesByUser.push(resource);
       if (labCommType === 'clinical-info-note') clinicalInfoNotesByUser.push(resource);
+    } else if (resource.resourceType === 'Coverage') {
+      coverages.push(resource);
     }
   }
 
@@ -972,7 +1025,6 @@ export const extractLabResources = (
     tasks,
     diagnosticReports,
     encounters,
-    observations,
     provenances,
     organizations,
     questionnaireResponses,
@@ -982,6 +1034,7 @@ export const extractLabResources = (
     appointments,
     appointmentScheduleMap,
     communications,
+    coverages,
   };
 };
 
@@ -1146,10 +1199,20 @@ export const fetchFinalAndPrelimAndCorrectedTasks = async (
     })
   ).unbundle();
 
+  return filterFinalAndPrelimAndCorrectedTasks(tasksResponse);
+};
+
+/**
+ * The pure half of fetchFinalAndPrelimAndCorrectedTasks: given the Tasks based on a set of DiagnosticReports,
+ * keeps the ones the order list needs. Shared with the tracking board, which gets these Tasks back in the same
+ * batch as the ServiceRequests instead of a second search.
+ */
+export const filterFinalAndPrelimAndCorrectedTasks = (tasksResponse: Task[]): Task[] => {
   const getDrIdFromTask = (task: Task): string | undefined => {
-    return task.basedOn
-      ?.find((ref): ref is Reference => ref.reference?.startsWith('DiagnosticReport/') ?? false)
-      ?.reference?.split('/')[1];
+    return getIdFromReference(
+      task.basedOn?.find((ref): ref is Reference => ref.reference?.startsWith('DiagnosticReport/') ?? false)?.reference,
+      'DiagnosticReport'
+    );
   };
 
   // actually have to find whether or not there is a corrected result for a given DR.id.
@@ -1208,11 +1271,6 @@ export const fetchFinalAndPrelimAndCorrectedTasks = async (
 
   tasksToReturn.push(...drIdToLatestRFRTMap.values());
 
-  console.log(
-    `>>> These are the tasks returned from fetchFinalAndPrelimAndCorrectedTasks`,
-    JSON.stringify(tasksToReturn)
-  );
-
   return tasksToReturn;
 };
 
@@ -1251,6 +1309,10 @@ export const fetchQuestionnaireForServiceRequests = async (
           Authorization: `Bearer ${m2mToken}`,
         },
       });
+
+      if (!questionnaireRequest.ok) {
+        throw new Error(`Failed to fetch Questionnaire at ${result.questionnaireUrl}: ${questionnaireRequest.status}`);
+      }
 
       const { questionnaireResponse, serviceRequestId } = result;
 
@@ -1427,22 +1489,19 @@ export const parseLabOrderStatus = (
     return ExternalLabsStatus.reviewed;
   }
 
+  // Kept to one unindented line: the tracking board maps every order on every 30 s poll.
   console.log(
     `Alert: unknown status for ServiceRequest/${serviceRequest.id}. Here are the conditions for determining the status, all conditions must be true for picking the corresponding status:`,
-    JSON.stringify(
-      {
-        pendingStatusConditions,
-        sentStatusConditions,
-        prelimStatusConditions,
-        correctedResultConditions,
-        receivedStatusConditions,
-        reviewedStatusConditions,
-      },
-      null,
-      2
-    )
+    JSON.stringify({
+      serviceRequestStatus: serviceRequest.status,
+      pendingStatusConditions,
+      sentStatusConditions,
+      prelimStatusConditions,
+      correctedResultConditions,
+      receivedStatusConditions,
+      reviewedStatusConditions,
+    })
   );
-  console.log('sr status: ', serviceRequest.status);
 
   return ExternalLabsStatus.unknown;
 };
@@ -1694,7 +1753,6 @@ const parseLabOrderSubmittedDate = (provenances: Provenance[]): string | undefin
           c.code === PROVENANCE_ACTIVITY_CODING_ENTITY.submit.code
       )
   );
-  console.log('submittedProvenance', submittedProvenance);
   return submittedProvenance?.recorded;
 };
 
@@ -2159,115 +2217,11 @@ export const parseResultDetails = (
   return details;
 };
 
-export const parseTaskPST = (tasks: Task[], serviceRequestId: string): Task | null => {
-  const relatedTasks = filterResourcesBasedOnServiceRequest(tasks, serviceRequestId);
-
-  for (const task of relatedTasks) {
-    if (isTaskPST(task)) {
-      return task;
-    }
-  }
-
-  return null;
-};
-
-export const isTaskPST = (task: Task): boolean => {
-  return (
-    task.code?.coding?.some(
-      (coding) => coding.system === LAB_ORDER_TASK.system && coding.code === LAB_ORDER_TASK.code.preSubmission
-    ) || false
-  );
-};
-
-export const isTaskFinal = (task: Task): boolean => {
-  return (
-    task.code?.coding?.some(
-      (coding) => coding.system === LAB_ORDER_TASK.system && coding.code === LAB_ORDER_TASK.code.reviewFinalResult
-    ) || false
-  );
-};
-
-export const isTaskPrelim = (task: Task): boolean => {
-  return (
-    task.code?.coding?.some(
-      (coding) => coding.system === LAB_ORDER_TASK.system && coding.code === LAB_ORDER_TASK.code.reviewPreliminaryResult
-    ) || false
-  );
-};
-
-export const isTaskCorrected = (task: Task): boolean => {
-  return (
-    task.code?.coding?.some(
-      (coding) => coding.system === LAB_ORDER_TASK.system && coding.code === LAB_ORDER_TASK.code.reviewCorrectedResult
-    ) || false
-  );
-};
-
-const isTaskCancelledResult = (task: Task): boolean => {
-  return (
-    task.code?.coding?.some(
-      (coding) => coding.system === LAB_ORDER_TASK.system && coding.code === LAB_ORDER_TASK.code.reviewCancelledResult
-    ) || false
-  );
-};
-
 export const mapResourcesFromBundleEntry = <T = Resource>(bundleEntry: BundleEntry<T>[] | undefined): T[] => {
   return (bundleEntry || ([] as BundleEntry<T>[]))
     .filter((entry) => entry.response?.status?.startsWith('2')) // todo: should we filter out failed responses like this?
     .map((entry) => entry.resource)
     .filter(Boolean) as T[];
-};
-
-export const filterResourcesBasedOnTargetResource = <T extends Resource & { basedOn?: Reference[] }>({
-  resources,
-  targetResourceId,
-  targetResourceType,
-}: {
-  resources: T[];
-  targetResourceId: string;
-  targetResourceType: string;
-}): T[] => {
-  return resources.filter(
-    (resource) => resource.basedOn?.some((basedOn) => basedOn.reference === `${targetResourceType}/${targetResourceId}`)
-  );
-};
-
-export const filterResourcesBasedOnServiceRequest = <T extends Resource & { basedOn?: Reference[] }>(
-  resources: T[],
-  serviceRequestId: string
-): T[] => {
-  return filterResourcesBasedOnTargetResource({
-    resources,
-    targetResourceId: serviceRequestId,
-    targetResourceType: 'ServiceRequest',
-  });
-};
-
-export const filterResourcesBasedOnDiagnosticReports = <T extends Resource & { basedOn?: Reference[] }>(
-  resources: T[],
-  results: DiagnosticReport[]
-): T[] => {
-  const resultsIds: string[] = results
-    .map((result) => result.id)
-    .filter((id): id is string => typeof id === 'string' && id.length > 0);
-
-  if (!resultsIds.length) {
-    return [];
-  }
-
-  const result: T[] = [];
-
-  for (const resultId of resultsIds) {
-    const relatedResources = filterResourcesBasedOnTargetResource<T>({
-      resources,
-      targetResourceId: resultId,
-      targetResourceType: 'DiagnosticReport',
-    });
-
-    result.push(...relatedResources);
-  }
-
-  return result;
 };
 
 export const filterFinalTasks = (tasks: Task[], results: DiagnosticReport[]): Task[] => {
@@ -2584,11 +2538,6 @@ export const getAllServiceRequestsForPatient = async (
 };
 
 const parseLocation = (serviceRequest: ServiceRequest, locations: Location[]): Location | undefined => {
-  console.log(`Parsing location for ServiceRequest/${serviceRequest.id}`);
-  console.log(
-    `These are the possible Locations`,
-    locations.map((location) => location.id)
-  );
   if (!serviceRequest.locationReference || !serviceRequest.locationReference.length || !locations.length)
     return undefined;
 
@@ -2598,10 +2547,7 @@ const parseLocation = (serviceRequest: ServiceRequest, locations: Location[]): L
     console.log(`Missing or misconfigured Location ref from ServiceRequest/${serviceRequest.id}`);
     return undefined;
   }
-  const location = locations.find((loc) => `Location/${loc.id}` === locationRef);
-
-  console.log(`parsed location from ServiceRequest/${serviceRequest.id}: ${location?.id}`);
-  return location;
+  return locations.find((loc) => `Location/${loc.id}` === locationRef);
 };
 
 export const labOrderCommunicationType = (
@@ -2677,4 +2623,12 @@ const isGenericOrder = (serviceRequest: ServiceRequest): boolean => {
     ) ?? false;
   console.log(`ServiceRequest/${serviceRequest.id} isGeneric: ${isGeneric}`);
   return isGeneric;
+};
+
+const parseCoveragesForServiceRequest = (coverages: Coverage[], serviceRequest: ServiceRequest): Coverage[] => {
+  const srCoverageSet = new Set(
+    serviceRequest.insurance?.map((covRef) => covRef.reference).filter((ref) => ref !== undefined) ?? []
+  );
+
+  return coverages.filter((cov) => srCoverageSet.has(`Coverage/${cov.id}`));
 };

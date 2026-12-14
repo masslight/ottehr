@@ -1,65 +1,77 @@
-import {
-  AllChartValues,
-  ChartDataRequestedFields,
-  CopyableFollowupField,
-  GetChartDataRequest,
-  GetChartDataResponse,
-} from 'utils';
-
-// Chief Complaint / HPI storage keys are intentionally swapped to match how the rest of
-// the EHR labels these fields — see ChiefComplaintField.tsx / HpiField.tsx.
-const COPY_FIELD_TO_CHART_KEY = {
-  chiefComplaint: 'historyOfPresentIllness',
-  historyOfPresentIllness: 'chiefComplaint',
-  mechanismOfInjury: 'mechanismOfInjury',
-  diagnosis: 'diagnosis',
-  examObservations: 'examObservations',
-  rosObservations: 'rosObservations',
-} as const satisfies Record<CopyableFollowupField, keyof AllChartValues>;
+import { visitNoteToLegacyChartData } from 'utils/lib/helpers/visit-note/visit-note-to-chart-data.helper';
+import { AllChartValues, ExamObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
+import { GetVisitNoteRequest, VisitNoteResponse } from 'utils/lib/types/api/chart-data/get-visit-note.types';
+import { CopyableFollowupField } from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
 
 export interface CopyableFieldConfig {
   key: CopyableFollowupField;
   label: string;
   isEmpty: (data: GetChartDataResponse) => boolean;
-  /** Absent for fields copied server-side by create-appointment (currently: `diagnosis`). */
-  extract?: (data: GetChartDataResponse) => Partial<AllChartValues>;
+  extract?: (source: GetChartDataResponse, target?: GetChartDataResponse) => Partial<AllChartValues>;
+  stale?: (source: GetChartDataResponse, target: GetChartDataResponse) => Partial<AllChartValues>;
 }
 
-// Drop resourceId so save-chart-data creates fresh resources on the follow-up encounter.
-const stripId = <T extends { resourceId?: string }>(dto: T): T => ({ ...dto, resourceId: undefined });
+const takeOver = <T extends { resourceId?: string }>(dto: T, existing?: { resourceId?: string }): T => ({
+  ...dto,
+  resourceId: existing?.resourceId,
+});
 
+const takeOverByField = (source: ExamObservationDTO[], existing?: ExamObservationDTO[]): ExamObservationDTO[] => {
+  const byField = new Map((existing ?? []).filter((o) => o.resourceId).map((o) => [o.field, o] as const));
+  return source.map((dto) => takeOver(dto, byField.get(dto.field)));
+};
+
+const unclaimedOnTarget = (source?: ExamObservationDTO[], existing?: ExamObservationDTO[]): ExamObservationDTO[] => {
+  const claimed = new Set(takeOverByField(source ?? [], existing).map((o) => o.resourceId));
+  return (existing ?? []).filter((o) => o.resourceId && !claimed.has(o.resourceId));
+};
+
+// CC/HPI storage keys are swapped relative to labels; see ChiefComplaintField.tsx / HpiField.tsx.
 export const COPYABLE_FOLLOWUP_FIELDS: CopyableFieldConfig[] = [
   {
+    // "Chief Complaint" section = staff-confirmed Reason for visit + Additional Information.
     key: 'chiefComplaint',
     label: 'Chief Complaint',
-    isEmpty: (data) => !data[COPY_FIELD_TO_CHART_KEY.chiefComplaint]?.text?.trim(),
-    extract: (data) => {
-      const src = data[COPY_FIELD_TO_CHART_KEY.chiefComplaint];
-      return src ? { [COPY_FIELD_TO_CHART_KEY.chiefComplaint]: stripId(src) } : {};
-    },
+    isEmpty: (data) => !data.reasonForVisit?.text?.trim() && !data.historyOfPresentIllness?.text?.trim(),
+    extract: (source, target) => ({
+      ...(source.reasonForVisit?.text?.trim()
+        ? { reasonForVisit: takeOver(source.reasonForVisit, target?.reasonForVisit) }
+        : {}),
+      ...(source.historyOfPresentIllness
+        ? { historyOfPresentIllness: takeOver(source.historyOfPresentIllness, target?.historyOfPresentIllness) }
+        : {}),
+    }),
+    stale: (source, target) =>
+      !source.historyOfPresentIllness && target.historyOfPresentIllness?.resourceId
+        ? { historyOfPresentIllness: target.historyOfPresentIllness }
+        : {},
   },
   {
     key: 'historyOfPresentIllness',
     label: 'HPI',
-    isEmpty: (data) => !data[COPY_FIELD_TO_CHART_KEY.historyOfPresentIllness]?.text?.trim(),
-    extract: (data) => {
-      const src = data[COPY_FIELD_TO_CHART_KEY.historyOfPresentIllness];
-      return src ? { [COPY_FIELD_TO_CHART_KEY.historyOfPresentIllness]: stripId(src) } : {};
-    },
+    isEmpty: (data) => !data.chiefComplaint?.text?.trim(),
+    extract: (source, target) =>
+      source.chiefComplaint ? { chiefComplaint: takeOver(source.chiefComplaint, target?.chiefComplaint) } : {},
   },
   {
-    // Bundles `accident` (date of injury) — see spec.
     key: 'mechanismOfInjury',
     label: 'Mechanism of Injury (includes date of injury)',
     isEmpty: (data) => !data.mechanismOfInjury?.text?.trim() && !data.accident?.date && !data.accident?.type?.length,
-    extract: (data) => ({
-      ...(data.mechanismOfInjury ? { mechanismOfInjury: stripId(data.mechanismOfInjury) } : {}),
-      ...(data.accident ? { accident: stripId(data.accident) } : {}),
+    extract: (source, target) => ({
+      ...(source.mechanismOfInjury
+        ? { mechanismOfInjury: takeOver(source.mechanismOfInjury, target?.mechanismOfInjury) }
+        : {}),
+      ...(source.accident ? { accident: takeOver(source.accident, target?.accident) } : {}),
+    }),
+    stale: (source, target) => ({
+      ...(!source.mechanismOfInjury && target.mechanismOfInjury?.resourceId
+        ? { mechanismOfInjury: target.mechanismOfInjury }
+        : {}),
+      ...(!source.accident && target.accident?.resourceId ? { accident: target.accident } : {}),
     }),
   },
   {
-    // Server-side: the checkbox state maps to followUpOptions.skipPatientDiagnosis in
-    // create-appointment, NOT to a save-chart-data payload — hence no `extract`.
     key: 'diagnosis',
     label: 'Diagnosis',
     isEmpty: (data) => !data.diagnosis?.length,
@@ -68,44 +80,42 @@ export const COPYABLE_FOLLOWUP_FIELDS: CopyableFieldConfig[] = [
     key: 'examObservations',
     label: 'Exam observations',
     isEmpty: (data) => !data.examObservations?.length,
-    extract: (data) => (data.examObservations?.length ? { examObservations: data.examObservations.map(stripId) } : {}),
+    extract: (source, target) =>
+      source.examObservations?.length
+        ? { examObservations: takeOverByField(source.examObservations, target?.examObservations) }
+        : {},
+    stale: (source, target) => {
+      const unclaimed = unclaimedOnTarget(source.examObservations, target.examObservations);
+      return unclaimed.length > 0 ? { examObservations: unclaimed } : {};
+    },
   },
   {
     key: 'rosObservations',
     label: 'ROS observations',
     isEmpty: (data) => !data.rosObservations?.length,
-    extract: (data) => (data.rosObservations?.length ? { rosObservations: data.rosObservations.map(stripId) } : {}),
+    extract: (source, target) =>
+      source.rosObservations?.length
+        ? { rosObservations: takeOverByField(source.rosObservations, target?.rosObservations) }
+        : {},
+    stale: (source, target) => {
+      const unclaimed = unclaimedOnTarget(source.rosObservations, target.rosObservations);
+      return unclaimed.length > 0 ? { rosObservations: unclaimed } : {};
+    },
   },
 ];
 
-// Note fields + accident return only when explicitly requested; array fields return only
-// from the unscoped call — so we fetch both and merge.
-const NOTE_FIELD_REQUESTED_FIELDS: ChartDataRequestedFields = {
-  chiefComplaint: { _tag: 'chief-complaint' },
-  historyOfPresentIllness: { _tag: 'history-of-present-illness' },
-  mechanismOfInjury: { _tag: 'mechanism-of-injury' },
-  accident: {},
-};
-
 export interface ChartDataApiClient {
-  getChartData: (params: GetChartDataRequest) => Promise<GetChartDataResponse>;
+  getVisitNote: (params: GetVisitNoteRequest) => Promise<VisitNoteResponse>;
 }
 
+/** The source visit's chart in the whole-chart shape the copy configs read; one visit-note read. */
 export async function fetchCopySourceChartData(
   apiClient: ChartDataApiClient,
   encounterId: string
 ): Promise<GetChartDataResponse> {
-  const [noteFields, fullChart] = await Promise.all([
-    apiClient.getChartData({ encounterId, requestedFields: NOTE_FIELD_REQUESTED_FIELDS }),
-    apiClient.getChartData({ encounterId }),
-  ]);
-  // get-chart-data inits requested fields to []; a scalar left as [] means "no data".
-  const scalarOrUndefined = <T>(value: T): T | undefined => (Array.isArray(value) ? undefined : value);
+  const note = await apiClient.getVisitNote({ encounterId });
   return {
-    ...fullChart,
-    chiefComplaint: scalarOrUndefined(noteFields.chiefComplaint),
-    historyOfPresentIllness: scalarOrUndefined(noteFields.historyOfPresentIllness),
-    mechanismOfInjury: scalarOrUndefined(noteFields.mechanismOfInjury),
-    accident: scalarOrUndefined(noteFields.accident) ?? scalarOrUndefined(fullChart.accident),
+    ...visitNoteToLegacyChartData(note, { module: 'in-person' }).chartData,
+    reasonForVisit: note.encounterNotes.reasonForVisit,
   };
 }

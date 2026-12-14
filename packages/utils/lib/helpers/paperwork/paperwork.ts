@@ -20,25 +20,33 @@ import {
 } from 'fhir/r4b';
 import _ from 'lodash';
 import { DateTime } from 'luxon';
-import { getCanonicalQuestionnaire, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS } from '../../fhir';
+import { AnswerLoadingOptions } from '../../../../config-types/config/fhir';
+import { AnswerOptionSource } from '../../../../config-types/config/fhir';
+import { OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS } from '../../fhir/constants';
 import {
-  AnswerLoadingOptions,
+  getCanonicalQuestionnaire,
+  isIntakePaperworkQuestionnaireResponse,
+  resolveEffectiveQuestionnaire,
+} from '../../fhir/questionnaires';
+import { PaperworkPDFResourcePackage, Question } from '../../types/data/paperwork.types';
+import {
+  CalculatedExpression,
   ConditionKeyObject,
+  flattenIntakeQuestionnaireItems,
   FormDisplayElementList,
   FormElement,
   FormSelectionElementList,
   InputWidthOption,
+  InsurancePriorityChanges,
   IntakeQuestionnaireItem,
-  PaperworkPDFResourcePackage,
-  Question,
   QuestionnaireItemConditionDefinition,
   QuestionnaireItemExtension,
   QuestionnaireItemGroupType,
   QuestionnaireItemTextWhen,
   validateQuestionnaireDataType,
-} from '../../types';
-import { AnswerOptionSource, prepareQuestionnaireResponseForHarvest } from '../../types/data/paperwork';
-import { DOB_DATE_FORMAT } from '../../utils';
+} from '../../types/data/paperwork/paperwork.types';
+import { prepareQuestionnaireResponseForHarvest } from '../../types/data/paperwork/prepareQuestionnaireItemsForHarvest';
+import { DOB_DATE_FORMAT } from '../../utils/date';
 
 export const PAPERWORK_PDF_ATTACHMENT_TITLE = 'Paperwork';
 
@@ -172,6 +180,13 @@ export const structureExtension = (item: QuestionnaireItem): QuestionnaireItemEx
     disabledDisplay = undefined;
   }
 
+  const calculatedValueExpression = extension.find(
+    (ext) => ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.calculatedExpression
+  )?.valueExpression;
+  const calculatedExpression: CalculatedExpression | undefined = calculatedValueExpression
+    ? { language: calculatedValueExpression.language, expression: calculatedValueExpression.expression }
+    : undefined;
+
   const requireWhen = getConditionalExtensions(extension, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.requireWhen)[0]
     ?.baseConditionDef;
 
@@ -195,8 +210,8 @@ export const structureExtension = (item: QuestionnaireItem): QuestionnaireItemEx
         })
       : undefined;
 
-  const filterWhen = getConditionalExtensions(extension, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.filterWhen)[0]
-    ?.baseConditionDef;
+  const filterWhenConditions = getConditionalExtensions(extension, OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.filterWhen);
+  const filterWhen = filterWhenConditions.length > 0 ? filterWhenConditions.map((c) => c.baseConditionDef) : undefined;
 
   const attachmentText = extension.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.attachmentText;
@@ -212,6 +227,10 @@ export const structureExtension = (item: QuestionnaireItem): QuestionnaireItemEx
 
   const secondaryInfoText = extension.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.secondaryInfoText;
+  })?.valueString;
+
+  const placeholder = extension.find((ext) => {
+    return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.placeholder;
   })?.valueString;
 
   const dataType = validateQuestionnaireDataType(
@@ -244,6 +263,14 @@ export const structureExtension = (item: QuestionnaireItem): QuestionnaireItemEx
     extension.find((ext) => {
       return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.alwaysFilter;
     })?.valueBoolean ?? false;
+
+  // hideControlLabel is optional-tri-state: undefined = "extension not
+  // present" (intake styler falls back to the hardcoded linkId list for
+  // back-compat with archived questionnaires that pre-date this extension);
+  // true = hide; false = show (overrides any legacy hardcoded entry).
+  const hideControlLabel = extension.find((ext) => {
+    return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.hideControlLabel;
+  })?.valueBoolean;
 
   const categoryTag = extension.find((ext) => {
     return ext.url === OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.categoryTag;
@@ -389,13 +416,16 @@ export const structureExtension = (item: QuestionnaireItem): QuestionnaireItemEx
   return {
     acceptsMultipleAnswers,
     alwaysFilter,
+    calculatedExpression,
     disabledDisplay,
+    hideControlLabel,
     requireWhen,
     textWhen,
     attachmentText,
     autofillFromWhenDisabled,
     infoText,
     secondaryInfoText,
+    placeholder,
     dataType,
     filterWhen,
     validateAgeOver,
@@ -471,13 +501,17 @@ export const getQuestionnaireItemsAndProgress = async (
   }
 
   const [questionnaireURL, questionnaireVersion] = qr.questionnaire.split('|');
-  const questionnaire = await getCanonicalQuestionnaire(
+  const rawQuestionnaire = await getCanonicalQuestionnaire(
     {
       url: questionnaireURL,
       version: questionnaireVersion,
     },
     oystehr
   );
+  // If the QR points at a paperwork flow, assemble its constituent forms so items[] reflects the
+  // flattened pages (a non-flow questionnaire is returned unchanged). Without this, a flow QR yields
+  // empty items[], so page-index lookups in the paperwork validators resolve to -1 and PATCH fails.
+  const questionnaire = await resolveEffectiveQuestionnaire(rawQuestionnaire, oystehr);
 
   const [sourceQuestionnaireUrl, sourceQuestionnaireVersion] = qr?.questionnaire?.split('|') ?? [null, null];
 
@@ -504,6 +538,10 @@ export function getOptionsArray(item: QuestionnaireItem, valueSets?: ValueSet[])
       }, []);
   } else {
     options = item.answerOption?.map((option) => {
+      const coding = option.valueCoding;
+      if (coding) {
+        return { label: coding.display || coding.code || 'Unknown', value: coding.code || coding.display || 'Unknown' };
+      }
       const formatOption = { label: option.valueString || 'Unknown', value: option.valueString || 'Unknown' };
       return formatOption;
     });
@@ -596,6 +634,14 @@ export const getComponentKeysFromDateGroup = (item: QuestionnaireItem): DateKeys
   return keys;
 };
 
+// the first answer's value, whichever value[x] it is stored in (valueString, valueCoding, valueReference, ...)
+export const pickAnyValueFromAnswerItem = (item: QuestionnaireResponseItem | undefined): unknown => {
+  const answer = item?.answer?.[0];
+  if (!answer) return undefined;
+  const key = (Object.keys(answer) as (keyof QuestionnaireResponseItemAnswer)[]).find((k) => k.startsWith('value'));
+  return key ? answer[key] : undefined;
+};
+
 export const pickFirstValueFromAnswerItem = (
   item: QuestionnaireResponseItem | undefined,
   type: 'string' | 'boolean' | 'attachment' | 'reference' | 'decimal' = 'string'
@@ -612,6 +658,18 @@ export const pickValueAsStringListFromAnswerItem = (
     return ent[valString];
   });
 };
+
+// choice answers recorded from valueCoding options carry the selected option's code
+export const pickCodingCodeFromAnswerItem = (item: QuestionnaireResponseItem | undefined): string | undefined =>
+  item?.answer?.[0]?.valueCoding?.code;
+
+// the option an answer refers to, whether the item's options are valueCoding or valueString
+export const getAnswerOptionValue = (option: QuestionnaireItemAnswerOption): string | undefined =>
+  option.valueCoding ? option.valueCoding.code ?? option.valueCoding.display : option.valueString;
+
+export const getAnswerOptionLabel = (option: QuestionnaireItemAnswerOption): string | undefined =>
+  option.valueCoding ? option.valueCoding.display ?? option.valueCoding.code : option.valueString;
+
 function capitalizeFirstLetter(string: string): string {
   return string.charAt(0).toUpperCase() + string.slice(1);
 }
@@ -727,6 +785,12 @@ const REMOVABLE_FIELDS = [
   'employer-contact-email',
   'employer-contact-phone',
   'employer-contact-fax',
+  'pcp-first',
+  'pcp-last',
+  'pcp-practice',
+  'pcp-address',
+  'pcp-number',
+  'pcp-fax',
 ];
 
 /**
@@ -807,11 +871,10 @@ export const pruneEmptySections = (qr: QuestionnaireResponse): QuestionnaireResp
 };
 
 export function isNonPaperworkQuestionnaireResponse<T extends FhirResource>(resource: T): boolean {
-  return (
-    resource.resourceType === 'QuestionnaireResponse' &&
-    !resource.questionnaire?.includes('https://ottehr.com/FHIR/Questionnaire/intake-paperwork-inperson') &&
-    !resource.questionnaire?.includes('https://ottehr.com/FHIR/Questionnaire/intake-paperwork-virtual')
-  );
+  // A QuestionnaireResponse is "paperwork" when it is the intake paperwork response — recognized by the
+  // INTAKE_PAPERWORK_QR_TAG meta.tag and is set at creation when the QR is created in tandem with the appointment
+  // Everything else that is a QuestionnaireResponse is non-paperwork.
+  return resource.resourceType === 'QuestionnaireResponse' && !isIntakePaperworkQuestionnaireResponse(resource);
 }
 
 export const getPaperworkResources = async (
@@ -882,4 +945,24 @@ export const getPaperworkResources = async (
     schedule,
     location,
   };
+};
+
+export const getRequestedInsurancePriorityChanges = (items: QuestionnaireResponseItem[]): InsurancePriorityChanges => {
+  const flattenedItems = flattenIntakeQuestionnaireItems(
+    items as IntakeQuestionnaireItem[]
+  ) as QuestionnaireResponseItem[];
+
+  const getPriority = (linkId: string): string | undefined =>
+    flattenedItems.find((item) => item.linkId === linkId)?.answer?.[0]?.valueString;
+
+  return {
+    primaryBecameSecondary: getPriority('insurance-priority') === 'Secondary',
+    secondaryBecamePrimary: getPriority('insurance-priority-2') === 'Primary',
+  };
+};
+
+export const hasInsurancePriorityChange = (items: QuestionnaireResponseItem[]): boolean => {
+  const { primaryBecameSecondary, secondaryBecamePrimary } = getRequestedInsurancePriorityChanges(items);
+
+  return primaryBecameSecondary || secondaryBecamePrimary;
 };

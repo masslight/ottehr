@@ -8,12 +8,11 @@ export class FeeSchedulePage {
 
   async goto(feeScheduleId: string): Promise<void> {
     await this.page.goto(`/admin/fee-schedule/${feeScheduleId}`);
-    await this.page.waitForLoadState('networkidle');
+    await this.waitForProcedureCodesLoaded();
   }
 
   async gotoChargeMaster(chargeMasterId: string): Promise<void> {
     await this.page.goto(`/admin/charge-masters/${chargeMasterId}`);
-    await this.page.waitForLoadState('networkidle');
   }
 
   async waitForProcedureCodesLoaded(): Promise<void> {
@@ -23,7 +22,7 @@ export class FeeSchedulePage {
 
   async clickAddProcedureCode(): Promise<void> {
     await this.page.getByTestId(dataTestIds.procedureCodes.addButton).click();
-    await expect(this.page.getByRole('heading', { name: 'Add Procedure Code' })).toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.page.getByRole('heading', { name: 'Add procedure code' })).toBeVisible(DEFAULT_TIMEOUT);
   }
 
   async fillProcedureCodeForm(code: string, amount: string, modifier?: string): Promise<void> {
@@ -64,7 +63,7 @@ export class FeeSchedulePage {
   }
 
   async expectUploadPreviewOpen(): Promise<void> {
-    await expect(this.page.getByText('Upload Preview')).toBeVisible(DEFAULT_TIMEOUT);
+    await expect(this.page.getByText('Upload preview')).toBeVisible(DEFAULT_TIMEOUT);
   }
 
   async clickImportDelta(): Promise<void> {

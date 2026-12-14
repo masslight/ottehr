@@ -4,9 +4,8 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import {
   Box,
-  Grid,
+  GridLegacy as Grid,
   IconButton,
-  Paper,
   Table,
   TableBody,
   TableCell,
@@ -23,14 +22,12 @@ import { FC, useCallback, useMemo, useState } from 'react';
 import { createCustomFolder, deleteCustomFolder, renameCustomFolder } from 'src/api/api';
 import Loading from 'src/components/Loading';
 import { RoundedButton } from 'src/components/RoundedButton';
+import { AdminHeaderActionSlot } from 'src/features/admin/AdminPageHeader';
 import { ConfirmDeleteFolderDialog } from 'src/features/visits/shared/components/patient/docs/ConfirmDeleteFolderDialog';
 import { FolderNameDialog } from 'src/features/visits/shared/components/patient/docs/FolderNameDialog';
-import {
-  CUSTOM_FOLDERS_CATALOG_IDENTIFIER,
-  CustomFolderDefinition,
-  FOLDERS_CONFIG,
-  parseCustomFoldersCatalog,
-} from 'utils';
+import { FOLDERS_CONFIG } from 'utils/lib/fhir/constants';
+import { CUSTOM_FOLDERS_CATALOG_IDENTIFIER, parseCustomFoldersCatalog } from 'utils/lib/fhir/list';
+import { CustomFolderDefinition } from 'utils/lib/types/data/custom-folder.types';
 import { useApiClients } from '../hooks/useAppClients';
 import { QUERY_KEYS } from '../hooks/useGetPatientDocs';
 
@@ -143,10 +140,15 @@ const AdminCustomFoldersPage: FC = () => {
   };
 
   return (
-    <Box sx={{ marginTop: 2 }}>
-      <Paper sx={{ padding: 2 }}>
+    <Box>
+      <AdminHeaderActionSlot>
+        <RoundedButton variant="contained" startIcon={<AddIcon />} onClick={() => setDialogState({ mode: 'create' })}>
+          Add Folder
+        </RoundedButton>
+      </AdminHeaderActionSlot>
+      <Box>
         <TableContainer>
-          <Grid container direction="row" justifyContent="start" alignItems="center" sx={{ p: 2 }}>
+          <Grid container direction="row" justifyContent="start" alignItems="center" sx={{ py: 2 }}>
             <Grid item xs={6}>
               <TextField
                 id="outlined-basic"
@@ -166,15 +168,6 @@ const AdminCustomFoldersPage: FC = () => {
                   <Loading />
                 </Box>
               )}
-            </Grid>
-            <Grid item xs={3} sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <RoundedButton
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => setDialogState({ mode: 'create' })}
-              >
-                Add Folder
-              </RoundedButton>
             </Grid>
           </Grid>
 
@@ -233,7 +226,7 @@ const AdminCustomFoldersPage: FC = () => {
             onRowsPerPageChange={handleChangeRowsPerPage}
           />
         </TableContainer>
-      </Paper>
+      </Box>
 
       <FolderNameDialog
         open={dialogState?.mode === 'create' || dialogState?.mode === 'rename'}

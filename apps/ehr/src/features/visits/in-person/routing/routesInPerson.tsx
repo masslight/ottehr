@@ -1,3 +1,8 @@
+import { DmeOrderCreatePage } from 'src/features/dme/pages/DmeOrderCreatePage';
+import { DmeOrderDetailsPage } from 'src/features/dme/pages/DmeOrderDetailsPage';
+import { DmeOrderEditPage } from 'src/features/dme/pages/DmeOrderEditPage';
+import { DmeOrdersPage } from 'src/features/dme/pages/DmeOrdersPage';
+import { VisitFlowsheets } from 'src/features/flowsheets/pages/VisitFlowsheets';
 import { Immunization } from 'src/features/immunization/pages/Immunization';
 import { InHouseLabOrderCreatePage } from 'src/features/in-house-labs/pages/InHouseLabOrderCreatePage';
 import { InHouseLabTestDetailsPage } from 'src/features/in-house-labs/pages/InHouseLabOrderDetailsPage';
@@ -10,7 +15,12 @@ import { CreateExternalLabOrder } from '../../../external-labs/pages/CreateExter
 import { ExternalLabOrdersListPage } from '../../../external-labs/pages/ExternalLabOrdersListPage';
 import { OrderDetailsPage } from '../../../external-labs/pages/OrderDetails';
 import { ImmunizationOrderCreateEdit } from '../../../immunization/pages/ImmunizationOrderCreateEdit';
+import {
+  CreateExternalRadiologyOrder,
+  EditExternalRadiologyOrder,
+} from '../../../radiology/pages/CreateExternalRadiologyOrder';
 import { CreateRadiologyOrder } from '../../../radiology/pages/CreateRadiologyOrder';
+import { RadiologyExternalOrderDetailsPage } from '../../../radiology/pages/RadiologyExternalOrderDetails';
 import { RadiologyOrderDetailsPage } from '../../../radiology/pages/RadiologyOrderDetails';
 import { RadiologyOrdersListPage } from '../../../radiology/pages/RadiologyOrdersListPage';
 import { AssessmentCard } from '../../shared/components/assessment-tab/AssessmentCard';
@@ -34,14 +44,18 @@ import { Plan } from '../pages/Plan';
 import Procedures from '../pages/Procedures';
 import ProceduresNew from '../pages/ProceduresNew';
 import { ProgressNote } from '../pages/ProgressNote';
+import { Questionnaires } from '../pages/Questionnaires';
 import { Screening } from '../pages/Screening';
 import { SurgicalHistory } from '../pages/SurgicalHistory';
+import { VisitDocuments } from '../pages/VisitDocuments';
 
 export enum ROUTER_PATH {
   CC_AND_INTAKE_NOTES = 'cc-and-intake-notes',
+  FLOWSHEETS = 'flowsheets',
   REVIEW_AND_SIGN = 'review-and-sign',
   FOLLOW_UP_NOTE = 'follow-up-note',
   SCREENING = 'screening-questions',
+  QUESTIONNAIRES = 'questionnaires',
   VITALS = 'vitals',
   ALLERGIES = 'allergies',
   MEDICATIONS = 'medications',
@@ -57,6 +71,7 @@ export enum ROUTER_PATH {
   EXAMINATION = 'examination',
   PLAN = 'plan',
   ERX = 'erx',
+  DOCUMENTS = 'documents',
   OTTEHR_AI = 'ottehr-ai',
 
   EXTERNAL_LAB_ORDER = 'external-lab-orders',
@@ -66,7 +81,10 @@ export enum ROUTER_PATH {
 
   RADIOLOGY_ORDER = 'radiology',
   RADIOLOGY_ORDER_CREATE = `radiology/create`,
+  RADIOLOGY_ORDER_CREATE_EXTERNAL = `radiology/create-external`,
   RADIOLOGY_ORDER_DETAILS = `radiology/:serviceRequestID/order-details`,
+  RADIOLOGY_ORDER_EXTERNAL_DETAILS = `radiology/:serviceRequestID/external-order-details`,
+  RADIOLOGY_ORDER_EDIT_EXTERNAL = `radiology/:serviceRequestID/edit-external`,
 
   PROCEDURES = 'procedures',
   PROCEDURES_NEW = 'procedures/new',
@@ -75,6 +93,11 @@ export enum ROUTER_PATH {
   IN_HOUSE_LAB_ORDERS = 'in-house-lab-orders',
   IN_HOUSE_LAB_ORDER_CREATE = `in-house-lab-orders/create`,
   IN_HOUSE_LAB_ORDER_DETAILS = `in-house-lab-orders/:serviceRequestID/order-details`,
+
+  DME = 'dme',
+  DME_CREATE = 'dme/create',
+  DME_DETAILS = 'dme/:dmeOrderId/order-details',
+  DME_EDIT = 'dme/:dmeOrderId/edit',
 
   NURSING_ORDERS = 'nursing-orders',
   NURSING_ORDER_CREATE = 'nursing-orders/create',
@@ -88,6 +111,7 @@ export enum ROUTER_PATH {
 export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   [ROUTER_PATH.FOLLOW_UP_NOTE]: {
     path: ROUTER_PATH.FOLLOW_UP_NOTE,
+    taskSection: 'follow-up-note',
     modes: ['follow-up'],
     element: <FollowUpNote />,
     text: 'Follow-up Note',
@@ -95,22 +119,43 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.CC_AND_INTAKE_NOTES]: {
     path: ROUTER_PATH.CC_AND_INTAKE_NOTES,
+    taskSection: 'cc-and-intake-notes',
     modes: ['main', 'readonly'],
     element: <ChiefComplaintAndIntakeNotes />,
     text: 'Chief Complaint',
     iconKey: 'Chief Complaint',
     groupLabel: 'Intake',
   },
+  [ROUTER_PATH.FLOWSHEETS]: {
+    path: ROUTER_PATH.FLOWSHEETS,
+    taskSection: null,
+    modes: ['main', 'readonly'],
+    element: <VisitFlowsheets />,
+    text: 'Flowsheets',
+    iconKey: 'Flowsheets',
+    groupLabel: 'Intake',
+  },
   [ROUTER_PATH.SCREENING]: {
     path: ROUTER_PATH.SCREENING,
+    taskSection: 'screening-questions',
     modes: ['main', 'readonly'],
     element: <Screening />,
     text: 'Screening Questions',
     iconKey: 'Screening Questions',
     groupLabel: 'Intake',
   },
+  [ROUTER_PATH.QUESTIONNAIRES]: {
+    path: ROUTER_PATH.QUESTIONNAIRES,
+    taskSection: 'questionnaires',
+    modes: ['main', 'readonly'],
+    element: <Questionnaires />,
+    text: 'Clinical Forms',
+    iconKey: 'Questionnaires',
+    groupLabel: 'Intake',
+  },
   [ROUTER_PATH.VITALS]: {
     path: ROUTER_PATH.VITALS,
+    taskSection: 'vitals',
     modes: ['main', 'readonly'],
     element: <PatientVitals />,
     text: 'Vitals',
@@ -119,6 +164,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.ALLERGIES]: {
     path: ROUTER_PATH.ALLERGIES,
+    taskSection: 'allergies',
     modes: ['main', 'readonly', 'follow-up'],
     element: <Allergies />,
     text: 'Allergies',
@@ -127,6 +173,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.MEDICATIONS]: {
     path: ROUTER_PATH.MEDICATIONS,
+    taskSection: 'medications',
     modes: ['main', 'readonly', 'follow-up'],
     element: <Medications />,
     text: 'Medications',
@@ -135,6 +182,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.MEDICAL_CONDITIONS]: {
     path: ROUTER_PATH.MEDICAL_CONDITIONS,
+    taskSection: 'medical-conditions',
     modes: ['main', 'readonly', 'follow-up'],
     element: <MedicalConditions />,
     text: 'Medical Conditions',
@@ -143,6 +191,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.SURGICAL_HISTORY]: {
     path: ROUTER_PATH.SURGICAL_HISTORY,
+    taskSection: 'surgical-history',
     modes: ['main', 'readonly', 'follow-up'],
     element: <SurgicalHistory />,
     text: 'Surgical History',
@@ -151,6 +200,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.HOSPITALIZATION]: {
     path: ROUTER_PATH.HOSPITALIZATION,
+    taskSection: 'hospitalization',
     modes: ['main', 'readonly', 'follow-up'],
     element: <Hospitalization />,
     text: 'Hospitalization',
@@ -159,6 +209,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IN_HOUSE_MEDICATION]: {
     path: ROUTER_PATH.IN_HOUSE_MEDICATION,
+    taskSection: null,
     sidebarPath: 'in-house-medication/mar',
     activeCheckPath: 'in-house-medication',
     modes: ['main', 'readonly', 'follow-up'],
@@ -169,6 +220,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IN_HOUSE_ORDER_NEW]: {
     path: ROUTER_PATH.IN_HOUSE_ORDER_NEW,
+    taskSection: null,
     modes: ['main', 'readonly', 'follow-up'],
     isSkippedInNavigation: true,
     activeCheckPath: 'order/new',
@@ -179,6 +231,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IN_HOUSE_ORDER_EDIT]: {
     path: ROUTER_PATH.IN_HOUSE_ORDER_EDIT,
+    taskSection: null,
     modes: ['main', 'readonly', 'follow-up'],
     isSkippedInNavigation: true,
     activeCheckPath: 'order/edit',
@@ -189,6 +242,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IN_HOUSE_LAB_ORDERS]: {
     path: ROUTER_PATH.IN_HOUSE_LAB_ORDERS,
+    taskSection: null,
     modes: FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     element: FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? <InHouseLabsPage /> : null,
     text: 'In-House Labs',
@@ -197,6 +251,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IN_HOUSE_LAB_ORDER_CREATE]: {
     path: ROUTER_PATH.IN_HOUSE_LAB_ORDER_CREATE,
+    taskSection: null,
     modes: FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? <InHouseLabOrderCreatePage /> : null,
@@ -206,6 +261,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IN_HOUSE_LAB_ORDER_DETAILS]: {
     path: ROUTER_PATH.IN_HOUSE_LAB_ORDER_DETAILS,
+    taskSection: null,
     modes: FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.IN_HOUSE_LABS_ENABLED ? <InHouseLabTestDetailsPage /> : null,
@@ -215,6 +271,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.RADIOLOGY_ORDER]: {
     path: ROUTER_PATH.RADIOLOGY_ORDER,
+    taskSection: null,
     modes: FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     element: FEATURE_FLAGS.RADIOLOGY_ENABLED ? <RadiologyOrdersListPage /> : null,
     text: 'Radiology',
@@ -223,6 +280,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.RADIOLOGY_ORDER_CREATE]: {
     path: ROUTER_PATH.RADIOLOGY_ORDER_CREATE,
+    taskSection: null,
     modes: FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.RADIOLOGY_ENABLED ? <CreateRadiologyOrder /> : null,
@@ -230,8 +288,19 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
     iconKey: 'Radiology',
     groupLabel: 'Actions',
   },
+  [ROUTER_PATH.RADIOLOGY_ORDER_CREATE_EXTERNAL]: {
+    path: ROUTER_PATH.RADIOLOGY_ORDER_CREATE_EXTERNAL,
+    taskSection: null,
+    modes: FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
+    isSkippedInNavigation: true,
+    element: FEATURE_FLAGS.RADIOLOGY_ENABLED ? <CreateExternalRadiologyOrder /> : null,
+    text: 'Radiology',
+    iconKey: 'Radiology',
+    groupLabel: 'Actions',
+  },
   [ROUTER_PATH.RADIOLOGY_ORDER_DETAILS]: {
     path: ROUTER_PATH.RADIOLOGY_ORDER_DETAILS,
+    taskSection: null,
     modes: FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.RADIOLOGY_ENABLED ? <RadiologyOrderDetailsPage /> : null,
@@ -239,8 +308,29 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
     iconKey: 'Radiology',
     groupLabel: 'Actions',
   },
+  [ROUTER_PATH.RADIOLOGY_ORDER_EXTERNAL_DETAILS]: {
+    path: ROUTER_PATH.RADIOLOGY_ORDER_EXTERNAL_DETAILS,
+    taskSection: null,
+    modes: FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
+    isSkippedInNavigation: true,
+    element: FEATURE_FLAGS.RADIOLOGY_ENABLED ? <RadiologyExternalOrderDetailsPage /> : null,
+    text: 'Radiology',
+    iconKey: 'Radiology',
+    groupLabel: 'Actions',
+  },
+  [ROUTER_PATH.RADIOLOGY_ORDER_EDIT_EXTERNAL]: {
+    path: ROUTER_PATH.RADIOLOGY_ORDER_EDIT_EXTERNAL,
+    taskSection: null,
+    modes: FEATURE_FLAGS.RADIOLOGY_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
+    isSkippedInNavigation: true,
+    element: FEATURE_FLAGS.RADIOLOGY_ENABLED ? <EditExternalRadiologyOrder /> : null,
+    text: 'Radiology',
+    iconKey: 'Radiology',
+    groupLabel: 'Actions',
+  },
   [ROUTER_PATH.PROCEDURES]: {
     path: ROUTER_PATH.PROCEDURES,
+    taskSection: null,
     modes: ['main', 'follow-up'],
     element: <Procedures />,
     text: 'Procedures',
@@ -249,6 +339,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.PROCEDURES_NEW]: {
     path: ROUTER_PATH.PROCEDURES_NEW,
+    taskSection: null,
     modes: ['main', 'follow-up'],
     isSkippedInNavigation: true,
     element: <ProceduresNew />,
@@ -258,6 +349,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.PROCEDURES_EDIT]: {
     path: ROUTER_PATH.PROCEDURES_EDIT,
+    taskSection: null,
     modes: ['main', 'follow-up'],
     isSkippedInNavigation: true,
     element: <ProceduresNew />,
@@ -265,8 +357,48 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
     iconKey: 'Procedures',
     groupLabel: 'Actions',
   },
+  [ROUTER_PATH.DME]: {
+    path: ROUTER_PATH.DME,
+    taskSection: null,
+    modes: FEATURE_FLAGS.DME_ORDERS_ENABLED ? ['main', 'follow-up'] : [],
+    element: FEATURE_FLAGS.DME_ORDERS_ENABLED ? <DmeOrdersPage /> : null,
+    text: 'DME',
+    iconKey: 'DME',
+    groupLabel: 'Actions',
+  },
+  [ROUTER_PATH.DME_CREATE]: {
+    path: ROUTER_PATH.DME_CREATE,
+    taskSection: null,
+    modes: FEATURE_FLAGS.DME_ORDERS_ENABLED ? ['main', 'follow-up'] : [],
+    isSkippedInNavigation: true,
+    element: FEATURE_FLAGS.DME_ORDERS_ENABLED ? <DmeOrderCreatePage /> : null,
+    text: 'DME',
+    iconKey: 'DME',
+    groupLabel: 'Actions',
+  },
+  [ROUTER_PATH.DME_DETAILS]: {
+    path: ROUTER_PATH.DME_DETAILS,
+    taskSection: null,
+    modes: ['main', 'follow-up'],
+    isSkippedInNavigation: true,
+    element: <DmeOrderDetailsPage />,
+    text: 'DME',
+    iconKey: 'DME',
+    groupLabel: 'Actions',
+  },
+  [ROUTER_PATH.DME_EDIT]: {
+    path: ROUTER_PATH.DME_EDIT,
+    taskSection: null,
+    modes: FEATURE_FLAGS.DME_ORDERS_ENABLED ? ['main', 'follow-up'] : [],
+    isSkippedInNavigation: true,
+    element: FEATURE_FLAGS.DME_ORDERS_ENABLED ? <DmeOrderEditPage /> : null,
+    text: 'DME',
+    iconKey: 'DME',
+    groupLabel: 'Actions',
+  },
   [ROUTER_PATH.NURSING_ORDERS]: {
     path: ROUTER_PATH.NURSING_ORDERS,
+    taskSection: null,
     modes: FEATURE_FLAGS.NURSING_ORDERS_ENABLED ? ['main', 'follow-up'] : [],
     element: FEATURE_FLAGS.NURSING_ORDERS_ENABLED ? <NursingOrdersPage /> : null,
     text: 'Nursing Orders',
@@ -275,6 +407,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.NURSING_ORDER_CREATE]: {
     path: ROUTER_PATH.NURSING_ORDER_CREATE,
+    taskSection: null,
     modes: FEATURE_FLAGS.NURSING_ORDERS_ENABLED ? ['main', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.NURSING_ORDERS_ENABLED ? <NursingOrderCreatePage /> : null,
@@ -284,6 +417,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.NURSING_ORDER_DETAILS]: {
     path: ROUTER_PATH.NURSING_ORDER_DETAILS,
+    taskSection: null,
     modes: FEATURE_FLAGS.NURSING_ORDERS_ENABLED ? ['main', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.NURSING_ORDERS_ENABLED ? <NursingOrderDetailsPage /> : null,
@@ -293,6 +427,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IMMUNIZATION]: {
     path: ROUTER_PATH.IMMUNIZATION,
+    taskSection: null,
     sidebarPath: 'immunization/mar',
     activeCheckPath: 'immunization',
     modes: ['main', 'follow-up'],
@@ -303,6 +438,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IMMUNIZATION_ORDER_CREATE]: {
     path: ROUTER_PATH.IMMUNIZATION_ORDER_CREATE,
+    taskSection: null,
     modes: ['main', 'follow-up'],
     isSkippedInNavigation: true,
     element: <ImmunizationOrderCreateEdit />,
@@ -312,6 +448,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.IMMUNIZATION_ORDER_EDIT]: {
     path: ROUTER_PATH.IMMUNIZATION_ORDER_EDIT,
+    taskSection: null,
     modes: ['main', 'follow-up'],
     isSkippedInNavigation: true,
     element: <ImmunizationOrderCreateEdit />,
@@ -321,6 +458,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.EXTERNAL_LAB_ORDER]: {
     path: ROUTER_PATH.EXTERNAL_LAB_ORDER,
+    taskSection: null,
     modes: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     element: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? <ExternalLabOrdersListPage /> : null,
     text: 'External Labs',
@@ -329,6 +467,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.EXTERNAL_LAB_ORDER_CREATE]: {
     path: ROUTER_PATH.EXTERNAL_LAB_ORDER_CREATE,
+    taskSection: null,
     modes: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? <CreateExternalLabOrder /> : null,
@@ -338,6 +477,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.EXTERNAL_LAB_ORDER_DETAILS]: {
     path: ROUTER_PATH.EXTERNAL_LAB_ORDER_DETAILS,
+    taskSection: null,
     modes: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? <OrderDetailsPage /> : null,
@@ -347,6 +487,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.EXTERNAL_LAB_ORDER_REPORT_DETAILS]: {
     path: ROUTER_PATH.EXTERNAL_LAB_ORDER_REPORT_DETAILS,
+    taskSection: null,
     modes: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? ['main', 'readonly', 'follow-up'] : [],
     isSkippedInNavigation: true,
     element: FEATURE_FLAGS.LAB_ORDERS_ENABLED ? <OrderDetailsPage /> : null,
@@ -356,6 +497,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.HISTORY_AND_TEMPLATES]: {
     path: ROUTER_PATH.HISTORY_AND_TEMPLATES,
+    taskSection: 'history-of-present-illness-and-templates',
     modes: ['main', 'readonly'],
     element: <HistoryAndTemplates />,
     text: 'HPI/MOI & Templates',
@@ -364,6 +506,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.REVIEW_OF_SYSTEMS]: {
     path: ROUTER_PATH.REVIEW_OF_SYSTEMS,
+    taskSection: 'review-of-systems',
     modes: ['main', 'readonly'],
     element: <RosTab />,
     text: 'Review of Systems',
@@ -372,6 +515,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.EXAMINATION]: {
     path: ROUTER_PATH.EXAMINATION,
+    taskSection: 'examination',
     modes: ['main', 'readonly'],
     element: <ExamTab />,
     text: 'Exam',
@@ -380,6 +524,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.ASSESSMENT]: {
     path: ROUTER_PATH.ASSESSMENT,
+    taskSection: 'assessment',
     modes: ['main', 'readonly'],
     element: <AssessmentCard />,
     text: 'Assessment',
@@ -388,6 +533,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.PLAN]: {
     path: ROUTER_PATH.PLAN,
+    taskSection: 'plan',
     modes: ['main', 'readonly', 'follow-up'],
     element: <Plan />,
     text: 'Plan',
@@ -396,14 +542,25 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.ERX]: {
     path: ROUTER_PATH.ERX,
+    taskSection: 'erx',
     modes: ['main', 'readonly', 'follow-up'],
     element: <ERXPage />,
     text: 'eRX',
     iconKey: 'eRX',
     groupLabel: 'Provider',
   },
+  [ROUTER_PATH.DOCUMENTS]: {
+    path: ROUTER_PATH.DOCUMENTS,
+    taskSection: 'documents',
+    modes: ['main', 'readonly', 'follow-up'],
+    element: <VisitDocuments />,
+    text: 'Documents',
+    iconKey: 'Documents',
+    groupLabel: 'Provider',
+  },
   [ROUTER_PATH.REVIEW_AND_SIGN]: {
     path: ROUTER_PATH.REVIEW_AND_SIGN,
+    taskSection: 'review-and-sign',
     modes: ['main', 'readonly'],
     element: <ProgressNote />,
     text: 'Review & Sign',
@@ -412,6 +569,7 @@ export const routesInPerson: Record<ROUTER_PATH, RouteInPerson> = {
   },
   [ROUTER_PATH.OTTEHR_AI]: {
     path: ROUTER_PATH.OTTEHR_AI,
+    taskSection: null,
     modes: ['main', 'readonly'],
     element: <OttehrAi />,
     text: 'Oystehr AI',

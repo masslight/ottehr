@@ -1,11 +1,8 @@
-import {
-  type FormFieldTrigger,
-  type PatientRecordConfig,
-  type PatientRecordFormFields,
-  type QuestionnaireBase,
-} from 'config-types';
+import type { PatientRecordConfig, PatientRecordFormFields } from 'config-types/config/patient-record';
+import type { FormFieldTrigger, QuestionnaireBase } from 'config-types/config/questionnaire';
 import { Questionnaire } from 'fhir/r4b';
 import { createQuestionnaireFromConfig } from '../../config-helpers/shared-questionnaire';
+import { RELATIONSHIP_OPTIONS } from '../../fhir/patientMasterRecord';
 import { VALUE_SETS as formValueSets } from '../value-sets';
 
 const insurancePlanTypeOptions = formValueSets.insuranceTypeOptions.map((option) => ({
@@ -199,6 +196,19 @@ const FormFields: PatientRecordFormFields = {
         options: formValueSets.pointOfDiscoveryOptions,
       },
       commonWellConsent: { key: 'common-well-consent', label: 'CommonWell consent', type: 'boolean' },
+      // Payment-flow flag mirrored from the intake credit-card page. Same
+      // Patient.extension the intake harvest writes, same tri-state
+      // prepopulation semantics — the EHR field is the staff-side view of
+      // whatever the patient checked at intake, with staff able to correct.
+      // Label matches the EHR mockup (patient-third-person phrasing);
+      // hideControlLabel keeps only the inline text next to the checkbox
+      // (see the field-extension mechanism added in the same branch).
+      patientHasMedicaid: {
+        key: 'patient-has-medicaid',
+        label: 'Patient has Medicaid insurance. Credit Card should not be requested.',
+        type: 'boolean',
+        hideControlLabel: true,
+      },
     },
     hiddenFields: [],
     requiredFields: ['patient-ethnicity', 'patient-race'],
@@ -212,7 +222,28 @@ const FormFields: PatientRecordFormFields = {
       city: { key: 'patient-city', type: 'string', label: 'City' },
       state: { key: 'patient-state', type: 'choice', label: 'State', options: formValueSets.stateOptions },
       zip: { key: 'patient-zip', type: 'string', label: 'ZIP', dataType: 'ZIP' },
-      email: { key: 'patient-email', type: 'string', label: 'Patient email', dataType: 'Email' },
+      email: {
+        key: 'patient-email',
+        type: 'string',
+        label: 'Patient email',
+        dataType: 'Email',
+        triggers: [
+          {
+            targetQuestionLinkId: 'patient-no-email',
+            effect: ['enable'],
+            operator: '!=',
+            answerBoolean: true,
+          },
+          {
+            targetQuestionLinkId: 'patient-no-email',
+            effect: ['filter'],
+            operator: '=',
+            answerBoolean: true,
+          },
+        ],
+        disabledDisplay: 'hidden',
+      },
+      noEmail: { key: 'patient-no-email', type: 'boolean', label: "Don't have email" },
       phone: { key: 'patient-number', type: 'string', label: 'Patient mobile', dataType: 'Phone Number' },
       preferredCommunicationMethod: {
         key: 'patient-preferred-communication-method',
@@ -363,6 +394,21 @@ const FormFields: PatientRecordFormFields = {
           label: "Patient's relationship to insured",
           options: formValueSets.relationshipToInsuredOptions,
         },
+        otherRelationship: {
+          key: 'patient-relationship-to-insured-other',
+          type: 'string',
+          label: 'Other relationship',
+          placeholder: 'Please specify',
+          triggers: [
+            {
+              targetQuestionLinkId: 'patient-relationship-to-insured',
+              effect: ['enable'],
+              operator: '=',
+              answerString: RELATIONSHIP_OPTIONS.Other,
+            },
+          ],
+          disabledDisplay: 'hidden',
+        },
         additionalInformation: {
           key: 'insurance-additional-information',
           type: 'string',
@@ -496,6 +542,21 @@ const FormFields: PatientRecordFormFields = {
           label: "Patient's relationship to insured",
           options: formValueSets.relationshipToInsuredOptions,
         },
+        otherRelationship: {
+          key: 'patient-relationship-to-insured-other-2',
+          type: 'string',
+          label: 'Other relationship',
+          placeholder: 'Please specify',
+          triggers: [
+            {
+              targetQuestionLinkId: 'patient-relationship-to-insured-2',
+              effect: ['enable'],
+              operator: '=',
+              answerString: RELATIONSHIP_OPTIONS.Other,
+            },
+          ],
+          disabledDisplay: 'hidden',
+        },
         additionalInformation: {
           key: 'insurance-additional-information-2',
           type: 'string',
@@ -538,6 +599,13 @@ const FormFields: PatientRecordFormFields = {
     title: 'Primary care physician',
     items: {
       active: { key: 'pcp-active', type: 'boolean', label: "Patient doesn't have a PCP at this time" },
+      practiceName: {
+        key: 'pcp-practice',
+        type: 'string',
+        label: 'Practice name',
+        triggers: [{ targetQuestionLinkId: 'pcp-active', effect: ['enable'], operator: '=', answerBoolean: true }],
+        disabledDisplay: 'hidden',
+      },
       firstName: {
         key: 'pcp-first',
         type: 'string',
@@ -550,15 +618,6 @@ const FormFields: PatientRecordFormFields = {
         type: 'string',
         label: 'Last name',
         triggers: [{ targetQuestionLinkId: 'pcp-active', effect: ['enable'], operator: '=', answerBoolean: true }],
-        disabledDisplay: 'hidden',
-      },
-      practiceName: {
-        key: 'pcp-practice',
-        type: 'string',
-        label: 'Practice name',
-        triggers: [
-          { targetQuestionLinkId: 'pcp-active', effect: ['require', 'enable'], operator: '=', answerBoolean: true },
-        ],
         disabledDisplay: 'hidden',
       },
       address: {
@@ -576,6 +635,14 @@ const FormFields: PatientRecordFormFields = {
         triggers: [{ targetQuestionLinkId: 'pcp-active', effect: ['enable'], operator: '=', answerBoolean: true }],
         disabledDisplay: 'hidden',
       },
+      fax: {
+        key: 'pcp-fax',
+        type: 'string',
+        label: 'Fax',
+        dataType: 'Phone Number',
+        triggers: [{ targetQuestionLinkId: 'pcp-active', effect: ['enable'], operator: '=', answerBoolean: true }],
+        disabledDisplay: 'hidden',
+      },
     },
     hiddenFields: [],
     requiredFields: [],
@@ -589,6 +656,21 @@ const FormFields: PatientRecordFormFields = {
         type: 'choice',
         label: 'Relationship to the patient',
         options: formValueSets.relationshipOptions,
+      },
+      otherRelationship: {
+        key: 'responsible-party-relationship-other',
+        type: 'string',
+        label: 'Other relationship',
+        placeholder: 'Please specify',
+        triggers: [
+          {
+            targetQuestionLinkId: 'responsible-party-relationship',
+            effect: ['enable'],
+            operator: '=',
+            answerString: RELATIONSHIP_OPTIONS.Other,
+          },
+        ],
+        disabledDisplay: 'hidden',
       },
       firstName: {
         key: 'responsible-party-first-name',
@@ -638,9 +720,28 @@ const FormFields: PatientRecordFormFields = {
         type: 'string',
         label: 'Email',
         dataType: 'Email',
-        triggers: [RPNotSelfTrigger],
+        triggers: [
+          RPNotSelfTrigger,
+          // filter trigger keeps the value out of submission when no-email is checked;
+          // the actual hide is handled in ResponsibleInformationContainer so that
+          // the field stays visible-but-disabled when Self (independent of no-email state).
+          {
+            targetQuestionLinkId: 'responsible-party-no-email',
+            effect: ['filter'],
+            operator: '=',
+            answerBoolean: true,
+          },
+        ],
         dynamicPopulation: { sourceLinkId: 'patient-email', triggerState: 'disabled' },
         disabledDisplay: 'disabled',
+      },
+      noEmail: {
+        key: 'responsible-party-no-email',
+        type: 'boolean',
+        label: "Don't have email",
+        triggers: [RPNotSelfTrigger],
+        disabledDisplay: 'disabled',
+        dynamicPopulation: { sourceLinkId: 'patient-no-email', triggerState: 'disabled' },
       },
       addressSameAsPatient: {
         key: 'responsible-party-address-as-patient',
@@ -785,6 +886,11 @@ const FormFields: PatientRecordFormFields = {
             label: 'places address',
             type: 'string',
           },
+          pharmacyPlacesPhone: {
+            key: 'pharmacy-places-phone',
+            label: 'places phone',
+            type: 'string',
+          },
           pharmacyPlacesSaved: {
             key: 'pharmacy-places-saved',
             label: 'places saved',
@@ -845,6 +951,21 @@ const FormFields: PatientRecordFormFields = {
         key: 'pharmacy-address',
         label: 'Pharmacy address',
         type: 'string',
+        triggers: [
+          {
+            targetQuestionLinkId: 'pharmacy-page-manual-entry',
+            effect: ['enable'],
+            operator: '=',
+            answerBoolean: true,
+          },
+        ],
+        disabledDisplay: 'hidden',
+      },
+      phone: {
+        key: 'pharmacy-phone',
+        label: 'Pharmacy phone',
+        type: 'string',
+        dataType: 'Phone Number',
         triggers: [
           {
             targetQuestionLinkId: 'pharmacy-page-manual-entry',
@@ -998,7 +1119,7 @@ const hiddenFormSections: string[] = [];
 const questionnaireBaseDefaults = {
   resourceType: 'Questionnaire',
   url: 'http://example.org/fhir/Questionnaire/patient-record',
-  version: '1.1.0',
+  version: '1.1.2',
   name: 'PatientRecordQuestionnaire',
   title: 'Patient Record Questionnaire',
   status: 'active',

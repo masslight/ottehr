@@ -1,16 +1,26 @@
 // cSpell:ignore rawAGQR1, rawPPHQR1, rawSPHQR1
 import { BatchInputPostRequest } from '@oystehr/sdk';
-import { Account, Coverage, Organization, Patient, QuestionnaireResponse, RelatedPerson } from 'fhir/r4b';
+import {
+  Account,
+  Coverage,
+  Organization,
+  Patient,
+  QuestionnaireResponse,
+  QuestionnaireResponseItem,
+  RelatedPerson,
+} from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
+  ACCOUNT_TYPE_CODE_SYSTEM,
   COVERAGE_MEMBER_IDENTIFIER_BASE,
-  flattenItems,
-  IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE,
-  INSURANCE_PAY_OPTION,
-  isValidUUID,
-  ORG_TYPE_CODE_SYSTEM,
-  ORG_TYPE_PAYER_CODE,
-} from 'utils';
+  SUBSCRIBER_RELATIONSHIP_SYSTEM,
+} from 'utils/lib/fhir/constants';
+import { getSubscriberRelationshipCodeableConcept } from 'utils/lib/fhir/helpers';
+import { flattenItems } from 'utils/lib/helpers/paperwork/validation';
+import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from 'utils/lib/ottehr-config/intake-paperwork';
+import { INSURANCE_PAY_OPTION } from 'utils/lib/ottehr-config/value-sets';
+import { ORG_TYPE_CODE_SYSTEM, ORG_TYPE_PAYER_CODE } from 'utils/lib/types/constants';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import { v4 as uuidV4 } from 'uuid';
 import { assert, describe, expect, it } from 'vitest';
 import {
@@ -61,7 +71,7 @@ describe('Harvest Module', () => {
     type: {
       coding: [
         {
-          system: 'http://terminology.hl7.org/CodeSystem/account-type',
+          system: ACCOUNT_TYPE_CODE_SYSTEM,
           code: 'PBILLACCT',
           display: 'patient billing account',
         },
@@ -1698,6 +1708,87 @@ describe('Harvest Module', () => {
       });
     });
 
+    describe('preserveOmittedCoverages — section-save deactivation regression', () => {
+      // Regression: when update-patient-account is called with a single-section QR (e.g. InsuranceSection
+      // save button), preserveOmittedCoverages is set to true. A new Coverage created from the submitted
+      // data gets id = "urn:uuid:<uuid>" from createCoverageResource. The old check used
+      // reference.split('/')[1], which is undefined for urn:uuid references and incorrectly prevented
+      // deactivation. getNewCoverageRefId now handles the bare-id case so the old coverage IS cancelled.
+
+      // Build an existing primary coverage whose member ID differs from what questionnaireResponse1 submits.
+      // coveragesAreSame will return false, so resolveCoverageUpdates falls into the else branch and sets
+      // newPrimaryCoverage.reference = coverages.primary.id (a urn:uuid:xxx string, no slash).
+      const existingPrimaryWithDifferentMemberId: Coverage = {
+        ...primary,
+        subscriberId: 'OLD-MEMBER-ID',
+        identifier: [
+          {
+            ...primary.identifier![0],
+            value: 'OLD-MEMBER-ID',
+          },
+        ],
+      };
+
+      it('deactivates the old primary coverage when preserveOmittedCoverages is true and the submitted coverage has a urn:uuid id', () => {
+        const existingCoverages = {
+          primary: existingPrimaryWithDifferentMemberId,
+          primarySubscriber,
+        };
+
+        // coverages.primary.id is "urn:uuid:xxx" — the form submitted a new member ID that doesn't
+        // match the existing coverage, so a brand-new Coverage resource is proposed.
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages,
+          newCoverages: coverages,
+          preserveOmittedCoverages: true,
+        });
+
+        expect(result.deactivatedCoverages).toHaveLength(1);
+        expect(result.deactivatedCoverages[0].id).toBe(existingPrimaryWithDifferentMemberId.id);
+      });
+
+      it('preserves the existing primary coverage when preserveOmittedCoverages is true and no new coverage is submitted', () => {
+        // Simulates a non-insurance section save: the QR contains no insurance data at all.
+        // The existing coverage must not be cancelled in this case.
+        const existingCoverages = {
+          primary,
+          primarySubscriber,
+        };
+
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages,
+          newCoverages: {},
+          preserveOmittedCoverages: true,
+        });
+
+        expect(result.deactivatedCoverages).toHaveLength(0);
+        const suggestedPrimary = result.suggestedNewCoverageObject?.find((c) => c.priority === 1)?.coverage;
+        expect(suggestedPrimary?.reference).toBe(`Coverage/${primary.id}`);
+      });
+
+      it('moves a sole primary coverage to secondary without keeping it in the primary slot', () => {
+        // Insurance section save of a sole coverage whose type was changed from Primary to Secondary.
+        // The form's coverage for the same policy, now submitted as secondary.
+        const submittedCoverage = coverages.primary!;
+        const existingPrimary: Coverage = { ...submittedCoverage, id: uuidV4() };
+        const existingCoverages = { primary: existingPrimary, primarySubscriber };
+
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages,
+          newCoverages: { secondary: submittedCoverage },
+          preserveOmittedCoverages: true,
+        });
+
+        expect(result.suggestedNewCoverageObject).toEqual([
+          { coverage: { reference: `Coverage/${existingPrimary.id}` }, priority: 2 },
+        ]);
+        expect(result.deactivatedCoverages).toHaveLength(0);
+      });
+    });
+
     describe('should generate the right output when comparing guarantor from questionnaire with existing guarantor', () => {
       it('should make no changes when existing account and new account both use Patient as guarantor', () => {
         const existingGuarantor = {
@@ -1744,11 +1835,12 @@ describe('Harvest Module', () => {
         });
         expect(result).toBeDefined();
         assert(result);
-        const { contained, guarantors } = result;
+        const { contained, guarantors, guarantorPatch } = result;
         expect(contained).toBeUndefined();
         expect(guarantors).toBeDefined();
         expect(guarantors?.length).toBe(1);
         expect(guarantors).toEqual([existingGuarantorReference]);
+        expect(guarantorPatch).toBeUndefined();
       });
       it('should create a new contained RelatedPerson when existing account guarantor is a persisted RelatedPerson that does not match the questionnaire responsible party', () => {
         const existingGuarantorId = uuidV4();
@@ -1964,6 +2056,72 @@ describe('Harvest Module', () => {
         expect(contained).toEqual([expectedAccountGuarantorFromQR1]);
       });
     });
+
+    describe('should persist an edited "Other" relationship text for standalone subscribers and guarantors', () => {
+      const oldOtherRelationship = getSubscriberRelationshipCodeableConcept('Other', 'Stepchild');
+      const newOtherRelationship = getSubscriberRelationshipCodeableConcept('Other', 'Grandchild');
+      const relationshipPatch = [{ op: 'replace', path: '/relationship', value: newOtherRelationship }];
+
+      it('patches Coverage.relationship when the existing primary coverage has a matching standalone subscriber', () => {
+        const existingPrimary = { ...primary, relationship: oldOtherRelationship };
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages: { primary: existingPrimary, primarySubscriber },
+          newCoverages: { ...coverages, primary: { ...coverages.primary!, relationship: newOtherRelationship } },
+        });
+        expect(result.coverageUpdates).toEqual({ [existingPrimary.id!]: relationshipPatch });
+        expect(Object.values(result.relatedPersonUpdates).flat()).toHaveLength(0);
+      });
+
+      it('patches Coverage.relationship when the existing secondary coverage has a matching standalone subscriber', () => {
+        const existingSecondary = { ...secondary, relationship: oldOtherRelationship };
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages: { secondary: existingSecondary, secondarySubscriber },
+          newCoverages: { ...coverages, secondary: { ...coverages.secondary!, relationship: newOtherRelationship } },
+        });
+        expect(result.coverageUpdates).toEqual({ [existingSecondary.id!]: relationshipPatch });
+        expect(Object.values(result.relatedPersonUpdates).flat()).toHaveLength(0);
+      });
+
+      it('patches Coverage.relationship when a coverage with a matching standalone subscriber moves to the other slot', () => {
+        const existingPrimary = { ...primary, relationship: oldOtherRelationship };
+        const result = resolveCoverageUpdates({
+          patient: newPatient1,
+          existingCoverages: { primary: existingPrimary, primarySubscriber },
+          newCoverages: { secondary: { ...coverages.primary!, relationship: newOtherRelationship } },
+        });
+        expect(result.suggestedNewCoverageObject).toEqual([
+          { coverage: { reference: `Coverage/${existingPrimary.id}` }, priority: 2 },
+        ]);
+        expect(result.coverageUpdates).toEqual({ [existingPrimary.id!]: relationshipPatch });
+      });
+
+      it('patches the relationship of an existing standalone guarantor that matches the responsible party', () => {
+        const existingGuarantorId = uuidV4();
+        const existingGuarantorReference = { party: { reference: `RelatedPerson/${existingGuarantorId}` } };
+        const guarantorFromQuestionnaire = {
+          ...accountGuarantor,
+          relationship: 'Other' as const,
+          otherRelationship: 'Grandparent',
+        };
+        const result = resolveGuarantor({
+          patientId: newPatient1.id!,
+          guarantorFromQuestionnaire,
+          existingGuarantorResource: { ...expectedAccountGuarantorFromQR1, id: existingGuarantorId },
+          existingGuarantorReferences: [existingGuarantorReference],
+        });
+        const expectedRelationship = createContainedGuarantor(guarantorFromQuestionnaire, newPatient1.id!)
+          .relationship?.[0];
+        expect(expectedRelationship?.text).toBe('Grandparent');
+        expect(result.guarantors).toEqual([existingGuarantorReference]);
+        expect(result.contained).toBeUndefined();
+        expect(result.guarantorPatch).toEqual({
+          relatedPersonId: existingGuarantorId,
+          operations: [{ op: 'replace', path: '/relationship/0', value: expectedRelationship }],
+        });
+      });
+    });
   });
   describe('getAccountOperations', () => {
     const questionnaireResponseItem = questionnaireResponse1.item;
@@ -1995,7 +2153,7 @@ describe('Harvest Module', () => {
       expect(post?.type).toBeDefined();
       expect(post?.type?.coding).toBeDefined();
       expect(post?.type?.coding?.length).toBe(1);
-      expect(post?.type?.coding?.[0].system).toBe('http://terminology.hl7.org/CodeSystem/account-type');
+      expect(post?.type?.coding?.[0].system).toBe(ACCOUNT_TYPE_CODE_SYSTEM);
       expect(post?.type?.coding?.[0].code).toBe('PBILLACCT');
       expect(post?.type?.coding?.[0].display).toBe('patient billing account');
       expect(post?.subject).toBeDefined();
@@ -2898,6 +3056,104 @@ describe('Harvest Module', () => {
       const address = buildEmergencyContactAddress(contact, patientWithAddress);
       expect(address).toEqual(fieldAddress);
     });
+
+    it('trims leading and trailing whitespace from emergency contact names', () => {
+      const items = buildEmergencyContactItems(false).map((item) =>
+        item.linkId.endsWith('-name')
+          ? { ...item, answer: [{ valueString: ` ${item.answer?.[0]?.valueString}  ` }] }
+          : item
+      );
+      items.push({ linkId: 'emergency-contact-middle-name', answer: [{ valueString: ' Mid ' }] });
+      const contact = extractEmergencyContact(items);
+      expect(contact).toMatchObject({ firstName: 'Em', middleName: 'Mid', lastName: 'Contact' });
+    });
+  });
+
+  describe('other relationship free text', () => {
+    const buildPolicyHolderItems = (relationship: string, suffix = ''): QuestionnaireResponseItem[] => [
+      { linkId: `policy-holder-first-name${suffix}`, answer: [{ valueString: 'Pat' }] },
+      { linkId: `policy-holder-last-name${suffix}`, answer: [{ valueString: 'Holder' }] },
+      { linkId: `policy-holder-date-of-birth${suffix}`, answer: [{ valueString: '1980-01-01' }] },
+      { linkId: `policy-holder-birth-sex${suffix}`, answer: [{ valueString: 'Female' }] },
+      { linkId: `insurance-member-id${suffix}`, answer: [{ valueString: 'MEM123' }] },
+      { linkId: `patient-relationship-to-insured${suffix}`, answer: [{ valueString: relationship }] },
+      { linkId: `patient-relationship-to-insured-other${suffix}`, answer: [{ valueString: ' Grandchild ' }] },
+    ];
+
+    const buildResponsiblePartyItems = (relationship: string): QuestionnaireResponseItem[] => [
+      { linkId: 'responsible-party-first-name', answer: [{ valueString: 'Jane' }] },
+      { linkId: 'responsible-party-last-name', answer: [{ valueString: 'Doe' }] },
+      { linkId: 'responsible-party-date-of-birth', answer: [{ valueString: '1980-01-01' }] },
+      { linkId: 'responsible-party-birth-sex', answer: [{ valueString: 'Female' }] },
+      { linkId: 'responsible-party-relationship', answer: [{ valueString: relationship }] },
+      { linkId: 'responsible-party-relationship-other', answer: [{ valueString: 'Grandparent' }] },
+    ];
+
+    const relationshipToInsuredLinkIds = ['patient-relationship-to-insured', 'patient-relationship-to-insured-2'];
+    const withOtherRelationshipToInsured = (items: QuestionnaireResponseItem[]): QuestionnaireResponseItem[] =>
+      items.flatMap((item) => {
+        if (item.item) return [{ ...item, item: withOtherRelationshipToInsured(item.item) }];
+        if (!relationshipToInsuredLinkIds.includes(item.linkId)) return [item];
+        const suffix = item.linkId.replace('patient-relationship-to-insured', '');
+        return [
+          { ...item, answer: [{ valueString: 'Other' }] },
+          {
+            linkId: `patient-relationship-to-insured-other${suffix}`,
+            answer: [{ valueString: `Grandchild${suffix}` }],
+          },
+        ];
+      });
+
+    it('extracts the other relationship for primary and secondary policy holders when relationship is Other', () => {
+      expect(getPrimaryPolicyHolderFromAnswers(buildPolicyHolderItems('Other'), newPatient1)?.otherRelationship).toBe(
+        'Grandchild'
+      );
+      expect(
+        getSecondaryPolicyHolderFromAnswers(buildPolicyHolderItems('Other', '-2'), newPatient1)?.otherRelationship
+      ).toBe('Grandchild');
+    });
+
+    it('ignores a leftover other relationship when the policy holder relationship is not Other', () => {
+      expect(
+        getPrimaryPolicyHolderFromAnswers(buildPolicyHolderItems('Child'), newPatient1)?.otherRelationship
+      ).toBeUndefined();
+    });
+
+    it('writes the other relationship to Coverage.relationship.text', () => {
+      const { orderedCoverages } = getCoverageResources({
+        questionnaireResponse: {
+          ...questionnaireResponse1,
+          item: withOtherRelationshipToInsured(questionnaireResponse1.item ?? []),
+        },
+        patient: newPatient1,
+        organizationResources: organizations1,
+      });
+
+      expect(orderedCoverages.primary?.relationship).toEqual({
+        coding: [{ system: SUBSCRIBER_RELATIONSHIP_SYSTEM, code: 'other', display: 'Other' }],
+        text: 'Grandchild',
+      });
+      expect(orderedCoverages.secondary?.relationship?.text).toBe('Grandchild-2');
+    });
+
+    it('omits Coverage.relationship.text when relationship is not Other', () => {
+      expect(primary.relationship).not.toHaveProperty('text');
+      expect(secondary.relationship).not.toHaveProperty('text');
+    });
+
+    it('writes the responsible party other relationship to the guarantor relationship text', () => {
+      const guarantor = extractAccountGuarantor(buildResponsiblePartyItems('Other'), newPatient1);
+      assert(guarantor);
+      expect(guarantor.otherRelationship).toBe('Grandparent');
+      expect(createContainedGuarantor(guarantor, newPatient1.id!).relationship?.[0]?.text).toBe('Grandparent');
+    });
+
+    it('omits the guarantor relationship text when the responsible party relationship is not Other', () => {
+      const guarantor = extractAccountGuarantor(buildResponsiblePartyItems('Parent'), newPatient1);
+      assert(guarantor);
+      expect(guarantor.otherRelationship).toBeUndefined();
+      expect(createContainedGuarantor(guarantor, newPatient1.id!).relationship?.[0]).not.toHaveProperty('text');
+    });
   });
 });
 
@@ -3606,9 +3862,6 @@ const questionnaireResponse1: QuestionnaireResponse = {
       ],
     },
     {
-      linkId: 'photo-id-page',
-    },
-    {
       linkId: 'consent-forms-page',
     },
   ],
@@ -3901,7 +4154,7 @@ const bundle1Account: Account = {
   type: {
     coding: [
       {
-        system: 'http://terminology.hl7.org/CodeSystem/account-type',
+        system: ACCOUNT_TYPE_CODE_SYSTEM,
         code: 'PBILLACCT',
         display: 'patient billing account',
       },
@@ -3942,7 +4195,7 @@ const workersCompAccountResource: Account = {
   type: {
     coding: [
       {
-        system: 'http://terminology.hl7.org/CodeSystem/account-type',
+        system: ACCOUNT_TYPE_CODE_SYSTEM,
         code: 'WCOMPACCT',
         display: 'worker compensation account',
       },

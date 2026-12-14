@@ -26,7 +26,7 @@ export class ScreeningPage {
   async enterScreeningNote(note: string): Promise<void> {
     await this.#page
       .getByTestId(dataTestIds.screeningPage.screeningNoteField)
-      .locator('input')
+      .locator('textarea')
       .locator('visible=true')
       .fill(note);
   }
@@ -60,7 +60,7 @@ export class ScreeningPage {
 
   async selectDropdownAnswer(fieldId: string, answer: string): Promise<void> {
     await this.askPatientQuestionLocator(fieldId).getByTestId(dataTestIds.screeningPage.answerDropdown).click();
-    await this.#page.getByText(answer, { exact: true }).click();
+    await this.#page.getByRole('option', { name: answer, exact: true }).click();
   }
 
   async selectDateRange(fieldId: string, startDate: DateTime, endDate: DateTime): Promise<void> {
@@ -68,12 +68,10 @@ export class ScreeningPage {
     await this.askPatientQuestionLocator(fieldId).locator('input').first().click();
 
     // Wait for the calendar picker to be visible
-    const calendar = this.#page.locator('.MuiDateRangeCalendar-root');
+    const calendar = this.#page.locator('.MuiDateCalendar-root');
     await calendar.waitFor({ state: 'visible' });
 
-    // Test dates are always in current month (days 20-30)
-    // MUI shows two months side by side, so dates might appear in both calendars
-    // Use .first() to select from the left (current month) calendar
+    // Test dates are always in the current month (days 20-30), which is the month the calendar opens on
     await calendar.getByRole('gridcell', { name: startDate.day.toString(), exact: true }).first().click();
 
     await calendar.getByRole('gridcell', { name: endDate.day.toString(), exact: true }).first().click();

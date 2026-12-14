@@ -1,20 +1,28 @@
-import { LoadingButton } from '@mui/lab';
-import { Box, CircularProgress, FormHelperText, FormLabel, Grid, Paper, Typography, useTheme } from '@mui/material';
-import { OystehrSdkError } from '@oystehr/sdk/dist/cjs/errors';
+import {
+  Box,
+  Button,
+  CircularProgress,
+  FormHelperText,
+  FormLabel,
+  GridLegacy as Grid,
+  Paper,
+  Typography,
+  useTheme,
+} from '@mui/material';
+import type Oystehr from '@oystehr/sdk';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import CustomBreadcrumbs from 'src/components/CustomBreadcrumbs';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import PageContainer from 'src/layout/PageContainer';
-import {
-  ADMIN_IN_HOUSE_LAB_FORM_DEFAULT_VALUES,
-  AdminInHouseLabItemDefinition,
-  APIError,
-  InHouseLabAdminItemStatus,
-} from 'utils';
+import { ADMIN_IN_HOUSE_LAB_FORM_DEFAULT_VALUES } from 'utils/lib/types/data/in-house/in-house.constants';
+import { AdminInHouseLabItemDefinition, InHouseLabAdminItemStatus } from 'utils/lib/types/data/in-house/in-house.types';
+import { APIError } from 'utils/lib/types/errors';
 import { useAdminGetInHouseLabConfig, useAdminUpdateInHouseLab } from '../admin.queries';
 import AdminInHouseLabform from './AdminInHouseLabForm';
+
+type OystehrSdkError = Oystehr.OystehrSdkError;
 
 const disableEditsMessage =
   'You are viewing an old version of this test. Please return to the list and select the current version to make edits';
@@ -213,7 +221,7 @@ function ToggleStatusSection(props: ToggleStatusSectionProps): ReactElement {
           >
             {formBodyText}
           </Typography>
-          <LoadingButton
+          <Button
             type="submit"
             variant="contained"
             loading={isSubmitting}
@@ -221,7 +229,7 @@ function ToggleStatusSection(props: ToggleStatusSectionProps): ReactElement {
             disabled={disableEdits}
           >
             {formVerb}
-          </LoadingButton>
+          </Button>
           {submitError && (
             <FormHelperText sx={{ color: theme.palette.error.main }}>{submitError.message}</FormHelperText>
           )}

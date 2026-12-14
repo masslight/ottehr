@@ -1,13 +1,9 @@
 import { ProcedureModifier } from 'candidhealth/api/index.js';
-import {
-  CPTCodeDTO,
-  DiagnosisDTO,
-  InHouseLabSetDTO,
-  LabSetDTO,
-  OBSERVATION_CODES,
-  Pagination,
-  REFLEX_TEST_CONDITION_LANGUAGES,
-} from 'utils';
+import { Account, Coverage, Encounter, Location, Patient } from 'fhir/r4b';
+import { CPTCodeDTO, DiagnosisDTO } from '../../api/chart-data/chart-data.types';
+import { InHouseLabSetDTO, LabSetDTO } from '../labs/lab-set.schema';
+import { Pagination } from '../pagination.types';
+import { OBSERVATION_CODES, REFLEX_TEST_CONDITION_LANGUAGES } from './in-house.constants';
 
 export const EntryMode = {
   Initial: 'initial',
@@ -23,7 +19,7 @@ export interface LabComponentValueSetConfig {
 }
 export interface TestComponentResult {
   entry: string;
-  interpretationCode: ObservationCode;
+  interpretationCode?: ObservationCode;
 }
 
 interface BaseDataEntryComponent {
@@ -120,6 +116,7 @@ export type InHouseOrderListPageItemDTO = {
   timezone: string | undefined;
   orderAddedDate: string;
   orderingPhysicianFullName: string;
+  labDetails: DataEntryTestItem; // for showing results in the list page table
 };
 
 export type InHouseOrderDetailPageItemDTO = InHouseOrderListPageItemDTO & {
@@ -127,7 +124,6 @@ export type InHouseOrderDetailPageItemDTO = InHouseOrderListPageItemDTO & {
   currentUserId: string;
   currentUserFullName: string;
   resultsPDFUrl: string | undefined;
-  labDetails: DataEntryTestItem;
   orderHistory: {
     status: TestStatus;
     statusSubtitle: string | undefined;
@@ -175,6 +171,8 @@ export type InHouseOrdersPaginationOptions = {
 export type GetInHouseOrdersParameters = InHouseOrdersSearchBy &
   InHouseOrdersSearchFilters &
   InHouseOrdersPaginationOptions;
+
+export type CreateInHouseLabEnconuterResource = Encounter | Patient | Location | Coverage | Account;
 
 export type CreateInHouseLabOrderParameters = {
   encounterId: string;
@@ -234,8 +232,8 @@ export type MarkAsCollectedData = {
 
 // types - there are separated types and seed object which is used for the creation script only:
 export interface QuantityRange {
-  low: number;
-  high: number;
+  low?: number;
+  high?: number;
   unit: string;
   precision?: number;
 }
@@ -312,7 +310,11 @@ export interface StringComponent extends BaseComponent {
 export type TestItemComponent = CodeableConceptComponent | QuantityComponent | StringComponent;
 
 // This could almost have matched the CPTCodeDTO if not for the ProcedureModifier
-export type CptCodeInHouseLabDefinition = { code: string; modifier?: { code: ProcedureModifier; display: string }[] };
+export type CptCodeInHouseLabDefinition = {
+  code: string;
+  display?: string;
+  modifier?: { code: ProcedureModifier; display: string }[];
+};
 export interface AdminInHouseLabItemDefinition {
   name: string;
   methods?: TestItemMethods;

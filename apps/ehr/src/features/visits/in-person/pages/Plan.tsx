@@ -1,21 +1,16 @@
 import { Stack, Typography } from '@mui/material';
 import { FC } from 'react';
-import { FEATURE_FLAGS } from 'src/constants/feature-flags';
-import { DispositionCard } from '../../shared/components/DispositionCard';
-import { FormsCard } from '../../shared/components/FormsCard';
 import { Loader } from '../../shared/components/Loader';
 import { PageTitle } from '../../shared/components/PageTitle';
-import { PatientInstructionsCard } from '../../shared/components/plan-tab/PatientInstructionsCard';
-import { SchoolWorkExcuseCard } from '../../shared/components/SchoolWorkExcuseCard';
-import { useAppointmentData, useChartData } from '../../shared/stores/appointment/appointment.store';
-import { useInPersonNavigationContext } from '../context/InPersonNavigationContext';
+import { useChartData } from '../../shared/hooks/useChartData';
+import { useAppointmentData } from '../../shared/stores/appointment/appointment.store';
+import { PlanBody } from '../components/plan/PlanBody';
 interface PlanProps {
   appointmentID?: string;
 }
 
 export const Plan: FC<PlanProps> = () => {
-  const { appointment, location, isAppointmentLoading, appointmentError } = useAppointmentData();
-  const { interactionMode } = useInPersonNavigationContext();
+  const { appointment, isAppointmentLoading, appointmentError } = useAppointmentData();
 
   const { isChartDataLoading, chartDataError } = useChartData();
   const isLoading = isAppointmentLoading || isChartDataLoading;
@@ -24,16 +19,11 @@ export const Plan: FC<PlanProps> = () => {
   if (isLoading || isChartDataLoading) return <Loader />;
   if (error?.message) return <Typography>Error: {error.message}</Typography>;
   if (!appointment) return <Typography>No data available</Typography>;
-  const locationName = location?.name;
-  const isFollowUp = interactionMode === 'follow-up';
 
   return (
     <Stack spacing={1}>
       <PageTitle label="Plan" showIntakeNotesButton={false} />
-      {!isFollowUp && <PatientInstructionsCard />}
-      {!isFollowUp && <DispositionCard />}
-      <SchoolWorkExcuseCard locationName={locationName} />
-      {!isFollowUp && FEATURE_FLAGS.FORMS_ENABLED && <FormsCard />}
+      <PlanBody />
     </Stack>
   );
 };

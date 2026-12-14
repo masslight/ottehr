@@ -2,32 +2,33 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Patient, Task, TaskInput } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  convertOutreachTextToHtml,
-  getFullestAvailableName,
-  getPatientContactEmail,
-  getSecret,
-  getStripeCustomerIdFromAccount,
-  getTaskResource,
-  Secrets,
-  SecretsKeys,
-  TaskIndicator,
-} from 'utils';
+import { phone } from 'phone';
+import { getStripeCustomerIdFromAccount, getTaskResource } from 'utils/lib/fhir/helpers';
+import { getFullestAvailableName, getPatientContactEmail, getPhoneNumberForIndividual } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { convertOutreachTextToHtml, isEmailValid, maskEmail, maskPhoneNumber } from 'utils/lib/helpers/helpers';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { NotificationConfig, NotificationMedium } from 'utils/lib/types/api/scheduled-outreach.types';
+import { TaskIndicator } from 'utils/lib/types/common';
 import { getAccountAndCoverageResourcesForPatient } from '../../../ehr/shared/harvest';
-import { ChargeCardConfig, NotificationMedium } from '../../../rcm/scheduled-outreach-config/helpers';
 import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  fillOutreachTemplate,
-  getEmailClient,
-  getStripeClient,
-  resolveTemplatePlaceholders,
-  sendSmsForPatient,
-  StatementType,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+  ChargeResult,
+  claimOutreachTask,
+  failOutreachTask,
+  payOpenStripeInvoice,
+  runChargeCardTask,
+} from '../../../rcm/scheduled-outreach/executors/outreach-task-execution';
+import { resolveOutreachTaskStripeAccount } from '../../../rcm/scheduled-outreach/producers/shared/produce-outreach-tasks';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createOutreachEmailCommunication, getEmailClient, sendSmsForPatient } from '../../../shared/communication';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { StatementType } from '../../../shared/statements/get-statement-details';
+import { getStripeClient } from '../../../shared/stripeIntegration';
+import { fillOutreachTemplate, resolveTemplatePlaceholders } from '../../../shared/template-placeholders';
 import { findStripeInvoiceByEncounterId } from '../../../shared/template-placeholders';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeJsonParse } from '../../../shared/validation';
 
 let m2mToken: string;
 
@@ -37,7 +38,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   if (!input.body) throw new Error('No request body provided');
   if (!input.secrets) throw new Error('Secrets are not defined');
 
-  const task: Task = JSON.parse(input.body);
+  const task: Task = safeJsonParse(input.body);
 
   if (task.resourceType !== 'Task') {
     throw new Error(`Expected Task resource but got ${task.resourceType}`);
@@ -49,117 +50,24 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, input.secrets);
-  const oystehr = createOystehrClient(m2mToken, input.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, input.secrets);
 
-  // Mark as in-progress
-  await oystehr.fhir.patch<Task>({
-    resourceType: 'Task',
-    id: task.id!,
-    operations: [{ op: 'replace', path: '/status', value: 'in-progress' }],
-  });
+  if (!(await claimOutreachTask(oystehr, task))) {
+    return { statusCode: 200, body: JSON.stringify({ message: 'Task already claimed, skipped' }) };
+  }
 
   try {
-    const config = extractChargeCardConfig(task);
-    const patientRef = task.for?.reference;
-    const focusRef = task.focus?.reference;
-
-    console.log(`Executing charge-card for patient ${patientRef}, focus ${focusRef}`);
-    console.log('--- CHARGE CARD CONFIG ---');
-    console.log(`[Retry attempts]: ${config.retryAttempts}, every ${config.retryIntervalDays} day(s)`);
-    console.log(
-      `[On success notify]: enabled=${config.onSuccess.enabled}, mediums=${config.onSuccess.mediums.join(',')}`
-    );
-    if (config.onSuccess.enabled && config.onSuccess.mediums.includes('sms')) {
-      console.log(`[On success SMS]: ${config.onSuccess.smsTemplate}`);
-    }
-    if (config.onSuccess.enabled && config.onSuccess.mediums.includes('email')) {
-      console.log(`[On success Email]: ${config.onSuccess.emailTemplate}`);
-    }
-    console.log(
-      `[On failure notify]: enabled=${config.onFailure.enabled}, mediums=${config.onFailure.mediums.join(',')}`
-    );
-    if (config.onFailure.enabled && config.onFailure.mediums.includes('sms')) {
-      console.log(`[On failure SMS]: ${config.onFailure.smsTemplate}`);
-    }
-    if (config.onFailure.enabled && config.onFailure.mediums.includes('email')) {
-      console.log(`[On failure Email]: ${config.onFailure.emailTemplate}`);
-    }
-    console.log('--- END CHARGE CARD CONFIG ---');
-
-    // Attempt to charge the card
-    const chargeResult = await chargeCard(patientRef!, focusRef!, oystehr, input.secrets);
-
-    // Send appropriate notifications based on outcome
-    const notificationConfig = chargeResult.success ? config.onSuccess : config.onFailure;
-    const notificationResults: { medium: NotificationMedium; success: boolean; error?: string }[] = [];
-
-    if (notificationConfig.enabled && notificationConfig.mediums.length > 0) {
-      for (const medium of notificationConfig.mediums) {
-        try {
-          await sendNotificationForMedium(
-            medium,
-            task,
-            notificationConfig.smsTemplate,
-            notificationConfig.emailTemplate,
-            notificationConfig.statementType,
-            chargeResult,
-            oystehr,
-            input.secrets
-          );
-          notificationResults.push({ medium, success: true });
-        } catch (err: any) {
-          console.error(`Failed to send ${medium} notification after charge:`, err.message);
-          notificationResults.push({ medium, success: false, error: err.message });
-        }
-      }
-    }
-
-    const finalStatus = chargeResult.success ? 'completed' : 'failed';
-
-    await oystehr.fhir.patch<Task>({
-      resourceType: 'Task',
-      id: task.id!,
-      operations: [
-        { op: 'replace', path: '/status', value: finalStatus },
-        { op: 'add', path: '/executionPeriod/end', value: DateTime.now().toISO() },
-        {
-          op: 'add',
-          path: '/output',
-          value: [
-            {
-              type: { text: 'charge-result' },
-              valueString: JSON.stringify(chargeResult),
-            },
-            {
-              type: { text: 'notification-results' },
-              valueString: JSON.stringify(notificationResults),
-            },
-          ],
-        },
-      ],
+    const result = await runChargeCardTask({
+      oystehr,
+      task,
+      charge: () => chargeCard(task, oystehr, input.secrets),
+      notify: (config, chargeResult) => sendOutcomeNotifications(config, task, chargeResult, oystehr, input.secrets),
     });
-
-    console.log(`Task ${task.id} completed with status: ${finalStatus}`);
-    return {
-      statusCode: 200,
-      body: JSON.stringify({ status: finalStatus, chargeResult, notificationResults }),
-    };
+    return { statusCode: 200, body: JSON.stringify(result) };
   } catch (err: any) {
     console.error(`Unexpected error executing task ${task.id}:`, err.message);
 
-    await oystehr.fhir.patch<Task>({
-      resourceType: 'Task',
-      id: task.id!,
-      operations: [
-        { op: 'replace', path: '/status', value: 'failed' },
-        { op: 'add', path: '/executionPeriod/end', value: DateTime.now().toISO() },
-        {
-          op: 'add',
-          path: '/output',
-          value: [{ type: { text: 'error' }, valueString: err.message }],
-        },
-      ],
-    });
+    await failOutreachTask(oystehr, task, err.message);
 
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }
@@ -167,23 +75,45 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-function extractChargeCardConfig(task: Task): ChargeCardConfig {
-  const configInput = task.input?.find((i) => i.type?.text === 'charge-card-config');
-  if (!configInput?.valueString) {
-    throw new Error('charge-card-config not found in task input');
+/**
+ * Send notifications for a charge outcome (success or failure).
+ */
+async function sendOutcomeNotifications(
+  notificationConfig: NotificationConfig,
+  task: Task,
+  chargeResult: ChargeResult,
+  oystehr: Oystehr,
+  secrets: Secrets | null
+): Promise<{ medium: NotificationMedium; success: boolean; error?: string }[]> {
+  const results: { medium: NotificationMedium; success: boolean; error?: string }[] = [];
+
+  if (!notificationConfig.enabled || notificationConfig.mediums.length === 0) {
+    return results;
   }
-  return JSON.parse(configInput.valueString) as ChargeCardConfig;
+
+  for (const medium of notificationConfig.mediums) {
+    try {
+      await sendNotificationForMedium(
+        medium,
+        task,
+        notificationConfig.smsTemplate,
+        notificationConfig.emailTemplate,
+        notificationConfig.statementType,
+        chargeResult,
+        oystehr,
+        secrets
+      );
+      results.push({ medium, success: true });
+    } catch (err: any) {
+      console.log(`Post-charge ${medium} notification not sent:`, err.message);
+      results.push({ medium, success: false, error: err.message });
+    }
+  }
+
+  return results;
 }
 
 // ── Integration placeholders ───────────────────────────────────────────────
-
-interface ChargeResult {
-  success: boolean;
-  transactionId?: string;
-  error?: string;
-  amountCents?: number;
-  invoiceLink?: string;
-}
 
 /**
  * Charge the patient's card on file via Stripe.
@@ -194,87 +124,43 @@ interface ChargeResult {
  * 3. Resolve the focus reference (Encounter) to find the open Stripe invoice
  * 4. Call stripe.invoices.pay() to charge the default payment method
  */
-async function chargeCard(
-  patientRef: string,
-  focusRef: string,
-  oystehr: Oystehr,
-  secrets: Secrets | null
-): Promise<ChargeResult> {
+async function chargeCard(task: Task, oystehr: Oystehr, secrets: Secrets | null): Promise<ChargeResult> {
+  const patientRef = task.for?.reference ?? '';
+  const focusRef = task.focus?.reference ?? '';
   const patientId = patientRef.replace('Patient/', '');
   const stripe = getStripeClient(secrets);
 
-  // 1. Find the patient's billing account and Stripe customer
-  const { account } = await getAccountAndCoverageResourcesForPatient(patientId, oystehr);
-  if (!account) {
-    return { success: false, error: `No billing account found for patient ${patientId}` };
-  }
-
-  const stripeCustomerId = getStripeCustomerIdFromAccount(account, undefined);
-  if (!stripeCustomerId) {
-    return { success: false, error: `No Stripe customer ID on billing account for patient ${patientId}` };
-  }
-
-  // 2. Find the Stripe invoice from the focus reference (Encounter-based lookup)
   const encounterId = focusRef.startsWith('Encounter/') ? focusRef.replace('Encounter/', '') : undefined;
   if (!encounterId) {
     return { success: false, error: `Unsupported focus reference format: ${focusRef}. Expected Encounter/<id>` };
   }
 
-  const stripeInvoice = await findStripeInvoiceByEncounterId(stripe, encounterId);
+  const stripeAccount = await resolveOutreachTaskStripeAccount(task, oystehr);
+
+  // 1. Find the patient's billing account and Stripe customer
+  const { account } = await getAccountAndCoverageResourcesForPatient(patientId, oystehr);
+  if (!account) {
+    return { success: false, error: `No billing account found for patient ${patientId}`, stripeAccount };
+  }
+
+  const stripeCustomerId = getStripeCustomerIdFromAccount(account, stripeAccount);
+  if (!stripeCustomerId) {
+    return {
+      success: false,
+      error: `No Stripe customer ID on billing account for patient ${patientId} (Stripe account: ${
+        stripeAccount ?? 'platform'
+      })`,
+      stripeAccount,
+    };
+  }
+
+  // 2. Find the Stripe invoice from the focus reference (Encounter-based lookup)
+  const stripeInvoice = await findStripeInvoiceByEncounterId(stripe, encounterId, stripeAccount);
   if (!stripeInvoice) {
-    return { success: false, error: `No open Stripe invoice found for encounter ${encounterId}` };
+    return { success: false, error: `No open Stripe invoice found for encounter ${encounterId}`, stripeAccount };
   }
 
-  if (stripeInvoice.status !== 'open') {
-    return {
-      success: false,
-      error: `Stripe invoice ${stripeInvoice.id} is not open (status: ${stripeInvoice.status})`,
-    };
-  }
-
-  // 3. Verify the customer has a default payment method
-  const customer = await stripe.customers.retrieve(stripeCustomerId, {
-    expand: ['invoice_settings.default_payment_method'],
-  });
-  if (customer.deleted) {
-    return { success: false, error: `Stripe customer ${stripeCustomerId} has been deleted` };
-  }
-  if (!customer.invoice_settings?.default_payment_method) {
-    return { success: false, error: `No default payment method on file for Stripe customer ${stripeCustomerId}` };
-  }
-
-  // 4. Attempt to pay the invoice
-  console.log(
-    `Charging Stripe invoice ${stripeInvoice.id} (amount_due=${stripeInvoice.amount_due}) for customer ${stripeCustomerId}`
-  );
-  try {
-    const paidInvoice = await stripe.invoices.pay(stripeInvoice.id);
-
-    if (paidInvoice.status === 'paid') {
-      console.log(`Successfully charged invoice ${stripeInvoice.id}`);
-      return {
-        success: true,
-        transactionId: typeof paidInvoice.charge === 'string' ? paidInvoice.charge : paidInvoice.charge?.id,
-        amountCents: stripeInvoice.amount_due,
-        invoiceLink: stripeInvoice.hosted_invoice_url ?? undefined,
-      };
-    } else {
-      return {
-        success: false,
-        error: `Invoice payment returned status: ${paidInvoice.status}`,
-        amountCents: stripeInvoice.amount_due,
-        invoiceLink: stripeInvoice.hosted_invoice_url ?? undefined,
-      };
-    }
-  } catch (err: any) {
-    console.error(`Stripe payment failed for invoice ${stripeInvoice.id}:`, err.message);
-    return {
-      success: false,
-      error: err.message || 'Unknown Stripe error',
-      amountCents: stripeInvoice.amount_due,
-      invoiceLink: stripeInvoice.hosted_invoice_url ?? undefined,
-    };
-  }
+  return payOpenStripeInvoice(stripe, stripeInvoice, stripeCustomerId, stripeAccount);
 }
 
 /**
@@ -301,6 +187,7 @@ async function sendNotificationForMedium(
   const placeholderInput = await resolveTemplatePlaceholders({
     patient,
     encounterRef: task.focus?.reference,
+    stripeAccount: chargeResult.stripeAccount,
     oystehr,
     secrets,
     overrides: {
@@ -310,7 +197,20 @@ async function sendNotificationForMedium(
   });
 
   if (medium === 'sms') {
+    const rawPhone = getPhoneNumberForIndividual(patient);
+    if (!rawPhone) {
+      throw new Error('No phone number on file');
+    }
+    const phoneResult = phone(rawPhone, { country: 'USA' });
+    if (!phoneResult.isValid) {
+      console.log(`Invalid phone number for patient ${patientId}: ${maskPhoneNumber(rawPhone)}`);
+      throw new Error('Invalid phone number');
+    }
+
     const resolvedMessage = fillOutreachTemplate(smsTemplate, placeholderInput);
+    if (!resolvedMessage.trim()) {
+      throw new Error('Outreach SMS template is empty');
+    }
 
     const unresolved = resolvedMessage.match(/\{\{[\w-]+\}\}/g);
     if (unresolved) {
@@ -324,10 +224,17 @@ async function sendNotificationForMedium(
   } else if (medium === 'email') {
     const email = getPatientContactEmail(patient);
     if (!email) {
-      throw new Error(`Patient ${patientId} has no contact email address`);
+      throw new Error('No email address on file');
+    }
+    if (!isEmailValid(email)) {
+      console.log(`Invalid email address for patient ${patientId}: ${maskEmail(email)}`);
+      throw new Error('Invalid email address');
     }
 
     const resolvedMessage = fillOutreachTemplate(emailTemplate, placeholderInput);
+    if (!resolvedMessage.trim()) {
+      throw new Error('Outreach email template is empty');
+    }
 
     const unresolved = resolvedMessage.match(/\{\{[\w-]+\}\}/g);
     if (unresolved) {
@@ -341,6 +248,16 @@ async function sendNotificationForMedium(
     await emailClient.sendGenericOutreachEmail(email, {
       content: htmlContent,
       'subject-text': 'Update regarding your visit',
+    });
+
+    // Record email as a FHIR Communication resource
+    await createOutreachEmailCommunication({
+      oystehr,
+      patientId,
+      encounterRef: task.focus?.reference,
+      recipientEmail: email,
+      htmlContent,
+      resolvedMessage,
     });
     console.log(`Email notification sent to patient ${patientId} after charge`);
   } else if (medium === 'paper-mail') {
@@ -366,7 +283,7 @@ async function sendPaperMailForCharge(task: Task, statementType: string, oystehr
   });
 
   const appointmentRef = encounter.appointment?.[0]?.reference;
-  const appointmentId = appointmentRef?.split('/')[1];
+  const appointmentId = getIdFromReference(appointmentRef);
   if (!appointmentId) throw new Error(`No appointment reference in Encounter/${encounterId}`);
 
   const [patient, appointment] = await Promise.all([

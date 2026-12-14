@@ -1,4 +1,4 @@
-import type { PrepopulationEntry, ProceduresConfig } from 'config-types';
+import type { PrepopulationEntry, ProceduresConfig } from 'config-types/config/procedures';
 
 const PROCEDURES_DATA: ProceduresConfig = {
   prepopulation: {} as Record<string, PrepopulationEntry>,
@@ -102,6 +102,18 @@ const PROCEDURES_DATA: ProceduresConfig = {
       complications: 'None',
       patientResponse: 'Tolerated Well',
       postInstructions: ['Return if worsening'],
+    },
+    {
+      name: 'EKG – normal',
+      procedureType: 'ekg',
+      structuredFacts: {
+        rhythm: 'sinus rhythm',
+        axis: 'normal',
+        conduction: ['normal'],
+        stt: ['no acute ST-T wave changes'],
+        otherFindings: ['none'],
+        impression: 'normal EKG',
+      },
     },
   ],
 };

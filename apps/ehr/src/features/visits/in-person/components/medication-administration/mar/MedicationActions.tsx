@@ -1,19 +1,22 @@
 import { DeleteOutlined as DeleteIcon, EditOutlined as EditIcon } from '@mui/icons-material';
-import WarningIcon from '@mui/icons-material/Warning';
-import { Box, IconButton, Typography, useTheme } from '@mui/material';
+import { Box, IconButton, useTheme } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ExtendedMedicationDataForResponse, getApiError } from 'utils';
-import { CustomDialog } from '../../../../../../components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { enqueueOrderDeleteWarnings } from 'src/features/visits/shared/utils/orderDeleteWarnings';
+import { getApiError } from 'utils/lib/helpers/oystehrApi';
+import { ExtendedMedicationDataForResponse } from 'utils/lib/types/api/medication-administration.types';
 import { useMedicationManagement } from '../../../hooks/useMedicationManagement';
 import { getEditOrderUrl } from '../../../routing/helpers';
 
 interface MedicationActionsProps {
   medication: ExtendedMedicationDataForResponse;
+  onEditOrder?: (medicationId: string) => void;
 }
 
-export const MedicationActions: React.FC<MedicationActionsProps> = ({ medication }) => {
+export const MedicationActions: React.FC<MedicationActionsProps> = ({ medication, onEditOrder }) => {
   const theme = useTheme();
   const { canEditMedication, deleteMedication } = useMedicationManagement();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -29,9 +32,13 @@ export const MedicationActions: React.FC<MedicationActionsProps> = ({ medication
     }
   }, [error]);
 
+  const isCompleted =
+    medication.status === 'administered' ||
+    medication.status === 'administered-partly' ||
+    medication.status === 'administered-not';
   const isEditable = canEditMedication(medication);
-  // Delete is available for all statuses except cancelled, edit only for pending
-  const showEdit = isEditable;
+  // Edit is available for pending (edit order) and completed (view/edit completed details)
+  const showEdit = isEditable || isCompleted;
   const showDelete = medication.status !== 'cancelled';
 
   if (!showEdit && !showDelete) {
@@ -51,7 +58,7 @@ export const MedicationActions: React.FC<MedicationActionsProps> = ({ medication
     setIsDeleting(true);
     setError(null);
     try {
-      await deleteMedication(medication.id);
+      enqueueOrderDeleteWarnings(await deleteMedication(medication.id));
       setIsDeleteDialogOpen(false);
     } catch (error) {
       const errorMessage = getApiError({
@@ -63,14 +70,11 @@ export const MedicationActions: React.FC<MedicationActionsProps> = ({ medication
     setIsDeleting(false);
   };
 
-  const dialogTitle = (
-    <Box display="flex" alignItems="center" color="error.main">
-      <WarningIcon sx={{ mr: 1 }} />
-      <Typography variant="h4">Delete Medication</Typography>
-    </Box>
-  );
-
   const navigateToEditOrder = (): void => {
+    if (onEditOrder) {
+      onEditOrder(medication.id);
+      return;
+    }
     if (!appointmentId) {
       enqueueSnackbar('navigation error', { variant: 'error' });
       return;
@@ -90,17 +94,17 @@ export const MedicationActions: React.FC<MedicationActionsProps> = ({ medication
           <DeleteIcon sx={{ color: theme.palette.warning.dark }} />
         </IconButton>
       )}
-      <CustomDialog
+      <AppDialog
+        variant="destructive"
         open={isDeleteDialogOpen}
-        handleClose={handleCloseDeleteDialog}
-        title={dialogTitle}
-        description={`Are you sure you want to delete the medication "${medication.medicationName}"?`}
-        closeButtonText="Cancel"
-        closeButton={false}
-        handleConfirm={handleConfirmDelete}
-        confirmText={isDeleting ? 'Deleting...' : 'Delete'}
-        confirmLoading={isDeleting}
-      />
+        onClose={handleCloseDeleteDialog}
+        title="Delete medication"
+        primary={{ label: 'Delete Medication', onClick: handleConfirmDelete, loading: isDeleting }}
+      >
+        <span data-testid={dataTestIds.dialog.message}>
+          {`Are you sure you want to delete the medication "${medication.medicationName}"?`}
+        </span>
+      </AppDialog>
     </Box>
   );
 };

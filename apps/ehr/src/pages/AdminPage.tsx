@@ -1,193 +1,92 @@
-import { TabContext, TabList, TabPanel } from '@mui/lab';
-import { Box, Tab } from '@mui/material';
-import { useNavigate, useParams } from 'react-router-dom';
-import InHouseLabAdminPage from 'src/features/visits/telemed/components/admin/in-house-labs/InHouseLabAdminPage';
-import LabSetsAdminPage from 'src/features/visits/telemed/components/admin/lab-sets/LabSetsAdminPage';
-import AdminPrintingConfig from 'src/features/visits/telemed/components/admin/label-printing-config/AdminLabelPrintingConfigPage';
-import SupportDialogAdminPage from 'src/features/visits/telemed/components/admin/support-dialog/SupportDialogAdminPage';
-import BillingConfiguration from '../features/admin/BillingConfiguration';
-import GlobalTemplatesAdminPage from '../features/visits/telemed/components/admin/GlobalTemplatesAdminPage';
-import QuickPicksAdminPage from '../features/visits/telemed/components/admin/QuickPicksAdminPage';
-import States from '../features/visits/telemed/components/admin/VirtualLocationsPage';
-import PageContainer from '../layout/PageContainer';
-import AdminCustomFoldersPage from './AdminCustomFoldersPage';
-import MedicationsConfigurationPage from './configuration/MedicationsConfiguration';
-import EmployeesPage, { EmployeeTypes } from './Employees';
-import OutreachTab from './OutreachTab';
-import SchedulesPage from './Schedules';
+import { otherColors } from '@ehrTheme/colors';
+import { Box, Chip, Stack, Typography } from '@mui/material';
+import { ReactElement, useEffect, useState } from 'react';
+import { Navigate, useLocation, useParams } from 'react-router-dom';
+import { resolveAccessibleAdminNavGroups, resolveActiveAdminItem } from 'src/features/admin/adminNav';
+import { AdminHeaderSlotProvider } from 'src/features/admin/AdminPageHeader';
+import useEvolveUser from 'src/hooks/useEvolveUser';
+import { useOttehrBillingInvoicingInEhr } from 'src/rcm/state/invoice-config/invoice-config.queries';
+import { DEFAULT_TAB_TITLE } from 'src/shared/utils/patientTabTitle';
 
-enum PageTab {
-  schedules = 'schedules',
-  'virtual-locations' = 'virtual-locations',
-  employees = 'employees',
-  providers = 'providers',
-  'global-templates' = 'global-templates',
-  medications = 'medications',
-  billing = 'billing',
-  'quick-picks' = 'quick-picks',
-  'in-house-labs' = 'in-house-labs',
-  outreach = 'outreach',
-  'label-printing-config' = 'label-printing-config',
-  'em-codes' = 'em-codes',
-  'lab-sets' = 'lab-sets',
-  'docs-folders' = 'docs-folders',
-  'support-dialog' = 'support-dialog',
-}
+const { VITE_APP_ORGANIZATION_NAME_LONG: ORGANIZATION_NAME_LONG } = import.meta.env;
 
-export function AdminPage(): JSX.Element {
+export function AdminPage(): ReactElement | null {
   const { adminTab, billingTab, outreachSubTab, outreachDetailTab, insuranceTab } = useParams();
-  const navigate = useNavigate();
+  const location = useLocation();
+  const user = useEvolveUser();
+  const ottehrBillingInvoicingInEhr = useOttehrBillingInvoicingInEhr();
+  // Portal target for each page's primary CTA, kept on the same row as the title.
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
 
-  const pageTab = billingTab
-    ? PageTab.billing
-    : outreachSubTab
-    ? PageTab.outreach
-    : (adminTab as PageTab) || PageTab.schedules;
+  const resolvedItem = resolveActiveAdminItem({ adminTab, billingTab, outreachSubTab });
+  const accessibleItems = user
+    ? resolveAccessibleAdminNavGroups(user.hasRole, ottehrBillingInvoicingInEhr).flatMap((group) => group.items)
+    : [];
+  const activeItem = accessibleItems.find((item) => item.path === resolvedItem?.path);
+  const adminTitle =
+    activeItem && ORGANIZATION_NAME_LONG
+      ? `${activeItem.title ?? activeItem.label} | ${ORGANIZATION_NAME_LONG} EHR`
+      : undefined;
+
+  useEffect(() => {
+    if (!adminTitle) {
+      return;
+    }
+    document.title = adminTitle;
+    return () => {
+      if (document.title === adminTitle) {
+        document.title = DEFAULT_TAB_TITLE;
+      }
+    };
+  }, [adminTitle]);
+
+  if (!user) {
+    return null;
+  }
+
+  // No tab selected (bare /admin), an unknown tab, or a tab the user's role can't access: send the
+  // user to their first accessible page, forwarding any router state (e.g. Schedules' defaultTab
+  // passed from breadcrumbs).
+  if (!activeItem) {
+    return <Navigate to={accessibleItems[0]?.path ?? '/'} replace state={location.state} />;
+  }
 
   return (
-    <PageContainer>
-      <Box sx={{ width: '100%', marginTop: 3 }}>
-        <TabContext value={pageTab}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
-            <Box sx={{ flex: 1, minWidth: 0, borderBottom: 1, borderColor: 'divider' }}>
-              <TabList
-                onChange={() => {}}
-                aria-label={`${pageTab} page`}
-                variant="scrollable"
-                scrollButtons="auto"
-                allowScrollButtonsMobile
-              >
-                <Tab
-                  label="Schedules"
-                  value={PageTab.schedules}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab.schedules}`)}
-                />
-                <Tab
-                  label="Virtual Locations"
-                  value={PageTab['virtual-locations']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['virtual-locations']}`)}
-                />
-                <Tab
-                  label="Employees"
-                  value={PageTab.employees}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab.employees}`)}
-                />
-                <Tab
-                  label="Providers"
-                  value={PageTab.providers}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab.providers}`)}
-                />
-                <Tab
-                  label="In-House Medications"
-                  value={PageTab.medications}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab.medications}`)}
-                />
-                <Tab
-                  label="Billing Configuration"
-                  value={PageTab.billing}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab.billing}`)}
-                />
-                <Tab
-                  label="Quick Picks"
-                  value={PageTab['quick-picks']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['quick-picks']}`)}
-                />
-                <Tab
-                  label="Global Templates"
-                  value={PageTab['global-templates']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['global-templates']}`)}
-                />
-                <Tab
-                  label="In-House Labs"
-                  value={PageTab['in-house-labs']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['in-house-labs']}`)}
-                />
-                <Tab
-                  label="Outreach"
-                  value={PageTab.outreach}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab.outreach}`)}
-                />
-                <Tab
-                  label="Lab Sets"
-                  value={PageTab['lab-sets']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['lab-sets']}`)}
-                />
-                <Tab
-                  label="Label Printing Config"
-                  value={PageTab['label-printing-config']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['label-printing-config']}`)}
-                />
-                <Tab
-                  label="Docs Folders"
-                  value={PageTab['docs-folders']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['docs-folders']}`)}
-                />
-                <Tab
-                  label="Support Dialog"
-                  value={PageTab['support-dialog']}
-                  sx={{ textTransform: 'none', fontWeight: 500 }}
-                  onClick={() => navigate(`/admin/${PageTab['support-dialog']}`)}
-                />
-              </TabList>
-            </Box>
-          </Box>
-          <TabPanel value={PageTab.schedules} sx={{ padding: 0 }}>
-            <SchedulesPage />
-          </TabPanel>
-          <TabPanel value={PageTab['virtual-locations']} sx={{ padding: 0 }}>
-            <States />
-          </TabPanel>
-          <TabPanel value={PageTab.employees} sx={{ padding: 0 }}>
-            <EmployeesPage employeeType={EmployeeTypes.employees} />
-          </TabPanel>
-          <TabPanel value={PageTab.providers} sx={{ padding: 0 }}>
-            <EmployeesPage employeeType={EmployeeTypes.providers} />
-          </TabPanel>
-          <TabPanel value={PageTab.medications} sx={{ padding: 0 }}>
-            <MedicationsConfigurationPage />
-          </TabPanel>
-          <TabPanel value={PageTab.billing} sx={{ padding: 0 }}>
-            <BillingConfiguration billingTab={billingTab} insuranceTab={insuranceTab} />
-          </TabPanel>
-          <TabPanel value={PageTab['quick-picks']} sx={{ padding: 0 }}>
-            <QuickPicksAdminPage />
-          </TabPanel>
-          <TabPanel value={PageTab['global-templates']} sx={{ padding: 0 }}>
-            <GlobalTemplatesAdminPage />
-          </TabPanel>
-          <TabPanel value={PageTab['in-house-labs']} sx={{ padding: 0 }}>
-            <InHouseLabAdminPage />
-          </TabPanel>
-          <TabPanel value={PageTab.outreach} sx={{ padding: 0 }}>
-            <OutreachTab outreachSubTab={outreachSubTab} outreachDetailTab={outreachDetailTab} />
-          </TabPanel>
-          <TabPanel value={PageTab['lab-sets']} sx={{ padding: 0 }}>
-            <LabSetsAdminPage />
-          </TabPanel>
-          <TabPanel value={PageTab['label-printing-config']} sx={{ padding: 0 }}>
-            <AdminPrintingConfig />
-          </TabPanel>
-          <TabPanel value={PageTab['docs-folders']} sx={{ padding: 0 }}>
-            <AdminCustomFoldersPage />
-          </TabPanel>
-          <TabPanel value={PageTab['support-dialog']} sx={{ padding: 0 }}>
-            <SupportDialogAdminPage />
-          </TabPanel>
-        </TabContext>
+    <Box sx={{ p: 3, maxWidth: activeItem.centered ? '800px' : '1600px', mx: 'auto' }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          minHeight: 42,
+          mb: 2,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1.5}>
+          <Typography variant="h3" color="primary.dark" sx={{ fontWeight: 600 }}>
+            {activeItem.title ?? activeItem.label}
+          </Typography>
+          {activeItem.beta && (
+            <Chip
+              label="Beta"
+              size="small"
+              sx={{
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                height: 22,
+                bgcolor: otherColors.outreachInfoBgSubtle,
+                color: otherColors.outreachInfoDark,
+                letterSpacing: '0.05em',
+              }}
+            />
+          )}
+        </Stack>
+        <Box ref={setActionSlot} sx={{ display: 'flex', alignItems: 'center', gap: 1 }} />
       </Box>
-    </PageContainer>
+      <AdminHeaderSlotProvider value={actionSlot}>
+        {activeItem.render({ insuranceTab, outreachDetailTab })}
+      </AdminHeaderSlotProvider>
+    </Box>
   );
 }

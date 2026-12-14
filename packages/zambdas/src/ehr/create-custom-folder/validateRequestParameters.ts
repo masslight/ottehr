@@ -1,20 +1,25 @@
-import { CreateCustomFolderInputSchema, CreateCustomFolderInputValidated } from 'utils';
-import { safeValidate, ZambdaInput } from '../../shared';
+import {
+  CreateCustomFolderInputSchema,
+  CreateCustomFolderInputValidated,
+} from 'utils/lib/types/data/custom-folder.types';
+import { MISSING_REQUEST_BODY, NOT_AUTHORIZED } from 'utils/lib/types/errors';
+import { ZambdaInput } from '../../shared/types/common';
+import { safeJsonParse, safeValidate } from '../../shared/validation';
 
 export function validateRequestParameters(input: ZambdaInput): CreateCustomFolderInputValidated {
   console.group('validateRequestParameters');
 
-  if (!input.body) {
-    throw new Error('No request body provided');
+  if (!input.headers?.Authorization) {
+    throw NOT_AUTHORIZED;
   }
 
-  if (!input.headers?.Authorization) {
-    throw new Error('Authorization header is required');
+  if (!input.body) {
+    throw MISSING_REQUEST_BODY;
   }
 
   const userToken = input.headers.Authorization.replace('Bearer ', '');
 
-  const parsed = JSON.parse(input.body) as unknown;
+  const parsed = safeJsonParse(input.body) as unknown;
 
   const { folderName } = safeValidate(CreateCustomFolderInputSchema, parsed);
 

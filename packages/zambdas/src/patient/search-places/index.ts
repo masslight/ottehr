@@ -1,14 +1,40 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { ErxSearchPharmaciesResponse } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { getSecret, PlacesResult, SearchPlacesInput, SearchPlacesOutput, SecretsKeys } from 'utils';
-import { createOystehrClient, getAuth0Token, wrapHandler, ZambdaInput } from '../../shared';
+import { getSecret, SecretsKeys } from 'utils/lib/secrets';
+import { PlacesResult, SearchPlacesInput, SearchPlacesOutput } from 'utils/lib/types/data/search-places';
+import { z } from 'zod';
+import { getAuth0Token } from '../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
+import { validateWithSchema } from '../../shared/validation';
 import {
   addressComponentsFromPlacesDetailRes,
-  extractPharmacyIdFromSearchRes,
-  getParamsForErxPharmacySearch,
+  findMatchingErxPharmacy,
+  getAddressParamsForErxPharmacySearch,
   PLACES_API_BASE_URL,
+  reconcilePharmacyPhone,
+  searchErxPharmacy,
+  validateIsString,
 } from './helpers';
-import { validateRequestParameters } from './validateRequestParameters';
+
+export const bodySchema = z
+  .object({
+    searchTerm: z.string().optional(),
+    locationBias: z
+      .object({
+        latitude: z.number(),
+        longitude: z.number(),
+      })
+      .optional(),
+    placesId: z.string().optional(),
+  })
+  .refine((data) => data.searchTerm || data.placesId, {
+    message: 'searchTerm or placesId must be sent',
+  })
+  .refine((data) => !(data.searchTerm && data.placesId), {
+    message: 'Please send either searchTerm or placesId, only one param should be sent.',
+  });
 
 const ZAMBDA_NAME = 'search-places';
 
@@ -16,7 +42,7 @@ const ZAMBDA_NAME = 'search-places';
 let oystehrToken: string;
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  const validatedInput = validateRequestParameters(input);
+  const validatedInput = validateWithSchema(bodySchema, input);
   const { searchTerm, locationBias, placesId, secrets } = validatedInput;
 
   console.log('locationBias: ', JSON.stringify(locationBias));
@@ -30,7 +56,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     console.log('already have a token, no need to update');
   }
 
-  const oystehr = createOystehrClient(oystehrToken, secrets);
+  const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
   const output = await performEffect({ searchTerm, locationBias, placesId, googleApiKey, oystehr });
 
@@ -139,26 +165,38 @@ const getPharmacyDetail = async (placesId: string, googleApiKey: string, oystehr
     headers: {
       'Content-Type': 'application/json',
       'X-Goog-Api-Key': googleApiKey,
-      'X-Goog-FieldMask': 'id,displayName,formattedAddress,addressComponents',
+      'X-Goog-FieldMask':
+        'id,displayName,formattedAddress,addressComponents,nationalPhoneNumber,internationalPhoneNumber',
     },
   });
 
   const data = await response.json();
-  const placesName = data?.displayName?.text;
-  const placesAddress = data?.formattedAddress;
+  const placesName = validateIsString(data?.displayName?.text);
+  const placesAddress = validateIsString(data?.formattedAddress);
+  const placesPhone = data?.nationalPhoneNumber ?? data?.internationalPhoneNumber;
 
   const addressParsed = addressComponentsFromPlacesDetailRes(data?.addressComponents);
-  const pharmacySearchParams = getParamsForErxPharmacySearch(addressParsed, placesName);
+  const pharmacySearchParams = getAddressParamsForErxPharmacySearch(addressParsed);
 
-  console.log('calling erx.searchPharmacies', JSON.stringify(pharmacySearchParams));
-  const oystehrPharmacySearchRes = await oystehr.erx.searchPharmacies(pharmacySearchParams);
-  console.log('oystehrPharmacySearchRes', oystehrPharmacySearchRes);
+  // we will search with address alone and then use the name / zip in a loose match to verify further
+  // we won't include name in search params since searching with "walgreens" will not return "WALGREENS DRUG STORE #09552",
+  // we won't include zip in search params since searching with a 5 digit zip will fail to return if erx has the 9 digit zip
+
+  let erxPharmacyMatch: ErxSearchPharmaciesResponse['data'][number] | undefined;
+  let i = 0;
+  while (!erxPharmacyMatch && i < pharmacySearchParams.length) {
+    const addressParams = pharmacySearchParams[i];
+    const res = await searchErxPharmacy(addressParams, oystehr);
+    erxPharmacyMatch = findMatchingErxPharmacy(placesName, addressParsed, res);
+    i++;
+  }
 
   const formattedPlace: PlacesResult = {
     placesId,
     name: placesName ?? '',
     address: placesAddress ?? '',
-    erxPharmacyId: extractPharmacyIdFromSearchRes(placesName, addressParsed, oystehrPharmacySearchRes),
+    phone: reconcilePharmacyPhone(placesPhone, erxPharmacyMatch?.phone),
+    erxPharmacyId: erxPharmacyMatch?.id.toString(),
   };
 
   console.log('returning this formatted pharmacy info', JSON.stringify(formattedPlace));

@@ -20,7 +20,7 @@ test.describe('Complete Encounters Report', () => {
     await page.goto('/reports');
 
     // The page heading
-    await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible({ timeout: 15000 });
 
     // The tile should be present
     await expect(page.getByText('Complete Encounters', { exact: true })).toBeVisible();
@@ -52,7 +52,7 @@ test.describe('Complete Encounters Report', () => {
     await page.goto('/reports/complete-encounters');
 
     // The date range combobox should be present
-    const dateRangeSelect = page.getByRole('combobox');
+    const dateRangeSelect = page.getByRole('combobox', { name: /Date Range/ });
     await expect(dateRangeSelect).toBeVisible({ timeout: 15000 });
 
     // Default value should be "Today"
@@ -63,7 +63,7 @@ test.describe('Complete Encounters Report', () => {
     await page.goto('/reports/complete-encounters');
 
     // Open the date range dropdown
-    await page.getByRole('combobox').click();
+    await page.getByRole('combobox', { name: /Date Range/ }).click();
 
     // Select "Custom Date Range"
     await page.getByRole('option', { name: 'Custom Date Range' }).click();
@@ -77,7 +77,7 @@ test.describe('Complete Encounters Report', () => {
     await page.goto('/reports/complete-encounters');
 
     // Open the date range dropdown
-    await page.getByRole('combobox').click();
+    await page.getByRole('combobox', { name: /Date Range/ }).click();
 
     // Select "Custom Date"
     await page.getByRole('option', { name: 'Custom Date', exact: true }).click();

@@ -1,9 +1,13 @@
 import { Page, test } from '@playwright/test';
-import { Appointment } from 'fhir/r4b';
+import { Appointment, Slot } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { addProcessIdMetaTagToAppointment, waitForResponseWithData } from 'test-utils';
-import { BOOKING_CONFIG, chooseJson, getReasonForVisitOptionsForServiceCategory, unpackFhirResponse } from 'utils';
-import { CreateAppointmentResponse } from 'utils/lib/types/api/prebook-create-appointment';
+import { addProcessIdMetaTagToAppointment } from 'test-utils/lib/e2e/clean-appointment';
+import { waitForResponseWithData } from 'test-utils/lib/e2e/response-utils';
+import { getReasonForVisitOptionsForServiceCategory } from 'utils/lib/config-helpers/booking';
+import { unpackFhirResponse } from 'utils/lib/fhir/helpers';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
+import { CreateAppointmentResponse } from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
 import { ENV_LOCATION_NAME } from '../../e2e-utils/resource/constants';
 import {
   PATIENT_BIRTH_DATE_LONG,
@@ -19,11 +23,12 @@ import { expectAddPatientPage } from '../page/AddPatientPage';
 import { expectVisitsPage } from '../page/VisitsPage';
 
 const PATIENT_PREFILL_NAME = PATIENT_FIRST_NAME + ' ' + PATIENT_LAST_NAME;
+const RUN_SUFFIX = DateTime.now().toMillis().toString(36);
 
 // todo: remove hardcoded values, use constants from resource-handler
-const NEW_PATIENT_1_LAST_NAME = 'new_1' + PATIENT_LAST_NAME;
-const NEW_PATIENT_2_LAST_NAME = 'new_2' + PATIENT_LAST_NAME;
-const NEW_PATIENT_3_LAST_NAME = 'new_3' + PATIENT_LAST_NAME;
+const NEW_PATIENT_1_LAST_NAME = `new_1_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
+const NEW_PATIENT_2_LAST_NAME = `new_2_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
+const NEW_PATIENT_3_LAST_NAME = `new_3_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
 const PATIENT_INPUT_GENDER = 'Male';
 
 const VISIT_TYPES = {
@@ -31,6 +36,11 @@ const VISIT_TYPES = {
   PRE_BOOK: 'Pre-booked In Person Visit',
   POST_TELEMED: 'Post Telemed lab Only',
 };
+
+// Which visit types the EHR "Add Visit" dropdown actually offers is per-instance config
+// (BOOKING_CONFIG.ehrBookingOptions). Some instances are walk-in only, so a test that selects a
+// visit type the instance doesn't offer can never pass. Skip such a test rather than fail it.
+const offeredVisitTypeLabels = new Set(BOOKING_CONFIG.ehrBookingOptions.map((option) => option.label));
 
 const PROCESS_ID = `addPatientPage.spec.ts-${DateTime.now().toMillis()}`;
 
@@ -65,6 +75,10 @@ test.describe('For new patient', () => {
       tag: '@skipOnIntegration',
     },
     async ({ page }) => {
+      test.skip(
+        !offeredVisitTypeLabels.has(VISIT_TYPES.WALK_IN),
+        'Walk-in in-person visits are not offered by this instance'
+      );
       const { appointmentId } = await createAppointment(page, VISIT_TYPES.WALK_IN, false, NEW_PATIENT_1_LAST_NAME);
 
       const visitsPage = await expectVisitsPage(page);
@@ -75,10 +89,22 @@ test.describe('For new patient', () => {
   );
 
   test('Add pre-book visit for new patient', async ({ page }) => {
-    const { appointmentId } = await createAppointment(page, VISIT_TYPES.PRE_BOOK, false, NEW_PATIENT_2_LAST_NAME);
+    test.skip(
+      !offeredVisitTypeLabels.has(VISIT_TYPES.PRE_BOOK),
+      'Pre-booked in-person visits are not offered by this instance'
+    );
+    const { appointmentId, appointmentStart } = await createAppointment(
+      page,
+      VISIT_TYPES.PRE_BOOK,
+      false,
+      NEW_PATIENT_2_LAST_NAME
+    );
 
     const visitsPage = await expectVisitsPage(page);
     await visitsPage.selectLocation(ENV_LOCATION_NAME!);
+    // The first available slot is often on another day than the board's default: after closing it
+    // rolls to tomorrow, and from 8 PM New York time it is already tomorrow for a UTC browser.
+    await visitsPage.selectDateOf(appointmentStart);
     await visitsPage.clickPrebookedTab();
     await visitsPage.verifyVisitPresent(appointmentId);
   });
@@ -147,7 +173,7 @@ async function createAppointment(
   visitType: (typeof VISIT_TYPES)[keyof typeof VISIT_TYPES],
   existingPatient = false,
   lastName?: string
-): Promise<{ appointmentId: string; slotTime: string | undefined }> {
+): Promise<{ appointmentId: string; slotTime: string | undefined; appointmentStart: string }> {
   const addPatientPage = await expectAddPatientPage(page);
   await addPatientPage.selectVisitType(visitType);
   await addPatientPage.selectServiceCategory(BOOKING_CONFIG.serviceCategories[0].category.display);
@@ -179,16 +205,19 @@ async function createAppointment(
 
   let slotTime: string | undefined;
   if (visitType !== VISIT_TYPES.WALK_IN) {
-    slotTime = await addPatientPage.selectFirstAvailableSlot();
+    const slot = await addPatientPage.selectFirstAvailableSlot();
+    slotTime = slot.time;
   }
 
+  const slotCreationResponse = waitForResponseWithData(page, /\/create-slot\//);
   const appointmentCreationResponse = waitForResponseWithData(page, /\/create-appointment\//);
   await addPatientPage.clickAddButton();
+  const slot = await unpackFhirResponse<Slot>(await slotCreationResponse);
   const response = await unpackFhirResponse<CreateAppointmentResponse>(await appointmentCreationResponse);
 
   if (!response.appointmentId) {
     throw new Error('Appointment ID should be present in the response');
   }
 
-  return { appointmentId: response.appointmentId, slotTime };
+  return { appointmentId: response.appointmentId, slotTime, appointmentStart: slot.start };
 }

@@ -1,16 +1,11 @@
-import {
-  FHIR_EXTENSION,
-  formatDateForDisplay,
-  genderMap,
-  getCoding,
-  getFormattedPatientFullName,
-  getNameSuffix,
-  getReasonForVisitAndAdditionalDetailsFromAppointment,
-  getReasonForVisitOptionsForServiceCategory,
-  PATIENT_INDIVIDUAL_PRONOUNS_URL,
-  SERVICE_CATEGORY_SYSTEM,
-  standardizePhoneNumber,
-} from 'utils';
+import { getReasonForVisitOptionsForServiceCategory } from 'utils/lib/config-helpers/booking';
+import { getReasonForVisitAndAdditionalDetailsFromAppointment } from 'utils/lib/fhir/appointments';
+import { FHIR_EXTENSION, SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
+import { genderMap, getCoding } from 'utils/lib/fhir/helpers';
+import { getFormattedPatientFullName, getNameSuffix, getPatientFriendlyId } from 'utils/lib/fhir/patient';
+import { standardizePhoneNumber } from 'utils/lib/helpers/helpers';
+import { PATIENT_INDIVIDUAL_PRONOUNS_URL } from 'utils/lib/types/constants';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { createConfiguredSection, DataComposer } from '../pdf-common';
 import { PatientDataInput, PatientInfo, PdfSection } from '../types';
 
@@ -20,7 +15,7 @@ export const composePatientData: DataComposer<PatientDataInput, PatientInfo> = (
   const preferredName = patient.name?.find((name) => name.use === 'nickname')?.given?.[0] ?? '';
   const dob = formatDateForDisplay(patient?.birthDate);
   const sex = genderMap[patient.gender as keyof typeof genderMap] ?? '';
-  const id = patient.id ?? '';
+  const id = getPatientFriendlyId(patient);
   const phone = standardizePhoneNumber(patient.telecom?.find((telecom) => telecom.system === 'phone')?.value) ?? '';
   const { reasonForVisit: firstComplaint, additionalDetails } =
     getReasonForVisitAndAdditionalDetailsFromAppointment(appointment);
@@ -135,7 +130,7 @@ export const createPatientInfoSection = <TData extends { patient?: PatientInfo }
         });
       }
       client.drawLabelValueRow(
-        'Reason for visit',
+        "Reason for today's visit",
         patientInfo.reasonForVisit,
         styles.textStyles.regular,
         styles.textStyles.regular,

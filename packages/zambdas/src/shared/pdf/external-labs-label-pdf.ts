@@ -3,18 +3,18 @@ import { randomUUID } from 'crypto';
 import { DocumentReference } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { StandardFonts } from 'pdf-lib';
+import { BUCKET_NAMES } from 'utils/lib/fhir/constants';
+import { createFilesDocumentReferences } from 'utils/lib/fhir/helpers';
+import { getPresignedURL, uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { Secrets } from 'utils/lib/secrets';
+import { LabelConfig } from 'utils/lib/types/common';
 import {
-  BUCKET_NAMES,
-  createFilesDocumentReferences,
   EXTERNAL_LAB_LABEL_PDF_BASE_NAME,
   EXTERNAL_LAB_LABEL_PDF_DOC_REF_DOCTYPE,
-  ExternalLabsLabelConfig,
-  getPresignedURL,
-  LabelConfig,
-  Secrets,
-} from 'utils';
-import { makeZ3Url } from './../presigned-file-urls';
-import { createPresignedUrl, uploadObjectToZ3 } from './../z3Utils';
+} from 'utils/lib/types/data/labs/labs.constants';
+import { ExternalLabsLabelConfig } from 'utils/lib/types/data/labs/labs.types';
+import { makeZ3Url } from '../presigned-file-urls/helpers';
+import { createPresignedUrl } from './../z3Utils';
 import { getLabListResource } from './lab-pdf-utils';
 import { Y_POS_GAP as pdfClientGapSubtraction } from './pdf-consts';
 import { createPdfClient, PdfInfo } from './pdf-utils';
@@ -177,6 +177,7 @@ export const getSampleCollectionTimestampForLabelDisplay = (
 
 async function createExternalLabsLabelPDFHelper(
   input: ExternalLabsLabelConfig,
+  patientUuid: string,
   secrets: Secrets | null,
   token: string
 ): Promise<PdfInfo> {
@@ -196,7 +197,7 @@ async function createExternalLabsLabelPDFHelper(
     secrets,
     fileName,
     bucketName: BUCKET_NAMES.LABS,
-    patientID: input.content.patientId,
+    patientID: patientUuid,
   });
 
   console.log('Uploading file to bucket, ', BUCKET_NAMES.LABS);
@@ -216,24 +217,25 @@ async function createExternalLabsLabelPDFHelper(
 
 export async function createExternalLabsLabelPDF(
   labelConfig: ExternalLabsLabelConfig,
+  patientUuid: string,
   encounterId: string,
   serviceRequestID: string,
   secrets: Secrets | null,
   token: string,
   oystehr: Oystehr
 ): Promise<{ docRef: DocumentReference; presignedURL: string }> {
-  const pdfInfo = await createExternalLabsLabelPDFHelper(labelConfig, secrets, token);
+  const pdfInfo = await createExternalLabsLabelPDFHelper(labelConfig, patientUuid, secrets, token);
 
   console.log(`This is the made pdfInfo`, JSON.stringify(pdfInfo));
 
-  const labListResource = await getLabListResource(oystehr, labelConfig.content.patientId, secrets, pdfInfo.title);
+  const labListResource = await getLabListResource(oystehr, patientUuid, secrets, pdfInfo.title);
 
   const { docRefs } = await createFilesDocumentReferences({
     files: [{ url: pdfInfo.uploadURL, title: pdfInfo.title }],
     type: { coding: [EXTERNAL_LAB_LABEL_PDF_DOC_REF_DOCTYPE], text: 'External lab sample label' },
     references: {
       subject: {
-        reference: `Patient/${labelConfig.content.patientId}`,
+        reference: `Patient/${patientUuid}`,
       },
       context: {
         related: [

@@ -6,21 +6,15 @@ import {
   QuestionnaireResponseItemAnswer,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  DATE_ERROR_MESSAGE,
-  DOB_DATE_FORMAT,
-  emailRegex,
-  emojiRegex,
-  IntakeQuestionnaireItem,
-  isoDateRegex,
-  phoneRegex,
-  pickFirstValueFromAnswerItem,
-  QuestionnaireItemConditionDefinition,
-  REQUIRED_FIELD_ERROR_MESSAGE,
-  ssnRegex,
-  zipRegex,
-} from 'utils';
 import * as Yup from 'yup';
+import {
+  IntakeQuestionnaireItem,
+  QuestionnaireItemConditionDefinition,
+} from '../../types/data/paperwork/paperwork.types';
+import { DOB_DATE_FORMAT } from '../../utils/date';
+import { DATE_ERROR_MESSAGE, REQUIRED_FIELD_ERROR_MESSAGE } from '../../validation/constants';
+import { emailRegex, emojiRegex, isoDateRegex, phoneRegex, ssnRegex, zipRegex } from '../../validation/regex';
+import { pickAnyValueFromAnswerItem, pickFirstValueFromAnswerItem } from './paperwork';
 
 interface ValidatableQuestionnaireItem extends IntakeQuestionnaireItem {
   regex?: RegExp;
@@ -35,6 +29,7 @@ export const PHONE_NUMBER_FIELDS = [
   'responsible-party-number',
   'pharmacy-phone',
   'pcp-number',
+  'pcp-fax',
 ];
 export const EMAIL_FIELDS = ['patient-email', 'guardian-email'];
 export const ZIP_CODE_FIELDS = ['patient-zip'];
@@ -191,21 +186,48 @@ const schemaForItem = (item: ValidatableQuestionnaireItem, context: any): Yup.An
   }
 
   if (item.type === 'choice' && item.answerOption && item.answerOption.length) {
-    // Apply .oneOf() first, then .required() - order matters because .oneOf() allows undefined by default
-    let stringSchema = Yup.string().oneOf(
-      item.answerOption.map((option) => option.valueString),
-      'Value must be one of the provided answer options'
-    );
-    if (required) {
-      stringSchema = stringSchema.required(REQUIRED_FIELD_ERROR_MESSAGE);
+    const codingOptions = item.answerOption.filter((option) => option.valueCoding);
+    if (codingOptions.length) {
+      // answer options are codings: the answer is recorded as the selected option's valueCoding
+      let codeSchema = Yup.string().oneOf(
+        codingOptions.map((option) => option.valueCoding?.code),
+        'Value must be one of the provided answer options'
+      );
+      if (required) {
+        codeSchema = codeSchema.required(REQUIRED_FIELD_ERROR_MESSAGE);
+      }
+      let codingSchema = Yup.object({
+        system: Yup.string().optional(),
+        code: codeSchema,
+        display: Yup.string().optional(),
+      });
+      if (required) {
+        codingSchema = codingSchema.required(REQUIRED_FIELD_ERROR_MESSAGE);
+      }
+      let schema = Yup.object({
+        valueCoding: codingSchema,
+      });
+      if (required) {
+        schema = schema.required(REQUIRED_FIELD_ERROR_MESSAGE);
+      }
+      schemaTemp = schema;
+    } else {
+      // Apply .oneOf() first, then .required() - order matters because .oneOf() allows undefined by default
+      let stringSchema = Yup.string().oneOf(
+        item.answerOption.map((option) => option.valueString),
+        'Value must be one of the provided answer options'
+      );
+      if (required) {
+        stringSchema = stringSchema.required(REQUIRED_FIELD_ERROR_MESSAGE);
+      }
+      let schema = Yup.object({
+        valueString: stringSchema,
+      });
+      if (required) {
+        schema = schema.required(REQUIRED_FIELD_ERROR_MESSAGE);
+      }
+      schemaTemp = schema;
     }
-    let schema = Yup.object({
-      valueString: stringSchema,
-    });
-    if (required) {
-      schema = schema.required(REQUIRED_FIELD_ERROR_MESSAGE);
-    }
-    schemaTemp = schema;
   }
   if ((item.type === 'choice' || item.type === 'open-choice') && item.answerLoadingOptions !== undefined) {
     const { answerSource } = item.answerLoadingOptions;
@@ -249,6 +271,22 @@ const schemaForItem = (item: ValidatableQuestionnaireItem, context: any): Yup.An
         }
         return value;
       });
+
+    if (required) {
+      stringSchema = stringSchema.required(DATE_ERROR_MESSAGE);
+    }
+    let schema: Yup.AnySchema = Yup.object({
+      valueString: stringSchema,
+    });
+    if (required) {
+      schema = schema.required(DATE_ERROR_MESSAGE);
+    } else {
+      schema = schema.optional().default(undefined);
+    }
+    schemaTemp = schema;
+  }
+  if (item.type === 'date' && item.dataType !== 'DOB') {
+    let stringSchema = Yup.string().typeError(DATE_ERROR_MESSAGE).matches(isoDateRegex, DATE_ERROR_MESSAGE);
 
     if (required) {
       stringSchema = stringSchema.required(DATE_ERROR_MESSAGE);
@@ -326,7 +364,15 @@ const schemaForItem = (item: ValidatableQuestionnaireItem, context: any): Yup.An
 export const makeValidationSchema = (
   items: IntakeQuestionnaireItem[],
   pageId?: string,
-  externalContext?: { values: any; items: any; questionnaireResponse?: QuestionnaireResponse }
+  externalContext?: { values: any; items: any; questionnaireResponse?: QuestionnaireResponse },
+  // `onlyValidateProvidedFields` scopes whole-questionnaire validation to just the
+  // fields present in each submitted page, rather than the page's full item list.
+  // It only affects the entire-questionnaire branch (pageId === undefined). Default
+  // is whole-section validation, which the intake page-by-page save relies on to
+  // flag omitted required fields. Opt in for partial single-field updates (e.g. the
+  // EHR patient-account update path) where enforcing required siblings the caller
+  // never touched would wrongly reject the submission.
+  options?: { onlyValidateProvidedFields?: boolean }
 ): any => {
   if (pageId !== undefined) {
     // we are validating one page of the questionnaire
@@ -376,16 +422,31 @@ export const makeValidationSchema = (
           return value;
         }
 
+        const onlyValidateProvidedFields = options?.onlyValidateProvidedFields ?? false;
+
         if (answerItem === undefined) {
-          // Only check for required fields if the page is enabled
-          if (questionItem.item?.some((i) => evalRequired(i, context))) {
+          // Only check for required fields if the page is enabled and we're
+          // validating the whole section. In provided-fields-only mode an absent
+          // page carries no fields to validate, so there's nothing to enforce.
+          if (!onlyValidateProvidedFields && questionItem.item?.some((i) => evalRequired(i, context))) {
             return context.createError({ message: 'Item not found' });
           } else {
             return value;
           }
         }
+
+        // In provided-fields-only mode, restrict the schema to the fields actually
+        // present in the submission so required siblings the caller omitted don't
+        // trip validation. Fields left blank in a full section save are still
+        // submitted as bare `{ linkId }` items, so this only relaxes enforcement
+        // for fields entirely absent from the QuestionnaireResponse.
+        const sectionItems = questionItem.item ?? [];
+        const itemsToValidate = onlyValidateProvidedFields
+          ? sectionItems.filter((i) => (answerItem as { linkId: string }[]).some((a) => a.linkId === i.linkId))
+          : sectionItems;
+
         const schema = makeValidationSchemaPrivate({
-          items: questionItem.item ?? [],
+          items: itemsToValidate,
           formValues: value,
           externalContext: { values: context?.parent ?? [], items: items.flatMap((i) => i.item ?? []) },
         });
@@ -431,13 +492,18 @@ const makeValidationSchemaPrivate = (input: PrivateMakeSchemaArgs): Yup.AnyObjec
   allValues = { ...allValues, ...formValues };
 
   const validatableItems = [...items]
-    .filter((item) => item?.type !== 'display' && !item?.readOnly && !evalFilterWhen(item, allValues))
+    .filter(
+      (item) =>
+        item?.type !== 'display' && !item?.readOnly && !item?.calculatedExpression && !evalFilterWhen(item, allValues)
+    )
     .flatMap((item) => makeValidatableItem(item));
   const validationTemp: any = {};
   validatableItems.forEach((item) => {
     let schemaTemp: any | undefined = item.type !== 'group' ? schemaForItem(item, allValues) : undefined;
     if (item.type === 'group' && item.item && item.dataType !== 'DOB') {
-      const filteredItems = (item.item ?? []).filter((item) => item?.type !== 'display' && !item?.readOnly);
+      const filteredItems = (item.item ?? []).filter(
+        (item) => item?.type !== 'display' && !item?.readOnly && !item?.calculatedExpression
+      );
       const embeddedSchema = makeValidationSchemaPrivate({
         items: filteredItems,
         formValues,
@@ -626,7 +692,7 @@ const evalEnableWhenItem = (
   items: QuestionnaireItem[],
   itemsMap?: Map<string, QuestionnaireItem>
 ): boolean => {
-  const { answerString, answerBoolean, answerDate, answerInteger, question, operator } = enableWhen;
+  const { answerString, answerBoolean, answerDate, answerInteger, answerCoding, question, operator } = enableWhen;
   const questionPathNodes = question.split('.');
 
   const itemDef = (() => {
@@ -681,18 +747,17 @@ const evalEnableWhenItem = (
   }
 
   if (operator === 'exists' && answerBoolean !== undefined) {
-    return evalBoolean(
-      operator,
-      answerBoolean,
-      pickFirstValueFromAnswerItem(valueDef, itemDef.type === 'boolean' ? 'boolean' : undefined)
-    );
+    return evalBoolean(operator, answerBoolean, pickAnyValueFromAnswerItem(valueDef));
   } else if (itemDef.type === 'boolean' && answerBoolean !== undefined) {
     return evalBoolean(operator, answerBoolean, pickFirstValueFromAnswerItem(valueDef, 'boolean'));
+  } else if (itemDef.type === 'choice' && answerCoding?.code !== undefined) {
+    return evalString(operator, answerCoding.code, valueDef?.answer?.[0]?.valueCoding?.code);
   } else if (
     (itemDef.type === 'string' || itemDef.type === 'choice' || itemDef.type === 'open-choice') &&
     answerString
   ) {
-    const verdict = evalString(operator, answerString, pickFirstValueFromAnswerItem(valueDef));
+    const answered = pickFirstValueFromAnswerItem(valueDef) ?? valueDef?.answer?.[0]?.valueCoding?.display;
+    const verdict = evalString(operator, answerString, answered);
     return verdict;
   } else if (itemDef.type === 'date' && answerDate !== undefined) {
     return evalDateTime(operator, answerDate, pickFirstValueFromAnswerItem(valueDef));
@@ -745,6 +810,11 @@ const evalStatusCondition = (questionVal: any, questionnaireResponse?: Questionn
       return false;
   }
 };
+
+// a page is hidden from the patient the same way any read-only item is: readOnly, with a disabled-display of hidden
+// (which is also what a readOnly item gets when no disabled-display is set)
+export const isPageHidden = (page: Pick<IntakeQuestionnaireItem, 'readOnly' | 'disabledDisplay'>): boolean =>
+  page.readOnly === true && (page.disabledDisplay ?? 'hidden') === 'hidden';
 
 export const evalEnableWhen = (
   item: IntakeQuestionnaireItem,
@@ -837,10 +907,10 @@ const makeItemDict = (items: HasLinkId[]): { [linkId: string]: any } => {
 };
 
 export const evalFilterWhen = (item: IntakeQuestionnaireItem, context: any, questionVal?: any): boolean => {
-  if (item.filterWhen === undefined) {
+  if (!item.filterWhen || item.filterWhen.length === 0) {
     return false;
   }
-  return evalCondition(item.filterWhen, context, item.type, questionVal);
+  return item.filterWhen.some((condition) => evalCondition(condition, context, item.type, questionVal));
 };
 
 export const evalComplexValidationTrigger = (
@@ -919,7 +989,10 @@ export const recursiveGroupTransform = (items: IntakeQuestionnaireItem[], values
   // Use rootContext for filter-when evaluation (to access parent-level values like payment-option)
   // Use values for finding matching items at the current nesting level
   const context = rootContext ?? values;
-  const filteredItems = items.filter((item) => item && item?.type !== 'display' && !item?.readOnly);
+  // calculated items are not answered by the patient: their values arrive separately as `calculatedAnswers`
+  const filteredItems = items.filter(
+    (item) => item && item?.type !== 'display' && !item?.readOnly && !item?.calculatedExpression
+  );
   const stringifiedInput = JSON.stringify(values);
   const output = filteredItems.map((item) => {
     const match = values?.find((i: any) => {

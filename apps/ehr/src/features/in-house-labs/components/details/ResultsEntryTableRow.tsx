@@ -1,7 +1,9 @@
 import { SxProps, TableCell, TableRow, Theme, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { Controller, ControllerRenderProps, FieldValues, useFormContext } from 'react-hook-form';
-import { DataEntryComponent, OBSERVATION_CODES, quantityRangeFormat } from 'utils';
+import { categoricalRangeFormat, quantityRangeFormat } from 'utils/lib/helpers/in-house-labs';
+import { OBSERVATION_CODES } from 'utils/lib/types/data/in-house/in-house.constants';
+import { DataEntryComponent } from 'utils/lib/types/data/in-house/in-house.types';
 import { NullOptionCheckbox } from './NullOptionCheckbox';
 import { ResultEntryFreeText } from './ResultEntryFreeText';
 import { ResultEntrySelect } from './ResultEntrySelect';
@@ -48,12 +50,7 @@ export const ResultEntryTableRow: React.FC<ResultEntryTableRowProps> = ({
     }
     if (component.dataType === 'CodeableConcept') {
       units = component.unit ?? '';
-      referenceRange =
-        component.referenceRangeValues
-          ?.map((refRange) => {
-            return refRange.display.charAt(0).toUpperCase() + refRange.display.slice(1);
-          })
-          .join(', ') ?? '';
+      referenceRange = categoricalRangeFormat(component.referenceRangeValues);
     }
     if (component.displayType === 'Numeric') {
       valueElement = (
@@ -94,9 +91,12 @@ export const ResultEntryTableRow: React.FC<ResultEntryTableRowProps> = ({
     );
   };
 
+  const showNullOption = nullOptionExistsInData && !!nullCode;
+  // the null option checkbox row continues this row, and the table's own padding sits below the last row
   const rowStyling: SxProps<Theme> = {
     ...ROW_STYLING,
-    ...(showTopDivider ? { borderTop: '1px solid', borderColor: 'divider', paddingBottom: 0 } : {}),
+    ...(showTopDivider ? { borderTop: '1px solid', borderColor: 'divider' } : {}),
+    ...(showNullOption || isLastRow ? { paddingBottom: 0 } : {}),
   };
 
   return (
@@ -115,12 +115,12 @@ export const ResultEntryTableRow: React.FC<ResultEntryTableRowProps> = ({
             </TableCell>
             {renderTableCellsForDisplayType(field)}
           </TableRow>
-          {nullOptionExistsInData && nullCode && (
+          {showNullOption && (
             <TableRow>
               <TableCell
                 colSpan={4}
                 sx={{
-                  ...rowStyling,
+                  ...ROW_STYLING,
                   paddingTop: 0,
                   ...(isLastRow ? { paddingBottom: 0 } : {}),
                 }}

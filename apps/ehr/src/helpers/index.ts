@@ -4,21 +4,21 @@ import { Operation } from 'fast-json-patch';
 import { Appointment, Encounter, Practitioner, Resource } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { ApptTab } from 'src/components/AppointmentTabs';
+import { getEncounterStatusHistoryUpdateOp } from 'utils/lib/fhir/encounter';
 import {
-  BRANDING_CONFIG,
-  formatDateForDisplay,
   getAppointmentMetaTagOpForStatusUpdate,
-  getEncounterStatusHistoryUpdateOp,
-  getPatchBinary,
-  getPractitionerNPIIdentifier,
-  InPersonAppointmentInformation,
-  isPhysician,
-  isPhysicianProviderType,
-  OrdersForTrackingBoardRow,
-  ProviderTypeCode,
-} from 'utils';
+  getCriticalUpdateTagOp,
+  getStaffCriticalUpdateBy,
+} from 'utils/lib/fhir/helpers';
+import { getNPIIdentifier } from 'utils/lib/fhir/patient';
+import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
+import { isPhysician, isPhysicianProviderType } from 'utils/lib/helpers/helpers';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { ProviderTypeCode } from 'utils/lib/types/api/practitioner.types';
+import { InPersonAppointmentInformation } from 'utils/lib/types/data/appointments/appointments.types';
+import { OrdersForTrackingBoardRow } from 'utils/lib/types/data/orders/types';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { EvolveUser } from '../hooks/useEvolveUser';
-import { getCriticalUpdateTagOp } from './activityLogsUtils';
 
 export const classifyAppointments = (appointments: InPersonAppointmentInformation[]): Map<any, any> => {
   const statusCounts = new Map();
@@ -49,7 +49,7 @@ export const checkInPatient = async (
     resourceType: 'Encounter',
     id: encounterId,
   });
-  const checkedInBy = `Staff ${user?.email ? user.email : `(${user?.id})`}`;
+  const checkedInBy = getStaffCriticalUpdateBy(user);
   const metaPatchOperations = getAppointmentMetaTagOpForStatusUpdate(appointmentToUpdate, 'arrived', {
     updatedByOverride: checkedInBy,
   });
@@ -134,19 +134,18 @@ export const patchAppointmentComment = async (
     return;
   }
 
-  let patchOp: 'replace' | 'add' | 'remove';
-  const patchOperations = [];
-  if (comment !== '') {
-    patchOp = appointment.comment ? 'replace' : 'add';
-    patchOperations.push({ op: patchOp, path: '/comment', value: comment });
-  } else {
-    patchOp = 'remove';
-    patchOperations.push({ op: patchOp, path: '/comment' });
-  }
   const fhirAppointment = await oystehr.fhir.get<Appointment>({
     resourceType: 'Appointment',
     id: appointment.id,
   });
+  const patchOperations: Operation[] = [];
+  if (comment.trim()) {
+    patchOperations.push({ op: fhirAppointment.comment ? 'replace' : 'add', path: '/comment', value: comment });
+  } else if (fhirAppointment.comment) {
+    patchOperations.push({ op: 'remove', path: '/comment' });
+  } else {
+    return fhirAppointment;
+  }
   const updateTag = getCriticalUpdateTagOp(
     fhirAppointment,
     user?.name || `${BRANDING_CONFIG.projectName} Team Member (${user?.id})`
@@ -184,7 +183,7 @@ export function isEligibleSupervisor(practitioner: Practitioner, attenderProvide
 
   const isAttenderPhysician = isPhysicianProviderType(attenderProviderType);
   const isPractitionerPhysician = isPhysician(practitioner);
-  const npiIdentifier = getPractitionerNPIIdentifier(practitioner);
+  const npiIdentifier = getNPIIdentifier(practitioner);
 
   return !isAttenderPhysician && isPractitionerPhysician && Boolean(npiIdentifier?.value);
 }

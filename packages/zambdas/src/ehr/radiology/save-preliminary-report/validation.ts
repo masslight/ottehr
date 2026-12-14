@@ -1,13 +1,19 @@
-import { SavePreliminaryReportZambdaInput, Secrets } from 'utils';
-import { validateJsonBody, ZambdaInput } from '../../../shared';
+import { Secrets } from 'utils/lib/secrets';
+import {
+  SavePreliminaryRadiologyReportZambdaInput,
+  SavePreliminaryRadiologyReportZambdaInputSchema,
+} from 'utils/lib/types/api/radiology';
+import { validateJsonBody } from '../../../shared/helpers';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeValidate } from '../../../shared/validation';
 
 export interface ValidatedInput {
-  body: SavePreliminaryReportZambdaInput;
+  body: SavePreliminaryRadiologyReportZambdaInput;
   callerAccessToken: string;
 }
 
 export const validateInput = async (input: ZambdaInput): Promise<ValidatedInput> => {
-  const body = validateBody(input);
+  const body = safeValidate(SavePreliminaryRadiologyReportZambdaInputSchema, validateJsonBody(input));
 
   const callerAccessToken = input.headers.Authorization.replace('Bearer ', '');
   if (callerAccessToken == null) {
@@ -17,31 +23,6 @@ export const validateInput = async (input: ZambdaInput): Promise<ValidatedInput>
   return {
     body,
     callerAccessToken,
-  };
-};
-
-const validateBody = (input: ZambdaInput): SavePreliminaryReportZambdaInput => {
-  const { serviceRequestId, preliminaryReport } = validateJsonBody(input);
-
-  if (!serviceRequestId) {
-    throw new Error('serviceRequestId is required');
-  }
-
-  if (!preliminaryReport) {
-    throw new Error('preliminaryReport is required');
-  }
-
-  if (typeof serviceRequestId !== 'string') {
-    throw new Error('serviceRequestId must be a string');
-  }
-
-  if (typeof preliminaryReport !== 'string') {
-    throw new Error('preliminaryReport must be a string');
-  }
-
-  return {
-    serviceRequestId,
-    preliminaryReport,
   };
 };
 
@@ -59,6 +40,7 @@ export const validateSecrets = (secrets: Secrets | null): Secrets => {
     AUTH0_AUDIENCE,
     FHIR_API,
     PROJECT_API,
+    ENVIRONMENT,
   } = secrets;
   if (
     !ADVAPACS_CLIENT_ID ||
@@ -81,5 +63,7 @@ export const validateSecrets = (secrets: Secrets | null): Secrets => {
     AUTH0_AUDIENCE,
     FHIR_API,
     PROJECT_API,
+    // Required by userMe(); see `resolveCallerPractitionerRef` in shared/practitioners.ts.
+    ENVIRONMENT,
   };
 };

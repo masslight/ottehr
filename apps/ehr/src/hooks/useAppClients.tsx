@@ -1,6 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { useEffect } from 'react';
-import { getSelectors } from 'utils';
+import { createClinicalOystehrClient } from 'ui-components/lib/utils/oystehr';
+import { getSelectors } from 'utils/lib/store';
 import { create } from 'zustand';
 import { useAuthToken } from './useAuthToken';
 
@@ -19,19 +20,17 @@ export function useApiClients(): ApiClientsState {
   const { oystehr, oystehrZambda } = getSelectors(useApiClientsStore, ['oystehr', 'oystehrZambda']);
 
   useEffect(() => {
-    if (!oystehr || oystehr.config.accessToken !== token) {
+    if (token && (!oystehr || oystehr.config.accessToken !== token)) {
       useApiClientsStore.setState({
-        oystehr: new Oystehr({
-          accessToken: token,
-          fhirApiUrl: import.meta.env.VITE_APP_FHIR_API_URL,
-          projectApiUrl: import.meta.env.VITE_APP_PROJECT_API_URL,
-          projectId: import.meta.env.VITE_APP_PROJECT_ID,
-        }),
+        oystehr: createClinicalOystehrClient(token),
       });
     }
   }, [oystehr, token]);
 
   useEffect(() => {
+    if (!token) {
+      return;
+    }
     if (!oystehrZambda || oystehrZambda.config.accessToken !== token) {
       const zambdaConfig: ConstructorParameters<typeof Oystehr>[0] = {
         accessToken: token,

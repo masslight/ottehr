@@ -1,70 +1,131 @@
 import Oystehr from '@oystehr/sdk';
 import { Organization } from 'fhir/r4b';
 import {
-  AISuggestionNotes,
-  AISuggestionNotesInput,
+  ChartNarrativeRequest,
+  ChartNarrativeResponse,
+  ChartPlanRequest,
+  ChartPlanResponse,
+  SaveTranscriptRequest,
+  SaveTranscriptResponse,
+} from 'utils/lib/easy-chart/api';
+import { getOystehrApiHelpers } from 'utils/lib/helpers/oystehrApi';
+import type { EvaluationResult, ProcedureFactsInput } from 'utils/lib/procedure-coding/model.types';
+import { AISuggestionNotes, AISuggestionNotesInput } from 'utils/lib/types/api/ai-suggestions-notes';
+import {
+  DeleteApprovedPatientEducationInput,
+  DeleteApprovedPatientEducationOutput,
+  ListApprovedPatientEducationOutput,
+  SaveApprovedPatientEducationInput,
+  SaveApprovedPatientEducationOutput,
+  UpdateApprovedPatientEducationCodesInput,
+  UpdateApprovedPatientEducationCodesOutput,
+} from 'utils/lib/types/api/approved-patient-education.types';
+import {
   AssignPractitionerInput,
   AssignPractitionerResponse,
-  BillingSuggestionInput,
-  BillingSuggestionOutput,
+} from 'utils/lib/types/api/assign-practitioner/assign-practitioner.types';
+import {
   ChangeInPersonVisitStatusInput,
   ChangeInPersonVisitStatusResponse,
+} from 'utils/lib/types/api/change-in-person-visit-status/change-in-person-visit-status.types';
+import {
+  BillingSuggestionInput,
+  BillingSuggestionOutput,
   CommunicationDTO,
+} from 'utils/lib/types/api/chart-data/chart-data.types';
+import {
+  ChartSection,
+  GetChartSectionRequest,
+  GetChartSectionResponse,
+} from 'utils/lib/types/api/chart-data/chart-sections.types';
+import {
   DeleteChartDataRequest,
   DeleteChartDataResponse,
-  DeletePatientInstructionInput,
-  GetChartDataRequest,
-  GetChartDataResponse,
-  GetCreateInHouseLabOrderResourcesInput,
-  GetCreateInHouseLabOrderResourcesOutput,
-  GetCreateLabOrderResources,
-  GetMedicationOrdersInput,
-  GetMedicationOrdersResponse,
-  GetMergePatientsTaskInput,
-  GetMergePatientsTaskResponse,
-  getOystehrApiHelpers,
-  GetPatientAccountZambdaInput,
-  GetPatientInstructionsInput,
-  GetUnsolicitedResultsResourcesInput,
-  GetUnsolicitedResultsResourcesOutput,
+} from 'utils/lib/types/api/chart-data/delete-chart-data.types';
+import { GetVisitNoteRequest, VisitNoteResponse } from 'utils/lib/types/api/chart-data/get-visit-note.types';
+import { SaveChartDataRequest, SaveChartDataResponse } from 'utils/lib/types/api/chart-data/save-chart-data.types';
+import {
+  GetDocumentPacketPreviewInput,
+  GetDocumentPacketPreviewOutput,
+  GetDocumentPacketStatusInput,
+  GetDocumentPacketStatusOutput,
+  SendDocumentPacketInput,
+  SendDocumentPacketOutput,
+} from 'utils/lib/types/api/document-packet.types';
+import {
   InitTelemedSessionRequestParams,
   InitTelemedSessionResponse,
-  LabOrderResourcesRes,
-  MakeMedicationHistoryPdfZambdaInput,
-  MakeMedicationHistoryPdfZambdaOutput,
+} from 'utils/lib/types/api/init-telemed-session/init-telemed-session.types';
+import {
+  GetMedicationOrdersInput,
+  GetMedicationOrdersResponse,
+  UpdateMedicationOrderInput,
+} from 'utils/lib/types/api/medication-administration.types';
+import {
+  GetMergePatientsTaskInput,
+  GetMergePatientsTaskResponse,
+  GetPatientAccountZambdaInput,
   MergePatientsInput,
   MergePatientsResponse,
-  OrderedCoveragesWithSubscribers,
   PatientAccountResponse,
-  ProcedureDetail,
-  ProcedureSuggestion,
   RemoveCoverageResponse,
   RemoveCoverageZambdaInput,
-  SaveChartDataRequest,
-  SaveChartDataResponse,
-  SavePatientInstructionInput,
-  SearchPlacesInput,
-  SearchPlacesOutput,
-  SendFaxZambdaInput,
-  SignAppointmentInput,
-  SignAppointmentResponse,
-  SyncUserResponse,
-  UnassignPractitionerZambdaInput,
-  UnassignPractitionerZambdaOutput,
-  UnlockAppointmentZambdaInputValidated,
-  UnlockAppointmentZambdaOutput,
-  UpdateLabOrderResourcesInput,
-  UpdateMedicationOrderInput,
   UpdatePatientAccountInput,
   UpdatePatientAccountResponse,
-} from 'utils';
+} from 'utils/lib/types/api/patient-account';
+import {
+  DeletePatientInstructionInput,
+  GetPatientInstructionsInput,
+  SavePatientInstructionInput,
+} from 'utils/lib/types/api/patient-instructions/patient-instructions.types';
+import {
+  MakeMedicationHistoryPdfZambdaInput,
+  MakeMedicationHistoryPdfZambdaOutput,
+} from 'utils/lib/types/api/print-chart-data/print-chart-data.types';
+import {
+  SignAppointmentInput,
+  SignAppointmentResponse,
+} from 'utils/lib/types/api/sign-appointment/sign-appointment.types';
+import { SyncUserResponse } from 'utils/lib/types/api/sync-user/sync-user.types';
+import {
+  UnassignPractitionerZambdaInput,
+  UnassignPractitionerZambdaOutput,
+} from 'utils/lib/types/api/unassign-practitioner/unassign-practitioner.types';
+import {
+  UnlockAppointmentZambdaInputValidated,
+  UnlockAppointmentZambdaOutput,
+} from 'utils/lib/types/api/unlock-appointment/unlock-appointment.types';
+import { OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
+import {
+  GetCreateInHouseLabOrderResourcesInput,
+  GetCreateInHouseLabOrderResourcesOutput,
+} from 'utils/lib/types/data/in-house/in-house.types';
+import {
+  GetCreateLabOrderResources,
+  GetUnsolicitedResultsResourcesInput,
+  GetUnsolicitedResultsResourcesOutput,
+  LabOrderResourcesRes,
+  UpdateLabOrderResourcesInput,
+} from 'utils/lib/types/data/labs/labs.types';
+import {
+  GeneratePatientEducationInput,
+  GeneratePatientEducationOutput,
+  PatientEducationLanguage,
+  SavePatientEducationPdfInput,
+  SavePatientEducationPdfOutput,
+} from 'utils/lib/types/data/patient-education.types';
+import { SearchPlacesInput, SearchPlacesOutput } from 'utils/lib/types/data/search-places';
 import { GetOystehrTelemedAPIParams } from './types';
 
 enum ZambdaNames {
   'init telemed session' = 'init telemed session',
-  'get chart data' = 'get chart data',
+  'get chart section' = 'get chart section',
+  'get visit note' = 'get visit note',
   'save chart data' = 'save chart data',
   'delete chart data' = 'delete chart data',
+  'easy chart plan' = 'easy chart plan',
+  'easy chart narrative' = 'easy chart narrative',
+  'easy chart save transcript' = 'easy chart save transcript',
   'change in person visit status' = 'change in person visit status',
   'assign practitioner' = 'assign practitioner',
   'unassign practitioner' = 'unassign practitioner',
@@ -74,7 +135,6 @@ enum ZambdaNames {
   'get patient instructions' = 'get patient instructions',
   'save patient instruction' = 'save patient instruction',
   'delete patient instruction' = 'delete patient instruction',
-  'icd search' = 'icd search',
   'ai suggestion notes' = 'ai suggestion notes',
   'recommend billing suggestions' = 'recommend billing suggestions',
   'recommend billing codes' = 'recommend billing codes',
@@ -85,20 +145,32 @@ enum ZambdaNames {
   'update patient account' = 'update patient account',
   'remove patient coverage' = 'remove patient coverage',
   'merge patients' = 'merge patients',
-  'send fax' = 'send fax',
+  'send document packet' = 'send document packet',
+  'get document packet preview' = 'get document packet preview',
+  'get document packet status' = 'get document packet status',
   'external lab resource search' = 'external lab resource search',
   'get unsolicited results resources' = 'get unsolicited results resources',
   'update lab order resources' = 'update lab order resources',
   'search places' = 'search places',
   'inhouse lab resource search' = 'inhouse lab resource search',
   'make medication history pdf' = 'make medication history pdf',
+  'generate patient education' = 'generate patient education',
+  'save patient education pdf' = 'save patient education pdf',
+  'list approved patient education' = 'list approved patient education',
+  'save approved patient education' = 'save approved patient education',
+  'delete approved patient education' = 'delete approved patient education',
+  'update approved patient education codes' = 'update approved patient education codes',
 }
 
 const zambdasPublicityMap: Record<keyof typeof ZambdaNames, boolean> = {
   'init telemed session': false,
-  'get chart data': false,
+  'get chart section': false,
+  'get visit note': false,
   'save chart data': false,
   'delete chart data': false,
+  'easy chart plan': false,
+  'easy chart narrative': false,
+  'easy chart save transcript': false,
   'change in person visit status': false,
   'assign practitioner': false,
   'unassign practitioner': false,
@@ -108,7 +180,6 @@ const zambdasPublicityMap: Record<keyof typeof ZambdaNames, boolean> = {
   'get patient instructions': false,
   'save patient instruction': false,
   'delete patient instruction': false,
-  'icd search': false,
   'ai suggestion notes': false,
   'recommend billing suggestions': false,
   'recommend billing codes': false,
@@ -119,25 +190,41 @@ const zambdasPublicityMap: Record<keyof typeof ZambdaNames, boolean> = {
   'update patient account': false,
   'remove patient coverage': false,
   'merge patients': false,
-  'send fax': false,
+  'send document packet': false,
+  'get document packet preview': false,
+  'get document packet status': false,
   'external lab resource search': false,
   'get unsolicited results resources': false,
   'update lab order resources': false,
   'search places': false,
   'inhouse lab resource search': false,
   'make medication history pdf': false,
+  'generate patient education': false,
+  'save patient education pdf': false,
+  'list approved patient education': false,
+  'save approved patient education': false,
+  'delete approved patient education': false,
+  'update approved patient education codes': false,
 };
 
 export type OystehrTelemedAPIClient = ReturnType<typeof getOystehrTelemedAPI>;
+
+type SaveApprovedPatientEducationWithLanguageInput = SaveApprovedPatientEducationInput & {
+  language?: PatientEducationLanguage;
+};
 
 export const getOystehrTelemedAPI = (
   params: GetOystehrTelemedAPIParams,
   oystehr: Oystehr
 ): {
   initTelemedSession: typeof initTelemedSession;
-  getChartData: typeof getChartData;
+  getChartSection: typeof getChartSection;
+  getVisitNote: typeof getVisitNote;
   saveChartData: typeof saveChartData;
   deleteChartData: typeof deleteChartData;
+  easyChartPlan: typeof easyChartPlan;
+  easyChartNarrative: typeof easyChartNarrative;
+  easyChartSaveTranscript: typeof easyChartSaveTranscript;
   changeInPersonVisitStatus: typeof changeInPersonVisitStatus;
   assignPractitioner: typeof assignPractitioner;
   unassignPractitioner: typeof unassignPractitioner;
@@ -159,19 +246,31 @@ export const getOystehrTelemedAPI = (
   removePatientCoverage: typeof removePatientCoverage;
   mergePatients: typeof mergePatients;
   getMergePatientsTask: typeof getMergePatientsTask;
-  sendFax: typeof sendFax;
+  sendDocumentPacket: typeof sendDocumentPacket;
+  getDocumentPacketPreview: typeof getDocumentPacketPreview;
+  getDocumentPacketStatus: typeof getDocumentPacketStatus;
   getCreateExternalLabResources: typeof getCreateExternalLabResources;
   getUnsolicitedResultsResources: typeof getUnsolicitedResultsResources;
   updateLabOrderResources: typeof updateLabOrderResources;
   searchPlaces: typeof searchPlaces;
   getCreateInHouseLabOrderResources: typeof getCreateInHouseLabOrderResources;
   makeMedicationHistoryPdf: typeof makeMedicationHistoryPdf;
+  generatePatientEducation: typeof generatePatientEducation;
+  savePatientEducationPdf: typeof savePatientEducationPdf;
+  listApprovedPatientEducation: typeof listApprovedPatientEducation;
+  saveApprovedPatientEducation: typeof saveApprovedPatientEducation;
+  deleteApprovedPatientEducation: typeof deleteApprovedPatientEducation;
+  updateApprovedPatientEducationCodes: typeof updateApprovedPatientEducationCodes;
 } => {
   const {
     initTelemedSessionZambdaID,
-    getChartDataZambdaID,
+    getChartSectionZambdaID,
+    getVisitNoteZambdaID,
     saveChartDataZambdaID,
     deleteChartDataZambdaID,
+    easyChartPlanZambdaID,
+    easyChartNarrativeZambdaID,
+    easyChartSaveTranscriptZambdaID,
     changeInPersonVisitStatusZambdaID,
     assignPractitionerZambdaID,
     unassignPractitionerZambdaID,
@@ -181,7 +280,6 @@ export const getOystehrTelemedAPI = (
     getPatientInstructionsZambdaID,
     savePatientInstructionZambdaID,
     deletePatientInstructionZambdaID,
-    icdSearchZambdaId,
     aiSuggestionNotesZambdaID,
     recommendBillingSuggestionsZambdaID,
     recommendBillingCodesZambdaID,
@@ -192,20 +290,32 @@ export const getOystehrTelemedAPI = (
     updatePatientAccountZambdaID,
     removePatientCoverageZambdaID,
     mergePatientsZambdaID,
-    sendFaxZambdaID,
+    sendDocumentPacketZambdaID,
+    getDocumentPacketPreviewZambdaID,
+    getDocumentPacketStatusZambdaID,
     externalLabResourceSearchID,
     getUnsolicitedResultsResourcesID,
     updateLabOrderResourcesID,
     searchPlacesID,
     inhouseLabResourceSearchID,
     makeMedicationHistoryPdfID,
+    generatePatientEducationZambdaID,
+    savePatientEducationPdfZambdaID,
+    listApprovedPatientEducationZambdaID,
+    saveApprovedPatientEducationZambdaID,
+    deleteApprovedPatientEducationZambdaID,
+    updateApprovedPatientEducationCodesZambdaID,
   } = params;
 
   const zambdasToIdsMap: Record<keyof typeof ZambdaNames, string | undefined> = {
     'init telemed session': initTelemedSessionZambdaID,
-    'get chart data': getChartDataZambdaID,
+    'get chart section': getChartSectionZambdaID,
+    'get visit note': getVisitNoteZambdaID,
     'save chart data': saveChartDataZambdaID,
     'delete chart data': deleteChartDataZambdaID,
+    'easy chart plan': easyChartPlanZambdaID,
+    'easy chart narrative': easyChartNarrativeZambdaID,
+    'easy chart save transcript': easyChartSaveTranscriptZambdaID,
     'change in person visit status': changeInPersonVisitStatusZambdaID,
     'assign practitioner': assignPractitionerZambdaID,
     'unassign practitioner': unassignPractitionerZambdaID,
@@ -215,7 +325,6 @@ export const getOystehrTelemedAPI = (
     'get patient instructions': getPatientInstructionsZambdaID,
     'save patient instruction': savePatientInstructionZambdaID,
     'delete patient instruction': deletePatientInstructionZambdaID,
-    'icd search': icdSearchZambdaId,
     'ai suggestion notes': aiSuggestionNotesZambdaID,
     'recommend billing suggestions': recommendBillingSuggestionsZambdaID,
     'recommend billing codes': recommendBillingCodesZambdaID,
@@ -226,13 +335,21 @@ export const getOystehrTelemedAPI = (
     'update patient account': updatePatientAccountZambdaID,
     'remove patient coverage': removePatientCoverageZambdaID,
     'merge patients': mergePatientsZambdaID,
-    'send fax': sendFaxZambdaID,
+    'send document packet': sendDocumentPacketZambdaID,
+    'get document packet preview': getDocumentPacketPreviewZambdaID,
+    'get document packet status': getDocumentPacketStatusZambdaID,
     'external lab resource search': externalLabResourceSearchID,
     'get unsolicited results resources': getUnsolicitedResultsResourcesID,
     'update lab order resources': updateLabOrderResourcesID,
     'search places': searchPlacesID,
     'inhouse lab resource search': inhouseLabResourceSearchID,
     'make medication history pdf': makeMedicationHistoryPdfID,
+    'generate patient education': generatePatientEducationZambdaID,
+    'save patient education pdf': savePatientEducationPdfZambdaID,
+    'list approved patient education': listApprovedPatientEducationZambdaID,
+    'save approved patient education': saveApprovedPatientEducationZambdaID,
+    'delete approved patient education': deleteApprovedPatientEducationZambdaID,
+    'update approved patient education codes': updateApprovedPatientEducationCodesZambdaID,
   };
   const isAppLocalProvided = params.isAppLocal != null;
 
@@ -250,8 +367,14 @@ export const getOystehrTelemedAPI = (
     return await makeZapRequest('init telemed session', parameters);
   };
 
-  const getChartData = async (parameters: GetChartDataRequest): Promise<GetChartDataResponse> => {
-    return await makeZapRequest('get chart data', parameters);
+  const getChartSection = async <S extends ChartSection>(
+    parameters: GetChartSectionRequest<S>
+  ): Promise<GetChartSectionResponse<S>> => {
+    return await makeZapRequest('get chart section', parameters);
+  };
+
+  const getVisitNote = async (parameters: GetVisitNoteRequest): Promise<VisitNoteResponse> => {
+    return await makeZapRequest('get visit note', parameters);
   };
 
   const saveChartData = async (parameters: SaveChartDataRequest): Promise<SaveChartDataResponse> => {
@@ -260,6 +383,19 @@ export const getOystehrTelemedAPI = (
 
   const deleteChartData = async (parameters: DeleteChartDataRequest): Promise<DeleteChartDataResponse> => {
     return await makeZapRequest('delete chart data', parameters);
+  };
+
+  // Easy Chart. The model never writes: the plan returns typed actions the client executes.
+  const easyChartPlan = async (parameters: ChartPlanRequest): Promise<ChartPlanResponse> => {
+    return await makeZapRequest('easy chart plan', parameters);
+  };
+
+  const easyChartNarrative = async (parameters: ChartNarrativeRequest): Promise<ChartNarrativeResponse> => {
+    return await makeZapRequest('easy chart narrative', parameters);
+  };
+
+  const easyChartSaveTranscript = async (parameters: SaveTranscriptRequest): Promise<SaveTranscriptResponse> => {
+    return await makeZapRequest('easy chart save transcript', parameters);
   };
 
   const changeInPersonVisitStatus = async (
@@ -318,13 +454,12 @@ export const getOystehrTelemedAPI = (
     return await makeZapRequest('recommend billing suggestions', parameters);
   };
 
-  const recommendBillingCodes = async (parameters: ProcedureDetail): Promise<ProcedureSuggestion[]> => {
-    return await makeZapRequest('recommend billing codes', parameters);
-  };
+  const recommendBillingCodes = async (parameters: ProcedureFactsInput): Promise<EvaluationResult> =>
+    makeZapRequest('recommend billing codes', parameters);
 
   const createUpdateMedicationOrder = async (
     parameters: UpdateMedicationOrderInput
-  ): Promise<{ id: string; message: string }> => {
+  ): Promise<{ id: string; message: string; retainedCptCodes?: string[]; billingReviewRequired?: boolean }> => {
     return await makeZapRequest('create update medication order', parameters);
   };
 
@@ -348,7 +483,12 @@ export const getOystehrTelemedAPI = (
 
   const getPatientCoverages = async (
     parameters: GetPatientAccountZambdaInput
-  ): Promise<{ coverages: OrderedCoveragesWithSubscribers; insuranceOrgs: Organization[] }> => {
+  ): Promise<{
+    coverages: OrderedCoveragesWithSubscribers;
+    insuranceOrgs: Organization[];
+    employerOrganization?: Organization;
+    occupationalMedicineEmployerOrganization?: Organization;
+  }> => {
     const response = await makeZapRequest<PatientAccountResponse, GetPatientAccountZambdaInput>(
       'get patient account',
       parameters
@@ -356,6 +496,8 @@ export const getOystehrTelemedAPI = (
     return {
       coverages: response.coverages,
       insuranceOrgs: response.insuranceOrgs,
+      employerOrganization: response.employerOrganization,
+      occupationalMedicineEmployerOrganization: response.occupationalMedicineEmployerOrganization,
     };
   };
 
@@ -368,11 +510,28 @@ export const getOystehrTelemedAPI = (
   };
 
   const getMergePatientsTask = async (parameters: GetMergePatientsTaskInput): Promise<GetMergePatientsTaskResponse> => {
-    return await makeZapRequest('merge patients', { ...parameters, mode: 'status' });
+    // NB: the discriminator is intentionally `requestMode`, NOT `mode`. The Oystehr
+    // SDK treats a `mode` key on a zambda.execute payload as a reserved
+    // request-context option (FhirResponseMode), which makes it drop the real
+    // payload and send an empty path param ("Required path parameter is an empty
+    // string: id"). See get-vitals.types.ts for the same gotcha.
+    return await makeZapRequest('merge patients', { ...parameters, requestMode: 'status' });
   };
 
-  const sendFax = async (parameters: SendFaxZambdaInput): Promise<void> => {
-    return await makeZapRequest('send fax', parameters);
+  const sendDocumentPacket = async (parameters: SendDocumentPacketInput): Promise<SendDocumentPacketOutput> => {
+    return await makeZapRequest('send document packet', parameters);
+  };
+
+  const getDocumentPacketPreview = async (
+    parameters: GetDocumentPacketPreviewInput
+  ): Promise<GetDocumentPacketPreviewOutput> => {
+    return await makeZapRequest('get document packet preview', parameters);
+  };
+
+  const getDocumentPacketStatus = async (
+    parameters: GetDocumentPacketStatusInput
+  ): Promise<GetDocumentPacketStatusOutput> => {
+    return await makeZapRequest('get document packet status', parameters);
   };
 
   const getCreateExternalLabResources = async (
@@ -407,11 +566,49 @@ export const getOystehrTelemedAPI = (
     return await makeZapRequest('make medication history pdf', parameters);
   };
 
+  const generatePatientEducation = async (
+    parameters: GeneratePatientEducationInput
+  ): Promise<GeneratePatientEducationOutput> => {
+    return await makeZapRequest('generate patient education', parameters);
+  };
+
+  const savePatientEducationPdf = async (
+    parameters: SavePatientEducationPdfInput
+  ): Promise<SavePatientEducationPdfOutput> => {
+    return await makeZapRequest('save patient education pdf', parameters);
+  };
+
+  const listApprovedPatientEducation = async (): Promise<ListApprovedPatientEducationOutput> => {
+    return await makeZapRequest('list approved patient education', {});
+  };
+
+  const saveApprovedPatientEducation = async (
+    parameters: SaveApprovedPatientEducationWithLanguageInput
+  ): Promise<SaveApprovedPatientEducationOutput> => {
+    return await makeZapRequest('save approved patient education', parameters);
+  };
+
+  const deleteApprovedPatientEducation = async (
+    parameters: DeleteApprovedPatientEducationInput
+  ): Promise<DeleteApprovedPatientEducationOutput> => {
+    return await makeZapRequest('delete approved patient education', parameters);
+  };
+
+  const updateApprovedPatientEducationCodes = async (
+    parameters: UpdateApprovedPatientEducationCodesInput
+  ): Promise<UpdateApprovedPatientEducationCodesOutput> => {
+    return await makeZapRequest('update approved patient education codes', parameters);
+  };
+
   return {
     initTelemedSession,
-    getChartData,
+    getChartSection,
+    getVisitNote,
     saveChartData,
     deleteChartData,
+    easyChartPlan,
+    easyChartNarrative,
+    easyChartSaveTranscript,
     changeInPersonVisitStatus,
     assignPractitioner,
     unassignPractitioner,
@@ -433,12 +630,20 @@ export const getOystehrTelemedAPI = (
     removePatientCoverage,
     mergePatients,
     getMergePatientsTask,
-    sendFax,
+    sendDocumentPacket,
+    getDocumentPacketPreview,
+    getDocumentPacketStatus,
     getCreateExternalLabResources,
     getUnsolicitedResultsResources,
     updateLabOrderResources,
     searchPlaces,
     getCreateInHouseLabOrderResources,
     makeMedicationHistoryPdf,
+    generatePatientEducation,
+    savePatientEducationPdf,
+    listApprovedPatientEducation,
+    saveApprovedPatientEducation,
+    deleteApprovedPatientEducation,
+    updateApprovedPatientEducationCodes,
   };
 };

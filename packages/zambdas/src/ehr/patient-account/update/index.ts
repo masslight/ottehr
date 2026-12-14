@@ -1,45 +1,54 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { BatchInputPatchRequest, User } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import type { Account, Encounter, Patient, Questionnaire } from 'fhir/r4b';
+import { Operation } from 'fast-json-patch';
+import type { Account, DocumentReference, Encounter, Patient, Questionnaire } from 'fhir/r4b';
 import { AuditEvent, Bundle, QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { userMe } from 'utils/lib/auth/user-me.helper';
+import { AUDIT_EVENT_OUTCOME_CODE, PARTICIPATION_CODE_SYSTEM } from 'utils/lib/fhir/constants';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { checkBundleOutcomeOk, getVersionedReferencesFromBundleResources } from 'utils/lib/fhir/helpers';
+import { getCoverageSlotChanges } from 'utils/lib/fhir/insurance';
+import { LOINC_SYSTEM } from 'utils/lib/fhir/vitals';
 import {
-  AUDIT_EVENT_OUTCOME_CODE,
-  checkBundleOutcomeOk,
-  flattenQuestionnaireAnswers,
-  getSecret,
-  getVersionedReferencesFromBundleResources,
-  isValidUUID,
-  makeValidationSchema,
+  isInsuranceCardId,
+  isPrimaryInsuranceCardId,
+  swapPrimarySecondaryInsuranceCardId,
+} from 'utils/lib/helpers/paperwork/files-docs';
+import {
+  getRequestedInsurancePriorityChanges,
   mapQuestionnaireAndValueSetsToItemsList,
+} from 'utils/lib/helpers/paperwork/paperwork';
+import { makeValidationSchema } from 'utils/lib/helpers/paperwork/validation';
+import { PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { UpdatePatientAccountResponse } from 'utils/lib/types/api/patient-account';
+import { INSURANCE_CARD_CODE, InsuranceCardId } from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { flattenQuestionnaireAnswers, InsurancePriorityChanges } from 'utils/lib/types/data/paperwork/paperwork.types';
+import {
   MISSING_REQUEST_BODY,
   MISSING_REQUIRED_PARAMETERS,
   NOT_AUTHORIZED,
-  PATIENT_RECORD_QUESTIONNAIRE,
   QUESTIONNAIRE_RESPONSE_INVALID_CUSTOM_ERROR,
   QUESTIONNAIRE_RESPONSE_INVALID_ERROR,
-  Secrets,
-  SecretsKeys,
-  UpdatePatientAccountResponse,
-  userMe,
-} from 'utils';
+} from 'utils/lib/types/errors';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import { ValidationError } from 'yup';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { sendErrors } from '../../../shared/errors';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { getStripeClient } from '../../../shared/stripeIntegration';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeJsonParse } from '../../../shared/validation';
 import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  getStripeClient,
-  sendErrors,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
-import {
-  createMasterRecordPatchOperations,
   createUpdatePharmacyPatchOps,
   getAccountAndCoverageResourcesForPatient,
   mergeEncounterAccounts,
   updatePatientAccountFromQuestionnaire,
   updateStripeCustomer,
 } from '../../shared/harvest';
+import { patchPatientFromAccountItems } from './helpers';
 
 const ZAMBDA_NAME = 'update-patient-account';
 
@@ -52,7 +61,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.debug('validateRequestParameters success');
   const { secrets } = validatedParameters;
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const oystehr = createOystehrClient(m2mToken, secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, secrets);
   console.log('complexly validating request parameters');
   const effectInput = await complexValidation(validatedParameters);
   console.log('complex validation successful');
@@ -72,47 +81,36 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
     providerProfileReference,
     preserveOmittedCoverages,
     questionnaireForEnableWhenFiltering,
+    user,
   } = input;
 
-  let patientResource = await oystehr.fhir.get<Patient>({
-    resourceType: 'Patient',
-    id: patientId,
-  });
-
-  console.log('creating patch operations');
-  const patientPatchOps = createMasterRecordPatchOperations(
-    {
-      questionnaireResponseItems: items || [],
-      sourceQuestionnaire: questionnaireForEnableWhenFiltering,
-      options: { filterByEnableWhen: true },
-    },
-    patientResource
+  console.time('patching patient resource');
+  const patientResource = await patchPatientFromAccountItems(
+    oystehr,
+    patientId,
+    items || [],
+    questionnaireForEnableWhenFiltering,
+    user
   );
-
-  console.log('All Patient patch operations being attempted: ', JSON.stringify(patientPatchOps, null, 2));
-
-  if (patientPatchOps.patient.patchOpsForDirectUpdate.length > 0) {
-    console.time('patching patient resource');
-    patientResource = await oystehr.fhir.patch({
-      resourceType: 'Patient',
-      id: patientResource.id!,
-      operations: patientPatchOps.patient.patchOpsForDirectUpdate,
-    });
-    console.timeEnd('patching patient resource');
-  } else {
-    console.log('no patient patch operations to perform--skipping');
-  }
+  console.timeEnd('patching patient resource');
   const pharmacyPatchOps = createUpdatePharmacyPatchOps(patientResource, flattenQuestionnaireAnswers(items));
   console.log('Pharmacy patch operations being attempted: ', JSON.stringify(pharmacyPatchOps, null, 2));
   if (pharmacyPatchOps.length > 0) {
     await oystehr.fhir.patch<Patient>({
       resourceType: 'Patient',
-      id: patientResource.id!,
+      id: patientResource.id,
       operations: pharmacyPatchOps,
     });
   } else {
     console.log('no pharmacy patch operations to perform--skipping');
   }
+
+  const requestedPriorityChanges = getRequestedInsurancePriorityChanges(items);
+
+  const coveragesBeforeSave =
+    requestedPriorityChanges.primaryBecameSecondary || requestedPriorityChanges.secondaryBecamePrimary
+      ? (await getAccountAndCoverageResourcesForPatient(patientId, oystehr)).coverages
+      : undefined;
 
   let resultBundle: Bundle;
   try {
@@ -144,9 +142,28 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
   try {
     const {
       account,
+      coverages: savedCoverages,
       guarantorResource,
       workersCompAccount: latestWorkersCompAccount,
     } = await getAccountAndCoverageResourcesForPatient(patientId, oystehr);
+
+    if (coveragesBeforeSave) {
+      const { primaryCoverageChanged, secondaryCoverageChanged } = getCoverageSlotChanges(
+        coveragesBeforeSave,
+        savedCoverages
+      );
+
+      try {
+        await moveInsuranceCardImages(patientId, oystehr, {
+          primaryBecameSecondary: requestedPriorityChanges.primaryBecameSecondary && secondaryCoverageChanged,
+          secondaryBecamePrimary: requestedPriorityChanges.secondaryBecamePrimary && primaryCoverageChanged,
+        });
+      } catch (e) {
+        console.error('error moving insurance card images', e);
+        await sendErrors(e, getSecret(SecretsKeys.ENVIRONMENT, input.secrets));
+      }
+    }
+
     updatedAccount = account;
     workersCompAccount = latestWorkersCompAccount;
 
@@ -205,6 +222,71 @@ const performEffect = async (input: FinishedInput, oystehr: Oystehr): Promise<vo
         ],
       });
     }
+  }
+};
+
+// Insurance card images are tied to the primary/secondary slot by attachment title, not to the coverage, so the images
+// of a coverage that changed its slot are renamed to the other slot.
+const moveInsuranceCardImages = async (
+  patientId: string,
+  oystehr: Oystehr,
+  { primaryBecameSecondary, secondaryBecamePrimary }: InsurancePriorityChanges
+): Promise<void> => {
+  if (!primaryBecameSecondary && !secondaryBecamePrimary) {
+    return;
+  }
+
+  const docRefs = await getAllFhirSearchPages<DocumentReference>(
+    {
+      resourceType: 'DocumentReference',
+      params: [
+        { name: 'status', value: 'current' },
+        { name: 'related', value: `Patient/${patientId}` },
+        { name: 'type', value: `${LOINC_SYSTEM}|${INSURANCE_CARD_CODE}` },
+        { name: '_sort', value: '-_lastUpdated' },
+      ],
+    },
+    oystehr
+  );
+
+  const requests: BatchInputPatchRequest<DocumentReference>[] = [];
+  const movedTitles = new Set<InsuranceCardId>();
+
+  for (const docRef of docRefs) {
+    const title = docRef.content[0]?.attachment.title;
+
+    if (!isInsuranceCardId(title)) {
+      continue;
+    }
+
+    const isMovingOut = isPrimaryInsuranceCardId(title) ? primaryBecameSecondary : secondaryBecamePrimary;
+    const isMovingIn = isPrimaryInsuranceCardId(title) ? secondaryBecamePrimary : primaryBecameSecondary;
+
+    // Stale image of a removed coverage in the slot a coverage moves into: supersede it so it isn't shown with that coverage.
+    if (!isMovingOut) {
+      if (isMovingIn) {
+        requests.push({
+          method: 'PATCH',
+          url: `DocumentReference/${docRef.id}`,
+          operations: [{ op: 'replace', path: '/status', value: 'superseded' }],
+        });
+      }
+
+      continue;
+    }
+
+    // Only the newest image of each card side is moved. Older versions are superseded (as a new upload does): all
+    // moved images get the same lastUpdated, so the newest one could otherwise lose to an old version.
+    const operations: Operation[] = movedTitles.has(title)
+      ? [{ op: 'replace', path: '/status', value: 'superseded' }]
+      : [{ op: 'replace', path: '/content/0/attachment/title', value: swapPrimarySecondaryInsuranceCardId(title) }];
+
+    movedTitles.add(title);
+    requests.push({ method: 'PATCH', url: `DocumentReference/${docRef.id}`, operations });
+  }
+
+  if (requests.length) {
+    await oystehr.fhir.transaction({ requests });
   }
 };
 
@@ -280,7 +362,7 @@ const writeAuditEvent = async (input: AuditEventInput, oystehr: Oystehr): Promis
         type: {
           coding: [
             {
-              system: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType',
+              system: PARTICIPATION_CODE_SYSTEM,
               code: 'AUT',
               display: 'author (originator)',
             },
@@ -307,6 +389,7 @@ interface BasicInput {
   userToken: string;
   patientId: string;
   questionnaireResponse: QuestionnaireResponse;
+  onlyValidateProvidedFields: boolean;
   secrets: Secrets | null;
 }
 
@@ -322,9 +405,12 @@ const validateRequestParameters = (input: ZambdaInput): BasicInput => {
   }
 
   const { secrets } = input;
-  const { questionnaireResponse } = JSON.parse(input.body);
+  const { questionnaireResponse, onlyValidateProvidedFields } = safeJsonParse(input.body);
   if (questionnaireResponse === undefined) {
     throw MISSING_REQUIRED_PARAMETERS(['questionnaireResponse']);
+  }
+  if (onlyValidateProvidedFields !== undefined && typeof onlyValidateProvidedFields !== 'boolean') {
+    throw QUESTIONNAIRE_RESPONSE_INVALID_CUSTOM_ERROR('onlyValidateProvidedFields must be a boolean when provided');
   }
   if (questionnaireResponse.resourceType !== 'QuestionnaireResponse') {
     throw QUESTIONNAIRE_RESPONSE_INVALID_CUSTOM_ERROR('questionnaireResponse must be of type QuestionnaireResponse');
@@ -357,6 +443,7 @@ const validateRequestParameters = (input: ZambdaInput): BasicInput => {
 
   return {
     questionnaireResponse,
+    onlyValidateProvidedFields: onlyValidateProvidedFields ?? false,
     secrets,
     userToken,
     patientId,
@@ -364,6 +451,7 @@ const validateRequestParameters = (input: ZambdaInput): BasicInput => {
 };
 
 interface FinishedInput extends BasicInput {
+  user: User;
   providerProfileReference: string;
   items: QuestionnaireResponseItem[];
   preserveOmittedCoverages: boolean;
@@ -371,7 +459,7 @@ interface FinishedInput extends BasicInput {
 }
 
 const complexValidation = async (input: BasicInput): Promise<FinishedInput> => {
-  const { secrets, userToken, questionnaireResponse } = input;
+  const { secrets, userToken, questionnaireResponse, onlyValidateProvidedFields } = input;
   console.log('questionnaireResponse', JSON.stringify(questionnaireResponse));
   const user = await userMe(userToken, secrets);
   if (!user) {
@@ -389,7 +477,15 @@ const complexValidation = async (input: BasicInput): Promise<FinishedInput> => {
   console.log('preserveOmittedCoverages', preserveOmittedCoverages);
 
   const questionnaireItems = mapQuestionnaireAndValueSetsToItemsList(questionnaire.item ?? [], []);
-  const validationSchema = makeValidationSchema(questionnaireItems, undefined);
+  // By default we validate each submitted section in full — some sections (e.g.
+  // insurance/coverage) can't be safely processed field-by-field and must be
+  // validated as an atomic unit. Callers making a single-field edit (e.g. the EHR
+  // Medicaid toggle) opt into `onlyValidateProvidedFields` so an unrelated required
+  // sibling in the same section — like ethnicity/race in
+  // `patient-additional-details-section` — doesn't reject the update.
+  const validationSchema = makeValidationSchema(questionnaireItems, undefined, undefined, {
+    onlyValidateProvidedFields,
+  });
   // when a coverage is added via the add coverage modal, a single item with the data for the added coverage is sent to
   // this endpoint. passing this allows us to refrain from removing any existing coverages from the account when a new one is added.
   try {
@@ -446,6 +542,7 @@ const complexValidation = async (input: BasicInput): Promise<FinishedInput> => {
 
   return {
     ...input,
+    user,
     providerProfileReference,
     items,
     preserveOmittedCoverages,

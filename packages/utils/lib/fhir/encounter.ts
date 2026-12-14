@@ -1,16 +1,27 @@
 import Oystehr from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
-import { Appointment, Encounter, EncounterStatusHistory, Extension, Location, Resource } from 'fhir/r4b';
+import { Appointment, Encounter, EncounterStatusHistory, Extension, Location, Reference, Resource } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { CODE_SYSTEM_ACT_CODE_V3 } from '../helpers';
-import { FhirEncounterStatus, PatientFollowupDetails, ProviderDetails, VisitStatusWithoutUnknown } from '../types';
-import { ENCOUNTER_PAYMENT_VARIANT_EXTENSION_URL, FHIR_BASE_URL, FHIR_EXTENSION } from './constants';
+import { CODE_SYSTEM_ACT_CODE_V3 } from '../helpers/rcm/constants';
+import { FhirEncounterStatus, VisitStatusWithoutUnknown } from '../types/api/appointment.types';
+import { PatientFollowupDetails, ProviderDetails } from '../types/api/encounter.types';
+import {
+  CURRENT_EXAM_MIGRATION_VERSION,
+  ENCOUNTER_PAYMENT_VARIANT_EXTENSION_URL,
+  ENCOUNTER_VISIT_OCCUPATIONAL_MEDICINE_EMPLOYER_EXTENSION_URL,
+  EXAM_MIGRATION_VERSION_URL,
+  FHIR_BASE_URL,
+  FHIR_ENCOUNTER_ERX_PATIENT_SYNC_TAG,
+  FHIR_EXTENSION,
+} from './constants';
+import { getIdFromReference } from './reference';
+import { getPatchOperationForNewMetaTag } from './resourcePatch';
 
 // follow up encounter consts
 export const FOLLOWUP_TYPES = ['Follow-up Encounter'] as const;
 export type FollowupType = (typeof FOLLOWUP_TYPES)[number];
 
-export type FollowupSubtype = 'annotation' | 'scheduled';
+export type FollowupSubtype = 'annotation' | 'scheduled' | 'free-form';
 export const FOLLOWUP_SUBTYPE_SYSTEM = `${FHIR_BASE_URL}/followup-subtype`;
 
 export const FOLLOWUP_REASONS = [
@@ -27,6 +38,24 @@ export const FOLLOWUP_REASONS = [
 type FollowupReasons = (typeof FOLLOWUP_REASONS)[number];
 export type FollowupReason = FollowupReasons;
 
+// Reason-for-visit options shown when booking a scheduled follow-up visit (replaces the
+// service-category reason-for-visit list for that flow). "Other" reveals a free-text field; if the
+// follow-up reason matches the initial visit's reason for visit, the provider enters it there.
+export const SCHEDULED_FOLLOWUP_REASONS = [
+  'Suture / Staple Removal',
+  'Dressing Change',
+  'DOT / CDL Medical Hold Completion',
+  'Immigration Exam (I-693) Finalization',
+  'Work Status / Fit-for-Duty Clearance',
+  'Post-Accident Follow-up (Auto/Work)',
+  'Drug / Alcohol Screen Collection',
+  'Test Results Review (Lab/Imaging)',
+  'Tuberculosis (PPD) Skin Test Read',
+  'Other',
+] as const;
+export type ScheduledFollowupReason = (typeof SCHEDULED_FOLLOWUP_REASONS)[number];
+export const SCHEDULED_FOLLOWUP_OTHER_REASON: ScheduledFollowupReason = 'Other';
+
 export const FOLLOWUP_SYSTEMS = {
   callerUrl: `${FHIR_BASE_URL}/followup-caller`,
   answeredUrl: `${FHIR_BASE_URL}/followup-answered`,
@@ -39,6 +68,33 @@ export const FOLLOWUP_SYSTEMS = {
   },
 };
 
+/**
+ * Builds the `Encounter.type` that marks an encounter as a follow-up of the given subtype.
+ * Shared by every writer so the SNOMED + subtype coding pair stays in one place: annotation
+ * creation (save-followup-encounter), scheduled creation (create-appointment) and in-place
+ * conversion (convert-visit-to-follow-up).
+ */
+export const buildFollowupEncounterType = (
+  subtype: FollowupSubtype,
+  type: FollowupType = FOLLOWUP_TYPES[0]
+): Encounter['type'] => [
+  {
+    coding: [
+      {
+        system: FOLLOWUP_SYSTEMS.type.url,
+        code: FOLLOWUP_SYSTEMS.type.code,
+        display: type,
+      },
+      {
+        system: FOLLOWUP_SUBTYPE_SYSTEM,
+        code: subtype,
+        display: subtype,
+      },
+    ],
+    text: type,
+  },
+];
+
 export const isFollowupEncounter = (encounter: Encounter): boolean => {
   return (
     encounter.type?.some(
@@ -50,12 +106,14 @@ export const isFollowupEncounter = (encounter: Encounter): boolean => {
   );
 };
 
+const getFollowupSubtypeCode = (encounter: Encounter): string | undefined =>
+  encounter.type?.flatMap((t) => t.coding ?? []).find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM)?.code;
+
 export const getFollowupSubtype = (encounter: Encounter): FollowupSubtype | undefined => {
   if (!isFollowupEncounter(encounter)) return undefined;
-  const subtypeCoding = encounter.type
-    ?.flatMap((t) => t.coding ?? [])
-    .find((c) => c.system === FOLLOWUP_SUBTYPE_SYSTEM);
-  if (subtypeCoding?.code === 'scheduled') return 'scheduled';
+  const subtypeCode = getFollowupSubtypeCode(encounter);
+  if (subtypeCode === 'scheduled') return 'scheduled';
+  if (subtypeCode === 'free-form') return 'free-form';
   return 'annotation';
 };
 
@@ -65,6 +123,13 @@ export const isScheduledFollowupEncounter = (encounter: Encounter): boolean => {
 
 export const isAnnotationFollowupEncounter = (encounter: Encounter): boolean => {
   return isFollowupEncounter(encounter) && !isScheduledFollowupEncounter(encounter);
+};
+
+export const isFreeFormEncounter = (encounter: Encounter): boolean => {
+  if (!isFollowupEncounter(encounter)) return false;
+  const subtypeCode = getFollowupSubtypeCode(encounter);
+  if (subtypeCode) return subtypeCode === 'free-form';
+  return !encounter.partOf && !encounter.appointment?.length;
 };
 
 export type EncounterVisitType = 'main' | 'follow-up' | 'scheduled-follow-up';
@@ -130,25 +195,6 @@ export const formatFhirEncounterToPatientFollowupDetails = (
   };
 
   return formatted;
-};
-
-export const getEncounterForAppointment = async (appointmentID: string, oystehr: Oystehr): Promise<Encounter> => {
-  const encounterTemp = (
-    await oystehr.fhir.search<Encounter>({
-      resourceType: 'Encounter',
-      params: [
-        {
-          name: 'appointment',
-          value: `Appointment/${appointmentID}`,
-        },
-      ],
-    })
-  ).unbundle();
-  const encounter = encounterTemp[0];
-  if (encounterTemp.length === 0 || !encounter.id) {
-    throw new Error('Error getting appointment encounter');
-  }
-  return encounter;
 };
 
 export const getSpentTime = (history?: EncounterStatusHistory[]): string | undefined => {
@@ -270,6 +316,32 @@ export const isEncounterSelfPay = (encounter?: Encounter): boolean => {
   return paymentVariant === PaymentVariant.selfPay;
 };
 
+export const getVisitOccupationalMedicineEmployerFromEncounter = (encounter: Encounter): Reference | undefined => {
+  return encounter.extension?.find((ext) => ext.url === ENCOUNTER_VISIT_OCCUPATIONAL_MEDICINE_EMPLOYER_EXTENSION_URL)
+    ?.valueReference;
+};
+
+export const getEncounterVisitOccupationalMedicineEmployerExtension = (employer: Reference): Extension => ({
+  url: ENCOUNTER_VISIT_OCCUPATIONAL_MEDICINE_EMPLOYER_EXTENSION_URL,
+  valueReference: employer,
+});
+
+/** `null` removes the extension; a Reference sets it. */
+export const applyVisitOccupationalMedicineEmployerToEncounterExtensions = (
+  existingExtensions: Extension[] | undefined,
+  employer: Reference | null
+): Extension[] => {
+  const without = (existingExtensions ?? []).filter(
+    (ext) => ext.url !== ENCOUNTER_VISIT_OCCUPATIONAL_MEDICINE_EMPLOYER_EXTENSION_URL
+  );
+
+  if (employer === null) {
+    return without;
+  }
+
+  return [...without, getEncounterVisitOccupationalMedicineEmployerExtension(employer)];
+};
+
 export const buildAppointmentStartMap = (resources: Resource[]): Record<string, string> => {
   const map: Record<string, string> = {};
   resources.forEach((r) => {
@@ -317,13 +389,10 @@ export const getAnnotationFollowupStatusLabel = (encounterStatus: string | undef
  * Determines which encounter should be pre-selected as the "initial visit"
  * when creating a new follow-up from the current visit context.
  * If the current encounter is itself a follow-up child (has partOf), the parent
- * (followUpOriginEncounter) is the initial visit; otherwise the current encounter is.
+ * it is part of is the initial visit; otherwise the current encounter is.
  */
-export const getInitialEncounterIdForFollowUp = (
-  encounter: Encounter | undefined,
-  followUpOriginEncounter: Encounter | undefined
-): string | undefined => {
-  return encounter?.partOf ? followUpOriginEncounter?.id : encounter?.id;
+export const getInitialEncounterIdForFollowUp = (encounter: Encounter | undefined): string | undefined => {
+  return encounter?.partOf ? encounter.partOf.reference?.replace('Encounter/', '') : encounter?.id;
 };
 
 export const getFollowUpProgressNotePathSegment = (
@@ -346,5 +415,70 @@ export const getInteractionModeForEncounter = (
 
 export const getEncounterLocationId = (encounter: Encounter | undefined): string | undefined => {
   const locationRef = encounter?.location?.[0]?.location?.reference;
-  return locationRef?.split('/')[1];
+  return getIdFromReference(locationRef);
+};
+
+/**
+ * Gets the current exam migration version from an encounter's extensions.
+ * Returns 0 if no version is stamped (pre-migration encounter).
+ */
+export function getExamMigrationVersion(encounter: Encounter): number {
+  const ext = encounter.extension?.find((e) => e.url === EXAM_MIGRATION_VERSION_URL);
+  return ext?.valueInteger ?? 0;
+}
+
+/**
+ * Returns true if the encounter's exam migration version is less than the current version.
+ */
+export function encounterHasLegacyExamVersion(encounter: Encounter): boolean {
+  const examVersion = getExamMigrationVersion(encounter);
+  return examVersion < CURRENT_EXAM_MIGRATION_VERSION;
+}
+
+const MAX_ERX_SYNC_TAG_RETRIES = 5;
+
+export const isEncounterErxSynced = (encounter: Encounter): boolean =>
+  encounter.meta?.tag?.some(
+    (tag) =>
+      tag.system === FHIR_ENCOUNTER_ERX_PATIENT_SYNC_TAG.system && tag.code === FHIR_ENCOUNTER_ERX_PATIENT_SYNC_TAG.code
+  ) ?? false;
+
+export const tagEncounterAsErxSynced = async (oystehr: Oystehr, encounter: Encounter): Promise<void> => {
+  const encounterId = encounter.id;
+  if (!encounterId) {
+    throw new Error('Cannot tag encounter as eRx-synced: encounter has no id');
+  }
+
+  let current = encounter;
+  let retries = 0;
+
+  while (retries < MAX_ERX_SYNC_TAG_RETRIES) {
+    if (isEncounterErxSynced(current)) {
+      return;
+    }
+
+    try {
+      await oystehr.fhir.patch(
+        {
+          resourceType: 'Encounter',
+          id: encounterId,
+          operations: [getPatchOperationForNewMetaTag(current, FHIR_ENCOUNTER_ERX_PATIENT_SYNC_TAG)],
+        },
+        { optimisticLockingVersionId: current.meta?.versionId }
+      );
+      return;
+    } catch (patchError) {
+      retries++;
+      try {
+        current = await oystehr.fhir.get<Encounter>({
+          resourceType: 'Encounter',
+          id: encounterId,
+        });
+      } catch (refreshError) {
+        console.warn(`Failed to tag encounter ${encounterId} after ${retries} attempts`, refreshError || patchError);
+        return;
+      }
+    }
+  }
+  console.error(`Failed to tag encounter ${encounterId} after ${retries} attempts, giving up`);
 };

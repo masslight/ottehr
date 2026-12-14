@@ -1,7 +1,7 @@
 {
   "resourceType": "Questionnaire",
   "url": "https://ottehr.com/FHIR/Questionnaire/intake-paperwork-inperson",
-  "version": "1.1.7",
+  "version": "1.2.11",
   "name": "in-person_pre-visit_paperwork",
   "title": "in-person pre-visit paperwork",
   "status": "active",
@@ -11,6 +11,57 @@
       "type": "group",
       "text": "Contact information",
       "item": [
+        {
+          "linkId": "photo-id-page-caption",
+          "type": "display",
+          "text": "Please upload a Photo ID, Driver's License, or Passport for an adult, either yourself or the parent/guardian when accompanying a child. ",
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/preferred-element",
+              "valueString": "p"
+            }
+          ]
+        },
+        {
+          "linkId": "photo-id-front",
+          "type": "attachment",
+          "text": "Take a picture of the front side of your Photo ID (optional)",
+          "required": false,
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
+              "valueString": "Take a picture of the **front side** of your Photo ID"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
+              "valueString": "Image"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
+              "valueString": "55188-7"
+            }
+          ]
+        },
+        {
+          "linkId": "photo-id-back",
+          "type": "attachment",
+          "text": "Take a picture of the back side of your Photo ID (optional)",
+          "required": false,
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
+              "valueString": "Take a picture of the **back side** of your Photo ID"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
+              "valueString": "Image"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
+              "valueString": "55188-7"
+            }
+          ]
+        },
         {
           "linkId": "contact-page-address-text",
           "type": "display",
@@ -268,16 +319,50 @@
           "type": "string",
           "text": "Email",
           "required": true,
+          "enableWhen": [
+            {
+              "question": "patient-no-email",
+              "operator": "!=",
+              "answerBoolean": true
+            }
+          ],
           "extension": [
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
               "valueString": "Email"
             },
             {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
+            {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/autocomplete",
               "valueString": "section-patient shipping email"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "patient-no-email"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
             }
           ]
+        },
+        {
+          "linkId": "patient-no-email",
+          "type": "boolean",
+          "text": "Don't have email",
+          "required": false
         },
         {
           "linkId": "patient-number",
@@ -322,7 +407,13 @@
           "linkId": "mobile-opt-in",
           "type": "boolean",
           "text": "Yes! I would like to receive helpful text messages from Ottehr regarding patient education, events, and general information about our offices. Message frequency varies, and data rates may apply.",
-          "required": false
+          "required": false,
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+              "valueBoolean": true
+            }
+          ]
         },
         {
           "linkId": "patient-will-be-18",
@@ -702,11 +793,28 @@
       "text": "Primary Care Physician",
       "item": [
         {
+          "linkId": "pcp-none",
+          "type": "boolean",
+          "text": "I do not have a Primary Care Physician",
+          "required": false
+        },
+        {
           "linkId": "pcp-first",
           "type": "string",
           "text": "Provider first name",
           "required": false,
+          "enableWhen": [
+            {
+              "question": "pcp-none",
+              "operator": "!=",
+              "answerBoolean": true
+            }
+          ],
           "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/input-width",
               "valueString": "m"
@@ -714,6 +822,23 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/autocomplete",
               "valueString": "section-pcp shipping given-name"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "pcp-none"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
             }
           ]
         },
@@ -722,7 +847,18 @@
           "type": "string",
           "text": "Provider last name",
           "required": false,
+          "enableWhen": [
+            {
+              "question": "pcp-none",
+              "operator": "!=",
+              "answerBoolean": true
+            }
+          ],
           "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/input-width",
               "valueString": "m"
@@ -730,6 +866,23 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/autocomplete",
               "valueString": "section-pcp shipping family-name"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "pcp-none"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
             }
           ]
         },
@@ -737,14 +890,55 @@
           "linkId": "pcp-practice",
           "type": "string",
           "text": "Practice name",
-          "required": false
+          "required": false,
+          "enableWhen": [
+            {
+              "question": "pcp-none",
+              "operator": "!=",
+              "answerBoolean": true
+            }
+          ],
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "pcp-none"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
+            }
+          ]
         },
         {
           "linkId": "pcp-address",
           "type": "string",
           "text": "Address",
           "required": false,
+          "enableWhen": [
+            {
+              "question": "pcp-none",
+              "operator": "!=",
+              "answerBoolean": true
+            }
+          ],
           "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/placeholder",
               "valueString": "Street address, City, State, ZIP"
@@ -752,6 +946,23 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/autocomplete",
               "valueString": "section-pcp shipping street-address"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "pcp-none"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
             }
           ]
         },
@@ -760,14 +971,42 @@
           "type": "string",
           "text": "Phone number",
           "required": false,
+          "enableWhen": [
+            {
+              "question": "pcp-none",
+              "operator": "!=",
+              "answerBoolean": true
+            }
+          ],
           "extension": [
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
               "valueString": "Phone Number"
             },
             {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
+            {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/autocomplete",
               "valueString": "section-pcp shipping tel"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "pcp-none"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
             }
           ]
         }
@@ -805,6 +1044,12 @@
               "linkId": "pharmacy-places-address",
               "type": "string",
               "text": "places address",
+              "required": false
+            },
+            {
+              "linkId": "pharmacy-places-phone",
+              "type": "string",
+              "text": "places phone",
               "required": false
             },
             {
@@ -868,6 +1113,10 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
               "valueString": "hidden"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+              "valueBoolean": true
             },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/preferred-element",
@@ -945,6 +1194,46 @@
             }
           ],
           "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "pharmacy-page-manual-entry"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "!="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "linkId": "pharmacy-phone",
+          "type": "string",
+          "text": "Pharmacy phone",
+          "required": false,
+          "enableWhen": [
+            {
+              "question": "pharmacy-page-manual-entry",
+              "operator": "=",
+              "answerBoolean": true
+            }
+          ],
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
+              "valueString": "Phone Number"
+            },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
               "valueString": "hidden"
@@ -1064,6 +1353,94 @@
               "question": "payment-option",
               "operator": "=",
               "answerString": "I have insurance"
+            }
+          ]
+        },
+        {
+          "linkId": "insurance-card-front",
+          "type": "attachment",
+          "text": "Front side of the insurance card (optional)",
+          "required": false,
+          "enableWhen": [
+            {
+              "question": "payment-option",
+              "operator": "=",
+              "answerString": "I have insurance"
+            }
+          ],
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
+              "valueString": "Take a picture of the **front side** of your card and upload it here"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
+              "valueString": "Image"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
+              "valueString": "64290-0"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "payment-option"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "!="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueString": "I have insurance"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "linkId": "insurance-card-back",
+          "type": "attachment",
+          "text": "Back side of the insurance card (optional)",
+          "required": false,
+          "enableWhen": [
+            {
+              "question": "payment-option",
+              "operator": "=",
+              "answerString": "I have insurance"
+            }
+          ],
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
+              "valueString": "Take a picture of the **back side** of your card and upload it here"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
+              "valueString": "Image"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
+              "valueString": "64290-0"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "payment-option"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "!="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueString": "I have insurance"
+                }
+              ]
             }
           ]
         },
@@ -1465,6 +1842,10 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
               "valueString": "hidden"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+              "valueBoolean": true
             },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
@@ -1982,6 +2363,9 @@
               "valueString": "Injured Party"
             },
             {
+              "valueString": "Employee"
+            },
+            {
               "valueString": "Other"
             }
           ],
@@ -2034,73 +2418,31 @@
           ]
         },
         {
-          "linkId": "insurance-card-front",
-          "type": "attachment",
-          "text": "Front side of the insurance card (optional)",
+          "linkId": "patient-relationship-to-insured-other",
+          "type": "string",
+          "text": "Other relationship",
           "required": false,
           "enableWhen": [
             {
               "question": "payment-option",
               "operator": "=",
               "answerString": "I have insurance"
-            }
-          ],
-          "extension": [
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
-              "valueString": "Take a picture of the **front side** of your card and upload it here"
             },
             {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
-              "valueString": "Image"
-            },
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
-              "valueString": "64290-0"
-            },
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
-              "extension": [
-                {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
-                  "valueString": "payment-option"
-                },
-                {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
-                  "valueString": "!="
-                },
-                {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
-                  "valueString": "I have insurance"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "linkId": "insurance-card-back",
-          "type": "attachment",
-          "text": "Back side of the insurance card (optional)",
-          "required": false,
-          "enableWhen": [
-            {
-              "question": "payment-option",
+              "question": "patient-relationship-to-insured",
               "operator": "=",
-              "answerString": "I have insurance"
+              "answerString": "Other"
             }
           ],
+          "enableBehavior": "all",
           "extension": [
             {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
-              "valueString": "Take a picture of the **back side** of your card and upload it here"
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
             },
             {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
-              "valueString": "Image"
-            },
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
-              "valueString": "64290-0"
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/placeholder",
+              "valueString": "Please specify..."
             },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
@@ -2137,6 +2479,10 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
               "valueString": "hidden"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+              "valueBoolean": true
             },
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/preferred-element",
@@ -2190,6 +2536,46 @@
               "linkId": "insurance-details-text-2",
               "type": "display",
               "text": "Secondary insurance details"
+            },
+            {
+              "linkId": "insurance-card-front-2",
+              "type": "attachment",
+              "text": "Front side of the insurance card (optional)",
+              "required": false,
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
+                  "valueString": "Take a picture of the **front side** of your card and upload it here"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
+                  "valueString": "Image"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
+                  "valueString": "64290-0"
+                }
+              ]
+            },
+            {
+              "linkId": "insurance-card-back-2",
+              "type": "attachment",
+              "text": "Back side of the insurance card (optional)",
+              "required": false,
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
+                  "valueString": "Take a picture of the **back side** of your card and upload it here"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
+                  "valueString": "Image"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
+                  "valueString": "64290-0"
+                }
+              ]
             },
             {
               "linkId": "insurance-carrier-2",
@@ -2286,7 +2672,13 @@
               "linkId": "policy-holder-address-as-patient-2",
               "type": "boolean",
               "text": "Policy holder address is the same as patient's address",
-              "required": false
+              "required": false,
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+                  "valueBoolean": true
+                }
+              ]
             },
             {
               "linkId": "policy-holder-address-2",
@@ -2602,47 +2994,33 @@
                   "valueString": "Injured Party"
                 },
                 {
+                  "valueString": "Employee"
+                },
+                {
                   "valueString": "Other"
                 }
               ]
             },
             {
-              "linkId": "insurance-card-front-2",
-              "type": "attachment",
-              "text": "Front side of the insurance card (optional)",
+              "linkId": "patient-relationship-to-insured-other-2",
+              "type": "string",
+              "text": "Other relationship",
               "required": false,
-              "extension": [
+              "enableWhen": [
                 {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
-                  "valueString": "Take a picture of the **front side** of your card and upload it here"
-                },
-                {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
-                  "valueString": "Image"
-                },
-                {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
-                  "valueString": "64290-0"
+                  "question": "secondary-insurance.patient-relationship-to-insured-2",
+                  "operator": "=",
+                  "answerString": "Other"
                 }
-              ]
-            },
-            {
-              "linkId": "insurance-card-back-2",
-              "type": "attachment",
-              "text": "Back side of the insurance card (optional)",
-              "required": false,
+              ],
               "extension": [
                 {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
-                  "valueString": "Take a picture of the **back side** of your card and upload it here"
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+                  "valueString": "hidden"
                 },
                 {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
-                  "valueString": "Image"
-                },
-                {
-                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
-                  "valueString": "64290-0"
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/placeholder",
+                  "valueString": "Please specify..."
                 }
               ]
             }
@@ -2809,6 +3187,23 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
               "valueString": "Payment Validation"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/require-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/require-when-question",
+                  "valueString": "patient-has-medicaid"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/require-when-operator",
+                  "valueString": "!="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/require-when-answer",
+                  "valueBoolean": true
+                }
+              ]
             }
           ]
         },
@@ -2820,6 +3215,18 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/preferred-element",
               "valueString": "p"
+            }
+          ]
+        },
+        {
+          "linkId": "patient-has-medicaid",
+          "type": "boolean",
+          "text": "I have Medicaid insurance coverage, credit card information not required",
+          "required": false,
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+              "valueBoolean": true
             }
           ]
         }
@@ -2874,6 +3281,29 @@
             },
             {
               "valueString": "Other"
+            }
+          ]
+        },
+        {
+          "linkId": "responsible-party-relationship-other",
+          "type": "string",
+          "text": "Other relationship",
+          "required": false,
+          "enableWhen": [
+            {
+              "question": "responsible-party-relationship",
+              "operator": "=",
+              "answerString": "Other"
+            }
+          ],
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "hidden"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/placeholder",
+              "valueString": "Please specify..."
             }
           ]
         },
@@ -3008,6 +3438,10 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
               "valueString": "hidden"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+              "valueBoolean": true
             }
           ]
         },
@@ -3367,8 +3801,14 @@
               "question": "responsible-party-relationship",
               "operator": "!=",
               "answerString": "Self"
+            },
+            {
+              "question": "responsible-party-no-email",
+              "operator": "!=",
+              "answerBoolean": true
             }
           ],
+          "enableBehavior": "all",
           "extension": [
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
@@ -3381,6 +3821,63 @@
             {
               "url": "https://fhir.zapehr.com/r4/StructureDefinitions/fill-from-when-disabled",
               "valueString": "patient-email"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "responsible-party-relationship"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueString": "Self"
+                }
+              ]
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when",
+              "extension": [
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-question",
+                  "valueString": "responsible-party-no-email"
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-operator",
+                  "valueString": "="
+                },
+                {
+                  "url": "https://fhir.zapehr.com/r4/StructureDefinitions/filter-when-answer",
+                  "valueBoolean": true
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "linkId": "responsible-party-no-email",
+          "type": "boolean",
+          "text": "Don't have email",
+          "required": false,
+          "enableWhen": [
+            {
+              "question": "responsible-party-relationship",
+              "operator": "!=",
+              "answerString": "Self"
+            }
+          ],
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display",
+              "valueString": "protected"
+            },
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/fill-from-when-disabled",
+              "valueString": "patient-no-email"
             }
           ]
         }
@@ -3750,7 +4247,13 @@
           "linkId": "emergency-contact-address-as-patient",
           "type": "boolean",
           "text": "Same as patient's address",
-          "required": false
+          "required": false,
+          "extension": [
+            {
+              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label",
+              "valueBoolean": true
+            }
+          ]
         },
         {
           "linkId": "emergency-contact-address",
@@ -4217,64 +4720,6 @@
           "question": "contact-information-page.reason-for-visit",
           "operator": "=",
           "answerString": "Auto accident"
-        }
-      ]
-    },
-    {
-      "linkId": "photo-id-page",
-      "type": "group",
-      "text": "Photo ID",
-      "item": [
-        {
-          "linkId": "photo-id-page-caption",
-          "type": "display",
-          "text": "Please upload a Photo ID, Driver's License, or Passport for an adult, either yourself or the parent/guardian when accompanying a child. ",
-          "extension": [
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/preferred-element",
-              "valueString": "p"
-            }
-          ]
-        },
-        {
-          "linkId": "photo-id-front",
-          "type": "attachment",
-          "text": "Take a picture of the front side of your Photo ID (optional)",
-          "required": false,
-          "extension": [
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
-              "valueString": "Take a picture of the **front side** of your Photo ID"
-            },
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
-              "valueString": "Image"
-            },
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
-              "valueString": "55188-7"
-            }
-          ]
-        },
-        {
-          "linkId": "photo-id-back",
-          "type": "attachment",
-          "text": "Take a picture of the back side of your Photo ID (optional)",
-          "required": false,
-          "extension": [
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/attachment-text",
-              "valueString": "Take a picture of the **back side** of your Photo ID"
-            },
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/data-type",
-              "valueString": "Image"
-            },
-            {
-              "url": "https://fhir.zapehr.com/r4/StructureDefinitions/document-type",
-              "valueString": "55188-7"
-            }
-          ]
         }
       ]
     },

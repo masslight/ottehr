@@ -1,31 +1,36 @@
+import { otherColors } from '@ehrTheme/colors';
 import HowToRegIcon from '@mui/icons-material/HowToReg';
 import PersonRemoveIcon from '@mui/icons-material/PersonRemove';
-import { Box, Grid, Typography, useTheme } from '@mui/material';
+import { Box, GridLegacy as Grid, Skeleton, Typography, useTheme } from '@mui/material';
 import { FC, useMemo } from 'react';
-import { PatientPaymentBenefit } from 'utils';
+import { useResolvedEligibilityConfig } from 'src/hooks/useEligibilityConfig';
+import { PatientPaymentBenefit } from 'utils/lib/types/data/telemed/eligibility.types';
+import { getBenefitServiceTypeLabel, selectShortListBenefits } from 'utils/lib/utils/eligibility-config';
 
 interface CopayWidgetProps {
   copay: PatientPaymentBenefit[];
 }
 
-// This set contains the service codes that are supported by the CopayWidget.
-// Currently, it only includes 'UC' (Urgent Care), but can be overwritten to include any from
-// the enumeration defined as BenefitCoverageCodes in packages/utils/lib/types/data/telemed/eligibility.types.ts
-const supportedServiceCodes = new Set(['UC']);
-
 export const CopayWidget: FC<CopayWidgetProps> = ({ copay }) => {
-  const { inNetworkList, outOfNetworkList } = useMemo(() => {
-    const filteredByService = copay.filter((b) => supportedServiceCodes.has(b.code));
-    const inNetworkList = filteredByService.filter((b) => b.inNetwork);
-    const outOfNetworkList = filteredByService.filter((b) => !b.inNetwork);
-    return { inNetworkList, outOfNetworkList };
-  }, [copay]);
+  const config = useResolvedEligibilityConfig();
+  const shortListBenefits = useMemo(() => config && selectShortListBenefits(copay, config), [copay, config]);
+
+  return <PatientPaymentBenefits benefits={shortListBenefits} />;
+};
+
+interface PatientPaymentBenefitsProps {
+  benefits: PatientPaymentBenefit[] | undefined;
+}
+
+export const PatientPaymentBenefits: FC<PatientPaymentBenefitsProps> = ({ benefits }) => {
   const theme = useTheme();
+  const inNetworkList = useMemo(() => benefits?.filter((b) => b.inNetwork), [benefits]);
+  const outOfNetworkList = useMemo(() => benefits?.filter((b) => !b.inNetwork), [benefits]);
 
   return (
     <Grid
       sx={{
-        backgroundColor: 'rgba(244, 246, 248, 1)',
+        backgroundColor: otherColors.apptHover,
         padding: 1,
       }}
       container
@@ -56,7 +61,7 @@ interface BenefitSectionProps {
   title: string;
   titleIcon?: React.ReactNode;
   emptyMessage: string;
-  benefits: PatientPaymentBenefit[];
+  benefits: PatientPaymentBenefit[] | undefined;
 }
 
 const BenefitSection: FC<BenefitSectionProps> = ({ title, titleIcon, emptyMessage, benefits }) => {
@@ -71,20 +76,24 @@ const BenefitSection: FC<BenefitSectionProps> = ({ title, titleIcon, emptyMessag
           </Typography>
         </Box>
       </Grid>
-      {benefits.length > 0 ? (
+      {!benefits ? (
+        <Grid item>
+          <Skeleton variant="text" />
+        </Grid>
+      ) : benefits.length > 0 ? (
         benefits.map((benefit) => (
           <Grid
             container
             sx={{
-              borderTop: '1px solid  rgba(0, 0, 0, 0.12)',
+              borderTop: `1px solid ${otherColors.lightDivider}`,
             }}
             item
             key={`${JSON.stringify(benefit)}`}
             direction="row"
           >
-            <Grid item xs={5}>
+            <Grid item xs={5} sx={{ pr: 1 }}>
               <Typography variant="body1" color={theme.palette.primary.dark}>
-                {benefit.description}
+                {getBenefitServiceTypeLabel(benefit)}
               </Typography>
             </Grid>
             <Grid item xs={5}>

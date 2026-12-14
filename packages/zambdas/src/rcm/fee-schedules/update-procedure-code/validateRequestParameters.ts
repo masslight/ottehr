@@ -1,5 +1,9 @@
-import { INVALID_INPUT_ERROR, MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils';
-import { ZambdaInput } from '../../../shared';
+import { sanitizeStringForFhirCode } from 'utils/lib/fhir/helpers';
+import { MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
+import { optionalTextSchema } from 'utils/lib/types/text-schemas';
+import { z } from 'zod';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeJsonParse, safeValidate } from '../../../shared/validation';
 
 export interface UpdateProcedureCodeParams {
   feeScheduleId: string;
@@ -11,28 +15,24 @@ export interface UpdateProcedureCodeParams {
   secrets: ZambdaInput['secrets'];
 }
 
+const UpdateProcedureCodeBodySchema = z.object({
+  feeScheduleId: z.string().uuid(),
+  index: z.number().int().min(0),
+  code: z.string().transform(sanitizeStringForFhirCode).pipe(z.string().min(1)),
+  description: optionalTextSchema,
+  modifier: z.string().transform(sanitizeStringForFhirCode).optional(),
+  amount: z.number(),
+});
+
 export function validateRequestParameters(input: ZambdaInput): UpdateProcedureCodeParams {
   if (!input.body) {
     throw MISSING_REQUEST_BODY;
   }
 
-  const { feeScheduleId, index, code, description, modifier, amount } = JSON.parse(input.body);
-
-  if (!feeScheduleId) {
-    throw MISSING_REQUIRED_PARAMETERS(['feeScheduleId']);
-  }
-
-  if (index == null || typeof index !== 'number' || index < 0) {
-    throw INVALID_INPUT_ERROR('"index" must be a non-negative number');
-  }
-
-  if (!code) {
-    throw MISSING_REQUIRED_PARAMETERS(['code']);
-  }
-
-  if (amount == null || typeof amount !== 'number') {
-    throw INVALID_INPUT_ERROR('"amount" must be a number');
-  }
+  const { feeScheduleId, index, code, description, modifier, amount } = safeValidate(
+    UpdateProcedureCodeBodySchema,
+    safeJsonParse(input.body)
+  );
 
   return {
     feeScheduleId,

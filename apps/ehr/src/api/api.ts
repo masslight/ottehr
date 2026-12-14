@@ -1,75 +1,226 @@
 import Oystehr, { User } from '@oystehr/sdk';
-import { Medication, Schedule, Slot } from 'fhir/r4b';
+import { HealthcareService, Location, Medication, PractitionerRole, Schedule, Slot } from 'fhir/r4b';
+import { createClinicalOystehrClient } from 'ui-components/lib/utils/oystehr';
+import { apiErrorToThrow, chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { AdHocGenerationStatus, GenerateAdHocReportInput } from 'utils/lib/types/adhoc/generation/generate.types';
+import { InferAdHocLayersInput, InferAdHocLayersOutput } from 'utils/lib/types/adhoc/generation/infer.types';
 import {
-  AdminAddInHouseLabInput,
-  AdminAddInHouseLabOutput,
-  AdminAddLabSetInput,
-  AdminAddLabSetOutput,
-  AdminCreateTemplateInput,
-  AdminCreateTemplateOutput,
-  AdminDeleteTemplateInput,
-  AdminDeleteTemplateOutput,
-  AdminGetInHouseLabConfigInput,
-  AdminGetLabSetDetailInput,
-  AdminGetLabSetDetailOutput,
-  AdminGetLabSetListOutput,
-  AdminGetTemplateDetailInput,
-  AdminGetTemplateDetailOutput,
-  AdminInHouseLabConfigOutput,
-  AdminListInHouseLabsOutput,
-  AdminRenameTemplateInput,
-  AdminRenameTemplateOutput,
-  AdminUpdateInHouseLabInput,
-  AdminUpdateLabSetInput,
-  AdminUpdateLocationSupportPhonesInput,
-  AdminUpdatePrintingConfigInput,
-  AdminUpdateSupportDialogInput,
+  AdHocReportStatus,
+  StartAdHocReportInput,
+  StartAdHocReportResponse,
+} from 'utils/lib/types/adhoc/generation/report-task';
+import {
+  DeleteAdHocReportInput,
+  DeleteAdHocReportOutput,
+  ListAdHocReportsOutput,
+  SaveAdHocReportInput,
+  SaveAdHocReportOutput,
+} from 'utils/lib/types/adhoc/saved/saved.types';
+import {
+  GetActionLogsInput,
+  GetActionLogsOutput,
+  RetryActionLogInput,
+  RetryActionLogOutput,
+  RevokeActionLogInput,
+  RevokeActionLogOutput,
+} from 'utils/lib/types/api/action-logs.types';
+import {
   AiAssistedEncountersReportZambdaInput,
   AiAssistedEncountersReportZambdaOutput,
-  AllergyQuickPickData,
-  apiErrorToThrow,
-  ApplyTemplateZambdaInput,
-  ApplyTemplateZambdaOutput,
+} from 'utils/lib/types/api/ai-assisted-encounters-report.types';
+import {
+  CreateResourcesFromAudioRecordingInput,
+  CreateResourcesFromAudioRecordingOutput,
+  CreateUploadAudioRecordingInput,
+  CreateUploadAudioRecordingOutput,
+} from 'utils/lib/types/api/appointment.types';
+import {
   AssignPractitionerInput,
   AssignPractitionerResponse,
+} from 'utils/lib/types/api/assign-practitioner/assign-practitioner.types';
+import {
   BulkUpdateInsuranceStatusInput,
   BulkUpdateInsuranceStatusResponse,
+} from 'utils/lib/types/api/bulk-update-insurance-status.types';
+import {
   CancelAppointmentZambdaInput,
   CancelAppointmentZambdaOutput,
-  CancelRadiologyOrderZambdaInput,
-  CancelRadiologyOrderZambdaOutput,
+} from 'utils/lib/types/api/cancel-appointment.types';
+import {
   CancelTelemedAppointmentZambdaInput,
   CancelTelemedAppointmentZambdaOutput,
+} from 'utils/lib/types/api/cancel-telemed-appointment.types';
+import {
   ChangeInPersonVisitStatusInput,
   ChangeInPersonVisitStatusResponse,
-  chooseJson,
-  CollectInHouseLabSpecimenParameters,
-  CollectInHouseLabSpecimenZambdaOutput,
-  CreateAllergyQuickPickInput,
-  CreateAllergyQuickPickResponse,
-  CreateAppointmentInputParams,
-  CreateAppointmentResponse,
-  CreateCustomFolderInput,
-  CreateCustomFolderOutput,
+} from 'utils/lib/types/api/change-in-person-visit-status/change-in-person-visit-status.types';
+import { MigrateExamDataInput, MigrateExamDataOutput } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { GetChatDataInput, GetChatDataResponse } from 'utils/lib/types/api/chat-data.types';
+import {
+  MarkChatMessagesReadInput,
+  MarkChatMessagesReadResponse,
+  SendChatMessageInput,
+  SendChatMessageResponse,
+} from 'utils/lib/types/api/chat-messaging.types';
+import {
+  CheckDuplicatePatientsInput,
+  CheckDuplicatePatientsResponse,
+} from 'utils/lib/types/api/check-duplicate-patients.types';
+import {
+  CreateEmCodeInput,
+  DeleteEmCodeInput,
+  EmCodeOutput,
+  UpdateEmCodeInput,
+} from 'utils/lib/types/api/config/em-codes';
+import {
+  AdjustMedicationInventoryInput,
+  AdjustMedicationInventoryResponse,
+  CreateCatalogVaccineInput,
+  CreateInHouseMedicationInput,
+  GetMedicationInventoryInput,
+  GetMedicationInventoryResponse,
+  ListMedicationInventoryInput,
+  ListMedicationInventoryResponse,
+  LookupNdcInput,
+  LookupNdcResponse,
+  ReceiveMedicationShipmentInput,
+  ReceiveMedicationShipmentResponse,
+  UpdateInHouseMedicationInput,
+} from 'utils/lib/types/api/config/in-house-medications';
+import {
+  ConvertVisitToFollowUpInput,
+  ConvertVisitToFollowUpResponse,
+} from 'utils/lib/types/api/convert-visit-to-follow-up/convert-visit-to-follow-up.types';
+import {
   CreateDischargeSummaryInput,
   CreateDischargeSummaryResponse,
-  CreateEmCodeInput,
+} from 'utils/lib/types/api/create-discharge-summary/create-discharge-summary.types';
+import { CreatePatientInput, CreatePatientResponse } from 'utils/lib/types/api/create-patient.types';
+import { CreateUserOutput, CreateUserParams } from 'utils/lib/types/api/create-user.types';
+import {
+  DailyPaymentsReportZambdaInput,
+  DailyPaymentsReportZambdaOutput,
+} from 'utils/lib/types/api/daily-payments-report.types';
+import { DeleteUserZambdaInput, DeleteUserZambdaOutput } from 'utils/lib/types/api/delete-user.types';
+import {
+  CreateDmeOrderInput,
+  CreateDmeOrderResponse,
+  GetDmeOrderPdfInput,
+  GetDmeOrderPdfResponse,
+  GetDmeOrdersInput,
+  GetDmeOrdersResponse,
+  SendDmeOrderFaxInput,
+  SendDmeOrderFaxResponse,
+  UpdateDmeOrderInput,
+  UpdateDmeOrderResponse,
+} from 'utils/lib/types/api/dme.types';
+import {
+  GetEligibilityConfigOutput,
+  UpdateEligibilityConfigInput,
+} from 'utils/lib/types/api/eligibility-config/eligibility-config.types';
+import {
+  GetEmployeeChatsResponse,
+  OpenEmployeeChatInput,
+  OpenEmployeeChatResponse,
+} from 'utils/lib/types/api/employee-chat.types';
+import { ExtractCardInput, ExtractCardResponse } from 'utils/lib/types/api/extract-card.types';
+import { GetFlowsheetInput, GetFlowsheetOutput } from 'utils/lib/types/api/flowsheets.types';
+import {
+  DeleteFreeFormEncounterInput,
+  DeleteFreeFormEncounterOutput,
+  SaveFreeFormEncounterInput,
+  SaveFreeFormEncounterOutput,
+} from 'utils/lib/types/api/free-form-encounter.types';
+import { GetAppointmentsZambdaInput, GetAppointmentsZambdaOutput } from 'utils/lib/types/api/get-appointments.types';
+import { GetConversationInput, GetConversationZambdaOutput } from 'utils/lib/types/api/get-conversation.types';
+import { GetEmployeesResponse } from 'utils/lib/types/api/get-employees/get-employees.types';
+import {
+  DownloadPatientProfilePhotoInput,
+  GetOrUploadPatientProfilePhotoZambdaResponse,
+  UploadPatientProfilePhotoInput,
+} from 'utils/lib/types/api/get-patient-profile-photo-url.types';
+import {
+  GetPresignedFileURLInput,
+  PresignUploadUrlResponse,
+} from 'utils/lib/types/api/get-presigned-file-url/get-presigned-file-url.types';
+import { GetUserParams, GetUserResponse } from 'utils/lib/types/api/get-user.types';
+import {
+  IncompleteEncountersReportZambdaInput,
+  IncompleteEncountersReportZambdaOutput,
+} from 'utils/lib/types/api/incomplete-encounters-report.types';
+import { UpdateInvoiceTaskZambdaInput } from 'utils/lib/types/api/invoicing.types';
+import {
+  CreateLocationParams,
+  DeleteLocationParams,
+  DeleteLocationResponse,
+  GetLocationParams,
+  GetLocationResponse,
+  ListActiveLocationsInput,
+  ListActiveLocationsOutput,
+  ToggleLocationActiveParams,
+  UpdateLocationParams,
+} from 'utils/lib/types/api/locations';
+import {
+  MailedStatementsReportZambdaInput,
+  MailedStatementsReportZambdaOutput,
+  SyncMailedStatementStatusesOutput,
+} from 'utils/lib/types/api/mailed-statements-report.types';
+import {
+  GetPatientLoginPhoneNumbersInput,
+  GetPatientLoginPhoneNumbersOutput,
+  UpdatePatientLoginPhoneNumbersInput,
+} from 'utils/lib/types/api/patient-login-phone-numbers.types';
+import {
+  CreateNoteInput,
+  DeleteNoteInput,
+  GetNotesInput,
+  GetNotesOutput,
+  GetPatientNotesCountOutput,
+  MarkTaskNotesReadInput,
+  SaveNoteOutput,
+  UpdateNoteInput,
+} from 'utils/lib/types/api/patient-notes/patient-notes.types';
+import {
+  PracticeKpisReportZambdaInput,
+  PracticeKpisReportZambdaOutput,
+} from 'utils/lib/types/api/practice-kpis-report.types';
+import {
+  CreateAppointmentInputParams,
+  CreateAppointmentResponse,
+  CreateSlotParams,
+} from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
+import {
+  PrintablePdfZambdaInput,
+  PrintablePdfZambdaOutput,
+} from 'utils/lib/types/api/print-chart-data/print-chart-data.types';
+import {
+  GetProgressNoteConfigInput,
+  GetProgressNoteConfigOutput,
+  UpdateProgressNoteConfigInput,
+} from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
+import {
+  GetProviderNotificationsOutput,
+  MarkProviderNotificationsReadInput,
+  MarkProviderNotificationsReadOutput,
+  UpdateProviderNotificationSettingsInput,
+  UpdateProviderNotificationSettingsOutput,
+} from 'utils/lib/types/api/provider-notifications';
+import {
+  AllergyQuickPickData,
+  CreateAllergyQuickPickInput,
+  CreateAllergyQuickPickResponse,
+  CreateDmeQuickPickInput,
+  CreateDmeQuickPickResponse,
   CreateImmunizationQuickPickInput,
   CreateImmunizationQuickPickResponse,
-  CreateInHouseLabOrderParameters,
-  CreateInHouseLabOrderResponse,
-  CreateInHouseMedicationInput,
   CreateInHouseMedicationQuickPickInput,
   CreateInHouseMedicationQuickPickResponse,
   CreateInsuranceQuickPickInput,
   CreateInsuranceQuickPickResponse,
-  CreateLabOrderParameters,
-  CreateLabOrderZambdaOutput,
   CreateMedicalConditionQuickPickInput,
   CreateMedicalConditionQuickPickResponse,
   CreateMedicationHistoryQuickPickInput,
   CreateMedicationHistoryQuickPickResponse,
-  CreateNursingOrderInput,
   CreatePatientInstructionQuickPickInput,
   CreatePatientInstructionQuickPickResponse,
   CreateProcedureQuickPickInput,
@@ -78,157 +229,252 @@ import {
   CreateQuickTextQuickPickResponse,
   CreateRadiologyQuickPickInput,
   CreateRadiologyQuickPickResponse,
-  CreateRadiologyZambdaOrderInput,
-  CreateRadiologyZambdaOrderOutput,
-  CreateResourcesFromAudioRecordingInput,
-  CreateResourcesFromAudioRecordingOutput,
-  CreateScheduleParams,
-  CreateSlotParams,
-  CreateUploadAudioRecordingInput,
-  CreateUploadAudioRecordingOutput,
-  CreateUserOutput,
-  CreateUserParams,
-  DailyPaymentsReportZambdaInput,
-  DailyPaymentsReportZambdaOutput,
-  DeleteCustomFolderInput,
-  DeleteCustomFolderOutput,
-  DeleteEmCodeInput,
-  DeleteInHouseLabOrderParameters,
-  DeleteInHouseLabOrderZambdaOutput,
-  DeleteLabOrderZambdaInput,
-  DeleteLabOrderZambdaOutput,
-  DeletePatientDocumentInput,
-  DeletePatientDocumentOutput,
-  DeleteUserZambdaInput,
-  DeleteUserZambdaOutput,
-  DeleteVisitFilesInput,
-  DownloadPatientProfilePhotoInput,
-  EHRVisitDetails,
-  EmCodeOutput,
+  DmeQuickPickData,
   GetAllergyQuickPicksResponse,
-  GetAppointmentsZambdaInput,
-  GetAppointmentsZambdaOutput,
-  GetConversationInput,
-  GetConversationZambdaOutput,
-  GetEmployeesResponse,
+  GetDmeQuickPicksResponse,
   GetImmunizationQuickPicksResponse,
   GetInHouseMedicationQuickPicksResponse,
-  GetInHouseOrdersParameters,
   GetInsuranceQuickPicksResponse,
-  GetLabelPrintingConfigInput,
-  GetLabelPrintingConfigOutput,
-  GetLabOrdersParameters,
-  GetLocationSupportPhonesOutput,
   GetMedicalConditionQuickPicksResponse,
   GetMedicationHistoryQuickPicksResponse,
-  GetNursingOrdersInput,
-  GetOrUploadPatientProfilePhotoZambdaResponse,
-  GetPatientBalancesZambdaInput,
-  GetPatientBalancesZambdaOutput,
   GetPatientInstructionQuickPicksResponse,
-  GetPatientLoginPhoneNumbersInput,
-  GetPatientLoginPhoneNumbersOutput,
-  GetPresignedFileURLInput,
   GetProcedureQuickPicksResponse,
   GetQuickTextQuickPicksResponse,
-  GetRadiologyOrderListZambdaInput,
-  GetRadiologyOrderListZambdaOutput,
   GetRadiologyQuickPicksResponse,
-  GetScheduleParams,
-  GetScheduleRequestParams,
-  GetScheduleResponse,
-  GetSupportDialogOutput,
-  GetUserParams,
-  GetUserResponse,
-  GetVisitDetailsPDFInput,
-  GetVisitFaxHistoryInput,
-  GetVisitFaxHistoryOutput,
-  GetVisitLabelInput,
-  HandleInHouseLabResultsParameters,
-  HandleInHouseLabResultsZambdaOutput,
-  Icd10SearchRequestParams,
-  Icd10SearchResponse,
   ImmunizationQuickPickData,
-  IncompleteEncountersReportZambdaInput,
-  IncompleteEncountersReportZambdaOutput,
-  InHouseGetOrdersResponseDTO,
   InHouseMedicationQuickPickData,
   InsuranceQuickPickData,
-  InviteParticipantRequestParameters,
-  LabelPdf,
-  ListScheduleOwnersParams,
-  ListScheduleOwnersResponse,
-  ListTemplatesZambdaInput,
-  ListTemplatesZambdaOutput,
-  MailedStatementsReportZambdaInput,
-  MailedStatementsReportZambdaOutput,
   MedicalConditionQuickPickData,
   MedicationHistoryQuickPickData,
-  MigrateExamDataInput,
-  MigrateExamDataOutput,
-  OnDemandLabelXmlRequestInput,
-  OnDemandLabelXmlRequestOutput,
-  PaginatedResponse,
-  PaperworkToPDFInput,
   PatientInstructionQuickPickData,
-  PendingSupervisorApprovalInput,
-  PracticeKpisReportZambdaInput,
-  PracticeKpisReportZambdaOutput,
-  PresignUploadUrlResponse,
   ProcedureQuickPickData,
   QuickPickRemoveResponse,
   QuickTextQuickPickData,
-  RadiologyLaunchViewerZambdaInput,
-  RadiologyLaunchViewerZambdaOutput,
   RadiologyQuickPickData,
-  RecentPatientsReportZambdaInput,
-  RecentPatientsReportZambdaOutput,
-  RenameCustomFolderInput,
-  RenameCustomFolderOutput,
-  SaveFollowupEncounterZambdaInput,
-  SaveFollowupEncounterZambdaOutput,
-  SavePreliminaryReportZambdaInput,
-  SavePreliminaryReportZambdaOutput,
-  ScheduleDTO,
-  SendForFinalReadZambdaInput,
-  SendForFinalReadZambdaOutput,
-  SendReceiptByEmailZambdaInput,
-  SendReceiptByEmailZambdaOutput,
-  SubmitLabOrderInput,
-  SubmitLabOrderOutput,
-  SyncMailedStatementStatusesOutput,
-  UnassignPractitionerZambdaInput,
-  UnassignPractitionerZambdaOutput,
   UpdateAllergyQuickPickResponse,
-  UpdateEmCodeInput,
+  UpdateDmeQuickPickResponse,
   UpdateImmunizationQuickPickResponse,
-  UpdateInHouseMedicationInput,
   UpdateInHouseMedicationQuickPickResponse,
   UpdateInsuranceQuickPickResponse,
-  UpdateInvoiceTaskZambdaInput,
-  UpdateLabOrderResourcesInput,
   UpdateMedicalConditionQuickPickResponse,
   UpdateMedicationHistoryQuickPickResponse,
-  UpdateNursingOrderInput,
   UpdatePatientInstructionQuickPickResponse,
-  UpdatePatientLoginPhoneNumbersInput,
   UpdateProcedureQuickPickResponse,
   UpdateQuickTextQuickPickResponse,
   UpdateRadiologyQuickPickResponse,
+} from 'utils/lib/types/api/quick-picks.types';
+import {
+  CancelRadiologyOrderZambdaInput,
+  CancelRadiologyOrderZambdaOutput,
+  CreateRadiologyZambdaOrderInput,
+  CreateRadiologyZambdaOrderOutput,
+  DeleteRadiologyResultZambdaInput,
+  DeleteRadiologyResultZambdaOutput,
+  GetRadiologyOrderListZambdaInput,
+  GetRadiologyOrderListZambdaOutput,
+  GetRadiologyOrderPdfZambdaInput,
+  GetRadiologyOrderPdfZambdaOutput,
+  ListRadiologyResultsZambdaInput,
+  ListRadiologyResultsZambdaOutput,
+  RadiologyLaunchViewerZambdaInput,
+  RadiologyLaunchViewerZambdaOutput,
+  SavePreliminaryRadiologyReportZambdaInput,
+  SaveRadiologyReportZambdaInput,
+  SaveRadiologyReportZambdaOutput,
+  SendForFinalReadZambdaInput,
+  SendForFinalReadZambdaOutput,
+  SendRadiologyOrderFaxZambdaInput,
+  SendRadiologyOrderFaxZambdaOutput,
+  UpdateRadiologyOrderZambdaInput,
+  UpdateRadiologyOrderZambdaOutput,
+  UpdateRadiologyReportZambdaInput,
+  UpdateRadiologyReportZambdaOutput,
+  UploadRadiologyResultZambdaInput,
+  UploadRadiologyResultZambdaOutput,
+} from 'utils/lib/types/api/radiology';
+import {
+  RecentPatientsReportZambdaInput,
+  RecentPatientsReportZambdaOutput,
+} from 'utils/lib/types/api/recent-patients-report.types';
+import {
+  SaveFollowupEncounterZambdaInput,
+  SaveFollowupEncounterZambdaOutput,
+} from 'utils/lib/types/api/save-followup-encounter.types';
+import {
+  CreateProviderGroupParams,
+  CreateScheduleParams,
+  GetScheduleParams,
+  ListProviderGroupsResponse,
+  ListScheduleOwnersParams,
+  ListScheduleOwnersResponse,
+  ToggleGroupActiveParams,
+  ToggleScheduleActiveParams,
   UpdateScheduleParams,
-  UpdateUserParams,
-  UpdateUserZambdaOutput,
+} from 'utils/lib/types/api/schedules';
+import {
+  SendReceiptByEmailZambdaInput,
+  SendReceiptByEmailZambdaOutput,
+} from 'utils/lib/types/api/send-receipt-by-email.types';
+import {
+  GetSupportChatResponse,
+  MarkSupportChatReadInput,
+  ReplySupportChatInput,
+} from 'utils/lib/types/api/support-chat.types';
+import {
+  UnassignPractitionerZambdaInput,
+  UnassignPractitionerZambdaOutput,
+} from 'utils/lib/types/api/unassign-practitioner/unassign-practitioner.types';
+import { UpdateUserParams, UpdateUserZambdaOutput } from 'utils/lib/types/api/update-user/update-user.types';
+import {
+  DeleteVisitFilesInput,
+  DeleteVisitFormInput,
   UpdateVisitDetailsInput,
   UpdateVisitFilesInput,
-  UploadPatientConditionPhotoInput,
-  UploadPatientConditionPhotoOutput,
-  UploadPatientProfilePhotoInput,
-  UserActivationZambdaInput,
-  UserActivationZambdaOutput,
-  VisitDocuments,
+  UpdateVisitFilesOutput,
+  UpdateVisitFormInput,
+} from 'utils/lib/types/api/update-visit-details.types';
+import { UserActivationZambdaInput, UserActivationZambdaOutput } from 'utils/lib/types/api/user-activation.types';
+import {
+  GetVisitFaxHistoryInput,
+  GetVisitFaxHistoryOutput,
+} from 'utils/lib/types/api/visit-details/visit-details.types';
+import {
   VisitsOverviewReportZambdaInput,
   VisitsOverviewReportZambdaOutput,
-} from 'utils';
+} from 'utils/lib/types/api/visits-overview-report.types';
+import {
+  GetVitalsAlertConfigInput,
+  GetVitalsAlertConfigOutput,
+  UpdateVitalsAlertConfigInput,
+} from 'utils/lib/types/api/vitals-alert-config/vitals-alert-config.types';
+import { GetVisitDetailsPDFInput, GetVisitLabelInput } from 'utils/lib/types/common';
+import {
+  AdminCreateTemplateInput,
+  AdminCreateTemplateOutput,
+  AdminDeleteTemplateInput,
+  AdminDeleteTemplateOutput,
+  AdminGetTemplateDetailInput,
+  AdminGetTemplateDetailOutput,
+  AdminRenameTemplateInput,
+  AdminRenameTemplateOutput,
+} from 'utils/lib/types/data/admin-template.types';
+import { ApplyTemplateZambdaInput, ApplyTemplateZambdaOutput } from 'utils/lib/types/data/apply-template.types';
+import { PendingSupervisorApprovalInput } from 'utils/lib/types/data/appointments/appointments.types';
+import {
+  CreateCustomFolderInput,
+  CreateCustomFolderOutput,
+  DeleteCustomFolderInput,
+  DeleteCustomFolderOutput,
+  RenameCustomFolderInput,
+  RenameCustomFolderOutput,
+} from 'utils/lib/types/data/custom-folder.types';
+import {
+  DeletePatientDocumentInput,
+  DeletePatientDocumentOutput,
+} from 'utils/lib/types/data/delete-patient-document.types';
+import { RotateCardImageInput, RotateCardImageResponse, VisitDocuments } from 'utils/lib/types/data/documents';
+import {
+  GetMedicalRecordDateSpanInput,
+  GetMedicalRecordExportStatusInput,
+  GetPatientMedicalRecordOutput,
+  MedicalRecordDateSpan,
+  StartMedicalRecordExportInput,
+} from 'utils/lib/types/data/get-patient-medical-record.types';
+import { GetScheduleRequestParams, GetScheduleResponse } from 'utils/lib/types/data/get-schedule.types';
+import {
+  AdminAddInHouseLabInput,
+  AdminAddInHouseLabOutput,
+  AdminGetInHouseLabConfigInput,
+  AdminInHouseLabConfigOutput,
+  AdminListInHouseLabsOutput,
+  AdminUpdateInHouseLabInput,
+  CollectInHouseLabSpecimenParameters,
+  CollectInHouseLabSpecimenZambdaOutput,
+  CreateInHouseLabOrderParameters,
+  CreateInHouseLabOrderResponse,
+  DeleteInHouseLabOrderParameters,
+  DeleteInHouseLabOrderZambdaOutput,
+  GetInHouseOrdersParameters,
+  HandleInHouseLabResultsParameters,
+  HandleInHouseLabResultsZambdaOutput,
+  InHouseGetOrdersResponseDTO,
+} from 'utils/lib/types/data/in-house/in-house.types';
+import {
+  AdminAddLabSetInput,
+  AdminAddLabSetOutput,
+  AdminGetLabSetDetailInput,
+  AdminGetLabSetDetailOutput,
+  AdminGetLabSetListOutput,
+  AdminUpdateLabSetInput,
+  CreateLabOrderParameters,
+  CreateLabOrderZambdaOutput,
+  DeleteLabOrderZambdaInput,
+  DeleteLabOrderZambdaOutput,
+  GetLabOrdersParameters,
+  PaginatedResponse,
+  SubmitLabOrderInput,
+  SubmitLabOrderOutput,
+  UpdateLabOrderResourcesInput,
+} from 'utils/lib/types/data/labs/labs.types';
+import {
+  SearchLegacyRecordsInput,
+  SearchLegacyRecordsOutput,
+} from 'utils/lib/types/data/legacy-data/legacy-data.types';
+import { ListTemplatesZambdaInput, ListTemplatesZambdaOutput } from 'utils/lib/types/data/list-template.types';
+import {
+  CreateNursingOrderInput,
+  GetNursingOrdersInput,
+  UpdateNursingOrderInput,
+} from 'utils/lib/types/data/orders/types';
+import { PaperworkToPDFInput } from 'utils/lib/types/data/paperwork.types';
+import {
+  PaperworkFlowCreateInput,
+  PaperworkFlowDeleteInput,
+  PaperworkFlowListOutput,
+  PaperworkFlowUpdateInput,
+} from 'utils/lib/types/data/paperwork-flows/paperwork-flows.types';
+import {
+  GetPatientBalancesZambdaInput,
+  GetPatientBalancesZambdaOutput,
+} from 'utils/lib/types/data/payment/payment-method-types';
+import {
+  GetPatientFormResponsesInput,
+  GetPatientFormResponsesOutput,
+  PracticeManagedQuestionnaireCreateInput,
+  PracticeManagedQuestionnaireCreateOutput,
+  PracticeManagedQuestionnaireGetInput,
+  PracticeManagedQuestionnaireGetOutput,
+  PracticeManagedQuestionnaireImportJsonInput,
+  PracticeManagedQuestionnaireImportJsonOutput,
+  PracticeManagedQuestionnaireListOutput,
+  PracticeManagedQuestionnaireUpdateInput,
+  PracticeManagedQuestionnaireUpdateOutput,
+} from 'utils/lib/types/data/practice-managed-questionnaires/practice-managed-questionnaire.types';
+import {
+  AdminUpdatePrintingConfigInput,
+  GetLabelPrintingConfigInput,
+  GetLabelPrintingConfigOutput,
+  LabelPdf,
+  OnDemandLabelXmlRequestInput,
+  OnDemandLabelXmlRequestOutput,
+} from 'utils/lib/types/data/printing';
+import { SendPatientFormInput, SendPatientFormOutput } from 'utils/lib/types/data/send-patient-form';
+import {
+  AdminUpdateSupportDialogInput,
+  GetLocationSupportPhonesOutput,
+  GetSupportDialogOutput,
+} from 'utils/lib/types/data/support-dialog';
+import { InviteParticipantRequestParameters } from 'utils/lib/types/data/telemed/video-chat-invites.types';
+import {
+  UploadDotVisionDocumentInput,
+  UploadDotVisionDocumentOutput,
+} from 'utils/lib/types/data/upload-dot-vision-document.types';
+import {
+  UploadPatientConditionPhotoInput,
+  UploadPatientConditionPhotoOutput,
+} from 'utils/lib/types/data/upload-patient-condition-photo.types';
+import { EHRVisitDetails } from 'utils/lib/types/data/visit-details.types';
+import { ScheduleDTO } from 'utils/lib/utils/scheduleUtils';
 
 export interface PatchOperation {
   // https://www.hl7.org/fhir/fhirpatch.html
@@ -241,6 +487,13 @@ const VITE_APP_IS_LOCAL = import.meta.env.VITE_APP_IS_LOCAL;
 const SUBMIT_LAB_ORDER_ZAMBDA_ID = 'submit-lab-order';
 const GET_APPOINTMENTS_ZAMBDA_ID = 'get-appointments';
 const ENCOUNTERS_REPORT_ZAMBDA_ID = 'incomplete-encounters-report';
+const GENERATE_ADHOC_REPORT_ZAMBDA_ID = 'generate-adhoc-report';
+const INFER_ADHOC_REPORT_LAYERS_ZAMBDA_ID = 'infer-adhoc-report-layers';
+const ADHOC_REPORT_ZAMBDA_ID = 'adhoc-report';
+export const ADHOC_BILLING_DATASET_ZAMBDA_ID = 'adhoc-billing-dataset';
+const SAVE_ADHOC_REPORT_ZAMBDA_ID = 'save-adhoc-report';
+const LIST_ADHOC_REPORTS_ZAMBDA_ID = 'list-adhoc-reports';
+const DELETE_ADHOC_REPORT_ZAMBDA_ID = 'delete-adhoc-report';
 const MAILED_STATEMENTS_REPORT_ZAMBDA_ID = 'mailed-statements-report';
 const SYNC_MAILED_STATEMENT_STATUSES_ZAMBDA_ID = 'sync-mailed-statement-statuses';
 const AI_ASSISTED_ENCOUNTERS_REPORT_ZAMBDA_ID = 'ai-assisted-encounters-report';
@@ -249,6 +502,8 @@ const PRACTICE_KPIS_REPORT_ZAMBDA_ID = 'practice-kpis-report';
 const VISITS_OVERVIEW_REPORT_ZAMBDA_ID = 'visits-overview-report';
 const RECENT_PATIENTS_REPORT_ZAMBDA_ID = 'recent-patients-report';
 const CREATE_APPOINTMENT_ZAMBDA_ID = 'create-appointment';
+const CREATE_PATIENT_ZAMBDA_ID = 'create-patient';
+const CHECK_DUPLICATE_PATIENTS_ZAMBDA_ID = 'check-duplicate-patients';
 const CANCEL_TELEMED_APPOINTMENT_ZAMBDA_ID = 'telemed-cancel-appointment';
 const INVITE_PARTICIPANT_ZAMBDA_ID = 'video-chat-invites-create';
 const CREATE_USER_ZAMBDA_ID = 'create-user';
@@ -260,6 +515,11 @@ const CHANGE_IN_PERSON_VISIT_STATUS_ZAMBDA_ID = 'change-in-person-visit-status';
 const GET_USER_ZAMBDA_ID = 'get-user';
 const USER_ACTIVATION_ZAMBDA_ID = 'user-activation';
 const GET_CONVERSATION_ZAMBDA_ID = 'get-conversation';
+const GET_EMPLOYEE_CHATS_ZAMBDA_ID = 'get-employee-chats';
+const OPEN_EMPLOYEE_CHAT_ZAMBDA_ID = 'open-employee-chat';
+const GET_SUPPORT_CHAT_ZAMBDA_ID = 'get-support-chat';
+const REPLY_SUPPORT_CHAT_ZAMBDA_ID = 'reply-support-chat';
+const MARK_SUPPORT_CHAT_READ_ZAMBDA_ID = 'mark-support-chat-read';
 const GET_SCHEDULE_ZAMBDA_ID = 'get-schedule';
 const CANCEL_APPOINTMENT_ZAMBDA_ID = 'cancel-appointment';
 const GET_EMPLOYEES_ZAMBDA_ID = 'get-employees';
@@ -272,7 +532,20 @@ const UPDATE_LAB_ORDER_RESOURCES_ZAMBDA_ID = 'update-lab-order-resources';
 const EHR_GET_SCHEDULE_ZAMBDA_ID = 'ehr-get-schedule';
 const UPDATE_SCHEDULE_ZAMBDA_ID = 'update-schedule';
 const LIST_SCHEDULE_OWNERS_ZAMBDA_ID = 'list-schedule-owners';
+const LIST_PROVIDER_GROUPS_ZAMBDA_ID = 'list-provider-groups';
 const CREATE_SCHEDULE_ZAMBDA_ID = 'create-schedule';
+const CREATE_LOCATION_ZAMBDA_ID = 'create-location';
+const GET_LOCATION_ZAMBDA_ID = 'get-location';
+const LIST_ACTIVE_LOCATIONS_ZAMBDA_ID = 'list-active-locations';
+const GET_PROVIDER_NOTIFICATIONS_ZAMBDA_ID = 'get-provider-notifications';
+const MARK_PROVIDER_NOTIFICATIONS_READ_ZAMBDA_ID = 'mark-provider-notifications-read';
+const UPDATE_PROVIDER_NOTIFICATION_SETTINGS_ZAMBDA_ID = 'update-provider-notification-settings';
+const UPDATE_LOCATION_ZAMBDA_ID = 'update-location';
+const TOGGLE_LOCATION_ACTIVE_ZAMBDA_ID = 'toggle-location-active';
+const DELETE_LOCATION_ZAMBDA_ID = 'delete-location';
+const TOGGLE_GROUP_ACTIVE_ZAMBDA_ID = 'toggle-group-active';
+const TOGGLE_SCHEDULE_ACTIVE_ZAMBDA_ID = 'toggle-schedule-active';
+const ADMIN_CREATE_GROUP_ZAMBDA_ID = 'admin-create-group';
 const CREATE_SLOT_ZAMBDA_ID = 'create-slot';
 const CREATE_IN_HOUSE_LAB_ORDER_ZAMBDA_ID = 'create-in-house-lab-order';
 const GET_IN_HOUSE_ORDERS_ZAMBDA_ID = 'get-in-house-orders';
@@ -282,6 +555,11 @@ const DELETE_IN_HOUSE_LAB_ORDER = 'delete-in-house-lab-order';
 const CREATE_IN_HOUSE_MEDICATION = 'create-in-house-medication';
 const UPDATE_IN_HOUSE_MEDICATION = 'update-in-house-medication';
 const GET_IN_HOUSE_MEDICATIONS = 'get-in-house-medications';
+const RECEIVE_MEDICATION_SHIPMENT = 'receive-medication-shipment';
+const LOOKUP_NDC = 'lookup-ndc';
+const GET_MEDICATION_INVENTORY = 'get-medication-inventory';
+const LIST_MEDICATION_INVENTORY = 'list-medication-inventory';
+const ADJUST_MEDICATION_INVENTORY = 'adjust-medication-inventory';
 const GET_EM_CODES = 'get-em-codes';
 const CREATE_EM_CODE = 'create-em-code';
 const UPDATE_EM_CODE = 'update-em-code';
@@ -290,15 +568,23 @@ const UNLOCK_APPOINTMENT_ZAMBDA_ID = 'unlock-appointment';
 const GET_NURSING_ORDERS_ZAMBDA_ID = 'get-nursing-orders';
 const CREATE_NURSING_ORDER_ZAMBDA_ID = 'create-nursing-order';
 const UPDATE_NURSING_ORDER = 'update-nursing-order';
+const CREATE_DME_ORDER_ZAMBDA_ID = 'create-dme-order';
+const GET_DME_ORDERS_ZAMBDA_ID = 'get-dme-orders';
+const UPDATE_DME_ORDER_ZAMBDA_ID = 'update-dme-order';
+const GET_DME_ORDER_PDF_ZAMBDA_ID = 'get-dme-order-pdf';
+const SEND_DME_ORDER_FAX_ZAMBDA_ID = 'send-dme-order-fax';
 const UPLOAD_AUDIO_RECORDING_ZAMBDA_ID = 'upload-audio-recording';
 const CREATE_RESOURCES_FROM_AUDIO_RECORDING_ZAMBDA_ID = 'create-resources-from-audio-recording';
 const GET_OR_CREATE_VISIT_LABEL_PDF_ZAMBDA_ID = 'get-or-create-visit-label-pdf';
 const CREATE_DISCHARGE_SUMMARY = 'create-discharge-summary';
+const MAKE_PATIENT_INSTRUCTIONS_PDF = 'make-patient-instructions-pdf';
+const MAKE_PROGRESS_NOTE_PDF = 'make-progress-note-pdf';
 const PAPERWORK_TO_PDF_ZAMBDA_ID = 'paperwork-to-pdf';
 const VISIT_DETAILS_TO_PDF_ZAMBDA_ID = 'visit-details-to-pdf';
 const PENDING_SUPERVISOR_APPROVAL_ZAMBDA_ID = 'pending-supervisor-approval';
 const SEND_RECEIPT_BY_EMAIL_ZAMBDA_ID = 'send-receipt-by-email';
 const BULK_UPDATE_INSURANCE_STATUS_ZAMBDA_ID = 'bulk-update-insurance-status';
+const ROTATE_CARD_IMAGE_ZAMBDA_ID = 'rotate-card-image';
 const ADMIN_GET_QUICK_PICKS_ZAMBDA_ID = 'admin-get-quick-picks';
 const ADMIN_CREATE_QUICK_PICK_ZAMBDA_ID = 'admin-create-quick-pick';
 const ADMIN_UPDATE_QUICK_PICK_ZAMBDA_ID = 'admin-update-quick-pick';
@@ -312,25 +598,42 @@ const ADMIN_LIST_IN_HOUSE_LABS_ZAMBDA_ID = 'admin-list-in-house-labs';
 const ADMIN_ADD_IN_HOUSE_LAB_ZAMBDA_ID = 'admin-add-in-house-lab';
 const ADMIN_GET_IN_HOUSE_LAB_CONFIG_ZAMBDA_ID = 'admin-get-in-house-lab-config';
 const ADMIN_UPDATE_IN_HOUSE_LAB_ZAMBDA_ID = 'admin-update-in-house-lab';
+const ADMIN_LIST_SERVICE_CATEGORIES_ZAMBDA_ID = 'admin-list-service-categories';
+const ADMIN_CREATE_SERVICE_CATEGORY_ZAMBDA_ID = 'admin-create-service-category';
+const ADMIN_UPDATE_SERVICE_CATEGORY_ZAMBDA_ID = 'admin-update-service-category';
+const ADMIN_DELETE_SERVICE_CATEGORY_ZAMBDA_ID = 'admin-delete-service-category';
+const ADMIN_CREATE_PRACTITIONER_ROLE_ZAMBDA_ID = 'admin-create-practitioner-role';
+const ADMIN_UPDATE_PRACTITIONER_ROLE_ZAMBDA_ID = 'admin-update-practitioner-role';
+const ADMIN_SET_PRACTITIONER_ROLE_ACTIVE_ZAMBDA_ID = 'admin-set-practitioner-role-active';
+const ADMIN_UPDATE_GROUP_ZAMBDA_ID = 'admin-update-group';
 const GET_LABEL_PRINTING_CONFIG_ZAMBDA_ID = 'get-label-printing-config';
 const ADMIN_UPDATE_LABEL_PRINTING_CONFIG_ZAMBDA_ID = 'admin-update-label-printing-config';
 const GENERATE_LABEL_XML_ZAMBDA_ID = 'generate-label-xml';
 const GET_SUPPORT_DIALOG_ZAMBDA_ID = 'get-support-dialog';
 const GET_PUBLIC_LOCATION_SUPPORT_PHONES_ZAMBDA_ID = 'get-public-location-support-phones';
 const ADMIN_UPDATE_SUPPORT_DIALOG_ZAMBDA_ID = 'admin-update-support-dialog';
-const ADMIN_UPDATE_LOCATION_SUPPORT_PHONES_ZAMBDA_ID = 'admin-update-location-support-phones';
 const ADMIN_GET_LAB_SETS = 'admin-get-lab-sets';
 const ADMIN_ADD_LAB_SET = 'admin-add-lab-set';
 const ADMIN_UPDATE_LAB_SET_ZAMBDA_ID = 'admin-update-lab-set';
 const CREATE_CUSTOM_FOLDER_ZAMBDA_ID = 'create-custom-folder';
 const RENAME_CUSTOM_FOLDER_ZAMBDA_ID = 'rename-custom-folder';
 const DELETE_CUSTOM_FOLDER_ZAMBDA_ID = 'delete-custom-folder';
+const MANAGED_QUESTIONNAIRE_GET_ZAMBDA_ID = 'practice-managed-questionnaire-get';
+const MANAGED_QUESTIONNAIRE_LIST_ZAMBDA_ID = 'practice-managed-questionnaire-list';
+const MANAGED_QUESTIONNAIRE_UPDATE_ZAMBDA_ID = 'practice-managed-questionnaire-update';
+const MANAGED_QUESTIONNAIRE_CREATE_ZAMBDA_ID = 'practice-managed-questionnaire-create';
+const MANAGED_QUESTIONNAIRE_IMPORT_JSON_ZAMBDA_ID = 'practice-managed-questionnaire-import-json';
+const PAPERWORK_FLOW_LIST_ZAMBDA_ID = 'paperwork-flow-list';
+const PAPERWORK_FLOW_CREATE_ZAMBDA_ID = 'paperwork-flow-create';
+const PAPERWORK_FLOW_UPDATE_ZAMBDA_ID = 'paperwork-flow-update';
+const PAPERWORK_FLOW_DELETE_ZAMBDA_ID = 'paperwork-flow-delete';
+const SEND_PATIENT_FORM = 'send-patient-form';
+const GET_PATIENT_FORM_RESPONSES = 'get-patient-form-responses';
+const FILE_INBOUND_FAX_ZAMBDA_ID = 'file-inbound-fax';
+const DELETE_INBOUND_FAX_ZAMBDA_ID = 'delete-inbound-fax';
 
 export const getUser = async (token: string): Promise<User> => {
-  const oystehr = new Oystehr({
-    accessToken: token,
-    projectApiUrl: import.meta.env.VITE_APP_PROJECT_API_URL,
-  });
+  const oystehr = createClinicalOystehrClient(token);
   return oystehr.user.me();
 };
 
@@ -426,6 +729,130 @@ export const getAppointments = async (
 
     const response = await oystehr.zambda.execute({
       id: GET_APPOINTMENTS_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const startAdHocReportGeneration = async (
+  oystehr: Oystehr,
+  parameters: GenerateAdHocReportInput
+): Promise<StartAdHocReportResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: GENERATE_ADHOC_REPORT_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const getAdHocReportGenerationStatus = async (
+  oystehr: Oystehr,
+  taskId: string
+): Promise<AdHocGenerationStatus> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: GENERATE_ADHOC_REPORT_ZAMBDA_ID,
+      taskId,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const inferAdHocReportLayers = async (
+  oystehr: Oystehr,
+  parameters: InferAdHocLayersInput
+): Promise<InferAdHocLayersOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: INFER_ADHOC_REPORT_LAYERS_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const startAdHocReport = async (
+  oystehr: Oystehr,
+  parameters: StartAdHocReportInput,
+  zambdaId: string = ADHOC_REPORT_ZAMBDA_ID
+): Promise<StartAdHocReportResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: zambdaId,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const getAdHocReportStatus = async (
+  oystehr: Oystehr,
+  taskId: string,
+  zambdaId: string = ADHOC_REPORT_ZAMBDA_ID
+): Promise<AdHocReportStatus> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: zambdaId,
+      taskId,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const saveAdHocReport = async (
+  oystehr: Oystehr,
+  parameters: SaveAdHocReportInput
+): Promise<SaveAdHocReportOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: SAVE_ADHOC_REPORT_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const listAdHocReports = async (oystehr: Oystehr): Promise<ListAdHocReportsOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: LIST_ADHOC_REPORTS_ZAMBDA_ID });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const deleteAdHocReport = async (
+  oystehr: Oystehr,
+  parameters: DeleteAdHocReportInput
+): Promise<DeleteAdHocReportOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: DELETE_ADHOC_REPORT_ZAMBDA_ID,
       ...parameters,
     });
     return chooseJson(response);
@@ -613,6 +1040,38 @@ export const createAppointment = async (
   }
 };
 
+export const checkDuplicatePatients = async (
+  oystehr: Oystehr,
+  parameters: CheckDuplicatePatientsInput
+): Promise<CheckDuplicatePatientsResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: CHECK_DUPLICATE_PATIENTS_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const createPatient = async (
+  oystehr: Oystehr,
+  parameters: CreatePatientInput
+): Promise<CreatePatientResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: CREATE_PATIENT_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
 export const saveFollowup = async (
   oystehr: Oystehr,
   parameters: SaveFollowupEncounterZambdaInput
@@ -630,6 +1089,38 @@ export const saveFollowup = async (
   } catch (error: unknown) {
     console.log(error);
     throw new Error(JSON.stringify(error));
+  }
+};
+
+export const saveFreeFormEncounter = async (
+  oystehr: Oystehr,
+  parameters: SaveFreeFormEncounterInput
+): Promise<SaveFreeFormEncounterOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'save-free-form-encounter',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const deleteFreeFormEncounter = async (
+  oystehr: Oystehr,
+  parameters: DeleteFreeFormEncounterInput
+): Promise<DeleteFreeFormEncounterOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'delete-free-form-encounter',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
   }
 };
 
@@ -816,6 +1307,51 @@ export const userActivation = async (
   }
 };
 
+export const getChatData = async (oystehr: Oystehr, parameters: GetChatDataInput): Promise<GetChatDataResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'get-chat-data',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const sendChatMessage = async (
+  oystehr: Oystehr,
+  parameters: SendChatMessageInput
+): Promise<SendChatMessageResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'send-chat-message',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const markChatMessagesRead = async (
+  oystehr: Oystehr,
+  parameters: MarkChatMessagesReadInput
+): Promise<MarkChatMessagesReadResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'mark-chat-messages-read',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const getConversation = async (
   oystehr: Oystehr,
   parameters: GetConversationInput
@@ -830,6 +1366,56 @@ export const getConversation = async (
       ...parameters,
     });
     return chooseJson(response);
+  } catch (error: unknown) {
+    throw new Error(JSON.stringify(error));
+  }
+};
+
+export const getEmployeeChats = async (oystehr: Oystehr): Promise<GetEmployeeChatsResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: GET_EMPLOYEE_CHATS_ZAMBDA_ID });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw new Error(JSON.stringify(error));
+  }
+};
+
+export const openEmployeeChat = async (
+  oystehr: Oystehr,
+  parameters: OpenEmployeeChatInput
+): Promise<OpenEmployeeChatResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: OPEN_EMPLOYEE_CHAT_ZAMBDA_ID, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw new Error(JSON.stringify(error));
+  }
+};
+
+export const getSupportChat = async (oystehr: Oystehr, taskId: string): Promise<GetSupportChatResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: GET_SUPPORT_CHAT_ZAMBDA_ID, taskId });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw new Error(JSON.stringify(error));
+  }
+};
+
+export const replySupportChat = async (
+  oystehr: Oystehr,
+  parameters: ReplySupportChatInput
+): Promise<GetSupportChatResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: REPLY_SUPPORT_CHAT_ZAMBDA_ID, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw new Error(JSON.stringify(error));
+  }
+};
+
+export const markSupportChatRead = async (oystehr: Oystehr, parameters: MarkSupportChatReadInput): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({ id: MARK_SUPPORT_CHAT_READ_ZAMBDA_ID, ...parameters });
   } catch (error: unknown) {
     throw new Error(JSON.stringify(error));
   }
@@ -875,7 +1461,7 @@ export const cancelAppointment = async (
   }
 };
 
-export const getEmployees = async (oystehr: Oystehr, options?: { lite?: boolean }): Promise<GetEmployeesResponse> => {
+export const getEmployees = async (oystehr: Oystehr): Promise<GetEmployeesResponse> => {
   try {
     if (GET_EMPLOYEES_ZAMBDA_ID == null) {
       throw new Error('get employees environment variable could not be loaded');
@@ -883,7 +1469,6 @@ export const getEmployees = async (oystehr: Oystehr, options?: { lite?: boolean 
 
     const response = await oystehr.zambda.execute({
       id: GET_EMPLOYEES_ZAMBDA_ID,
-      ...(options?.lite ? { lite: true } : {}),
     });
     return chooseJson(response);
   } catch (error: unknown) {
@@ -910,6 +1495,11 @@ export const listScheduleOwners = async (
     console.log(error);
     throw error;
   }
+};
+
+export const listProviderGroups = async (oystehr: Oystehr): Promise<ListProviderGroupsResponse> => {
+  const response = await oystehr.zambda.execute({ id: LIST_PROVIDER_GROUPS_ZAMBDA_ID });
+  return chooseJson(response);
 };
 
 export const getSchedule = async (params: GetScheduleParams, oystehr: Oystehr): Promise<ScheduleDTO> => {
@@ -959,6 +1549,96 @@ export const createSchedule = async (params: CreateScheduleParams, oystehr: Oyst
   }
 };
 
+// ── Pure Location CRUD (keyed by Location id, decoupled from Schedule) ──
+
+export const createLocation = async (params: CreateLocationParams, oystehr: Oystehr): Promise<Location> => {
+  const response = await oystehr.zambda.execute({ id: CREATE_LOCATION_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const getLocation = async (params: GetLocationParams, oystehr: Oystehr): Promise<GetLocationResponse> => {
+  const response = await oystehr.zambda.execute({ id: GET_LOCATION_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const listActiveLocations = async (
+  oystehr: Oystehr,
+  parameters: ListActiveLocationsInput = {}
+): Promise<ListActiveLocationsOutput> => {
+  const response = await oystehr.zambda.execute({ id: LIST_ACTIVE_LOCATIONS_ZAMBDA_ID, ...parameters });
+  return chooseJson(response);
+};
+
+/**
+ * The signed-in practitioner's notification bell. Takes no parameters — the recipient is the caller's
+ * token, which is also what scopes the read.
+ */
+export const getProviderNotifications = async (oystehr: Oystehr): Promise<GetProviderNotificationsOutput> => {
+  const response = await oystehr.zambda.execute({ id: GET_PROVIDER_NOTIFICATIONS_ZAMBDA_ID });
+  return chooseJson(response);
+};
+
+export const markProviderNotificationsRead = async (
+  params: MarkProviderNotificationsReadInput,
+  oystehr: Oystehr
+): Promise<MarkProviderNotificationsReadOutput> => {
+  const response = await oystehr.zambda.execute({ id: MARK_PROVIDER_NOTIFICATIONS_READ_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const updateProviderNotificationSettings = async (
+  params: UpdateProviderNotificationSettingsInput,
+  oystehr: Oystehr
+): Promise<UpdateProviderNotificationSettingsOutput> => {
+  const response = await oystehr.zambda.execute({ id: UPDATE_PROVIDER_NOTIFICATION_SETTINGS_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const updateLocation = async (params: UpdateLocationParams, oystehr: Oystehr): Promise<Location> => {
+  const response = await oystehr.zambda.execute({ id: UPDATE_LOCATION_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const toggleLocationActive = async (
+  params: ToggleLocationActiveParams,
+  oystehr: Oystehr
+): Promise<{ id: string; status: string }> => {
+  const response = await oystehr.zambda.execute({ id: TOGGLE_LOCATION_ACTIVE_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const deleteLocation = async (
+  params: DeleteLocationParams,
+  oystehr: Oystehr
+): Promise<DeleteLocationResponse> => {
+  const response = await oystehr.zambda.execute({ id: DELETE_LOCATION_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const toggleGroupActive = async (
+  params: ToggleGroupActiveParams,
+  oystehr: Oystehr
+): Promise<{ id: string; active: boolean }> => {
+  const response = await oystehr.zambda.execute({ id: TOGGLE_GROUP_ACTIVE_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const toggleScheduleActive = async (
+  params: ToggleScheduleActiveParams,
+  oystehr: Oystehr
+): Promise<{ id: string; active: boolean }> => {
+  const response = await oystehr.zambda.execute({ id: TOGGLE_SCHEDULE_ACTIVE_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
+export const createProviderGroup = async (
+  params: CreateProviderGroupParams,
+  oystehr: Oystehr
+): Promise<HealthcareService> => {
+  const response = await oystehr.zambda.execute({ id: ADMIN_CREATE_GROUP_ZAMBDA_ID, ...params });
+  return chooseJson(response);
+};
+
 export type UploadPatientProfilePhotoParameters = Omit<UploadPatientProfilePhotoInput, 'action'> & {
   patientPhotoFile: File;
 };
@@ -982,7 +1662,6 @@ export const uploadPatientProfilePhoto = async (
 
     const { presignedImageUrl } = chooseJson(urlSigningResponse);
 
-    // Upload the file to S3
     const uploadResponse = await fetch(presignedImageUrl, {
       method: 'PUT',
       headers: {
@@ -1160,11 +1839,43 @@ export const radiologyLaunchViewer = async (
 
 export const savePreliminaryReport = async (
   oystehr: Oystehr,
-  parameters: SavePreliminaryReportZambdaInput
-): Promise<SavePreliminaryReportZambdaOutput> => {
+  parameters: SavePreliminaryRadiologyReportZambdaInput
+): Promise<SaveRadiologyReportZambdaOutput> => {
   try {
     const response = await oystehr.zambda.execute({
       id: 'radiology-save-preliminary-report',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const saveFinalReport = async (
+  oystehr: Oystehr,
+  parameters: SaveRadiologyReportZambdaInput
+): Promise<SaveRadiologyReportZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-save-final-report',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const updateRadiologyReport = async (
+  oystehr: Oystehr,
+  parameters: UpdateRadiologyReportZambdaInput
+): Promise<UpdateRadiologyReportZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-update-report',
       ...parameters,
     });
     return chooseJson(response);
@@ -1181,6 +1892,102 @@ export const sendForFinalRead = async (
   try {
     const response = await oystehr.zambda.execute({
       id: 'radiology-send-for-final-read',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const updateRadiologyOrder = async (
+  oystehr: Oystehr,
+  parameters: UpdateRadiologyOrderZambdaInput
+): Promise<UpdateRadiologyOrderZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-update-order',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const getRadiologyOrderPdf = async (
+  oystehr: Oystehr,
+  parameters: GetRadiologyOrderPdfZambdaInput
+): Promise<GetRadiologyOrderPdfZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-get-order-pdf',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const sendRadiologyOrderFax = async (
+  oystehr: Oystehr,
+  parameters: SendRadiologyOrderFaxZambdaInput
+): Promise<SendRadiologyOrderFaxZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-send-fax',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const listRadiologyResults = async (
+  oystehr: Oystehr,
+  parameters: ListRadiologyResultsZambdaInput
+): Promise<ListRadiologyResultsZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-list-results',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const deleteRadiologyResult = async (
+  oystehr: Oystehr,
+  parameters: DeleteRadiologyResultZambdaInput
+): Promise<DeleteRadiologyResultZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-delete-result',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const uploadRadiologyResult = async (
+  oystehr: Oystehr,
+  parameters: UploadRadiologyResultZambdaInput
+): Promise<UploadRadiologyResultZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'radiology-upload-result',
       ...parameters,
     });
     return chooseJson(response);
@@ -1329,7 +2136,7 @@ export const deleteInHouseLabOrder = async (
 
 export const createInHouseMedication = async (
   oystehr: Oystehr,
-  parameters: CreateInHouseMedicationInput
+  parameters: CreateInHouseMedicationInput | CreateCatalogVaccineInput
 ): Promise<Medication> => {
   try {
     if (CREATE_IN_HOUSE_MEDICATION == null) {
@@ -1342,7 +2149,7 @@ export const createInHouseMedication = async (
     return chooseJson(response);
   } catch (error: unknown) {
     console.log(error);
-    throw error;
+    throw apiErrorToThrow(error);
   }
 };
 
@@ -1378,6 +2185,43 @@ export const getInHouseMedications = async (oystehr: Oystehr): Promise<Medicatio
     console.log(error);
     throw error;
   }
+};
+
+export const receiveMedicationShipment = async (
+  oystehr: Oystehr,
+  parameters: ReceiveMedicationShipmentInput
+): Promise<ReceiveMedicationShipmentResponse> => {
+  const response = await oystehr.zambda.execute({ id: RECEIVE_MEDICATION_SHIPMENT, ...parameters });
+  return chooseJson(response);
+};
+
+export const lookupNdc = async (oystehr: Oystehr, parameters: LookupNdcInput): Promise<LookupNdcResponse> => {
+  const response = await oystehr.zambda.execute({ id: LOOKUP_NDC, ...parameters });
+  return chooseJson(response);
+};
+
+export const getMedicationInventory = async (
+  oystehr: Oystehr,
+  parameters: GetMedicationInventoryInput
+): Promise<GetMedicationInventoryResponse> => {
+  const response = await oystehr.zambda.execute({ id: GET_MEDICATION_INVENTORY, ...parameters });
+  return chooseJson(response);
+};
+
+export const listMedicationInventory = async (
+  oystehr: Oystehr,
+  parameters: ListMedicationInventoryInput
+): Promise<ListMedicationInventoryResponse> => {
+  const response = await oystehr.zambda.execute({ id: LIST_MEDICATION_INVENTORY, ...parameters });
+  return chooseJson(response);
+};
+
+export const adjustMedicationInventory = async (
+  oystehr: Oystehr,
+  parameters: AdjustMedicationInventoryInput
+): Promise<AdjustMedicationInventoryResponse> => {
+  const response = await oystehr.zambda.execute({ id: ADJUST_MEDICATION_INVENTORY, ...parameters });
+  return chooseJson(response);
 };
 
 export const getEmCodes = async (oystehr: Oystehr): Promise<EmCodeOutput> => {
@@ -1469,6 +2313,31 @@ export const updateNursingOrder = async (oystehr: Oystehr, parameters: UpdateNur
   }
 };
 
+const executeDmeZambda = async <T>(oystehr: Oystehr, id: string, parameters: object): Promise<T> => {
+  try {
+    const response = await oystehr.zambda.execute({ id, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const createDmeOrder = (oystehr: Oystehr, parameters: CreateDmeOrderInput): Promise<CreateDmeOrderResponse> =>
+  executeDmeZambda(oystehr, CREATE_DME_ORDER_ZAMBDA_ID, parameters);
+
+export const getDmeOrders = (oystehr: Oystehr, parameters: GetDmeOrdersInput): Promise<GetDmeOrdersResponse> =>
+  executeDmeZambda(oystehr, GET_DME_ORDERS_ZAMBDA_ID, parameters);
+
+export const updateDmeOrder = (oystehr: Oystehr, parameters: UpdateDmeOrderInput): Promise<UpdateDmeOrderResponse> =>
+  executeDmeZambda(oystehr, UPDATE_DME_ORDER_ZAMBDA_ID, parameters);
+
+export const getDmeOrderPdf = (oystehr: Oystehr, parameters: GetDmeOrderPdfInput): Promise<GetDmeOrderPdfResponse> =>
+  executeDmeZambda(oystehr, GET_DME_ORDER_PDF_ZAMBDA_ID, parameters);
+
+export const sendDmeOrderFax = (oystehr: Oystehr, parameters: SendDmeOrderFaxInput): Promise<SendDmeOrderFaxResponse> =>
+  executeDmeZambda(oystehr, SEND_DME_ORDER_FAX_ZAMBDA_ID, parameters);
+
 export const createDischargeSummary = async (
   oystehr: Oystehr,
   parameters: CreateDischargeSummaryInput
@@ -1476,6 +2345,38 @@ export const createDischargeSummary = async (
   try {
     const response = await oystehr.zambda.execute({
       id: CREATE_DISCHARGE_SUMMARY,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const makePatientInstructionsPdf = async (
+  oystehr: Oystehr,
+  parameters: PrintablePdfZambdaInput
+): Promise<PrintablePdfZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: MAKE_PATIENT_INSTRUCTIONS_PDF,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const makeProgressNotePdf = async (
+  oystehr: Oystehr,
+  parameters: PrintablePdfZambdaInput
+): Promise<PrintablePdfZambdaOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: MAKE_PROGRESS_NOTE_PDF,
       ...parameters,
     });
     return chooseJson(response);
@@ -1508,22 +2409,6 @@ export const getOrCreateVisitDetailsPdf = async (
   try {
     const response = await oystehr.zambda.execute({
       id: VISIT_DETAILS_TO_PDF_ZAMBDA_ID,
-      ...parameters,
-    });
-    return chooseJson(response);
-  } catch (error: unknown) {
-    console.log(error);
-    throw error;
-  }
-};
-
-export const icd10Search = async (
-  oystehr: Oystehr,
-  parameters: Icd10SearchRequestParams
-): Promise<Icd10SearchResponse> => {
-  try {
-    const response = await oystehr.zambda.execute({
-      id: 'icd-10-search',
       ...parameters,
     });
     return chooseJson(response);
@@ -1581,6 +2466,57 @@ export const deletePatientDocument = async (
   }
 };
 
+const GET_PATIENT_MEDICAL_RECORD_ZAMBDA_ID = 'get-patient-medical-record';
+
+export const startMedicalRecordExport = async (
+  oystehr: Oystehr,
+  parameters: StartMedicalRecordExportInput
+): Promise<GetPatientMedicalRecordOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: GET_PATIENT_MEDICAL_RECORD_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getMedicalRecordExportStatus = async (
+  oystehr: Oystehr,
+  parameters: GetMedicalRecordExportStatusInput
+): Promise<GetPatientMedicalRecordOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: GET_PATIENT_MEDICAL_RECORD_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getMedicalRecordDateSpan = async (
+  oystehr: Oystehr,
+  parameters: Omit<GetMedicalRecordDateSpanInput, 'dateSpan'>
+): Promise<MedicalRecordDateSpan> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: GET_PATIENT_MEDICAL_RECORD_ZAMBDA_ID,
+      ...parameters,
+      dateSpan: true,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const uploadPatientConditionPhoto = async (
   oystehr: Oystehr,
   parameters: UploadPatientConditionPhotoInput
@@ -1588,6 +2524,22 @@ export const uploadPatientConditionPhoto = async (
   try {
     const response = await oystehr.zambda.execute({
       id: 'upload-patient-condition-photo',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const uploadDotVisionDocument = async (
+  oystehr: Oystehr,
+  parameters: UploadDotVisionDocumentInput
+): Promise<UploadDotVisionDocumentOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'upload-dot-vision-document',
       ...parameters,
     });
     return chooseJson(response);
@@ -1615,7 +2567,7 @@ export const pendingSupervisorApproval = async (
 
 export const unlockAppointment = async (
   oystehr: Oystehr,
-  parameters: { appointmentId: string }
+  parameters: { appointmentId?: string; encounterId?: string }
 ): Promise<{ message: string }> => {
   try {
     if (UNLOCK_APPOINTMENT_ZAMBDA_ID == null) {
@@ -1699,6 +2651,42 @@ export const getVisitFaxHistory = async (
   }
 };
 
+export const getActionLogs = async (oystehr: Oystehr, parameters: GetActionLogsInput): Promise<GetActionLogsOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'get-action-logs',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const retryActionLog = async (
+  oystehr: Oystehr,
+  parameters: RetryActionLogInput
+): Promise<RetryActionLogOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'retry-action-log', ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const revokeActionLog = async (
+  oystehr: Oystehr,
+  parameters: RevokeActionLogInput
+): Promise<RevokeActionLogOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'revoke-action-log', ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const updatePatientVisitDetails = async (
   oystehr: Oystehr,
   parameters: UpdateVisitDetailsInput
@@ -1714,12 +2702,60 @@ export const updatePatientVisitDetails = async (
   }
 };
 
-export const updateVisitFiles = async (oystehr: Oystehr, parameters: UpdateVisitFilesInput): Promise<void> => {
+export const convertVisitToFollowUp = async (
+  oystehr: Oystehr,
+  parameters: ConvertVisitToFollowUpInput
+): Promise<ConvertVisitToFollowUpResponse> => {
   try {
-    await oystehr.zambda.execute({
+    const response = await oystehr.zambda.execute({
+      id: 'convert-visit-to-follow-up',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const updateVisitFiles = async (
+  oystehr: Oystehr,
+  parameters: UpdateVisitFilesInput
+): Promise<UpdateVisitFilesOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
       id: 'update-visit-files',
       ...parameters,
     });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const extractInsuranceCard = async (
+  oystehr: Oystehr,
+  parameters: ExtractCardInput
+): Promise<ExtractCardResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'extract-insurance-card',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const extractPhotoId = async (oystehr: Oystehr, parameters: ExtractCardInput): Promise<ExtractCardResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'extract-photo-id',
+      ...parameters,
+    });
+    return chooseJson(response);
   } catch (error: unknown) {
     console.log(error);
     throw error;
@@ -1738,6 +2774,30 @@ export const deleteVisitFiles = async (oystehr: Oystehr, parameters: DeleteVisit
   }
 };
 
+export const updateVisitForm = async (oystehr: Oystehr, parameters: UpdateVisitFormInput): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({
+      id: 'update-visit-form',
+      ...parameters,
+    });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const deleteVisitForm = async (oystehr: Oystehr, parameters: DeleteVisitFormInput): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({
+      id: 'delete-visit-form',
+      ...parameters,
+    });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const bulkUpdateInsuranceStatus = async (
   oystehr: Oystehr,
   parameters: BulkUpdateInsuranceStatusInput
@@ -1748,6 +2808,25 @@ export const bulkUpdateInsuranceStatus = async (
     }
     const response = await oystehr.zambda.execute({
       id: BULK_UPDATE_INSURANCE_STATUS_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const rotateCardImage = async (
+  oystehr: Oystehr,
+  parameters: RotateCardImageInput
+): Promise<RotateCardImageResponse> => {
+  try {
+    if (ROTATE_CARD_IMAGE_ZAMBDA_ID == null) {
+      throw new Error('rotate insurance card image zambda environment variable could not be loaded');
+    }
+    const response = await oystehr.zambda.execute({
+      id: ROTATE_CARD_IMAGE_ZAMBDA_ID,
       ...parameters,
     });
     return chooseJson(response);
@@ -1796,8 +2875,6 @@ export const createZ3Object = async (input: CreateZ3ObjectParams, oystehr: Oyste
       oystehr
     );
 
-    // const presignedURLResponse = await presignedURLRequest.json();
-    // Upload the file to S3
     const uploadResponse = await fetch(presignedURLRequest.presignedURL, {
       method: 'PUT',
       headers: {
@@ -2062,6 +3139,90 @@ export const getSupportDialog = async (oystehr: Oystehr): Promise<GetSupportDial
   }
 };
 
+export const getProgressNoteConfig = async (
+  oystehr: Oystehr,
+  parameters?: GetProgressNoteConfigInput
+): Promise<GetProgressNoteConfigOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'get-progress-note-config',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const adminUpdateProgressNoteConfig = async (
+  oystehr: Oystehr,
+  parameters: UpdateProgressNoteConfigInput
+): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({
+      id: 'admin-update-progress-note-config',
+      ...parameters,
+    });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getEligibilityConfig = async (oystehr: Oystehr): Promise<GetEligibilityConfigOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-eligibility-config' });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const adminUpdateEligibilityConfig = async (
+  oystehr: Oystehr,
+  parameters: UpdateEligibilityConfigInput
+): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({ id: 'admin-update-eligibility-config', ...parameters });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getVitalsAlertConfig = async (
+  oystehr: Oystehr,
+  parameters?: GetVitalsAlertConfigInput
+): Promise<GetVitalsAlertConfigOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'get-vitals-alert-config',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const adminUpdateVitalsAlertConfig = async (
+  oystehr: Oystehr,
+  parameters: UpdateVitalsAlertConfigInput
+): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({
+      id: 'admin-update-vitals-alert-config',
+      ...parameters,
+    });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
 export const getPublicLocationSupportPhones = async (oystehr: Oystehr): Promise<GetLocationSupportPhonesOutput> => {
   try {
     const response = await oystehr.zambda.executePublic({ id: GET_PUBLIC_LOCATION_SUPPORT_PHONES_ZAMBDA_ID });
@@ -2079,21 +3240,6 @@ export const adminUpdateSupportDialog = async (
   try {
     await oystehr.zambda.execute({
       id: ADMIN_UPDATE_SUPPORT_DIALOG_ZAMBDA_ID,
-      ...parameters,
-    });
-  } catch (error: unknown) {
-    console.log(error);
-    throw apiErrorToThrow(error);
-  }
-};
-
-export const adminUpdateLocationSupportPhones = async (
-  oystehr: Oystehr,
-  parameters: AdminUpdateLocationSupportPhonesInput
-): Promise<void> => {
-  try {
-    await oystehr.zambda.execute({
-      id: ADMIN_UPDATE_LOCATION_SUPPORT_PHONES_ZAMBDA_ID,
       ...parameters,
     });
   } catch (error: unknown) {
@@ -2122,36 +3268,6 @@ export const generateLabelXml = async (
 };
 
 // ── Legacy Records ─────────────────────────────────────────────────────────────
-
-export interface SearchLegacyRecordsInput {
-  lastName: string;
-  firstName?: string;
-  dateOfBirth?: string;
-  page?: number;
-  pageSize?: number;
-  maxFilesPerRecord?: number;
-}
-
-export interface LegacyFile {
-  key: string;
-  fileName: string;
-  fileType: 'medical-summary' | 'progress-note' | 'other';
-  presignedUrl: string;
-}
-
-export interface LegacyPatientRecord {
-  patientFolder: string;
-  patientId: string;
-  displayName: string;
-  files: LegacyFile[];
-}
-
-export interface SearchLegacyRecordsOutput {
-  results: LegacyPatientRecord[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
 
 export const searchLegacyRecords = async (
   oystehr: Oystehr,
@@ -2185,6 +3301,52 @@ export const createTemplate = async (
   }
 };
 
+export const getDmeQuickPicks = async (oystehr: Oystehr): Promise<GetDmeQuickPicksResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: ADMIN_GET_QUICK_PICKS_ZAMBDA_ID, category: 'dme-quick-pick' });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const createDmeQuickPick = async (
+  oystehr: Oystehr,
+  parameters: CreateDmeQuickPickInput
+): Promise<CreateDmeQuickPickResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: ADMIN_CREATE_QUICK_PICK_ZAMBDA_ID,
+      category: 'dme-quick-pick',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
+export const updateDmeQuickPick = async (
+  oystehr: Oystehr,
+  quickPickId: string,
+  quickPick: Omit<DmeQuickPickData, 'id'>
+): Promise<UpdateDmeQuickPickResponse> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: ADMIN_UPDATE_QUICK_PICK_ZAMBDA_ID,
+      category: 'dme-quick-pick',
+      quickPickId,
+      quickPick,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
+
 export const getProcedureQuickPicks = async (oystehr: Oystehr): Promise<GetProcedureQuickPicksResponse> => {
   try {
     const response = await oystehr.zambda.execute({
@@ -2212,6 +3374,45 @@ export const createProcedureQuickPick = async (
   } catch (error: unknown) {
     console.log(error);
     throw error;
+  }
+};
+
+export interface FileInboundFaxInput {
+  taskId: string;
+  communicationId: string;
+  patientId: string;
+  /**
+   * A real folder `List` id, or the `synthetic:${internalName}` sentinel for a folder the patient
+   * has no List for yet. The zambda resolves (and lazily creates) the latter.
+   */
+  folderId: string;
+  internalName?: string;
+  documentName: string;
+  referralId?: string;
+  encounterId?: string;
+  reviewTaskAssignee?: { id: string; name: string };
+  // Note: the fax PDF url is intentionally not sent; the zambda reads the authoritative
+  // url from the verified inbound-fax Task's stored input.
+}
+
+export interface FileInboundFaxOutput {
+  documentRefId: string;
+  folderId: string;
+}
+
+export const fileInboundFax = async (
+  oystehr: Oystehr,
+  parameters: FileInboundFaxInput
+): Promise<FileInboundFaxOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: FILE_INBOUND_FAX_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
   }
 };
 
@@ -2815,6 +4016,282 @@ export const migrateExamData = async (
   }
 };
 
+// ── Practice Managed Questionnaires ──
+export async function practiceManagedQuestionnaireGet(
+  oystehr: Oystehr,
+  parameters: PracticeManagedQuestionnaireGetInput
+): Promise<PracticeManagedQuestionnaireGetOutput> {
+  try {
+    const response = await oystehr.zambda.execute({ id: MANAGED_QUESTIONNAIRE_GET_ZAMBDA_ID, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+}
+
+export async function practiceManagedQuestionnaireList(
+  oystehr: Oystehr
+): Promise<PracticeManagedQuestionnaireListOutput> {
+  try {
+    const response = await oystehr.zambda.execute({ id: MANAGED_QUESTIONNAIRE_LIST_ZAMBDA_ID });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+}
+
+export const practiceManagedQuestionnaireUpdate = async (
+  oystehr: Oystehr,
+  parameters: PracticeManagedQuestionnaireUpdateInput
+): Promise<PracticeManagedQuestionnaireUpdateOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: MANAGED_QUESTIONNAIRE_UPDATE_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const practiceManagedQuestionnaireCreate = async (
+  oystehr: Oystehr,
+  parameters: PracticeManagedQuestionnaireCreateInput
+): Promise<PracticeManagedQuestionnaireCreateOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: MANAGED_QUESTIONNAIRE_CREATE_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const practiceManagedQuestionnaireImportJson = async (
+  oystehr: Oystehr,
+  parameters: PracticeManagedQuestionnaireImportJsonInput
+): Promise<PracticeManagedQuestionnaireImportJsonOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: MANAGED_QUESTIONNAIRE_IMPORT_JSON_ZAMBDA_ID,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export async function listPaperworkFlows(oystehr: Oystehr): Promise<PaperworkFlowListOutput> {
+  try {
+    const response = await oystehr.zambda.execute({ id: PAPERWORK_FLOW_LIST_ZAMBDA_ID });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+}
+
+export const createPaperworkFlow = async (oystehr: Oystehr, parameters: PaperworkFlowCreateInput): Promise<void> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: PAPERWORK_FLOW_CREATE_ZAMBDA_ID, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const updatePaperworkFlow = async (oystehr: Oystehr, parameters: PaperworkFlowUpdateInput): Promise<void> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: PAPERWORK_FLOW_UPDATE_ZAMBDA_ID, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const deletePaperworkFlow = async (oystehr: Oystehr, parameters: PaperworkFlowDeleteInput): Promise<void> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: PAPERWORK_FLOW_DELETE_ZAMBDA_ID, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const sendPatientForm = async (
+  oystehr: Oystehr,
+  parameters: SendPatientFormInput
+): Promise<SendPatientFormOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: SEND_PATIENT_FORM,
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getPatientFormResponses = async (
+  oystehr: Oystehr,
+  parameters: GetPatientFormResponsesInput
+): Promise<GetPatientFormResponsesOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: GET_PATIENT_FORM_RESPONSES, ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+// ── Service Categories (FHIR-backed bookable appointment categories) ──
+
+export interface ServiceCategoryRuntimeConfig {
+  durationMinutes: number;
+  /**
+   * Interval between offered slot start times, in minutes. Independent of durationMinutes (a
+   * 60-min service may be offered every 30 min). Omitted → generator default (typically 15).
+   */
+  cadenceMinutes?: number;
+  serviceModes: Array<'in-person' | 'virtual'>;
+  /** Booking flows for this category — 'prebook' vs 'walk-in'. */
+  visitTypes: Array<'prebook' | 'walk-in'>;
+  reasonsForVisit?: Array<{ label: string; value: string }>;
+}
+
+export interface ServiceCategory {
+  id?: string;
+  name: string;
+  code: string;
+  /** Short abbreviation (2-3 chars) shown on the Tracking Board and patient visit lists — e.g. 'UC', 'WC'. */
+  abbreviation?: string;
+  active: boolean;
+  config: ServiceCategoryRuntimeConfig;
+}
+
+export const listServiceCategories = async (oystehr: Oystehr): Promise<{ serviceCategories: ServiceCategory[] }> => {
+  const response = await oystehr.zambda.execute({ id: ADMIN_LIST_SERVICE_CATEGORIES_ZAMBDA_ID });
+  return chooseJson(response);
+};
+
+export const createServiceCategory = async (
+  oystehr: Oystehr,
+  serviceCategory: ServiceCategory
+): Promise<{ serviceCategory: ServiceCategory }> => {
+  const response = await oystehr.zambda.execute({
+    id: ADMIN_CREATE_SERVICE_CATEGORY_ZAMBDA_ID,
+    serviceCategory,
+  } as any);
+  return chooseJson(response);
+};
+
+export const updateServiceCategory = async (
+  oystehr: Oystehr,
+  serviceCategory: ServiceCategory
+): Promise<{ serviceCategory: ServiceCategory }> => {
+  const response = await oystehr.zambda.execute({
+    id: ADMIN_UPDATE_SERVICE_CATEGORY_ZAMBDA_ID,
+    serviceCategory,
+  } as any);
+  return chooseJson(response);
+};
+
+export const deleteServiceCategory = async (
+  oystehr: Oystehr,
+  serviceCategoryId: string
+): Promise<{ message: string }> => {
+  const response = await oystehr.zambda.execute({
+    id: ADMIN_DELETE_SERVICE_CATEGORY_ZAMBDA_ID,
+    serviceCategoryId,
+  } as any);
+  return chooseJson(response);
+};
+
+export const createPractitionerRole = async (
+  oystehr: Oystehr,
+  input: {
+    practitionerId: string;
+    locationId: string;
+    categoryHealthcareServiceIds: string[];
+    timezone: string;
+    /** Optional admin-set display name for the new schedule. */
+    displayName?: string;
+    /** Whether the role offers every service category in the system. Defaults to false. */
+    allCategories?: boolean;
+  }
+): Promise<{ role: PractitionerRole; schedule: Schedule }> => {
+  const response = await oystehr.zambda.execute({
+    id: ADMIN_CREATE_PRACTITIONER_ROLE_ZAMBDA_ID,
+    ...input,
+  } as any);
+  return chooseJson(response);
+};
+
+export const updatePractitionerRole = async (
+  oystehr: Oystehr,
+  input: {
+    roleId: string;
+    categoryHealthcareServiceIds?: string[];
+    locationId?: string;
+    /** Optional admin-set display name. Empty string clears the override. */
+    displayName?: string;
+    /** Whether the role offers every service category. Omit to leave untouched. */
+    allCategories?: boolean;
+  }
+): Promise<{ role: PractitionerRole }> => {
+  const response = await oystehr.zambda.execute({
+    id: ADMIN_UPDATE_PRACTITIONER_ROLE_ZAMBDA_ID,
+    ...input,
+  } as any);
+  return chooseJson(response);
+};
+
+export const setPractitionerRoleActive = async (
+  oystehr: Oystehr,
+  input: { roleId: string; active: boolean }
+): Promise<{ active: boolean }> => {
+  const response = await oystehr.zambda.execute({
+    id: ADMIN_SET_PRACTITIONER_ROLE_ACTIVE_ZAMBDA_ID,
+    ...input,
+  } as any);
+  return chooseJson(response);
+};
+
+export const updateGroup = async (
+  oystehr: Oystehr,
+  input: {
+    groupId: string;
+    name?: string;
+    /** Empty string clears the slug identifier entirely. */
+    slug?: string;
+    locationIds?: string[];
+    supportedCategoryHsIds?: string[];
+    assignmentMode?: 'anonymous' | 'provider';
+    allLocations?: boolean;
+  }
+): Promise<{ group: HealthcareService }> => {
+  const response = await oystehr.zambda.execute({
+    id: ADMIN_UPDATE_GROUP_ZAMBDA_ID,
+    ...input,
+  } as any);
+  return chooseJson(response);
+};
+
 export const removeQuickPick = async (oystehr: Oystehr, quickPickId: string): Promise<QuickPickRemoveResponse> => {
   try {
     const response = await oystehr.zambda.execute({
@@ -2827,3 +4304,95 @@ export const removeQuickPick = async (oystehr: Oystehr, quickPickId: string): Pr
     throw error;
   }
 };
+
+export interface DeleteInboundFaxInput {
+  taskId: string;
+  communicationId: string;
+  // Note: the fax PDF url is intentionally not sent; the zambda reads the authoritative
+  // url from the verified inbound-fax Task's stored input.
+}
+
+export const deleteInboundFax = async (oystehr: Oystehr, parameters: DeleteInboundFaxInput): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({
+      id: DELETE_INBOUND_FAX_ZAMBDA_ID,
+      ...parameters,
+    });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getNotes = async (oystehr: Oystehr, parameters: GetNotesInput): Promise<GetNotesOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-patient-notes', ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getPatientNotesCount = async (
+  oystehr: Oystehr,
+  parameters: { patientId: string }
+): Promise<GetPatientNotesCountOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-patient-notes-count', ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const createNote = async (oystehr: Oystehr, parameters: CreateNoteInput): Promise<SaveNoteOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'create-patient-note', ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const updateNote = async (oystehr: Oystehr, parameters: UpdateNoteInput): Promise<SaveNoteOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'update-patient-note', ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const deleteNote = async (oystehr: Oystehr, parameters: DeleteNoteInput): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({ id: 'delete-patient-note', ...parameters });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const markTaskNotesRead = async (oystehr: Oystehr, parameters: MarkTaskNotesReadInput): Promise<void> => {
+  try {
+    await oystehr.zambda.execute({ id: 'mark-task-notes-read', ...parameters });
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+export const getFlowsheet = async (oystehr: Oystehr, parameters: GetFlowsheetInput): Promise<GetFlowsheetOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({ id: 'get-flowsheet', ...parameters });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw apiErrorToThrow(error);
+  }
+};
+
+// Re-export for convenience in callers that import from this module

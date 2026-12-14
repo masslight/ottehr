@@ -8,26 +8,17 @@ import {
   ValueSet,
 } from 'fhir/r4b';
 import { evaluate } from 'fhirpath';
+import { CPTCodeDTO, DiagnosisDTO } from '../../types/api/chart-data/chart-data.types';
 import {
-  CODE_SYSTEM_CPT,
-  CODE_SYSTEM_CPT_MODIFIER,
-  CodeableConceptDataEntryComponent,
-  CPTCodeDTO,
-  DataEntryComponent,
-  DataEntryComponentType,
-  DataEntryTestItem,
-  DiagnosisDTO,
-  EXTENSION_URL_CPT_MODIFIER,
+  IN_HOUSE_DEVICE_PARTICIPANT_CODING,
   IN_HOUSE_LAB_DISPLAY_TYPES,
   IN_HOUSE_LAB_OD_NULL_OPTION_SYSTEM,
   IN_HOUSE_OBS_DEF_ID_SYSTEM,
+  IN_HOUSE_TEST_CODE_SYSTEM,
   IN_HOUSE_UNIT_OF_MEASURE_SYSTEM,
-  LabComponentValueSetConfig,
   OBSERVATION_INTERPRETATION_SYSTEM,
-  ObservationCode,
   OD_DISPLAY_CONFIG,
   OD_VALUE_VALIDATION_CONFIG,
-  QuantityDataEntryComponent,
   REFLEX_ARTIFACT_DISPLAY,
   REFLEX_TEST_ALERT_URL,
   REFLEX_TEST_CONDITION_LANGUAGES,
@@ -39,10 +30,24 @@ import {
   REPEAT_TEST_CPT_CODE_MODIFIER,
   REPEAT_TEST_ORDER_DETAIL_TAG_CONFIG,
   REPEATABLE_TEXT_EXTENSION_CONFIG,
+} from '../../types/data/in-house/in-house.constants';
+import {
+  CodeableConceptDataEntryComponent,
+  DataEntryComponent,
+  DataEntryComponentType,
+  DataEntryTestItem,
+  LabComponentValueSetConfig,
+  ObservationCode,
+  QuantityDataEntryComponent,
+  QuantityRange,
   StringDataEntryComponent,
+  TEST_ITEM_METHOD_KEYS,
   TestComponentResult,
+  TestItemMethods,
+  TestItemMethodsKey,
   Validation,
-} from 'utils';
+} from '../../types/data/in-house/in-house.types';
+import { CODE_SYSTEM_CPT, CODE_SYSTEM_CPT_MODIFIER, EXTENSION_URL_CPT_MODIFIER } from '../rcm/constants';
 
 export const extractAbnormalValueSetValues = (
   obsDef: ObservationDefinition,
@@ -70,20 +75,15 @@ export const extractQuantityRange = (
   obsDef: ObservationDefinition
 ): {
   unit: string;
-  normalRange: {
-    low: number;
-    high: number;
-    unit: string;
-    precision?: number;
-  };
+  normalRange: QuantityRange;
 } => {
   const unit = obsDef.quantitativeDetails?.unit?.coding?.[0]?.code || '';
   const low = obsDef.qualifiedInterval?.[0]?.range?.low?.value;
   const high = obsDef.qualifiedInterval?.[0]?.range?.high?.value;
   const precision = obsDef.quantitativeDetails?.decimalPrecision;
 
-  if (low === undefined || high === undefined) {
-    throw Error('qualifiedInterval range is missing details'); // todo make this error better
+  if ((low === undefined) !== (high === undefined)) {
+    throw Error(`ObservationDefinition/${obsDef.id} reference range has only one of low and high`);
   }
 
   return {
@@ -96,6 +96,9 @@ export const extractQuantityRange = (
     },
   };
 };
+
+export const hasQuantityRange = (range: QuantityRange): range is QuantityRange & { low: number; high: number } =>
+  range.low !== undefined && range.high !== undefined;
 
 const extractDisplayType = (obsDef: ObservationDefinition, obsName: string): IN_HOUSE_LAB_DISPLAY_TYPES => {
   const ext = obsDef.extension;
@@ -253,7 +256,18 @@ const processObservationDefinition = (
 };
 
 export function quantityRangeFormat(quantity: QuantityDataEntryComponent): string {
-  return `${quantity.normalRange.low} - ${quantity.normalRange.high}`;
+  const range = quantity.normalRange;
+  return hasQuantityRange(range) ? `${range.low} - ${range.high}` : '';
+}
+
+export function categoricalRangeFormat(referenceRangeValues: LabComponentValueSetConfig[] | undefined): string {
+  return (
+    referenceRangeValues
+      ?.map((refRange) => {
+        return refRange.display.charAt(0).toUpperCase() + refRange.display.slice(1);
+      })
+      .join(', ') ?? ''
+  );
 }
 
 export const convertActivityDefinitionToDataEntryTestItem = (
@@ -266,20 +280,21 @@ export const convertActivityDefinitionToDataEntryTestItem = (
 
   const repeatable = !!activityDef?.extension?.find((ext) => ext.url === REPEATABLE_TEXT_EXTENSION_CONFIG.url);
 
-  const methods: {
-    manual?: { device: string };
-    analyzer?: { device: string };
-    machine?: { device: string };
-  } = {};
+  const methods: TestItemMethods = {};
+  const participantCodings = activityDef.participant?.[0]?.role?.coding ?? [];
 
-  activityDef.participant?.[0]?.role?.coding?.forEach((coding) => {
-    const methodType = coding.code || '';
-    const deviceName = coding.display || '';
-
-    if (methodType) {
-      methods[methodType as keyof typeof methods] = { device: deviceName };
+  participantCodings.forEach((coding) => {
+    const methodType = coding.code;
+    if (methodType && TEST_ITEM_METHOD_KEYS.includes(methodType as TestItemMethodsKey)) {
+      methods[methodType as TestItemMethodsKey] = { device: coding.display || '' };
     }
   });
+
+  const deviceName = participantCodings.find(
+    (coding) =>
+      coding.system === IN_HOUSE_DEVICE_PARTICIPANT_CODING.system &&
+      coding.code === IN_HOUSE_DEVICE_PARTICIPANT_CODING.code
+  )?.display;
 
   const containedResources = activityDef.contained || [];
 
@@ -315,7 +330,6 @@ export const convertActivityDefinitionToDataEntryTestItem = (
         containedResources as (ObservationDefinition | ValueSet)[],
         resultObs
       );
-      console.log('this is the componentInfo', componentInfo);
       if (componentInfo) {
         if (
           componentInfo.displayType === 'Select' ||
@@ -395,9 +409,11 @@ export const convertActivityDefinitionToDataEntryTestItem = (
     repeatable,
     orderMode,
     method: Object.keys(methods).join(' or '),
-    device: Object.values(methods)
-      .map((m) => m.device)
-      .join(' or '),
+    device:
+      deviceName ??
+      Object.values(methods)
+        .map((m) => m.device)
+        .join(' or '),
     cptCode: cptCodes,
     components: determineComponentsType(),
     reflexAlert,
@@ -493,10 +509,10 @@ const getResult = (
       entry = observation.valueString;
     }
   }
-  if (entry !== undefined && interpretationCode) {
+  if (entry !== undefined) {
     result = {
       entry,
-      interpretationCode,
+      ...(interpretationCode ? { interpretationCode } : {}),
     };
   }
   return result;
@@ -633,3 +649,6 @@ export const activityDefinitionIsReflexTest = (activityDefinition: ActivityDefin
 export const repeatTestErrorMessage = (testName: string): string => {
   return `You cannot run '${testName}' as repeat. No initial tests could be found for this encounter. Ask an admin if the version of the test you are trying to run has changed, or re-run the test not as repeat.`;
 };
+
+export const isInHouseLabServiceRequest = (resource: ServiceRequest): boolean =>
+  !!resource.code?.coding?.find((c) => c.system === IN_HOUSE_TEST_CODE_SYSTEM);

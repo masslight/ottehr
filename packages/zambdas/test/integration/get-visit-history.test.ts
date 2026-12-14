@@ -2,44 +2,38 @@ import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
 import { Appointment, Location, Patient, Schedule, Slot } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { appointmentTypeForAppointment } from 'utils/lib/fhir/appointments';
+import { SLOT_WALKIN_APPOINTMENT_TYPE_CODING, SlotServiceCategory, SLUG_SYSTEM } from 'utils/lib/fhir/constants';
+import { checkEncounterIsVirtual } from 'utils/lib/fhir/encounter';
+import { getSlugForBookableResource, isPostTelemedAppointment } from 'utils/lib/fhir/helpers';
+import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { VisitStatusLabel, VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
+import { GetPatientVisitListInput, PatientVisitListResponse } from 'utils/lib/types/api/patient-visit-history.types';
 import {
-  appointmentTypeForAppointment,
-  checkEncounterIsVirtual,
   CreateAppointmentInputParams,
   CreateAppointmentResponse,
-  GetPatientVisitListInput,
+} from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
+import { ScheduleOwnerFhirResource } from 'utils/lib/types/api/schedules';
+import { ServiceMode, Timezone } from 'utils/lib/types/common';
+import { TIMEZONES } from 'utils/lib/types/constants';
+import { PatientInfo } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
+import {
   getScheduleExtension,
   getSlotIsPostTelemed,
   getSlotIsWalkin,
-  getSlugForBookableResource,
   getTimezone,
-  isPostTelemedAppointment,
-  isTelemedAppointment,
-  PatientInfo,
-  PatientVisitListResponse,
-  ScheduleOwnerFhirResource,
-  ServiceMode,
-  SLOT_WALKIN_APPOINTMENT_TYPE_CODING,
-  SlotServiceCategory,
-  SLUG_SYSTEM,
-  Timezone,
-  TIMEZONES,
-  VisitStatusLabel,
-  VisitStatusWithoutUnknown,
-} from 'utils';
+} from 'utils/lib/utils/scheduleUtils';
 import { assert, inject } from 'vitest';
-import { getAuth0Token } from '../../src/shared';
+import { getAuth0Token } from '../../src/shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../src/shared/helpers';
 import { SECRETS } from '../data/secrets';
 import { ensureM2MPractitionerProfile } from '../helpers/configureTestM2MClient';
 import {
-  adjustHoursOfOperation,
-  changeAllCapacities,
+  buildSimpleScheduleExt,
   cleanupTestScheduleResources,
-  DEFAULT_SCHEDULE_JSON,
   makeTestPatient,
   persistSchedule,
   persistTestPatient,
-  startOfDayWithTimezone,
 } from '../helpers/testScheduleUtils';
 
 interface ValidateCreateAppointmentResponseInput {
@@ -158,18 +152,11 @@ describe('tests for getting the visit history for a patient', () => {
 
   const setUpInPersonResources = async (): Promise<SetUpOutput> => {
     expect(oystehr).toBeDefined();
-    const timeNow = startOfDayWithTimezone().plus({ hours: 8 });
-
-    let adjustedScheduleJSON = adjustHoursOfOperation(DEFAULT_SCHEDULE_JSON, [
-      {
-        dayOfWeek: timeNow.toLocaleString({ weekday: 'long' }).toLowerCase(),
-        open: 8,
-        close: 24,
-        workingDay: true,
-      },
-    ]);
-
-    adjustedScheduleJSON = changeAllCapacities(adjustedScheduleJSON, 1);
+    // 24/7 open with 4 bookings/hour (slot-length-invariant). Provides
+    // ample capacity for both past pre-booked slots (random times across
+    // the last 3 years) and walk-in slots (which start at DateTime.now()
+    // and need real capacity to pass the create-appointment guard).
+    const adjustedScheduleJSON = buildSimpleScheduleExt({ prebookSlots: 4 });
 
     const ownerLocation: Location = {
       resourceType: 'Location',
@@ -226,18 +213,9 @@ describe('tests for getting the visit history for a patient', () => {
   };
 
   const setUpVirtualResources = async (): Promise<SetUpOutput> => {
-    const timeNow = startOfDayWithTimezone().plus({ hours: 8 });
-
-    let adjustedScheduleJSON = adjustHoursOfOperation(DEFAULT_SCHEDULE_JSON, [
-      {
-        dayOfWeek: timeNow.toLocaleString({ weekday: 'long' }).toLowerCase(),
-        open: 8,
-        close: 18,
-        workingDay: true,
-      },
-    ]);
-
-    adjustedScheduleJSON = changeAllCapacities(adjustedScheduleJSON, 1);
+    // 24/7 open with 4 bookings/hour (slot-length-invariant). See the
+    // setUpInPersonResources comment above — same rationale.
+    const adjustedScheduleJSON = buildSimpleScheduleExt({ prebookSlots: 4 });
 
     const ownerLocation: Location = {
       resourceType: 'Location',
@@ -421,14 +399,9 @@ describe('tests for getting the visit history for a patient', () => {
       AUTH0_AUDIENCE: AUTH0_AUDIENCE,
     });
 
-    oystehr = new Oystehr({
-      accessToken: token,
-      fhirApiUrl: FHIR_API,
-      projectApiUrl: EXECUTE_ZAMBDA_URL,
-      services: {
-        zambdaApiUrl: EXECUTE_ZAMBDA_URL,
-      },
+    oystehr = createClinicalOystehrClient(token, SECRETS, {
       projectId: PROJECT_ID,
+      services: { fhirApiUrl: FHIR_API, projectApiUrl: EXECUTE_ZAMBDA_URL, zambdaApiUrl: EXECUTE_ZAMBDA_URL },
     });
     await ensureM2MPractitionerProfile(token);
     inPersonSchedule = await setUpInPersonResources();

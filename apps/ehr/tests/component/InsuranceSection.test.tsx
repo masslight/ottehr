@@ -1,10 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Coverage, Patient, QuestionnaireResponse, RelatedPerson } from 'fhir/r4b';
+import { DateTime } from 'luxon';
 import React, { type InputHTMLAttributes, type ReactNode, useState } from 'react';
 import { FormProvider, useForm, type UseFormReturn } from 'react-hook-form';
-import { CoverageWithPriority, OrderedCoveragesWithSubscribers, PATIENT_RECORD_CONFIG } from 'utils';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
+import { CoverageWithPriority, OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
+import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ============================================================================
@@ -13,14 +18,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Default to a plain <input> so most tests don't fight react-imask. One test
 // flips this back to the real component to exercise the ZIP unmask round-trip.
 let useRealInputMask = false;
-vi.mock('../../src/components/InputMask', async () => {
+vi.mock('ui-components/lib/components/InputMask', async () => {
   const React = await import('react');
-  const Real = await vi.importActual<typeof import('../../src/components/InputMask')>('../../src/components/InputMask');
+  const Real = await vi.importActual<typeof import('ui-components/lib/components/InputMask')>(
+    'ui-components/lib/components/InputMask'
+  );
   return {
-    default: React.forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { unmask?: boolean }>(
+    ...Real,
+    InputMask: React.forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { unmask?: boolean }>(
       ({ onChange, value, unmask: _unmask, ...rest }, ref) => {
         if (useRealInputMask) {
-          const RealComponent = Real.default as unknown as React.ComponentType<any>;
+          const RealComponent = Real.InputMask as unknown as React.ComponentType<any>;
           return <RealComponent {...rest} value={value} onChange={onChange} ref={ref} unmask={_unmask} />;
         }
         return <input ref={ref} {...rest} onChange={onChange} value={value as string | undefined} />;
@@ -29,8 +37,13 @@ vi.mock('../../src/components/InputMask', async () => {
   };
 });
 
+vi.mock('src/hooks/useEligibilityConfig', () => ({
+  useResolvedEligibilityConfig: () => ({ shortListCodes: ['UC'], primaryCode: 'UC' }),
+}));
+
+const executeZambdaMock = vi.hoisted(() => vi.fn());
 vi.mock('src/hooks/useAppClients', () => ({
-  useApiClients: () => ({ oystehr: undefined, oystehrZambda: { zambda: { execute: vi.fn() } } }),
+  useApiClients: () => ({ oystehr: undefined, oystehrZambda: { zambda: { execute: executeZambdaMock } } }),
 }));
 
 // InsuranceContainer renders <InsuranceCarrierQuickPicks>, which calls
@@ -83,9 +96,11 @@ vi.mock('../../src/hooks/useGetPatient', () => ({
 }));
 
 // Imported AFTER the mocks so they take effect.
+import { getDateOfServiceLabel } from '../../src/features/visits/shared/components/patient/EligibilityDetailsDialog';
 import {
   buildInsuranceSectionCounts,
   useCoverageFormRehydration,
+  usePatientFormDefaultsSync,
 } from '../../src/features/visits/shared/components/patient/insuranceFormHelpers';
 import { InsuranceSection } from '../../src/features/visits/shared/components/patient/InsuranceSection';
 import { createDynamicValidationResolver } from '../../src/features/visits/shared/components/patient/patientRecordValidation';
@@ -115,6 +130,7 @@ const makeFullPrimaryCoverages = (): OrderedCoveragesWithSubscribers => ({
     id: PRIMARY_COVERAGE_ID,
     status: 'active',
     beneficiary: { reference: `Patient/${PATIENT_ID}` },
+    subscriberId: 'MEMBER-123',
     payor: [{ reference: 'Organization/payer-1' }],
     class: [{ type: { coding: [{ code: 'plan' }] }, value: 'J1585' }],
     order: 1,
@@ -133,8 +149,8 @@ const makeFullPrimaryCoverages = (): OrderedCoveragesWithSubscribers => ({
 
 // Pre-fill the primary slot's form fields as if a saved primary coverage had
 // already been hydrated into the form (e.g. the patient is mid-flow adding a
-// secondary). Without this the SectionSaveButton gates on the primary
-// required fields and the secondary save button never enables.
+// secondary). The section save validates all rendered insurance fields on click,
+// so without this the primary's empty required fields would fail that validation.
 const seedPrimaryFromCoverage = (defaults: Record<string, unknown>): Record<string, unknown> => ({
   ...defaults,
   [PRIMARY.insurancePriority.key]: 'Primary',
@@ -202,18 +218,30 @@ const fillRequiredSecondaryFields = (methods: UseFormReturn): void => {
 interface HarnessControl {
   setCoverages: (next: OrderedCoveragesWithSubscribers) => void;
   setCoveragesFormValues: (next: Record<string, unknown> | undefined) => void;
+  setFormDefaults: (next: Record<string, unknown> | undefined) => void;
+  setCoveragesRefetching: (next: boolean) => void;
   methods: UseFormReturn;
 }
 
 interface HarnessProps {
   initialCoverages?: OrderedCoveragesWithSubscribers;
   defaultValues?: Record<string, unknown>;
+  coverageChecks?: CoverageCheckWithDetails[];
+  visitDate?: string;
   controlRef: { current?: HarnessControl };
 }
 
-const Harness: React.FC<HarnessProps> = ({ initialCoverages, defaultValues, controlRef }) => {
+const Harness: React.FC<HarnessProps> = ({
+  initialCoverages,
+  defaultValues,
+  coverageChecks,
+  visitDate,
+  controlRef,
+}) => {
   const [coverages, setCoveragesState] = useState<OrderedCoveragesWithSubscribers>(initialCoverages ?? {});
   const [coveragesFormValues, setCoveragesFormValuesState] = useState<Record<string, unknown> | undefined>(undefined);
+  const [formDefaults, setFormDefaultsState] = useState<Record<string, unknown> | undefined>(undefined);
+  const [coveragesRefetching, setCoveragesRefetchingState] = useState(false);
 
   const orderedCoverages: CoverageWithPriority[] = [];
   if (coverages.primary) orderedCoverages.push({ resource: coverages.primary, startingPriority: 1 });
@@ -244,10 +272,14 @@ const Harness: React.FC<HarnessProps> = ({ initialCoverages, defaultValues, cont
     methods,
   });
 
+  usePatientFormDefaultsSync({ defaultFormVals: formDefaults, coveragesRefetching, patientId: PATIENT_ID, methods });
+
   // Expose imperative handles for tests once the form is mounted.
   controlRef.current = {
     setCoverages: setCoveragesState,
     setCoveragesFormValues: setCoveragesFormValuesState,
+    setFormDefaults: setFormDefaultsState,
+    setCoveragesRefetching: setCoveragesRefetchingState,
     methods,
   };
 
@@ -270,7 +302,7 @@ const Harness: React.FC<HarnessProps> = ({ initialCoverages, defaultValues, cont
       <InsuranceSection
         coverages={orderedCoverages}
         patient={fakePatient}
-        accountData={{ coverageChecks: [] }}
+        accountData={{ coverageChecks: coverageChecks ?? [] }}
         removeCoverage={{ isPending: false }}
         onRemoveCoverage={() => undefined}
         isAddingInsurance={isAddingInsurance}
@@ -278,6 +310,7 @@ const Harness: React.FC<HarnessProps> = ({ initialCoverages, defaultValues, cont
         onCancelAddInsurance={handleCancelAddInsurance}
         onCloseAddInsurance={handleCloseAddInsurance}
         newInsuranceOrdinal={newInsuranceOrdinal}
+        visitDate={visitDate}
       />
     </FormProvider>
   );
@@ -337,7 +370,8 @@ describe('InsuranceSection — section save flow', () => {
     await user.click(await screen.findByRole('button', { name: /add insurance/i }));
     act(() => fillRequiredPrimaryFields(control.methods));
 
-    // Save becomes enabled once the required fields are populated.
+    // The Save button is enabled once the section is dirty; with required fields
+    // populated the click validates cleanly and submits.
     const saveButton = await screen.findByRole('button', { name: /^save$/i });
     await waitFor(() => expect(saveButton).not.toBeDisabled());
     await user.click(saveButton);
@@ -445,5 +479,245 @@ describe('InsuranceSection — section save flow', () => {
         'patient-relationship-to-insured-2',
       ])
     );
+  });
+});
+
+describe('InsuranceSection — eligibility-derived insurance type', () => {
+  const makeCoverageCheck = (insuranceCode: string): CoverageCheckWithDetails =>
+    ({
+      status: InsuranceEligibilityCheckStatus.eligibilityConfirmed,
+      dateISO: '2026-01-01T00:00:00.000Z',
+      coverageDetails: { insurance: { insuranceCode } },
+      subscriberId: 'MEMBER-123',
+      payorRef: 'Organization/payer-1',
+      planId: undefined,
+    }) as CoverageCheckWithDetails;
+
+  it('prefills the plan type from the eligibility check (PPO)', async () => {
+    const control = renderHarness({
+      initialCoverages: makeFullPrimaryCoverages(),
+      coverageChecks: [makeCoverageCheck('PR')],
+    });
+
+    await waitFor(() => expect(control.methods.getValues(PRIMARY.insurancePlanType.key)).toBe('12'));
+    expect(screen.getByDisplayValue(/^12 - /)).toBeInTheDocument();
+  });
+
+  it('leaves a plan type already on the coverage alone', async () => {
+    const control = renderHarness({
+      initialCoverages: makeFullPrimaryCoverages(),
+      defaultValues: { ...seedPrimaryFromCoverage(makeEmptyFormDefaults()), [PRIMARY.insurancePlanType.key]: 'HM' },
+      coverageChecks: [makeCoverageCheck('PR')],
+    });
+
+    await screen.findByText(/Primary insurance/i);
+    expect(control.methods.getValues(PRIMARY.insurancePlanType.key)).toBe('HM');
+  });
+
+  it('leaves the plan type empty when no check matches the coverage', async () => {
+    const control = renderHarness({
+      initialCoverages: makeFullPrimaryCoverages(),
+      coverageChecks: [{ ...makeCoverageCheck('PR'), subscriberId: 'SOMEONE-ELSE' } as CoverageCheckWithDetails],
+    });
+
+    await screen.findByText(/Primary insurance/i);
+    expect(control.methods.getValues(PRIMARY.insurancePlanType.key)).toBe('');
+  });
+
+  // OTR-3632: a reset from fresh account + stale coverages emptied the field, and the eligibility
+  // autofill re-dirtied it, hiding the saved value until a page refresh.
+  it('keeps the newly saved plan type when the account refetch lands before the coverages refetch', async () => {
+    const user = userEvent.setup();
+    const savedDefaults = seedPrimaryFromCoverage(makeEmptyFormDefaults());
+    const control = renderHarness({
+      initialCoverages: makeFullPrimaryCoverages(),
+      defaultValues: savedDefaults,
+      coverageChecks: [makeCoverageCheck('PR')],
+    });
+    act(() => control.setFormDefaults(savedDefaults));
+    await waitFor(() => expect(control.methods.getValues(PRIMARY.insurancePlanType.key)).toBe('12'));
+
+    act(() => control.methods.setValue(PRIMARY.insurancePlanType.key, '13', { shouldDirty: true }));
+    await user.click(await screen.findByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledTimes(1));
+    expect(answeredLinkIds(mutateAsyncMock.mock.calls[0][0], 'insurance-section')).toContain(
+      PRIMARY.insurancePlanType.key
+    );
+
+    act(() => {
+      control.setCoveragesRefetching(true);
+      control.setFormDefaults({ ...savedDefaults });
+    });
+    act(() => {
+      control.setFormDefaults({ ...savedDefaults, [PRIMARY.insurancePlanType.key]: '13' });
+      control.setCoveragesRefetching(false);
+    });
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^save$/i })).toBeNull());
+    expect(control.methods.getValues(PRIMARY.insurancePlanType.key)).toBe('13');
+    expect(control.methods.getFieldState(PRIMARY.insurancePlanType.key).isDirty).toBe(false);
+  });
+});
+
+describe('InsuranceSection — eligibility date of service', () => {
+  const dateOfServiceInput = (): HTMLInputElement =>
+    screen.getByTestId(dataTestIds.insuranceContainer.dateOfServiceInput) as HTMLInputElement;
+
+  it('starts the date field on the visit date', async () => {
+    renderHarness({ initialCoverages: makeFullPrimaryCoverages(), visitDate: '2025-03-04' });
+
+    await screen.findByText(/Primary insurance/i);
+    expect(screen.getByText('Check:')).toBeInTheDocument();
+    expect(dateOfServiceInput().value).toBe('03/04/2025');
+  });
+
+  it('starts the date field on today when there is no visit', async () => {
+    renderHarness({ initialCoverages: makeFullPrimaryCoverages() });
+
+    await screen.findByText(/Primary insurance/i);
+    expect(dateOfServiceInput().value).toBe(DateTime.now().toFormat('MM/dd/yyyy'));
+  });
+
+  it('updates the date when another day is picked from the calendar', async () => {
+    const user = userEvent.setup();
+    renderHarness({ initialCoverages: makeFullPrimaryCoverages(), visitDate: '2025-03-04' });
+
+    await screen.findByText(/Primary insurance/i);
+    await user.click(screen.getByRole('button', { name: /choose date/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('gridcell', { name: '10' }));
+
+    await waitFor(() => expect(dateOfServiceInput().value).toBe('03/10/2025'));
+  });
+
+  it('explains the date on hover but keeps the tooltip off the open calendar', async () => {
+    const user = userEvent.setup();
+    renderHarness({ initialCoverages: makeFullPrimaryCoverages(), visitDate: '2025-03-04' });
+
+    await screen.findByText(/Primary insurance/i);
+    await user.hover(dateOfServiceInput());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/Date of service the eligibility check is run for/);
+
+    await user.click(screen.getByRole('button', { name: /choose date/i }));
+    await screen.findByRole('dialog');
+    await user.hover(screen.getByRole('dialog'));
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+  });
+
+  it('labels a check run for a date of service other than the day it was run', () => {
+    expect(getDateOfServiceLabel('2025-03-04', '2026-01-01T12:00:00.000Z')).toBe('DOS 03/04/2025');
+    expect(getDateOfServiceLabel('2026-01-01', '2026-01-01T12:00:00.000Z')).toBeUndefined();
+    expect(getDateOfServiceLabel(undefined, '2026-01-01T12:00:00.000Z')).toBeUndefined();
+  });
+});
+
+describe('InsuranceSection — eligibility recheck', () => {
+  const previousCheck = {
+    status: InsuranceEligibilityCheckStatus.eligibilityConfirmed,
+    dateISO: '2026-01-01T00:00:00.000Z',
+    servicedDate: '2026-01-01',
+    coverageDetails: { insurance: { insuranceCode: 'PR' } },
+    financialDetails: [{ description: 'old financial' }],
+    deductible: [{ description: 'old deductible' }],
+    copay: [{ description: 'old copay' }],
+    subscriberId: 'MEMBER-123',
+    payorRef: 'Organization/payer-1',
+  } as unknown as CoverageCheckWithDetails;
+
+  beforeEach(() => executeZambdaMock.mockReset());
+
+  it('sends the picked date of service and shows it on the new check', async () => {
+    const user = userEvent.setup();
+    executeZambdaMock.mockResolvedValue({
+      output: {
+        primary: {
+          status: InsuranceEligibilityCheckStatus.eligibilityConfirmed,
+          dateISO: '2026-02-02T00:00:00.000Z',
+          servicedDate: '2025-03-04',
+          copay: [{ description: 'new copay' }],
+        },
+      },
+    });
+    renderHarness({
+      initialCoverages: makeFullPrimaryCoverages(),
+      defaultValues: seedPrimaryFromCoverage(makeEmptyFormDefaults()),
+      coverageChecks: [previousCheck],
+      visitDate: '2025-03-04',
+    });
+
+    await screen.findByText(/Primary insurance/i);
+    await user.click(screen.getByTestId(dataTestIds.insuranceContainer.recheckEligibilityButton));
+
+    await waitFor(() => expect(executeZambdaMock).toHaveBeenCalledTimes(1));
+    expect(executeZambdaMock.mock.calls[0][0]).toMatchObject({
+      id: 'get-eligibility',
+      patientId: PATIENT_ID,
+      coverageToCheck: 'primary',
+      servicedDate: '2025-03-04',
+    });
+    expect(await screen.findByText(/DOS 03\/04\/2025/)).toBeInTheDocument();
+  });
+
+  it('falls back to the requested date when the response does not echo one', async () => {
+    const user = userEvent.setup();
+    executeZambdaMock.mockResolvedValue({
+      output: {
+        primary: {
+          status: InsuranceEligibilityCheckStatus.eligibilityConfirmed,
+          dateISO: '2026-02-02T00:00:00.000Z',
+        },
+      },
+    });
+    renderHarness({
+      initialCoverages: makeFullPrimaryCoverages(),
+      defaultValues: seedPrimaryFromCoverage(makeEmptyFormDefaults()),
+      visitDate: '2025-03-04',
+    });
+
+    await screen.findByText(/Primary insurance/i);
+    await user.click(screen.getByTestId(dataTestIds.insuranceContainer.recheckEligibilityButton));
+
+    expect(await screen.findByText(/DOS 03\/04\/2025/)).toBeInTheDocument();
+  });
+});
+
+describe('usePatientFormDefaultsSync', () => {
+  type SyncProps = { defaults: Record<string, unknown>; refetching: boolean; patientId: string };
+
+  const renderSync = (initial: SyncProps): ReturnType<typeof renderHook<UseFormReturn, SyncProps>> =>
+    renderHook(
+      ({ defaults, refetching, patientId }: SyncProps) => {
+        const methods = useForm({ defaultValues: defaults });
+        usePatientFormDefaultsSync({ defaultFormVals: defaults, coveragesRefetching: refetching, patientId, methods });
+        return methods;
+      },
+      { initialProps: initial }
+    );
+
+  it('defers a same-patient reset while coverages refetch, then applies the fresh defaults', () => {
+    const { result, rerender } = renderSync({ defaults: { plan: '12' }, refetching: false, patientId: 'a' });
+
+    rerender({ defaults: { plan: '' }, refetching: true, patientId: 'a' });
+    expect(result.current.getValues('plan')).toBe('12');
+
+    rerender({ defaults: { plan: '13' }, refetching: false, patientId: 'a' });
+    expect(result.current.getValues('plan')).toBe('13');
+  });
+
+  it('keeps in-progress edits on a same-patient reset', () => {
+    const { result, rerender } = renderSync({ defaults: { plan: '12', name: 'A' }, refetching: false, patientId: 'a' });
+    act(() => result.current.setValue('name', 'edited', { shouldDirty: true }));
+
+    rerender({ defaults: { plan: '13', name: 'A' }, refetching: false, patientId: 'a' });
+    expect(result.current.getValues()).toEqual({ plan: '13', name: 'edited' });
+  });
+
+  it("resets to the new patient's values right away, even while coverages refetch", () => {
+    const { result, rerender } = renderSync({ defaults: { name: 'A' }, refetching: false, patientId: 'a' });
+    act(() => result.current.setValue('name', 'edited for A', { shouldDirty: true }));
+
+    rerender({ defaults: { name: 'B' }, refetching: true, patientId: 'b' });
+    expect(result.current.getValues('name')).toBe('B');
+    expect(result.current.formState.dirtyFields).toEqual({});
   });
 });

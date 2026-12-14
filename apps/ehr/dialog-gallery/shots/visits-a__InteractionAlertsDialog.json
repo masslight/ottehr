@@ -1,0 +1,75 @@
+{
+  "id": "visits-a/InteractionAlertsDialog",
+  "status": "ok",
+  "title": "Medication interaction alerts (override reasons)",
+  "source": "apps/ehr/src/features/visits/in-person/components/medication-administration/InteractionAlertsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "In-person visit → In-house medication order → click the interactions warning",
+  "notes": "Editable mode with mock drug and allergy interactions; override reasons left empty, as when the dialog opens.",
+  "shot": "visits-a__InteractionAlertsDialog.png",
+  "full": "visits-a__InteractionAlertsDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 1200,
+      "height": 814,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "1200px",
+      "muiMaxWidth": "Lg",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Interaction alerts",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Continue"
+      ]
+    },
+    "variant": "form",
+    "size": "l",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Continue",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 1082
+      }
+    ]
+  },
+  "unmatched": []
+}

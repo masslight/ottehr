@@ -1,35 +1,33 @@
 import Oystehr from '@oystehr/sdk';
 import sendgrid from '@sendgrid/mail';
-import { Location, Patient, RelatedPerson } from 'fhir/r4b';
+import { Communication, Location, Patient, RelatedPerson } from 'fhir/r4b';
+import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
+import { OUTREACH_COMMUNICATION_CATEGORY_CODING, OUTREACH_EMAIL_MEDIUM_CODING } from 'utils/lib/fhir/chat';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { getPatientContactEmail } from 'utils/lib/fhir/patient';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import {
-  BRANDING_CONFIG,
-  buildLocationSupportPhonesMap,
   DynamicTemplateDataRecord,
   EmailTemplate,
   ErrorReportTemplateData,
-  FEATURE_FLAGS_CONFIG,
   GenericOutreachTemplateData,
-  getAllFhirSearchPages,
-  getPatientContactEmail,
-  getRelatedPersonsForPatient,
-  getSecret,
-  getSupportPhoneFor,
   InPersonCancelationTemplateData,
   InPersonCompletionTemplateData,
   InPersonConfirmationTemplateData,
   InPersonReceiptTemplateData,
   InPersonReminderTemplateData,
   OrderResultAlertTemplateData,
-  Secrets,
-  SecretsKeys,
   SENDGRID_CONFIG,
   SendgridConfig,
   TelemedCancelationTemplateData,
   TelemedCompletionTemplateData,
   TelemedConfirmationTemplateData,
   TelemedInvitationTemplateData,
-} from 'utils';
-import { sendErrors } from './errors';
+} from 'utils/lib/ottehr-config/sendgrid';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { buildLocationSupportPhonesMap, getSupportPhoneFor } from 'utils/lib/utils/support-dialog';
+import { sendErrors, sendWarning } from './errors';
 import { reportMissingUserRelatedPerson } from './invariants';
 
 export interface EmailAttachment {
@@ -45,6 +43,11 @@ const defaultLowersFromEmail = 'ottehr-support@masslight.com'; // todo: change t
 async function fetchLocationSupportPhonesMap(oystehr: Oystehr): Promise<Record<string, string>> {
   const locations = await getAllFhirSearchPages<Location>({ resourceType: 'Location' }, oystehr);
   return buildLocationSupportPhonesMap(locations);
+}
+
+export interface EmailSendOptions {
+  /** Keep the link as written: SendGrid click tracking would rewrite it through a logged redirect. */
+  disableClickTracking?: boolean;
 }
 
 class EmailClient {
@@ -76,7 +79,8 @@ class EmailClient {
     to: string | string[],
     template: T,
     templateData: DynamicTemplateDataRecord<T>,
-    attachments?: EmailAttachment[]
+    attachments?: EmailAttachment[],
+    options?: EmailSendOptions
   ): Promise<void> {
     const { templateIdSecretName } = template;
     let SENDGRID_EMAIL_BCC: string[] = [];
@@ -137,6 +141,9 @@ class EmailClient {
       bcc: SENDGRID_EMAIL_BCC.filter((item): item is string => !to.includes(item)),
       replyTo,
       templateId,
+      ...(options?.disableClickTracking && {
+        trackingSettings: { clickTracking: { enable: false, enableText: false } },
+      }),
       dynamic_template_data: {
         ...templateData,
         env: environmentSubjectPrepend,
@@ -257,13 +264,55 @@ class EmailClient {
     await this.sendEmail(to, this.config.templates.orderResultAlert, templateData);
   }
 
-  async sendGenericOutreachEmail(to: string | string[], templateData: GenericOutreachTemplateData): Promise<void> {
-    await this.sendEmail(to, this.config.templates.genericOutreach, templateData);
+  async sendGenericOutreachEmail(
+    to: string | string[],
+    templateData: GenericOutreachTemplateData,
+    options?: EmailSendOptions
+  ): Promise<void> {
+    await this.sendEmail(to, this.config.templates.genericOutreach, templateData, undefined, options);
   }
 }
 
 export const getEmailClient = (secrets: Secrets | null, oystehr?: Oystehr): EmailClient => {
   return new EmailClient(SENDGRID_CONFIG, FEATURE_FLAGS_CONFIG.sendgridEnabled, secrets, oystehr);
+};
+
+// 4006 is Oystehr's generic invalid-request code; the message narrows it to a malformed recipient phone number.
+const INVALID_REQUEST_ERROR_CODE = 4006;
+
+export const isInvalidPhoneNumberError = (error: unknown): boolean =>
+  error instanceof Oystehr.OystehrSdkError &&
+  Number(error.code) === INVALID_REQUEST_ERROR_CODE &&
+  /phone number/i.test(error.message);
+
+// A well-formed number the carrier can't deliver SMS to — a landline or other non-SMS line — is rejected with
+// "To number is not routeable." Oystehr does not tie this to the 4006 invalid-request code, so the distinctive
+// message is the reliable signal (both the "routeable"/"routable" spellings are matched).
+export const isUnrouteableNumberError = (error: unknown): boolean =>
+  error instanceof Oystehr.OystehrSdkError && /not\s+route?able/i.test(error.message);
+
+/**
+ * True when an SMS send failed because of the recipient's number rather than a defect in our code: a malformed
+ * number, or a well-formed one the carrier can't route SMS to. These are bad contact data — `reportSmsError`
+ * sends them to Sentry as warnings, and callers that otherwise escalate a send failure to Sentry should skip
+ * it for these, since the warning has already been recorded.
+ */
+export const isUndeliverableSmsRecipientError = (error: unknown): boolean =>
+  isInvalidPhoneNumberError(error) || isUnrouteableNumberError(error);
+
+// A phone number we can't deliver SMS to is bad contact data, not a defect, so it goes to Sentry as a warning.
+export const reportSmsError = (error: unknown, env: string, recipient: string): void => {
+  if (isInvalidPhoneNumberError(error)) {
+    const { code, message } = error as Oystehr.OystehrSdkError;
+    sendWarning('SMS recipient has an invalid phone number', env, { recipient, code, message });
+    return;
+  }
+  if (isUnrouteableNumberError(error)) {
+    const { code, message } = error as Oystehr.OystehrSdkError;
+    sendWarning('SMS recipient phone number is not routeable', env, { recipient, code, message });
+    return;
+  }
+  void sendErrors(error, env);
 };
 
 export async function sendSms(
@@ -280,7 +329,7 @@ export async function sendSms(
     console.log('message send res: ', commId);
   } catch (e) {
     console.log('message send error: ', JSON.stringify(e));
-    void sendErrors(e, ENVIRONMENT);
+    reportSmsError(e, ENVIRONMENT, resourceReference);
   }
 }
 
@@ -288,7 +337,7 @@ export async function sendSms(
  * How `sendSmsToRelatedPersons` reacts to per-recipient send failures:
  * - `'all'`          — throw if ANY recipient fails.
  * - `'partial-ok'`   — (default) throw only if EVERY recipient fails; partial success is OK.
- * - `'never-throw'`  — never throw. Failures are still routed to Sentry via `sendErrors`.
+ * - `'never-throw'`  — never throw. Failures are still routed to Sentry (an invalid phone number as a warning).
  */
 export type SmsFanoutFailStrategy = 'all' | 'partial-ok' | 'never-throw';
 
@@ -349,7 +398,7 @@ export async function sendSmsToRelatedPersons({
     } else {
       console.log(`sms send error: ${recipient}:`, JSON.stringify(r.reason));
       failures.push({ recipient, error: r.reason });
-      void sendErrors(r.reason, env);
+      reportSmsError(r.reason, env, recipient);
     }
   });
 
@@ -372,18 +421,19 @@ export async function sendSmsForPatient(
   oystehr: Oystehr,
   patient: Patient | undefined,
   ENVIRONMENT: string
-): Promise<void> {
+): Promise<SendSmsToRelatedPersonsResult> {
+  const noRecipients = { total: 0, sent: 0, failures: [] };
   if (!patient?.id) {
     console.error("Message didn't send because no patient was found for encounter");
-    return;
+    return noRecipients;
   }
   const relatedPersons = await getRelatedPersonsForPatient(patient.id, oystehr);
   if (!relatedPersons.length) {
     console.error(`Message didn't send because no user-relatedperson was found for patient ${patient.id}`);
     reportMissingUserRelatedPerson('sendSmsForPatient', patient.id);
-    return;
+    return noRecipients;
   }
-  await sendSmsToRelatedPersons({
+  return sendSmsToRelatedPersons({
     relatedPersons,
     message,
     oystehr,
@@ -477,3 +527,66 @@ export const makePastVisitDetailUrl = (patientId: string, visitId: string, secre
   const baseUrl = getSecret(SecretsKeys.WEBSITE_URL, secrets);
   return `${baseUrl}/my-patients/${patientId}/past-visits/${visitId}`;
 };
+
+/**
+ * Creates a FHIR Communication resource to record an outreach email sent to a patient.
+ * This mirrors the automatic Communication creation done by the SMS platform.
+ */
+export async function createOutreachEmailCommunication({
+  oystehr,
+  patientId,
+  encounterRef,
+  recipientEmail,
+  htmlContent,
+  resolvedMessage,
+}: {
+  oystehr: Oystehr;
+  patientId: string;
+  encounterRef: string | undefined;
+  recipientEmail: string;
+  htmlContent: string;
+  resolvedMessage: string;
+}): Promise<Communication> {
+  const communication: Omit<Communication, 'id'> = {
+    resourceType: 'Communication',
+    status: 'completed',
+    medium: [
+      {
+        coding: [OUTREACH_EMAIL_MEDIUM_CODING],
+        text: 'email',
+      },
+    ],
+    category: [
+      {
+        coding: [OUTREACH_COMMUNICATION_CATEGORY_CODING],
+      },
+    ],
+    subject: {
+      reference: `Patient/${patientId}`,
+    },
+    ...(encounterRef ? { encounter: { reference: encounterRef } } : {}),
+    recipient: [
+      {
+        reference: `Patient/${patientId}`,
+        display: recipientEmail,
+      },
+    ],
+    payload: [
+      {
+        contentString: resolvedMessage,
+      },
+      {
+        contentAttachment: {
+          contentType: 'text/html',
+          data: Buffer.from(htmlContent).toString('base64'),
+          title: 'Outreach Email Content',
+        },
+      },
+    ],
+    sent: new Date().toISOString(),
+  };
+
+  const created = await oystehr.fhir.create<Communication>(communication);
+  console.log(`Created Communication/${created.id} for outreach email to patient ${patientId}`);
+  return created;
+}

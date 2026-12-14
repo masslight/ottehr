@@ -11,23 +11,21 @@ import {
   Slot,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { FHIR_APPOINTMENT_INTAKE_HARVESTING_COMPLETED_TAG, isLocationVirtual } from '../fhir';
-import {
-  IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE,
-  ServiceCategoryCode,
-  VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE,
-} from '../ottehr-config';
+import { FHIR_APPOINTMENT_INTAKE_HARVESTING_COMPLETED_TAG } from '../fhir/constants';
+import { isLocationVirtual } from '../fhir/location';
+import { ServiceCategoryCode } from '../ottehr-config/booking';
+import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from '../ottehr-config/intake-paperwork';
+import { VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE } from '../ottehr-config/intake-paperwork-virtual';
 import {
   CreateAppointmentInputParams,
   CreateAppointmentResponse,
   CreateSlotParams,
-  E2E_TEST_RESOURCE_PROCESS_ID_SYSTEM,
-  PatchPaperworkParameters,
-  PatientInfo,
-  PersonSex,
-  ServiceMode,
-  SubmitPaperworkParameters,
-} from '../types';
+} from '../types/api/prebook-create-appointment/prebook-create-appointment.types';
+import { PersonSex, ServiceMode } from '../types/common';
+import { E2E_TEST_RESOURCE_PROCESS_ID_SYSTEM } from '../types/constants';
+import { PatchPaperworkParameters, SubmitPaperworkParameters } from '../types/data/paperwork/paperwork.types';
+import { PatientInfo } from '../types/data/telemed/appointments/create-appointment.types';
+import { getAvailableSlotsForSchedules } from '../utils/scheduleUtils';
 import {
   getAdditionalQuestionsAnswers,
   getAllergiesStepAnswers,
@@ -283,7 +281,8 @@ export const createSampleAppointments = async ({
             },
             selectedLocationId,
             locationState,
-            serviceCategory
+            serviceCategory,
+            i
           );
 
           if (appointmentMetadata) {
@@ -317,8 +316,20 @@ export const createSampleAppointments = async ({
             } catch {
               responseBody = text;
             }
+            // On-failure diagnostic for the recurring 4019 flake. slotId +
+            // worker + timestamp is enough to fetch the slot manually
+            // later, correlate against parallel runs, and check whether it
+            // elapsed between create-slot and create-appointment.
+            const diagnostic = JSON.stringify({
+              slotId: randomPatientInfo.slotId,
+              worker: process.env.TEST_PARALLEL_INDEX ?? 'n/a',
+              appointmentIndex: i,
+              serviceMode: serviceModeToUse,
+              timestamp: DateTime.now().toISO(),
+            });
             throw new Error(
-              `Failed to create appointment. Status: ${createAppointmentResponse.status}\nResponse body: ${responseBody}`
+              `Failed to create appointment. Diagnostic: ${diagnostic}\n` +
+                `Status: ${createAppointmentResponse.status}\nResponse body: ${responseBody}`
             );
           }
 
@@ -407,7 +418,13 @@ const processPaperwork = async (
     const birthDate = isoToDateObject(patientInfo.dateOfBirth || '') || undefined;
 
     const paperworkPatches = paperworkAnswers
-      ? await paperworkAnswers({ patientInfo, appointmentId: appointmentId!, authToken, zambdaUrl, projectId })
+      ? (
+          await paperworkAnswers({ patientInfo, appointmentId: appointmentId!, authToken, zambdaUrl, projectId })
+        ).filter((page) => {
+          const hasPage = questionnaireHasPage(serviceMode, page.linkId);
+          if (!hasPage) console.log(`Skipping paperwork page "${page.linkId}" — not in the questionnaire`);
+          return hasPage;
+        })
       : buildPaperworkPatches(patientInfo, birthDate, serviceMode);
 
     // Execute the paperwork patches
@@ -472,6 +489,31 @@ const processPaperwork = async (
 
 type SampleAppointmentInputParams = CreateAppointmentInputParams & { selectedLocation: Location };
 
+const BOOKABLE_SEARCH_DAYS = 7;
+
+// After the schedule closes for the day the next boundary is off its grid and create-appointment
+// rejects it with SLOT_UNAVAILABLE, so fall forward to the schedule's next bookable starts.
+const getBookableInPersonStart = async (
+  from: DateTime,
+  appointmentIndex: number,
+  schedule: Schedule,
+  location: Location,
+  oystehr: Oystehr
+): Promise<DateTime> => {
+  const { availableSlots } = await getAvailableSlotsForSchedules(
+    { now: DateTime.now(), numDays: BOOKABLE_SEARCH_DAYS, scheduleList: [{ schedule, owner: location }] },
+    oystehr
+  );
+  const starts = availableSlots
+    .map((item) => DateTime.fromISO(item.slot.start))
+    .filter((start) => start >= from)
+    .sort((a, b) => a.toMillis() - b.toMillis());
+  if (starts.length === 0) {
+    throw new Error(`No bookable in-person slot in the next ${BOOKABLE_SEARCH_DAYS} days for Schedule/${schedule.id}`);
+  }
+  return starts[appointmentIndex % starts.length];
+};
+
 const generateRandomPatientInfo = async (
   oystehr: Oystehr,
   zambdaUrl: string,
@@ -482,7 +524,10 @@ const generateRandomPatientInfo = async (
   demoData?: AppointmentData,
   selectedLocationId?: string,
   locationState?: string,
-  serviceCategory?: ServiceCategoryCode
+  serviceCategory?: ServiceCategoryCode,
+  // Stagger key: parallel callers without this all race for the same capacity
+  // bucket and 9 of 10 fail with SLOT_UNAVAILABLE.
+  appointmentIndex = 0
 ): Promise<SampleAppointmentInputParams> => {
   const {
     firstNames = DEFAULT_FIRST_NAMES,
@@ -573,13 +618,17 @@ const generateRandomPatientInfo = async (
     throw new Error(`No matching schedule found for location ID: ${locationId}`);
   }
   const now = DateTime.now();
-  // Round to the next 15-minute interval (0, 15, 30, 45)
+  // Round to the next 15-min boundary, then stagger by index — see appointmentIndex.
   const currentMinutes = now.minute;
   const minutesToAdd = (15 - (currentMinutes % 15)) % 15 || 15;
-  const nextInPersonSlot = now.plus({ minutes: minutesToAdd }).startOf('minute');
+  const nextBoundary = now.plus({ minutes: minutesToAdd }).startOf('minute');
+  const nextInPersonSlot =
+    serviceMode === ServiceMode['in-person']
+      ? await getBookableInPersonStart(nextBoundary, appointmentIndex, matchingSchedule, selectedLocation!, oystehr)
+      : now;
   const createSlotInput: CreateSlotParams = {
     scheduleId: matchingSchedule.id,
-    startISO: serviceMode === ServiceMode['in-person'] ? nextInPersonSlot.toISO() : now.toISO(),
+    startISO: serviceMode === ServiceMode['in-person'] ? nextInPersonSlot.toISO() ?? '' : now.toISO(),
     lengthInMinutes: 15,
     serviceModality: serviceMode,
     walkin: serviceMode === ServiceMode.virtual ? true : false,
@@ -657,7 +706,10 @@ export async function makeSequentialPaperworkPatches(
     });
 
     if (!response.ok) {
-      throw new Error(`Failed to patch paperwork with linkId: ${answer.linkId}`);
+      const body = await response.text().catch(() => '<unreadable body>');
+      throw new Error(
+        `Failed to patch paperwork with linkId: ${answer.linkId} — ${response.status} ${response.statusText}: ${body}`
+      );
     }
   }, Promise.resolve() as Promise<void>);
 }

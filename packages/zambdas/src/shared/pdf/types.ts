@@ -1,3 +1,4 @@
+import { ErxGetPharmacyResponse } from '@oystehr/sdk';
 import {
   Appointment,
   Coding,
@@ -14,23 +15,27 @@ import {
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { Color, PDFFont, PDFImage, StandardFonts } from 'pdf-lib';
+import { AppointmentContext } from 'utils/lib/config-helpers/patient-record';
+import { FollowupReason } from 'utils/lib/fhir/encounter';
+import { Gender } from 'utils/lib/fhir/helpers';
+import { VitalsVisitNoteData } from 'utils/lib/helpers/vitals/vitals-visit-note-data.types';
 import {
-  AppointmentContext,
-  ExternalLabOrderResult,
-  FollowupReason,
-  Gender,
-  InHouseLabResult as InHouseLabResultPdfData,
-  LabType,
   NOTHING_TO_EAT_OR_DRINK_FIELD,
-  OrderedCoveragesWithSubscribers,
-  PatientPaymentDTO,
-  ProviderDetails,
-  QuantityDataEntryComponent,
   REFUSAL_OF_EMS_TRANSPORT_FIELD,
-  SupportedObsImgAttachmentTypes,
-  VitalsVisitNoteData,
-} from 'utils';
+} from 'utils/lib/types/api/chart-data/chart-data.types';
+import { DmeOrderDTO } from 'utils/lib/types/api/dme.types';
+import { ProviderDetails } from 'utils/lib/types/api/encounter.types';
+import { ExternalLabOrderResult, InHouseLabResult as InHouseLabResultPdfData } from 'utils/lib/types/api/lab';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
+import { PatientPaymentDTO } from 'utils/lib/types/api/patient-payment-types';
+import { OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
+import { QuantityDataEntryComponent } from 'utils/lib/types/data/in-house/in-house.types';
+import { SupportedObsImgAttachmentTypes } from 'utils/lib/types/data/labs/labs.constants';
+import { LabType } from 'utils/lib/types/data/labs/labs.types';
+import { StandaloneFormDTO } from 'utils/lib/types/data/practice-managed-questionnaires/practice-managed-questionnaire.types';
 import { testDataForOrderForm } from '../../ehr/lab/external/submit-lab-order/helpers';
+import { EncounterReferral } from '../referrals/load-encounter-referrals';
+import { UpcomingFollowUp } from './get-upcoming-follow-ups';
 import { Column, PdfInfo } from './pdf-utils';
 import { AllChartData, FullAppointmentResourcePackage } from './visit-details-pdf/types';
 
@@ -120,6 +125,15 @@ export interface PdfClient {
   embedPdfFromBase64: (base64String: string) => Promise<void>;
   embedImageFromBase64: (base64String: string, imgType: SupportedObsImgAttachmentTypes) => Promise<void>;
   drawSeparatedLine: (lineStyle: LineStyle) => void;
+  drawFilledRectangle: (rectangle: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    color?: Color;
+    borderColor?: Color;
+    borderWidth?: number;
+  }) => void;
   getLeftBound: () => number;
   getRightBound: () => number;
   setLeftBound: (newBound: number) => void;
@@ -168,6 +182,8 @@ interface LabsData {
 export type OrderFormInsuranceInfo = {
   insuranceRank: number;
   insuredName?: string;
+  insuredDOB?: string;
+  relationToInsured?: string;
   insuredAddress?: string;
   insuranceName?: string;
   insuranceAddress?: string;
@@ -223,6 +239,7 @@ export type ResultSpecimenInfo = {
   unit?: string;
   bodySite?: string;
   collectedDateTime?: string;
+  specimenReceivedDateTime?: string;
 };
 
 export interface LabResultsData
@@ -258,11 +275,12 @@ export interface ExternalLabResultsData extends LabResultsData {
   alternatePlacerId: string | undefined;
   accessionNumber: string;
   orderSubmitDate: string;
-  collectionDate: string;
-  resultsReceivedDate: string;
+  collectionDateInTz: string;
+  specimenReceivedDateTimeInTz: string;
+  resultsReceivedDateInTz: string;
   reviewed?: boolean; // todo why is this possibly undefined ??
   reviewingProvider: Practitioner | undefined;
-  reviewDate: string | undefined;
+  reviewDateInTz: string | undefined;
   resultInterpretations: string[];
   attachments: ExternalLabResultAttachments;
   externalLabResults: ExternalLabResult[];
@@ -279,7 +297,7 @@ export interface InHouseLabResultsData
     'accountNumber' | 'patientVisitNote' | 'clinicalInfo' | 'fastingStatus' | 'resultSpecimenInfo'
   > {
   inHouseLabResults: InHouseLabResultConfig[];
-  timezone: string | undefined;
+  timezone: string;
   serviceRequestID: string;
   orderCreateDate: string;
 }
@@ -309,6 +327,7 @@ export interface Medication {
   name: string;
   dose?: string;
   route?: string;
+  location?: string;
   date?: string;
 }
 
@@ -389,13 +408,6 @@ export interface PatientInfo extends PdfData {
   ssn: string;
 }
 
-export interface PatientInfoForProgressNote extends PdfData {
-  patientName: string;
-  patientDOB: string;
-  personAccompanying: string;
-  patientPhone: string;
-}
-
 export interface EncounterInfo extends PdfData {
   isFollowup: boolean;
 }
@@ -407,13 +419,11 @@ interface VisitDetailsForFollowUpVisit extends PdfData {
   message?: string;
   location?: Location;
   provider?: ProviderDetails;
+  personAccompanying?: string;
 }
 
 interface VisitDetailsForInitialVisit extends PdfData {
   visitType: 'initial';
-  type?: string;
-  serviceCategory?: string;
-  bookingType?: string;
   dateOfService: string;
   reasonForVisit: string;
   provider: string;
@@ -424,6 +434,7 @@ interface VisitDetailsForInitialVisit extends PdfData {
   insuranceCompany?: string;
   insuranceSubscriberId?: string;
   address: string;
+  personAccompanying?: string;
 }
 
 export type VisitDetailsForProgressNote = VisitDetailsForFollowUpVisit | VisitDetailsForInitialVisit;
@@ -490,10 +501,21 @@ export interface ExternalLabs extends PdfData {
   externalLabOrders: string[]; // names of all the tests ordered
 }
 
+/** A filled-out practice form as the note prints it. */
+export interface FormResponseLines {
+  title: string;
+  lines: { question: string; answer: string }[];
+}
+
 export interface AdditionalQuestions extends PdfData {
   additionalQuestions: Record<string, any>;
   currentASQ?: string;
   notes?: string[];
+  forms?: FormResponseLines[];
+}
+
+export interface QuestionnaireForms extends PdfData {
+  forms: FormResponseLines[];
 }
 
 export interface FollowupCompleted extends PdfData {
@@ -532,12 +554,13 @@ export interface RosObservations extends PdfData {
         label: string;
         abnormal: boolean;
       }>;
+      comment?: string;
     };
   };
 }
 
 export interface Prescriptions extends PdfData {
-  prescriptions: string[];
+  pharmacyGroups: { pharmacy?: pharmacyInfo; prescriptions: string[] }[];
 }
 
 export interface EmCode extends PdfData {
@@ -568,6 +591,15 @@ export interface PlanData extends PdfData {
   subSpecialtyFollowup?: string[];
   workSchoolExcuse?: string[];
   addendumNote?: string;
+  addendumNotes?: AddendumEntry[];
+}
+
+export interface AddendumEntry {
+  text: string;
+  authorName: string;
+  timestamp?: string;
+  edited?: boolean;
+  deleted?: boolean;
 }
 
 export interface Assessment extends PdfData {
@@ -585,6 +617,10 @@ export interface Procedures extends PdfData {
     medicationUsed?: string;
     bodySite?: string;
     bodySide?: string;
+    structuredFacts?: string;
+    lengthCm?: string;
+    repairDepth?: string;
+    infusionTime?: string;
     technique?: string[];
     suppliesUsed?: string;
     procedureDetails?: string;
@@ -595,6 +631,14 @@ export interface Procedures extends PdfData {
     timeSpent?: string;
     documentedBy?: string;
   }[];
+}
+
+export interface DmeOrdersData extends PdfData {
+  dmeOrders: { itemName: string; lines: string[] }[];
+}
+
+export interface ReferralsData extends PdfData {
+  referrals: { title: string; lines: string[] }[];
 }
 
 export interface ContactInfo extends PdfData {
@@ -623,16 +667,18 @@ export interface PatientDetails extends PdfData {
 export interface PrimaryCarePhysician extends PdfData {
   /**
    * Mirrors `pcp-active` in `PATIENT_RECORD_CONFIG.FormFields.primaryCarePhysician.items`:
-   * `false` when the patient has explicitly indicated they do not have a PCP
-   * (no contained Practitioner, or `Practitioner.active === false`). When `false`
-   * the section renders the explanatory line instead of the field list — same as
-   * EHR's `PrimaryCareContainer`.
+   * `hasPcp` is `true` when an active PCP is on file; `noPcpConfirmed` is `true` when the
+   * patient has explicitly indicated they do not have a PCP (`Practitioner.active === false`).
+   * When `noPcpConfirmed` is `true` the section renders the explanatory line instead of the
+   * field list — same as EHR's `PrimaryCareContainer`.
    */
   hasPcp: boolean;
+  noPcpConfirmed: boolean;
   pcpName: string;
   pcpPracticeName: string;
   pcpAddress: string;
   pcpPhone: string;
+  pcpFax: string;
 }
 
 export interface Documents extends PdfData {
@@ -673,6 +719,16 @@ interface Payment {
 
 export interface PatientPaymentsInfo extends PdfData {
   payments: Payment[];
+}
+
+export interface EligibilityRowGroup {
+  title?: string;
+  rows: { label: string; value: string }[];
+}
+
+export interface EligibilityInfo extends PdfData {
+  groups: EligibilityRowGroup[];
+  unavailable?: boolean;
 }
 
 export interface ResponsiblePartyInfo extends PdfData {
@@ -745,6 +801,7 @@ export interface consentFormsInfo extends PdfData {
 export interface pharmacyInfo extends PdfData {
   name: string;
   address: string;
+  phone: string;
 }
 
 export interface VisitDetailsInput {
@@ -762,16 +819,30 @@ export interface VisitDetailsInput {
   emergencyContactResource?: RelatedPerson;
   attorneyRelatedPerson?: RelatedPerson;
   employerOrganization?: Organization;
-  occupationalMedicineEmployerOrganization?: Organization;
+  occupationalMedicineEmployerName?: string;
   consents: Consent[];
   questionnaireResponse?: QuestionnaireResponse;
   payments: PatientPaymentDTO[];
+  coverageChecks: CoverageCheckWithDetails[] | undefined;
+  serviceCategories?: ServiceCategoryCatalogEntry[];
+}
+
+/**
+ * Minimal service-category shape consumed by resolveServiceCategoryAbbreviation
+ * (utils) — matched against the appointment's category code/name to produce the
+ * abbreviation shown in PDF visit headers.
+ */
+export interface ServiceCategoryCatalogEntry {
+  code: string;
+  name: string;
+  abbreviation?: string;
 }
 
 export interface VisitDataInput {
   appointment: Appointment;
   location?: Location;
   timezone: string;
+  serviceCategories?: ServiceCategoryCatalogEntry[];
 }
 
 export interface ProgressNoteVisitDataInput {
@@ -782,11 +853,6 @@ export interface ProgressNoteVisitDataInput {
 export interface PatientDataInput {
   patient: Patient;
   appointment: Appointment;
-}
-
-export interface ProgressNotePatientDataInput {
-  patient: Patient;
-  questionnaireResponse?: QuestionnaireResponse;
 }
 
 export interface EncounterDataInput {
@@ -828,8 +894,10 @@ export interface EmployerDataInput {
   insuranceOrgs?: Organization[];
 }
 
+// Name only: in NIO mode the employer is a billing-app resource the clinical side never reads as
+// FHIR, so the PDF renders from the resolved display name regardless of source.
 export interface OccupationalMedicineEmployerDataInput {
-  employer?: Organization;
+  employerName?: string;
 }
 
 export interface AttorneyDataInput {
@@ -840,10 +908,20 @@ export interface PatientPaymentsDataInput {
   payments: PatientPaymentDTO[];
 }
 
+export interface EligibilityDataInput {
+  coverages: OrderedCoveragesWithSubscribers;
+  insurances: InsuranceInfo;
+  coverageChecks: CoverageCheckWithDetails[] | undefined;
+  timezone: string;
+}
+
 export interface UploadMetadata {
   patientId: string;
   fileName: string;
+  title?: string;
   bucketName: string;
+  /** Reuse one object per patient instead of writing a new timestamped one. */
+  stableKey?: boolean;
 }
 
 export type PdfResult = {
@@ -860,18 +938,27 @@ export interface PatientInfoForDischargeSummary extends PdfData {
 }
 
 export interface RadiologyData extends PdfData {
+  /** Study names for orders that have no final report yet — rendered under "Pending Results" in the PDF. */
+  pendingRadiologyOrders?: string[];
   radiology?: {
     name: string;
+    performedBy?: string;
     result?: string;
   }[];
 }
 
 export interface ErxMedicationsData extends PdfData {
-  medications: PrescribedMedication[];
+  pharmacyGroups: { pharmacy?: pharmacyInfo; medications: PrescribedMedication[] }[];
 }
 
 export interface PatientInstructionsData extends PdfData {
   instructions: string[];
+}
+
+export interface PatientInstructionsPdfData extends PdfData {
+  patient: PatientInfoForDischargeSummary;
+  visit: VisitInfo;
+  patientInstructions?: PatientInstructionsData;
 }
 
 export interface EducationDocumentsData extends PdfData {
@@ -895,6 +982,11 @@ export interface PhysicianData extends PdfData {
   dischargeDateTime?: string;
 }
 
+export interface UpcomingVisitsData extends PdfData {
+  /** Pre-formatted display rows, e.g. "06/07/2026 11:30 AM  EDT, New York Urgent Care Clinic - Suture / Staple Removal". */
+  rows: string[];
+}
+
 export interface WorkSchoolExcuseData extends PdfData {
   workSchoolExcuse?: { note: string }[];
   attachmentDocRefs?: string[];
@@ -914,8 +1006,12 @@ export interface VitalsDataInDischargeSummary extends PdfData {
     oxygenSat?: string;
     weight?: string;
     height?: string;
+    headCircumference?: string;
+    bmi?: string;
     vision?: string;
+    dotVisionScreening?: string[];
     lastMenstrualPeriod?: string;
+    notes?: string[];
   };
 }
 
@@ -935,11 +1031,15 @@ export interface DischargeSummaryData extends PdfData {
   inHouseMedications: InHouseMedicationsDataForDischargeSummary;
   erxMedications?: ErxMedicationsData;
   diagnoses?: DiagnosesData;
+  procedures?: Procedures;
+  dmeOrders?: DmeOrdersData;
   patientInstructions?: PatientInstructionsData;
   educationDocuments?: EducationDocumentsData;
   disposition: DispositionData;
+  referrals?: ReferralsData;
   physician: PhysicianData;
   workSchoolExcuse?: WorkSchoolExcuseData;
+  upcomingVisits: UpcomingVisitsData;
   documentsAttached?: boolean;
 }
 
@@ -959,6 +1059,7 @@ export interface VisitDetailsData extends PdfData {
   documents: Documents;
   pharmacy: pharmacyInfo;
   paymentHistory: PatientPaymentsInfo;
+  eligibility: EligibilityInfo;
 }
 export interface GetPaymentDataResponse {
   chargeUuid: string;
@@ -973,17 +1074,52 @@ export interface GetPaymentDataResponse {
   };
 }
 
+/** Resolved from an Encounter `author`/`verifier` Provenance: who signed/approved and when. */
+export interface SignatureProvenanceInfo {
+  /** Provider display name (via `getProviderNameWithProfession`). */
+  name: string;
+  /** `Provenance.recorded` ISO timestamp. */
+  dateTimeISO?: string;
+}
+
+export interface ProgressNoteSignatures {
+  /** `author` Provenance — the provider who signed the note. */
+  signedBy?: SignatureProvenanceInfo;
+  /** `verifier` Provenance — the supervisor who approved the note (supervisor-approval flow only). */
+  approvedBy?: SignatureProvenanceInfo;
+}
+
+/** Pre-formatted signature lines rendered at the bottom of the visit note. */
+export interface SignatureData extends PdfData {
+  /** "Signed electronically by {provider} on {date} {time}". */
+  signedBy?: string;
+  /** "Approved by {provider} on {date} {time}" — present only when supervisor-approved. */
+  approvedBy?: string;
+  /** Placeholder shown instead of the signed line when the note isn't signed yet (e.g. a faxed draft). */
+  pendingSignature?: string;
+}
+
 export interface ProgressNoteInput {
   patient: Patient;
   encounter: Encounter;
   allChartData: AllChartData;
   appointmentPackage: FullAppointmentResourcePackage;
   questionnaireResponse?: QuestionnaireResponse;
+  upcomingFollowUps: UpcomingFollowUp[];
+  serviceCategories?: ServiceCategoryCatalogEntry[];
+  erxPharmacies?: Record<string, ErxGetPharmacyResponse>;
+  dmeOrders?: DmeOrderDTO[];
+  referrals?: EncounterReferral[];
+  signatures?: ProgressNoteSignatures;
+  signed?: boolean;
+  /** This visit's responses to practice forms that belong in the note (Screening and Questionnaires). */
+  formResponses?: StandaloneFormDTO[];
 }
 
 export interface ProgressNoteData extends PdfData {
   visit: VisitDetailsForProgressNote;
-  patient: PatientInfoForProgressNote;
+  visitHeader?: VisitInfo;
+  patient: PatientInfoForDischargeSummary;
   encounter: EncounterInfo;
   chiefComplaint: ChiefComplaint;
   historyOfPresentIllness: HistoryOfPresentIllness;
@@ -998,7 +1134,9 @@ export interface ProgressNoteData extends PdfData {
   immunizationOrders: ImmunizationOrders;
   inHouseLabs?: InHouseLabs;
   externalLabs?: ExternalLabs;
+  radiology?: RadiologyData;
   screening: AdditionalQuestions;
+  questionnaires?: QuestionnaireForms;
   intakeNotes: IntakeNotes;
   vitals: Vitals;
   rosObservations: RosObservations;
@@ -1008,14 +1146,29 @@ export interface ProgressNoteData extends PdfData {
   emCode: EmCode;
   cptCodes: CptCodes;
   procedures: Procedures;
+  dmeOrders: DmeOrdersData;
   prescriptions: Prescriptions;
   plan: PlanData;
+  referrals: ReferralsData;
   followupCompleted: FollowupCompleted;
+  upcomingVisits: UpcomingVisitsData;
+  signature: SignatureData;
+}
+
+export interface PatientInstructionsPdfInput {
+  allChartData: AllChartData;
+  appointmentPackage: FullAppointmentResourcePackage;
+  serviceCategories?: ServiceCategoryCatalogEntry[];
 }
 
 export interface DischargeSummaryInput {
   allChartData: AllChartData;
   appointmentPackage: FullAppointmentResourcePackage;
+  upcomingFollowUps: UpcomingFollowUp[];
+  serviceCategories?: ServiceCategoryCatalogEntry[];
+  erxPharmacies?: Record<string, ErxGetPharmacyResponse>;
+  dmeOrders?: DmeOrderDTO[];
+  referrals?: EncounterReferral[];
 }
 
 export interface DischargeSummaryData extends PdfData {
@@ -1030,13 +1183,55 @@ export interface DischargeSummaryData extends PdfData {
   inHouseMedications: InHouseMedicationsDataForDischargeSummary;
   erxMedications?: ErxMedicationsData;
   diagnoses?: DiagnosesData;
+  procedures?: Procedures;
+  dmeOrders?: DmeOrdersData;
   patientInstructions?: PatientInstructionsData;
   educationDocuments?: EducationDocumentsData;
   disposition: DispositionData;
+  referrals?: ReferralsData;
   physician: PhysicianData;
   workSchoolExcuse?: WorkSchoolExcuseData;
+  upcomingVisits: UpcomingVisitsData;
   documentsAttached?: boolean;
 }
+/**
+ * Data for the generated first page of an outbound document packet.
+ */
+/**
+ * Who and what the cover sheet is about. The visit fields are absent for packets that do not belong
+ * to a single visit (a whole medical record, or one document from the patient's Docs table).
+ */
+export interface PacketCoverSheetSubject {
+  /** "Black, Oliver" */
+  patientName: string;
+  /** MRN or patient uuid — printed as PID. */
+  patientId: string;
+  /** Appointment id — printed as VID. */
+  visitId?: string;
+  /** Already formatted MM/DD/YYYY. */
+  dateOfService?: string;
+  /** e.g. "Urgent Care Visit" / "Medical Record". Omitted when the patient's name stands alone. */
+  visitTypeLabel?: string;
+}
+
+export interface PacketCoverSheetData extends PdfData {
+  /** Exactly one of `faxNumber` / `email` is set, matching the recipient's delivery channel. */
+  recipient: { name?: string; organization?: string; faxNumber?: string; email?: string; phoneNumber?: string };
+  sender: {
+    practitionerName: string;
+    npi?: string;
+    organizationName: string;
+    addressText: string;
+    phoneNumber?: string;
+    faxNumber?: string;
+  };
+  subject: PacketCoverSheetSubject;
+  /** Total pages of the merged packet, cover sheet included. */
+  totalPages: number;
+  /** Already formatted "MM/DD/YYYY  hh:mm A". */
+  generatedAt: string;
+}
+
 export interface MedicationHistoryInput extends PdfData {
   patient: PatientInfoForDischargeSummary; // all this is pretty generic actually
   visit: VisitInfo;

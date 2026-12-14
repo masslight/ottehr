@@ -1,17 +1,18 @@
 import { execSync, spawn } from 'child_process';
+import fs from 'fs';
 import { DateTime } from 'luxon';
 import path from 'path';
 
 const isCI = Boolean(process.env.CI);
 const ENV = process.env.ENV?.trim?.() || 'local';
-const INTEGRATION_TEST = process.env.INTEGRATION_TEST || 'false';
 const SMOKE_TEST = process.env.SMOKE_TEST || 'false';
 const isUI = process.argv.includes('--ui');
 const isLoginOnly = process.argv.includes('--login-only');
 const isSpecsOnly = process.argv.includes('--specs-only');
-const isGenerateSeedData = process.argv.includes('--generate-seed-data');
-const isEnvWithZambdaLocalServer = ENV === 'local' || ENV === 'e2e' || ENV === 'e2e2' || ENV === 'e2e3';
-const isEnvWithFrontendLocalServer = ENV === 'local' || ENV === 'e2e' || ENV === 'e2e2' || ENV === 'e2e3' || isCI;
+const isEnvWithZambdaLocalServer =
+  ENV === 'local' || ENV === 'e2e' || ENV === 'e2e2' || ENV === 'e2e3' || ENV === 'e2e4' || ENV === 'e2e5';
+const isEnvWithFrontendLocalServer =
+  ENV === 'local' || ENV === 'e2e' || ENV === 'e2e2' || ENV === 'e2e3' || ENV === 'e2e4' || ENV === 'e2e5' || isCI;
 const testFileArg = process.argv.find((arg) => arg.startsWith('--test-file='));
 const testFile = testFileArg ? testFileArg.split('=')[1] : undefined;
 const repeatEachArg = process.argv.find((arg) => arg.startsWith('--repeat-each='));
@@ -36,6 +37,8 @@ const envMapping = {
     e2e: 'e2e',
     e2e2: 'e2e2',
     e2e3: 'e2e3',
+    e2e4: 'e2e4',
+    e2e5: 'e2e5',
   },
   intake: {
     local: 'default',
@@ -46,6 +49,8 @@ const envMapping = {
     e2e: 'e2e',
     e2e2: 'e2e2',
     e2e3: 'e2e3',
+    e2e4: 'e2e4',
+    e2e5: 'e2e5',
   },
 } as const;
 
@@ -106,17 +111,89 @@ const startZambdas = (): void => {
   });
 };
 
+// In CI the app is served to a fixed set of tests and never edited, so the dev server buys nothing
+// and costs a lot: it serves first-party source as unbundled ESM, transforming each module on demand
+// (~1,500 of them for the EHR). Playwright gives every test a fresh browser context with a cold HTTP
+// cache, so that request volume is re-paid per test rather than amortized, all through one Node
+// process shared by every worker. Measured on the EHR suite, switching to a production build halved
+// total test time, with the gain on each spec proportional to how page-load-dominated it was. A
+// production build is also the artifact that actually ships. Local runs keep the dev server for HMR.
+const shouldServeProductionBuild = (_app: (typeof supportedApps)[number]): boolean => isCI;
+
+// A CI job can hand us a bundle built elsewhere — see the build-<app>-bundle jobs, which build
+// alongside the terraform apply so this job doesn't wait for them. Anything already in the app's build
+// directory is used as-is; that job is responsible for only leaving one there when it is valid for
+// this environment.
+const prebuiltBundleExists = (app: (typeof supportedApps)[number]): boolean =>
+  fs.existsSync(path.join(process.cwd(), 'apps', app, 'build', 'index.html'));
+
+// How the app under test is being served, surfaced to the perf reporter so it prints alongside the
+// timings it explains. That placement is the point: the handoff happens minutes before the tests
+// start, and a chatty suite pushes those early log lines out of reach of a tail-limited log fetch —
+// which is exactly how a run once left it unknowable whether the prebuilt bundle had been used.
+const recordServeMode = (mode: string): void => {
+  process.env.E2E_SERVE_MODE = mode;
+  console.log(`Serving the app under test from: ${mode}`);
+};
+
+const buildApp = (app: (typeof supportedApps)[number]): void => {
+  const appEnv = envMapping[app][ENV];
+  if (prebuiltBundleExists(app)) {
+    recordServeMode(`the ${app} production bundle built earlier in this run`);
+    return;
+  }
+  console.log(`Building ${app} (${appEnv}) to serve as a production build...`);
+  const startedAt = Date.now();
+  // The dev server resolves workspace packages without building them (turbo's start:iac task has no
+  // dependsOn), but a production build needs their build output and type declarations. Build the
+  // app's dependencies first; `<pkg>^...` selects dependencies only, not the app itself.
+  execSync(`npx turbo run build --filter=${app}-ui^...`, {
+    stdio: 'inherit',
+    env: { ...process.env, ENV: appEnv },
+  });
+  // build-bundle, not build:<env>: the latter goes through build-skeleton, which typechecks first.
+  // That typecheck took ~54s of a 135s build here and is redundant — the lint-and-build job
+  // typechecks the same code in parallel, and serving the app doesn't depend on it.
+  execSync('npm run build-bundle', {
+    stdio: 'inherit',
+    cwd: path.join(process.cwd(), `apps/${app}`),
+    env: {
+      ...process.env,
+      ENV: appEnv,
+      // The build is memory hungry on this module count; the e2e4/e2e5 build scripts already raise
+      // the heap for the same reason.
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --max-old-space-size=8192`.trim(),
+    },
+  });
+  const buildSeconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+  console.log(`Built ${app} in ${buildSeconds}s`);
+  recordServeMode(`an ${app} production bundle built in this job (${buildSeconds}s)`);
+};
+
 const startApp = async (app: (typeof supportedApps)[number]): Promise<void> => {
+  if (shouldServeProductionBuild(app)) {
+    buildApp(app);
+  } else {
+    recordServeMode('the vite dev server');
+  }
   return new Promise((resolve, reject) => {
-    const childProcess = spawn(
-      'cross-env',
-      [`ENV=${envMapping[app][ENV]}`, 'VITE_NO_OPEN=true', 'npm', 'run', `${app}:start:iac`, '--', '--verbosity=2'],
-      {
-        shell: true,
-        stdio: 'inherit',
-        env: { ...process.env, ENV: envMapping[app][ENV] },
-      }
-    );
+    const childProcess = shouldServeProductionBuild(app)
+      ? // --strictPort so a busy port fails loudly instead of serving somewhere wait-on isn't looking.
+        spawn('npm', ['run', 'preview', '--', '--strictPort'], {
+          shell: true,
+          stdio: 'inherit',
+          cwd: path.join(process.cwd(), `apps/${app}`),
+          env: { ...process.env, ENV: envMapping[app][ENV] },
+        })
+      : spawn(
+          'cross-env',
+          [`ENV=${envMapping[app][ENV]}`, 'VITE_NO_OPEN=true', 'npm', 'run', `${app}:start:iac`, '--', '--verbosity=2'],
+          {
+            shell: true,
+            stdio: 'inherit',
+            env: { ...process.env, ENV: envMapping[app][ENV] },
+          }
+        );
 
     childProcess.on('error', (err) => {
       console.error(`App start error for ${app}:`, err);
@@ -132,8 +209,13 @@ const startApp = async (app: (typeof supportedApps)[number]): Promise<void> => {
   });
 };
 
+// A run targets exactly one app, so only that app's dependencies, config and dev server are needed.
+// Setting up and serving the other one costs ~30s of startup and then leaves a Vite dev server
+// competing with the workers and the zambda server for the runner's cores for the whole run.
+const appsToPrepare = [appName] as const;
+
 const setupTestDeps = async (): Promise<void> => {
-  for (const app of supportedApps) {
+  for (const app of appsToPrepare) {
     try {
       execSync(`node --experimental-vm-modules setup-test-deps.js`, {
         stdio: 'inherit',
@@ -149,7 +231,7 @@ const setupTestDeps = async (): Promise<void> => {
     }
   }
 
-  for (const app of supportedApps) {
+  for (const app of appsToPrepare) {
     try {
       // Run the e2e-test-setup.sh script with skip-prompts and current environment
       console.log(`Running e2e-test-setup.sh for ${app} with environment ${ENV}...`);
@@ -190,33 +272,6 @@ const waitForZambdas = async (): Promise<void> => {
   });
 };
 
-const generateSeedData = async (): Promise<void> => {
-  // On CI, seed data is only generated when --generate-seed-data flag is used
-  // Locally, seed data is generated automatically for EHR tests
-  if (isCI && !isGenerateSeedData) {
-    console.log('Skipping seed data generation on CI (not in generate-seed-data mode)');
-    return;
-  }
-
-  if (appName !== 'ehr') {
-    return; // Only generate for EHR tests
-  }
-
-  try {
-    console.log(`Generating seed data for ${ENV} environment...`);
-    execSync(`npx env-cmd -f apps/ehr/env/tests.${ENV}.json tsx scripts/generate-seed-data.ts`, {
-      stdio: 'inherit',
-      env: { ...process.env, ENV },
-    });
-    console.log('Seed data generated successfully');
-  } catch (error) {
-    console.error('Failed to generate seed data');
-    console.error(error?.message);
-    clearPorts();
-    process.exit(1);
-  }
-};
-
 const startApps = async (): Promise<void> => {
   if (isEnvWithZambdaLocalServer) {
     startZambdas();
@@ -225,7 +280,7 @@ const startApps = async (): Promise<void> => {
     console.log('Zambdas are ready');
   }
 
-  for (const app of supportedApps) {
+  for (const app of appsToPrepare) {
     console.log(`Starting ${app} application...`);
     await startApp(app);
   }
@@ -261,15 +316,19 @@ function createTestProcess(testType: 'login' | 'specs', appName: string): any {
       env: {
         ...process.env,
         ENV,
-        INTEGRATION_TEST,
         SMOKE_TEST,
       },
     });
   }
 
+  // --log-order=stream: turbo's default in CI is "grouped", which withholds a task's output until it
+  // exits. That made every line of a five-minute Playwright run carry the same timestamp — the flush
+  // — so the job log could say what happened but never when, and a slow phase was indistinguishable
+  // from a slow run. Only one task produces output here, so there is no interleaving to avoid.
+  const logOrder = '--log-order=stream';
   const commands = {
-    login: ['run', 'e2e:login', `--filter=${appName}-ui`, '--verbosity=2'],
-    specs: ['run', isUI ? 'e2e:specs:ui' : 'e2e:specs', `--filter=${appName}-ui`, '--verbosity=2'],
+    login: ['run', 'e2e:login', `--filter=${appName}-ui`, '--verbosity=2', logOrder],
+    specs: ['run', isUI ? 'e2e:specs:ui' : 'e2e:specs', `--filter=${appName}-ui`, '--verbosity=2', logOrder],
   };
 
   const baseArgs = commands[testType];
@@ -301,7 +360,6 @@ function createTestProcess(testType: 'login' | 'specs', appName: string): any {
       ENV,
       PLAYWRIGHT_REPORT_SUFFIX: testType === 'login' ? '-login' : '',
       IS_LOGIN_TEST: testType === 'login' ? 'true' : 'false',
-      ...(testType === 'specs' && { INTEGRATION_TEST }),
       SMOKE_TEST,
       PLAYWRIGHT_EXTRA_ARGS: playwrightArgs,
     },
@@ -329,72 +387,16 @@ function runTests(): void {
     return;
   }
 
-  if (isGenerateSeedData) {
-    // Seed data generation is only supported for EHR app
-    if (appName !== 'ehr') {
-      console.error(`Error: --generate-seed-data is only supported for EHR app, but got: ${appName}`);
-      process.exit(1);
-    }
-
-    console.log(`Running login test and seed data generation for ${appName}...`);
-    const loginTest = createTestProcess('login', appName);
-
-    loginTest.on('close', (loginCode) => {
-      if (loginCode === 0) {
-        console.log('Login test passed, generating seed data...');
-        generateSeedData()
-          .then(() => {
-            console.log('Seed data generation complete!');
-            clearPorts();
-            process.exit(0);
-          })
-          .catch((error) => {
-            console.error('Seed generation failed:', error);
-            clearPorts();
-            process.exit(1);
-          });
-      } else {
-        console.error('Login test failed');
-        clearPorts();
-        process.exit(loginCode ?? 1);
-      }
-    });
-    return;
-  }
-
   console.log(`Running full test suite for ${appName}...`);
   const loginTest = createTestProcess('login', appName);
-  // let additionalLoginProcess: any | undefined = undefined;
 
   loginTest.on('close', (loginCode) => {
     if (loginCode === 0) {
-      // code to run intake login on EHR tests startup
-      // if (appName === 'ehr') {
-      //   additionalLoginProcess = createTestProcess('login', 'intake');
-      // }
-      // additionalLoginProcess?.on('close', (additionalLoginCode) => {
-      //   if (additionalLoginCode === 0) {
-      //     return;
-      //   } else {
-      //     clearPorts();
-      //     process.exit(additionalLoginCode ?? 1);
-      //   }
-      // });
-
-      // Generate seed data after successful login
-      generateSeedData()
-        .then(() => {
-          const specs = createTestProcess('specs', appName);
-          specs.on('close', (specsCode) => {
-            clearPorts();
-            process.exit(specsCode ?? 1);
-          });
-        })
-        .catch((error) => {
-          console.error('Seed generation failed:', error);
-          clearPorts();
-          process.exit(1);
-        });
+      const specs = createTestProcess('specs', appName);
+      specs.on('close', (specsCode) => {
+        clearPorts();
+        process.exit(specsCode ?? 1);
+      });
     } else {
       clearPorts();
       process.exit(loginCode ?? 1);

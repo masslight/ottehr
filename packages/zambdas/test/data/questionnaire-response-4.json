@@ -26,6 +26,12 @@
         },
         {
           "linkId": "patient-street-address-2"
+        },
+        {
+          "linkId": "photo-id-front"
+        },
+        {
+          "linkId": "photo-id-back"
         }
       ]
     },
@@ -59,22 +65,32 @@
       "linkId": "primary-care-physician-page",
       "item": [
         {
-          "linkId": "pcp-active"
+          "linkId": "pcp-active",
+          "answer": [
+            {
+              "valueBoolean": true
+            }
+          ]
         },
         {
-          "linkId": "pcp-first"
+          "linkId": "pcp-first",
+          "answer": []
         },
         {
-          "linkId": "pcp-last"
+          "linkId": "pcp-last",
+          "answer": []
         },
         {
-          "linkId": "pcp-practice"
+          "linkId": "pcp-practice",
+          "answer": []
         },
         {
-          "linkId": "pcp-address"
+          "linkId": "pcp-address",
+          "answer": []
         },
         {
-          "linkId": "pcp-number"
+          "linkId": "pcp-number",
+          "answer": []
         }
       ]
     },
@@ -128,17 +144,6 @@
       "item": [
         {
           "linkId": "responsible-party-number"
-        }
-      ]
-    },
-    {
-      "linkId": "photo-id-page",
-      "item": [
-        {
-          "linkId": "photo-id-front"
-        },
-        {
-          "linkId": "photo-id-back"
         }
       ]
     }

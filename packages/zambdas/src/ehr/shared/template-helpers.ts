@@ -1,6 +1,32 @@
 import Oystehr from '@oystehr/sdk';
-import { Condition, List, Observation, Resource } from 'fhir/r4b';
-import { chartDataTagSystem, GLOBAL_TEMPLATE_IN_PERSON_CODE_SYSTEM, GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM } from 'utils';
+import {
+  Account,
+  ActivityDefinition,
+  ClinicalImpression,
+  Communication,
+  Condition,
+  Coverage,
+  Encounter,
+  FhirResource,
+  List,
+  Location,
+  MedicationAdministration,
+  MedicationRequest,
+  Observation,
+  Patient,
+  Procedure,
+  Resource,
+  ServiceRequest,
+} from 'fhir/r4b';
+import { extractCptCodeModifiersFromCoding } from 'utils/lib/fhir/billing';
+import {
+  chartDataTagSystem,
+  GLOBAL_TEMPLATE_IN_PERSON_CODE_SYSTEM,
+  GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM,
+} from 'utils/lib/fhir/constants';
+import { resourceHasTagSystem } from 'utils/lib/fhir/helpers';
+import { REPEAT_TEST_CPT_CODE_MODIFIER } from 'utils/lib/types/data/in-house/in-house.constants';
+import { getLatestInHouseLabActivityDefinitionsForTemplatePlan } from '../apply-template/apply-in-house-labs';
 
 // Meta-tag systems that mark a resource as belonging in a global template.
 // IMPORTANT: this is a positive allow-list
@@ -15,6 +41,11 @@ export const TEMPLATE_TAG_SYSTEMS: ReadonlySet<string> = new Set([
   chartDataTagSystem('cpt-code'),
   chartDataTagSystem('em-code'),
   chartDataTagSystem('diagnosis'),
+
+  // template TODO: we are missing some tags here, but adding them would require a larger refactor and testing to ensure correctness
+  // chartDataTagSystem('in-house-lab-template-plan')
+  // chartDataTagSystem('procedure-template-plan')
+  // chartDataTagSystem('in-house-medication-administration-template')
 ]);
 
 // Minimal shape for tag-based predicates so callers can pass resources from any FHIR version (R4B / R5) without
@@ -24,6 +55,7 @@ type TaggedResource = {
   meta?: { tag?: Array<{ system?: string; code?: string }> };
 };
 
+// template TODO: ensure that adding the missing template tags from above will not break this anywhere
 export function hasTemplateRelevantTag(resource: TaggedResource | undefined): boolean {
   return resource?.meta?.tag?.some((tag) => !!tag.system && TEMPLATE_TAG_SYSTEMS.has(tag.system)) ?? false;
 }
@@ -31,6 +63,18 @@ export function hasTemplateRelevantTag(resource: TaggedResource | undefined): bo
 export function isDiagnosisCondition(resource: TaggedResource | undefined): boolean {
   if (resource?.resourceType !== 'Condition') return false;
   return resource.meta?.tag?.some((tag) => tag.system === chartDataTagSystem('diagnosis')) ?? false;
+}
+
+export function isInHouseLabRepeatTestCptCode(resource: TemplateEncounterResource | undefined): boolean {
+  if (!resource) return false;
+  if (resource.resourceType !== 'Procedure') return false;
+  return (
+    !!resource.meta?.tag?.some((tag) => tag.system === chartDataTagSystem('cpt-code')) &&
+    !!resource.code?.coding &&
+    resource.code.coding
+      .flatMap((coding) => extractCptCodeModifiersFromCoding(coding))
+      .some((modifier) => modifier.code === REPEAT_TEST_CPT_CODE_MODIFIER.code)
+  );
 }
 
 export function verifyIsTemplate(templateList: List, templateId: string): void {
@@ -116,7 +160,6 @@ export function analyzeTemplateVersionData(params: {
   }
 
   // A template is "current" if all its exam & ros observation fields exist in the current config.
-  // This matches the approach used by useUnmatchedExamFields for visit exam data.
   const isCurrentVersion = unmatchedExamFields.length === 0 && unmatchedRosFields.length === 0 && !legacyRosFound;
 
   return {
@@ -128,3 +171,87 @@ export function analyzeTemplateVersionData(params: {
     rosNote,
   };
 }
+
+export type TemplateEncounterResource =
+  | Encounter
+  | Observation
+  | ClinicalImpression
+  | Communication
+  | Condition
+  | Procedure
+  | ServiceRequest
+  | MedicationAdministration
+  | MedicationRequest
+  | Patient
+  | Location
+  | Coverage
+  | Account;
+
+export const getTemplateEncounterBundle = async (
+  oystehr: Oystehr,
+  encounterId: string
+): Promise<TemplateEncounterResource[]> => {
+  return (
+    await oystehr.fhir.search<TemplateEncounterResource>({
+      resourceType: 'Encounter',
+      params: [
+        { name: '_id', value: encounterId },
+        { name: '_revinclude:iterate', value: 'Observation:encounter' },
+        { name: '_revinclude:iterate', value: 'ClinicalImpression:encounter' },
+        { name: '_revinclude:iterate', value: 'Communication:encounter' },
+        // NOTE: this pulls all Conditions that have ever been associated with an encounter
+        // not just the ones currently on the Encounter. Need to filter it down later
+        { name: '_revinclude:iterate', value: 'Condition:encounter' },
+        { name: '_revinclude:iterate', value: 'Procedure:encounter' },
+        // Pulled in so in-house lab orders on this encounter can be saved as
+        // template plans when creating templates.
+        { name: '_revinclude:iterate', value: 'ServiceRequest:encounter' },
+        // Pulled in so in-house medication administrations on this encounter can
+        // be saved as template plans when creating templates. We need the MR
+        // to determine any drug interactions
+        { name: '_revinclude:iterate', value: 'MedicationAdministration:context' },
+        { name: '_include:iterate', value: 'MedicationAdministration:request' },
+        // External lab orders keep their clinical info note on a Communication
+        // that references the order ServiceRequest via basedOn (it carries no
+        // encounter reference), so it needs its own revinclude to be captured
+        // into template plans.
+        { name: '_revinclude:iterate', value: 'Communication:based-on' },
+
+        // all of these resources are for creating in house labs
+        { name: '_include', value: 'Encounter:location' },
+        { name: '_include', value: 'Encounter:patient' },
+        { name: '_revinclude:iterate', value: 'Coverage:patient' },
+        { name: '_revinclude:iterate', value: 'Account:patient' },
+      ],
+    })
+  ).unbundle();
+};
+
+/**
+ * Grabs all of the resources related to the Encounter, as well as any latest ActivityDefinitions for in house labs
+ * referenced on ServiceRequest plans on the template
+ * @param oystehr
+ * @param encounterId
+ * @param templateList
+ * @returns
+ */
+export const getTemplateBaseResources = async (
+  oystehr: Oystehr,
+  encounterId: string,
+  templateList: List
+): Promise<{ encounterResources: TemplateEncounterResource[]; latestInHouseLabAds: ActivityDefinition[] }> => {
+  const [encounterResources, latestInHouseLabAds] = await Promise.all([
+    getTemplateEncounterBundle(oystehr, encounterId),
+    getLatestInHouseLabActivityDefinitionsForTemplatePlan(oystehr, templateList),
+  ]);
+
+  return { encounterResources, latestInHouseLabAds };
+};
+
+export const isPatientEducationCommunication = (res: FhirResource): boolean => {
+  return (
+    res.resourceType === 'Communication' &&
+    resourceHasTagSystem(res, chartDataTagSystem('patient-instruction')) &&
+    (res.about?.some((about) => about.reference?.startsWith('DocumentReference/')) ?? false)
+  );
+};

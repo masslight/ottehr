@@ -1,18 +1,21 @@
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter } from 'fhir/r4b';
-import {
-  createOystehrClient,
-  FileURLInfo,
-  getSecret,
-  GetVisitDetailsResponse,
-  isAnnotationFollowupEncounter,
-  isFollowupEncounter,
-  SecretsKeys,
-} from 'utils';
-import { checkOrCreateM2MClientToken, wrapHandler, ZambdaInput } from '../../../shared';
-import { getMedications, getPatientPortalPresignedURLs } from './helpers';
-import { validateRequestParameters } from './validateRequestParameters';
+import { isAnnotationFollowupEncounter, isFollowupEncounter } from 'utils/lib/fhir/encounter';
+import { createOystehrClient } from 'utils/lib/helpers/helpers';
+import { getSecret, SecretsKeys } from 'utils/lib/secrets';
+import { FileURLInfo } from 'utils/lib/types/common';
+import { GetVisitDetailsResponse } from 'utils/lib/types/data/telemed/appointments/appointments.types';
+import { z } from 'zod';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
+import { validateWithSchema } from '../../../shared/validation';
+import { getMedications, getPatientPortalPresignedURLs, getReviewedRadiologyResults } from './helpers';
+
+export const GetVisitDetailsBodySchema = z.object({
+  appointmentId: z.string().uuid(),
+});
 
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
 let oystehrToken: string;
@@ -21,7 +24,7 @@ const ZAMBDA_NAME = 'get-visit-details';
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   console.group('validateRequestParameters');
-  const validatedParameters = validateRequestParameters(input);
+  const validatedParameters = validateWithSchema(GetVisitDetailsBodySchema, input);
   const { appointmentId, secrets } = validatedParameters;
   console.groupEnd();
   console.debug('validateRequestParameters success');
@@ -75,6 +78,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     const { presignedUrls, reviewedLabResultsUrls } = await getPatientPortalPresignedURLs(
       oystehr,
       oystehrToken,
+      secrets,
       encounter?.id
     );
     documents = presignedUrls;
@@ -91,6 +95,17 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   } catch (error) {
     captureException(error);
     console.log('getMedications', error);
+  }
+
+  let reviewedRadiologyResults: GetVisitDetailsResponse['reviewedRadiologyResults'] = [];
+
+  try {
+    if (encounter?.id) {
+      reviewedRadiologyResults = await getReviewedRadiologyResults(oystehr, oystehrToken, secrets, encounter.id);
+    }
+  } catch (error) {
+    captureException(error);
+    console.log('getReviewedRadiologyResults', error);
   }
 
   let followUps: GetVisitDetailsResponse['followUps'] = [];
@@ -114,6 +129,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
               const { presignedUrls } = await getPatientPortalPresignedURLs(
                 oystehr,
                 oystehrToken,
+                secrets,
                 followupEncounter.id
               );
               followupDocuments = presignedUrls;
@@ -144,6 +160,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     appointmentTime,
     followUps,
     reviewedLabResults,
+    reviewedRadiologyResults,
   };
 
   return {

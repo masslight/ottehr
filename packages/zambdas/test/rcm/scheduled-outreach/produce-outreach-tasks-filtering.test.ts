@@ -1,10 +1,13 @@
+import type { OutreachAction } from 'utils/lib/types/api/scheduled-outreach.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OutreachAction } from '../../../src/rcm/scheduled-outreach-config/helpers';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
 const mockCreate = vi.fn();
 const mockSearch = vi.fn();
+const mockTransaction = vi.fn(async ({ requests }: any) => ({
+  entry: [{ resource: await mockCreate(requests[0].resource), response: { status: '201 Created' } }],
+}));
 
 const mockOystehrClient = {
   fhir: {
@@ -13,7 +16,7 @@ const mockOystehrClient = {
     get: vi.fn(),
     update: vi.fn(),
     patch: vi.fn(),
-    transaction: vi.fn(),
+    transaction: mockTransaction,
   },
 };
 
@@ -22,7 +25,7 @@ const mockFeatureFlags = {
   mailingPaperStatementsEnabled: true,
 };
 
-vi.mock('utils', async (importOriginal) => {
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
@@ -30,20 +33,21 @@ vi.mock('utils', async (importOriginal) => {
   };
 });
 
-vi.mock('../../../src/shared', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('mock-token'),
-    createOystehrClient: vi.fn(() => mockOystehrClient),
-    wrapHandler: (_name: string, fn: (...args: unknown[]) => unknown) => fn,
-  };
-});
+vi.mock('../../../src/shared/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('mock-token'),
+}));
+
+vi.mock('../../../src/shared/sentry', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  wrapHandler: (_name: string, fn: (...args: unknown[]) => unknown) => fn,
+}));
 
 vi.mock('../../../src/shared/helpers', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
+    createClinicalOystehrClient: vi.fn(() => mockOystehrClient),
     getPatchBinary: vi.fn(),
   };
 });

@@ -2,6 +2,8 @@ export const HISTORY_OBTAINED_FROM_FIELD = 'history-obtained-from';
 
 export const SEEN_IN_LAST_THREE_YEARS_FIELD = 'seen-in-last-three-years'; // todo: move to config
 
+export const PATIENT_SEEN_IN_LAST_THREE_YEARS_FIELD = 'seen-in-last-3-years';
+
 export const PATIENT_VACCINATION_STATUS = 'patient-vaccination-status';
 
 export enum PatientVaccinationKeys {
@@ -15,6 +17,23 @@ export const patientVaccinationLabels: Record<PatientVaccinationKeys, string> = 
   [PatientVaccinationKeys.partially]: 'Partially vaccinated',
   [PatientVaccinationKeys.no]: 'No vaccinations',
 };
+
+export const PATIENT_PREGNANCY_STATUS = 'patient-pregnancy-status';
+
+export enum PatientPregnancyKeys {
+  Yes = 'yes',
+  No = 'no',
+  NotSure = 'not-sure',
+  NotApplicable = 'not-applicable',
+}
+
+export const PATIENT_BREASTFEEDING_STATUS = 'patient-breastfeeding-status';
+
+export enum PatientBreastfeedingKeys {
+  Yes = 'yes',
+  No = 'no',
+  NotApplicable = 'not-applicable',
+}
 
 export enum RecentVisitKeys {
   Yes = 'yes',

@@ -1,83 +1,25 @@
 import Oystehr from '@oystehr/sdk';
 import { PlanDefinition } from 'fhir/r4b';
-import { PRIVATE_EXTENSION_BASE_URL } from 'utils';
-import { rcmMeta } from '../../shared';
+import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
+import {
+  ActionType,
+  BirthdayAgeMode,
+  BirthdayConfig,
+  NotificationConfig,
+  NotificationMedium,
+  NotificationsTimeRestriction,
+  OutreachAction,
+  OutreachConfigResponse,
+  OutreachStatementType,
+  TimeUnit,
+  TriggerDirection,
+  TriggerEvent,
+} from 'utils/lib/types/api/scheduled-outreach.types';
+import { rcmMeta } from '../../shared/helpers';
 
 const RCM_TAG_SYSTEM = `${PRIVATE_EXTENSION_BASE_URL}/rcm`;
 
 export const OUTREACH_PLAN_DEFINITION_URL = 'https://ottehr.com/r4/PlanDefinition/scheduled-patient-outreach-workflow';
-
-// ── UI types (mirrored from ScheduledPatientOutreach.tsx) ────────────────────────────
-
-export type TriggerEvent = 'date-of-visit' | 'invoice-issued' | 'invoice-due' | 'discharge-time' | 'patient-birthday';
-export type NotificationMedium = 'sms' | 'email' | 'paper-mail';
-export type ActionType = 'charge-card' | 'send-notification' | 'refer-to-collections' | 'log';
-export type TimeUnit = 'days' | 'hours' | 'minutes';
-export type TriggerDirection = 'after' | 'before';
-
-export type OutreachStatementType = 'standard' | 'past-due' | 'final-notice';
-
-export interface NotificationConfig {
-  enabled: boolean;
-  mediums: NotificationMedium[];
-  smsTemplate: string;
-  emailTemplate: string;
-  statementType?: OutreachStatementType;
-}
-
-export interface ChargeCardConfig {
-  onSuccess: NotificationConfig;
-  onFailure: NotificationConfig;
-  retryAttempts: number;
-  retryIntervalDays: number;
-}
-
-export interface SendNotificationConfig {
-  mediums: NotificationMedium[];
-  smsTemplate: string;
-  emailTemplate: string;
-  statementType?: OutreachStatementType;
-}
-
-export interface ReferToCollectionsConfig {
-  agency: string;
-  minimumBalance: number;
-  includePaymentHistory: boolean;
-}
-
-export type BirthdayAgeMode = 'at' | 'after';
-
-export interface BirthdayConfig {
-  /** 'at' = only on this exact age; 'after' = from this age onward (up to maxAge). */
-  ageMode?: BirthdayAgeMode;
-  /** The target age (required when ageMode is set). */
-  age?: number;
-  /** Upper bound when ageMode is 'after'. Defaults to 100 if not specified. */
-  maxAge?: number;
-}
-
-export interface NotificationsTimeRestriction {
-  enabled: boolean;
-  windowStart: string; // HH:mm
-  windowEnd: string; // HH:mm
-  timezone: string;
-}
-
-export interface OutreachAction {
-  id: string;
-  trigger: {
-    event: TriggerEvent;
-    daysAfter: number;
-    timeUnit?: TimeUnit;
-    direction?: TriggerDirection;
-  };
-  actionType: ActionType;
-  chargeCardConfig?: ChargeCardConfig;
-  sendNotificationConfig?: SendNotificationConfig;
-  referToCollectionsConfig?: ReferToCollectionsConfig;
-  logConfig?: Record<string, never>;
-  birthdayConfig?: BirthdayConfig;
-}
 
 // ── Notifications time restriction extension ───────────────────────────────
 
@@ -110,6 +52,52 @@ export function parseNotificationsTimeRestriction(planDef: PlanDefinition): Noti
   const windowEnd = (sub.find((e) => e.url === 'window-end')?.valueTime ?? '21:00:00').substring(0, 5);
   const timezone = sub.find((e) => e.url === 'timezone')?.valueString ?? 'America/New_York';
   return { enabled, windowStart, windowEnd, timezone };
+}
+
+// ── Configured-at extension (immutable activation timestamp) ────────────────
+
+const OUTREACH_CONFIGURED_AT_URL = `${PRIVATE_EXTENSION_BASE_URL}/outreach-configured-at`;
+
+function buildConfiguredAtExtension(configuredAtIso: string): NonNullable<PlanDefinition['extension']>[number] {
+  return { url: OUTREACH_CONFIGURED_AT_URL, valueDateTime: configuredAtIso };
+}
+
+/**
+ * Reads the immutable "configured at" timestamp stamped on the outreach PlanDefinition when it
+ * was first created. Unlike meta.lastUpdated, this value never changes on subsequent config edits,
+ * so it can be used as a stable activation date for retroactive-send guards.
+ */
+export function parseConfiguredAt(planDef: PlanDefinition): string | undefined {
+  return planDef.extension?.find((e) => e.url === OUTREACH_CONFIGURED_AT_URL)?.valueDateTime;
+}
+
+/**
+ * Returns the given extensions with the immutable configuredAt extension guaranteed present.
+ * If `existing` already carries one it is preserved verbatim; otherwise it is stamped with
+ * `fallbackIso` (defaults to now) so legacy configs get a stable timestamp on first re-save.
+ */
+export function preserveConfiguredAtExtension(
+  builtExtensions: PlanDefinition['extension'],
+  existing: PlanDefinition,
+  fallbackIso: string = new Date().toISOString()
+): PlanDefinition['extension'] {
+  const configuredAtIso = parseConfiguredAt(existing) ?? fallbackIso;
+  const others = (builtExtensions ?? []).filter((e) => e.url !== OUTREACH_CONFIGURED_AT_URL);
+  return [...others, buildConfiguredAtExtension(configuredAtIso)];
+}
+
+// ── Action enabled extension ───────────────────────────────────────────────
+
+const ACTION_ENABLED_EXTENSION_URL = `${PRIVATE_EXTENSION_BASE_URL}/outreach-action-enabled`;
+
+function buildActionEnabledExtension(enabled: boolean): any {
+  return { url: ACTION_ENABLED_EXTENSION_URL, valueBoolean: enabled };
+}
+
+function parseActionEnabled(fhirAction: any): boolean {
+  const ext = fhirAction.extension?.find((e: any) => e.url === ACTION_ENABLED_EXTENSION_URL);
+  if (!ext) return true; // default to enabled if extension is absent
+  return ext.valueBoolean ?? true;
 }
 
 // ── Birthday config extension ──────────────────────────────────────────────
@@ -339,14 +327,18 @@ function buildChargeCardFhirAction(uiAction: OutreachAction): any {
       },
     ],
     trigger: [{ type: 'named-event', name: uiAction.trigger.event }],
-    timingTiming: {
-      repeat: {
-        count: cfg.retryAttempts,
-        frequency: 1,
-        period: cfg.retryIntervalDays,
-        periodUnit: 'd',
-      },
-    },
+    ...(cfg.retryAttempts > 0
+      ? {
+          timingTiming: {
+            repeat: {
+              count: cfg.retryAttempts,
+              frequency: 1,
+              period: cfg.retryIntervalDays,
+              periodUnit: 'd',
+            },
+          },
+        }
+      : {}),
     ...(buildRelatedAction(uiAction.trigger) ? { relatedAction: buildRelatedAction(uiAction.trigger) } : {}),
     action: subActions,
   };
@@ -467,16 +459,26 @@ function buildLogFhirAction(uiAction: OutreachAction): any {
 }
 
 function uiActionToFhirAction(uiAction: OutreachAction): any {
+  let fhirAction: any;
   switch (uiAction.actionType) {
     case 'charge-card':
-      return buildChargeCardFhirAction(uiAction);
+      fhirAction = buildChargeCardFhirAction(uiAction);
+      break;
     case 'send-notification':
-      return buildSendNotificationFhirAction(uiAction);
+      fhirAction = buildSendNotificationFhirAction(uiAction);
+      break;
     case 'refer-to-collections':
-      return buildReferToCollectionsFhirAction(uiAction);
+      fhirAction = buildReferToCollectionsFhirAction(uiAction);
+      break;
     case 'log':
-      return buildLogFhirAction(uiAction);
+      fhirAction = buildLogFhirAction(uiAction);
+      break;
   }
+  // Persist enabled state as an extension (only when explicitly disabled)
+  if (uiAction.enabled === false) {
+    fhirAction.extension = [...(fhirAction.extension || []), buildActionEnabledExtension(false)];
+  }
+  return fhirAction;
 }
 
 export function buildPlanDefinitionFromActions(
@@ -641,8 +643,8 @@ function parseChargeCardAction(fhirAction: any): OutreachAction {
     chargeCardConfig: {
       onSuccess: parseNotificationConfig(successAction),
       onFailure: parseNotificationConfig(failureAction),
-      retryAttempts: fhirAction.timingTiming?.repeat?.count ?? 1,
-      retryIntervalDays: fhirAction.timingTiming?.repeat?.period ?? 3,
+      retryAttempts: fhirAction.timingTiming?.repeat?.count ?? 0,
+      retryIntervalDays: fhirAction.timingTiming?.repeat?.period ?? 0,
     },
   };
 }
@@ -693,18 +695,29 @@ export function parsePlanDefinitionToActions(planDef: PlanDefinition): OutreachA
   if (!planDef.action) return [];
   return planDef.action.map((fhirAction: any) => {
     const actionType = extractActionType(fhirAction);
+    let parsed: OutreachAction;
     switch (actionType) {
       case 'charge-card':
-        return parseChargeCardAction(fhirAction);
+        parsed = parseChargeCardAction(fhirAction);
+        break;
       case 'send-notification':
-        return parseSendNotificationAction(fhirAction);
+        parsed = parseSendNotificationAction(fhirAction);
+        break;
       case 'refer-to-collections':
-        return parseReferToCollectionsAction(fhirAction);
+        parsed = parseReferToCollectionsAction(fhirAction);
+        break;
       case 'log':
-        return parseLogAction(fhirAction);
+        parsed = parseLogAction(fhirAction);
+        break;
       default:
-        return parseSendNotificationAction(fhirAction);
+        parsed = parseSendNotificationAction(fhirAction);
     }
+    // Parse enabled state from extension
+    const enabled = parseActionEnabled(fhirAction);
+    if (!enabled) {
+      parsed.enabled = false;
+    }
+    return parsed;
   });
 }
 
@@ -714,12 +727,8 @@ function buildDefaultPlanDefinition(): Omit<PlanDefinition, 'id'> {
   return buildPlanDefinitionFromActions([]);
 }
 
-/**
- * Finds the existing outreach config PlanDefinition.
- * If it doesn't exist, creates one with defaults.
- * Guarantees at most one PlanDefinition exists; logs a warning if duplicates are detected.
- */
-export async function getOrCreateOutreachConfig(oystehr: Oystehr): Promise<PlanDefinition> {
+/** Finds the existing outreach config PlanDefinition without creating one. */
+export async function findOutreachConfig(oystehr: Oystehr): Promise<PlanDefinition | undefined> {
   const bundle = await oystehr.fhir.search<PlanDefinition>({
     resourceType: 'PlanDefinition',
     params: [
@@ -733,11 +742,36 @@ export async function getOrCreateOutreachConfig(oystehr: Oystehr): Promise<PlanD
     const ids = results.map((r) => r.id).join(', ');
     console.warn(`Found ${results.length} outreach config PlanDefinitions (expected 1). Using the first. IDs: ${ids}`);
   }
+  return results[0];
+}
 
-  if (results.length > 0) {
-    return results[0];
+/**
+ * Finds the existing outreach config PlanDefinition.
+ * If it doesn't exist, creates one with defaults.
+ * Guarantees at most one PlanDefinition exists; logs a warning if duplicates are detected.
+ */
+export async function getOrCreateOutreachConfig(oystehr: Oystehr): Promise<PlanDefinition> {
+  const existing = await findOutreachConfig(oystehr);
+  if (existing) {
+    return existing;
   }
 
   console.log('No outreach config PlanDefinition found, creating one with defaults');
-  return await oystehr.fhir.create<PlanDefinition>(buildDefaultPlanDefinition());
+  const defaultPlanDef = buildDefaultPlanDefinition();
+  // Stamp an immutable activation timestamp at creation. This is used as a stable cutoff for
+  // retroactive-send guards and must never change on subsequent config edits (unlike meta.lastUpdated).
+  const withConfiguredAt: Omit<PlanDefinition, 'id'> = {
+    ...defaultPlanDef,
+    extension: [...(defaultPlanDef.extension ?? []), buildConfiguredAtExtension(new Date().toISOString())],
+  };
+  return await oystehr.fhir.create<PlanDefinition>(withConfiguredAt);
+}
+
+export async function getOutreachConfigResponse(oystehr: Oystehr): Promise<OutreachConfigResponse> {
+  const planDefinition = await getOrCreateOutreachConfig(oystehr);
+  return {
+    planDefinition,
+    actions: parsePlanDefinitionToActions(planDefinition),
+    notificationsTimeRestriction: parseNotificationsTimeRestriction(planDefinition),
+  };
 }

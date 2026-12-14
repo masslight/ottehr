@@ -8,6 +8,7 @@ import {
   Encounter,
   HumanName,
   Identifier,
+  Location,
   Organization,
   Patient,
   Period,
@@ -17,31 +18,36 @@ import {
   RelatedPerson,
   Resource,
 } from 'fhir/r4b';
-import { formatZipcodeForDisplay, removePrefix } from '../helpers';
+import { formatZipcodeForDisplay, isValidErxPhoneNumber } from '../helpers/helpers';
+import { RelatedPersonMaps } from '../types/api/messaging.types';
 import {
-  ORG_TYPE_CODE_SYSTEM,
-  PATIENT_INDIVIDUAL_PRONOUNS_URL,
-  PatientInfo,
   PROVIDER_NOTIFICATION_METHOD_URL,
+  PROVIDER_NOTIFICATION_PREFERENCES_V2_URL,
   PROVIDER_NOTIFICATIONS_ENABLED_URL,
   PROVIDER_NOTIFICATIONS_SETTINGS_EXTENSION_URL,
   PROVIDER_TASK_NOTIFICATIONS_ENABLED_URL,
   PROVIDER_TELEMED_NOTIFICATIONS_ENABLED_URL,
   ProviderNotificationMethod,
   ProviderNotificationSettings,
-  RelatedPersonMaps,
-} from '../types';
+} from '../types/api/practitioner.types';
+import {
+  buildDefaultTaskCategoryPrefs,
+  defaultNotificationRowPref,
+  normalizeNotificationPreferencesV2,
+  ProviderNotificationPreferencesV2,
+} from '../types/api/provider-notifications';
+import { ORG_TYPE_CODE_SYSTEM, PATIENT_INDIVIDUAL_PRONOUNS_URL } from '../types/constants';
+import { PatientInfo } from '../types/data/telemed/appointments/create-appointment.types';
+import { getCommunicationsAndSenders, getUniquePhonesNumbers } from './chat';
 import {
   FHIR_EXTENSION,
   FHIR_IDENTIFIER_NPI,
   FHIR_IDENTIFIER_SYSTEM,
-  filterResources,
-  getAllPractitionerCredentials,
-  getCoding,
-  getCommunicationsAndSenders,
-  getUniquePhonesNumbers,
+  FRIENDLY_PATIENT_ID_SYSTEM_BASE,
   PRIVATE_EXTENSION_BASE_URL,
-} from '.';
+} from './constants';
+import { filterResources, getAllPractitionerCredentials, getCoding } from './helpers';
+import { getIdFromReference } from './reference';
 
 // Return true if a new user
 export async function createUserResourcesForPatient(
@@ -108,6 +114,7 @@ export async function createUserResourcesForPatient(
         params: [
           { name: 'patient', value: `Patient/${patientID}` },
           { name: 'telecom', value: phoneNumber },
+          { name: 'relationship', value: 'user-relatedperson' },
         ],
       })
     ).unbundle();
@@ -239,13 +246,42 @@ export async function getRelatedPersonsForPhoneNumber(
   return resources;
 }
 
-export async function getPatientResourceWithVerifiedPhoneNumber(
+export type VerifiedPhoneResolution =
+  | { status: 'verified'; phone: string }
+  | { status: 'no-account' }
+  | { status: 'ambiguous'; phones: string[] };
+
+export function resolveVerifiedPhone(resources: (Patient | Person | RelatedPerson)[]): VerifiedPhoneResolution {
+  const loginRelatedPersons = resources.filter(
+    (res): res is RelatedPerson =>
+      res.resourceType === 'RelatedPerson' &&
+      getCoding(res.relationship, `${PRIVATE_EXTENSION_BASE_URL}/relationship`)?.code === 'user-relatedperson'
+  );
+  if (!loginRelatedPersons.length) return { status: 'no-account' };
+
+  const loginRpRefs = new Set(loginRelatedPersons.map((rp) => `RelatedPerson/${rp.id}`));
+  const loginPersons = resources.filter(
+    (res): res is Person =>
+      res.resourceType === 'Person' && (res.link ?? []).some((link) => loginRpRefs.has(link.target?.reference ?? ''))
+  );
+  const verifiedPhoneNumbers = Array.from(
+    new Set(
+      loginPersons.flatMap((person) =>
+        (person.telecom ?? [])
+          .filter((tc) => tc.system === 'phone' && tc.value && tc.period?.end == undefined)
+          .map((tc) => tc.value as string)
+      )
+    )
+  );
+  if (verifiedPhoneNumbers.length === 1) return { status: 'verified', phone: verifiedPhoneNumbers[0] };
+  if (verifiedPhoneNumbers.length > 1) return { status: 'ambiguous', phones: verifiedPhoneNumbers };
+  return { status: 'no-account' };
+}
+
+export async function getPatientWithPhoneResolution(
   patientID: string,
   oystehr: Oystehr
-): Promise<{
-  patient: Patient | undefined;
-  verifiedPhoneNumber: string | undefined;
-}> {
+): Promise<{ patient: Patient | undefined; phoneResolution: VerifiedPhoneResolution }> {
   const response = (
     await oystehr.fhir.search<Patient | Person | RelatedPerson>({
       resourceType: 'Patient',
@@ -265,46 +301,24 @@ export async function getPatientResourceWithVerifiedPhoneNumber(
       ],
     })
   ).unbundle();
-
   const patient = response.find((res): res is Patient => res.resourceType === 'Patient');
+  return { patient, phoneResolution: resolveVerifiedPhone(response) };
+}
 
-  const loginRelatedPersons = response.filter(
-    (res): res is RelatedPerson =>
-      res.resourceType === 'RelatedPerson' &&
-      getCoding(res.relationship, `${PRIVATE_EXTENSION_BASE_URL}/relationship`)?.code === 'user-relatedperson'
-  );
-
-  if (!loginRelatedPersons.length) {
-    return { patient, verifiedPhoneNumber: undefined };
-  }
-
-  const loginRpRefs = new Set(loginRelatedPersons.map((rp) => `RelatedPerson/${rp.id}`));
-  const loginPersons = response.filter(
-    (res): res is Person =>
-      res.resourceType === 'Person' && (res.link ?? []).some((link) => loginRpRefs.has(link.target?.reference ?? ''))
-  );
-
-  const verifiedPhoneNumbers = Array.from(
-    new Set(
-      loginPersons.flatMap((person) =>
-        (person.telecom ?? [])
-          .filter((tc) => tc.system === 'phone' && tc.value && tc.period?.end == undefined)
-          .map((tc) => tc.value as string)
-      )
-    )
-  );
-
-  if (verifiedPhoneNumbers.length === 1) {
-    return { patient, verifiedPhoneNumber: verifiedPhoneNumbers[0] };
-  }
-
-  if (verifiedPhoneNumbers.length > 1) {
+export async function getPatientResourceWithVerifiedPhoneNumber(
+  patientID: string,
+  oystehr: Oystehr
+): Promise<{
+  patient: Patient | undefined;
+  verifiedPhoneNumber: string | undefined;
+}> {
+  const { patient, phoneResolution } = await getPatientWithPhoneResolution(patientID, oystehr);
+  if (phoneResolution.status === 'ambiguous') {
     console.log(
-      `getPatientResourceWithVerifiedPhoneNumber: patient ${patientID} has ${verifiedPhoneNumbers.length} verified login phones; returning undefined so the caller resolves deliberately`
+      `getPatientResourceWithVerifiedPhoneNumber: patient ${patientID} has ${phoneResolution.phones.length} verified login phones; returning undefined so the caller resolves deliberately`
     );
   }
-
-  return { patient, verifiedPhoneNumber: undefined };
+  return { patient, verifiedPhoneNumber: phoneResolution.status === 'verified' ? phoneResolution.phone : undefined };
 }
 
 export function getPatientFirstName(patient: Patient): string | undefined {
@@ -332,6 +346,9 @@ export function getLastName(
 ): string | undefined {
   return individual?.name?.[0]?.family;
 }
+
+export const getMergedIntoPatientReference = (patient: Patient): string | undefined =>
+  patient.active === false ? patient.link?.find((link) => link.type === 'replaced-by')?.other?.reference : undefined;
 
 export function getNickname(individual: Patient | Practitioner | RelatedPerson | Person): string | undefined {
   return individual.name?.[1]?.given?.[0];
@@ -436,7 +453,7 @@ export const findPatientForAppointment = (appointment: Appointment, patients: Pa
 export const findPatientForEncounter = (encounter: Encounter, patients: Patient[]): Patient | undefined => {
   const patientRef = encounter.participant?.find((part) => part.individual?.reference?.includes('Patient/'))?.individual
     ?.reference;
-  const patientId = removePrefix('Patient/', patientRef ?? '');
+  const patientId = getIdFromReference(patientRef, 'Patient');
   if (patientId) return patients.find((patient) => patient.id === patientId);
   return undefined;
 };
@@ -497,6 +514,21 @@ export const isPatientDemographicsComplete = (patient: Patient | undefined): boo
     hasReachableContact(patient) &&
     hasNonEmptyAddress(patient)
   );
+};
+
+export const getErxPatientDemographicErrors = (patient: Patient | undefined): string[] => {
+  if (!patient) return ['patient'];
+
+  const errors: string[] = [];
+  const phone = patient.telecom?.find((telecom) => telecom.system === 'phone')?.value;
+
+  if (!hasNonEmptyName(patient)) errors.push('name');
+  if (!hasNonEmptyBirthDate(patient)) errors.push('birthDate');
+  if (!hasNonEmptyGender(patient)) errors.push('gender');
+  if (!isValidErxPhoneNumber(phone)) errors.push('phone');
+  if (!hasNonEmptyAddress(patient)) errors.push('address');
+
+  return errors;
 };
 
 type MightHaveTelecom = RelatedPerson | Patient | Person | Practitioner;
@@ -675,7 +707,7 @@ function mapRelatedPersonToPatientId(allRps: RelatedPerson[]): Record<string, Re
   const rpsToPatientIdMap: Record<string, RelatedPerson[]> = {};
 
   allRps.forEach((rp) => {
-    const patientId = removePrefix('Patient/', rp.patient.reference || '');
+    const patientId = getIdFromReference(rp.patient.reference, 'Patient');
     if (patientId) {
       if (rpsToPatientIdMap[patientId]) rpsToPatientIdMap[patientId].push(rp);
       else rpsToPatientIdMap[patientId] = [rp];
@@ -775,14 +807,66 @@ export const getProviderNotificationSettingsForPractitioner = (
   };
 };
 
+/**
+ * Reads the per-notification-type preferences from the Practitioner. Prefers the V2 JSON blob
+ * stored in a child of `PROVIDER_NOTIFICATIONS_SETTINGS_EXTENSION_URL`; if absent (un-migrated staff),
+ * derives a sensible default from the legacy flat settings so existing behavior is preserved.
+ */
+export const getProviderNotificationPreferencesV2 = (
+  practitioner?: Practitioner
+): ProviderNotificationPreferencesV2 | undefined => {
+  if (!practitioner) return undefined;
+  const settingsExtension = practitioner.extension?.find(
+    (extension) => extension.url === PROVIDER_NOTIFICATIONS_SETTINGS_EXTENSION_URL
+  );
+  const v2Raw = settingsExtension?.extension?.find(
+    (extension) => extension.url === PROVIDER_NOTIFICATION_PREFERENCES_V2_URL
+  )?.valueString;
+
+  const legacy = getProviderNotificationSettingsForPractitioner(practitioner);
+  const fallbackMethod = legacy?.method ?? ProviderNotificationMethod['phone and computer'];
+
+  if (v2Raw) {
+    try {
+      return normalizeNotificationPreferencesV2(
+        JSON.parse(v2Raw) as Partial<ProviderNotificationPreferencesV2>,
+        fallbackMethod
+      );
+    } catch (error) {
+      console.error('Failed to parse provider notification preferences v2', error);
+    }
+  }
+
+  if (!legacy) return undefined;
+  return {
+    version: 2,
+    virtualVisitScheduled: defaultNotificationRowPref(legacy.telemedNotificationsEnabled, fallbackMethod),
+    waitingRoom: defaultNotificationRowPref(legacy.telemedNotificationsEnabled, fallbackMethod),
+    taskCategories: buildDefaultTaskCategoryPrefs(legacy.taskNotificationsEnabled, fallbackMethod),
+  };
+};
+
+/**
+ * Whether the practitioner has an EXPLICIT V2 preferences blob (i.e. they've saved the new settings page),
+ * as opposed to the derived-from-legacy fallback. The category engine acts only on explicit-V2 staff;
+ * un-migrated staff stay on the legacy assignment path to avoid mass-notifying everyone about every task.
+ */
+export const hasExplicitProviderNotificationPreferencesV2 = (practitioner?: Practitioner): boolean => {
+  return (
+    practitioner?.extension
+      ?.find((extension) => extension.url === PROVIDER_NOTIFICATIONS_SETTINGS_EXTENSION_URL)
+      ?.extension?.some((extension) => extension.url === PROVIDER_NOTIFICATION_PREFERENCES_V2_URL) === true
+  );
+};
+
 export const checkEncounterHasPractitioner = (encounter: Encounter, practitioner: Practitioner): boolean => {
   return (
     encounter.participant?.find((item) => item.individual?.reference === 'Practitioner/' + practitioner?.id) != null
   );
 };
 
-export const getPractitionerNPIIdentifier = (practitioner: Practitioner): Identifier | undefined => {
-  return practitioner.identifier?.find((existIdentifier) => existIdentifier.system === FHIR_IDENTIFIER_NPI);
+export const getNPIIdentifier = (resource: Practitioner | Location | Organization): Identifier | undefined => {
+  return resource.identifier?.find((existIdentifier) => existIdentifier.system === FHIR_IDENTIFIER_NPI);
 };
 
 export const getPatientFormUser = (patient: Patient | undefined): 'Parent' | 'Self' | undefined => {
@@ -876,4 +960,8 @@ export const mapGenderToLabel: { [name in Exclude<Patient['gender'], undefined>]
   female: 'Female',
   other: 'Intersex',
   unknown: 'Unknown',
+};
+
+export const getPatientFriendlyId = (patient: Patient): string => {
+  return patient.identifier?.find((ident) => ident.system?.startsWith(FRIENDLY_PATIENT_ID_SYSTEM_BASE))?.value ?? '';
 };

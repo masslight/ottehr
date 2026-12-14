@@ -1,18 +1,22 @@
 import { CheckCircle } from '@mui/icons-material';
 import CancelIcon from '@mui/icons-material/Cancel';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import { Box, Button, Chip, CircularProgress, Grid, Typography } from '@mui/material';
+import { Box, Button, Chip, CircularProgress, GridLegacy as Grid, Typography } from '@mui/material';
 import { t } from 'i18next';
 import { DateTime } from 'luxon';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { APIError, APPOINTMENT_NOT_FOUND_ERROR, CheckInZambdaOutput, DATETIME_FULL_NO_YEAR, VisitType } from 'utils';
+import { PageContainer } from 'src/components/CustomContainer';
+import i18n from 'utils/lib/frontend/i18n-lib/i18n';
+import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
+import { CheckInZambdaOutput } from 'utils/lib/types/api/check-in.types';
+import { VisitType } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
+import { APIError, APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import ottehrApi from '../api/ottehrApi';
-import { PageContainer } from '../components';
 import useAppointmentNotFoundInformation from '../helpers/information';
 import { useUCZambdaClient } from '../hooks/useUCZambdaClient';
 import { otherColors, palette } from '../IntakeThemeProvider';
-import i18n from '../lib/i18n';
 
 const CheckIn = (): JSX.Element => {
   const zambdaClient = useUCZambdaClient({ tokenless: true });
@@ -42,7 +46,10 @@ const CheckIn = (): JSX.Element => {
     });
   }, [zambdaClient, checkIn, appointmentID]);
 
-  const showRegisterAnotherPatient = checkIn?.visitType && checkIn?.visitType !== VisitType.PostTelemed;
+  const showRegisterAnotherPatient =
+    !FEATURE_FLAGS_CONFIG.hideRegisterAnotherPatient &&
+    checkIn?.visitType &&
+    checkIn?.visitType !== VisitType.PostTelemed;
 
   const greenCheckIcon = (
     <Chip

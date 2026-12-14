@@ -4,6 +4,7 @@ import { MedicationRequest } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { MedicationWithTypeDTO } from 'src/features/visits/in-person/hooks/useMedicationHistory';
+import { medicationStatusDisplayLabelMap } from 'utils/lib/fhir/medication-administration';
 import {
   AllergyInteraction,
   DrugInteraction,
@@ -11,21 +12,43 @@ import {
   MedicationData,
   MedicationInteractions,
   MedicationOrderStatusesType,
-  medicationStatusDisplayLabelMap,
-  MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM,
   UpdateMedicationOrderInput,
-} from 'utils';
-import { fieldsConfig, MedicationOrderType } from './fieldsConfig';
+} from 'utils/lib/types/api/medication-administration.types';
+import { MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM } from 'utils/lib/types/constants';
+import { getFieldsConfig, MedicationOrderType } from './fieldsConfig';
 import { ReasonSelect } from './ReasonSelect';
 
 export const medicationOrderFieldsWithOptions: Partial<keyof ExtendedMedicationDataForResponse>[] = [
   'medicationId',
   'associatedDx',
   'route',
-  'location',
   'units',
   'providerId',
 ];
+
+// CPT/HCPCS code ranges that typically refer to medications (UI-only heuristic,
+// used to warn about medication designation in the billing section)
+const LIKELY_MEDICATION_CODE_RANGES: { prefix: string; from: number; to: number }[] = [
+  { prefix: 'J', from: 120, to: 8999 }, // J0120 – J8999
+  { prefix: 'J', from: 9000, to: 9999 }, // J9000 – J9999
+  { prefix: 'Q', from: 35, to: 9999 }, // Q0035 – Q9999
+  { prefix: 'C', from: 9000, to: 9901 }, // C9000 – C9901
+  { prefix: 'B', from: 4034, to: 9999 }, // B4034 – B9999
+  { prefix: 'A', from: 9500, to: 9699 }, // A9500 – A9699
+  { prefix: '', from: 90281, to: 90758 }, // 90281 – 90758
+];
+
+const LIKELY_MEDICATION_CODES = new Set(['J3490', 'J3590', 'J7999', 'J9999']);
+
+export const isLikelyMedicationCode = (code: string): boolean => {
+  const normalized = code.trim().toUpperCase();
+  if (LIKELY_MEDICATION_CODES.has(normalized)) return true;
+  const match = normalized.match(/^([A-Z]?)(\d{4,5})$/);
+  if (!match) return false;
+  const [, prefix, digits] = match;
+  const num = Number(digits);
+  return LIKELY_MEDICATION_CODE_RANGES.some((range) => range.prefix === prefix && num >= range.from && num <= range.to);
+};
 
 export type MedicationOrderFieldWithOptionsType = (typeof medicationOrderFieldsWithOptions)[number];
 
@@ -40,9 +63,10 @@ export const getFieldType = (field: keyof MedicationData): InHouseMedicationFiel
   return 'text';
 };
 
-export const validateMedicationField = (field: string, value: string | number, type: MedicationOrderType): boolean => {
-  const config = fieldsConfig[type][field as keyof (typeof fieldsConfig)[typeof type]];
-  return config?.isRequired ? value.toString().trim() !== '' : true;
+const isFilledFieldValue = (value: MedicationData[keyof MedicationData] | undefined): boolean => {
+  if (value == null) return false;
+  if (typeof value === 'object') return true; // location: { code, name }
+  return value.toString().trim() !== '';
 };
 
 export const validateAllMedicationFields = (
@@ -51,15 +75,18 @@ export const validateAllMedicationFields = (
   type: MedicationOrderType,
   setFieldErrors: (errors: Record<string, boolean>) => void
 ): { isValid: boolean; missingFields: string[] } => {
-  const currentFieldsConfig = fieldsConfig[type];
+  // Same lookup as the card's getFieldValue: a field the user touched (incl. cleared to undefined) wins over the
+  // saved order, so a cleared field is not validated against the value it had before.
+  const getValue = (field: keyof MedicationData): MedicationData[keyof MedicationData] | undefined =>
+    field in localValues ? localValues[field] : medication?.[field];
+
+  const currentFieldsConfig = getFieldsConfig(type, getValue('route') as string | undefined);
   const errors: Record<string, boolean> = {};
   const missingFields: string[] = [];
 
   Object.entries(currentFieldsConfig).forEach(([field, config]) => {
     if (config.isRequired) {
-      const fieldKey = field as keyof MedicationData;
-      const value = localValues[fieldKey] ?? medication?.[fieldKey] ?? '';
-      const isValid = validateMedicationField(field, value as string, type);
+      const isValid = isFilledFieldValue(getValue(field as keyof MedicationData));
       errors[field] = !isValid;
       if (!isValid) {
         missingFields.push(field);
@@ -135,7 +162,7 @@ export interface ConfirmSaveModalConfig {
   icon?: React.ReactNode;
   showCloseButton?: boolean;
   showConfirmButton?: boolean;
-  ContentComponent?: React.FC;
+  ContentComponent?: React.FC<{ showErrors?: boolean }>;
 }
 
 export const getConfirmSaveModalConfigs = ({
@@ -170,11 +197,12 @@ export const getConfirmSaveModalConfigs = ({
     </Box>
   );
 
-  const ReasonSelectField = (): React.ReactElement => (
+  const ReasonSelectField = ({ showErrors }: { showErrors?: boolean }): React.ReactElement => (
     <ReasonSelect
       dataTestId={dataTestIds.inHouseMedicationAdministrationConfirmationDialog.reasonField}
       updateRequestInputRef={updateRequestInputRef}
       setIsReasonSelected={setIsReasonSelected}
+      showErrors={showErrors}
     />
   );
 
@@ -182,7 +210,7 @@ export const getConfirmSaveModalConfigs = ({
     administered: {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Administered',
+      title: 'Medication administered',
       confirmText: 'Mark as Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
@@ -194,30 +222,30 @@ export const getConfirmSaveModalConfigs = ({
     'administered-partly': {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Partly Administered',
+      title: 'Medication partly administered',
       confirmText: 'Mark as Partly Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
       showConfirmButton: true,
-      ContentComponent: () => (
+      ContentComponent: ({ showErrors }) => (
         <>
           {confirmationModalContentJSX}
-          <ReasonSelectField />
+          <ReasonSelectField showErrors={showErrors} />
         </>
       ),
     },
     'administered-not': {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Not Administered',
+      title: 'Medication not administered',
       confirmText: 'Mark as Not Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
       showConfirmButton: true,
-      ContentComponent: () => (
+      ContentComponent: ({ showErrors }) => (
         <>
           {confirmationModalContentJSX}
-          <ReasonSelectField />
+          <ReasonSelectField showErrors={showErrors} />
         </>
       ),
     },

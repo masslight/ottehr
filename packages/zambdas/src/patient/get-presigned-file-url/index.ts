@@ -1,10 +1,11 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment } from 'fhir/r4b';
+import { getAppointmentResourceById } from 'utils/lib/fhir/appointments';
+import { BUCKET_NAMES } from 'utils/lib/fhir/constants';
+import { Secrets } from 'utils/lib/secrets';
+import { PresignUploadUrlResponse } from 'utils/lib/types/api/get-presigned-file-url/get-presigned-file-url.types';
 import {
-  APPOINTMENT_NOT_FOUND_ERROR,
-  BUCKET_NAMES,
-  getAppointmentResourceById,
   INSURANCE_CARD_BACK_2_ID,
   INSURANCE_CARD_BACK_ID,
   INSURANCE_CARD_FRONT_2_ID,
@@ -12,13 +13,16 @@ import {
   PATIENT_PHOTO_ID_PREFIX,
   PHOTO_ID_BACK_ID,
   PHOTO_ID_FRONT_ID,
-  PresignUploadUrlResponse,
   SCHOOL_WORK_NOTE_SCHOOL_ID,
   SCHOOL_WORK_NOTE_WORK_ID,
-  Secrets,
-} from 'utils';
-import { createOystehrClient, getAuth0Token, wrapHandler, ZambdaInput } from '../../shared';
-import { makeZ3Url } from '../../shared/presigned-file-urls';
+} from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { getAuth0Token } from '../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../shared/helpers';
+import { makeZ3Url } from '../../shared/presigned-file-urls/helpers';
+import { wrapHandler } from '../../shared/sentry';
+import { ZambdaInput } from '../../shared/types/common';
+import { createPresignedUrl } from '../../shared/z3Utils';
 import { validateRequestParameters } from './validateRequestParameters';
 
 let oystehrToken: string;
@@ -27,7 +31,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   if (!oystehrToken) {
     oystehrToken = await getAuth0Token(input.secrets);
   }
-  const result = await makePresignedFileURL(input, createOystehrClient, getAppointmentResourceById, oystehrToken);
+  const result = await makePresignedFileURL(
+    input,
+    createClinicalOystehrClient,
+    getAppointmentResourceById,
+    oystehrToken
+  );
 
   return {
     statusCode: 200,
@@ -92,16 +101,7 @@ const makePresignedFileURL = async (
     fileType,
     fileFormat,
   });
-  const presignedURLRequest = await fetch(fileURL, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${oystehrToken}`,
-    },
-    body: JSON.stringify({ action: 'upload' }),
-  });
-  console.log('presigned URL request successfully made');
-  const presignedURLResponse = await presignedURLRequest.json();
-  console.log('presignedURLResponse', JSON.stringify(presignedURLResponse));
+  const presignedURL = await createPresignedUrl(oystehrToken, fileURL, 'upload');
 
-  return { presignedURL: presignedURLResponse.signedUrl, z3URL: fileURL };
+  return { presignedURL, z3URL: fileURL };
 };

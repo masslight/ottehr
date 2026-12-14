@@ -245,4 +245,40 @@ describe('PaymentDialog - terminal payment race condition guards', () => {
       );
     });
   });
+
+  it('shows an error instead of submitting when the configured terminal has no reader selected', async () => {
+    const user = userEvent.setup();
+    const { submitPayment } = renderPaymentDialog();
+
+    await user.click(screen.getByLabelText(/card reader/i));
+    await screen.findByTestId('card-reader-terminal');
+
+    // Terminal configured, config loaded, but no reader chosen yet
+    await act(async () => {
+      mockState.capturedTerminalProps.onConfigLoadingChange(false);
+      mockState.capturedTerminalProps.onTerminalConfiguredChange(true);
+      mockState.capturedTerminalProps.onReaderConnectionChange(false);
+    });
+
+    const amountInput = screen.getByPlaceholderText(/enter amount/i);
+    await user.clear(amountInput);
+    await user.type(amountInput, '25.00');
+
+    const submitButton = screen.getByTestId('cancel-visit-dialogue');
+    expect(submitButton).toBeEnabled();
+    expect(screen.queryByText('Select a card reader to process the payment')).not.toBeInTheDocument();
+
+    mockProcessPayment.fn.mockClear();
+    await user.click(submitButton);
+
+    expect(await screen.findByText('Select a card reader to process the payment')).toBeInTheDocument();
+    expect(mockProcessPayment.fn).not.toHaveBeenCalled();
+    expect(submitPayment).not.toHaveBeenCalled();
+
+    // Choosing a reader clears the error
+    await act(async () => {
+      mockState.capturedTerminalProps.onReaderConnectionChange(true);
+    });
+    expect(screen.queryByText('Select a card reader to process the payment')).not.toBeInTheDocument();
+  });
 });

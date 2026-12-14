@@ -15,7 +15,7 @@ import {
   Task,
 } from 'fhir/r4b';
 import { ottehrCodeSystemUrl } from '../fhir/systemUrls';
-import { ScheduleExtension } from '../utils';
+import { ScheduleExtension } from '../utils/scheduleUtils';
 import { TIMEZONES } from './constants';
 
 export interface PatientBaseInfo {
@@ -292,6 +292,8 @@ export const AllStates: ValuePair[] = [
 
 export type StateCode = (typeof AllStates)[number]['value'];
 
+export const STATE_CODES = new Set<string>(AllStates.map((state) => state.value));
+
 export const stateCodeToFullName: Readonly<Record<StateCode, string>> = {
   AL: 'Alabama',
   AK: 'Alaska',
@@ -518,6 +520,7 @@ type Task_Visit_Note_PDF_And_Email_Codes = 'visit-note-pdf-and-email';
 type Task_Patient_Payment_Candid_Sync_And_Receipt_Codes = 'patient-payment-candid-sync-and-receipt';
 type Task_Harvest_Paperwork_Codes = 'harvest-paperwork';
 type Task_Merge_Patients_Codes = 'merge-patients';
+type Task_Send_Document_Packet_Codes = 'send-document-packet';
 type Task_Generate_Patient_Statement_Codes = 'generate-statement' | 'send-invoice-to-patient';
 type Task_Send_Patient_Statement_By_Mail_Codes = 'send-patient-statement-by-mail';
 type Task_Codes =
@@ -529,7 +532,8 @@ type Task_Codes =
   | Task_Visit_Note_PDF_And_Email_Codes
   | Task_Patient_Payment_Candid_Sync_And_Receipt_Codes
   | Task_Harvest_Paperwork_Codes
-  | Task_Merge_Patients_Codes;
+  | Task_Merge_Patients_Codes
+  | Task_Send_Document_Packet_Codes;
 
 export const Task_Email_Communication_Url = 'urgent-care-email';
 export const Task_Text_Communication_Url = 'urgent-care-text';
@@ -573,7 +577,8 @@ type TaskId =
   | 'harvestPaperwork'
   | 'mergePatients'
   | 'generatePatientStatement'
-  | 'sendPatientStatementByMail';
+  | 'sendPatientStatementByMail'
+  | 'sendDocumentPacket';
 type TaskIndicator = {
   [key in TaskId]: TaskCoding;
 };
@@ -627,6 +632,10 @@ export const TaskIndicator: TaskIndicator = {
     system: Task_Send_Patient_Statement_By_Mail_Url,
     code: 'send-patient-statement-by-mail',
   },
+  sendDocumentPacket: {
+    system: OttehrTaskSystem,
+    code: 'send-document-packet',
+  },
 };
 
 export const TASK_INPUT_TYPE_SYSTEM = 'https://fhir.ottehr.com/CodeSystem/task-input-type';
@@ -640,6 +649,21 @@ export enum TASK_INPUT_TYPE_CODES {
 export enum ServiceMode {
   'in-person' = 'in-person',
   'virtual' = 'virtual',
+}
+
+export const SERVICE_MODE_LABEL: Record<ServiceMode, string> = {
+  [ServiceMode['in-person']]: 'In-Person',
+  [ServiceMode.virtual]: 'Virtual',
+};
+
+/**
+ * Booking-flow capability a service supports. Narrower than the appointment-
+ * lifecycle `VisitType` enum elsewhere in the codebase — this enum is the
+ * single source of truth for "can this service be prebooked / walked into".
+ */
+export enum ServiceVisitType {
+  'prebook' = 'prebook',
+  'walk-in' = 'walk-in',
 }
 
 export enum ScheduleType {

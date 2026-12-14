@@ -5,24 +5,31 @@ import LocalHospitalOutlinedIcon from '@mui/icons-material/LocalHospitalOutlined
 import MedicalInformationOutlinedIcon from '@mui/icons-material/MedicalInformationOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
 import { Box, Button, Skeleton, Typography } from '@mui/material';
-import { HomepageOptions } from 'config-types';
+import { HomepageOptions } from 'config-types/config/homepage-options';
 import { useEffect, useMemo, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
-import { BOOKING_CONFIG, ServiceMode, shouldShowServiceCategorySelectionPage } from 'utils';
+import { useSupportChatStatus } from 'src/features/support-chat/hooks/useSupportChatStatus';
+import { openSupportChat } from 'src/features/support-chat/support-chat.store';
+import { CancelVisitDialog } from 'src/telemed/components/CancelVisitDialog';
+import { useGetAppointments } from 'src/telemed/features/appointments/appointment.queries';
+import { useAppointmentStore } from 'src/telemed/features/appointments/appointment.store';
+import { findActiveAppointment } from 'src/telemed/features/appointments/appointments.helpers';
+import { useAppointmentsData } from 'src/telemed/features/appointments/hooks/useAppointmentsData';
+import { CustomContainer } from 'src/telemed/features/common/CustomContainer';
+import { openSupportDialog } from 'src/telemed/features/common/intake-common.store';
+import { useOystehrAPIClient } from 'src/telemed/utils/getOystehrAPI';
+import {
+  serviceCategorySupportsContext,
+  shouldShowServiceCategorySelectionPage,
+} from 'utils/lib/config-helpers/booking';
+import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
+import { ServiceMode } from 'utils/lib/types/common';
 import { BOOKING_SERVICE_MODE_PARAM, intakeFlowPageRoute } from '../App';
 import { getWelcomeTitle } from '../branding/welcomeTitle';
 import HomepageOption from '../components/HomepageOption';
 import { dataTestIds } from '../helpers/data-test-ids';
+import { useServiceCategories } from '../hooks/useServiceCategories';
 import { otherColors } from '../IntakeThemeProvider';
-import { CancelVisitDialog } from '../telemed/components';
-import {
-  findActiveAppointment,
-  useAppointmentsData,
-  useAppointmentStore,
-  useGetAppointments,
-} from '../telemed/features/appointments';
-import { CustomContainer, useIntakeCommonStore } from '../telemed/features/common';
-import { useOystehrAPIClient } from '../telemed/utils';
 
 const Homepage = (): JSX.Element => {
   const { isAuthenticated } = useAuth0();
@@ -39,6 +46,8 @@ const Homepage = (): JSX.Element => {
   const isAppointmentStatusProposed = activeAppointment?.appointmentStatus === 'proposed';
   const appointmentID = activeAppointment?.id || '';
   const { refetch } = useGetAppointments(apiClient, Boolean(mayUserAccessAppointments));
+  const { serviceCategories } = useServiceCategories();
+  const { isEnabled: isSupportChatEnabled } = useSupportChatStatus();
 
   useEffect(() => {
     if (!mayUserAccessAppointments) {
@@ -49,15 +58,35 @@ const Homepage = (): JSX.Element => {
     void refetch();
   }, [refetch, mayUserAccessAppointments]);
 
+  // When exactly one service category matches the given mode+visitType, return
+  // its code so we can inject it as ?serviceCategory=<code> when skipping the
+  // picker. Otherwise return undefined. Uses the shared support-context check
+  // so this stays in sync with shouldShowServiceCategorySelectionPage — they
+  // must agree about what counts as a "match" or the picker decision and the
+  // single-match URL stamp will silently disagree (e.g., one says "two
+  // matches, show picker" while the other says "no single match, no stamp").
+  const singleCategoryCodeFor = (serviceMode: string, visitType: string): string | undefined => {
+    const matches = serviceCategories.filter((sc) => serviceCategorySupportsContext(sc, serviceMode, visitType));
+    return matches.length === 1 ? matches[0].category.code ?? undefined : undefined;
+  };
+
+  const withServiceCategoryParam = (path: string, code: string | undefined): string => {
+    if (!code) return path;
+    const separator = path.includes('?') ? '&' : '?';
+    return `${path}${separator}serviceCategory=${encodeURIComponent(code)}`;
+  };
+
   const handleRequestVisit = (): void => {
     const shouldSelectServiceCategory = shouldShowServiceCategorySelectionPage({
       serviceMode: ServiceMode.virtual,
       visitType: 'walk-in',
+      serviceCategories,
     });
     if (shouldSelectServiceCategory) {
       navigate(intakeFlowPageRoute.SelectServiceCategoryStartVirtual.path);
     } else {
-      navigate(intakeFlowPageRoute.StartVirtualVisit.path);
+      const code = singleCategoryCodeFor(ServiceMode.virtual, 'walk-in');
+      navigate(withServiceCategoryParam(intakeFlowPageRoute.StartVirtualVisit.path, code));
     }
   };
 
@@ -70,6 +99,7 @@ const Homepage = (): JSX.Element => {
     const shouldSelectServiceCategory = shouldShowServiceCategorySelectionPage({
       serviceMode: ServiceMode['in-person'],
       visitType: 'walk-in',
+      serviceCategories,
     });
 
     if (shouldSelectServiceCategory) {
@@ -81,8 +111,8 @@ const Homepage = (): JSX.Element => {
       const basePath = generatePath(intakeFlowPageRoute.WalkinLandingByLocationName.path, {
         name: BOOKING_CONFIG.defaultWalkinLocationName!,
       });
-
-      navigate(basePath);
+      const code = singleCategoryCodeFor(ServiceMode['in-person'], 'walk-in');
+      navigate(withServiceCategoryParam(basePath, code));
     }
   };
 
@@ -104,14 +134,11 @@ const Homepage = (): JSX.Element => {
     navigate(intakeFlowPageRoute.MyPatients.path);
   };
 
-  const handleContactSupport = (): void => {
-    useIntakeCommonStore.setState({ supportDialogOpen: true });
-  };
-
   const handleInPerson = (): void => {
     const shouldSelectServiceCategory = shouldShowServiceCategorySelectionPage({
       serviceMode: ServiceMode['in-person'],
       visitType: 'prebook',
+      serviceCategories,
     });
     let destination = '';
     if (shouldSelectServiceCategory) {
@@ -127,6 +154,10 @@ const Homepage = (): JSX.Element => {
     }
 
     destination += resolvePrebookInPersonPathQueryParams();
+    if (!shouldSelectServiceCategory) {
+      const code = singleCategoryCodeFor(ServiceMode['in-person'], 'prebook');
+      destination = withServiceCategoryParam(destination, code);
+    }
     navigate(destination);
   };
 
@@ -134,15 +165,19 @@ const Homepage = (): JSX.Element => {
     const shouldSelectServiceCategory = shouldShowServiceCategorySelectionPage({
       serviceMode: ServiceMode.virtual,
       visitType: 'prebook',
+      serviceCategories,
     });
     if (shouldSelectServiceCategory) {
       navigate(
         intakeFlowPageRoute.SelectServiceCategory.path.replace(`:${BOOKING_SERVICE_MODE_PARAM}`, ServiceMode['virtual'])
       );
     } else {
-      navigate(
-        intakeFlowPageRoute.PrebookVisitDynamic.path.replace(`:${BOOKING_SERVICE_MODE_PARAM}`, ServiceMode['virtual'])
+      const code = singleCategoryCodeFor(ServiceMode.virtual, 'prebook');
+      const path = intakeFlowPageRoute.PrebookVisitDynamic.path.replace(
+        `:${BOOKING_SERVICE_MODE_PARAM}`,
+        ServiceMode['virtual']
       );
+      navigate(withServiceCategoryParam(path, code));
     }
   };
 
@@ -248,7 +283,7 @@ const Homepage = (): JSX.Element => {
         <HomepageOption
           title="Contact Support"
           icon={<LiveHelpOutlinedIcon />}
-          handleClick={handleContactSupport}
+          handleClick={isSupportChatEnabled ? openSupportChat : openSupportDialog}
           dataTestId={dataTestIds.contactSupportButton}
         />
       </Box>

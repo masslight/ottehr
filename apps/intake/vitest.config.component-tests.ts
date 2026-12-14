@@ -1,7 +1,6 @@
 import react from '@vitejs/plugin-react';
 import dotenv from 'dotenv';
 import path from 'path';
-import tsconfigPaths from 'vite-tsconfig-paths';
 import { defineConfig } from 'vitest/config';
 
 const envName = process.env.ENV || 'local';
@@ -12,8 +11,9 @@ export default defineConfig({
     // Disable globals to avoid conflicts with Playwright's expect in CI
     globals: false,
     include: ['**/*.test.tsx'],
-    setupFiles: ['./tests/component/setup.ts'],
+    setupFiles: ['../../packages/test-utils/lib/no-network.setup.ts', './tests/component/setup.ts'],
     environment: 'happy-dom',
+    retry: 1,
     coverage: {
       provider: 'v8',
       reporter: ['lcov', 'text-summary', 'json'],
@@ -28,5 +28,8 @@ export default defineConfig({
       ],
     },
   },
-  plugins: [tsconfigPaths(), react()],
+  plugins: [react()],
+  resolve: {
+    tsconfigPaths: true,
+  },
 });

@@ -11,28 +11,29 @@ import {
   Task as FhirTask,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { BUCKET_NAMES, PATIENT_BILLING_ACCOUNT_TYPE, RCM_TASK_SYSTEM, RcmTaskCode } from 'utils/lib/fhir/constants';
+import { getPatientReferenceFromAccount, getResponsiblePartyFromAccount } from 'utils/lib/fhir/helpers';
+import { getFullName } from 'utils/lib/fhir/patient';
+import { toCsv } from 'utils/lib/helpers/csv';
 import {
-  BUCKET_NAMES,
+  getLatestTaskOutput,
+  invoiceTaskSourceSearchParam,
+  mapInvoiceTaskStatusToDisplay,
+  parseInvoiceTaskInput,
+} from 'utils/lib/helpers/tasks/invoices-tasks';
+import { getSecret, SecretsKeys } from 'utils/lib/secrets';
+import {
   EXPORT_CSV_OUTPUT_URL_CODE,
   EXPORT_INVOICES_CSV_TASK_SYSTEM,
-  formatDateConfigurable,
-  getFullName,
-  getLatestTaskOutput,
-  getPatientReferenceFromAccount,
-  getResponsiblePartyFromAccount,
-  getSecret,
   INVOICE_TASK_BUSINESS_STATUS_SYSTEM,
   InvoiceSortDirectionValues,
   InvoiceSortFieldValues,
-  mapInvoiceTaskStatusToDisplay,
-  parseInvoiceTaskInput,
-  PATIENT_BILLING_ACCOUNT_TYPE,
-  RCM_TASK_SYSTEM,
-  RcmTaskCode,
-  SecretsKeys,
-  TIMEZONES,
+  InvoiceTaskSource,
+  InvoiceTaskSources,
   ZERO_BALANCE_BUSINESS_STATUS_CODE,
-} from 'utils';
+} from 'utils/lib/types/api/invoicing.types';
+import { TIMEZONES } from 'utils/lib/types/constants';
+import { formatDateConfigurable } from 'utils/lib/utils/dateUtils';
 import { getResponsiblePartyRelationship } from '../../ehr/get-invoices-tasks';
 import { accountMatchesType } from '../../ehr/shared/harvest';
 import { wrapTaskHandler } from '../task/helpers';
@@ -98,6 +99,7 @@ interface ExportFilters {
   sortField?: string;
   sortDirection?: string;
   hideZeroBalance?: boolean;
+  source?: InvoiceTaskSource;
 }
 
 export const index = wrapTaskHandler('sub-export-invoices-csv', async (input, oystehr) => {
@@ -172,6 +174,7 @@ function extractFilters(task: FhirTask): ExportFilters {
     if (code === 'sort-field') filters.sortField = inp.valueString;
     if (code === 'sort-direction') filters.sortDirection = inp.valueString;
     if (code === 'hide-zero-balance') filters.hideZeroBalance = inp.valueBoolean;
+    if (code === 'filter-source') filters.source = InvoiceTaskSources.find((source) => source === inp.valueString);
   }
   return filters;
 }
@@ -214,17 +217,11 @@ function taskGroupsToCsvRows(taskGroups: TaskGroup[]): CsvRow[] {
   });
 }
 
-function escapeCsvField(field: string): string {
-  if (field.includes(',') || field.includes('"') || field.includes('\n') || field.includes('\r')) {
-    return `"${field.replace(/"/g, '""')}"`;
-  }
-  return field;
-}
-
 function buildCsv(rows: CsvRow[]): string {
-  const headerLine = CSV_HEADERS.map((h) => escapeCsvField(CSV_HEADER_LABELS[h])).join(',');
-  const dataLines = rows.map((row) => CSV_HEADERS.map((h) => escapeCsvField(row[h])).join(','));
-  return [headerLine, ...dataLines].join('\n');
+  return toCsv(
+    CSV_HEADERS.map((header) => CSV_HEADER_LABELS[header]),
+    rows.map((row) => CSV_HEADERS.map((header) => row[header]))
+  );
 }
 
 async function getFhirResourcesPage(
@@ -232,7 +229,7 @@ async function getFhirResourcesPage(
   filters: ExportFilters,
   offset: number
 ): Promise<{ taskGroups: TaskGroup[]; bundleTotal: number }> {
-  const { status, sortField, sortDirection, hideZeroBalance } = filters;
+  const { status, sortField, sortDirection, hideZeroBalance, source } = filters;
   const resolvedSortField = sortField ?? InvoiceSortFieldValues.finalizationDate;
   const resolvedSortDirection = sortDirection ?? InvoiceSortDirectionValues.desc;
   const sortPrefix = resolvedSortDirection === InvoiceSortDirectionValues.desc ? '-' : '';
@@ -261,12 +258,18 @@ async function getFhirResourcesPage(
   }
   if (status) {
     params.push({ name: 'status', value: status });
+  } else {
+    params.push({ name: 'status:not', value: 'cancelled' });
   }
   if (hideZeroBalance) {
     params.push({
       name: 'business-status:not',
       value: `${INVOICE_TASK_BUSINESS_STATUS_SYSTEM}|${ZERO_BALANCE_BUSINESS_STATUS_CODE}`,
     });
+  }
+  const sourceParam = invoiceTaskSourceSearchParam(source);
+  if (sourceParam) {
+    params.push(sourceParam);
   }
 
   const bundle = await oystehr.fhir.search({ resourceType: 'Task', params });

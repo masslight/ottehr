@@ -1,5 +1,4 @@
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import { LoadingButton } from '@mui/lab';
 import {
   Autocomplete,
   Box,
@@ -8,7 +7,7 @@ import {
   Chip,
   FormControlLabel,
   FormLabel,
-  Grid,
+  GridLegacy as Grid,
   Paper,
   Skeleton,
   Switch,
@@ -22,15 +21,17 @@ import { enqueueSnackbar } from 'notistack';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BILLING_URL, CHARGE_MASTERS_URL, FEE_SCHEDULES_URL, INSURANCES_URL } from 'src/App';
 import CustomBreadcrumbs from 'src/components/CustomBreadcrumbs';
 import Loading from 'src/components/Loading';
+import { BILLING_URL, CHARGE_MASTERS_URL, FEE_SCHEDULES_URL, INSURANCES_URL } from 'src/features/admin/adminRoutes';
 import { useApiClients } from 'src/hooks/useAppClients';
 import PageContainer from 'src/layout/PageContainer';
 import { useListChargeMastersQuery } from 'src/rcm/state/charge-masters/charge-master.queries';
 import { useListFeeSchedulesQuery } from 'src/rcm/state/fee-schedules/fee-schedule.queries';
-import { CASE_RATE_CODE, FHIR_EXTENSION, getPayerId, getPayerUrl, INSURANCE_SETTINGS_MAP, RCM_TAG_SYSTEM } from 'utils';
+import { CASE_RATE_CODE, FHIR_EXTENSION, RCM_TAG_SYSTEM } from 'utils/lib/fhir/constants';
 import { ottehrExtensionUrl } from 'utils/lib/fhir/systemUrls';
+import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
+import { INSURANCE_SETTINGS_MAP } from 'utils/lib/types/api/insurances.constants';
 import { useInsuranceMutation, useInsurancesQuery } from './admin.queries';
 
 // TODO: uncomment when insurance settings will be applied to patient paperwork step with filling insurance data
@@ -229,6 +230,10 @@ export default function EditInsurance(): JSX.Element {
   const onSubmit = async (): Promise<void> => {
     setError('');
     const formData = getValues();
+    if (formData.showInPaperwork && !formData.displayName?.trim()) {
+      setError('Display name is required to show this insurance in patient paperwork');
+      return;
+    }
     const submitSnackbarText = `${formData.displayName} was updated successfully`;
 
     try {
@@ -268,7 +273,6 @@ export default function EditInsurance(): JSX.Element {
           <CustomBreadcrumbs
             chain={[
               { link: '/admin', children: 'Admin' },
-              { link: BILLING_URL, children: 'Billing Configuration' },
               { link: `${BILLING_URL}/insurance`, children: 'Insurance' },
               ...(insuranceTab
                 ? [
@@ -475,7 +479,7 @@ export default function EditInsurance(): JSX.Element {
                     {error}
                   </Box>
                 )}
-                <LoadingButton
+                <Button
                   variant="contained"
                   color="primary"
                   loading={mutationPending}
@@ -490,7 +494,7 @@ export default function EditInsurance(): JSX.Element {
                   disabled={false}
                 >
                   Save changes
-                </LoadingButton>
+                </Button>
                 <Link to={`${BILLING_URL}/insurance`}>
                   <Button
                     variant="text"

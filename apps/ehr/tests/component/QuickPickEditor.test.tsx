@@ -5,6 +5,9 @@ import { ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const confirmDestructive = vi.hoisted(() => vi.fn());
+vi.mock('src/components/dialogs/confirmDialog', () => ({ confirmDestructive }));
+
 // ============================================================================
 // MOCKS
 // ============================================================================
@@ -134,6 +137,32 @@ describe('QuickPickEditor', () => {
       const names = dataRows.map((row) => row.querySelector('td')?.textContent);
       expect(names).toEqual(['Aspirin', 'Ibuprofen', 'Penicillin']);
     });
+
+    it('should sort by getSortValue when provided, while displaying getValue', async () => {
+      const sortColumns: QuickPickEditorColumn<MockItem>[] = [
+        {
+          label: 'Name',
+          getValue: (item) => item.name,
+          getSortValue: (item) => item.name.split(' - ')[1] ?? item.name,
+        },
+      ];
+      mockFetchItems.mockResolvedValue([
+        { id: '1', name: 'prefix1 - value 1' },
+        { id: '2', name: 'prefix2 - value 3' },
+        { id: '3', name: 'prefix3 - value 2' },
+      ]);
+
+      render(<QuickPickEditor {...defaultProps} columns={sortColumns} />, { wrapper: createWrapper() });
+
+      await waitFor(() => {
+        expect(screen.getByText('prefix3 - value 2')).toBeInTheDocument();
+      });
+
+      const rows = screen.getAllByRole('row');
+      const dataRows = rows.slice(1);
+      const names = dataRows.map((row) => row.querySelector('td')?.textContent);
+      expect(names).toEqual(['prefix1 - value 1', 'prefix3 - value 2', 'prefix2 - value 3']);
+    });
   });
 
   describe('add dialog', () => {
@@ -149,7 +178,7 @@ describe('QuickPickEditor', () => {
 
       await user.click(screen.getByRole('button', { name: /add/i }));
 
-      expect(screen.getByText('Add Quick Pick')).toBeInTheDocument();
+      expect(screen.getByText('Add quick pick')).toBeInTheDocument();
       expect(screen.getByLabelText(/Name/i)).toBeInTheDocument();
     });
 
@@ -287,8 +316,7 @@ describe('QuickPickEditor', () => {
         { id: '2', name: 'Aspirin' },
       ]);
       mockRemoveItem.mockResolvedValue(undefined);
-      // Mock window.confirm to return true
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      confirmDestructive.mockResolvedValue(true);
 
       render(<QuickPickEditor {...defaultProps} />, { wrapper: createWrapper() });
 
@@ -302,16 +330,21 @@ describe('QuickPickEditor', () => {
         removeButtons[0].click();
       });
 
+      expect(confirmDestructive).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Remove quick pick?',
+          body: '“Aspirin” will be removed.',
+          confirmLabel: 'Remove Quick Pick',
+        })
+      );
       await waitFor(() => {
         expect(mockRemoveItem).toHaveBeenCalledWith('2');
       });
-
-      confirmSpy.mockRestore();
     });
 
     it('should not call removeItem when delete is cancelled', async () => {
       mockFetchItems.mockResolvedValue([{ id: '1', name: 'Penicillin' }]);
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      confirmDestructive.mockResolvedValue(false);
 
       render(<QuickPickEditor {...defaultProps} />, { wrapper: createWrapper() });
 
@@ -325,8 +358,6 @@ describe('QuickPickEditor', () => {
       });
 
       expect(mockRemoveItem).not.toHaveBeenCalled();
-
-      confirmSpy.mockRestore();
     });
   });
 

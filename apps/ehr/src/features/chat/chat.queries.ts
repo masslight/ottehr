@@ -1,27 +1,30 @@
-import { MessagingGetMessagingConfigResponse, TransactionalSMSSendResponse } from '@oystehr/sdk';
+import { MessagingGetMessagingConfigResponse } from '@oystehr/sdk';
 import { useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
-import {
-  BRANDING_CONFIG,
-  ConversationMessage,
-  QuickTextQuickPickData,
-  replaceTemplateVariablesHandlebars,
-  SMSRecipient,
-} from 'utils';
-import { useErrorQuery, useSuccessQuery } from 'utils/lib/frontend';
-import { getConversation, getQuickTextQuickPicks } from '../../api/api';
+import { enqueueSnackbar } from 'notistack';
+import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
+import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
+import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
+import { QuickTextQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { getConversation, getQuickTextQuickPicks, sendChatMessage } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import { MessageModel } from './ChatModal';
+
+export const CHAT_MESSAGES_QUERY_KEY = 'chat-messages';
+export const PATIENT_CHAT_DATA_QUERY_KEY = 'patient-chat-data';
 
 export const useFetchChatMessagesQuery = (
   timezone: string,
   patientId: string,
   numbersToSendTo?: string[],
-  onSuccess?: (data: ConversationMessage[] | null) => void
+  onSuccess?: (data: ConversationMessage[] | null) => void,
+  refetchInterval?: number | false
 ): UseQueryResult<ConversationMessage[] | null, Error> => {
   const { oystehrZambda } = useApiClients();
 
   const queryResult = useQuery({
-    queryKey: ['chat-messages', numbersToSendTo, timezone],
+    queryKey: [CHAT_MESSAGES_QUERY_KEY, patientId, numbersToSendTo, timezone],
 
     queryFn: async () => {
       const data = await getConversation(oystehrZambda!, { patientId, timezone });
@@ -29,6 +32,8 @@ export const useFetchChatMessagesQuery = (
     },
 
     enabled: Boolean(oystehrZambda && numbersToSendTo?.length && timezone),
+    refetchInterval,
+    refetchIntervalInBackground: false,
   });
 
   useSuccessQuery(queryResult.data, onSuccess);
@@ -37,51 +42,32 @@ export const useFetchChatMessagesQuery = (
 };
 
 export const useSendMessagesMutation = (
-  recipients: SMSRecipient[],
+  patientId: string,
   message: string,
   onSuccess: (data: MessageModel) => void,
   onError: (error: Error) => void
 ): UseMutationResult<MessageModel, Error, MessageModel> => {
-  const { oystehr } = useApiClients();
+  const { oystehrZambda } = useApiClients();
 
   return useMutation({
     mutationKey: ['chat-messages'],
 
     mutationFn: async (pendingMessage: MessageModel): Promise<MessageModel> => {
-      if (oystehr === undefined) {
+      if (oystehrZambda === undefined) {
         throw new Error(`Message send failed. OystehrUndefined`);
       }
-      const messageSends = recipients.map(
-        (recipient): Promise<TransactionalSMSSendResponse> =>
-          oystehr?.transactionalSMS.send({
-            message,
-            resource: recipient.recipientResourceUri,
-          })
-      );
-      const outputs = await Promise.allSettled(messageSends);
-      const firstSuccess = outputs.find((result) => {
-        if (result.status === 'fulfilled') {
-          return true;
-        }
-        return false;
-      });
-      if (firstSuccess) {
-        const result = (firstSuccess as PromiseFulfilledResult<TransactionalSMSSendResponse>).value;
-        return { ...pendingMessage, resolvedId: result.resourceId, id: result.resourceId! };
-      } else {
-        const firstFailure = outputs.find((result) => {
-          if (result.status === 'rejected') {
-            return true;
-          }
-          return false;
-        }) as PromiseRejectedResult | undefined;
-
-        if (firstFailure) {
-          throw new Error(`Message send failed: ${firstFailure.reason}`);
-        } else {
-          throw new Error(`Message send failed.`);
-        }
+      const { results } = await sendChatMessage(oystehrZambda, { patientId, message });
+      const failedCount = results.filter((result) => result.error).length;
+      if (failedCount > 0) {
+        enqueueSnackbar(`Message was sent to ${results.length - failedCount} of ${results.length} numbers`, {
+          variant: 'warning',
+        });
       }
+      const communicationId = results.find((result) => result.communicationId)?.communicationId;
+      if (!communicationId) {
+        return pendingMessage;
+      }
+      return { ...pendingMessage, resolvedId: communicationId, id: communicationId };
     },
 
     onSuccess,
@@ -133,6 +119,9 @@ export const buildQuickTextVariables = (ctx: QuickTextsContext): Record<string, 
   'office-phone': ctx.officePhone ?? '',
   'support-phone': ctx.supportPhone ?? '',
 });
+
+// replaceTemplateVariablesHandlebars leaves a {{token}} in place when it has no value; such text must not be sent.
+export const hasUnresolvedTokens = (text: string | undefined): boolean => /\{\{[\w-]+\}\}/.test(text ?? '');
 
 export const resolveQuickText = (
   quickPick: QuickTextQuickPickData,

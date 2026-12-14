@@ -1,10 +1,34 @@
 import { ProcedureModifier } from 'candidhealth/api/index.js';
 import { z } from 'zod';
+import { FHIR_CODE_REGEX } from '../../constants';
 import { REFLEX_TEST_CONDITION_LANGUAGES } from './in-house.constants';
 
 const nonEmptyString = (message?: string): z.ZodString => z.string().trim().nonempty(message);
 
-const reflexLanguages = Object.values(REFLEX_TEST_CONDITION_LANGUAGES) as [string, ...string[]];
+export const LOINC_CODE_REGEX = /^\d{1,7}-\d$/;
+export const LOINC_CODE_ERROR_MESSAGE = 'Enter a LOINC code: numbers, a hyphen, then one digit (for example 2350-7)';
+
+// the admin form edits the codes as one comma-separated text value
+const normalizeLoincCodes = (codes: string[] | undefined): string[] | undefined => {
+  const normalized = codes
+    ?.flatMap((code) => code.split(','))
+    .map((code) => code.trim())
+    .filter(Boolean);
+
+  return normalized?.length ? [...new Set(normalized)] : undefined;
+};
+
+const LoincCodesSchema = z
+  .array(z.string())
+  .optional()
+  .transform(normalizeLoincCodes)
+  .refine((codes) => !codes || codes.every((code) => LOINC_CODE_REGEX.test(code)), LOINC_CODE_ERROR_MESSAGE);
+
+// coerce since forms sometimes submit as strings; a cleared field comes as null or ''
+const OptionalRangeBoundSchema = z.preprocess(
+  (value) => (value === null || value === '' ? undefined : value),
+  z.coerce.number().optional()
+);
 
 const ReflexLogicSchema = z.object({
   testToRun: z.object({
@@ -14,14 +38,14 @@ const ReflexLogicSchema = z.object({
   triggerAlert: nonEmptyString('Trigger alert is required'),
   condition: z.object({
     description: z.string(),
-    language: z.enum(reflexLanguages),
+    language: z.nativeEnum(REFLEX_TEST_CONDITION_LANGUAGES),
     expression: nonEmptyString('Expression is required'),
   }),
 });
 
 const BaseComponentSchema = z.object({
   componentName: nonEmptyString('Test component name required'),
-  loincCode: z.array(z.string()).optional(),
+  loincCode: LoincCodesSchema,
   reflexLogic: z
     .union([
       ReflexLogicSchema,
@@ -38,7 +62,10 @@ const CodeableConceptComponentSchema = BaseComponentSchema.extend({
     .array(
       z.object({
         isAbnormal: z.boolean(),
-        code: nonEmptyString('Selectable component must have a value'),
+        code: nonEmptyString('Selectable component must have a value').regex(
+          FHIR_CODE_REGEX,
+          'Code must not have leading, trailing, or consecutive spaces'
+        ),
         display: nonEmptyString('Selectable component must have a value'),
       })
     )
@@ -55,12 +82,28 @@ const QuantityComponentSchema = BaseComponentSchema.extend({
   dataType: z.literal('Quantity'),
   normalRange: z
     .object({
-      low: z.coerce.number(), // coerce since forms somtimes submit as strings, prevents silent validation failures
-      high: z.coerce.number(),
+      low: OptionalRangeBoundSchema,
+      high: OptionalRangeBoundSchema,
       precision: z.coerce.number({ invalid_type_error: 'Please enter a valid number.' }).optional(),
-      unit: nonEmptyString('Quantity component must have a unit'),
+      unit: z
+        .string()
+        .trim()
+        .refine(
+          (unit) => unit === '' || FHIR_CODE_REGEX.test(unit),
+          'Unit must not have leading, trailing, or consecutive spaces'
+        )
+        .default(''),
     })
     .superRefine((val, ctx) => {
+      if (val.low === undefined && val.high === undefined) return;
+      if (val.low === undefined || val.high === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Enter both Low and High, or leave both blank for no reference range',
+          path: [val.low === undefined ? 'low' : 'high'],
+        });
+        return;
+      }
       if (val.low >= val.high) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -104,10 +147,11 @@ const TestItemComponentSchema = z.discriminatedUnion('dataType', [
   StringComponentSchema,
 ]);
 
-const ProcedureModifierEnum = z.enum(Object.values(ProcedureModifier) as [string, ...string[]]);
+const ProcedureModifierEnum = z.nativeEnum(ProcedureModifier);
 
 const CptCodeInHouseLabDefinitionSchema = z.object({
   code: nonEmptyString('CPT Code required'),
+  display: nonEmptyString('CPT display must be opulated when provided').optional(),
   modifier: z
     .array(
       z.object({
@@ -120,7 +164,10 @@ const CptCodeInHouseLabDefinitionSchema = z.object({
 });
 
 export const AdminInHouseLabItemDefinitionSchema = z.object({
-  name: nonEmptyString('Must include a non-empty name'),
+  name: nonEmptyString('Must include a non-empty name').regex(
+    FHIR_CODE_REGEX, // name is mapped to code.coding.[x].code
+    'Name must not have leading, trailing, or consecutive spaces'
+  ),
   device: nonEmptyString('Device name must be non-empty if provided')
     .nullable()
     .transform((val) => val ?? undefined) // the FE will pass null if the field is cleared
@@ -133,11 +180,7 @@ export const AdminInHouseLabItemDefinitionSchema = z.object({
     })
     .optional(),
   cptCode: z.array(CptCodeInHouseLabDefinitionSchema).min(1, 'Definition must contain at least one CPT Code'),
-  loincCode: z
-    .array(nonEmptyString('LOINC must be non-empty if provided'))
-    .min(1, 'At least on LOINC code required when provided')
-    .transform((loincArr) => (loincArr?.length ? loincArr : undefined)) // make sure we don't get empty arrays
-    .optional(),
+  loincCode: LoincCodesSchema,
   repeatTest: z.boolean(),
   components: z.array(TestItemComponentSchema).min(1, 'Test must contain at least one component'),
   note: nonEmptyString('Note must be non-empty if provided').optional(),

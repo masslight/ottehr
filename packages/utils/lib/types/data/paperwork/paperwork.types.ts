@@ -1,4 +1,4 @@
-import { type AnswerLoadingOptions } from 'config-types';
+import type { AnswerLoadingOptions } from 'config-types/config/fhir';
 import {
   QuestionnaireItem,
   QuestionnaireResponse,
@@ -25,6 +25,7 @@ export interface QuestionnaireItemConditionDefinition {
   question: string;
   operator: '=' | '!=' | '>' | '<' | '>=' | '<=' | 'exists';
   answerString?: string;
+  answerCoding?: { system?: string; code?: string; display?: string };
   answerBoolean?: boolean;
   answerDate?: string;
   answerInteger?: number | string;
@@ -41,11 +42,11 @@ export interface QuestionnaireItemTextWhen extends QuestionnaireItemConditionDef
 }
 
 // Re-export from config-types for backwards compatibility
+import type { QuestionnaireDataType as _QuestionnaireDataType } from 'config-types/config/questionnaire';
 import {
-  type QuestionnaireDataType as _QuestionnaireDataType,
   QuestionnaireDataTypes as _QuestionnaireDataTypes,
   QuestionnaireDataTypeSchema as _QuestionnaireDataTypeSchema,
-} from 'config-types';
+} from 'config-types/config/questionnaire';
 export const QuestionnaireDataTypeSchema = _QuestionnaireDataTypeSchema;
 export const QuestionnaireDataTypes = _QuestionnaireDataTypes;
 export type QuestionnaireDataType = _QuestionnaireDataType;
@@ -73,13 +74,10 @@ export enum QuestionnaireItemGroupType {
   PharmacyCollection = 'pharmacy-collection',
 }
 
-// Re-export FHIR types from config-types for backwards compatibility
-export { FhirResourceTypeSchema, AnswerOptionSourceSchema } from 'config-types';
-export type { FhirResourceType, AnswerOptionSource, AnswerLoadingOptions } from 'config-types';
-
-// Re-export harvest config from config-types
-export { pageHarvestStrategy } from 'config-types';
-export type { HarvestStrategy } from 'config-types';
+export interface CalculatedExpression {
+  language?: string;
+  expression?: string;
+}
 
 export type InputWidthOption = 's' | 'm' | 'l' | 'max';
 export interface QuestionnaireItemExtension {
@@ -89,14 +87,30 @@ export interface QuestionnaireItemExtension {
   answerLoadingOptions?: AnswerLoadingOptions;
   attachmentText?: string;
   autofillFromWhenDisabled?: string;
+  /**
+   * The item's value is derived from other answers. The expression is only ever evaluated in the browser, which
+   * records the result on the QuestionnaireResponse (see `PatchPaperworkParameters.calculatedAnswers`).
+   * See `helpers/paperwork/calculated-expressions.ts`.
+   */
+  calculatedExpression?: CalculatedExpression;
   categoryTag?: string;
   dataType?: QuestionnaireDataType;
   disabledDisplay?: 'hidden' | 'protected';
-  filterWhen?: QuestionnaireItemConditionDefinition;
+  filterWhen?: QuestionnaireItemConditionDefinition[];
   groupType?: QuestionnaireItemGroupType;
+  /**
+   * Suppresses the "control label" — the bold-color heading rendered above
+   * the input in the intake paperwork UI. Optional-tri-state:
+   * `undefined` = no extension set (styler falls back to the hardcoded
+   * linkId list in `useStyleItems.tsx` for back-compat with pre-extension
+   * questionnaire archives); `true` = hide; `false` = force-show even if
+   * the linkId is on the legacy list.
+   */
+  hideControlLabel?: boolean;
   infoText?: string;
   inputWidth?: InputWidthOption;
   minRows?: number;
+  placeholder?: string;
   preferredElement?: FormElement;
   requireWhen?: QuestionnaireItemConditionDefinition;
   secondaryInfoText?: string;
@@ -146,12 +160,20 @@ export type FullAccessPaperworkSupportingInfo = Omit<PaperworkSupportingInfo, 'p
 export interface QAndQRResponse {
   allItems: IntakeQuestionnaireItem[];
   questionnaireResponse: QuestionnaireResponse;
+  questionnaireTitle?: string;
+}
+
+export interface PatientConditionPhoto {
+  documentReferenceId?: string;
+  url: string;
+  title?: string;
 }
 
 export interface UCGetPaperworkResponse extends QAndQRResponse {
   appointment: AppointmentSummary;
   patient: PaperworkPatient;
   updateTimestamp: number | undefined;
+  patientConditionPhotos?: PatientConditionPhoto[];
 }
 export interface IntakeQuestionnaireItem
   extends QuestionnaireItemExtension,
@@ -205,6 +227,13 @@ export interface SubmitPaperworkParameters {
 }
 export interface PatchPaperworkParameters {
   answers: QuestionnaireResponseItem;
+  /**
+   * The values of the form's calculated items, worked out in the browser (the server never runs the questionnaire's
+   * javascript), as page-shaped items with group nesting preserved. Covers every page, including hidden ones that are
+   * never saved themselves, and the page in `answers`. An entry without an `answer` clears the stored value.
+   * See `helpers/paperwork/calculated-answers.ts`.
+   */
+  calculatedAnswers?: QuestionnaireResponseItem[];
   questionnaireResponseId: string;
   appointmentId?: string;
 }
@@ -230,4 +259,9 @@ export enum InsuranceEligibilityCheckStatus {
   eligibilityCheckNotSupported = 'eligibility-check-not-supported', // not done because not supported by payer
   eligibilityNotChecked = 'eligibility-not-checked', // not done or some system failure occurred
   eligibilityNotConfirmed = 'eligibility-not-confirmed', // eligibility check was done and the patient's insurance info was deemed not eligible
+}
+
+export interface InsurancePriorityChanges {
+  primaryBecameSecondary: boolean;
+  secondaryBecamePrimary: boolean;
 }

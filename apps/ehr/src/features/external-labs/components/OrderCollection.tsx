@@ -1,12 +1,12 @@
-import { LoadingButton } from '@mui/lab';
 import { Box, Button, Stack, Typography } from '@mui/material';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import React, { useMemo, useState } from 'react';
 import { FormProvider, SubmitHandler, useForm } from 'react-hook-form';
-import { Link, useNavigate, useParams } from 'react-router-dom';
 import { usePrintExternalLabLabel } from 'src/features/visits/shared/hooks/usePrintExternalLabLabel';
-import { DynamicAOEInput, ExternalLabsStatus, LabOrderDetailedPageDTO, LabQuestionnaireResponse } from 'utils';
+import { LabQuestionnaireResponse } from 'utils/lib/types/api/lab';
+import { DynamicAOEInput, ExternalLabsStatus, LabOrderDetailedPageDTO } from 'utils/lib/types/data/labs/labs.types';
+import { isBlankText } from 'utils/lib/types/text-schemas';
 import { updateLabOrderResources } from '../../../api/api';
 import { dataTestIds } from '../../../constants/data-test-ids';
 import { useApiClients } from '../../../hooks/useAppClients';
@@ -20,6 +20,7 @@ interface SampleCollectionProps {
   showActionButtons?: boolean;
   showOrderInfo?: boolean;
   isAOECollapsed?: boolean;
+  onBack: () => void;
 }
 
 export const OrderCollection: React.FC<SampleCollectionProps> = ({
@@ -27,12 +28,11 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
   showActionButtons = true,
   showOrderInfo = true,
   isAOECollapsed = false,
+  onBack,
 }) => {
   const { oystehrZambda: oystehr } = useApiClients();
   // can add a Yup resolver {resolver: yupResolver(definedSchema)} for validation, see PaperworkGroup for example
   const methods = useForm<DynamicAOEInput>();
-  const navigate = useNavigate();
-  const { id: appointmentID } = useParams();
   // const currentUser = useEvolveUser();
   const questionnaireData = labOrder?.questionnaire[0];
   const orderStatus = labOrder.orderStatus;
@@ -55,7 +55,8 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
     const sanitizedData = { ...data };
 
     Object.keys(sanitizedData).forEach((item) => {
-      if (!sanitizedData[item]) {
+      const value = sanitizedData[item];
+      if (!value || isBlankText(value)) {
         delete sanitizedData[item];
         return;
       }
@@ -105,7 +106,7 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
           userTimezone,
         });
       }
-      navigate(`/in-person/${appointmentID}/external-lab-orders`);
+      onBack();
     } catch (e) {
       const sdkError = e as Oystehr.OystehrSdkError;
       console.log('error updating collection data and marking as ready', sdkError.code, sdkError.message);
@@ -185,14 +186,16 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
 
         {showActionButtons && (
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-            <Link to={`/in-person/${appointmentID}/external-lab-orders`}>
-              <Button variant="outlined" sx={{ borderRadius: '50px', textTransform: 'none', fontWeight: 600 }}>
-                Back
-              </Button>
-            </Link>
+            <Button
+              variant="outlined"
+              sx={{ borderRadius: '50px', textTransform: 'none', fontWeight: 600 }}
+              onClick={onBack}
+            >
+              Back
+            </Button>
             {orderStatus === 'pending' && (
               <Stack>
-                <LoadingButton
+                <Button
                   data-testid={dataTestIds.externalLabs.detailsPg.markReadyBtn}
                   loading={submitLoading}
                   variant="contained"
@@ -200,7 +203,7 @@ export const OrderCollection: React.FC<SampleCollectionProps> = ({
                   type="submit"
                 >
                   Mark as Ready{!labOrder.isPSC ? ' & Print Label' : ''}
-                </LoadingButton>
+                </Button>
               </Stack>
             )}
           </Stack>

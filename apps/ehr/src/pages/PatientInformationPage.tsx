@@ -1,11 +1,22 @@
 import { Box, SxProps, Typography, useTheme } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
-import { Organization, Patient, Questionnaire, QuestionnaireItem, QuestionnaireResponseItem } from 'fhir/r4b';
+import {
+  Organization,
+  Patient,
+  Questionnaire,
+  QuestionnaireItem,
+  QuestionnaireResponseItem,
+  Reference,
+} from 'fhir/r4b';
+import _ from 'lodash';
 import { enqueueSnackbar } from 'notistack';
-import { FC, ReactElement, useEffect, useMemo, useRef, useState } from 'react';
+import { FC, ReactElement, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { updatePatientVisitDetails } from 'src/api/api';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { PatientMergedBanner } from 'src/components/PatientMergedBanner';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import { AboutPatientContainer } from 'src/features/visits/shared/components/patient/AboutPatientContainer';
 import { ActionBar } from 'src/features/visits/shared/components/patient/ActionBar';
 import { AttorneyInformationContainer } from 'src/features/visits/shared/components/patient/AttorneyInformationContainer';
@@ -17,6 +28,7 @@ import { Header } from 'src/features/visits/shared/components/patient/Header';
 import {
   buildInsuranceSectionCounts,
   useCoverageFormRehydration,
+  usePatientFormDefaultsSync,
 } from 'src/features/visits/shared/components/patient/insuranceFormHelpers';
 import { InsuranceSection } from 'src/features/visits/shared/components/patient/InsuranceSection';
 import { OccupationalMedicineEmployerInformationContainer } from 'src/features/visits/shared/components/patient/OccupationalMedicineEmployerContainer';
@@ -25,21 +37,26 @@ import { createDynamicValidationResolver } from 'src/features/visits/shared/comp
 import { PharmacyContainer } from 'src/features/visits/shared/components/patient/PharmacyContainer';
 import { PrimaryCareContainer } from 'src/features/visits/shared/components/patient/PrimaryCareContainer';
 import { ResponsibleInformationContainer } from 'src/features/visits/shared/components/patient/ResponsibleInformationContainer';
+import {
+  ConfirmSave,
+  SaveConfirmationProvider,
+} from 'src/features/visits/shared/components/patient/SaveConfirmationContext';
+import { scrollToFirstInvalidField } from 'src/features/visits/shared/components/patient/scrollToFirstInvalidField';
 import { WarningBanner } from 'src/features/visits/shared/components/patient/WarningBanner';
 import { useOystehrAPIClient } from 'src/features/visits/shared/hooks/useOystehrAPIClient';
 import {
-  AppointmentContext,
-  CoverageWithPriority,
-  extractFirstValueFromAnswer,
-  flattenItems,
-  OrderedCoveragesWithSubscribers,
-  PATIENT_RECORD_CONFIG,
-  PATIENT_RECORD_QUESTIONNAIRE,
-  PatientAccountResponse,
-  prepopulatePatientRecordItems,
-  pruneEmptySections,
-} from 'utils';
-import { CustomDialog } from '../components/dialogs';
+  applyVisitEmployerToVisitDetailsCache,
+  buildVisitEmployerUpdate,
+  OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY,
+} from 'src/features/visits/shared/visitEmployer';
+import { useApiClients } from 'src/hooks/useAppClients';
+import { AppointmentContext, prepopulatePatientRecordItems } from 'utils/lib/config-helpers/patient-record';
+import { pruneEmptySections } from 'utils/lib/helpers/paperwork/paperwork';
+import { extractFirstValueFromAnswer } from 'utils/lib/helpers/paperwork/prePopulation';
+import { flattenItems } from 'utils/lib/helpers/paperwork/validation';
+import { PATIENT_RECORD_CONFIG, PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
+import { PatientAccountResponse } from 'utils/lib/types/api/patient-account';
+import { CoverageWithPriority, OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
 import { LoadingScreen } from '../components/LoadingScreen';
 import { structureQuestionnaireResponse } from '../helpers/qr-structure';
 import {
@@ -49,6 +66,7 @@ import {
   useRemovePatientCoverage,
   useUpdatePatientAccount,
 } from '../hooks/useGetPatient';
+import { useNavigateBack } from '../hooks/useNavigateBack';
 
 const COVERAGE_ITEMS = ['insurance-section', 'insurance-section-2'];
 const ANSWER_TYPES: ('String' | 'Boolean' | 'Reference' | 'Attachment')[] = [
@@ -59,6 +77,9 @@ const ANSWER_TYPES: ('String' | 'Boolean' | 'Reference' | 'Attachment')[] = [
 ];
 
 const questionnaire = PATIENT_RECORD_QUESTIONNAIRE();
+const PCP_FIELD_KEYS = Object.values(PATIENT_RECORD_CONFIG.FormFields.primaryCarePhysician.items).map(
+  (item) => item.key
+);
 
 const getAnyAnswer = (item: QuestionnaireResponseItem): any | undefined => {
   for (let i = 0; i < ANSWER_TYPES.length; i++) {
@@ -256,25 +277,31 @@ const useFormData = (
     resolver: createDynamicValidationResolver({ renderedSectionCounts }),
   });
 
-  // Populate form when data loads, and re-populate when navigating to a different
-  // patient on the same mounted component (defaultValues only applies at mount time).
-  const initializedForPatientRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (defaultFormVals && initializedForPatientRef.current !== (patientId ?? null)) {
-      methods.reset(defaultFormVals);
-      initializedForPatientRef.current = patientId ?? null;
-    }
-  }, [defaultFormVals, methods, patientId]);
+  usePatientFormDefaultsSync({
+    defaultFormVals,
+    coveragesRefetching: coveragesFetching && Boolean(insuranceData),
+    patientId,
+    methods,
+  });
 
   const appointmentContextSyncRef = useRef<string | null>(null);
   useEffect(() => {
     if (!defaultFormVals) return;
+
+    const employerVal = defaultFormVals['occupational-medicine-employer'];
+
+    const employerKey =
+      employerVal && typeof employerVal === 'object' && 'reference' in employerVal ? String(employerVal.reference) : '';
+
     const nextKey = [
       defaultFormVals['appointment-service-category'] ?? '',
       defaultFormVals['appointment-service-mode'] ?? '',
       defaultFormVals['reason-for-visit'] ?? '',
+      employerKey,
     ].join('|');
+
     if (appointmentContextSyncRef.current === nextKey) return;
+
     appointmentContextSyncRef.current = nextKey;
 
     methods.setValue('appointment-service-category', defaultFormVals['appointment-service-category'], {
@@ -282,16 +309,26 @@ const useFormData = (
       shouldTouch: false,
       shouldValidate: false,
     });
+
     methods.setValue('appointment-service-mode', defaultFormVals['appointment-service-mode'], {
       shouldDirty: false,
       shouldTouch: false,
       shouldValidate: false,
     });
+
     methods.setValue('reason-for-visit', defaultFormVals['reason-for-visit'], {
       shouldDirty: false,
       shouldTouch: false,
       shouldValidate: false,
     });
+
+    if ('occupational-medicine-employer' in defaultFormVals) {
+      methods.setValue('occupational-medicine-employer', defaultFormVals['occupational-medicine-employer'], {
+        shouldDirty: false,
+        shouldTouch: false,
+        shouldValidate: false,
+      });
+    }
   }, [defaultFormVals, methods]);
 
   const { coveragesFormValues } = useMemo(() => {
@@ -328,8 +365,10 @@ const useMutations = (): {
   const queryClient = useQueryClient();
 
   const submitQR = useUpdatePatientAccount(async () => {
-    await queryClient.invalidateQueries({ queryKey: ['patient-account-get'] });
-    await queryClient.invalidateQueries({ queryKey: ['patient-coverages'] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['patient-account-get'] }),
+      queryClient.invalidateQueries({ queryKey: ['patient-coverages'] }),
+    ]);
   });
 
   const removeCoverage = useRemovePatientCoverage();
@@ -346,6 +385,27 @@ interface PatientAccountComponentProps {
   loadingComponent?: ReactElement;
   renderBackButton?: boolean;
   appointmentContext?: AppointmentContext;
+  appointmentId?: string;
+  /** Visit-page-only: the visit's date (yyyy-MM-dd), the date of service eligibility is checked for by default. */
+  visitDate?: string;
+  /**
+   * Visit-page-only: renders a coverage's compact card thumbnail inside its insurance block
+   * (threaded down to InsuranceContainer). Called with the 0-based card ordinal (0 = primary,
+   * 1 = secondary).
+   */
+  renderInsuranceCardThumbnail?: (ordinal: number) => ReactNode;
+  /**
+   * Optional compact content rendered right-aligned in the "Patient summary" section header
+   * (e.g. the visit page's clean photo-ID card thumbnail). Omitted on the standalone
+   * patient-info page.
+   */
+  photoIdCardSlot?: ReactNode;
+  /**
+   * When set, "Save All" and every per-section Save button route their save through this wrapper
+   * instead of writing straight away. Used by the visit page to remind staff that consent forms
+   * are not signed yet before the visit's details are saved.
+   */
+  confirmSave?: ConfirmSave;
 }
 
 export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
@@ -357,8 +417,13 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
   loadingComponent = <LoadingScreen />,
   renderBackButton = true,
   appointmentContext,
+  appointmentId,
+  visitDate,
+  renderInsuranceCardThumbnail,
+  photoIdCardSlot,
+  confirmSave,
 }) => {
-  const navigate = useNavigate();
+  const navigateBack = useNavigateBack(id ? `/patient/${id}` : '/visits');
 
   const { accountData, insuranceData, coverages, patient, isFetching, defaultFormVals, coveragesFetching } =
     usePatientData(id, appointmentContext);
@@ -379,6 +444,12 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
   );
 
   const { submitQR, removeCoverage, queryClient } = useMutations();
+  const { oystehrZambda } = useApiClients();
+
+  // Pre-op: the occupational-medicine employer is visit-level (stored on the Encounter via
+  // update-visit-details), not on the patient Account.
+  const saveEmployerViaVisitDetails =
+    Boolean(appointmentId) && appointmentContext?.appointmentServiceCategory === 'pre-op';
 
   const { otherPatientsWithSameName, setOtherPatientsWithSameName } = useGetPatient(id);
 
@@ -430,7 +501,7 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
   const handleDiscardChanges = (): void => {
     methods.reset();
     setOpenConfirmationDialog(false);
-    navigate(-1);
+    navigateBack();
   };
 
   const handleCloseConfirmationDialog = (): void => {
@@ -441,7 +512,7 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
     if (Object.keys(dirtyFields).length > 0) {
       setOpenConfirmationDialog(true);
     } else {
-      navigate(-1);
+      navigateBack();
     }
   };
 
@@ -451,8 +522,47 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
       return;
     }
 
+    let qrValues = values;
+
+    // Pre-op: persist the employer on the Encounter via update-visit-details and exclude it
+    // from the patient-record QR so it is never written to the Account.
+    if (saveEmployerViaVisitDetails) {
+      const { [OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY]: employerValue, ...rest } = values;
+      qrValues = rest;
+
+      if (appointmentId && dirtyFields[OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY]) {
+        if (!oystehrZambda) {
+          enqueueSnackbar('Something went wrong. Please reload the page.', { variant: 'error' });
+          return;
+        }
+        try {
+          await updatePatientVisitDetails(
+            oystehrZambda,
+            buildVisitEmployerUpdate(appointmentId, employerValue as Reference | null | undefined)
+          );
+          // Write the saved employer into the cache before invalidating so form reseeds never
+          // flash the previous value while the refetch is in flight.
+          applyVisitEmployerToVisitDetailsCache(
+            queryClient,
+            appointmentId,
+            employerValue as Reference | null | undefined
+          );
+          await queryClient.invalidateQueries({ queryKey: ['get-visit-details'] });
+        } catch {
+          enqueueSnackbar('Save operation failed. The server encountered an error while processing your request.', {
+            variant: 'error',
+          });
+          return;
+        }
+      }
+    }
+
+    if (!PCP_FIELD_KEYS.some((key) => dirtyFields[key])) {
+      qrValues = _.omit(qrValues, PCP_FIELD_KEYS);
+    }
+
     // Pass dirtyFields to track explicitly cleared fields
-    const qr = pruneEmptySections(structureQuestionnaireResponse(questionnaire, values, patient.id, dirtyFields));
+    const qr = pruneEmptySections(structureQuestionnaireResponse(questionnaire, qrValues, patient.id, dirtyFields));
     if (appointmentContext?.encounterId) {
       qr.encounter = {
         reference: 'Encounter/' + appointmentContext.encounterId,
@@ -461,6 +571,17 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
     await submitQR.mutateAsync(qr);
     methods.reset(values);
     setIsAddingInsurance(false);
+  };
+
+  // "Save All" runs the same guard as the per-section buttons, but only once react-hook-form has
+  // validated the whole form — a reminder dialog in front of a form with field errors would be
+  // asking the user to confirm a save that cannot happen.
+  const handleSaveFormWithConfirmation = async (values: any): Promise<void> => {
+    if (confirmSave) {
+      await confirmSave(() => handleSaveForm(values));
+      return;
+    }
+    await handleSaveForm(values);
   };
 
   const handleRemoveCoverage = (coverageId: string): void => {
@@ -491,118 +612,147 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
 
   if (!patient || !defaultFormVals) return loadingComponent;
 
+  const aboutPatientSection = (
+    <AboutPatientContainer
+      isLoading={isFetching || submitQR.isPending}
+      patientId={patient?.id}
+      encounterId={appointmentContext?.encounterId}
+      headerSlot={photoIdCardSlot}
+    />
+  );
+
+  const insuranceSection = (
+    <InsuranceSection
+      coverages={coverages}
+      patient={patient}
+      accountData={accountData}
+      removeCoverage={removeCoverage}
+      onRemoveCoverage={handleRemoveCoverage}
+      isAddingInsurance={isAddingInsurance}
+      onStartAddInsurance={handleStartAddInsurance}
+      onCancelAddInsurance={handleCancelAddInsurance}
+      onCloseAddInsurance={handleCloseAddInsurance}
+      newInsuranceOrdinal={newInsuranceOrdinal}
+      encounterId={appointmentContext?.encounterId}
+      appointmentId={appointmentId}
+      visitDate={visitDate}
+      renderInsuranceCardThumbnail={renderInsuranceCardThumbnail}
+    />
+  );
+
+  const isWorkersCompVisit = appointmentContext?.appointmentServiceCategory === 'workers-comp';
+  const workersCompSection = (
+    <EmployerInformationContainer
+      isLoading={isFetching || submitQR.isPending}
+      patientId={patient?.id}
+      encounterId={appointmentContext?.encounterId}
+    />
+  );
+
   return (
     <div>
       {isFetching && <LoadingScreen />}
-      <FormProvider {...methods}>
-        <Box>
-          {renderHeader && <Header handleDiscard={handleBackClickWithConfirmation} id={id} />}
-          <Box sx={{ display: 'flex', flexDirection: 'column', ...containerSX, marginBottom: 2 }}>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {renderBreadCrumbs && <BreadCrumbs patient={patient} />}
-              {title && (
-                <Typography variant="h3" color="primary.main">
-                  {title}
-                </Typography>
-              )}
-              <PatientMergedBanner patient={patient} />
-              <WarningBanner
-                otherPatientsWithSameName={otherPatientsWithSameName}
-                onClose={() => setOtherPatientsWithSameName(false)}
-              />
-              <Box sx={{ display: 'flex', gap: 3 }}>
-                <Box sx={{ flex: '1 1', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <AboutPatientContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <ContactContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <PatientDetailsContainer
-                    patient={patient}
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <PrimaryCareContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                </Box>
-                <Box sx={{ flex: '1 1', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <InsuranceSection
-                    coverages={coverages}
-                    patient={patient}
-                    accountData={accountData}
-                    removeCoverage={removeCoverage}
-                    onRemoveCoverage={handleRemoveCoverage}
-                    isAddingInsurance={isAddingInsurance}
-                    onStartAddInsurance={handleStartAddInsurance}
-                    onCancelAddInsurance={handleCancelAddInsurance}
-                    onCloseAddInsurance={handleCloseAddInsurance}
-                    newInsuranceOrdinal={newInsuranceOrdinal}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <ResponsibleInformationContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <EmployerInformationContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <OccupationalMedicineEmployerInformationContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <AttorneyInformationContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <EmergencyContactContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
-                  <PharmacyContainer
-                    isLoading={isFetching || submitQR.isPending}
-                    patientId={patient?.id}
-                    encounterId={appointmentContext?.encounterId}
-                  />
+      {/* Guards the per-section Save buttons the same way as "Save All" below: both write the same
+          patient-record data, so guarding only "Save All" would leave a way around the reminder. */}
+      <SaveConfirmationProvider confirmSave={confirmSave}>
+        <FormProvider {...methods}>
+          <Box>
+            {renderHeader && <Header handleDiscard={handleBackClickWithConfirmation} id={id} />}
+            <Box sx={{ display: 'flex', flexDirection: 'column', ...containerSX, marginBottom: 2 }}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {renderBreadCrumbs && <BreadCrumbs patient={patient} />}
+                {title && (
+                  <Typography variant="h3" color="primary.main">
+                    {title}
+                  </Typography>
+                )}
+                <PatientMergedBanner patient={patient} />
+                <WarningBanner
+                  otherPatientsWithSameName={otherPatientsWithSameName}
+                  onClose={() => setOtherPatientsWithSameName(false)}
+                />
+                <Box sx={{ display: 'flex', gap: 3 }}>
+                  <Box sx={{ flex: '1 1', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {aboutPatientSection}
+                    <ContactContainer
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                    />
+                    <PatientDetailsContainer
+                      patient={patient}
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                    />
+                    <PrimaryCareContainer
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                    />
+                  </Box>
+                  <Box sx={{ flex: '1 1', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {isWorkersCompVisit && workersCompSection}
+                    {insuranceSection}
+                    <ResponsibleInformationContainer
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                    />
+                    {!isWorkersCompVisit && workersCompSection}
+                    <OccupationalMedicineEmployerInformationContainer
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                      appointmentId={appointmentId}
+                      useUpdateVisitDetailsForEmployer={
+                        Boolean(appointmentId) && appointmentContext?.appointmentServiceCategory === 'pre-op'
+                      }
+                    />
+                    <AttorneyInformationContainer
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                    />
+                    <EmergencyContactContainer
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                    />
+                    <PharmacyContainer
+                      isLoading={isFetching || submitQR.isPending}
+                      patientId={patient?.id}
+                      encounterId={appointmentContext?.encounterId}
+                    />
+                  </Box>
                 </Box>
               </Box>
             </Box>
+            <ActionBar
+              handleDiscard={handleBackClickWithConfirmation}
+              handleSave={handleSubmit(handleSaveFormWithConfirmation, (validationErrors) => {
+                enqueueSnackbar('Please fix all field validation errors and try again', { variant: 'error' });
+                scrollToFirstInvalidField(Object.keys(validationErrors), (key) => Boolean(validationErrors[key]));
+              })}
+              loading={submitQR.isPending}
+              hidden={false}
+              submitDisabled={Object.keys(dirtyFields).length === 0}
+              backButtonHidden={renderBackButton === false}
+            />
           </Box>
-          <ActionBar
-            handleDiscard={handleBackClickWithConfirmation}
-            handleSave={handleSubmit(handleSaveForm, () => {
-              enqueueSnackbar('Please fix all field validation errors and try again', { variant: 'error' });
-            })}
-            loading={submitQR.isPending}
-            hidden={false}
-            submitDisabled={Object.keys(dirtyFields).length === 0}
-            backButtonHidden={renderBackButton === false}
-          />
-        </Box>
-        <CustomDialog
-          open={openConfirmationDialog}
-          handleClose={handleCloseConfirmationDialog}
-          title="Discard Changes?"
-          description="You have unsaved changes. Are you sure you want to discard them and go back?"
-          closeButtonText="Cancel"
-          handleConfirm={handleDiscardChanges}
-          confirmText="Discard Changes"
-        />
-      </FormProvider>
+          <AppDialog
+            variant="destructive"
+            open={openConfirmationDialog}
+            onClose={handleCloseConfirmationDialog}
+            title="Discard changes?"
+            primary={{ label: 'Discard Changes', onClick: handleDiscardChanges }}
+          >
+            <span data-testid={dataTestIds.dialog.message}>
+              You have unsaved changes. Are you sure you want to discard them and go back?
+            </span>
+          </AppDialog>
+        </FormProvider>
+      </SaveConfirmationProvider>
     </div>
   );
 };

@@ -9,7 +9,7 @@ export class AddPatientPage {
   }
 
   async selectOffice(officeName: string): Promise<void> {
-    await this.#page.getByTestId(dataTestIds.dashboard.locationSelect).click();
+    await this.#page.getByTestId(dataTestIds.addPatientPage.bookableSelect).click();
     await this.#page.locator(`li[role="option"]:has-text("${officeName}")`).first().click();
   }
 
@@ -118,10 +118,11 @@ export class AddPatientPage {
     ).toBeVisible();
   }
 
-  async selectFirstAvailableSlot(): Promise<string> {
+  async selectFirstAvailableSlot(): Promise<{ time: string }> {
     const buttonLocator = this.#page.getByTestId(dataTestIds.slots.slot).first();
     await buttonLocator.click();
-    return (await buttonLocator.textContent()) ?? '';
+    const time = (await buttonLocator.textContent()) ?? '';
+    return { time };
   }
 
   async clickCloseSelectDateWarningDialog(): Promise<void> {
@@ -137,7 +138,7 @@ export class AddPatientPage {
       await expect(dropdown).toContainText(serviceCategory);
     } else {
       await dropdown.click();
-      await this.#page.getByText(serviceCategory).click();
+      await this.#page.getByRole('option', { name: serviceCategory }).click();
     }
   }
 }

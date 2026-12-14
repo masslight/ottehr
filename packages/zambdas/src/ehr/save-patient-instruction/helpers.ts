@@ -1,6 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { Communication } from 'fhir/r4b';
-import { PATIENT_INSTRUCTIONS_TEMPLATE_CODE } from 'utils';
+import { PATIENT_INSTRUCTIONS_TEMPLATE_CODE } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { fillMeta } from '../../shared/helpers';
 
 export async function checkIfProvidersInstruction(
@@ -35,13 +35,13 @@ export async function createCommunicationResource({
     resourceType: 'Communication',
     status: 'completed',
     sender: { reference: practitionerProfile },
-    ...(title && {
+    ...(title?.trim() && {
       topic: {
         text: title,
       },
     }),
 
-    ...(text && {
+    ...(text?.trim() && {
       payload: [
         {
           contentString: text,

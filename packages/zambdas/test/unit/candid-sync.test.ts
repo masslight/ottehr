@@ -30,28 +30,94 @@ const mockStripeClient = {
   },
 };
 
-vi.mock('../../src/shared', async (importOriginal) => {
+vi.mock('../../src/shared/candid', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     performCandidPreEncounterSync: mockPerformCandidPreEncounterSync,
+  };
+});
+
+// These tests describe legacy Candid claims routing, which only exists with non-insurance
+// organizations off — flag-on, shouldUseCandid throws on candid-routing configs by design.
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({
+  FEATURE_FLAGS_CONFIG: { customOrganizationsEnabled: false },
+}));
+
+vi.mock('../../src/shared/pdf/patient-payment-receipt-pdf', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
     createPatientPaymentReceiptPdf: mockCreatePatientPaymentReceiptPdf,
+  };
+});
+
+vi.mock('../../src/shared/getAuth0Token', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
     getAuth0Token: mockGetAuth0Token,
-    createOystehrClient: mockCreateOystehrClient,
+  };
+});
+
+// payment notices in these tests are legacy EHR notices the billing workspace cannot see
+vi.mock('../../src/billing/shared', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createBillingClient: vi.fn().mockReturnValue({
+    fhir: {
+      get: vi.fn().mockRejectedValue({ code: 404 }),
+      search: vi.fn().mockResolvedValue({ unbundle: () => [] }),
+    },
+  }),
+}));
+
+vi.mock('../../src/shared/helpers', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    createClinicalOystehrClient: mockCreateOystehrClient,
+  };
+});
+
+vi.mock('../../src/shared/stripeIntegration', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
     getStripeClient: mockGetStripeClient,
-    wrapHandler: (_name: string, handler: any) => handler,
     STRIPE_PAYMENT_ID_SYSTEM: 'https://fhir.oystehr.com/PaymentIdSystem/stripe',
   };
 });
 
-vi.mock('utils', async (importOriginal) => {
+vi.mock('../../src/shared/sentry', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    wrapHandler: (_name: string, handler: any) => handler,
+  };
+});
+
+vi.mock('utils/lib/fhir/payments', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     getStripeAccountForAppointmentOrEncounter: vi.fn().mockResolvedValue('acct_test'),
+  };
+});
+
+vi.mock('utils/lib/secrets', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
     getOptionalSecret: vi.fn().mockReturnValue('candid-client-id-value'),
     // tests don't drive real candid traffic, so any non-empty string is fine
     getSecret: vi.fn().mockReturnValue('test-value'),
+  };
+});
+
+vi.mock('utils/lib/helpers/candidApi', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
     // stub to avoid reading the unmocked secret, skipping performCandidPreEncounterSync
     getOrCreateCandidApiClient: vi.fn().mockResolvedValue({}),
   };
@@ -65,7 +131,7 @@ vi.mock('../../src/subscriptions/task/validateRequestParameters', () => ({
   validateRequestParameters: vi.fn(),
 }));
 
-vi.mock('@sentry/aws-serverless', () => ({
+vi.mock('@sentry/node-core/light', () => ({
   captureException: vi.fn(),
 }));
 
@@ -143,6 +209,7 @@ describe('sub-patient-payment-candid-sync-and-receipt: Stripe payment skip logic
   }
 
   function setupFhirSearches(paymentNotice: PaymentNotice, encounter: Encounter): void {
+    mockFhirGet.mockResolvedValue(paymentNotice);
     mockFhirSearch.mockImplementation(async ({ resourceType }: { resourceType: string }) => {
       if (resourceType === 'PaymentNotice') {
         return { unbundle: () => [paymentNotice] };

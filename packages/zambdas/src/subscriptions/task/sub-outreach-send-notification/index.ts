@@ -1,30 +1,21 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, Encounter, Patient, Task, TaskInput } from 'fhir/r4b';
-import { DateTime } from 'luxon';
+import { Patient, Task } from 'fhir/r4b';
+import { removePrefix } from 'utils/lib/helpers/helpers';
+import { deliverOutreachNotification } from '../../../rcm/scheduled-outreach/executors/outreach-delivery';
 import {
-  convertOutreachTextToHtml,
-  FEATURE_FLAGS_CONFIG,
-  getFullestAvailableName,
-  getPatientContactEmail,
-  getSecret,
-  getTaskResource,
-  Secrets,
-  SecretsKeys,
-  TaskIndicator,
-} from 'utils';
-import { NotificationMedium } from '../../../rcm/scheduled-outreach-config/helpers';
-import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  fillOutreachTemplate,
-  getEmailClient,
-  resolveTemplatePlaceholders,
-  sendSmsForPatient,
-  StatementType,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+  claimOutreachTask,
+  extractInputValue,
+  extractMediums,
+  failOutreachTask,
+  finishNotificationTask,
+} from '../../../rcm/scheduled-outreach/executors/outreach-task-execution';
+import { resolveOutreachTaskStripeAccount } from '../../../rcm/scheduled-outreach/producers/shared/produce-outreach-tasks';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeJsonParse } from '../../../shared/validation';
 
 let m2mToken: string;
 
@@ -34,7 +25,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   if (!input.body) throw new Error('No request body provided');
   if (!input.secrets) throw new Error('Secrets are not defined');
 
-  const task: Task = JSON.parse(input.body);
+  const task: Task = safeJsonParse(input.body);
 
   if (task.resourceType !== 'Task') {
     throw new Error(`Expected Task resource but got ${task.resourceType}`);
@@ -46,20 +37,32 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, input.secrets);
-  const oystehr = createOystehrClient(m2mToken, input.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, input.secrets);
 
-  // Mark as in-progress
-  await oystehr.fhir.patch<Task>({
-    resourceType: 'Task',
-    id: task.id!,
-    operations: [{ op: 'replace', path: '/status', value: 'in-progress' }],
-  });
+  if (!(await claimOutreachTask(oystehr, task))) {
+    return { statusCode: 200, body: JSON.stringify({ message: 'Task already claimed, skipped' }) };
+  }
 
   try {
     const mediums = extractMediums(task);
     const smsTemplate = extractInputValue(task, 'sms-template');
     const emailTemplate = extractInputValue(task, 'email-template');
     const patientRef = task.for?.reference;
+
+    // Fetch the Patient once for the whole task. All mediums validate against and send to the same
+    // snapshot, avoiding redundant FHIR reads and validate-vs-send inconsistencies. Missing reference
+    // or a failed fetch is a system/data error (not an invalid contact), so we throw and fail the task.
+    if (!patientRef) throw new Error('Task has no patient reference');
+    const patientId = patientRef.startsWith('Patient/') ? removePrefix('Patient/', patientRef) : undefined;
+    if (!patientId || patientId.includes('/')) {
+      throw new Error(`Task patient reference "${patientRef}" is not a literal "Patient/<id>" reference`);
+    }
+    let patient: Patient;
+    try {
+      patient = await oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId });
+    } catch (err) {
+      throw new Error(`Failed to fetch patient ${patientId} for notification: ${describeFhirError(err)}`);
+    }
 
     console.log(`Executing send-notification for patient ${patientRef}, mediums: ${mediums.join(', ')}`);
     console.log('--- NOTIFICATION CONTENT ---');
@@ -74,87 +77,23 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     }
     console.log('--- END NOTIFICATION CONTENT ---');
 
-    const results: { medium: NotificationMedium; success: boolean; error?: string }[] = [];
-
-    for (const medium of mediums) {
-      try {
-        switch (medium) {
-          case 'sms':
-            await sendOutreachSms(task, smsTemplate || '', oystehr, input.secrets);
-            console.log(`[SMS] Successfully sent SMS notification for task ${task.id}, patient ${patientRef}`);
-            results.push({ medium, success: true });
-            break;
-          case 'email':
-            await sendOutreachEmail(task, emailTemplate || '', oystehr, input.secrets);
-            console.log(`[Email] Successfully sent email notification for task ${task.id}, patient ${patientRef}`);
-            results.push({ medium, success: true });
-            break;
-          case 'paper-mail': {
-            if (!FEATURE_FLAGS_CONFIG.mailingPaperStatementsEnabled) {
-              console.error(
-                `[Paper Mail] Paper mail statements feature is disabled but task ${task.id} requested paper-mail for patient ${patientRef}. Marking medium as failed.`
-              );
-              results.push({ medium, success: false, error: 'Paper mail statements feature is disabled' });
-              break;
-            }
-            const statementType = extractInputValue(task, 'statement-type') || 'standard';
-            await sendPaperMail(task, statementType, oystehr, input.secrets);
-            console.log(`[Paper Mail] Successfully created paper mail task for task ${task.id}, patient ${patientRef}`);
-            results.push({ medium, success: true });
-            break;
-          }
-        }
-      } catch (err: any) {
-        const errorDetail = err.response?.body ? JSON.stringify(err.response.body) : err.message;
-        console.error(
-          `[${medium.toUpperCase()}] Failed to send ${medium} notification for task ${
-            task.id
-          }, patient ${patientRef}: ${errorDetail}`
-        );
-        results.push({ medium, success: false, error: errorDetail });
-      }
-    }
-
-    const allSucceeded = results.every((r) => r.success);
-    const finalStatus = allSucceeded ? 'completed' : 'failed';
-
-    await oystehr.fhir.patch<Task>({
-      resourceType: 'Task',
-      id: task.id!,
-      operations: [
-        { op: 'replace', path: '/status', value: finalStatus },
-        { op: 'add', path: '/executionPeriod/end', value: DateTime.now().toISO() },
-        {
-          op: 'add',
-          path: '/output',
-          value: [
-            {
-              type: { text: 'execution-result' },
-              valueString: JSON.stringify(results),
-            },
-          ],
-        },
-      ],
+    const results = await deliverOutreachNotification({
+      oystehr,
+      secrets: input.secrets,
+      patient,
+      encounterRef: task.focus?.reference,
+      stripeAccount: await resolveOutreachTaskStripeAccount(task, oystehr),
+      mediums,
+      smsTemplate,
+      emailTemplate,
+      statementType: extractInputValue(task, 'statement-type'),
     });
-
-    console.log(`Task ${task.id} completed with status: ${finalStatus}`);
+    const finalStatus = await finishNotificationTask(oystehr, task, results);
     return { statusCode: 200, body: JSON.stringify({ status: finalStatus, results }) };
   } catch (err: any) {
     console.error(`Unexpected error executing task ${task.id}:`, err.message);
 
-    await oystehr.fhir.patch<Task>({
-      resourceType: 'Task',
-      id: task.id!,
-      operations: [
-        { op: 'replace', path: '/status', value: 'failed' },
-        { op: 'add', path: '/executionPeriod/end', value: DateTime.now().toISO() },
-        {
-          op: 'add',
-          path: '/output',
-          value: [{ type: { text: 'error' }, valueString: err.message }],
-        },
-      ],
-    });
+    await failOutreachTask(oystehr, task, err.message);
 
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }
@@ -162,152 +101,9 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-function extractMediums(task: Task): NotificationMedium[] {
-  const mediumsInput = task.input?.find((i) => i.type?.text === 'mediums');
-  if (!mediumsInput?.valueString) return [];
-  return mediumsInput.valueString.split(',') as NotificationMedium[];
-}
-
-function extractInputValue(task: Task, key: string): string | undefined {
-  return task.input?.find((i) => i.type?.text === key)?.valueString;
-}
-
-// ── Integration placeholders ───────────────────────────────────────────────
-// These will be replaced with actual integrations (Twilio, SendGrid, Lob, etc.)
-
-async function sendOutreachSms(task: Task, template: string, oystehr: Oystehr, secrets: Secrets | null): Promise<void> {
-  const patientId = task.for?.reference?.replace('Patient/', '');
-  if (!patientId) throw new Error('Task has no patient reference');
-
-  const patient = await oystehr.fhir.get<Patient>({
-    resourceType: 'Patient',
-    id: patientId,
-  });
-
-  const placeholderInput = await resolveTemplatePlaceholders({
-    patient,
-    encounterRef: task.focus?.reference,
-    oystehr,
-    secrets,
-  });
-  const resolvedMessage = fillOutreachTemplate(template, placeholderInput);
-
-  // Check for unresolved placeholders — any remaining {{key}} means data is missing
-  const unresolved = resolvedMessage.match(/\{\{[\w-]+\}\}/g);
-  if (unresolved) {
-    const unique = [...new Set(unresolved)];
-    throw new Error(`Unresolved template placeholders: ${unique.join(', ')}`);
+function describeFhirError(err: unknown): string {
+  if (err instanceof Oystehr.OystehrFHIRError) {
+    return `${err.code} ${err.message}`;
   }
-
-  const ENVIRONMENT = getSecret(SecretsKeys.ENVIRONMENT, secrets);
-  await sendSmsForPatient(resolvedMessage, oystehr, patient, ENVIRONMENT);
-}
-
-async function sendOutreachEmail(
-  task: Task,
-  template: string,
-  oystehr: Oystehr,
-  secrets: Secrets | null
-): Promise<void> {
-  const patientId = task.for?.reference?.replace('Patient/', '');
-  if (!patientId) throw new Error('Task has no patient reference');
-
-  const patient = await oystehr.fhir.get<Patient>({
-    resourceType: 'Patient',
-    id: patientId,
-  });
-
-  const email = getPatientContactEmail(patient);
-  if (!email) {
-    throw new Error(`Patient ${patientId} has no contact email address`);
-  }
-
-  const placeholderInput = await resolveTemplatePlaceholders({
-    patient,
-    encounterRef: task.focus?.reference,
-    oystehr,
-    secrets,
-  });
-  const resolvedMessage = fillOutreachTemplate(template, placeholderInput);
-
-  // Check for unresolved placeholders
-  const unresolved = resolvedMessage.match(/\{\{[\w-]+\}\}/g);
-  if (unresolved) {
-    const unique = [...new Set(unresolved)];
-    throw new Error(`Unresolved template placeholders: ${unique.join(', ')}`);
-  }
-
-  const htmlContent = convertOutreachTextToHtml(resolvedMessage);
-
-  const emailClient = getEmailClient(secrets);
-  await emailClient.sendGenericOutreachEmail(email, {
-    content: htmlContent,
-    'subject-text': 'Important information about your visit',
-  });
-}
-
-const MAIL_STATEMENT_TASK_INPUT_SYSTEM = 'https://fhir.ottehr.com/CodeSystem/patient-statement-mail-task-input';
-
-async function sendPaperMail(
-  task: Task,
-  statementType: string,
-  oystehr: Oystehr,
-  _secrets: Secrets | null
-): Promise<void> {
-  const patientId = task.for?.reference?.replace('Patient/', '');
-  if (!patientId) throw new Error('Task has no patient reference');
-
-  const encounterRef = task.focus?.reference;
-  const encounterId = encounterRef?.replace('Encounter/', '');
-  if (!encounterId) throw new Error('Task has no encounter focus reference');
-
-  const encounter = await oystehr.fhir.get<Encounter>({
-    resourceType: 'Encounter',
-    id: encounterId,
-  });
-
-  const appointmentRef = encounter.appointment?.[0]?.reference;
-  const appointmentId = appointmentRef?.split('/')[1];
-  if (!appointmentId) throw new Error(`No appointment reference in Encounter/${encounterId}`);
-
-  const [patient, appointment] = await Promise.all([
-    oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId }),
-    oystehr.fhir.get<Appointment>({ resourceType: 'Appointment', id: appointmentId }),
-  ]);
-
-  const patientName = getFullestAvailableName(patient);
-  const appointmentDate = appointment.start
-    ? DateTime.fromISO(appointment.start, { setZone: true }).toFormat('yyyy-MM-dd')
-    : 'unknown-date';
-
-  const validType = (['standard', 'past-due', 'final-notice'] as StatementType[]).includes(
-    statementType as StatementType
-  )
-    ? (statementType as StatementType)
-    : 'standard';
-
-  const mailTaskInputs: TaskInput[] = [
-    {
-      type: { coding: [{ system: MAIL_STATEMENT_TASK_INPUT_SYSTEM, code: 'statementType' }] },
-      valueString: validType,
-    },
-    {
-      type: { coding: [{ system: MAIL_STATEMENT_TASK_INPUT_SYSTEM, code: 'color' }] },
-      valueString: 'false',
-    },
-  ];
-
-  const mailTask: Task = {
-    ...getTaskResource(
-      TaskIndicator.sendPatientStatementByMail,
-      `Send statement by mail for ${patientName} visit on ${appointmentDate} (outreach)`,
-      appointmentId,
-      encounterId
-    ),
-    for: { reference: `Patient/${patientId}` },
-    input: mailTaskInputs,
-  };
-
-  const created = await oystehr.fhir.create<Task>(mailTask);
-  console.log(`Created mail statement task ${created.id} (type: ${validType}) for patient ${patientId}`);
+  return err instanceof Error ? err.message : String(err);
 }

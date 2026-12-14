@@ -1,5 +1,3 @@
-import { INVALID_INPUT_ERROR, MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS, MISSING_REQUIRED_PARAMETERS } from 'utils';
-import { ZambdaInput } from '../../../shared';
 import {
   ActionType,
   NotificationMedium,
@@ -9,13 +7,27 @@ import {
   TimeUnit,
   TriggerDirection,
   TriggerEvent,
-} from '../helpers';
+} from 'utils/lib/types/api/scheduled-outreach.types';
+import {
+  INVALID_INPUT_ERROR,
+  MISSING_REQUEST_BODY,
+  MISSING_REQUEST_SECRETS,
+  MISSING_REQUIRED_PARAMETERS,
+} from 'utils/lib/types/errors';
+import { z } from 'zod';
+import { ZambdaInput } from '../../../shared/types/common';
+import { safeJsonParse, safeValidate } from '../../../shared/validation';
 
 export interface SaveOutreachConfigInput {
   actions: OutreachAction[];
   notificationsTimeRestriction?: NotificationsTimeRestriction;
   secrets: Record<string, string>;
 }
+
+const SaveOutreachConfigBodySchema = z.object({
+  actions: z.array(z.unknown()),
+  notificationsTimeRestriction: z.unknown().optional(),
+});
 
 const VALID_ACTION_TYPES: ActionType[] = ['charge-card', 'send-notification', 'refer-to-collections', 'log'];
 const VALID_TRIGGER_EVENTS: TriggerEvent[] = [
@@ -33,7 +45,16 @@ const VALID_DIRECTIONS: TriggerDirection[] = ['after', 'before'];
 /** Events that only allow send-notification or log. */
 const NOTIFICATION_ONLY_EVENTS: TriggerEvent[] = ['discharge-time', 'patient-birthday'];
 
-function validateNotificationSubConfig(config: unknown, path: string): void {
+function requireTemplatesForSelectedMediums(config: Record<string, unknown>, mediums: unknown[], path: string): void {
+  for (const medium of ['sms', 'email'] as const) {
+    const template = config[`${medium}Template`];
+    if (mediums.includes(medium) && !(typeof template === 'string' && template.trim())) {
+      throw INVALID_INPUT_ERROR(`${path}.${medium}Template is required when ${medium} is selected`);
+    }
+  }
+}
+
+function validateNotificationSubConfig(config: unknown, path: string, actionEnabled: boolean): void {
   if (!config || typeof config !== 'object') {
     throw MISSING_REQUIRED_PARAMETERS([path]);
   }
@@ -54,6 +75,9 @@ function validateNotificationSubConfig(config: unknown, path: string): void {
   }
   if (typeof c.emailTemplate !== 'string') {
     throw INVALID_INPUT_ERROR(`${path}.emailTemplate must be a string`);
+  }
+  if (actionEnabled && c.enabled) {
+    requireTemplatesForSelectedMediums(c, c.mediums, path);
   }
 }
 
@@ -110,11 +134,16 @@ function validateAction(action: unknown, index: number): OutreachAction {
     if (typeof cfg.retryAttempts !== 'number' || cfg.retryAttempts < 0) {
       throw INVALID_INPUT_ERROR(`actions[${index}].chargeCardConfig.retryAttempts must be a non-negative number`);
     }
-    if (typeof cfg.retryIntervalDays !== 'number' || cfg.retryIntervalDays < 1) {
-      throw INVALID_INPUT_ERROR(`actions[${index}].chargeCardConfig.retryIntervalDays must be a positive number`);
+    if (typeof cfg.retryIntervalDays !== 'number' || cfg.retryIntervalDays < 0) {
+      throw INVALID_INPUT_ERROR(`actions[${index}].chargeCardConfig.retryIntervalDays must be a non-negative number`);
     }
-    validateNotificationSubConfig(cfg.onSuccess, `actions[${index}].chargeCardConfig.onSuccess`);
-    validateNotificationSubConfig(cfg.onFailure, `actions[${index}].chargeCardConfig.onFailure`);
+    if (cfg.retryAttempts > 0 && cfg.retryIntervalDays < 1) {
+      throw INVALID_INPUT_ERROR(
+        `actions[${index}].chargeCardConfig.retryIntervalDays must be a positive number when retryAttempts is set`
+      );
+    }
+    validateNotificationSubConfig(cfg.onSuccess, `actions[${index}].chargeCardConfig.onSuccess`, a.enabled !== false);
+    validateNotificationSubConfig(cfg.onFailure, `actions[${index}].chargeCardConfig.onFailure`, a.enabled !== false);
   }
 
   if (actionType === 'send-notification') {
@@ -129,6 +158,9 @@ function validateAction(action: unknown, index: number): OutreachAction {
       if (!VALID_MEDIUMS.includes(m as NotificationMedium)) {
         throw INVALID_INPUT_ERROR(`actions[${index}].sendNotificationConfig.mediums contains invalid value: ${m}`);
       }
+    }
+    if (a.enabled !== false) {
+      requireTemplatesForSelectedMediums(cfg, cfg.mediums, `actions[${index}].sendNotificationConfig`);
     }
     if (cfg.mediums.includes('paper-mail') && cfg.statementType != null) {
       if (!VALID_STATEMENT_TYPES.includes(cfg.statementType as OutreachStatementType)) {
@@ -168,14 +200,12 @@ export function validateRequestParameters(input: ZambdaInput): SaveOutreachConfi
   if (!input.body) throw MISSING_REQUEST_BODY;
   if (!input.secrets) throw MISSING_REQUEST_SECRETS;
 
-  const parsed = JSON.parse(input.body);
-  const { actions, notificationsTimeRestriction } = parsed;
+  const { actions: rawActions, notificationsTimeRestriction } = safeValidate(
+    SaveOutreachConfigBodySchema,
+    safeJsonParse(input.body)
+  );
 
-  if (!Array.isArray(actions)) {
-    throw INVALID_INPUT_ERROR('actions must be an array');
-  }
-
-  const validatedActions = actions.map((action: unknown, index: number) => validateAction(action, index));
+  const validatedActions = rawActions.map((action: unknown, index: number) => validateAction(action, index));
 
   let validatedNotificationsTimeRestriction: NotificationsTimeRestriction | undefined;
   if (notificationsTimeRestriction !== undefined) {

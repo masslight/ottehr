@@ -1,49 +1,49 @@
 import { BatchInputDeleteRequest, BatchInputGetRequest } from '@oystehr/sdk';
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Operation } from 'fast-json-patch';
 import { Appointment, Coding, Encounter, HealthcareService, Location, Patient, Practitioner, Schedule } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
+import { getAppointmentResourceById } from 'utils/lib/fhir/appointments';
+import { FHIR_ZAPEHR_URL } from 'utils/lib/fhir/constants';
 import {
-  APPOINTMENT_NOT_FOUND_ERROR,
-  CancelAppointmentZambdaInput,
-  CancelAppointmentZambdaOutput,
-  CANT_CANCEL_CHECKED_IN_APT_ERROR,
-  DATETIME_FULL_NO_YEAR,
-  FHIR_ZAPEHR_URL,
-  formatPhoneNumberDisplay,
+  CriticalUpdateBy,
   getAddressStringForScheduleResource,
   getAppointmentMetaTagOpForStatusUpdate,
-  getAppointmentResourceById,
-  getNameFromScheduleResource,
-  getPatchBinary,
-  getPatientContactEmail,
-  getPatientFirstName,
-  getRelatedPersonsForPatient,
-  getSecret,
+  getStaffCriticalUpdateBy,
   isPostTelemedAppointment,
-  isTelemedAppointment,
-  POST_TELEMED_APPOINTMENT_CANT_BE_CANCELED_ERROR,
-  ScheduleOwnerFhirResource,
-  Secrets,
-  SecretsKeys,
-  ServiceMode,
-} from 'utils';
+} from 'utils/lib/fhir/helpers';
+import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { getPatientContactEmail, getPatientFirstName } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
+import { formatPhoneNumberDisplay, getNameFromScheduleResource } from 'utils/lib/helpers/helpers';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import {
-  AuditableZambdaEndpoints,
-  checkIsEHRUser,
-  createAuditEvent,
-  createOystehrClient,
-  getAuth0Token,
-  getEncounterDetails,
-  getUser,
-  reportMissingUserRelatedPerson,
-  sendSmsToRelatedPersons,
-  validateBundleAndExtractAppointment,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+  CancelAppointmentZambdaInput,
+  CancelAppointmentZambdaOutput,
+} from 'utils/lib/types/api/cancel-appointment.types';
+import { ScheduleOwnerFhirResource } from 'utils/lib/types/api/schedules';
+import { ServiceMode } from 'utils/lib/types/common';
+import {
+  APPOINTMENT_NOT_FOUND_ERROR,
+  CANT_CANCEL_CHECKED_IN_APT_ERROR,
+  NOT_AUTHORIZED,
+  POST_TELEMED_APPOINTMENT_CANT_BE_CANCELED_ERROR,
+} from 'utils/lib/types/errors';
+import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
+import { checkIsEHRUser, getCaller } from '../../../shared/auth';
+import { sendSmsToRelatedPersons } from '../../../shared/communication';
 import { getEmailClient } from '../../../shared/communication';
+import { getMainEncounterDetails } from '../../../shared/encounters';
+import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { reportMissingUserRelatedPerson } from '../../../shared/invariants';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
+import { AuditableZambdaEndpoints, createAuditEvent } from '../../../shared/userAuditLog';
+import { validateBundleAndExtractAppointment } from '../../../shared/validateBundleAndExtractAppointment';
 import {
   validateCancellationReasonForAppointmentContext,
   validateRequestParameters,
@@ -65,8 +65,14 @@ let oystehrToken: string;
 export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   console.group('validateRequestParameters');
   console.log('getting user');
-  const userToken = input.headers.Authorization?.replace('Bearer ', '');
-  const user = userToken && (await getUser(input.headers.Authorization.replace('Bearer ', ''), input.secrets));
+
+  const token = input.headers.Authorization?.replace('Bearer ', '');
+  const { user, m2m } = await getCaller(token, input.secrets);
+
+  if (m2m && !(await m2m.isValid())) {
+    throw NOT_AUTHORIZED;
+  }
+
   const isEHRUser = user && checkIsEHRUser(user);
   const validatedParameters = validateRequestParameters(input);
   const {
@@ -91,7 +97,7 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
     console.log('already have token');
   }
 
-  const oystehr = createOystehrClient(oystehrToken, secrets);
+  const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
   const appointment: Appointment | undefined = await getAppointmentResourceById(appointmentID, oystehr);
   if (!appointment) {
@@ -128,8 +134,11 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
 
   // stamp critical update tag so this event can be surfaced in activity logs
   const formattedUserNumber = formatPhoneNumberDisplay(user?.name?.replace('+1', ''));
-  const cancelledBy =
-    user && isEHRUser ? `Staff ${user?.email}` : `Patient${formattedUserNumber ? ` ${formattedUserNumber}` : ''}`;
+  const cancelledBy: string | CriticalUpdateBy = m2m
+    ? `M2M Client ${m2m.id}`
+    : user && isEHRUser
+    ? getStaffCriticalUpdateBy(user)
+    : `Patient${formattedUserNumber ? ` ${formattedUserNumber}` : ''}`;
 
   const fhirCancellationReason: Coding = {
     // todo reassess codes and reasons, just using custom codes atm
@@ -162,9 +171,14 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
   ];
 
   console.log(`getting encounter details for appointment with id ${appointmentID}`);
-  const { encounter, curStatusHistoryIdx, canceledHistoryIdx } = await getEncounterDetails(appointmentID, oystehr);
+
+  // Use the main visit encounter (follow-up encounters have no statusHistory) to cancel the visit and close its status history.
+  const { encounter, curStatusHistoryIdx, canceledHistoryIdx } = await getMainEncounterDetails(appointmentID, oystehr);
+
   console.log(`successfully retrieved encounter details for id ${encounter.id}`);
+
   const now = DateTime.now().setZone('UTC').toISO() || '';
+
   const encounterPatchOperations: Operation[] = [
     {
       op: 'replace',
@@ -172,6 +186,7 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
       value: 'cancelled',
     },
   ];
+
   if (curStatusHistoryIdx >= 0) {
     encounterPatchOperations.push({
       op: 'add',
@@ -179,6 +194,7 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
       value: now,
     });
   }
+
   if (canceledHistoryIdx === -1) {
     encounterPatchOperations.push({
       op: 'add',
@@ -197,14 +213,16 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
     resourceId: appointmentID,
     patchOperations: appointmentPatchOperations,
   });
+
   const encounterPatchRequest = getPatchBinary({
     resourceType: 'Encounter',
     resourceId: encounter.id || 'Unknown',
     patchOperations: encounterPatchOperations,
   });
 
-  const slotId = appointment.slot?.[0]?.reference?.split('/')[1];
+  const slotId = getIdFromReference(appointment.slot?.[0]?.reference);
   const deleteSlotRequests: BatchInputDeleteRequest[] = [];
+
   if (slotId) {
     deleteSlotRequests.push({
       url: `/Slot/${slotId}`,
@@ -216,13 +234,17 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
     url: `/Appointment?_id=${appointmentID}&_include=Appointment:patient&_include=Appointment:actor`,
     method: 'GET',
   };
+
   console.log('making transaction request for getAppointmentRequest, appointmentPatchRequest, encounterPatchRequest');
+
   const transactionBundle = await oystehr.fhir.transaction<
     Appointment | Encounter | Schedule | ScheduleOwnerFhirResource
   >({
     requests: [getAppointmentRequest, appointmentPatchRequest, encounterPatchRequest, ...deleteSlotRequests],
   });
+
   console.log('getting appointment from transaction bundle');
+
   const {
     appointment: appointmentUpdated,
     scheduleResource,
@@ -230,9 +252,9 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
   } = validateBundleAndExtractAppointment(transactionBundle);
 
   const { startTime, email } = await getCancellationDetails(appointmentUpdated, patient, scheduleResource);
+
   console.groupEnd();
   console.debug('gettingEmailProps success');
-
   console.log('building location information');
   //const locationInformation: AvailableLocationInformation = getLocationInformation(oystehr, scheduleResource);
 

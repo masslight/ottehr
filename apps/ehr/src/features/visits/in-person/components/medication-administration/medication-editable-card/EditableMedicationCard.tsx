@@ -1,63 +1,61 @@
-import { LoadingButton } from '@mui/lab';
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  List,
-  ListItem,
-  ListItemButton,
-  ListItemText,
-  TextField as MuiTextField,
-  Typography,
-} from '@mui/material';
+import { Box } from '@mui/material';
 import { Medication } from 'fhir/r4b';
+import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import React, { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   createInHouseMedicationQuickPick,
   getInHouseMedicationQuickPicks,
   updateInHouseMedicationQuickPick,
 } from 'src/api/api';
-import DeleteDialog from 'src/components/dialogs/DeleteDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { UnsavedDraftWarning } from 'src/components/UnsavedDraftWarning';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { useInventoryLotsOnHand } from 'src/features/admin/inventory/inventory.queries';
 import { MedicationWithTypeDTO, useMedicationHistory } from 'src/features/visits/in-person/hooks/useMedicationHistory';
-import { ERX, ERXStatus } from 'src/features/visits/shared/components/ERX';
+import { ERXStatus } from 'src/features/visits/shared/components/ERX';
+import { ERXInteractionsReadiness } from 'src/features/visits/shared/components/ERXInteractionsReadiness';
+import { QuickPickSaveDialogs } from 'src/features/visits/shared/components/QuickPickSaveDialogs';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
+import { enqueueOrderDeleteWarnings } from 'src/features/visits/shared/utils/orderDeleteWarnings';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { useCommandPaletteSource } from 'src/hooks/useCommandPaletteSource';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { sortQuickPicks, useMergedInHouseMedicationQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
+import { useInHouseMedicationOrderStore, useMarkDraftNavigatedAway } from 'src/state/draft-data.store';
 import {
-  CODE_SYSTEM_CPT,
-  CODE_SYSTEM_HCPCS,
-  ExtendedMedicationDataForResponse,
-  getApiError,
+  computeBillableUnits,
   getMedicationName,
-  IN_HOUSE_CONTAINED_MEDICATION_ID,
-  InHouseMedicationQuickPickData,
-  MEDICAL_HISTORY_CONFIG,
-  MedicationData,
   medicationExtendedToMedicationData,
+} from 'utils/lib/fhir/medication-administration';
+import { isExpirationDatePast, sortInventoryLotsForPicking } from 'utils/lib/fhir/medication-inventory';
+import { getApiError } from 'utils/lib/helpers/oystehrApi';
+import { MEDICAL_HISTORY_CONFIG } from 'utils/lib/ottehr-config/medical-history';
+import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
+import { IN_HOUSE_CONTAINED_MEDICATION_ID } from 'utils/lib/types/api/medication-administration.constants';
+import {
+  ExtendedMedicationDataForResponse,
+  MedicationData,
   MedicationInteractions,
   MedicationOrderStatusesType,
+  UpdateMedicationOrderInput,
+} from 'utils/lib/types/api/medication-administration.types';
+import { InHouseMedicationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { RoleType } from 'utils/lib/types/api/user.types';
+import {
   MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM,
   MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM_FOR_INTERACTIONS,
-  RoleType,
-  UpdateMedicationOrderInput,
-} from 'utils';
-import { useReactNavigationBlocker } from '../../../../shared/hooks/useReactNavigationBlocker';
+} from 'utils/lib/types/constants';
+import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { OrderFieldsSelectsOptions, useFieldsSelectsOptions } from '../../../hooks/useGetFieldOptions';
 import { useMedicationManagement } from '../../../hooks/useMedicationManagement';
 import { getInHouseMedicationMARUrl } from '../../../routing/helpers';
-import { ROUTER_PATH, routesInPerson } from '../../../routing/routesInPerson';
-import { InPersonModal } from '../../InPersonModal';
 import { InteractionAlertsDialog } from '../InteractionAlertsDialog';
 import { interactionsSummary } from '../util';
-import { fieldsConfig, MedicationOrderType } from './fieldsConfig';
+import { fieldsConfig, getFieldsConfig, MedicationOrderType } from './fieldsConfig';
 import { InteractionsMessage, MedicationCardView } from './MedicationCardView';
 import {
   ConfirmSaveModalConfig,
@@ -87,7 +85,8 @@ const INTERACTIONS_CHECK_STATE_ERROR: InteractionsCheckState = {
 export const EditableMedicationCard: React.FC<{
   medication?: ExtendedMedicationDataForResponse;
   type: MedicationOrderType;
-}> = ({ medication, type: typeFromProps }) => {
+  onNavigateToMar?: () => void;
+}> = ({ medication, type: typeFromProps, onNavigateToMar }) => {
   const [isOrderUpdating, setIsOrderUpdating] = useState<boolean>(false);
   const { id: appointmentId } = useParams();
   const navigate = useNavigate();
@@ -95,23 +94,34 @@ export const EditableMedicationCard: React.FC<{
   const [isConfirmSaveModalOpen, setIsConfirmSaveModalOpen] = useState(false);
   const confirmedMedicationUpdateRequestRef = useRef<Partial<UpdateMedicationOrderInput>>({});
   const [confirmationModalConfig, setConfirmationModalConfig] = useState<ConfirmSaveModalConfig | null>(null);
+  // Which status the open confirmation is for: "administered" is a plain confirm, the others also ask for a reason.
+  const [confirmationModalStatus, setConfirmationModalStatus] = useState<MedicationOrderStatusesType>();
   const [isReasonSelected, setIsReasonSelected] = useState(true);
+  // Set by a confirm click with the reason missing; cleared whenever the confirmation closes.
+  const [showReasonErrors, setShowReasonErrors] = useState(false);
   const { mappedData, resources } = useAppointmentData();
   const selectsOptions = useFieldsSelectsOptions();
+  const encounterId = resources.encounter?.id ?? '';
+  const isCreating = typeFromProps === 'order-new';
+  const { setDraft, clearDraft, hasDraft, getDraft } = useInHouseMedicationOrderStore();
+  const draft = getDraft(encounterId);
   const [erxStatus, setERXStatus] = useState(ERXStatus.LOADING);
   const [interactionsCheckState, setInteractionsCheckState] = useState<InteractionsCheckState>({ status: 'done' });
   const { oystehr, oystehrZambda } = useApiClients();
   const [showInteractionAlerts, setShowInteractionAlerts] = useState(false);
-  const [erxEnabled, setErxEnabled] = useState(false);
+  const [erxEnabled, setErxEnabled] = useState(isCreating && !!draft?.medicationId);
   const { isLoading: isMedicationHistoryLoading, medicationHistory, refetchHistory } = useMedicationHistory();
   const currentUser = useEvolveUser();
   const isAdmin = currentUser?.hasRole([RoleType.Administrator]) ?? false;
-  const { quickPicks: fhirQuickPicks } = useMergedInHouseMedicationQuickPicks();
+  const {
+    quickPicks: fhirQuickPicks,
+    loading: fhirQuickPicksLoading,
+    refetch: refetchQuickPicks,
+  } = useMergedInHouseMedicationQuickPicks();
   const [quickPickDialogOpen, setQuickPickDialogOpen] = useState(false);
   const [quickPickName, setQuickPickName] = useState('');
   const [existingQuickPicksForDialog, setExistingQuickPicksForDialog] = useState<InHouseMedicationQuickPickData[]>([]);
   const [quickPickSaving, setQuickPickSaving] = useState(false);
-  const [overwriteTarget, setOverwriteTarget] = useState<InHouseMedicationQuickPickData | null>(null);
 
   // There are dynamic form config which depend on what button was clicked:
   // - If "administered" was clicked, then "dispense" form config should be used
@@ -125,8 +135,12 @@ export const EditableMedicationCard: React.FC<{
           ...medicationExtendedToMedicationData(medication),
           ...getInitialAutoFilledFields(medication, autoFilledFieldsRef),
         }
+      : isCreating && draft
+      ? draft
       : {}
   );
+  const localValuesRef = useRef(localValues);
+  localValuesRef.current = localValues;
 
   const { updateMedication, getMedicationFieldValue, getIsMedicationEditable, deleteMedication } =
     useMedicationManagement();
@@ -139,8 +153,41 @@ export const EditableMedicationCard: React.FC<{
   const [isDeleting, setIsDeleting] = useState(false);
   const isSavedRef = useRef(false);
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
+  const [expiredLotPrompt, setExpiredLotPrompt] = useState<{ lotNumber: string; expDate: string } | null>(null);
+  const pendingSaveRef = useRef<UpdateMedicationOrderInput | null>(null);
 
-  const handleStatusChange = async (newStatus: MedicationOrderStatusesType): Promise<void> => {
+  useMarkDraftNavigatedAway({ encounterId: isCreating ? encounterId : '', setDraft, hasDraft });
+
+  const handleBack = (): void => {
+    if (isCreating && encounterId) clearDraft(encounterId);
+    if (onNavigateToMar) {
+      onNavigateToMar();
+      return;
+    }
+    navigate(getInHouseMedicationMARUrl(appointmentId!));
+  };
+
+  const handleClearForm = (): void => {
+    clearDraft(encounterId);
+    wasProvidedByFieldTouched.current = false;
+    setLocalValues({});
+  };
+
+  const closeMissingFieldsModal = (): void => {
+    setIsModalOpen(false);
+    setShowErrors(false);
+    setFieldErrors({});
+    typeRef.current = typeFromProps;
+  };
+
+  const closeConfirmSaveModal = (): void => {
+    setIsConfirmSaveModalOpen(false);
+    setShowReasonErrors(false);
+    confirmedMedicationUpdateRequestRef.current = {};
+    typeRef.current = typeFromProps;
+  };
+
+  const handleUnsavedStatusChange = async (newStatus: MedicationOrderStatusesType): Promise<void> => {
     isSavedRef.current = false;
     setCurrentStatus(newStatus);
   };
@@ -158,12 +205,15 @@ export const EditableMedicationCard: React.FC<{
 
     setIsDeleting(true);
     try {
-      await deleteMedication(medication.id);
+      const deleteWarnings = await deleteMedication(medication.id);
       void refetchHistory();
       enqueueSnackbar('Medication deleted successfully', { variant: 'success' });
+      enqueueOrderDeleteWarnings(deleteWarnings);
       setIsDeleteDialogOpen(false);
       isSavedRef.current = true;
-      if (appointmentId) {
+      if (onNavigateToMar) {
+        onNavigateToMar();
+      } else if (appointmentId) {
         navigate(getInHouseMedicationMARUrl(appointmentId));
       }
     } catch (error) {
@@ -179,35 +229,19 @@ export const EditableMedicationCard: React.FC<{
     value: MedicationData[Field]
   ): void => {
     isSavedRef.current = false;
-    if (field === 'dose') {
-      setLocalValues((prev) => ({ ...prev, [field]: Number(value) }));
-    } else {
-      setLocalValues((prev) => ({ ...prev, [field]: value }));
+    const newValues: Partial<MedicationData> = { ...localValues, [field]: field === 'dose' ? Number(value) : value };
+    if (field === 'lotNumber') {
+      const lot = { ...medication, ...newValues };
+      const isSavedLot =
+        Boolean(medication?.lotNumber) &&
+        lot.lotNumber?.trim() === medication?.lotNumber &&
+        lot.expDate?.slice(0, 10) === medication?.expDate?.slice(0, 10);
+      newValues.inventoryLotId = isSavedLot ? medication?.inventoryLotId : undefined;
     }
+    setLocalValues(newValues);
+    if (isCreating && encounterId) setDraft(encounterId, newValues);
     if (field === 'medicationId' && value !== '' && (typeFromProps === 'order-new' || typeFromProps === 'order-edit')) {
       setErxEnabled(true);
-    }
-    // Auto-populate CPT codes from medication resource when a medication is selected
-    if (field === 'medicationId' && value && value !== IN_HOUSE_CONTAINED_MEDICATION_ID && oystehr) {
-      void (async () => {
-        try {
-          const med = await oystehr.fhir.get<Medication>({
-            resourceType: 'Medication',
-            id: value as string,
-          });
-          const codes: { code: string; display: string }[] = [];
-          med.code?.coding?.forEach((coding) => {
-            if ((coding.system === CODE_SYSTEM_CPT || coding.system === CODE_SYSTEM_HCPCS) && coding.code) {
-              codes.push({ code: coding.code, display: coding.display ?? '' });
-            }
-          });
-          if (codes.length > 0) {
-            setLocalValues((prev) => ({ ...prev, cptCodes: codes }));
-          }
-        } catch {
-          // Medication lookup failed — user can still add CPT codes manually
-        }
-      })();
     }
   };
 
@@ -219,17 +253,19 @@ export const EditableMedicationCard: React.FC<{
       const medicationId: string | undefined =
         (quickPick.ndc && ndcToMedicationId?.[quickPick.ndc]) ??
         (quickPick.dosespotId != null ? medispanCodeToMedicationId?.[String(quickPick.dosespotId)] : undefined);
-      setLocalValues((prev) => ({
-        ...prev,
+      const newValues: Partial<MedicationData> = {
+        ...localValuesRef.current,
         medicationId,
         ...(quickPick.dose != null && { dose: quickPick.dose }),
         ...(quickPick.units != null && { units: quickPick.units }),
         ...(quickPick.route != null && { route: quickPick.route }),
         ...(quickPick.instructions != null && { instructions: quickPick.instructions }),
-      }));
+      };
+      setLocalValues(newValues);
+      if (isCreating && encounterId) setDraft(encounterId, newValues);
       if (isOrderType) setErxEnabled(true);
     },
-    [selectsOptions.medicationId, isOrderType]
+    [selectsOptions.medicationId, isOrderType, isCreating, encounterId, setDraft]
   );
 
   const handleFhirQuickPickSelect = useCallback(
@@ -240,12 +276,13 @@ export const EditableMedicationCard: React.FC<{
         resolvedMedicationId = selectsOptions.medicationId.options.find((o) => o.label === quickPick.medicationName)
           ?.value;
       }
-      setLocalValues((prev) => ({
-        ...prev,
+      const newValues: Partial<MedicationData> = {
+        ...localValuesRef.current,
         ...(resolvedMedicationId && { medicationId: resolvedMedicationId }),
         dose: quickPick.dose,
         units: quickPick.units,
         route: quickPick.route,
+        location: quickPick.location,
         manufacturer: quickPick.manufacturer,
         // Don't apply associatedDx from quick pick — it's a Condition resource ID
         // that is encounter-specific and won't be valid on other encounters
@@ -254,15 +291,33 @@ export const EditableMedicationCard: React.FC<{
         ndc: quickPick.ndc,
         expDate: quickPick.expDate,
         cptCodes: quickPick.cptCodes ?? [],
-      }));
+        // Tracked drugs take lot details from the stocked lot; a quick pick's stale lot would block preselection.
+        ...(resolvedMedicationId &&
+          selectsOptions.medicationId.inventoryTrackedIds?.has(resolvedMedicationId) && {
+            lotNumber: undefined,
+            ndc: undefined,
+            expDate: undefined,
+            manufacturer: undefined,
+          }),
+      };
+      setLocalValues(newValues);
+      if (isCreating && encounterId) setDraft(encounterId, newValues);
       // Only enable ERX on order pages — the ERX component isn't rendered for dispense/completed-edit
       if (resolvedMedicationId && isOrderType) setErxEnabled(true);
     },
-    [isOrderType, selectsOptions.medicationId.options]
+    [
+      isOrderType,
+      selectsOptions.medicationId.options,
+      selectsOptions.medicationId.inventoryTrackedIds,
+      isCreating,
+      encounterId,
+      setDraft,
+    ]
   );
 
+  const catalogLoaded = selectsOptions.medicationId.inventoryTrackedIds !== undefined;
   const commandPaletteItems = useMemo(() => {
-    if (typeFromProps !== 'order-new' || isReadOnly) {
+    if (typeFromProps !== 'order-new' || isReadOnly || !catalogLoaded) {
       return [];
     }
 
@@ -272,7 +327,7 @@ export const EditableMedicationCard: React.FC<{
       category: 'Add Medication',
       onSelect: () => handleFhirQuickPickSelect(quickPick),
     }));
-  }, [fhirQuickPicks, handleFhirQuickPickSelect, isReadOnly, typeFromProps]);
+  }, [fhirQuickPicks, handleFhirQuickPickSelect, isReadOnly, typeFromProps, catalogLoaded]);
   useCommandPaletteSource('in-house-medication-quick-picks', commandPaletteItems);
 
   const handlePendingInHouseMedication = useCallback(
@@ -285,7 +340,7 @@ export const EditableMedicationCard: React.FC<{
     },
     [handleFhirQuickPickSelect, isReadOnly]
   );
-  usePendingQuickPick('in-house-medications', handlePendingInHouseMedication);
+  usePendingQuickPick('in-house-medications', handlePendingInHouseMedication, catalogLoaded);
 
   const openQuickPickDialog = async (): Promise<void> => {
     if (!oystehrZambda) return;
@@ -306,7 +361,6 @@ export const EditableMedicationCard: React.FC<{
     if (localValues.expDate) parts.push(`exp: ${localValues.expDate.slice(0, 10)}`);
     if (localValues.lotNumber) parts.push(`lot: ${localValues.lotNumber}`);
     setQuickPickName(parts.join(' | '));
-    setOverwriteTarget(null);
     setQuickPickDialogOpen(true);
   };
 
@@ -320,13 +374,19 @@ export const EditableMedicationCard: React.FC<{
     dose: localValues.dose,
     units: localValues.units,
     route: localValues.route,
+    location: localValues.location,
     manufacturer: localValues.manufacturer,
     // associatedDx is not saved — it's a Condition resource ID that is encounter-specific
     instructions: localValues.instructions,
     lotNumber: localValues.lotNumber,
     ndc: localValues.ndc,
     expDate: localValues.expDate,
-    cptCodes: localValues.cptCodes,
+    // Recompute billable units against the current dose so saved billing data stays consistent
+    cptCodes: localValues.cptCodes?.map((cptCode) =>
+      cptCode.billableUnitSize != null
+        ? { ...cptCode, billableUnits: computeBillableUnits(localValues.dose, cptCode.billableUnitSize) }
+        : cptCode
+    ),
   });
 
   const onSaveAsQuickPick = async (overwriteId?: string): Promise<void> => {
@@ -346,6 +406,7 @@ export const EditableMedicationCard: React.FC<{
         await createInHouseMedicationQuickPick(oystehrZambda, { quickPick: quickPickData });
         enqueueSnackbar(`Quick pick "${quickPickName}" created`, { variant: 'success' });
       }
+      await refetchQuickPicks();
       setQuickPickDialogOpen(false);
     } catch (error) {
       console.error('Failed to save quick pick:', error);
@@ -378,6 +439,23 @@ export const EditableMedicationCard: React.FC<{
       return;
     }
 
+    const { newStatus, orderData } = updatedRequestInput;
+    if (
+      (newStatus === 'administered' || newStatus === 'administered-partly') &&
+      isExpirationDatePast(
+        orderData?.expDate,
+        DateTime.fromISO(orderData?.effectiveDateTime ?? '').toISODate() ?? DateTime.now().toISODate()
+      )
+    ) {
+      pendingSaveRef.current = updatedRequestInput;
+      setExpiredLotPrompt({ lotNumber: orderData?.lotNumber ?? '', expDate: orderData!.expDate! });
+      return;
+    }
+
+    await proceedWithSave(updatedRequestInput);
+  };
+
+  const proceedWithSave = async (updatedRequestInput: UpdateMedicationOrderInput): Promise<void> => {
     /**
      * Using ref to store data that will be:
      * 1. Displayed in confirmation modal for user review
@@ -433,6 +511,7 @@ export const EditableMedicationCard: React.FC<{
       });
 
       setConfirmationModalConfig(confirmSaveModalConfigs[updatedRequestInput.newStatus] as ConfirmSaveModalConfig);
+      setConfirmationModalStatus(updatedRequestInput.newStatus);
       setIsConfirmSaveModalOpen(true);
     }
   };
@@ -452,10 +531,10 @@ export const EditableMedicationCard: React.FC<{
 
       await updateMedication(medicationUpdateRequestInputRefRef.current);
       isSavedRef.current = true;
+      if (isCreating && encounterId) clearDraft(encounterId);
 
-      // update saved status in the local state
       if (newStatus) {
-        await handleStatusChange(newStatus);
+        setCurrentStatus(newStatus);
       }
 
       if (
@@ -463,7 +542,11 @@ export const EditableMedicationCard: React.FC<{
         typeRef.current === 'dispense' ||
         typeRef.current === 'dispense-not-administered'
       ) {
-        navigate(getInHouseMedicationMARUrl(appointmentId!));
+        if (onNavigateToMar) {
+          onNavigateToMar();
+        } else {
+          navigate(getInHouseMedicationMARUrl(appointmentId!));
+        }
       }
 
       void refetchHistory();
@@ -488,7 +571,18 @@ export const EditableMedicationCard: React.FC<{
 
   const getFieldValue = useCallback(
     <Field extends keyof MedicationData>(field: Field, type = 'text'): MedicationData[Field] | '' | undefined => {
-      return localValues[field] ?? (medication ? getMedicationFieldValue(medication || {}, field, type) : undefined);
+      // user touched the field (incl. explicitly cleared to `undefined`)
+      if (field in localValues) {
+        return localValues[field];
+      }
+
+      // not touched yet — fall back to the saved order
+      if (medication) {
+        return getMedicationFieldValue(medication || {}, field, type);
+      }
+
+      // new order, nothing entered yet
+      return undefined;
     },
     [localValues, medication, getMedicationFieldValue]
   );
@@ -502,15 +596,6 @@ export const EditableMedicationCard: React.FC<{
     interactionsCheckState.interactions
   );
 
-  const isEditOrderPage = location.pathname.includes(
-    routesInPerson[ROUTER_PATH.IN_HOUSE_ORDER_EDIT].activeCheckPath as string
-  );
-
-  const isOrderPage = location.pathname.includes(
-    routesInPerson[ROUTER_PATH.IN_HOUSE_ORDER_NEW].activeCheckPath as string
-  );
-  const shouldBlockNavigation = (): boolean => !isSavedRef.current && (isEditOrderPage || isOrderPage) && isUnsavedData;
-  const { ConfirmationModal: ConfirmationModalForLeavePage } = useReactNavigationBlocker(shouldBlockNavigation);
   const saveButtonText = getSaveButtonText(
     medication?.status || 'pending',
     typeRef.current,
@@ -532,7 +617,8 @@ export const EditableMedicationCard: React.FC<{
     isErxLoading ||
     hasInprogressOrUnresolvedInteractions ||
     isReadOnly;
-  const isModalSaveButtonDisabled =
+  // `isReasonSelected` is true while the reason is still missing (see ReasonSelect).
+  const isConfirmReasonMissing =
     confirmedMedicationUpdateRequestRef.current.newStatus === 'administered' ? false : isReasonSelected;
 
   useEffect(() => {
@@ -548,6 +634,45 @@ export const EditableMedicationCard: React.FC<{
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Orders saved before the copy recorded its catalog drug fall back to a name match.
+  const medicationIdValue = getFieldValue('medicationId');
+  const catalogMedicationId =
+    medicationIdValue && medicationIdValue !== IN_HOUSE_CONTAINED_MEDICATION_ID
+      ? medicationIdValue
+      : medication?.catalogMedicationId ??
+        selectsOptions.medicationId.options.find((option) => option.label === medication?.medicationName)?.value;
+  const { data: inventoryLots } = useInventoryLotsOnHand({
+    catalogMedicationId,
+    locationId: resources.location?.id,
+    enabled: !isOrderType,
+  });
+
+  const handleInventoryLotPick = useCallback(
+    (lot: InventoryLot): void => {
+      isSavedRef.current = false;
+      setLocalValues((prev) => ({
+        ...prev,
+        lotNumber: lot.lotNumber,
+        inventoryLotId: lot.id,
+        expDate: lot.expirationDate ? DateTime.fromISO(lot.expirationDate).toISO() ?? undefined : undefined,
+        ndc: lot.ndc,
+        manufacturer: lot.manufacturer ?? '',
+      }));
+    },
+    [setLocalValues]
+  );
+
+  const lotPreselectedRef = useRef(false);
+  const hasLotValue = Boolean(getFieldValue('lotNumber'));
+  useEffect(() => {
+    if (lotPreselectedRef.current || typeFromProps !== 'dispense' || hasLotValue || !inventoryLots?.length) return;
+    lotPreselectedRef.current = true;
+    const first = sortInventoryLotsForPicking(inventoryLots, DateTime.now().toISODate()).find(
+      (option) => !option.expired
+    );
+    if (first) handleInventoryLotPick(first.lot);
+  }, [inventoryLots, hasLotValue, typeFromProps, handleInventoryLotPick]);
 
   const defaultProviderValue = selectsOptions.providerId.defaultOption?.value;
   const currentProviderValue = getFieldValue('providerId');
@@ -644,7 +769,10 @@ export const EditableMedicationCard: React.FC<{
   const interactionsMessage: InteractionsMessage | undefined = useMemo(() => {
     if (
       (!localValues.medicationId && !medication) ||
-      (erxEnabled && erxStatus === ERXStatus.READY && interactionsCheckState.medicationId !== localValues.medicationId)
+      (erxEnabled &&
+        erxStatus === ERXStatus.READY &&
+        interactionsCheckState.status !== 'error' &&
+        interactionsCheckState.medicationId !== localValues.medicationId)
     ) {
       return undefined;
     }
@@ -683,17 +811,26 @@ export const EditableMedicationCard: React.FC<{
 
   return (
     <>
+      {isCreating && hasDraft(encounterId) && (
+        <UnsavedDraftWarning
+          message={
+            draft.hasNavigatedAway
+              ? 'Your previously entered data has been restored. Click "Clear Form" to start fresh.'
+              : 'You have a medication order in progress. Your draft will be saved.'
+          }
+        />
+      )}
       <MedicationCardView
         isEditable={getIsMedicationEditable(typeRef.current, medication)}
         type={typeRef.current}
         onSave={updateOrCreateOrder}
         medication={medication}
-        fieldsConfig={fieldsConfig[typeRef.current]}
+        fieldsConfig={getFieldsConfig(typeRef.current, getFieldValue('route'))}
         localValues={localValues}
         selectedStatus={currentStatus}
         isUpdating={isOrderUpdating}
         onFieldValueChange={handleFieldValueChange}
-        onStatusSelect={handleStatusChange}
+        onStatusSelect={handleUnsavedStatusChange}
         getFieldValue={getFieldValue}
         showErrors={showErrors}
         fieldErrors={fieldErrors}
@@ -714,43 +851,89 @@ export const EditableMedicationCard: React.FC<{
         }}
         onDelete={medication?.id && medication?.status !== 'cancelled' ? handleDeleteClick : undefined}
         isReadOnly={isReadOnly}
+        onBack={
+          isCreating
+            ? handleBack
+            : typeFromProps === 'order-edit' || typeFromProps === 'completed-edit'
+            ? onNavigateToMar
+            : undefined
+        }
+        onClearForm={isCreating && hasDraft(encounterId) ? handleClearForm : undefined}
         onQuickPickSelect={
           typeFromProps === 'order-new' || typeFromProps === 'order-edit' ? handleQuickPickSelect : undefined
         }
-        fhirQuickPicks={fhirQuickPicks}
+        fhirQuickPicks={catalogLoaded ? fhirQuickPicks : []}
+        fhirQuickPicksLoading={fhirQuickPicksLoading || selectsOptions.medicationId.status === 'loading'}
         onFhirQuickPickSelect={handleFhirQuickPickSelect}
         showQuickPickAddOption
         isAdmin={isAdmin}
         onQuickPickAddOrUpdate={() => void openQuickPickDialog()}
+        inventoryLots={
+          inventoryLots?.length ? { lots: inventoryLots, locationName: resources.location?.name } : undefined
+        }
+        onInventoryLotPick={handleInventoryLotPick}
       />
-      <InPersonModal
-        icon={null}
-        color="error.main"
-        open={isModalOpen}
-        handleClose={() => setIsModalOpen(false)}
-        title="Missing Required Fields"
-        description={`Please fill in the following required fields: ${missingFields.join(', ')}`}
-        handleConfirm={() => setIsModalOpen(false)}
-        confirmText="OK"
-        closeButtonText="Close"
-      />
-      {confirmationModalConfig ? (
-        <InPersonModal
-          entity={confirmedMedicationUpdateRequestRef}
-          showEntityPreview={false}
-          disabled={isModalSaveButtonDisabled}
-          open={isConfirmSaveModalOpen}
-          handleClose={() => {
-            setIsConfirmSaveModalOpen(false);
-            confirmedMedicationUpdateRequestRef.current = {};
+      {expiredLotPrompt && (
+        <AppDialog
+          variant="alert"
+          open
+          onClose={() => {
+            setExpiredLotPrompt(null);
+            pendingSaveRef.current = null;
+            typeRef.current = typeFromProps;
           }}
-          handleConfirm={handleConfirmSave}
-          description={''}
-          {...confirmationModalConfig}
-          ContentComponent={confirmationModalConfig.ContentComponent?.({}) as ReactElement}
-        />
+          title="Expired lot"
+          primary={{
+            label: 'Mark as Administered',
+            onClick: () => {
+              const pendingSave = pendingSaveRef.current;
+              setExpiredLotPrompt(null);
+              pendingSaveRef.current = null;
+              if (pendingSave) void proceedWithSave(pendingSave);
+            },
+          }}
+        >
+          <Box data-testid={dataTestIds.dialog.inPersonModalContent}>
+            Lot <strong>{expiredLotPrompt.lotNumber}</strong> expired on{' '}
+            {formatDateForDisplay(expiredLotPrompt.expDate)}. Mark {medication?.medicationName}{' '}
+            {pendingSaveRef.current?.orderData?.dose}{' '}
+            {selectsOptions.units.options.find((option) => option.value === pendingSaveRef.current?.orderData?.units)
+              ?.label ?? pendingSaveRef.current?.orderData?.units}{' '}
+            as administered anyway?
+          </Box>
+        </AppDialog>
+      )}
+      <AppDialog variant="alert" open={isModalOpen} onClose={closeMissingFieldsModal} title="Missing required fields">
+        <Box data-testid={dataTestIds.dialog.inPersonModalContent}>
+          {`Please fill in the following required fields: ${missingFields.join(', ')}`}
+        </Box>
+      </AppDialog>
+      {confirmationModalConfig ? (
+        <AppDialog
+          {...(confirmationModalStatus === 'administered'
+            ? { variant: 'confirm' as const }
+            : { variant: 'form' as const, size: 's' as const })}
+          open={isConfirmSaveModalOpen}
+          onClose={closeConfirmSaveModal}
+          title={confirmationModalConfig.title}
+          titleTestId={dataTestIds.inPersonModal.confirmationDialogue}
+          dismiss={{ label: confirmationModalConfig.closeButtonText }}
+          primary={{
+            label: confirmationModalConfig.confirmText,
+            onClick: () => {
+              if (isConfirmReasonMissing) {
+                setShowReasonErrors(true);
+                return;
+              }
+              return handleConfirmSave(confirmedMedicationUpdateRequestRef).then(closeConfirmSaveModal);
+            },
+          }}
+        >
+          <Box data-testid={dataTestIds.dialog.inPersonModalContent}>
+            {confirmationModalConfig.ContentComponent?.({ showErrors: showReasonErrors })}
+          </Box>
+        </AppDialog>
       ) : null}
-      <ConfirmationModalForLeavePage />
       {showInteractionAlerts && interactionsCheckState.interactions ? (
         <InteractionAlertsDialog
           medicationName={interactionsCheckState.medicationName ?? medication?.medicationName ?? ''}
@@ -769,66 +952,30 @@ export const EditableMedicationCard: React.FC<{
         />
       ) : null}
       {(typeFromProps === 'order-new' || typeFromProps === 'order-edit') && erxEnabled ? (
-        <ERX onStatusChanged={setERXStatus} showDefaultAlert={false} />
+        <ERXInteractionsReadiness onStatusChanged={setERXStatus} />
       ) : null}
       {medication?.id && (
-        <DeleteDialog
+        <AppDialog
+          variant="destructive"
           open={isDeleteDialogOpen}
-          handleClose={handleDeleteCancel}
-          handleDelete={handleDeleteConfirm}
-          title="Delete Medication"
-          description={`Are you sure you want to delete "${medication?.medicationName || 'this medication'}"?`}
-          closeButtonText="Keep"
-          deleteButtonText="Delete Medication"
-          loadingDelete={isDeleting}
-        />
+          onClose={handleDeleteCancel}
+          title="Delete medication"
+          primary={{ label: 'Delete Medication', onClick: handleDeleteConfirm, loading: isDeleting }}
+        >
+          {`Are you sure you want to delete "${medication?.medicationName || 'this medication'}"?`}
+        </AppDialog>
       )}
 
-      <Dialog open={quickPickDialogOpen} onClose={() => setQuickPickDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Save as Quick Pick</DialogTitle>
-        <DialogContent>
-          <MuiTextField
-            autoFocus
-            label="Quick pick name"
-            fullWidth
-            value={quickPickName}
-            onChange={(e) => setQuickPickName(e.target.value)}
-            sx={{ mt: 1 }}
-          />
-          {existingQuickPicksForDialog.length > 0 && (
-            <>
-              <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
-                Or overwrite an existing quick pick:
-              </Typography>
-              <List dense sx={{ maxHeight: 200, overflow: 'auto', border: '1px solid #e0e0e0', borderRadius: 1 }}>
-                {existingQuickPicksForDialog.map((qp) => (
-                  <ListItem key={qp.id} disablePadding>
-                    <ListItemButton
-                      selected={overwriteTarget?.id === qp.id}
-                      onClick={() => {
-                        setOverwriteTarget(qp);
-                        setQuickPickName(qp.name);
-                      }}
-                    >
-                      <ListItemText primary={qp.name} />
-                    </ListItemButton>
-                  </ListItem>
-                ))}
-              </List>
-            </>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setQuickPickDialogOpen(false)}>Cancel</Button>
-          <LoadingButton
-            loading={quickPickSaving}
-            variant="contained"
-            onClick={() => void onSaveAsQuickPick(overwriteTarget?.id)}
-          >
-            {overwriteTarget ? 'Overwrite' : 'Save'}
-          </LoadingButton>
-        </DialogActions>
-      </Dialog>
+      <QuickPickSaveDialogs
+        open={quickPickDialogOpen}
+        name={quickPickName}
+        onNameChange={setQuickPickName}
+        existingQuickPicks={existingQuickPicksForDialog}
+        saving={quickPickSaving}
+        onClose={() => setQuickPickDialogOpen(false)}
+        onSave={(overwriteId) => void onSaveAsQuickPick(overwriteId)}
+        entityLabel="medication"
+      />
     </>
   );
 };

@@ -1,22 +1,20 @@
-import Oystehr from '@oystehr/sdk';
-import { Location } from 'fhir/r4b';
 import { useEffect, useMemo, useState } from 'react';
-import { PROVIDERS_FILTER } from 'src/shared/utils';
+import { PROVIDERS_FILTER } from 'src/shared/utils/employeeFilters';
+import { IN_HOUSE_MEDICATION_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
+import { DiagnosisDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import {
-  DiagnosisDTO,
-  isLocationVirtual,
+  inHouseMedicationsMedicationApplianceRoutes,
   MedicationApplianceRoutes,
-  medicationApplianceRoutes,
-  RoleType,
-  UNIT_OPTIONS,
-} from 'utils';
+} from 'utils/lib/types/api/medication-administration.types';
+import { RoleType } from 'utils/lib/types/api/user.types';
 import { getEmployees } from '../../../../api/api';
 import { useApiClients } from '../../../../hooks/useAppClients';
 import useEvolveUser from '../../../../hooks/useEvolveUser';
+import { useChartData } from '../../shared/hooks/useChartData';
 import { useGetAppointmentAccessibility } from '../../shared/hooks/useGetAppointmentAccessibility';
 import { useMainEncounterChartData } from '../../shared/hooks/useMainEncounterChartData';
 import { useGetMedicationList } from '../../shared/stores/appointment/appointment.queries';
-import { useAppointmentData, useChartData } from '../../shared/stores/appointment/appointment.store';
+import { useAppointmentData } from '../../shared/stores/appointment/appointment.store';
 import { Option } from '../components/medication-administration/medicationTypes';
 
 const getRoutesArray = (routes: MedicationApplianceRoutes): Option[] => {
@@ -26,10 +24,12 @@ const getRoutesArray = (routes: MedicationApplianceRoutes): Option[] => {
     '37839007', // Sublingual route
     '447694001', // Respiratory tract route (inhaled)
     '47625008', // Intravenous route (IV)
+    '445214009', // Infusion route (IV infusion)
     '78421000', // Intramuscular route (IM)
     '6064005', // Topical route
     '10547007', // Otic route
     '54485002', // Ophthalmic route
+    '999000051000001100', // Inhalation route
   ];
 
   const allRoutes = Object.entries(routes).map(([_, value]) => ({
@@ -70,22 +70,18 @@ export type MedicationIdSelectOptions = {
   medispanCodeToMedicationId?: Record<string, string>;
   ndcCodeSet?: Set<string>;
   ndcToMedicationId?: Record<string, string>;
+  inventoryTrackedIds?: Set<string>;
 };
 
 export type OrderFieldsSelectsOptions = Record<
-  'location' | 'route' | 'units' | 'associatedDx' | 'providerId',
+  'route' | 'units' | 'associatedDx' | 'providerId',
   { options: Option[]; status: 'loading' | 'loaded'; defaultOption?: Option }
 > & {
   medicationId: MedicationIdSelectOptions;
 };
 
-// fast fix to prevent multiple requests to get locations
-const cacheLocations = {} as any;
-
 export const useFieldsSelectsOptions = (): OrderFieldsSelectsOptions => {
   const { data: medicationList, isLoading: isMedicationLoading } = useGetMedicationList();
-  const [locationsOptions, setLocationsOptions] = useState<Option[]>([]);
-  const [isLocationLoading, setIsLocationLoading] = useState(true);
   const [providersOptions, setProvidersOptions] = useState<Option[]>([]);
   const [isProvidersLoading, setIsProvidersLoading] = useState(true);
   const { oystehrZambda } = useApiClients();
@@ -114,41 +110,6 @@ export const useFieldsSelectsOptions = (): OrderFieldsSelectsOptions => {
     value: primaryDiagnosis.resourceId || '',
     label: `${primaryDiagnosis.code} - ${primaryDiagnosis.display}`,
   };
-
-  useEffect(() => {
-    if (!oystehrZambda) {
-      return;
-    }
-
-    async function getLocationsResults(oystehr: Oystehr): Promise<void> {
-      try {
-        setIsLocationLoading(true);
-
-        cacheLocations[encounterId || 'default'] =
-          cacheLocations[encounterId || 'default'] ||
-          oystehr.fhir.search<Location>({
-            resourceType: 'Location',
-            params: [{ name: '_count', value: '1000' }],
-          });
-
-        const locationsBundle = await cacheLocations[encounterId || 'default'];
-        const locationsResults = locationsBundle.unbundle().filter((loc: Location) => !isLocationVirtual(loc));
-
-        setLocationsOptions(
-          locationsResults.map((loc: Location) => ({
-            value: loc.id as string,
-            label: loc.name as string,
-          }))
-        );
-      } catch (e) {
-        console.error('error loading locations', e);
-      } finally {
-        setIsLocationLoading(false);
-      }
-    }
-
-    void getLocationsResults(oystehrZambda);
-  }, [encounterId, oystehrZambda]);
 
   useEffect(() => {
     if (!oystehrZambda || !encounterId) {
@@ -186,6 +147,11 @@ export const useFieldsSelectsOptions = (): OrderFieldsSelectsOptions => {
 
     void getProvidersResults();
   }, [oystehrZambda, encounterId]);
+
+  const inventoryTrackedIds = useMemo(
+    () => medicationList && new Set(medicationList.inventoryTrackedIds),
+    [medicationList]
+  );
 
   const medicationListOptions: Option[] = Object.entries(medicationList?.idToName || {})
     .map(([id, label]) => ({ value: id, label }))
@@ -235,17 +201,14 @@ export const useFieldsSelectsOptions = (): OrderFieldsSelectsOptions => {
       medispanCodeToMedicationId,
       ndcCodeSet,
       ndcToMedicationId,
-    },
-    location: {
-      options: locationsOptions,
-      status: isLocationLoading ? 'loading' : 'loaded',
+      inventoryTrackedIds,
     },
     route: {
-      options: getRoutesArray(medicationApplianceRoutes),
+      options: getRoutesArray(inHouseMedicationsMedicationApplianceRoutes),
       status: 'loaded',
     },
     units: {
-      options: UNIT_OPTIONS,
+      options: IN_HOUSE_MEDICATION_UNIT_OPTIONS,
       status: 'loaded',
     },
     associatedDx: {

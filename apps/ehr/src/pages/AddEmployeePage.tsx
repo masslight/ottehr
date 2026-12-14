@@ -1,9 +1,8 @@
-import { LoadingButton } from '@mui/lab';
-import { Box, Paper, TextField, Typography } from '@mui/material';
+import { Box, Button, Paper, TextField, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { APIErrorCode } from 'utils';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { createUser } from '../api/api';
 import CustomBreadcrumbs from '../components/CustomBreadcrumbs';
 import { useApiClients } from '../hooks/useAppClients';
@@ -110,9 +109,9 @@ export default function AddEmployeePage(): ReactElement {
                 }}
               />
               <br />
-              <LoadingButton type="submit" loading={loading} variant="contained" sx={{ marginTop: 2 }}>
+              <Button type="submit" loading={loading} variant="contained" sx={{ marginTop: 2 }}>
                 Save
-              </LoadingButton>
+              </Button>
             </form>
           </Paper>
         </Box>

@@ -1,11 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
+  Button,
   FormControl,
   FormHelperText,
   FormLabel,
-  Grid,
+  GridLegacy as Grid,
   InputLabel,
   MenuItem,
   Select,
@@ -15,18 +15,16 @@ import {
 } from '@mui/material';
 import { PropsWithChildren, ReactElement, ReactNode, useEffect, useState } from 'react';
 import { Controller, FormProvider, useForm, useWatch } from 'react-hook-form';
+import { nameLabTest } from 'utils/lib/helpers/labs/helpers';
+import { DataEntryTestItem } from 'utils/lib/types/data/in-house/in-house.types';
 import {
-  DataEntryTestItem,
   ExternalLabSetDTO,
   InHouseLabSetDTO,
   LabSetDTO,
   LabSetDTOSchema,
   LabSetStatus,
-  LabType,
-  LabTypeDisplay,
-  nameLabTest,
-  OrderableItemSearchResult,
-} from 'utils';
+} from 'utils/lib/types/data/labs/lab-set.schema';
+import { LabType, LabTypeDisplay, OrderableItemSearchResult } from 'utils/lib/types/data/labs/labs.types';
 import { AdminLabSetExternalSelection } from './components/AdminLabSetExternalSelection';
 import { AdminLabSetInHouseSelection } from './components/AdminLabSetInHouseSelection';
 
@@ -198,9 +196,9 @@ export default function AdminLabSetForm(props: AdminLabSetFormProps): ReactEleme
         )}
 
         <SubSection label={''} theme={theme}>
-          <LoadingButton type="submit" variant="contained" loading={isSubmitting}>
+          <Button type="submit" variant="contained" loading={isSubmitting}>
             {submitButtonText}
-          </LoadingButton>
+          </Button>
           {submitError && (
             <FormHelperText sx={{ color: theme.palette.error.main }}>{submitError.message}</FormHelperText>
           )}

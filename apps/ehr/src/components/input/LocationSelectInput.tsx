@@ -1,20 +1,35 @@
 import { Location } from 'fhir/r4b';
 import { useEffect, useState } from 'react';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { getAllFhirSearchPages, isLocationVirtual } from 'utils';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { getLocationLabel, isLocationInPerson, isLocationVirtual } from 'utils/lib/fhir/location';
 import { AutocompleteInput } from './AutocompleteInput';
 
 type Props = {
   name: string;
   label: string;
   multiple?: boolean;
+  withSelectAll?: boolean;
+  limitTags?: number;
   required?: boolean;
   size?: 'small' | 'medium';
   type?: 'in-person' | 'virtual';
   dataTestId?: string;
+  disabled?: boolean;
 };
 
-export const LocationSelectInput: React.FC<Props> = ({ name, label, multiple, required, size, type, dataTestId }) => {
+export const LocationSelectInput: React.FC<Props> = ({
+  name,
+  label,
+  multiple,
+  withSelectAll,
+  limitTags,
+  required,
+  size,
+  type,
+  dataTestId,
+  disabled,
+}) => {
   const { oystehr } = useApiClients();
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [options, setOptions] = useState<{ id: string; name: string }[] | undefined>(undefined);
@@ -38,7 +53,7 @@ export const LocationSelectInput: React.FC<Props> = ({ name, label, multiple, re
         )
           .filter((location: Location) => {
             if (type === 'in-person') {
-              return !isLocationVirtual(location);
+              return isLocationInPerson(location);
             }
             if (type === 'virtual') {
               return isLocationVirtual(location);
@@ -70,15 +85,11 @@ export const LocationSelectInput: React.FC<Props> = ({ name, label, multiple, re
       getOptionKey={(option) => option.id}
       isOptionEqualToValue={(option, value) => option.id === value.id}
       multiple={multiple}
+      withSelectAll={withSelectAll}
+      limitTags={limitTags}
       size={size}
       dataTestId={dataTestId}
+      disabled={disabled}
     />
   );
 };
-
-function getLocationLabel(location: Location): string {
-  if (!location.name) {
-    return 'Unknown Location';
-  }
-  return location.address?.state ? `${location.address.state.toUpperCase()} - ${location.name}` : location.name;
-}

@@ -1,42 +1,55 @@
+import Oystehr from '@oystehr/sdk';
 import { PlanDefinition } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import type { OutreachAction } from 'utils/lib/types/api/scheduled-outreach.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OutreachAction } from '../../../src/rcm/scheduled-outreach-config/helpers';
+import {
+  buildOutreachTaskIdentityQuery,
+  buildTaskInput,
+  createOutreachTaskIdempotent,
+  produceOutreachTasks,
+  reconcileDraftTasksWithConfig,
+  resolveOutreachTaskStripeAccount,
+} from '../../../src/rcm/scheduled-outreach/producers/shared/produce-outreach-tasks';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
 const mockCreate = vi.fn();
 const mockSearch = vi.fn();
+const mockGet = vi.fn();
+const mockTransaction = vi.fn(async ({ requests }: any) => ({
+  entry: [{ resource: await mockCreate(requests[0].resource), response: { status: '201 Created' } }],
+}));
 
 const mockOystehrClient = {
   fhir: {
     create: mockCreate,
     search: mockSearch,
-    get: vi.fn(),
+    get: mockGet,
     update: vi.fn(),
     patch: vi.fn(),
-    transaction: vi.fn(),
+    transaction: mockTransaction,
   },
 };
 
-vi.mock('utils', async (importOriginal) => {
+const mockPatientWithValidContacts = {
+  resourceType: 'Patient',
+  id: 'pat-1',
+  telecom: [
+    { system: 'phone', value: '2125551234' },
+    { system: 'email', value: 'test@example.com' },
+  ],
+};
+
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     FEATURE_FLAGS_CONFIG: {
+      ...(actual.FEATURE_FLAGS_CONFIG as Record<string, unknown>),
       automatedPatientOutreachEnabled: true,
       mailingPaperStatementsEnabled: true,
     },
-  };
-});
-
-vi.mock('../../../src/shared', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-  return {
-    ...actual,
-    checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('mock-token'),
-    createOystehrClient: vi.fn(() => mockOystehrClient),
-    wrapHandler: (_name: string, fn: (...args: unknown[]) => unknown) => fn,
   };
 });
 
@@ -49,6 +62,16 @@ vi.mock('../../../src/shared/helpers', async (importOriginal) => {
       url: `/${resourceType}/${resourceId}`,
       resource: { resourceType: 'Binary', data: JSON.stringify(patchOperations) },
     })),
+  };
+});
+
+const mockGetStripeAccountForAppointmentOrEncounter = vi.fn();
+vi.mock('utils/lib/fhir/payments', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    getStripeAccountForAppointmentOrEncounter: (...args: unknown[]) =>
+      mockGetStripeAccountForAppointmentOrEncounter(...args),
   };
 });
 
@@ -149,15 +172,9 @@ function mockBundle(resources: any[]): { unbundle: () => any[]; total: number; l
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('produce-outreach-tasks', () => {
-  let produceOutreachTasks: typeof import('../../../src/rcm/scheduled-outreach/producers/shared/produce-outreach-tasks').produceOutreachTasks;
-  let buildTaskInput: typeof import('../../../src/rcm/scheduled-outreach/producers/shared/produce-outreach-tasks').buildTaskInput;
-
-  beforeEach(async () => {
+  beforeEach(() => {
     vi.clearAllMocks();
-
-    const mod = await import('../../../src/rcm/scheduled-outreach/producers/shared/produce-outreach-tasks');
-    produceOutreachTasks = mod.produceOutreachTasks;
-    buildTaskInput = mod.buildTaskInput;
+    mockGet.mockResolvedValue(mockPatientWithValidContacts);
   });
 
   describe('buildTaskInput', () => {
@@ -174,6 +191,15 @@ describe('produce-outreach-tasks', () => {
       );
     });
 
+    it('stamps the stripe-account input when provided and omits it otherwise', () => {
+      const action = makeAction();
+
+      expect(buildTaskInput(action, 'acct_123')).toEqual(
+        expect.arrayContaining([expect.objectContaining({ type: { text: 'stripe-account' }, valueString: 'acct_123' })])
+      );
+      expect(buildTaskInput(action)?.some((i) => i.type?.text === 'stripe-account')).toBe(false);
+    });
+
     it('includes mediums and sms-template for send-notification', () => {
       const action = makeAction();
       const inputs = buildTaskInput(action);
@@ -182,6 +208,28 @@ describe('produce-outreach-tasks', () => {
         expect.arrayContaining([
           expect.objectContaining({ type: { text: 'mediums' }, valueString: 'sms' }),
           expect.objectContaining({ type: { text: 'sms-template' }, valueString: 'Pay now!' }),
+        ])
+      );
+    });
+
+    it('omits whitespace-only sms and email templates from the task input', () => {
+      const action = makeAction({
+        sendNotificationConfig: { mediums: ['sms', 'email'], smsTemplate: '\n', emailTemplate: '  \n ' },
+      });
+      const inputs = buildTaskInput(action);
+
+      expect(inputs?.some((i) => i.type?.text === 'sms-template')).toBe(false);
+      expect(inputs?.some((i) => i.type?.text === 'email-template')).toBe(false);
+    });
+
+    it('keeps a real template with surrounding newlines as written', () => {
+      const action = makeAction({
+        sendNotificationConfig: { mediums: ['sms'], smsTemplate: '\nPay now!\n', emailTemplate: '' },
+      });
+
+      expect(buildTaskInput(action)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: { text: 'sms-template' }, valueString: '\nPay now!\n' }),
         ])
       );
     });
@@ -238,6 +286,128 @@ describe('produce-outreach-tasks', () => {
     });
   });
 
+  describe('resolveOutreachTaskStripeAccount', () => {
+    const baseTask = {
+      resourceType: 'Task',
+      id: 'task-1',
+      status: 'requested',
+      intent: 'order',
+      focus: { reference: 'Encounter/enc-1' },
+    };
+
+    it('prefers the stripe-account stamped on the task input', async () => {
+      const task = {
+        ...baseTask,
+        input: [{ type: { text: 'stripe-account' }, valueString: 'acct_stamped' }],
+      };
+
+      await expect(resolveOutreachTaskStripeAccount(task as any, mockOystehrClient as any)).resolves.toBe(
+        'acct_stamped'
+      );
+      expect(mockGetStripeAccountForAppointmentOrEncounter).not.toHaveBeenCalled();
+    });
+
+    it('decodes the platform sentinel to undefined without falling back to the Location', async () => {
+      const task = {
+        ...baseTask,
+        input: [{ type: { text: 'stripe-account' }, valueString: 'platform' }],
+      };
+
+      await expect(resolveOutreachTaskStripeAccount(task as any, mockOystehrClient as any)).resolves.toBeUndefined();
+      expect(mockGetStripeAccountForAppointmentOrEncounter).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the encounter Location resolution for unstamped tasks', async () => {
+      mockGetStripeAccountForAppointmentOrEncounter.mockResolvedValue('acct_from_location');
+
+      await expect(resolveOutreachTaskStripeAccount(baseTask as any, mockOystehrClient as any)).resolves.toBe(
+        'acct_from_location'
+      );
+      expect(mockGetStripeAccountForAppointmentOrEncounter).toHaveBeenCalledWith(
+        { encounterId: 'enc-1' },
+        mockOystehrClient
+      );
+    });
+
+    it('returns undefined (platform account) when fallback resolution fails or focus is not an Encounter', async () => {
+      mockGetStripeAccountForAppointmentOrEncounter.mockRejectedValue(new Error('no schedule owner'));
+      await expect(
+        resolveOutreachTaskStripeAccount(baseTask as any, mockOystehrClient as any)
+      ).resolves.toBeUndefined();
+
+      const patientFocusTask = { ...baseTask, focus: { reference: 'Patient/pat-1' } };
+      await expect(
+        resolveOutreachTaskStripeAccount(patientFocusTask as any, mockOystehrClient as any)
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('reconcileDraftTasksWithConfig', () => {
+    it('preserves the stripe-account input when rebuilding task input for a changed action', async () => {
+      const oldAction = makeAction();
+      const newAction = makeAction({
+        sendNotificationConfig: { mediums: ['sms'], smsTemplate: 'Pay NOW!', emailTemplate: '' },
+      });
+      const draftTask = {
+        resourceType: 'Task',
+        id: 'task-1',
+        status: 'draft',
+        meta: {
+          tag: [
+            { system: 'https://fhir.zapehr.com/r4/StructureDefinitions/outreach-task/action-id', code: 'action-1' },
+          ],
+        },
+        input: [...buildTaskInput(oldAction, 'acct_stamped')!],
+      };
+      mockSearch.mockResolvedValueOnce(mockBundle([draftTask]));
+
+      const { requests, updated } = await reconcileDraftTasksWithConfig(
+        mockOystehrClient as any,
+        [oldAction],
+        [newAction]
+      );
+
+      expect(updated).toBe(1);
+      const patchOps = JSON.parse(((requests[0] as any).resource as any).data);
+      const inputOp = patchOps.find((op: any) => op.path === '/input');
+      expect(inputOp.value).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ type: { text: 'stripe-account' }, valueString: 'acct_stamped' }),
+          expect.objectContaining({ type: { text: 'sms-template' }, valueString: 'Pay NOW!' }),
+        ])
+      );
+    });
+
+    it('uses the given task code system in the /code patch when the action type changes', async () => {
+      const oldAction = makeAction();
+      const newAction = makeAction({ actionType: 'log', sendNotificationConfig: undefined });
+      const draftTask = {
+        resourceType: 'Task',
+        id: 'task-1',
+        status: 'draft',
+        meta: {
+          tag: [
+            { system: 'https://fhir.zapehr.com/r4/StructureDefinitions/outreach-task/action-id', code: 'action-1' },
+          ],
+        },
+        input: [...buildTaskInput(oldAction)!],
+      };
+      mockSearch.mockResolvedValueOnce(mockBundle([draftTask]));
+
+      const { requests, updated } = await reconcileDraftTasksWithConfig(
+        mockOystehrClient as any,
+        [oldAction],
+        [newAction],
+        'https://example.com/task-code'
+      );
+
+      expect(updated).toBe(1);
+      const patchOps = JSON.parse(((requests[0] as any).resource as any).data);
+      const codeOp = patchOps.find((op: any) => op.path === '/code');
+      expect(codeOp.value.coding[0].system).toBe('https://example.com/task-code');
+    });
+  });
+
   describe('produceOutreachTasks', () => {
     it('creates draft tasks for matching trigger events', async () => {
       const actions = [makeAction()];
@@ -267,6 +437,52 @@ describe('produce-outreach-tasks', () => {
       expect(createdTask.status).toBe('draft');
       expect(createdTask.for).toEqual({ reference: 'Patient/pat-1' });
       expect(createdTask.focus).toEqual({ reference: 'Encounter/enc-1' });
+      expect(createdTask.code.coding[0].system).toBe('https://ottehr.com/CodeSystem/outreach-action-type');
+      expect(mockTransaction.mock.calls[0][0].requests[0]).toMatchObject({
+        method: 'POST',
+        url: '/Task',
+        ifNoneExist: buildOutreachTaskIdentityQuery({ reference: 'Encounter/enc-1' }, 'invoice-due', 'action-1'),
+      });
+    });
+
+    it('skips an action when the conditional create matches an existing task', async () => {
+      mockSearch.mockResolvedValueOnce(mockBundle([makePlanDefinition([makeAction()])]));
+      mockSearch.mockResolvedValueOnce(mockBundle([]));
+      mockTransaction.mockResolvedValueOnce({
+        entry: [{ resource: { resourceType: 'Task', id: 'existing-1' }, response: { status: '200 OK' } }],
+      });
+
+      const result = await produceOutreachTasks({
+        triggerEvent: 'invoice-due',
+        patient: { reference: 'Patient/pat-1' },
+        focus: { reference: 'Encounter/enc-1' },
+        eventTimestamp: '2025-01-15T10:00:00.000Z',
+        oystehr: mockOystehrClient as any,
+      });
+
+      expect(result.created).toHaveLength(0);
+      expect(result.skipped[0].reason).toBe('Duplicate prevented (conditional create matched an existing task)');
+    });
+
+    it('uses the given taskCodeSystem for the created task code', async () => {
+      const actions = [makeAction()];
+      const planDef = makePlanDefinition(actions);
+
+      mockSearch.mockResolvedValueOnce(mockBundle([planDef]));
+      mockSearch.mockResolvedValueOnce(mockBundle([]));
+      mockCreate.mockResolvedValue({ resourceType: 'Task', id: 'task-1', status: 'draft' });
+
+      await produceOutreachTasks({
+        triggerEvent: 'invoice-due',
+        patient: { reference: 'Patient/pat-1' },
+        focus: { reference: 'Encounter/enc-1' },
+        eventTimestamp: '2025-01-15T10:00:00.000Z',
+        oystehr: mockOystehrClient as any,
+        taskCodeSystem: 'https://example.com/task-code',
+      });
+
+      const createdTask = mockCreate.mock.calls[0][0];
+      expect(createdTask.code.coding[0].system).toBe('https://example.com/task-code');
     });
 
     it('skips actions when tasks already exist', async () => {
@@ -439,6 +655,229 @@ describe('produce-outreach-tasks', () => {
           expect.objectContaining({ code: 'rcm' }),
         ])
       );
+    });
+
+    it('creates cancelled task when patient has no valid phone for sms-only notification', async () => {
+      const actions = [
+        makeAction({ sendNotificationConfig: { mediums: ['sms'], smsTemplate: 'Pay!', emailTemplate: '' } }),
+      ];
+      const planDef = makePlanDefinition(actions);
+
+      mockSearch.mockResolvedValueOnce(mockBundle([planDef]));
+      mockSearch.mockResolvedValueOnce(mockBundle([]));
+      mockGet.mockResolvedValue({ resourceType: 'Patient', id: 'pat-1', telecom: [] });
+      mockCreate.mockResolvedValue({ resourceType: 'Task', id: 'task-1', status: 'cancelled' });
+
+      const result = await produceOutreachTasks({
+        triggerEvent: 'invoice-due',
+        patient: { reference: 'Patient/pat-1' },
+        focus: { reference: 'Encounter/enc-1' },
+        eventTimestamp: '2025-01-15T10:00:00.000Z',
+        oystehr: mockOystehrClient as any,
+      });
+
+      expect(result.created).toHaveLength(1);
+      const createdTask = mockCreate.mock.calls[0][0];
+      expect(createdTask.status).toBe('cancelled');
+      expect(createdTask.statusReason?.text).toContain('no valid phone number');
+      expect(mockTransaction).not.toHaveBeenCalled();
+    });
+
+    it('creates draft task without reading the patient when skipContactValidation is set', async () => {
+      const actions = [
+        makeAction({ sendNotificationConfig: { mediums: ['sms'], smsTemplate: 'Pay!', emailTemplate: '' } }),
+      ];
+      const planDef = makePlanDefinition(actions);
+
+      mockSearch.mockResolvedValueOnce(mockBundle([planDef]));
+      mockSearch.mockResolvedValueOnce(mockBundle([]));
+      mockGet.mockResolvedValue({ resourceType: 'Patient', id: 'pat-1', telecom: [] });
+      mockCreate.mockResolvedValue({ resourceType: 'Task', id: 'task-1', status: 'draft' });
+
+      const result = await produceOutreachTasks({
+        triggerEvent: 'invoice-due',
+        patient: { reference: 'Patient/pat-1' },
+        focus: { reference: 'Encounter/enc-1' },
+        eventTimestamp: '2025-01-15T10:00:00.000Z',
+        oystehr: mockOystehrClient as any,
+        skipContactValidation: true,
+      });
+
+      expect(result.created).toHaveLength(1);
+      const createdTask = mockCreate.mock.calls[0][0];
+      expect(createdTask.status).toBe('draft');
+      expect(mockGet).not.toHaveBeenCalled();
+    });
+
+    it('creates cancelled task when patient has invalid phone and no email for sms+email notification', async () => {
+      const actions = [
+        makeAction({
+          sendNotificationConfig: { mediums: ['sms', 'email'], smsTemplate: 'Pay!', emailTemplate: 'Pay!' },
+        }),
+      ];
+      const planDef = makePlanDefinition(actions);
+
+      mockSearch.mockResolvedValueOnce(mockBundle([planDef]));
+      mockSearch.mockResolvedValueOnce(mockBundle([]));
+      mockGet.mockResolvedValue({
+        resourceType: 'Patient',
+        id: 'pat-1',
+        telecom: [{ system: 'phone', value: '000' }],
+      });
+      mockCreate.mockResolvedValue({ resourceType: 'Task', id: 'task-1', status: 'cancelled' });
+
+      const result = await produceOutreachTasks({
+        triggerEvent: 'invoice-due',
+        patient: { reference: 'Patient/pat-1' },
+        focus: { reference: 'Encounter/enc-1' },
+        eventTimestamp: '2025-01-15T10:00:00.000Z',
+        oystehr: mockOystehrClient as any,
+      });
+
+      expect(result.created).toHaveLength(1);
+      const createdTask = mockCreate.mock.calls[0][0];
+      expect(createdTask.status).toBe('cancelled');
+      expect(createdTask.statusReason?.text).toContain('no valid phone number');
+      expect(createdTask.statusReason?.text).toContain('no valid email address');
+    });
+
+    it('creates draft task when sms contact is invalid but email is valid', async () => {
+      const actions = [
+        makeAction({
+          sendNotificationConfig: { mediums: ['sms', 'email'], smsTemplate: 'Pay!', emailTemplate: 'Pay!' },
+        }),
+      ];
+      const planDef = makePlanDefinition(actions);
+
+      mockSearch.mockResolvedValueOnce(mockBundle([planDef]));
+      mockSearch.mockResolvedValueOnce(mockBundle([]));
+      mockGet.mockResolvedValue({
+        resourceType: 'Patient',
+        id: 'pat-1',
+        telecom: [{ system: 'email', value: 'test@example.com' }],
+      });
+      mockCreate.mockResolvedValue({ resourceType: 'Task', id: 'task-1', status: 'draft' });
+
+      const result = await produceOutreachTasks({
+        triggerEvent: 'invoice-due',
+        patient: { reference: 'Patient/pat-1' },
+        focus: { reference: 'Encounter/enc-1' },
+        eventTimestamp: '2025-01-15T10:00:00.000Z',
+        oystehr: mockOystehrClient as any,
+      });
+
+      expect(result.created).toHaveLength(1);
+      const createdTask = mockCreate.mock.calls[0][0];
+      expect(createdTask.status).toBe('draft');
+    });
+
+    it('creates draft task when electronic contacts are invalid but paper-mail is included', async () => {
+      const actions = [
+        makeAction({
+          sendNotificationConfig: { mediums: ['sms', 'paper-mail'], smsTemplate: 'Pay!', emailTemplate: '' },
+        }),
+      ];
+      const planDef = makePlanDefinition(actions);
+
+      mockSearch.mockResolvedValueOnce(mockBundle([planDef]));
+      mockSearch.mockResolvedValueOnce(mockBundle([]));
+      mockGet.mockResolvedValue({ resourceType: 'Patient', id: 'pat-1', telecom: [] });
+      mockCreate.mockResolvedValue({ resourceType: 'Task', id: 'task-1', status: 'draft' });
+
+      const result = await produceOutreachTasks({
+        triggerEvent: 'invoice-due',
+        patient: { reference: 'Patient/pat-1' },
+        focus: { reference: 'Encounter/enc-1' },
+        eventTimestamp: '2025-01-15T10:00:00.000Z',
+        oystehr: mockOystehrClient as any,
+      });
+
+      expect(result.created).toHaveLength(1);
+      const createdTask = mockCreate.mock.calls[0][0];
+      expect(createdTask.status).toBe('draft');
+    });
+  });
+
+  describe('buildOutreachTaskIdentityQuery', () => {
+    it('encodes focus, trigger, action-id, and active statuses', () => {
+      const query = buildOutreachTaskIdentityQuery({ reference: 'Encounter/enc-1' }, 'invoice-due', 'action-1');
+
+      expect(query).toContain('focus=Encounter%2Fenc-1');
+      expect(query).toContain('invoice-due');
+      expect(query).toContain('action-id');
+      expect(query).toContain('action-1');
+      expect(query).toContain('status=draft,requested,in-progress,completed,failed');
+      expect(query).not.toContain('birthday-year');
+    });
+
+    it('adds the birthday-year tag when provided', () => {
+      const query = buildOutreachTaskIdentityQuery(
+        { reference: 'Patient/pat-1' },
+        'patient-birthday',
+        'action-1',
+        2025
+      );
+
+      expect(query).toContain('birthday-year');
+      expect(query).toContain('2025');
+    });
+  });
+
+  describe('createOutreachTaskIdempotent', () => {
+    const taskDraft = { resourceType: 'Task', status: 'draft' } as any;
+
+    it('issues a conditional-create transaction and reports created on 201', async () => {
+      mockTransaction.mockResolvedValueOnce({
+        entry: [{ resource: { resourceType: 'Task', id: 'task-9' }, response: { status: '201 Created' } }],
+      });
+
+      const outcome = await createOutreachTaskIdempotent(
+        mockOystehrClient as any,
+        taskDraft,
+        'focus=Encounter%2Fenc-1'
+      );
+
+      expect(outcome).toEqual({ status: 'created', resource: { resourceType: 'Task', id: 'task-9' } });
+      expect(mockTransaction).toHaveBeenCalledWith({
+        requests: [{ method: 'POST', url: '/Task', resource: taskDraft, ifNoneExist: 'focus=Encounter%2Fenc-1' }],
+      });
+    });
+
+    it('reports duplicate when the conditional create matches an existing task (200)', async () => {
+      mockTransaction.mockResolvedValueOnce({
+        entry: [{ resource: { resourceType: 'Task', id: 'existing-1' }, response: { status: '200 OK' } }],
+      });
+
+      const outcome = await createOutreachTaskIdempotent(
+        mockOystehrClient as any,
+        taskDraft,
+        'focus=Encounter%2Fenc-1'
+      );
+
+      expect(outcome).toEqual({ status: 'duplicate' });
+    });
+
+    it('reports duplicate when the server returns 412 (multiple matches)', async () => {
+      mockTransaction.mockRejectedValueOnce(
+        new Oystehr.OystehrFHIRError({ code: 412, error: { resourceType: 'OperationOutcome', issue: [] } })
+      );
+
+      const outcome = await createOutreachTaskIdempotent(
+        mockOystehrClient as any,
+        taskDraft,
+        'focus=Encounter%2Fenc-1'
+      );
+
+      expect(outcome).toEqual({ status: 'duplicate' });
+    });
+
+    it('rethrows errors other than 412', async () => {
+      const error = new Error('boom');
+      mockTransaction.mockRejectedValueOnce(error);
+
+      await expect(
+        createOutreachTaskIdempotent(mockOystehrClient as any, taskDraft, 'focus=Encounter%2Fenc-1')
+      ).rejects.toBe(error);
     });
   });
 });

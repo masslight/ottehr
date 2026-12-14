@@ -1,11 +1,20 @@
 import Oystehr from '@oystehr/sdk';
-import { captureException } from '@sentry/aws-serverless';
-import { Encounter, Task } from 'fhir/r4b';
-import { FreeTextNoteDTO, getTaskResource, TASK_INPUT_TYPE_CODES, TASK_INPUT_TYPE_SYSTEM, TaskIndicator } from 'utils';
+import { captureException } from '@sentry/node-core/light';
+import { Appointment, Encounter, Task } from 'fhir/r4b';
+import { getSkipEmailTaskInput, getTaskResource } from 'utils/lib/fhir/helpers';
+import { isVisitChartLocked } from 'utils/lib/fhir/visit-lock';
+import { FreeTextNoteDTO, NOTE_TYPE, NoteDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { TaskIndicator } from 'utils/lib/types/common';
 
 interface ChangedFields {
   addendumNote?: FreeTextNoteDTO;
+  notes?: NoteDTO[];
 }
+
+const hasAddendumNoteChange = (changedFields: ChangedFields): boolean => {
+  if (changedFields.addendumNote) return true;
+  return !!changedFields.notes?.some((n) => n.type === NOTE_TYPE.ADDENDUM);
+};
 
 /**
  * Returns the Tasks that should be created after chart data is saved or deleted.
@@ -16,24 +25,21 @@ interface ChangedFields {
 export function getChartDataPostChangeTasks(
   changedFields: ChangedFields,
   encounter: Encounter,
-  appointmentId: string | undefined
+  appointment: Appointment | undefined
 ): Task[] {
   const tasks: Task[] = [];
 
-  // Regenerate the visit note PDF when the addendum changes on an already-signed visit.
   // The SKIP_EMAIL input tells the subscription handler to skip the patient completion email
   // (this is a re-generation, not the initial post-signing send).
-  if (changedFields.addendumNote && encounter.status === 'finished' && appointmentId) {
+  if (
+    hasAddendumNoteChange(changedFields) &&
+    encounter.status === 'finished' &&
+    appointment?.id &&
+    isVisitChartLocked(encounter, appointment)
+  ) {
     tasks.push({
-      ...getTaskResource(TaskIndicator.visitNotePDFAndEmail, 'Regenerate visit note PDF', appointmentId, encounter.id),
-      input: [
-        {
-          type: {
-            coding: [{ system: TASK_INPUT_TYPE_SYSTEM, code: TASK_INPUT_TYPE_CODES.SKIP_EMAIL }],
-          },
-          valueString: 'true',
-        },
-      ],
+      ...getTaskResource(TaskIndicator.visitNotePDFAndEmail, 'Regenerate visit note PDF', appointment.id, encounter.id),
+      input: [getSkipEmailTaskInput()],
     });
   }
 
@@ -43,10 +49,11 @@ export function getChartDataPostChangeTasks(
 export async function runChartDataPostChangeTasks(
   oystehr: Oystehr,
   addendumNote: FreeTextNoteDTO | undefined,
+  notes: NoteDTO[] | undefined,
   encounter: Encounter,
-  appointmentId: string | undefined
+  appointment: Appointment | undefined
 ): Promise<void> {
-  const postChangeTasks = getChartDataPostChangeTasks({ addendumNote }, encounter, appointmentId);
+  const postChangeTasks = getChartDataPostChangeTasks({ addendumNote, notes }, encounter, appointment);
   if (postChangeTasks.length === 0) return;
 
   const results = await Promise.allSettled(postChangeTasks.map((task) => oystehr.fhir.create(task)));

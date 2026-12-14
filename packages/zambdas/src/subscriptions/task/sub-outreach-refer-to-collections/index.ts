@@ -1,7 +1,11 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { checkOrCreateM2MClientToken, createOystehrClient, wrapHandler, ZambdaInput } from '../../../shared';
+import { claimOutreachTask, failOutreachTask } from '../../../rcm/scheduled-outreach/executors/outreach-task-execution';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 
 let m2mToken: string;
 
@@ -23,14 +27,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, input.secrets);
-  const oystehr = createOystehrClient(m2mToken, input.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, input.secrets);
 
-  // Mark as in-progress
-  await oystehr.fhir.patch<Task>({
-    resourceType: 'Task',
-    id: task.id!,
-    operations: [{ op: 'replace', path: '/status', value: 'in-progress' }],
-  });
+  if (!(await claimOutreachTask(oystehr, task))) {
+    return { statusCode: 200, body: JSON.stringify({ message: 'Task already claimed, skipped' }) };
+  }
 
   try {
     const patientRef = task.for?.reference;
@@ -87,19 +88,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   } catch (err: any) {
     console.error(`Unexpected error executing task ${task.id}:`, err.message);
 
-    await oystehr.fhir.patch<Task>({
-      resourceType: 'Task',
-      id: task.id!,
-      operations: [
-        { op: 'replace', path: '/status', value: 'failed' },
-        { op: 'add', path: '/executionPeriod/end', value: DateTime.now().toISO() },
-        {
-          op: 'add',
-          path: '/output',
-          value: [{ type: { text: 'error' }, valueString: err.message }],
-        },
-      ],
-    });
+    await failOutreachTask(oystehr, task, err.message);
 
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }

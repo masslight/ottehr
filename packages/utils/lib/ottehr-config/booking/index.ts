@@ -1,11 +1,7 @@
-import {
-  type FormFieldSection,
-  type FormFieldTrigger,
-  HomepageOptions,
-  type QuestionnaireBase,
-  type QuestionnaireConfigType,
-  type ServiceCategoryConfig,
-} from 'config-types';
+import type { ServiceCategoryConfig } from 'config-types/config/booking';
+import type { FormFieldSection, QuestionnaireConfigType } from 'config-types/config/form-fields';
+import { HomepageOptions } from 'config-types/config/homepage-options';
+import type { FormFieldTrigger, QuestionnaireBase } from 'config-types/config/questionnaire';
 import { Coding, Questionnaire, Slot } from 'fhir/r4b';
 import z from 'zod';
 import {
@@ -17,8 +13,8 @@ import {
   buildReasonForVisitFromConfig,
   createQuestionnaireFromConfig,
 } from '../../config-helpers/shared-questionnaire';
-import { SERVICE_CATEGORY_SYSTEM } from '../../fhir';
-import { CanonicalUrl } from '../../types';
+import { SERVICE_CATEGORY_SYSTEM } from '../../fhir/constants';
+import { CanonicalUrl } from '../../types/common';
 import { BRANDING_CONFIG } from '../branding';
 import { VALUE_SETS } from '../value-sets';
 
@@ -227,6 +223,26 @@ const getFormFields = (
           label: 'Email',
           type: 'string',
           dataType: 'Email',
+          triggers: [
+            {
+              targetQuestionLinkId: 'patient-no-email',
+              effect: ['enable'],
+              operator: '!=',
+              answerBoolean: true,
+            },
+            {
+              targetQuestionLinkId: 'patient-no-email',
+              effect: ['filter'],
+              operator: '=',
+              answerBoolean: true,
+            },
+          ],
+          disabledDisplay: 'hidden',
+        },
+        noEmail: {
+          key: 'patient-no-email',
+          label: "Don't have email",
+          type: 'boolean',
         },
         returnPatientCheck: {
           key: 'return-patient-check',
@@ -356,6 +372,10 @@ export interface BookingConfig {
   formConfig: QuestionnaireConfigType;
   inPersonPrebookRoutingParams: { key: string; value: string }[];
   defaultWalkinLocationName?: string;
+  // Prebook "Other dates" calendar range, in months. EHR shows the calendar and
+  // uses this (default 1 when unset). Patient app shows the extended calendar
+  // only when set (e.g. beam=12); unset = Today/Tomorrow only.
+  prebookMaxMonthsAhead?: number;
   // Questionnaire-related fields used for building the form
   FormFields?: Record<string, unknown>;
   questionnaireBase?: QuestionnaireBase;
@@ -410,17 +430,24 @@ export const BOOKING_CONFIG = createProxyConfigObject<BookingConfig>(getBookingC
 // which may reflect runtime-injected overrides via the proxy.
 // Defined as functions (not module-scope constants) to avoid eagerly accessing
 // BOOKING_CONFIG during module initialization.
-export const getServiceCategoryCodeSchema = (): z.ZodEnum<[string, ...string[]]> => {
-  return z.enum(BOOKING_CONFIG.serviceCategories.map((sc) => sc.category.code) as [string, ...string[]]);
-};
-/** @deprecated Use getServiceCategoryCodeSchema() — eager access can cause circular init issues */
-export const ServiceCategoryCodeSchema = new Proxy({} as z.ZodEnum<[string, ...string[]]>, {
-  get(_target, prop) {
-    return (getServiceCategoryCodeSchema() as any)[prop];
-  },
-});
+//
+// Historically this was a strict z.enum built from BOOKING_CONFIG, which broke
+// runtime-added service categories (FHIR HealthcareService records tagged
+// booking-service-category): any code not in the compiled-in BOOKING_CONFIG
+// would fail validation, drop the serviceCategory URL param, and let the slot
+// generator fall back to the 15-min default. Now we accept any URL-safe slug;
+// downstream code validates against the merged FHIR+BOOKING_CONFIG catalog
+// when resolving duration and other metadata.
+const SERVICE_CATEGORY_CODE_SHAPE = z
+  .string()
+  .regex(/^[a-z0-9-]+$/i)
+  .min(1)
+  .max(64);
+export const getServiceCategoryCodeSchema = (): z.ZodString => SERVICE_CATEGORY_CODE_SHAPE;
+/** @deprecated Use getServiceCategoryCodeSchema() */
+export const ServiceCategoryCodeSchema = SERVICE_CATEGORY_CODE_SHAPE;
 
-export type ServiceCategoryCode = z.infer<ReturnType<typeof getServiceCategoryCodeSchema>>;
+export type ServiceCategoryCode = string;
 
 export const getHomepageOptionSchema = (): z.ZodEnum<[string, ...string[]]> => {
   return z.enum(BOOKING_CONFIG.homepageOptions.map((opt) => opt.id) as [string, ...string[]]);

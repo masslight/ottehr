@@ -1,21 +1,15 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Basic } from 'fhir/r4b';
-import {
-  AdminUpdateSupportDialogInput,
-  getSecret,
-  SecretsKeys,
-  SUPPORT_DIALOG_BASIC_TAG,
-  SUPPORT_DIALOG_BODY_HTML_EXTENSION_URL,
-} from 'utils';
-import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  sanitizeSupportDialogHtml,
-  topLevelCatch,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+import { getSecret, SecretsKeys } from 'utils/lib/secrets';
+import { AdminUpdateSupportDialogInput } from 'utils/lib/types/data/support-dialog';
+import { SUPPORT_DIALOG_BASIC_TAG, SUPPORT_DIALOG_BODY_HTML_EXTENSION_URL } from 'utils/lib/utils/support-dialog';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { topLevelCatch } from '../../../shared/lambda';
+import { wrapHandler } from '../../../shared/sentry';
+import { sanitizeSupportDialogHtml } from '../../../shared/support-dialog';
+import { ZambdaInput } from '../../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
@@ -27,7 +21,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     const validatedInput = validateRequestParameters(input);
     const { secrets } = validatedInput;
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-    const oystehr = createOystehrClient(m2mToken, secrets);
+    const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
     await performEffect(validatedInput, oystehr);
 
@@ -51,11 +45,14 @@ const performEffect = async (validatedInput: AdminUpdateSupportDialogInput, oyst
     .unbundle()
     .find((r): r is Basic => r.resourceType === 'Basic');
 
+  const hasBody = cleanBodyHtml.trim() !== '';
+  if (!existing && !hasBody) return;
+
   const basicResource: Basic = {
     resourceType: 'Basic',
     meta: { tag: [SUPPORT_DIALOG_BASIC_TAG] },
     code: { coding: [SUPPORT_DIALOG_BASIC_TAG] },
-    extension: [{ url: SUPPORT_DIALOG_BODY_HTML_EXTENSION_URL, valueString: cleanBodyHtml }],
+    extension: hasBody ? [{ url: SUPPORT_DIALOG_BODY_HTML_EXTENSION_URL, valueString: cleanBodyHtml }] : undefined,
   };
 
   if (existing) {

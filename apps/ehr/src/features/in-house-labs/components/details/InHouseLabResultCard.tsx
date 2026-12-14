@@ -1,7 +1,6 @@
 import { otherColors } from '@ehrTheme/colors';
 import { WarningAmberOutlined } from '@mui/icons-material';
-import { LoadingButton } from '@mui/lab';
-import { Box, Divider, Paper, Typography } from '@mui/material';
+import { Box, Button, Divider, Paper, Typography } from '@mui/material';
 import Oystehr from '@oystehr/sdk';
 import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -10,14 +9,13 @@ import { handleInHouseLabResults } from 'src/api/api';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { LoadingState, PageName } from 'utils/lib/types/data/in-house/in-house.constants';
 import {
   EntryMode,
-  formatDateForLabs,
   InHouseOrderDetailPageItemDTO,
-  LoadingState,
-  PageName,
   ResultEntryInput,
-} from 'utils';
+} from 'utils/lib/types/data/in-house/in-house.types';
+import { formatDateForLabs } from 'utils/lib/utils/dateUtils';
 import { InHouseLabsStatusChip } from '../InHouseLabsStatusChip';
 import { InHouseLabsDetailsCard } from './InHouseLabsDetailsCard';
 import { ResultEntryRadioButton } from './ResultEntryRadioButton';
@@ -172,7 +170,7 @@ export const InHouseLabResultCard: React.FC<InHouseLabResultCardProps> = ({
           {shouldShowButton && (
             <Box display="flex" justifyContent="flex-end" sx={{ p: '16px 24px' }}>
               <Box textAlign="end">
-                <LoadingButton
+                <Button
                   data-testid={dataTestIds.performTestPage.submitButton}
                   variant="contained"
                   color="primary"
@@ -182,7 +180,7 @@ export const InHouseLabResultCard: React.FC<InHouseLabResultCardProps> = ({
                   sx={{ borderRadius: '50px', px: 4, textTransform: 'none' }}
                 >
                   {entryMode === EntryMode.Initial ? 'Submit' : 'Save changes'}
-                </LoadingButton>
+                </Button>
                 {error &&
                   error.length > 0 &&
                   error.map((msg, idx) => (

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { validateRequestParameters as validateCreateParams } from '../../src/ehr/admin-create-template/validateRequestParameters';
-import { validateRequestParameters as validateDeleteParams } from '../../src/ehr/admin-delete-template/validateRequestParameters';
-import { validateRequestParameters as validateRenameParams } from '../../src/ehr/admin-rename-template/validateRequestParameters';
-import { ZambdaInput } from '../../src/shared';
+import { AdminCreateTemplateSchema } from '../../src/ehr/admin-create-template/index';
+import { AdminDeleteTemplateSchema } from '../../src/ehr/admin-delete-template/index';
+import { AdminRenameTemplateSchema } from '../../src/ehr/admin-rename-template/index';
+import { ZambdaInput } from '../../src/shared/types/common';
+import { validateWithSchema } from '../../src/shared/validation';
 
 const createMockZambdaInput = (body: Record<string, unknown>): ZambdaInput => ({
   body: JSON.stringify(body),
@@ -21,15 +22,17 @@ const createMockZambdaInputWithSecrets = (body: Record<string, unknown>): Zambda
 });
 
 describe('Admin Create Template - validateRequestParameters', () => {
+  const UUID_1 = '550e8400-e29b-41d4-a716-446655440000';
+
   test('should accept valid input with encounterId, templateName', () => {
     const input = createMockZambdaInputWithSecrets({
-      encounterId: 'encounter-123',
+      encounterId: UUID_1,
       templateName: 'My Template',
     });
 
-    const result = validateCreateParams(input);
+    const result = validateWithSchema(AdminCreateTemplateSchema, input);
 
-    expect(result.encounterId).toBe('encounter-123');
+    expect(result.encounterId).toBe(UUID_1);
     expect(result.templateName).toBe('My Template');
   });
 
@@ -38,46 +41,57 @@ describe('Admin Create Template - validateRequestParameters', () => {
       templateName: 'My Template',
     });
 
-    expect(() => validateCreateParams(input)).toThrow('encounterId');
+    expect(() => validateWithSchema(AdminCreateTemplateSchema, input)).toThrow('encounterId');
   });
 
   test('should throw when templateName is missing', () => {
     const input = createMockZambdaInputWithSecrets({
-      encounterId: 'encounter-123',
+      encounterId: UUID_1,
     });
 
-    expect(() => validateCreateParams(input)).toThrow('templateName');
+    expect(() => validateWithSchema(AdminCreateTemplateSchema, input)).toThrow('templateName');
   });
 
   test('should throw when templateName is empty string', () => {
     const input = createMockZambdaInputWithSecrets({
-      encounterId: 'encounter-123',
+      encounterId: UUID_1,
       templateName: '',
     });
 
-    expect(() => validateCreateParams(input)).toThrow('templateName');
+    expect(() => validateWithSchema(AdminCreateTemplateSchema, input)).toThrow('templateName');
   });
 
-  test('should throw when no secrets are provided', () => {
-    const input = createMockZambdaInput({
+  test('should throw when encounterId is not a valid UUID', () => {
+    const input = createMockZambdaInputWithSecrets({
       encounterId: 'encounter-123',
       templateName: 'My Template',
     });
 
-    expect(() => validateCreateParams(input)).toThrow('No secrets provided');
+    expect(() => validateWithSchema(AdminCreateTemplateSchema, input)).toThrow();
+  });
+
+  test('should throw when no secrets are provided', () => {
+    const input = createMockZambdaInput({
+      encounterId: UUID_1,
+      templateName: 'My Template',
+    });
+
+    expect(() => validateWithSchema(AdminCreateTemplateSchema, input)).toThrow();
   });
 });
 
 describe('Admin Rename Template - validateRequestParameters', () => {
+  const UUID_2 = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+
   test('should accept valid input with templateId and newName', () => {
     const input = createMockZambdaInputWithSecrets({
-      templateId: 'template-456',
+      templateId: UUID_2,
       newName: 'Renamed Template',
     });
 
-    const result = validateRenameParams(input);
+    const result = validateWithSchema(AdminRenameTemplateSchema, input);
 
-    expect(result.templateId).toBe('template-456');
+    expect(result.templateId).toBe(UUID_2);
     expect(result.newName).toBe('Renamed Template');
   });
 
@@ -86,24 +100,24 @@ describe('Admin Rename Template - validateRequestParameters', () => {
       newName: 'Renamed Template',
     });
 
-    expect(() => validateRenameParams(input)).toThrow('templateId');
+    expect(() => validateWithSchema(AdminRenameTemplateSchema, input)).toThrow('templateId');
   });
 
   test('should throw when newName is missing', () => {
     const input = createMockZambdaInputWithSecrets({
-      templateId: 'template-456',
+      templateId: UUID_2,
     });
 
-    expect(() => validateRenameParams(input)).toThrow('newName');
+    expect(() => validateWithSchema(AdminRenameTemplateSchema, input)).toThrow('newName');
   });
 
   test('should throw when newName is empty string', () => {
     const input = createMockZambdaInputWithSecrets({
-      templateId: 'template-456',
+      templateId: UUID_2,
       newName: '',
     });
 
-    expect(() => validateRenameParams(input)).toThrow('newName');
+    expect(() => validateWithSchema(AdminRenameTemplateSchema, input)).toThrow('newName');
   });
 
   test('should throw when templateId is empty string', () => {
@@ -112,34 +126,45 @@ describe('Admin Rename Template - validateRequestParameters', () => {
       newName: 'Renamed Template',
     });
 
-    expect(() => validateRenameParams(input)).toThrow('templateId');
+    expect(() => validateWithSchema(AdminRenameTemplateSchema, input)).toThrow('templateId');
   });
 
-  test('should throw when no secrets are provided', () => {
-    const input = createMockZambdaInput({
+  test('should throw when templateId is not a valid UUID', () => {
+    const input = createMockZambdaInputWithSecrets({
       templateId: 'template-456',
       newName: 'Renamed Template',
     });
 
-    expect(() => validateRenameParams(input)).toThrow('No secrets provided');
+    expect(() => validateWithSchema(AdminRenameTemplateSchema, input)).toThrow();
+  });
+
+  test('should throw when no secrets are provided', () => {
+    const input = createMockZambdaInput({
+      templateId: UUID_2,
+      newName: 'Renamed Template',
+    });
+
+    expect(() => validateWithSchema(AdminRenameTemplateSchema, input)).toThrow();
   });
 });
 
 describe('Admin Delete Template - validateRequestParameters', () => {
+  const UUID_2 = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+
   test('should accept valid input with templateId', () => {
     const input = createMockZambdaInputWithSecrets({
-      templateId: 'template-789',
+      templateId: UUID_2,
     });
 
-    const result = validateDeleteParams(input);
+    const result = validateWithSchema(AdminDeleteTemplateSchema, input);
 
-    expect(result.templateId).toBe('template-789');
+    expect(result.templateId).toBe(UUID_2);
   });
 
   test('should throw when templateId is missing', () => {
     const input = createMockZambdaInputWithSecrets({});
 
-    expect(() => validateDeleteParams(input)).toThrow('templateId');
+    expect(() => validateWithSchema(AdminDeleteTemplateSchema, input)).toThrow('templateId');
   });
 
   test('should throw when templateId is empty string', () => {
@@ -147,15 +172,23 @@ describe('Admin Delete Template - validateRequestParameters', () => {
       templateId: '',
     });
 
-    expect(() => validateDeleteParams(input)).toThrow('templateId');
+    expect(() => validateWithSchema(AdminDeleteTemplateSchema, input)).toThrow('templateId');
+  });
+
+  test('should throw when templateId is not a valid UUID', () => {
+    const input = createMockZambdaInputWithSecrets({
+      templateId: 'template-789',
+    });
+
+    expect(() => validateWithSchema(AdminDeleteTemplateSchema, input)).toThrow();
   });
 
   test('should throw when no secrets are provided', () => {
     const input = createMockZambdaInput({
-      templateId: 'template-789',
+      templateId: UUID_2,
     });
 
-    expect(() => validateDeleteParams(input)).toThrow('No secrets provided');
+    expect(() => validateWithSchema(AdminDeleteTemplateSchema, input)).toThrow();
   });
 
   test('should throw when body is missing', () => {
@@ -167,6 +200,6 @@ describe('Admin Delete Template - validateRequestParameters', () => {
       secrets: { AUTH0_SECRET: 'test-secret' },
     };
 
-    expect(() => validateDeleteParams(input)).toThrow('No request body provided');
+    expect(() => validateWithSchema(AdminDeleteTemplateSchema, input)).toThrow();
   });
 });

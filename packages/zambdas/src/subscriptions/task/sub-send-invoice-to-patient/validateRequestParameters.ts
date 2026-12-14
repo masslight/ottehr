@@ -1,38 +1,18 @@
 import { Task } from 'fhir/r4b';
+import { DateTime } from 'luxon';
+import { parseInvoiceTaskInput } from 'utils/lib/helpers/tasks/invoices-tasks';
 import {
-  MISSING_REQUEST_BODY,
-  parseInvoiceTaskInput,
   SubSendInvoiceToPatientTaskInput,
   SubSendInvoiceToPatientTaskInputSchema,
-} from 'utils';
-import { ZambdaInput } from '../../../shared';
+} from 'utils/lib/types/api/invoicing.types';
 
-export function validateRequestParameters(
-  input: ZambdaInput
-): { task: Task; encounterId: string; invoiceTaskInput: SubSendInvoiceToPatientTaskInput } & Pick<
-  ZambdaInput,
-  'secrets'
-> {
-  if (!input.body) throw MISSING_REQUEST_BODY;
-
-  const inputRes = JSON.parse(input.body);
-
-  if (inputRes.resourceType !== 'Task') {
-    throw new Error(`resource parsed should be a Task but was a ${inputRes.resourceType}`);
-  }
-
-  const task = inputRes as Task;
-
+export function validateRequestParameters(task: Task): SubSendInvoiceToPatientTaskInput {
   const invoiceTaskInput = parseInvoiceTaskInput(task);
   const invoiceTaskInputParsed = SubSendInvoiceToPatientTaskInputSchema.parse(invoiceTaskInput);
 
-  const encounterId = task.encounter?.reference?.split('/')[1];
-  if (!encounterId) throw new Error('Encounter id is not found');
+  const dueDate = invoiceTaskInputParsed.dueDate;
+  if (DateTime.fromISO(dueDate).toUnixInteger() < DateTime.now().toUnixInteger())
+    throw new Error('Due date should be in the future');
 
-  return {
-    task: task as Task,
-    encounterId,
-    invoiceTaskInput: invoiceTaskInputParsed,
-    secrets: input.secrets,
-  };
+  return invoiceTaskInputParsed;
 }

@@ -1,7 +1,10 @@
+import AccessibleOutlinedIcon from '@mui/icons-material/AccessibleOutlined';
 import { Badge, Box } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { MappedStatusChip } from 'src/components/MappedStatusChip';
+import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { OrdersToolTip } from 'src/features/common/OrdersToolTip';
+import { DmeStatusChip } from 'src/features/dme/components/DmeStatusChip';
 import { LabsOrderStatusChip } from 'src/features/external-labs/components/ExternalLabsStatusChip';
 import { OrderStatusChip } from 'src/features/immunization/components/OrderStatusChip';
 import { InHouseLabsStatusChip } from 'src/features/in-house-labs/components/InHouseLabsStatusChip';
@@ -9,6 +12,8 @@ import { NursingOrdersStatusChip } from 'src/features/nursing-orders/components/
 import { RadiologyTableStatusChip } from 'src/features/radiology/components/RadiologyTableStatusChip';
 import { MedicationStatusChip } from 'src/features/visits/in-person/components/medication-administration/statuses/MedicationStatusChip';
 import {
+  getDmeOrderDetailsUrl,
+  getDmeOrdersUrl,
   getErxUrl,
   getExternalLabOrderEditUrl,
   getExternalLabOrdersUrl,
@@ -22,21 +27,20 @@ import {
   getNursingOrdersUrl,
   getProcedureDetailsUrl,
   getProceduresUrl,
+  getRadiologyExternalOrderDetailsUrl,
   getRadiologyOrderEditUrl,
   getRadiologyUrl,
 } from 'src/features/visits/in-person/routing/helpers';
-import { sidebarMenuIcons } from 'src/features/visits/shared/components/Sidebar';
+import { sidebarMenuIcons } from 'src/features/visits/shared/components/sidebarMenuIcons';
 import { hasAtLeastOneOrder } from 'src/helpers';
-import {
-  ExternalLabsStatus,
-  InPersonAppointmentInformation,
-  MedicationOrderStatuses,
-  NursingOrdersStatus,
-  OrdersForTrackingBoardRow,
-  OrderToolTipConfig,
-  RadiologyOrderStatus,
-  TestStatus,
-} from 'utils';
+import { DmeOrderStatus } from 'utils/lib/types/api/dme.types';
+import { MedicationOrderStatuses } from 'utils/lib/types/api/medication-administration.types';
+import { RadiologyOrderStatus } from 'utils/lib/types/api/radiology';
+import { InPersonAppointmentInformation } from 'utils/lib/types/data/appointments/appointments.types';
+import { TestStatus } from 'utils/lib/types/data/in-house/in-house.types';
+import { ExternalLabsStatus } from 'utils/lib/types/data/labs/labs.types';
+import { NursingOrdersStatus } from 'utils/lib/types/data/orders/constants';
+import { OrdersForTrackingBoardRow, OrderToolTipConfig } from 'utils/lib/types/data/orders/types';
 import { GenericToolTip } from '../../../../components/GenericToolTip';
 import { medicationStatusMapper } from './plan-tab/ERxContainer';
 
@@ -50,6 +54,7 @@ const IN_HOUSE_LAB_ORDERS_PENDING_BADGE_STATUSES: TestStatus[] = ['ORDERED', 'CO
 const NURSING_ORDERS_PENDING_BADGE_STATUSES = [NursingOrdersStatus.pending];
 const FILTERED_IN_HOUSE_MEDICATIONS_PENDING_BADGE_STATUSES = [MedicationOrderStatuses.pending];
 const RADIOLOGY_ORDERS_PENDING_BADGE_STATUSES = [RadiologyOrderStatus.pending];
+const DME_ORDERS_PENDING_BADGE_STATUSES = [DmeOrderStatus.pending];
 
 export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointment, orders }) => {
   const ordersExistForAppointment = hasAtLeastOneOrder(orders);
@@ -66,6 +71,7 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
     erxOrders,
     procedures,
     immunizationOrders,
+    dmeOrders,
   } = orders;
 
   const filteredInHouseMedications = inHouseMedications?.filter((med) => med?.status !== 'cancelled');
@@ -112,6 +118,7 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
         statusChip: <InHouseLabsStatusChip status={order.status} />,
         unreadBadge: IN_HOUSE_LAB_ORDERS_PENDING_BADGE_STATUSES.includes(order.status),
       })),
+      includeTableNavButton: true,
     };
     orderConfigs.push(inHouseLabOrderConfig);
   }
@@ -174,7 +181,11 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
       orders: radiologyOrders.map((order) => ({
         fhirResourceId: order.serviceRequestId,
         itemDescription: order.studyType,
-        detailPageUrl: withEncounter(getRadiologyOrderEditUrl(navAppointmentId, order.serviceRequestId)),
+        detailPageUrl: withEncounter(
+          order.external
+            ? getRadiologyExternalOrderDetailsUrl(navAppointmentId, order.serviceRequestId)
+            : getRadiologyOrderEditUrl(navAppointmentId, order.serviceRequestId)
+        ),
         statusChip: <RadiologyTableStatusChip status={order.status} />,
         unreadBadge: RADIOLOGY_ORDERS_PENDING_BADGE_STATUSES.includes(order.status),
       })),
@@ -239,6 +250,22 @@ export const OrdersIconsToolTip: React.FC<OrdersIconsToolTipProps> = ({ appointm
     };
     config.unreadBadge = config.orders.find((order) => order.unreadBadge) != null;
     if (config.orders.length > 0) orderConfigs.push(config);
+  }
+
+  if (FEATURE_FLAGS.DME_ORDERS_ENABLED && dmeOrders?.length) {
+    orderConfigs.push({
+      icon: <AccessibleOutlinedIcon fontSize="small" />,
+      title: 'DME',
+      tableUrl: withEncounter(getDmeOrdersUrl(navAppointmentId)),
+      unreadBadge: dmeOrders.some((order) => DME_ORDERS_PENDING_BADGE_STATUSES.includes(order.status)),
+      orders: dmeOrders.map((order) => ({
+        fhirResourceId: order.id,
+        itemDescription: order.itemName,
+        detailPageUrl: withEncounter(getDmeOrderDetailsUrl(navAppointmentId, order.id)),
+        statusChip: <DmeStatusChip status={order.status} />,
+        unreadBadge: DME_ORDERS_PENDING_BADGE_STATUSES.includes(order.status),
+      })),
+    });
   }
 
   return (

@@ -1,6 +1,12 @@
-import { Box, Typography, useTheme } from '@mui/material';
+import { Box, Chip, Typography, useTheme } from '@mui/material';
 import { ReactElement } from 'react';
-import { LabOrderDetailedPageDTO, LabOrderResultDetails, PSC_LOCALE, ReflexLabDTO, UnsolicitedLabDTO } from 'utils';
+import { PSC_LOCALE } from 'utils/lib/types/data/labs/labs.constants';
+import {
+  LabOrderDetailedPageDTO,
+  LabOrderResultDetails,
+  ReflexLabDTO,
+  UnsolicitedLabDTO,
+} from 'utils/lib/types/data/labs/labs.types';
 import { LabsOrderStatusChip } from '../ExternalLabsStatusChip';
 import { FinalCardView } from './FinalCardView';
 import { PrelimCardView } from './PrelimCardView';
@@ -17,6 +23,11 @@ export const ResultItem = ({ onMarkAsReviewed, labOrder, resultDetails, loading 
 
   const isUnsolicitedPage = 'isUnsolicited' in labOrder;
   const isDrCentricResult = 'drCentricResultType' in labOrder || isUnsolicitedPage;
+
+  const isFinal =
+    resultDetails.resultType === 'final' ||
+    resultDetails.resultType === 'cancelled' ||
+    resultDetails.resultType === 'corrected';
 
   let timezone: string | undefined;
   if (!isDrCentricResult) {
@@ -51,13 +62,12 @@ export const ResultItem = ({ onMarkAsReviewed, labOrder, resultDetails, loading 
               {PSC_LOCALE}
             </Typography>
           )}
+          {labOrder.isStat && !isFinal && <Chip size="small" color="error" variant="outlined" label="STAT" />}
           <LabsOrderStatusChip status={resultDetails.labStatus} />
         </Box>
       </Box>
 
-      {(resultDetails.resultType === 'final' ||
-        resultDetails.resultType === 'cancelled' ||
-        resultDetails.resultType === 'corrected') && (
+      {isFinal && (
         <FinalCardView
           isUnsolicited={isUnsolicitedPage}
           resultPdfUrl={resultDetails.resultPdfUrl}
@@ -72,6 +82,7 @@ export const ResultItem = ({ onMarkAsReviewed, labOrder, resultDetails, loading 
       {resultDetails.resultType === 'preliminary' && (
         <PrelimCardView
           resultPdfUrl={resultDetails.resultPdfUrl}
+          labGeneratedResultUrls={resultDetails.labGeneratedResultUrls}
           receivedDate={resultDetails.receivedDate}
           reviewedDate={resultDetails.reviewedDate}
           onPrelimView={() => onMarkAsReviewed()} // todo: add open PDF when task will be ready

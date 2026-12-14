@@ -1,6 +1,7 @@
 import AddIcon from '@mui/icons-material/Add';
-import { LoadingButton } from '@mui/lab';
 import {
+  Button,
+  Chip,
   CircularProgress,
   Paper,
   Table,
@@ -23,9 +24,10 @@ import { PageTitle } from 'src/features/visits/shared/components/PageTitle';
 import { useGetErxConfigQuery } from 'src/features/visits/telemed/hooks/useGetErxConfig';
 import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
-import { ERX_MEDICATION_META_TAG_CODE, formatDateToMDYWithTime, RoleType } from 'utils';
+import { RoleType } from 'utils/lib/types/api/user.types';
+import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { RoundedButton } from '../../../../../components/RoundedButton';
-import { useChartFields } from '../../hooks/useChartFields';
+import { useChartSection } from '../../hooks/useChartSection';
 import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
 import { useAppointmentData } from '../../stores/appointment/appointment.store';
 import { ERX, ERXStatus } from '../ERX';
@@ -128,22 +130,7 @@ export const ERxContainer: FC<ERxContainerProps> = ({ showHeader = true }) => {
   );
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
 
-  const {
-    isLoading,
-    isFetching,
-    refetch,
-    data: chartFields,
-  } = useChartFields({
-    requestedFields: {
-      practitioners: {},
-      prescribedMedications: {
-        _include: 'MedicationRequest:requester',
-        _tag: ERX_MEDICATION_META_TAG_CODE,
-      },
-      preferredPharmacies: {},
-    },
-    refetchInterval: 10000,
-  });
+  const { isLoading, isFetching, refetch, data: chartFields } = useChartSection('plan', { refetchInterval: 10000 });
 
   const [isERXOpen, setIsERXOpen] = useState(false);
   const [erxStatus, setERXStatus] = useState(ERXStatus.INITIAL);
@@ -275,7 +262,12 @@ export const ERxContainer: FC<ERxContainerProps> = ({ showHeader = true }) => {
                   const rowAdded = formatDateToMDYWithTime(row?.added, userTimezone);
                   return (
                     <TableRow key={row.resourceId}>
-                      <TableCell>{row.name}</TableCell>
+                      <TableCell>
+                        <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+                          <Typography variant="body2">{row.name}</Typography>
+                          {row.isRenewal && <Chip label="Refill" size="small" color="primary" variant="outlined" />}
+                        </Stack>
+                      </TableCell>
                       <TableCell>{row.instructions}</TableCell>
                       {/*<TableCell>Dx</TableCell>*/}
                       <TableCell>
@@ -288,7 +280,9 @@ export const ERxContainer: FC<ERxContainerProps> = ({ showHeader = true }) => {
                       </TableCell>
                       <TableCell>
                         {getPractitionerName(
-                          chartFields.practitioners?.find((practitioner) => practitioner.id === row.provider)
+                          chartFields.prescribedMedicationsRequesterPractitioners?.find(
+                            (practitioner) => practitioner.id === row.provider
+                          )
                         )}
                       </TableCell>
                       <TableCell>
@@ -305,7 +299,7 @@ export const ERxContainer: FC<ERxContainerProps> = ({ showHeader = true }) => {
                       </TableCell>
                       {!isReadOnly && patient?.id && (
                         <TableCell>
-                          <LoadingButton
+                          <Button
                             loading={cancellationLoading.includes(row.resourceId!)}
                             variant="text"
                             color="error"
@@ -318,7 +312,7 @@ export const ERxContainer: FC<ERxContainerProps> = ({ showHeader = true }) => {
                             }
                           >
                             Cancel
-                          </LoadingButton>
+                          </Button>
                         </TableCell>
                       )}
                     </TableRow>

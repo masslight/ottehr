@@ -1,5 +1,5 @@
 import Oystehr, { ZambdaExecuteResult } from '@oystehr/sdk';
-import { APIError, isApiError } from '../types';
+import { APIError, isApiError } from '../types/errors';
 
 export const getOystehrApiHelpers = <T extends Record<string, string>>(
   oystehr: Oystehr,
@@ -91,6 +91,8 @@ export const getApiError = ({ error, defaultError }: { error: any; defaultError:
   }
   return defaultError;
 };
+
+export const getApiErrorCode = (error: any): unknown => error?.output?.code ?? error?.code;
 
 export function NotFoundAppointmentErrorHandler(error: any): void {
   if (error.message === 'Appointment is not found') {

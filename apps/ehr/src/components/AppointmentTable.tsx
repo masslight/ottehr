@@ -4,11 +4,13 @@ import {
   Box,
   IconButton,
   Paper,
+  SxProps,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableRow,
+  Theme,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -17,15 +19,22 @@ import { ReactElement, useCallback, useState } from 'react';
 import {
   GetVitalsForListOfEncountersResponseData,
   GetVitalsResponseData,
-  InPersonAppointmentInformation,
-  OrdersForTrackingBoardRow,
-  OrdersForTrackingBoardTable,
-} from 'utils';
+} from 'utils/lib/types/api/chart-data/get-vitals.types';
+import { InPersonAppointmentInformation } from 'utils/lib/types/data/appointments/appointments.types';
+import { OrdersForTrackingBoardRow, OrdersForTrackingBoardTable } from 'utils/lib/types/data/orders/types';
+import { TRACKING_BOARD_TABLE_WIDTH_MIN } from '../constants';
 import { dataTestIds } from '../constants/data-test-ids';
+import { useGetEmployees } from '../features/visits/shared/hooks/useGetEmployees';
 import { AppointmentsStatusChipsCount } from './AppointmentStatusChipsCount';
 import AppointmentTableHeader from './AppointmentTableHeader';
 import AppointmentTableRow from './AppointmentTableRow';
 import { ApptTab } from './AppointmentTabs';
+
+const TRACKING_BOARD_TABLE_SX: SxProps<Theme> = {
+  tableLayout: 'auto',
+  width: '100%',
+  minWidth: { xs: '100%', md: TRACKING_BOARD_TABLE_WIDTH_MIN },
+};
 
 interface AppointmentTableProps {
   appointments: InPersonAppointmentInformation[];
@@ -50,6 +59,15 @@ export default function AppointmentTable({
   const [collapseWaiting, setCollapseWaiting] = useState<boolean>(false);
   const [collapseExam, setCollapseExam] = useState<boolean>(false);
 
+  // Intake/provider assignment is only editable on the in-office tab, so only fetch the (rarely
+  // changing) employee lists there. Discharged/Cancelled render the names read-only from the
+  // appointment's participants, so they don't need this list.
+  const { data: employees, isLoading: employeesLoading } = useGetEmployees({
+    enabled: tab === ApptTab['in-office'],
+  });
+  const intakeOptions = employees?.nonProviders ?? [];
+  const providerOptions = employees?.providers ?? [];
+
   const {
     inHouseLabOrdersByAppointmentId,
     externalLabOrdersByAppointmentId,
@@ -59,6 +77,7 @@ export default function AppointmentTable({
     erxOrdersByEncounterId,
     proceduresByEncounterId,
     immunizationOrdersByEncounterId,
+    dmeOrdersByEncounterId,
   } = orders;
 
   const ordersForAppointment = useCallback(
@@ -71,6 +90,7 @@ export default function AppointmentTable({
       erxOrders: erxOrdersByEncounterId[encounterId],
       procedures: proceduresByEncounterId[encounterId],
       immunizationOrders: immunizationOrdersByEncounterId[encounterId],
+      dmeOrders: dmeOrdersByEncounterId[encounterId],
     }),
     [
       inHouseLabOrdersByAppointmentId,
@@ -81,12 +101,12 @@ export default function AppointmentTable({
       erxOrdersByEncounterId,
       proceduresByEncounterId,
       immunizationOrdersByEncounterId,
+      dmeOrdersByEncounterId,
     ]
   );
 
   const vitalsForAppointment = useCallback(
     (appointment: InPersonAppointmentInformation): GetVitalsResponseData | undefined => {
-      console.log(appointment, vitals);
       return vitals?.[appointment.encounterId];
     },
     [vitals]
@@ -97,7 +117,7 @@ export default function AppointmentTable({
       <AppointmentsStatusChipsCount appointments={appointments} />
       <Paper>
         <TableContainer sx={{ overflow: 'auto' }} data-testid={dataTestIds.dashboard.appointmentsTable(tab)}>
-          <Table style={{ tableLayout: 'auto', width: '100%', maxWidth: '100%' }}>
+          <Table sx={TRACKING_BOARD_TABLE_SX}>
             <AppointmentTableHeader tab={tab} table="waiting-room" />
             <TableBody>
               {tab === ApptTab['in-office'] ? (
@@ -145,6 +165,9 @@ export default function AppointmentTable({
                             tab={tab}
                             table={'waiting-room'}
                             orders={ordersForAppointment(appointment.id, appointment.encounterId)}
+                            intakeOptions={intakeOptions}
+                            providerOptions={providerOptions}
+                            employeesLoading={employeesLoading}
                           />
                         );
                       })}
@@ -161,6 +184,9 @@ export default function AppointmentTable({
                       tab={tab}
                       vitals={vitalsForAppointment(appointment)}
                       orders={ordersForAppointment(appointment.id, appointment.encounterId)}
+                      intakeOptions={intakeOptions}
+                      providerOptions={providerOptions}
+                      employeesLoading={employeesLoading}
                     />
                   );
                 })
@@ -172,7 +198,7 @@ export default function AppointmentTable({
       {tab === ApptTab['in-office'] && (
         <Paper sx={{ marginTop: '16px' }}>
           <TableContainer sx={{ overflow: 'auto' }}>
-            <Table style={{ tableLayout: 'auto', width: '100%', maxWidth: '100%' }}>
+            <Table sx={TRACKING_BOARD_TABLE_SX}>
               <AppointmentTableHeader tab={tab} table="in-exam" />
               <TableBody>
                 <TableRow>
@@ -216,6 +242,9 @@ export default function AppointmentTable({
                           tab={tab}
                           table="in-exam"
                           orders={ordersForAppointment(appointment.id, appointment.encounterId)}
+                          intakeOptions={intakeOptions}
+                          providerOptions={providerOptions}
+                          employeesLoading={employeesLoading}
                         />
                       );
                     })}

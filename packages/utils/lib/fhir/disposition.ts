@@ -1,4 +1,4 @@
-import { DispositionType } from '../types';
+import { DispositionType } from '../types/api/chart-data/chart-data.types';
 
 const pcpLabel = 'Primary Care Physician';
 
@@ -13,7 +13,9 @@ export const mapDispositionTypeToLabel: Record<DispositionType, string> = {
   specialty: 'Specialty Transfer',
 };
 
-export const specialtyTransferOptions = [
+export const OTHER_SPECIALTY_TRANSFER_OPTION = 'Other';
+
+export const DEFAULT_SPECIALTY_TRANSFER_OPTIONS = [
   'Allergist',
   'Cardiologist',
   'Dermatology',
@@ -28,6 +30,28 @@ export const specialtyTransferOptions = [
   'Pediatrics',
   'Physical Therapy',
 ];
+
+export const getSpecialtyTransferSelectOptions = (configured: string[], current?: string): string[] => {
+  const options = new Set(configured);
+  if (current && current !== OTHER_SPECIALTY_TRANSFER_OPTION) {
+    options.add(current);
+  }
+
+  const sortedOptions = [...options].sort((a, b) => a.localeCompare(b));
+
+  return [...sortedOptions, OTHER_SPECIALTY_TRANSFER_OPTION];
+};
+
+/**
+ * Builds the human-readable specialty-transfer string. When the selected specialty is "Other",
+ * the free-text the provider typed is shown (falling back to "Other" when no text was entered).
+ */
+export const getSpecialtyTransferDisplay = (specialty?: string, specialtyOther?: string): string | undefined => {
+  if (specialty === OTHER_SPECIALTY_TRANSFER_OPTION) {
+    return specialtyOther?.trim() || OTHER_SPECIALTY_TRANSFER_OPTION;
+  }
+  return specialty || undefined;
+};
 
 export const dispositionCheckboxOptions = [
   {

@@ -19,6 +19,7 @@ This is a Turborepo + npm workspaces monorepo. Key packages:
 - `packages/zambdas` — All backend endpoints
 - `packages/spec` — Versioned schema definitions for IaC config generation
 - `packages/config-types` — Shared configuration TypeScript types
+- `packages/eslint-plugin-ottehr` — Repo-specific ESLint rules (plain CommonJS, so ESLint loads them unbuilt)
 - `config/oystehr/` — Static IaC configuration files (JSON) for Oystehr resources (zambdas, apps, roles, FHIR resources)
 - `deploy/` — Terraform deployment scripts and configuration
 
@@ -69,11 +70,11 @@ cd apps/ehr && npm run component-tests
 # Run a specific EHR component test file
 npx vitest --config ./apps/ehr/vitest.config.component-tests.ts apps/ehr/tests/component/MyTest.test.tsx
 
-# Zambda unit tests
-cd packages/zambdas && npx vitest run test/   # exclude integration/
+# Zambda unit tests (offline — no Auth0 secrets or network needed; no globalSetup)
+cd packages/zambdas && npx vitest run --project unit
 
-# Zambda integration tests (requires local server running)
-cd packages/zambdas && npx vitest run test/integration/
+# Zambda integration tests (needs Auth0 test secrets; globalSetup starts its own server + runs the leak gate)
+cd packages/zambdas && npx vitest run --project integration
 ```
 
 ### E2E Tests (Playwright)
@@ -113,10 +114,14 @@ npm run bump-canonical-version config/oystehr/<file>.json [minor|major|patch]  #
 
 Each endpoint in `packages/zambdas/src/ehr/` or `packages/zambdas/src/patient/` follows the same pattern:
 - `index.ts` — Lambda handler, exports `index` function using `wrapHandler()`
-- `validateRequestParameters.ts` — Input validation
+- `validateRequestParameters.ts` — Input validation, only when it needs more than the endpoint's Zod schema (auth headers, specific secrets, cross-field rules)
 - `helpers.ts` — Business logic helpers
 
+Validate a request body with `validateWithSchema(schema, input)` from `packages/zambdas/src/shared/validation.ts`: it rejects a missing body or secrets and malformed JSON, applies the endpoint's Zod schema, and returns the parsed body plus `secrets`. Call it straight from the handler rather than wrapping it in a new `validateRequestParameters.ts`; name the result's type with `ValidatedZambdaInput<typeof Schema>`.
+
 Zambdas use `wrapHandler` from `../../shared/lambda` for consistent error handling. They authenticate via machine-to-machine (M2M) tokens cached in module scope across warm invocations.
+
+Billing zambdas (every zambda in `config/billing-app-core/zambdas.json`) use FHIR through the client `createBillingClient` makes (`packages/zambdas/src/billing/shared.ts`), typed `BillingOystehr`, whose reads and writes are scoped to billing-tagged resources; task handlers pass `{ createClient: createBillingClient }` to `wrapTaskHandler`. The type-aware `ottehr/billing-fhir-client-only` lint rule checks where billing code gets its clients. A client a function receives as a parameter is its callers' to answer for, so helpers take a plain `Oystehr`. Any other client whose type doesn't say what it can see (`new Oystehr`, a plain `Oystehr` a helper returns, `any`) is reported wherever billing code uses it for FHIR or hands it on, and so is a cast to a client type. Getting a `ClinicalOystehr` or `UnscopedOystehr` takes a justified exception on the line that gets it, after which the client is used freely; `ottehr/require-disable-reason` makes the exception say why after `--`: `// eslint-disable-next-line ottehr/billing-fhir-client-only -- reads the clinical encounter`.
 
 The local server (`packages/zambdas/src/local-server/index.ts`) reads `config/oystehr/zambdas.json` to register all routes as Express endpoints, enabling local development without deploying.
 
@@ -136,8 +141,14 @@ Both apps are Vite + React + TypeScript + MUI. State management uses Zustand sto
 
 ### Shared Packages
 
-- `utils` is imported by both frontend apps and zambdas. It exports FHIR helpers, types, secrets utilities, and constants from `packages/utils/lib/main.ts`.
+- `utils` is imported by both frontend apps and zambdas: FHIR helpers, types, secrets utilities, and constants under `packages/utils/lib/`.
 - `ui-components` is imported by EHR and intake for shared MUI-based components.
+
+### Imports: no barrel files
+
+Import every symbol from the module that declares it, never through a file that re-exports (`export * from`, `export { x } from`). The workspace packages have no entry module, so `utils`, `ui-components`, `test-utils` and `config-types` are always imported by subpath, e.g. `import { APIErrorCode } from 'utils/lib/types/errors'`. Barrels make vitest load whole packages into every test file and are how most import cycles formed.
+
+ESLint rejects re-exports; `npm run lint:barrels` is the full check (it also catches `import { x } from './x'; export { x }`), and `npx tsx scripts/debarrel.ts --apply` rewrites importers mechanically. When mocking in tests, `vi.mock` the declaring module too — a mock of any other path intercepts nothing. The one exception is `apps/*/src/themes/`: a theme's index modules are its contract, swapped via `THEME_PATH`.
 
 ### IaC & Config
 
@@ -158,6 +169,7 @@ Feature flags are defined in `packages/utils/lib/ottehr-config/feature-flags/ind
 
 ## Git Workflow
 
+- Never push to `develop`, `main` or a `release/*` branch, reverts included. Commit to a feature branch and open a pull request. This holds even when a session is set up to push to one of them: branch from it instead.
 - Pre-commit hook runs `lint-staged`
 - A custom git merge driver resolves `package.json`/`package-lock.json` version conflicts by picking the higher version—run `./scripts/setup-git-merge-driver.sh` to install it
 - `config/` and `apps/ehr/tests/e2e-utils/seed-data/` use the "ours" merge strategy to preserve local versions during upstream merges

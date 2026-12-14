@@ -25,12 +25,12 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
   let conditionWasAdded = false;
 
   test.beforeAll(async ({ browser }) => {
-    await resourceHandler.setResources();
+    // Allergies and medical-conditions tabs only; no paperwork answer is read.
+    await resourceHandler.setResources({ skipPaperwork: true });
     await resourceHandler.waitTillAppointmentPreprocessed(resourceHandler.appointment.id!);
 
     context = await browser.newContext();
     page = await context.newPage();
-    page.on('dialog', (dialog) => dialog.accept());
 
     await openVisit(page);
   });
@@ -45,6 +45,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
         const allergyRow = page.locator('tr', { hasText: addedAllergyName });
         if (await allergyRow.isVisible({ timeout: 3000 }).catch(() => false)) {
           await allergyRow.getByTitle('Remove').click();
+          await page.getByTestId(dataTestIds.dialog.proceedButton).click();
           await page
             .locator('div[id=notistack-snackbar]')
             .waitFor({ state: 'visible', timeout: 5000 })
@@ -57,6 +58,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
         const conditionRow = page.locator('tr', { hasText: addedMedicalConditionDisplay });
         if (await conditionRow.isVisible({ timeout: 3000 }).catch(() => false)) {
           await conditionRow.getByTitle('Remove').click();
+          await page.getByTestId(dataTestIds.dialog.proceedButton).click();
           await page
             .locator('div[id=notistack-snackbar]')
             .waitFor({ state: 'visible', timeout: 5000 })
@@ -89,7 +91,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/allergies`);
     await page.waitForURL(new RegExp('/in-person/.*/allergies'));
 
-    const quickPicksButton = page.getByRole('button', { name: 'Quick Picks' });
+    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
     await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
   });
 
@@ -116,6 +118,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
           .catch(() => false)
       ) {
         await duplicateRows.nth(1).getByTitle('Remove').click();
+        await page.getByTestId(dataTestIds.dialog.proceedButton).click();
         await page
           .locator('div[id=notistack-snackbar]')
           .waitFor({ state: 'visible', timeout: 5000 })
@@ -156,7 +159,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/allergies`);
     await page.waitForURL(new RegExp('/in-person/.*/allergies'));
 
-    const quickPicksButton = page.getByRole('button', { name: 'Quick Picks' });
+    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
     await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
     await quickPicksButton.click();
 
@@ -172,7 +175,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/allergies`);
     await page.waitForURL(new RegExp('/in-person/.*/allergies'));
 
-    const quickPicksButton = page.getByRole('button', { name: 'Quick Picks' });
+    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
     await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
     await quickPicksButton.click();
 
@@ -213,6 +216,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
           .catch(() => false)
       ) {
         await duplicateRows.nth(1).getByTitle('Remove').click();
+        await page.getByTestId(dataTestIds.dialog.proceedButton).click();
         await page
           .locator('div[id=notistack-snackbar]')
           .waitFor({ state: 'visible', timeout: 5000 })
@@ -259,7 +263,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/medical-conditions`);
     await page.waitForURL(new RegExp('/in-person/.*/medical-conditions'));
 
-    const quickPicksButton = page.getByRole('button', { name: 'Quick Picks' });
+    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
     await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
     await quickPicksButton.click();
 
@@ -277,7 +281,7 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/medical-conditions`);
     await page.waitForURL(new RegExp('/in-person/.*/medical-conditions'));
 
-    const quickPicksButton = page.getByRole('button', { name: 'Quick Picks' });
+    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
     await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
     await quickPicksButton.click();
 

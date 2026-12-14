@@ -1,3 +1,4 @@
+import { otherColors, palette } from '@ehrTheme/colors';
 import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
@@ -22,10 +23,6 @@ import {
   Chip,
   CircularProgress,
   Collapse,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
   FormControl,
   FormControlLabel,
@@ -47,151 +44,54 @@ import {
   Typography,
 } from '@mui/material';
 import { useEditor } from '@tiptap/react';
-import React, { ReactElement, useRef, useState } from 'react';
+import React, { ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { SmsCharacterCounter } from 'src/components/template-editor-field/SmsCharacterCounter';
 import { INVOICE_TOKEN_IDS, TemplateEditorField } from 'src/components/template-editor-field/TemplateEditorField';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
+import { AdminHeaderActionSlot } from 'src/features/admin/AdminPageHeader';
+import { usePaymentLocationsQuery } from 'src/rcm/state/payments/payments.queries';
 import {
   useGetOutreachConfigQuery,
   useSaveOutreachConfigMutation,
 } from 'src/rcm/state/scheduled-outreach-config/scheduled-outreach-config.queries';
-import { buildInvoicePlaceholders, InvoicePlaceholderInput } from 'utils';
+import { buildInvoicePlaceholders, InvoicePlaceholderInput } from 'utils/lib/helpers/rcm/invoice-config';
+import {
+  ACTION_TYPE_LABELS,
+  ALLOWED_ACTIONS,
+  ALLOWED_TIME_UNITS,
+  buildDefaultConfig,
+  dayChipBackground,
+  dayChipTextColor,
+  DEFAULT_EMAIL_TEMPLATE,
+  DEFAULT_SMS_TEMPLATE,
+  DIRECTION_LABELS,
+  MEDIUM_LABELS,
+  OUTREACH_TIMEZONE_OPTIONS,
+  STATEMENT_TYPE_LABELS,
+  SUPPORTS_DIRECTION,
+  TIME_UNIT_LABELS,
+  TRIGGER_EVENT_LABELS,
+  triggerToDayEquivalent,
+} from 'utils/lib/helpers/rcm/scheduled-outreach-config';
+import {
+  ActionType,
+  BirthdayConfig,
+  ChargeCardConfig,
+  NotificationConfig,
+  NotificationMedium,
+  OutreachAction,
+  OutreachStatementType,
+  ReferToCollectionsConfig,
+  SendNotificationConfig,
+  TimeUnit,
+  TriggerDirection,
+  TriggerEvent,
+} from 'utils/lib/types/api/scheduled-outreach.types';
 import OutreachTasksReport from './OutreachTasksReport';
 
-// ── Types ──────────────────────────────────────────────────────────────────
-
-type TriggerEvent = 'date-of-visit' | 'invoice-issued' | 'invoice-due' | 'discharge-time' | 'patient-birthday';
-
-type NotificationMedium = 'sms' | 'email' | 'paper-mail';
-
-type ActionType = 'charge-card' | 'send-notification' | 'refer-to-collections' | 'log';
-
-type TimeUnit = 'days' | 'hours' | 'minutes';
-
-type TriggerDirection = 'after' | 'before';
-
-type OutreachStatementType = 'standard' | 'past-due' | 'final-notice';
-
-interface NotificationConfig {
-  enabled: boolean;
-  mediums: NotificationMedium[];
-  smsTemplate: string;
-  emailTemplate: string;
-  statementType?: OutreachStatementType;
-}
-
-interface ChargeCardConfig {
-  onSuccess: NotificationConfig;
-  onFailure: NotificationConfig;
-  retryAttempts: number;
-  retryIntervalDays: number;
-}
-
-interface SendNotificationConfig {
-  mediums: NotificationMedium[];
-  smsTemplate: string;
-  emailTemplate: string;
-  statementType?: OutreachStatementType;
-}
-
-interface ReferToCollectionsConfig {
-  agency: string;
-  minimumBalance: number;
-  includePaymentHistory: boolean;
-}
-
-interface BirthdayConfig {
-  /** 'at' = only on this exact age; 'after' = from this age onward (up to maxAge). */
-  ageMode?: 'at' | 'after';
-  /** The target age (required when ageMode is set). */
-  age?: number;
-  /** Upper bound when ageMode is 'after'. Defaults to 100 if not specified. */
-  maxAge?: number;
-}
-
-interface OutreachAction {
-  id: string;
-  trigger: {
-    event: TriggerEvent;
-    daysAfter: number;
-    timeUnit?: TimeUnit;
-    direction?: TriggerDirection;
-  };
-  actionType: ActionType;
-  chargeCardConfig?: ChargeCardConfig;
-  sendNotificationConfig?: SendNotificationConfig;
-  referToCollectionsConfig?: ReferToCollectionsConfig;
-  logConfig?: Record<string, never>;
-  birthdayConfig?: BirthdayConfig;
-}
-
 // ── Constants ──────────────────────────────────────────────────────────────
-
-const TRIGGER_EVENT_LABELS: Record<TriggerEvent, string> = {
-  'discharge-time': 'Discharge Time',
-  'date-of-visit': 'Visit Date',
-  'invoice-issued': 'Invoice Issue Date',
-  'invoice-due': 'Invoice Due Date',
-  'patient-birthday': 'Patient Birthday',
-};
-
-/** Which action types are allowed for each trigger event. */
-const ALLOWED_ACTIONS: Record<TriggerEvent, ActionType[]> = {
-  'date-of-visit': ['charge-card', 'send-notification', 'refer-to-collections', 'log'],
-  'invoice-issued': ['charge-card', 'send-notification', 'refer-to-collections', 'log'],
-  'invoice-due': ['charge-card', 'send-notification', 'refer-to-collections', 'log'],
-  'discharge-time': ['send-notification', 'log'],
-  'patient-birthday': ['send-notification', 'log'],
-};
-
-/** Which time units are available for each trigger event. */
-const ALLOWED_TIME_UNITS: Record<TriggerEvent, TimeUnit[]> = {
-  'date-of-visit': ['days'],
-  'invoice-issued': ['days'],
-  'invoice-due': ['days'],
-  'discharge-time': ['days', 'hours', 'minutes'],
-  'patient-birthday': ['days'],
-};
-
-/** Whether the trigger supports before/after direction. */
-const SUPPORTS_DIRECTION: Record<TriggerEvent, boolean> = {
-  'date-of-visit': false,
-  'invoice-issued': false,
-  'invoice-due': false,
-  'discharge-time': false,
-  'patient-birthday': true,
-};
-
-const TIME_UNIT_LABELS: Record<TimeUnit, string> = {
-  days: 'Days',
-  hours: 'Hours',
-  minutes: 'Minutes',
-};
-
-const DIRECTION_LABELS: Record<TriggerDirection, string> = {
-  after: 'After',
-  before: 'Before',
-};
-
-const ACTION_TYPE_LABELS: Record<ActionType, string> = {
-  'charge-card': 'Charge Credit Card on File',
-  'send-notification': 'Send Notification',
-  'refer-to-collections': 'Refer to Collections',
-  log: 'Log',
-};
-
-const MEDIUM_LABELS: Record<NotificationMedium, string> = {
-  sms: 'SMS',
-  email: 'Email',
-  'paper-mail': 'Mail Statement',
-};
-
-const STATEMENT_TYPE_LABELS: Record<OutreachStatementType, string> = {
-  standard: 'Standard',
-  'past-due': 'Past Due',
-  'final-notice': 'Final Notice',
-};
 
 /** Returns all medium keys (paper-mail is always listed but may be disabled). */
 function getAvailableMediums(): NotificationMedium[] {
@@ -204,16 +104,16 @@ function isPaperMailDisabled(): boolean {
 }
 
 const ACTION_CHIP_COLORS: Record<ActionType, string> = {
-  'charge-card': '#e65100',
-  'send-notification': '#2e7d32',
-  'refer-to-collections': '#b71c1c',
-  log: '#546e7a',
+  'charge-card': palette.warning.dark,
+  'send-notification': palette.success.main,
+  'refer-to-collections': otherColors.outreachErrorText,
+  log: otherColors.outreachActionLog,
 };
 
 const MEDIUM_CHIP_COLORS: Record<NotificationMedium, string> = {
-  sms: '#43a047',
-  email: '#0277bd',
-  'paper-mail': '#4e342e',
+  sms: otherColors.outreachMediumSms,
+  email: otherColors.outreachMediumEmail,
+  'paper-mail': otherColors.outreachMediumPaperMail,
 };
 
 // ── Cron Schedule Info ────────────────────────────────────────────────────
@@ -224,8 +124,8 @@ interface CronZambdaInfo {
   description: string;
   expression: string;
   humanReadableUtc: string;
-  intervalMs: number;
-  getNextRun: () => Date;
+  minutes: number[];
+  hours: number[] | null;
 }
 
 function getNextCronRun(minutes: number[], hours: number[] | null): Date {
@@ -301,10 +201,10 @@ const OUTREACH_CRON_ZAMBDAS: CronZambdaInfo[] = [
     name: 'cron-outreach-invoice-due',
     displayName: 'Invoice Due Monitor',
     description: 'Scans for past-due invoices and creates outreach tasks',
-    expression: 'cron(0 6 * * ? *)',
-    humanReadableUtc: 'Daily at 6:00 AM UTC',
-    intervalMs: 24 * 60 * 60 * 1000,
-    getNextRun: () => getNextCronRun([0], [6]),
+    expression: 'cron(0 15 * * ? *)',
+    humanReadableUtc: 'Daily at 3:00 PM UTC',
+    minutes: [0],
+    hours: [15],
   },
   {
     name: 'cron-outreach-birthday',
@@ -312,8 +212,8 @@ const OUTREACH_CRON_ZAMBDAS: CronZambdaInfo[] = [
     description: 'Scans for upcoming patient birthdays and creates outreach tasks',
     expression: 'cron(0 6 * * ? *)',
     humanReadableUtc: 'Daily at 6:00 AM UTC',
-    intervalMs: 24 * 60 * 60 * 1000,
-    getNextRun: () => getNextCronRun([0], [6]),
+    minutes: [0],
+    hours: [6],
   },
   {
     name: 'cron-outreach-task-promoter',
@@ -321,32 +221,10 @@ const OUTREACH_CRON_ZAMBDAS: CronZambdaInfo[] = [
     description: 'Continuously monitors clinic events to initiate and advance outreach workflows',
     expression: 'cron(0,15,30,45 * * * ? *)',
     humanReadableUtc: 'Every 15 minutes',
-    intervalMs: 15 * 60 * 1000,
-    getNextRun: () => getNextCronRun([0, 15, 30, 45], null),
+    minutes: [0, 15, 30, 45],
+    hours: null,
   },
 ];
-
-/** Normalise a trigger offset to a day-equivalent value for colour selection. */
-function triggerToDayEquivalent(trigger: OutreachAction['trigger']): number {
-  const unit = trigger.timeUnit || 'days';
-  if (unit === 'hours') return trigger.daysAfter / 24;
-  if (unit === 'minutes') return trigger.daysAfter / 1440;
-  return trigger.daysAfter;
-}
-
-/** Returns a gradient background from light green (day 0) to light purple (day 90+). */
-function dayChipBackground(trigger: OutreachAction['trigger']): string {
-  const t = Math.min(triggerToDayEquivalent(trigger) / 90, 1);
-  // Interpolate HSL: green (140°) → purple (280°)
-  const h = Math.round(140 + t * 140);
-  return `hsl(${h}, 60%, 90%)`;
-}
-
-function dayChipTextColor(trigger: OutreachAction['trigger']): string {
-  const t = Math.min(triggerToDayEquivalent(trigger) / 90, 1);
-  const h = Math.round(140 + t * 140);
-  return `hsl(${h}, 50%, 30%)`;
-}
 
 /** Formats the trigger timing for display in chips and summaries. */
 function formatTriggerTiming(trigger: OutreachAction['trigger']): { chipLabel: string; afterLabel: string } {
@@ -411,32 +289,6 @@ const SAMPLE_INPUT: InvoicePlaceholderInput = {
 
 const OUTREACH_TOKEN_IDS = [...INVOICE_TOKEN_IDS, 'location-review-link'] as const;
 
-const SAMPLE_PREVIEW_VALUES: Record<string, string> = {
-  ...buildInvoicePlaceholders(SAMPLE_INPUT),
-  'location-review-link': 'https://g.page/r/example-clinic/review',
-};
-
-/** Sample values used for SMS character counting — uses a realistic-length Stripe invoice URL. */
-const SMS_SAMPLE_PREVIEW_VALUES: Record<string, string> = {
-  ...SAMPLE_PREVIEW_VALUES,
-  'invoice-link':
-    'https://invoice.stripe.com/i/acct_1RMBK7QOl2MSLK9p/test_YWNjdF8xUk1CSzdRT2wyTVNMSzlwLF9VV014QzRwYnloekVGcVp4R0JZdE1Od1pZRnBna2N3LDE2OTUxNjgyOA0200OsKWP9C9?s=ap',
-};
-
-const DEFAULT_SMS_TEMPLATE =
-  'Hello {{patient-full-name}}, thank you for visiting {{clinic}} at {{location}} on {{visit-date}} and entrusting us with your care. You can view your information in the Patient Portal: {{patient-portal-link}}';
-const DEFAULT_EMAIL_TEMPLATE =
-  'Hello {{patient-full-name}},\n\nThank you for visiting {{clinic}} at {{location}} on {{visit-date}} and entrusting us with your care.\n\nYou can view your information in the [Patient Portal]({{patient-portal-link}}).\n\nThank you,\n{{clinic}}';
-
-function defaultNotificationConfig(): NotificationConfig {
-  return {
-    enabled: true,
-    mediums: ['email'],
-    smsTemplate: DEFAULT_SMS_TEMPLATE,
-    emailTemplate: DEFAULT_EMAIL_TEMPLATE,
-  };
-}
-
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 /** Common props for numeric TextFields: select-all on focus. */
@@ -446,38 +298,6 @@ const numericFieldProps = {
 
 function genId(): string {
   return crypto.randomUUID();
-}
-
-function buildDefaultConfig(actionType: ActionType): Partial<OutreachAction> {
-  switch (actionType) {
-    case 'charge-card':
-      return {
-        chargeCardConfig: {
-          onSuccess: defaultNotificationConfig(),
-          onFailure: defaultNotificationConfig(),
-          retryAttempts: 0,
-          retryIntervalDays: 0,
-        },
-      };
-    case 'send-notification':
-      return {
-        sendNotificationConfig: {
-          mediums: ['email'],
-          smsTemplate: DEFAULT_SMS_TEMPLATE,
-          emailTemplate: DEFAULT_EMAIL_TEMPLATE,
-        },
-      };
-    case 'refer-to-collections':
-      return {
-        referToCollectionsConfig: {
-          agency: '',
-          minimumBalance: 0,
-          includePaymentHistory: false,
-        },
-      };
-    case 'log':
-      return {};
-  }
 }
 
 // ── Sub-components ─────────────────────────────────────────────────────────
@@ -497,13 +317,31 @@ function OutreachTemplateField({
   isSms?: boolean;
 }): ReactElement {
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
+  const { data: paymentLocations } = usePaymentLocationsQuery();
+
+  const { previewValues, smsPreviewValues } = useMemo(() => {
+    const clinicName = import.meta.env.VITE_APP_ORGANIZATION_NAME_LONG || SAMPLE_INPUT.clinic || 'Ottehr Clinic';
+    const locationName = paymentLocations?.[0]?.location?.name || SAMPLE_INPUT.location || 'Washington, DC';
+    const input: InvoicePlaceholderInput = { ...SAMPLE_INPUT, clinic: clinicName, location: locationName };
+    const previewValues: Record<string, string> = {
+      ...buildInvoicePlaceholders(input),
+      'location-review-link': 'https://g.page/r/example-clinic/review',
+    };
+    const smsPreviewValues: Record<string, string> = {
+      ...previewValues,
+      'invoice-link':
+        'https://invoice.stripe.com/i/acct_1RMBK7QOl2MSLK9p/test_YWNjdF8xUk1CSzdRT2wyTVNMSzlwLF9VV014QzRwYnloekVGcVp4R0JZdE1Od1pZRnBua2N3LDE2OTUxNjgyOA0200OsKWP9C9?s=ap',
+    };
+    return { previewValues, smsPreviewValues };
+  }, [paymentLocations]);
+
   return (
     <TemplateEditorField
       label={label}
       value={value}
       onChange={onChange}
       editorRef={editorRef}
-      previewValues={SAMPLE_PREVIEW_VALUES}
+      previewValues={previewValues}
       helperText={
         isSms
           ? 'Type {{ to insert a placeholder.'
@@ -512,7 +350,7 @@ function OutreachTemplateField({
       renderHtmlPreview={renderHtmlPreview}
       tokens={OUTREACH_TOKEN_IDS}
       stripNonAscii={isSms}
-      writeFooter={isSms ? <SmsCharacterCounter value={value} sampleValues={SMS_SAMPLE_PREVIEW_VALUES} /> : undefined}
+      writeFooter={isSms ? <SmsCharacterCounter value={value} sampleValues={smsPreviewValues} /> : undefined}
     />
   );
 }
@@ -730,31 +568,26 @@ function ChargeCardConfigEditor({
   return (
     <Stack spacing={2}>
       <Stack direction="row" spacing={1} alignItems="center">
-        <Typography variant="body2" color="text.disabled">
-          Retry
-        </Typography>
+        <Typography variant="body2">Retry</Typography>
         <TextField
           type="number"
           size="small"
-          value={0}
-          disabled
+          value={config.retryAttempts}
+          onChange={(e) => onChange({ ...config, retryAttempts: Math.max(0, parseInt(e.target.value) || 0) })}
           sx={{ width: 70 }}
           inputProps={{ min: 0, max: 10, ...numericFieldProps }}
         />
-        <Typography variant="body2" color="text.disabled">
-          time(s) every
-        </Typography>
+        <Typography variant="body2">time(s) every</Typography>
         <TextField
           type="number"
           size="small"
-          value={0}
-          disabled
+          value={config.retryIntervalDays}
+          onChange={(e) => onChange({ ...config, retryIntervalDays: Math.max(1, parseInt(e.target.value) || 1) })}
+          disabled={config.retryAttempts === 0}
           sx={{ width: 70 }}
-          inputProps={{ min: 0, max: 90, ...numericFieldProps }}
+          inputProps={{ min: 1, max: 90, ...numericFieldProps }}
         />
-        <Typography variant="body2" color="text.disabled">
-          day(s) — retries disabled
-        </Typography>
+        <Typography variant="body2">day(s)</Typography>
       </Stack>
       <Divider />
       <Box>
@@ -917,14 +750,14 @@ function BirthdayConfigEditor({
   onChange: (c: BirthdayConfig) => void;
 }): ReactElement {
   const hasAgeFilter = config.ageMode != null;
-  const [ageText, setAgeText] = React.useState(String(config.age ?? ''));
-  const [maxAgeText, setMaxAgeText] = React.useState(String(config.maxAge ?? 100));
+  const [ageText, setAgeText] = useState(String(config.age ?? ''));
+  const [maxAgeText, setMaxAgeText] = useState(String(config.maxAge ?? 100));
 
   // Sync local text when config changes externally (e.g. mode toggle)
-  React.useEffect(() => {
+  useEffect(() => {
     setAgeText(String(config.age ?? ''));
   }, [config.age]);
-  React.useEffect(() => {
+  useEffect(() => {
     setMaxAgeText(String(config.maxAge ?? 100));
   }, [config.maxAge]);
 
@@ -1058,35 +891,35 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
   const { data: outreachConfigData, isLoading, error: loadError } = useGetOutreachConfigQuery();
   const saveMutation = useSaveOutreachConfigMutation();
   const outreachEnabled = FEATURE_FLAGS.AUTOMATED_PATIENT_OUTREACH_ENABLED;
-  const [actions, setActions] = React.useState<OutreachAction[]>([]);
-  const [hasLoadedFromServer, setHasLoadedFromServer] = React.useState(false);
-  const [addDialogOpen, setAddDialogOpen] = React.useState(false);
-  const [newActionType, setNewActionType] = React.useState<ActionType>('send-notification');
-  const [newTriggerEvent, setNewTriggerEvent] = React.useState<TriggerEvent>('invoice-due');
-  const [newDaysAfter, setNewDaysAfter] = React.useState(0);
-  const [newTimeUnit, setNewTimeUnit] = React.useState<TimeUnit>('days');
-  const [newDirection, setNewDirection] = React.useState<TriggerDirection>('after');
-  const [deleteConfirmAction, setDeleteConfirmAction] = React.useState<OutreachAction | null>(null);
-  const [settingsDialogOpen, setSettingsDialogOpen] = React.useState(false);
-  const [expandedBlocks, setExpandedBlocks] = React.useState<Set<TriggerEvent>>(
+  const [actions, setActions] = useState<OutreachAction[]>([]);
+  const [hasLoadedFromServer, setHasLoadedFromServer] = useState(false);
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [newActionType, setNewActionType] = useState<ActionType>('send-notification');
+  const [newTriggerEvent, setNewTriggerEvent] = useState<TriggerEvent>('invoice-due');
+  const [newDaysAfter, setNewDaysAfter] = useState(0);
+  const [newTimeUnit, setNewTimeUnit] = useState<TimeUnit>('days');
+  const [newDirection, setNewDirection] = useState<TriggerDirection>('after');
+  const [deleteConfirmAction, setDeleteConfirmAction] = useState<OutreachAction | null>(null);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  const [expandedBlocks, setExpandedBlocks] = useState<Set<TriggerEvent>>(
     new Set(Object.keys(TRIGGER_EVENT_LABELS) as TriggerEvent[])
   );
-  const [visibleEventTypes, setVisibleEventTypes] = React.useState<TriggerEvent[]>(
+  const [visibleEventTypes, setVisibleEventTypes] = useState<TriggerEvent[]>(
     Object.keys(TRIGGER_EVENT_LABELS) as TriggerEvent[]
   );
-  const [notificationsTimeRestrictionEnabled, setNotificationsTimeRestrictionEnabled] = React.useState(false);
-  const [smsAllowedAfter, setSmsAllowedAfter] = React.useState('09:00');
-  const [smsAllowedBefore, setSmsAllowedBefore] = React.useState('21:00');
-  const [smsTimezone, setSmsTimezone] = React.useState('America/New_York');
-  const [snackbar, setSnackbar] = React.useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
+  const [notificationsTimeRestrictionEnabled, setNotificationsTimeRestrictionEnabled] = useState(false);
+  const [smsAllowedAfter, setSmsAllowedAfter] = useState('09:00');
+  const [smsAllowedBefore, setSmsAllowedBefore] = useState('21:00');
+  const [smsTimezone, setSmsTimezone] = useState('America/New_York');
+  const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' }>({
     open: false,
     message: '',
     severity: 'success',
   });
-  const [cronInfoAnchor, setCronInfoAnchor] = React.useState<HTMLElement | null>(null);
+  const [cronInfoAnchor, setCronInfoAnchor] = useState<HTMLElement | null>(null);
 
   // Load actions and settings from server when data arrives
-  React.useEffect(() => {
+  useEffect(() => {
     if (outreachConfigData && !hasLoadedFromServer) {
       if (outreachConfigData.actions && outreachConfigData.actions.length > 0) {
         setActions(outreachConfigData.actions as OutreachAction[]);
@@ -1102,7 +935,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
     }
   }, [outreachConfigData, hasLoadedFromServer]);
 
-  const sortedActions = React.useMemo(() => {
+  const sortedActions = useMemo(() => {
     const eventOrder: Record<TriggerEvent, number> = {
       'discharge-time': 0,
       'date-of-visit': 1,
@@ -1192,30 +1025,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
 
   return (
     <Box sx={{ mt: 2 }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-        <Box>
-          <Stack direction="row" alignItems="center" spacing={1.5}>
-            <Typography variant="h3" color="primary.dark" sx={{ fontWeight: '600 !important' }}>
-              Patient Outreach, Collections and Automation
-            </Typography>
-            <Chip
-              label="Beta"
-              size="small"
-              sx={{
-                fontSize: '0.7rem',
-                fontWeight: 700,
-                height: 22,
-                bgcolor: '#e3f2fd',
-                color: '#1565c0',
-                letterSpacing: '0.05em',
-              }}
-            />
-          </Stack>
-          <Typography variant="body2" color="text.secondary">
-            Configure automated outreach and collection actions triggered relative to billing events. Actions execute in
-            order of days from the trigger event.
-          </Typography>
-        </Box>
+      <AdminHeaderActionSlot>
         {pageTab === 'tasks-report' && (
           <Tooltip title="Cron schedule info">
             <IconButton onClick={(e) => setCronInfoAnchor(e.currentTarget)} sx={{ color: 'primary.main' }}>
@@ -1251,7 +1061,12 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
             </Button>
           </Stack>
         )}
-      </Stack>
+      </AdminHeaderActionSlot>
+
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        Configure automated outreach and collection actions triggered relative to billing events. Actions execute in
+        order of days from the trigger event.
+      </Typography>
 
       {/* ── Page Tabs ──────────────────────────────────────────────────── */}
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2 }}>
@@ -1283,7 +1098,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
         </Typography>
         <Stack spacing={2}>
           {OUTREACH_CRON_ZAMBDAS.map((z) => {
-            const nextRun = z.getNextRun();
+            const nextRun = getNextCronRun(z.minutes, z.hours);
             const shortTz = getShortTimezone();
             const nextLocal = nextRun.toLocaleString(undefined, {
               month: 'short',
@@ -1292,10 +1107,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
               minute: '2-digit',
               hour12: true,
             });
-            const localSchedule =
-              z.intervalMs < 60 * 60 * 1000
-                ? formatCronLocalSchedule(null, [0, 15, 30, 45])
-                : formatCronLocalSchedule([6], [0]);
+            const localSchedule = formatCronLocalSchedule(z.hours, z.minutes);
             const showUtc = localSchedule !== z.humanReadableUtc;
             return (
               <Box key={z.name} sx={{ borderLeft: '3px solid', borderColor: 'primary.main', pl: 1.5 }}>
@@ -1440,8 +1252,13 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                       const ms = getActionMediumsSummary(action);
                       const timing = formatTriggerTiming(action.trigger);
                       return (
-                        <Accordion key={action.id} defaultExpanded={false} sx={{ mb: 1 }}>
-                          <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                        <Accordion
+                          key={action.id}
+                          defaultExpanded={false}
+                          sx={{ mb: 1, opacity: action.enabled !== false ? 1 : 0.5 }}
+                        >
+                          {/* a div, not the default button: the summary holds a switch and a delete button */}
+                          <AccordionSummary component="div" expandIcon={<ExpandMoreIcon />}>
                             <Stack
                               direction="row"
                               alignItems="center"
@@ -1468,7 +1285,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                 size="small"
                                 variant="outlined"
                                 sx={{
-                                  bgcolor: '#fff',
+                                  bgcolor: palette.background.paper,
                                   color: ACTION_CHIP_COLORS[action.actionType],
                                   borderColor: ACTION_CHIP_COLORS[action.actionType],
                                   fontWeight: 500,
@@ -1488,7 +1305,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                           size="small"
                                           variant="outlined"
                                           sx={{
-                                            bgcolor: '#fff',
+                                            bgcolor: palette.background.paper,
                                             color: MEDIUM_CHIP_COLORS[m],
                                             borderColor: MEDIUM_CHIP_COLORS[m],
                                             fontWeight: 500,
@@ -1510,7 +1327,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                           size="small"
                                           variant="outlined"
                                           sx={{
-                                            bgcolor: '#fff',
+                                            bgcolor: palette.background.paper,
                                             color: MEDIUM_CHIP_COLORS[m],
                                             borderColor: MEDIUM_CHIP_COLORS[m],
                                             fontWeight: 500,
@@ -1544,7 +1361,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                         size="small"
                                         variant="outlined"
                                         sx={{
-                                          bgcolor: '#fff',
+                                          bgcolor: palette.background.paper,
                                           color: MEDIUM_CHIP_COLORS[m],
                                           borderColor: MEDIUM_CHIP_COLORS[m],
                                           fontWeight: 500,
@@ -1556,6 +1373,19 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                 )
                               )}
                               <Box sx={{ flexGrow: 1 }} />
+                              <Tooltip title={action.enabled === false ? 'Action disabled' : 'Action enabled'}>
+                                <Switch
+                                  size="small"
+                                  checked={action.enabled !== false}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => {
+                                    const updated = { ...action, enabled: e.target.checked };
+                                    updateAction(updated);
+                                    saveActions(actions.map((a) => (a.id === action.id ? updated : a)));
+                                  }}
+                                  sx={{ mr: 0.5 }}
+                                />
+                              </Tooltip>
                               <Tooltip title="Delete action">
                                 <IconButton
                                   size="small"
@@ -1738,14 +1568,22 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
           })}
 
           {/* ── Delete Confirmation Dialog ─────────────────────────────────── */}
-          <Dialog
+          <AppDialog
+            variant="destructive"
             open={deleteConfirmAction !== null}
             onClose={() => setDeleteConfirmAction(null)}
-            maxWidth="xs"
-            fullWidth
+            title="Delete outreach action"
+            primary={{
+              label: 'Delete Action',
+              onClick: () => {
+                if (deleteConfirmAction) {
+                  deleteAction(deleteConfirmAction.id);
+                }
+                setDeleteConfirmAction(null);
+              },
+            }}
           >
-            <DialogTitle>Delete Outreach Action</DialogTitle>
-            <DialogContent>
+            <>
               {deleteConfirmAction &&
                 (() => {
                   const action = deleteConfirmAction;
@@ -1782,7 +1620,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                             size="small"
                             variant="outlined"
                             sx={{
-                              bgcolor: '#fff',
+                              bgcolor: palette.background.paper,
                               color: ACTION_CHIP_COLORS[action.actionType],
                               borderColor: ACTION_CHIP_COLORS[action.actionType],
                               fontWeight: 500,
@@ -1802,7 +1640,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                       size="small"
                                       variant="outlined"
                                       sx={{
-                                        bgcolor: '#fff',
+                                        bgcolor: palette.background.paper,
                                         color: MEDIUM_CHIP_COLORS[m],
                                         borderColor: MEDIUM_CHIP_COLORS[m],
                                         fontWeight: 500,
@@ -1824,7 +1662,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                       size="small"
                                       variant="outlined"
                                       sx={{
-                                        bgcolor: '#fff',
+                                        bgcolor: palette.background.paper,
                                         color: MEDIUM_CHIP_COLORS[m],
                                         borderColor: MEDIUM_CHIP_COLORS[m],
                                         fontWeight: 500,
@@ -1858,7 +1696,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                                     size="small"
                                     variant="outlined"
                                     sx={{
-                                      bgcolor: '#fff',
+                                      bgcolor: palette.background.paper,
                                       color: MEDIUM_CHIP_COLORS[m],
                                       borderColor: MEDIUM_CHIP_COLORS[m],
                                       fontWeight: 500,
@@ -1874,31 +1712,19 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                     </Stack>
                   );
                 })()}
-            </DialogContent>
-            <DialogActions sx={{ justifyContent: 'space-between', px: 3, pb: 2 }}>
-              <Button onClick={() => setDeleteConfirmAction(null)} sx={{ textTransform: 'none' }}>
-                Cancel
-              </Button>
-              <Button
-                variant="contained"
-                color="error"
-                onClick={() => {
-                  if (deleteConfirmAction) {
-                    deleteAction(deleteConfirmAction.id);
-                  }
-                  setDeleteConfirmAction(null);
-                }}
-                sx={{ textTransform: 'none' }}
-              >
-                Delete
-              </Button>
-            </DialogActions>
-          </Dialog>
+            </>
+          </AppDialog>
 
           {/* ── Add Action Dialog ──────────────────────────────────────────── */}
-          <Dialog open={addDialogOpen} onClose={() => setAddDialogOpen(false)} maxWidth="xs" fullWidth>
-            <DialogTitle>Add Outreach Action</DialogTitle>
-            <DialogContent>
+          <AppDialog
+            variant="form"
+            size="s"
+            open={addDialogOpen}
+            onClose={() => setAddDialogOpen(false)}
+            title="Add outreach action"
+            primary={{ label: 'Add', onClick: handleAddAction, disabled: !outreachEnabled }}
+          >
+            <>
               <Stack spacing={2} sx={{ mt: 1 }}>
                 <FormControl size="small" fullWidth>
                   <InputLabel>Trigger Event</InputLabel>
@@ -1984,30 +1810,25 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                   </Select>
                 </FormControl>
               </Stack>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setAddDialogOpen(false)} sx={{ textTransform: 'none' }}>
-                Cancel
-              </Button>
-              <Button
-                variant="contained"
-                onClick={handleAddAction}
-                disabled={!outreachEnabled}
-                sx={{ textTransform: 'none' }}
-              >
-                Add
-              </Button>
-            </DialogActions>
-          </Dialog>
+            </>
+          </AppDialog>
 
           {/* ── Notification Settings Dialog ───────────────────────────────── */}
-          <Dialog open={settingsDialogOpen} onClose={() => setSettingsDialogOpen(false)} maxWidth="sm" fullWidth>
-            <DialogTitle>
-              <Typography variant="h3" color="primary.dark" sx={{ fontWeight: '600 !important' }}>
-                Patient Notification Settings
-              </Typography>
-            </DialogTitle>
-            <DialogContent>
+          <AppDialog
+            variant="form"
+            size="s"
+            open={settingsDialogOpen}
+            onClose={() => setSettingsDialogOpen(false)}
+            title="Patient notification settings"
+            primary={{
+              label: 'Save',
+              onClick: () => {
+                setSettingsDialogOpen(false);
+                saveActions(actions);
+              },
+            }}
+          >
+            <>
               <Stack spacing={2} sx={{ mt: 1 }}>
                 <FormControlLabel
                   control={
@@ -2048,13 +1869,11 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                       label="Timezone"
                       onChange={(e: SelectChangeEvent) => setSmsTimezone(e.target.value)}
                     >
-                      <MenuItem value="America/New_York">Eastern (America/New_York)</MenuItem>
-                      <MenuItem value="America/Chicago">Central (America/Chicago)</MenuItem>
-                      <MenuItem value="America/Denver">Mountain (America/Denver)</MenuItem>
-                      <MenuItem value="America/Los_Angeles">Pacific (America/Los_Angeles)</MenuItem>
-                      <MenuItem value="America/Anchorage">Alaska (America/Anchorage)</MenuItem>
-                      <MenuItem value="Pacific/Honolulu">Hawaii (Pacific/Honolulu)</MenuItem>
-                      <MenuItem value="UTC">UTC</MenuItem>
+                      {OUTREACH_TIMEZONE_OPTIONS.map(({ value, label }) => (
+                        <MenuItem key={value} value={value}>
+                          {label}
+                        </MenuItem>
+                      ))}
                     </Select>
                   </FormControl>
                   <Typography variant="caption" color="text.secondary">
@@ -2063,23 +1882,8 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
                   </Typography>
                 </Stack>
               </Stack>
-            </DialogContent>
-            <DialogActions>
-              <Button onClick={() => setSettingsDialogOpen(false)} sx={{ textTransform: 'none' }}>
-                Cancel
-              </Button>
-              <Button
-                variant="contained"
-                onClick={() => {
-                  setSettingsDialogOpen(false);
-                  saveActions(actions);
-                }}
-                sx={{ textTransform: 'none' }}
-              >
-                Done
-              </Button>
-            </DialogActions>
-          </Dialog>
+            </>
+          </AppDialog>
         </>
       )}
 
@@ -2109,7 +1913,7 @@ export default function ScheduledPatientOutreach({ outreachTab }: { outreachTab?
 // ---------------------------------------------------------------------------
 
 function OutreachConfigId({ value }: { value: string }): ReactElement {
-  const [copied, setCopied] = React.useState(false);
+  const [copied, setCopied] = useState(false);
 
   const handleCopy = (): void => {
     void navigator.clipboard.writeText(value);

@@ -1,6 +1,9 @@
 import { DateTime } from 'luxon';
-import { LAB_ORDER_UPDATE_RESOURCES_EVENTS, Secrets, UpdateLabOrderResourcesInput } from 'utils';
-import { ZambdaInput } from '../../../../shared';
+import { Secrets } from 'utils/lib/secrets';
+import { LAB_ORDER_UPDATE_RESOURCES_EVENTS, UpdateLabOrderResourcesInput } from 'utils/lib/types/data/labs/labs.types';
+import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { ZambdaInput } from '../../../../shared/types/common';
+import { safeJsonParse } from '../../../../shared/validation';
 
 export function validateRequestParameters(
   input: ZambdaInput
@@ -15,7 +18,7 @@ export function validateRequestParameters(
   let params: UpdateLabOrderResourcesInput;
 
   try {
-    params = JSON.parse(input.body);
+    params = safeJsonParse(input.body);
   } catch {
     throw Error('Invalid JSON in request body');
   }
@@ -144,11 +147,15 @@ export function validateRequestParameters(
     if (note.length > 300) {
       throw Error(`Note must be under 300 characters long, length of note: ${note.length}`);
     }
+    const isBlank = !note.trim();
+    if (isBlank && event === LAB_ORDER_UPDATE_RESOURCES_EVENTS.addOrderLevelNote) {
+      throw INVALID_INPUT_ERROR('Order level note is required');
+    }
 
     return {
       event,
       requisitionNumber,
-      note,
+      note: isBlank ? '' : note,
       secrets,
       userToken,
     };

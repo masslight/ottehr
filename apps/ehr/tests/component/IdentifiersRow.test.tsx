@@ -3,10 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { Patient } from 'fhir/r4b';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mockGetFriendlyPatientId = vi.fn();
+const mockGetPatientFriendlyId = vi.fn();
 
-vi.mock('../../src/features/visits/shared/utils/friendly-patient-id.helper', () => ({
-  getFriendlyPatientId: (...args: any[]) => mockGetFriendlyPatientId(...args),
+// IdentifiersRow imports getPatientFriendlyId from its declaring module, not the 'utils' barrel,
+// so the mock has to target that module or it silently stops intercepting.
+vi.mock('utils/lib/fhir/patient', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getPatientFriendlyId: (...args: any[]) => mockGetPatientFriendlyId(...args),
 }));
 
 import { IdentifiersRow } from '../../src/features/visits/shared/components/patient/info/IdentifiersRow';
@@ -25,7 +28,7 @@ describe('IdentifiersRow', () => {
     const patient = createPatient('abc-123-uuid');
 
     beforeEach(() => {
-      mockGetFriendlyPatientId.mockReturnValue('42');
+      mockGetPatientFriendlyId.mockReturnValue('42');
     });
 
     it('should display the friendly ID with PID prefix by default', () => {
@@ -93,7 +96,7 @@ describe('IdentifiersRow', () => {
     const patient = createPatient('abc-123-uuid');
 
     beforeEach(() => {
-      mockGetFriendlyPatientId.mockReturnValue('');
+      mockGetPatientFriendlyId.mockReturnValue('');
     });
 
     it('should display the patient UUID with PID prefix by default', () => {
@@ -133,7 +136,7 @@ describe('IdentifiersRow', () => {
 
   describe('when patient is undefined', () => {
     beforeEach(() => {
-      mockGetFriendlyPatientId.mockReturnValue('');
+      mockGetPatientFriendlyId.mockReturnValue('');
     });
 
     it('should display empty PID prefix when no patient and no friendly ID', () => {

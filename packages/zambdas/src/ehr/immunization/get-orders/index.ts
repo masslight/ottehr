@@ -1,16 +1,11 @@
 import Oystehr, { SearchParam } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Coding, Extension, MedicationAdministration, Organization, RelatedPerson } from 'fhir/r4b';
+import { getCoding } from 'utils/lib/fhir/helpers';
+import { getMedicationName, mapFhirToOrderStatus } from 'utils/lib/fhir/medication-administration';
+import { CODE_SYSTEM_CPT, CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
-  CODE_SYSTEM_CPT,
-  CODE_SYSTEM_NDC,
   CVX_CODE_SYSTEM_URL,
-  getCoding,
-  GetImmunizationOrdersRequest,
-  GetImmunizationOrdersResponse,
-  getMedicationName,
-  ImmunizationOrder,
-  mapFhirToOrderStatus,
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   MEDICATION_ADMINISTRATION_ROUTES_CODES_SYSTEM,
   MEDICATION_APPLIANCE_LOCATION_SYSTEM,
@@ -20,20 +15,24 @@ import {
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
   VACCINE_ADMINISTRATION_EMERGENCY_CONTACT_RELATIONSHIP_CODE_SYSTEM,
   VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
-} from 'utils';
+} from 'utils/lib/types/api/medication-administration.constants';
 import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  validateJsonBody,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+  GetImmunizationOrdersRequest,
+  GetImmunizationOrdersResponse,
+  ImmunizationOrder,
+} from 'utils/lib/types/data/immunization/types';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { createClinicalOystehrClient, validateJsonBody } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 import {
   CONTAINED_EMERGENCY_CONTACT_ID,
   CONTAINED_MANUFACTURER_ORG_ID,
   getContainedMedication,
+  IMMUNIZATION_ORDER_ADMINISTERED_DATETIME_EXTENSION_URL,
   IMMUNIZATION_ORDER_CREATED_DATETIME_EXTENSION_URL,
   IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL,
+  IMMUNIZATION_ORDER_VIS_GIVEN_EXTENSION_URL,
 } from '../common';
 
 let m2mToken: string;
@@ -43,7 +42,7 @@ const ZAMBDA_NAME = 'get-immunization-orders';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const validatedParameters = validateRequestParameters(input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
-  const oystehr = createOystehrClient(m2mToken, validatedParameters.secrets);
+  const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
   const response = await getImmunizationOrders(oystehr, validatedParameters);
   return {
     statusCode: 200,
@@ -109,7 +108,7 @@ export function validateRequestParameters(
   };
 }
 
-function mapMedicationAdministrationToImmunizationOrder(
+export function mapMedicationAdministrationToImmunizationOrder(
   medicationAdministration: MedicationAdministration
 ): ImmunizationOrder {
   const status = mapFhirToOrderStatus(medicationAdministration) ?? '';
@@ -125,6 +124,20 @@ function mapMedicationAdministrationToImmunizationOrder(
     (resource) => resource.id === CONTAINED_MANUFACTURER_ORG_ID
   ) as Organization | undefined;
   const locationCoding = getCoding(medicationAdministration.dosage?.site, MEDICATION_APPLIANCE_LOCATION_SYSTEM);
+  const visGivenDate = medication?.extension?.find((e) => e.url === VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL)
+    ?.valueDate;
+  const orderAdministeredDateTime = medicationAdministration.extension?.find(
+    (e) => e.url === IMMUNIZATION_ORDER_ADMINISTERED_DATETIME_EXTENSION_URL
+  )?.valueDateTime;
+  const orderVisGiven = medicationAdministration.extension?.some(
+    (e) => e.url === IMMUNIZATION_ORDER_VIS_GIVEN_EXTENSION_URL && e.valueBoolean
+  );
+  const hasOrderTimeAdministrationDetails =
+    administrationCodesExtensions.length > 0 ||
+    medication?.batch != null ||
+    visGivenDate != null ||
+    orderAdministeredDateTime != null ||
+    orderVisGiven;
   return {
     id: medicationAdministration.id!,
     status: status,
@@ -159,7 +172,7 @@ function mapMedicationAdministrationToImmunizationOrder(
       manufacturer: manufacturerOrg?.name,
     },
     administrationDetails:
-      isAdministered && medication
+      medication && (isAdministered || hasOrderTimeAdministrationDetails)
         ? {
             lot: medication.batch?.lotNumber ?? '',
             expDate: medication.batch?.expirationDate ?? '',
@@ -174,9 +187,11 @@ function mapMedicationAdministrationToImmunizationOrder(
               .filter((c) => c.code !== ''),
             ndc: findCoding(administrationCodesExtensions, CODE_SYSTEM_NDC)?.code ?? '',
             administeredProvider: getProvider(medicationAdministration, PRACTITIONER_ADMINISTERED_MEDICATION_CODE),
-            administeredDateTime: medicationAdministration.effectiveDateTime ?? '',
-            visGivenDate: medication?.extension?.find((e) => e.url === VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL)
-              ?.valueDate,
+            administeredDateTime: isAdministered
+              ? medicationAdministration.effectiveDateTime ?? ''
+              : orderAdministeredDateTime ?? '',
+            visGiven: isAdministered ? visGivenDate != null : orderVisGiven,
+            visGivenDate,
             emergencyContact: emergencyContactRelatedPerson
               ? {
                   fullName: emergencyContactRelatedPerson.name?.[0].text ?? '',
@@ -185,7 +200,9 @@ function mapMedicationAdministrationToImmunizationOrder(
                     getCoding(
                       emergencyContactRelatedPerson.relationship,
                       VACCINE_ADMINISTRATION_EMERGENCY_CONTACT_RELATIONSHIP_CODE_SYSTEM
-                    )?.code ?? '',
+                    )?.code ??
+                    emergencyContactRelatedPerson.relationship?.[0]?.text ??
+                    '',
                 }
               : undefined,
           }

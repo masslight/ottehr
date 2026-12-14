@@ -7,8 +7,9 @@ import {
   DR_CONTAINED_PRACTITIONER_REF,
   OYSTEHR_LAB_DIAGNOSTIC_REPORT_CATEGORY,
   OYSTEHR_LABS_RESULT_ORDERING_PROVIDER_EXT_URL,
-} from 'utils';
-import { createOystehrClient, getAuth0Token } from '../../shared';
+} from 'utils/lib/types/data/labs/labs.constants';
+import { getAuth0Token } from '../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../shared/helpers';
 import { DR_UNSOLICITED_RESULT_TAG } from './lab-script-consts';
 import { createResultAttachmentDocRef } from './lab-script-helpers';
 
@@ -35,13 +36,20 @@ const TEST: TestDetails = { code: '57021-8', display: 'CBC W Auto Differential p
 const AUTO_LAB_GUID = '790b282d-77e9-4697-9f59-0cef8238033a';
 
 const main = async (): Promise<void> => {
-  if (process.argv.length !== 3) {
+  if (process.argv.length !== 3 && process.argv.length !== 4) {
     console.log(`exiting, incorrect number of arguments passed\n`);
-    console.log(`Usage: npm run mock-unsolicited-result [${EXAMPLE_ENVS.join(' | ')}]\n`);
+    console.log(
+      `Usage: npm run mock-unsolicited-result [${EXAMPLE_ENVS.join(
+        ' | '
+      )}] [createAttachmentDocRef: true | false (default false)]\n`
+    );
     process.exit(1);
   }
 
   const ENV = process.argv[2];
+  const createAttachmentDocRefArg = process.argv[3];
+  const shouldCreateAttachmentDocRef =
+    createAttachmentDocRefArg !== undefined && createAttachmentDocRefArg.toLowerCase() !== 'false';
 
   let envConfig;
   try {
@@ -54,7 +62,7 @@ const main = async (): Promise<void> => {
   if (!token) {
     throw new Error('Failed to fetch auth token.');
   }
-  const oystehr = createOystehrClient(token, envConfig);
+  const oystehr = createClinicalOystehrClient(token, envConfig);
 
   const autoLabOrgSearch = (
     await oystehr.fhir.search<Organization>({
@@ -109,21 +117,23 @@ const main = async (): Promise<void> => {
   });
   const drFullUrl = `urn:uuid:${randomUUID()}`;
 
-  const projectId = envConfig.PROJECT_ID;
-  if (!projectId) throw new Error(`Could not get projectId`);
-  const attachmentDocRef = createResultAttachmentDocRef({
-    ENV,
-    projectId,
-    relatedDiagnosticReportReferences: [{ reference: drFullUrl }],
-    encounterRef: undefined,
-    patientRef: undefined,
-  });
-
   const requests: BatchInputPostRequest<Observation | DocumentReference | DiagnosticReport>[] = [
     { method: 'POST', fullUrl: obsFullUrl, url: '/Observation', resource: obs },
     { method: 'POST', fullUrl: drFullUrl, url: '/DiagnosticReport', resource: dr },
-    { method: 'POST', url: '/DocumentReference', resource: attachmentDocRef },
   ];
+
+  if (shouldCreateAttachmentDocRef) {
+    const projectId = envConfig.PROJECT_ID;
+    if (!projectId) throw new Error(`Could not get projectId`);
+    const attachmentDocRef = createResultAttachmentDocRef({
+      ENV,
+      projectId,
+      relatedDiagnosticReportReferences: [{ reference: drFullUrl }],
+      encounterRef: undefined,
+      patientRef: undefined,
+    });
+    requests.push({ method: 'POST', url: '/DocumentReference', resource: attachmentDocRef });
+  }
 
   try {
     const results = await oystehr.fhir.transaction({ requests });

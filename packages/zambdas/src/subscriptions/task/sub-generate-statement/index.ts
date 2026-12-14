@@ -6,29 +6,26 @@ import Handlebars from 'handlebars';
 import { DateTime } from 'luxon';
 import path from 'path';
 import pdfmakeModule from 'pdfmake';
+import { BUCKET_NAMES } from 'utils/lib/fhir/constants';
+import { createFilesDocumentReferences } from 'utils/lib/fhir/helpers';
+import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { Secrets } from 'utils/lib/secrets';
+import { STATEMENT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { assertDefined, createClinicalOystehrClient, validateJsonBody, validateString } from '../../../shared/helpers';
+import { makeZ3Url } from '../../../shared/presigned-file-urls/helpers';
+import { wrapHandler } from '../../../shared/sentry';
 import {
-  BUCKET_NAMES,
-  createFilesDocumentReferences,
-  getOrCreateCandidApiClient,
-  OTTEHR_MODULE,
-  Secrets,
-  STATEMENT_CODE,
-} from 'utils';
-import {
-  assertDefined,
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  createPresignedUrl,
-  getAuth0Token,
-  getJSONStatementTemplate,
   getStatementDetails,
-  uploadObjectToZ3,
-  validateJsonBody,
-  validateString,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
-import { makeZ3Url } from '../../../shared/presigned-file-urls';
+  isBillingAppInvoiceStatement,
+  resolveStatementAmountsSource,
+} from '../../../shared/statements/get-statement-details';
+import { getJSONStatementTemplate } from '../../../shared/statements/get-statement-template';
+import { ZambdaInput } from '../../../shared/types/common';
+import { createPresignedUrl } from '../../../shared/z3Utils';
 
 const pdfmake = pdfmakeModule as unknown as {
   setFonts: (fonts: Record<string, unknown>) => void;
@@ -57,7 +54,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const { task, encounterId, secrets } = validateInput(input);
   const oystehr = await createOystehr(secrets);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-  const candidApiClient = await getOrCreateCandidApiClient(oystehr, secrets);
+  const amountsSource = await resolveStatementAmountsSource({
+    secrets,
+    oystehr,
+    m2mToken,
+    billingAppInvoice: isBillingAppInvoiceStatement(task),
+  });
 
   const encounterReference = `Encounter/${encounterId}`;
   const encounter = await oystehr.fhir.get<Encounter>({
@@ -71,7 +73,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     statementType: 'standard',
     secrets,
     oystehr,
-    candidApiClient,
+    amountsSource,
   });
 
   const pdfTemplateContext = {
@@ -86,7 +88,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   const timestamp = DateTime.now().toUTC().toFormat('yyyy-MM-dd-x');
   const fileName = `Statement-${encounterId}-${timestamp}.pdf`;
-  const patientId = encounter.subject?.reference?.split('/')[1];
+  const patientId = getIdFromReference(encounter.subject?.reference);
   if (!patientId) {
     throw new Error(`Patient id not found in "${encounterReference}"`);
   }
@@ -203,7 +205,7 @@ function validateInput(input: ZambdaInput): GenerateStatementInputValidated {
       ...task,
       id: taskId,
     },
-    encounterId: validateString(task.encounter?.reference?.split('/')[1], 'encounterId'),
+    encounterId: validateString(getIdFromReference(task.encounter?.reference), 'encounterId'),
     secrets: assertDefined(input.secrets, 'input.secrets'),
   };
 }
@@ -274,7 +276,7 @@ async function createOystehr(secrets: Secrets | null): Promise<Oystehr> {
   if (oystehrToken == null) {
     oystehrToken = await getAuth0Token(secrets);
   }
-  return createOystehrClient(oystehrToken, secrets);
+  return createClinicalOystehrClient(oystehrToken, secrets);
 }
 
 function buildPdfDocumentDefinition(template: string, context: Record<string, unknown>): Record<string, unknown> {

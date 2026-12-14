@@ -18,11 +18,11 @@ export const GetMedicationOrdersInputSchema = z.object({
   searchBy: z.union([
     z.object({
       field: z.literal('encounterId'),
-      value: z.string(),
+      value: z.string().uuid(),
     }),
     z.object({
       field: z.literal('encounterIds'),
-      value: z.array(z.string()),
+      value: z.array(z.string().uuid()),
     }),
   ]),
 });
@@ -76,12 +76,19 @@ export interface MedicationData {
   associatedDx?: string;
   units?: string;
   manufacturer?: string;
-  location?: string;
+  location?: { code: string; name: string };
   providerId?: string;
-  cptCodes?: { code: string; display: string }[];
+  cptCodes?: {
+    code: string;
+    display: string;
+    isMedication?: boolean;
+    billableUnitSize?: number;
+    billableUnits?: number;
+  }[];
 
   // scanning part
   lotNumber?: string;
+  inventoryLotId?: string;
   ndc?: string;
   expDate?: string;
 
@@ -103,6 +110,7 @@ export interface ExtendedMedicationDataForResponse extends MedicationData {
   id: string;
   status: MedicationOrderStatusesType;
   medicationName: string;
+  catalogMedicationId?: string;
   providerCreatedTheOrder: string;
   providerCreatedTheOrderId: string;
   dateTimeCreated: string;
@@ -331,6 +339,77 @@ export const medicationApplianceLocations: MedicationApplianceLocation[] = [
     code: '334947002',
     system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
     display: 'Nebulizer (physical object)',
+  },
+];
+
+// The vaccine sentences' own short site list; each side has its own SNOMED code (looked up on tx.fhir.org).
+// Saved as the medication sites are: system, code and the name as display.
+export const vaccineSiteLocations: MedicationApplianceLocation[] = [
+  {
+    name: 'Left deltoid',
+    code: '16217701000119102',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Structure of left deltoid muscle (body structure)',
+  },
+  {
+    name: 'Right deltoid',
+    code: '16217661000119109',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Structure of right deltoid muscle (body structure)',
+  },
+  {
+    name: 'Left thigh (vastus lateralis)',
+    code: '61396006',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Structure of left thigh (body structure)',
+  },
+  {
+    name: 'Right thigh (vastus lateralis)',
+    code: '11207009',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Structure of right thigh (body structure)',
+  },
+  {
+    name: 'Left gluteus',
+    code: '723979003',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Structure of left buttock (body structure)',
+  },
+  {
+    name: 'Right gluteus',
+    code: '723980000',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Structure of right buttock (body structure)',
+  },
+  {
+    name: 'Left arm',
+    code: '368208006',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Left upper arm structure (body structure)',
+  },
+  {
+    name: 'Right arm',
+    code: '368209003',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Right upper arm structure (body structure)',
+  },
+  {
+    name: 'Nose (intranasal)',
+    code: '45206002',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Nasal structure (body structure)',
+  },
+  {
+    name: 'Mouth (oral)',
+    code: '74262004',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Oral cavity structure (body structure)',
+  },
+  {
+    name: 'Other',
+    code: '74964007',
+    system: MEDICATION_APPLIANCE_LOCATION_SYSTEM,
+    display: 'Other (qualifier value)',
   },
 ];
 
@@ -905,6 +984,11 @@ export const medicationApplianceRoutes: MedicationApplianceRoutes = {
     system: 'http://snomed.info/sct',
     display: 'Intracerebroventricular route (qualifier value)',
   },
+  INFUSION: {
+    code: '445214009',
+    system: 'http://snomed.info/sct',
+    display: 'IV Infusion',
+  },
   PERCUTANEOUS: {
     code: '428191002',
     system: 'http://snomed.info/sct',
@@ -1151,6 +1235,73 @@ export const medicationApplianceRoutes: MedicationApplianceRoutes = {
     display: 'Sublabial use',
   },
 } as const;
+
+export const inHouseMedicationsMedicationApplianceRoutes: MedicationApplianceRoutes = {
+  ...medicationApplianceRoutes,
+  INHALATION: {
+    code: '999000051000001100',
+    system: 'http://snomed.info/sct',
+    display: 'Inhalation route',
+  },
+} as const;
+
+/**
+ * Routes that mean IV medication entered the patient, and therefore warrant a vitals re-check once the
+ * order is administered. Administering an order on one of these routes auto-generates a nursing order
+ * prompting the clinician to re-record temp, RR, HR, BP and SpO2.
+ */
+export const IV_ROUTE_CODES_REQUIRING_VITALS_RECHECK: readonly string[] = [medicationApplianceRoutes.INFUSION.code];
+
+/**
+ * Routes that mark an in-house medication as an injectable, so the Location (administration site) has to be
+ * recorded when the order is administered. Orders already administered without a location are left as they are
+ * until they are edited and saved as administered again.
+ */
+export const ROUTE_CODES_REQUIRING_ADMINISTRATION_LOCATION: readonly string[] = [
+  medicationApplianceRoutes.INTRAMUSCULAR.code,
+  medicationApplianceRoutes.INTRAVENOUS.code,
+  medicationApplianceRoutes.INFUSION.code,
+  medicationApplianceRoutes.OPHTHALMIC.code,
+  medicationApplianceRoutes.OTIC.code,
+  medicationApplianceRoutes.CONJUNCTIVAL.code,
+  medicationApplianceRoutes.INTRA_ARTERIAL.code,
+  medicationApplianceRoutes.INTRA_ARTICULAR.code,
+  medicationApplianceRoutes.INTRABURSAL.code,
+  medicationApplianceRoutes.INTRACAMERAL.code,
+  medicationApplianceRoutes.INTRACORNEAL.code,
+  medicationApplianceRoutes.INTRADERMAL.code,
+  medicationApplianceRoutes.INTRAOCULAR.code,
+  medicationApplianceRoutes.INTRAOSSEOUS.code,
+  medicationApplianceRoutes.INTRASYNOVIAL.code,
+  medicationApplianceRoutes.INTRATENDINOUS.code,
+  medicationApplianceRoutes.INTRATYMPANIC.code,
+  medicationApplianceRoutes.INTRAVENOUS_CENTRAL.code,
+  medicationApplianceRoutes.INTRAVENOUS_PERIPHERAL.code,
+  medicationApplianceRoutes.INTRAVITREAL.code,
+  medicationApplianceRoutes.OCULAR.code,
+  medicationApplianceRoutes.PERIARTICULAR.code,
+  medicationApplianceRoutes.PERIBULBAR.code,
+  medicationApplianceRoutes.PERINEURAL.code,
+  medicationApplianceRoutes.PERITENDINOUS.code,
+  medicationApplianceRoutes.POSTERIOR_JUXTASCLERAL.code,
+  medicationApplianceRoutes.RETROBULBAR.code,
+  medicationApplianceRoutes.SUBCONJUNCTIVAL.code,
+  medicationApplianceRoutes.SUBCUTANEOUS.code,
+  medicationApplianceRoutes.SUBRETINAL.code,
+  medicationApplianceRoutes.TRANSTYMPANIC.code,
+  medicationApplianceRoutes.TOPICAL.code,
+  medicationApplianceRoutes.CUTANEOUS.code,
+  medicationApplianceRoutes.EPILESIONAL.code,
+  medicationApplianceRoutes.INFILTRATION.code,
+  medicationApplianceRoutes.INTRALESIONAL.code,
+  medicationApplianceRoutes.INTRAVASCULAR.code,
+  medicationApplianceRoutes.PERCUTANEOUS.code,
+  medicationApplianceRoutes.SUBLESIONAL.code,
+  medicationApplianceRoutes.TRANSDERMAL.code,
+];
+
+export const isRouteRequiringAdministrationLocation = (routeCode: string | undefined): boolean =>
+  Boolean(routeCode && ROUTE_CODES_REQUIRING_ADMINISTRATION_LOCATION.includes(routeCode));
 
 export interface EmergencyContactRelationship {
   code: string;

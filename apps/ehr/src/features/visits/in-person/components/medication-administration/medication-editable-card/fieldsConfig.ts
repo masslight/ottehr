@@ -1,3 +1,5 @@
+import { isRouteRequiringAdministrationLocation } from 'utils/lib/types/api/medication-administration.types';
+
 export type MedicationOrderType =
   | 'order-new'
   | 'order-edit'
@@ -13,8 +15,7 @@ export type MedicationFieldType =
   | 'manufacturer'
   | 'route'
   | 'providerId'
-  // TODO: uncomment when the "anatomical locations" feature is completed
-  // | 'location'
+  | 'location'
   | 'effectiveDateTime'
   | 'instructions'
   | 'lotNumber'
@@ -31,7 +32,7 @@ export type MedicationFormType =
 export type XsVariants = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
 export const fieldsConfigForOrder: Record<
-  Exclude<MedicationFieldType, 'effectiveDateTime' | 'lotNumber' | 'expDate'>,
+  Exclude<MedicationFieldType, 'effectiveDateTime' | 'lotNumber' | 'expDate' | 'location'>,
   { xs: XsVariants; isRequired: boolean }
 > = {
   medicationId: { xs: 6, isRequired: true },
@@ -42,9 +43,6 @@ export const fieldsConfigForOrder: Record<
   manufacturer: { xs: 6, isRequired: false },
   route: { xs: 6, isRequired: true },
   providerId: { xs: 6, isRequired: true },
-
-  // TODO: uncomment when the "anatomical locations" feature is completed
-  // location: { xs: 6, isRequired: false },
   instructions: { xs: 12, isRequired: false },
 } as const;
 
@@ -59,9 +57,7 @@ export const fieldsConfigForDispense: Record<MedicationFieldType, { xs: XsVarian
   manufacturer: { xs: 6, isRequired: false },
   route: { xs: 6, isRequired: true },
   providerId: { xs: 6, isRequired: true },
-
-  // TODO: uncomment when the "anatomical locations" feature is completed
-  // location: { xs: 6, isRequired: false },
+  location: { xs: 6, isRequired: false },
   effectiveDateTime: { xs: 6, isRequired: true },
   instructions: { xs: 12, isRequired: false },
 } as const;
@@ -77,9 +73,7 @@ export const fieldsConfigForNotAdministered: Record<MedicationFieldType, { xs: X
   manufacturer: { xs: 6, isRequired: false },
   route: { xs: 6, isRequired: true },
   providerId: { xs: 6, isRequired: true },
-
-  // TODO: uncomment when the "anatomical locations" feature is completed
-  // location: { xs: 6, isRequired: false },
+  location: { xs: 6, isRequired: false },
   effectiveDateTime: { xs: 6, isRequired: true },
   instructions: { xs: 12, isRequired: false },
 } as const;
@@ -95,6 +89,7 @@ export const fieldsConfigForCompletedEdit: Record<MedicationFieldType, { xs: XsV
   manufacturer: { xs: 6, isRequired: false },
   route: { xs: 6, isRequired: true },
   providerId: { xs: 6, isRequired: true },
+  location: { xs: 6, isRequired: false },
   effectiveDateTime: { xs: 6, isRequired: false },
   instructions: { xs: 12, isRequired: false },
 } as const;
@@ -113,6 +108,29 @@ export const fieldsConfig: Record<
   'completed-edit': fieldsConfigForCompletedEdit,
 } as const;
 
+// Forms that save an order as administered (or partly administered). 'completed-edit' is switched to 'dispense'
+// once one of those buttons is clicked, but it is listed so the Location field is marked required up front.
+const ADMINISTERING_FORM_TYPES: readonly MedicationOrderType[] = ['dispense', 'completed-edit'];
+
+/**
+ * The form config for the given route: an injectable route makes Location required on the forms that
+ * administer the order, since where the medication went in has to be recorded.
+ */
+export const getFieldsConfig = (
+  type: MedicationOrderType,
+  route: string | undefined
+): (typeof fieldsConfig)[MedicationOrderType] => {
+  const config = fieldsConfig[type];
+  if (
+    'location' in config &&
+    ADMINISTERING_FORM_TYPES.includes(type) &&
+    isRouteRequiringAdministrationLocation(route)
+  ) {
+    return { ...config, location: { ...config.location, isRequired: true } };
+  }
+  return config;
+};
+
 export const getFieldLabel = (
   field: MedicationFieldType,
   form: MedicationFormType | 'form-independent' = 'form-independent'
@@ -125,6 +143,7 @@ export const getFieldLabel = (
     manufacturer: { 'form-independent': 'Manufacturer' },
     route: { 'form-independent': 'Route' },
     providerId: { 'form-independent': 'Ordered by' },
+    location: { 'form-independent': 'Location' },
     effectiveDateTime: { 'form-independent': 'Date/Time Given' },
     instructions: { 'form-independent': 'Instructions', dispense: 'Comments', 'dispense-not-administered': 'Comments' },
     lotNumber: { 'form-independent': 'Lot Number' },

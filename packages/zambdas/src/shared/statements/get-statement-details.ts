@@ -1,5 +1,5 @@
 import Oystehr from '@oystehr/sdk';
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import { CandidApi, CandidApiClient } from 'candidhealth';
 import {
   Appointment,
@@ -11,23 +11,25 @@ import {
   RelatedPerson,
   Resource,
   Schedule,
+  Task,
+  TaskInput,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  findOrgMatchingReference,
-  formatDateToMDYWithTime,
-  getMemberIdFromCoverage,
-  getPayerId,
-  getSecret,
-  Secrets,
-  SecretsKeys,
-  StatementDetails,
-} from 'utils';
+import { getMemberIdFromCoverage } from 'utils/lib/fhir/helpers';
+import { getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
+import { findOrgMatchingReference, getPayerId } from 'utils/lib/helpers/helpers';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { StatementDetails } from 'utils/lib/statements/generate-statement';
+import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
+import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
+import { createBillingClient, createEraReadClient } from '../../billing/shared';
 import { getAccountAndCoverageResourcesForPatient } from '../../ehr/shared/harvest';
 import { getDefaultBillingProviderResource } from '../../patient/get-eligibility/validation';
-import { getCandidEncounterIdFromEncounter } from '../candid';
+import { getCandidEncounterIdFromEncounter, shouldUseOttehrBillingForPatientBalances } from '../candid';
 import { resolveTimezone } from '../helpers';
+import { getBillingStatementLines, StatementLineDetails } from './get-billing-statement-lines';
 import { getLogoBase64 } from './get-logo-base64';
+import { getProcedureCodeTitle } from './get-procedure-code-title';
 
 export type StatementType = 'standard' | 'past-due' | 'final-notice';
 
@@ -56,18 +58,68 @@ interface StatementBillerDetails {
   email: string;
 }
 
-interface StatementLineDetails {
-  serviceLines: StatementDetails['service'];
-  totals: StatementDetails['totals'];
-}
+export type StatementAmountsSource =
+  | {
+      source: 'candid';
+      candidApiClient: CandidApiClient;
+    }
+  | {
+      source: 'ottehr-billing';
+      billingOystehr: Oystehr;
+      eraReadOystehr: Oystehr;
+    };
 
 interface GetStatementDetailsInput {
   encounterId: string;
   statementType: StatementType;
   secrets: Secrets;
   oystehr: Oystehr;
-  candidApiClient: CandidApiClient;
+  amountsSource: StatementAmountsSource;
 }
+
+export async function resolveStatementAmountsSource(input: {
+  secrets: Secrets;
+  oystehr: Oystehr;
+  m2mToken: string;
+  // An invoice the billing app sent is always for a billing claim, whatever PATIENT_BALANCE_SOURCE says.
+  billingAppInvoice?: boolean;
+}): Promise<StatementAmountsSource> {
+  const { secrets, oystehr, m2mToken, billingAppInvoice } = input;
+
+  if (billingAppInvoice || shouldUseOttehrBillingForPatientBalances(secrets)) {
+    return {
+      source: 'ottehr-billing',
+      billingOystehr: createBillingClient(m2mToken, secrets),
+      eraReadOystehr: createEraReadClient(m2mToken, secrets),
+    };
+  }
+
+  return {
+    source: 'candid',
+    candidApiClient: await getOrCreateCandidApiClient(oystehr, secrets),
+  };
+}
+
+const BILLING_APP_INVOICE_CODING = {
+  system: 'https://fhir.ottehr.com/CodeSystem/generate-statement-task-input',
+  code: 'billing-app',
+};
+
+// Marks a generate statement task the billing app asked for, so the PDF uses billing claim amounts too.
+export const BILLING_APP_INVOICE_STATEMENT_INPUT: TaskInput = {
+  type: { coding: [BILLING_APP_INVOICE_CODING] },
+  valueBoolean: true,
+};
+
+export const isBillingAppInvoiceStatement = (task: Task): boolean =>
+  task.input?.some(
+    (input) =>
+      input.valueBoolean === true &&
+      input.type.coding?.some(
+        (coding) =>
+          coding.system === BILLING_APP_INVOICE_CODING.system && coding.code === BILLING_APP_INVOICE_CODING.code
+      )
+  ) ?? false;
 
 const UNKNOWN_BILLER_VALUE = 'unknown';
 
@@ -194,11 +246,7 @@ function getBillerName(billingResource: Organization): string {
   return billingResource.name ?? UNKNOWN_BILLER_VALUE;
 }
 
-function formatMoney(cents: number | undefined): string {
-  return `$${((cents ?? 0) / 100).toFixed(2)}`;
-}
-
-async function getServiceLines(
+async function getCandidStatementLines(
   encounter: Encounter,
   candid: CandidApiClient,
   oystehr: Oystehr
@@ -241,11 +289,15 @@ async function getServiceLines(
 
       return {
         cpt: serviceLine.procedureCode,
-        description: await getProcedureCodeTitle(serviceLine.procedureCode, oystehr),
-        charged: formatMoney(chargeAfterAdjustments),
-        insurancePaid: formatMoney(insurancePaid),
-        patientPaid: formatMoney(patientPaid),
-        patientOwes: formatMoney(patientOwes),
+        description: await getProcedureCodeTitle({
+          code: serviceLine.procedureCode,
+          oystehr,
+        }),
+        charged: formatCurrencyFromCents(chargeAfterAdjustments),
+        insurancePaid: formatCurrencyFromCents(insurancePaid),
+        patientPaid: formatCurrencyFromCents(patientPaid),
+        writeOffs: formatCurrencyFromCents(0),
+        patientOwes: formatCurrencyFromCents(patientOwes),
       };
     })
   );
@@ -273,24 +325,14 @@ async function getServiceLines(
   return {
     serviceLines,
     totals: {
-      charged: formatMoney(totalsCents.charged),
-      insurancePaid: formatMoney(totalsCents.insurancePaid),
-      patientPaid: formatMoney(totalsCents.patientPaid),
-      deductible: formatMoney(totalsCents.deductible),
-      balanceDue: formatMoney(totalsCents.balanceDue),
+      charged: formatCurrencyFromCents(totalsCents.charged),
+      insurancePaid: formatCurrencyFromCents(totalsCents.insurancePaid),
+      patientPaid: formatCurrencyFromCents(totalsCents.patientPaid),
+      writeOffs: formatCurrencyFromCents(0),
+      deductible: formatCurrencyFromCents(totalsCents.deductible),
+      balanceDue: formatCurrencyFromCents(totalsCents.balanceDue),
     },
   };
-}
-
-async function getProcedureCodeTitle(code: string, oystehr: Oystehr): Promise<string> {
-  const [cptResponse, hcpcsResponse] = await Promise.all([
-    oystehr.terminology.searchCpt({ searchType: 'code', strictMatch: true, query: code }),
-    oystehr.terminology.searchHcpcs({ searchType: 'code', strictMatch: true, query: code }),
-  ]);
-  const name =
-    cptResponse.codes.find((c) => c.code === code)?.display ??
-    hcpcsResponse.codes.find((c) => c.code === code)?.display;
-  return name ? `${code} - ${name}` : code;
 }
 
 function createStatementDetails(
@@ -377,7 +419,7 @@ function createStatementDetails(
 }
 
 export async function getStatementDetails(input: GetStatementDetailsInput): Promise<StatementDetails> {
-  const { encounterId, secrets, oystehr, candidApiClient } = input;
+  const { encounterId, secrets, oystehr, amountsSource } = input;
   const resources = await getResources(encounterId, oystehr);
   const { guarantorResource, coverages, insuranceOrgs } = await getAccountAndCoverageResourcesForPatient(
     resources.patient.id ?? '',
@@ -389,7 +431,15 @@ export async function getStatementDetails(input: GetStatementDetailsInput): Prom
   }
 
   const insuranceDetails = getInsuranceDetails(coverages, insuranceOrgs);
-  const { serviceLines, totals } = await getServiceLines(resources.encounter, candidApiClient, oystehr);
+  const { serviceLines, totals } =
+    amountsSource.source === 'candid'
+      ? await getCandidStatementLines(resources.encounter, amountsSource.candidApiClient, oystehr)
+      : await getBillingStatementLines({
+          encounterId,
+          billingOystehr: amountsSource.billingOystehr,
+          eraReadOystehr: amountsSource.eraReadOystehr,
+          clinicalOystehr: oystehr,
+        });
   const paymentUrl = getSecret(SecretsKeys.PATIENT_LOGIN_REDIRECT_URL, secrets);
 
   let billerDetails: StatementBillerDetails = {

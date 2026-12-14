@@ -4,7 +4,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import {
   Box,
   Button,
-  Grid,
+  GridLegacy as Grid,
   Paper,
   Skeleton,
   Table,
@@ -22,12 +22,12 @@ import { useQuery } from '@tanstack/react-query';
 import { List, Organization } from 'fhir/r4b';
 import { ChangeEvent, ReactElement, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BILLING_URL, INSURANCES_URL } from 'src/App';
 import { INSURANCE_ROWS_PER_PAGE } from 'src/constants';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { BILLING_URL, INSURANCES_URL } from 'src/features/admin/adminRoutes';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { extractPayerIdFromUrl, getPayerId, getPayerUrl } from 'utils';
 import { ottehrExtensionUrl } from 'utils/lib/fhir/systemUrls';
+import { extractPayerIdFromUrl, getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
 import { useInsurancesQuery } from './admin.queries';
 
 export default function InsuranceNotesList(): ReactElement {

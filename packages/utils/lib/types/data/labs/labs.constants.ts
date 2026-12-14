@@ -1,14 +1,16 @@
 // cSpell:ignore RCRT, RFRT, RPRT
 import { Coding } from 'fhir/r4b';
-import { LabelConfig } from '../..';
-import { Pagination } from '..';
+import { LabelConfig } from '../../common';
+import { Pagination } from '../pagination.types';
 import { LabPaymentMethod, LabType } from './labs.types';
 
 // for order form pdf (we might not want this idk)
 export const ORDER_ITEM_UNKNOWN = 'UNKNOWN';
 
-// recommended from Dorn as a good length (also matches the len currently used when oystehr sets the order number)
-export const ORDER_NUMBER_LEN = 20;
+// dorn originally recommended 20 but we ran into an issue while testing with quest that they could only handle 20
+// in the case of split orders, "-1", "-2", etc can be added by Dorn in transit
+// so to accommodate quest limit of 20, dropping it down to 18
+export const ORDER_NUMBER_LEN = 18;
 
 // currently using for PID level NTEs (order level notes) & OBR-13
 export const HL7_NOTE_CHAR_LIMIT = 300;
@@ -194,7 +196,7 @@ export const OYSTEHR_LAB_API_BASE = 'https://labs-api.zapehr.com/v1';
 export const OYSTEHR_LAB_ORDERABLE_ITEM_SEARCH_API = `${OYSTEHR_LAB_API_BASE}/orderableItem`;
 export const OYSTEHR_SUBMIT_LAB_API = `${OYSTEHR_LAB_API_BASE}/submit`;
 
-export const DEFAULT_LABS_ITEMS_PER_PAGE = 10;
+export const DEFAULT_LABS_ITEMS_PER_PAGE = 20;
 
 export const EMPTY_PAGINATION: Pagination = {
   currentPageIndex: 0,
@@ -352,6 +354,10 @@ export const SR_REVOKED_REASON_EXT = {
   valueCode: 'rejected-abn',
 };
 
+// for OBX-5s (value) of type OBX-2 = SN which get parsed as valueRatio like 1:180 for titer or 7/8
+export const OYSTEHR_LABS_OBSERVATION_RATIO_SEPARATOR_EXT_URL =
+  'https://extensions.fhir.oystehr.com/obx-5-sn-separator';
+
 export const LAB_CLIENT_BILL_COVERAGE_TYPE_CODING = {
   system: 'https://terminology.fhir.oystehr.com/CodeSystem/labs-financial-class',
   code: 'client-bill',
@@ -418,4 +424,10 @@ export const LAB_PAYMENT_METHOD_DISPLAY: Record<LabPaymentMethod, string> = {
   [LabPaymentMethod.SelfPay]: 'Self Pay',
   [LabPaymentMethod.ClientBill]: 'Client Bill',
   [LabPaymentMethod.WorkersComp]: 'Workers Comp',
+};
+
+export const LAB_ORDER_WITH_FRIENDLY_PATIENT_ID_DETAIL = {
+  system: 'submission-detail',
+  code: 'friendly-patient-id-submission',
+  display: 'Submitted using friendly patient ID',
 };

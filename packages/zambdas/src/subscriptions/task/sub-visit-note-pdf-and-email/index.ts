@@ -1,38 +1,32 @@
 import Oystehr from '@oystehr/sdk';
+import { captureException } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Task } from 'fhir/r4b';
+import { Encounter, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  DATETIME_FULL_NO_YEAR,
-  FEATURE_FLAGS_CONFIG,
-  getAddressStringForScheduleResource,
-  getPatientContactEmail,
-  InPersonCompletionTemplateData,
-  isFollowupEncounter,
-  OTTEHR_MODULE,
-  progressNoteChartDataRequestedFields,
-  Secrets,
-  TASK_INPUT_TYPE_CODES,
-  TASK_INPUT_TYPE_SYSTEM,
-  TelemedCompletionTemplateData,
-  telemedProgressNoteChartDataRequestedFields,
-} from 'utils';
-import { getChartData } from '../../../ehr/get-chart-data';
-import { getMedicationOrders } from '../../../ehr/get-medication-orders';
-import { getImmunizationOrders } from '../../../ehr/immunization/get-orders';
+import { isAnnotationFollowupEncounter, isFollowupEncounter } from 'utils/lib/fhir/encounter';
+import { getAddressStringForScheduleResource } from 'utils/lib/fhir/helpers';
+import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
+import { getFullestAvailableName, getPatientContactEmail } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
+import { Secrets } from 'utils/lib/secrets';
+import { TASK_INPUT_TYPE_CODES, TASK_INPUT_TYPE_SYSTEM } from 'utils/lib/types/common';
+import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { getNameForOwner } from '../../../ehr/schedules/shared';
+import { performEffect as generateVisitDetailsPdf } from '../../../ehr/visit-details/visit-details-to-pdf';
 import { getPresignedURLs } from '../../../patient/appointment/get-visit-details/helpers';
-import {
-  createOystehrClient,
-  getAuth0Token,
-  getEmailClient,
-  makeAddressUrl,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+import { getEmailClient } from '../../../shared/communication';
+import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { createOutboundDeliveryAttempt, failOutboundDeliveryAttempt } from '../../../shared/outbound-delivery';
+import { assembleProgressNoteInput } from '../../../shared/pdf/assemble-progress-note-input';
 import { createProgressNotePdf } from '../../../shared/pdf/progress-note-pdf';
 import { getAppointmentAndRelatedResources } from '../../../shared/pdf/visit-details-pdf/get-video-resources';
 import { makeVisitNotePdfDocumentReference } from '../../../shared/pdf/visit-details-pdf/make-visit-note-pdf-document-reference';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
+import { buildVisitNoteEmailTemplate, sendVisitNoteEmailAttempt } from '../../../shared/visit-note-email';
+import { patchTaskStatus } from '../../helpers';
 import { validateRequestParameters } from '../validateRequestParameters';
 
 export interface TaskSubscriptionInput {
@@ -40,25 +34,12 @@ export interface TaskSubscriptionInput {
   secrets: Secrets | null;
 }
 
-type TaskStatus =
-  | 'draft'
-  | 'requested'
-  | 'received'
-  | 'accepted'
-  | 'rejected'
-  | 'ready'
-  | 'cancelled'
-  | 'in-progress'
-  | 'on-hold'
-  | 'failed'
-  | 'completed'
-  | 'entered-in-error';
-
 let oystehrToken: string;
 let oystehr: Oystehr;
 let taskId: string | undefined;
 
 const ZAMBDA_NAME = 'sub-visit-note-pdf-and-email';
+
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   try {
     console.group('validateRequestParameters');
@@ -70,7 +51,9 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     }
     taskId = task.id;
 
-    const skipEmail = resolveSkipEmail(task);
+    // SKIP_EMAIL is set only by the addendum re-generation path, so it means "re-generation,
+    // not a fresh post-sign run" — gates both the completion email and the Visit Details PDF.
+    const isRegeneration = resolveSkipEmail(task);
     console.groupEnd();
     console.debug('validateRequestParameters success');
 
@@ -81,11 +64,10 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       console.log('already have token');
     }
 
-    oystehr = createOystehrClient(oystehrToken, secrets);
+    oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
     console.log('getting appointment Id from the task');
-    const appointmentId =
-      task.focus?.type === 'Appointment' ? task.focus?.reference?.replace('Appointment/', '') : undefined;
+    const appointmentId = getIdFromReference(task.focus?.reference, 'Appointment');
     console.log('appointment ID parsed: ', appointmentId);
 
     if (!appointmentId) {
@@ -97,7 +79,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       oystehr,
       appointmentId,
       true,
-      task.encounter?.reference?.split('/')[1]
+      getIdFromReference(task.encounter?.reference, 'Encounter')
     );
     if (!visitResources) {
       throw new Error(`Visit resources are not properly defined for appointment ${appointmentId}`);
@@ -114,63 +96,27 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
     const isInPersonAppointment = !!visitResources.appointment.meta?.tag?.find((tag) => tag.code === OTTEHR_MODULE.IP);
 
-    // Check if this is a PDF-only task (for follow-ups) or regular PDF+email task
-    const isPDFOnlyTask = isFollowupEncounter(encounter);
+    // Follow-up visits get a differently-titled visit note and no completion email.
+    const isFollowupTask = isFollowupEncounter(encounter);
 
-    const chartDataPromise = getChartData(oystehr, oystehrToken, visitResources.encounter.id!);
-    const additionalChartDataPromise = getChartData(
-      oystehr,
-      oystehrToken,
-      visitResources.encounter.id!,
-      isInPersonAppointment ? progressNoteChartDataRequestedFields : telemedProgressNoteChartDataRequestedFields
-    );
-
-    const medicationOrdersPromise = getMedicationOrders(oystehr, {
-      searchBy: {
-        field: 'encounterId',
-        value: visitResources.encounter.id!,
-      },
+    const progressNoteInput = await assembleProgressNoteInput(oystehr, oystehrToken, visitResources, secrets, {
+      signed: true,
     });
 
-    const [chartDataResult, additionalChartDataResult, medicationOrdersData] = await Promise.all([
-      chartDataPromise,
-      additionalChartDataPromise,
-      medicationOrdersPromise,
-    ]);
-    const immunizationOrders = (
-      await getImmunizationOrders(oystehr, {
-        encounterIds: [visitResources.encounter.id!],
-      })
-    ).orders;
-    const chartData = chartDataResult.response;
-    const additionalChartData = additionalChartDataResult.response;
-    const medicationOrders = medicationOrdersData?.orders.filter((order) => order.status !== 'cancelled');
-
     console.log('Chart data received');
+
     try {
       // Check if we should skip making visit note visible in patient portal
       const skipVisitNoteInPatientPortal = FEATURE_FLAGS_CONFIG.skipSendingVisitNoteToPatientPortalEnabled;
 
       // Always create the PDF
-      const { pdfInfo } = await createProgressNotePdf(
-        {
-          patient,
-          encounter,
-          allChartData: {
-            chartData,
-            additionalChartData,
-            medicationOrders,
-            immunizationOrders,
-          },
-          appointmentPackage: visitResources,
-          questionnaireResponse: visitResources.questionnaireResponse,
-        },
-        secrets,
-        oystehrToken
-      );
+      const { pdfInfo } = await createProgressNotePdf(progressNoteInput, secrets, oystehrToken);
       if (!patient?.id) throw new Error(`No patient has been found for encounter: ${encounter.id}`);
+      if (isFollowupTask) {
+        pdfInfo.title = 'Patient Follow-up Note';
+      }
       console.log(`Creating visit note pdf docRef`);
-      await makeVisitNotePdfDocumentReference(
+      const visitNoteDocument = await makeVisitNotePdfDocumentReference(
         oystehr,
         pdfInfo,
         patient.id,
@@ -179,86 +125,92 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
         listResources
       );
 
-      // Send completion email only when: email is enabled, this is not a follow-up (isPDFOnlyTask),
-      // the task does not carry a SKIP_EMAIL input (addendum re-generation), and the feature flag
-      // for skipping patient-portal delivery is not set.
-      const emailClient = getEmailClient(secrets, oystehr);
-      const emailEnabled = emailClient.getFeatureFlag();
+      // Also generate the Visit Details PDF at completion so a copy exists for the medical
+      // record without a manual on-demand click. Failure here must not block the visit note.
+      if (shouldGenerateVisitDetailsPdf(task, encounter)) {
+        try {
+          await generateVisitDetailsPdf(oystehr, appointmentId, secrets, oystehrToken, visitResources.timezone, {
+            signing: true,
+          });
+          console.log(`Visit details pdf created for appointment ${appointmentId}`);
+        } catch (visitDetailsError) {
+          console.error(`Failed to generate visit details PDF for appointment ${appointmentId}:`, visitDetailsError);
+          captureException(visitDetailsError);
+        }
+      }
+
+      // Email delivery is secondary to PDF creation. Every failure in email setup, URL generation, validation, or
+      // provider delivery is contained here so the PDF task keeps its existing success semantics.
       let emailSent = false;
-
-      if (emailEnabled && !isPDFOnlyTask && !skipEmail) {
-        if (skipVisitNoteInPatientPortal) {
-          console.log('Skipping completion email to patient - visit note patient portal feature flag is enabled');
-        } else {
-          const patientEmail = getPatientContactEmail(patient);
-          let prettyStartTime = '';
-          let locationName = '';
-          let address = '';
-          if (appointment.start && visitResources.timezone) {
-            prettyStartTime = DateTime.fromISO(appointment.start)
-              .setZone(visitResources.timezone)
-              .toFormat(DATETIME_FULL_NO_YEAR);
-          }
-          if (location) {
-            locationName = getNameForOwner(location);
-            address = getAddressStringForScheduleResource(location) ?? '';
-          }
-          const { presignedUrls } = await getPresignedURLs(oystehr, oystehrToken, visitResources.encounter.id!);
-          const visitNoteUrl = presignedUrls['visit-note']?.presignedUrl;
-
-          if (isInPersonAppointment) {
-            const missingData: string[] = [];
-            if (!patientEmail) missingData.push('patient email');
-            if (!appointment.id) missingData.push('appointment ID');
-            if (!locationName) missingData.push('location name');
-            if (!address) missingData.push('address');
-            if (!prettyStartTime) missingData.push('appointment time');
-            if (!visitNoteUrl) missingData.push('visit note URL');
-            if (missingData.length === 0 && location && visitNoteUrl && patientEmail) {
-              // note: it's assumed that location is the schedule owner here, which is incorrect for Provider schedules
-              const templateData: InPersonCompletionTemplateData = {
-                location: getNameForOwner(location),
-                time: prettyStartTime,
-                address,
-                'address-url': makeAddressUrl(address),
-                'visit-note-url': visitNoteUrl,
-              };
-              try {
-                await emailClient.sendInPersonCompletionEmail(patientEmail, templateData);
-                emailSent = true;
-              } catch (emailError) {
-                console.error(
-                  `Failed to send in-person completion email for appointment ${appointment.id}:`,
-                  emailError
-                );
-              }
-            } else {
-              console.error(
-                `Not sending in-person completion email, missing the following data: ${missingData.join(', ')}`
+      if (!isFollowupTask && !isRegeneration) {
+        try {
+          const emailClient = skipVisitNoteInPatientPortal ? undefined : getEmailClient(secrets, oystehr);
+          if (emailClient?.getFeatureFlag()) {
+            const patientEmail = getPatientContactEmail(patient);
+            const { presignedUrls } = await getPresignedURLs(
+              oystehr,
+              oystehrToken,
+              secrets,
+              visitResources.encounter.id!
+            );
+            const visitNoteUrl = presignedUrls['visit-note']?.presignedUrl;
+            if (!patientEmail) throw new Error('Patient email is required');
+            if (!visitNoteDocument.id) throw new Error('Visit note DocumentReference ID is required');
+            const emailTemplate = buildVisitNoteEmailTemplate({
+              isInPerson: isInPersonAppointment,
+              locationName: location ? getNameForOwner(location) : undefined,
+              visitNoteUrl,
+              address: location ? getAddressStringForScheduleResource(location) : undefined,
+              prettyStartTime:
+                appointment.start && visitResources.timezone
+                  ? DateTime.fromISO(appointment.start).setZone(visitResources.timezone).toFormat(DATETIME_FULL_NO_YEAR)
+                  : undefined,
+            });
+            try {
+              await sendVisitNoteEmailAttempt(
+                {
+                  ...emailTemplate,
+                  oystehr,
+                  secrets,
+                  patientId: patient.id,
+                  appointmentId,
+                  recipientEmail: patientEmail,
+                  recipientName: patient.name?.length ? getFullestAvailableName(patient) : undefined,
+                  documentReferenceId: visitNoteDocument.id,
+                },
+                emailClient
               );
+              emailSent = true;
+            } catch (emailError) {
+              console.error(`Failed to send completion email for appointment ${appointment.id}:`, emailError);
             }
-          } else {
-            const missingData: string[] = [];
-            if (!patientEmail) missingData.push('patient email');
-            if (!appointment.id) missingData.push('appointment ID');
-            if (!locationName) missingData.push('location name');
-            if (!visitNoteUrl) missingData.push('visit note URL');
-            if (missingData.length === 0 && location && visitNoteUrl && patientEmail) {
-              const templateData: TelemedCompletionTemplateData = {
-                location: getNameForOwner(location),
-                'visit-note-url': visitNoteUrl,
-              };
-              try {
-                await emailClient.sendVirtualCompletionEmail(patientEmail, templateData);
-                emailSent = true;
-              } catch (emailError) {
-                console.error(`Failed to send virtual completion email for appointment ${appointment.id}:`, emailError);
-              }
-            } else {
-              console.error(
-                `Not sending virtual completion email, missing the following data: ${missingData.join(', ')}`
-              );
+          } else if (skipVisitNoteInPatientPortal) {
+            console.log('Skipping completion email to patient - visit note patient portal feature flag is enabled');
+          }
+        } catch (emailPreparationError) {
+          console.error(
+            `Could not prepare visit note completion email for appointment ${appointment.id}:`,
+            emailPreparationError
+          );
+          // Preparation failed before sendVisitNoteEmailAttempt could create its own attempt record
+          // (e.g. email client init or presigned URL generation failed), so without this the failure
+          // would be invisible in Action Logs and unretryable. Record it directly.
+          try {
+            const failedAttempt = await createOutboundDeliveryAttempt(oystehr, {
+              channel: 'email',
+              patientId: patient.id,
+              appointmentId,
+              recipientAddress: getPatientContactEmail(patient) ?? '',
+              documentReferenceId: visitNoteDocument.id,
+            });
+            if (failedAttempt.id) {
+              await failOutboundDeliveryAttempt(oystehr, failedAttempt.id, emailPreparationError);
             }
+          } catch (recordError) {
+            console.error(
+              `Could not record the failed visit note email attempt for appointment ${appointment.id}:`,
+              recordError
+            );
           }
         }
       }
@@ -267,7 +219,16 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
       // update task status and status reason
       console.log('making patch request to update task status');
-      const patchedTask = await patchTaskStatus(oystehr, task.id, 'completed', statusMessage);
+      const patchedTask = await patchTaskStatus(
+        {
+          task: {
+            id: task.id,
+          },
+          taskStatusToUpdate: 'completed',
+          statusReasonToUpdate: statusMessage,
+        },
+        oystehr
+      );
 
       const response = {
         taskStatus: patchedTask.status,
@@ -280,7 +241,17 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       };
     } catch (error: unknown) {
       try {
-        if (oystehr && taskId) await patchTaskStatus(oystehr, taskId, 'failed', JSON.stringify(error));
+        if (oystehr && taskId)
+          await patchTaskStatus(
+            {
+              task: {
+                id: taskId,
+              },
+              taskStatusToUpdate: 'failed',
+              statusReasonToUpdate: JSON.stringify(error),
+            },
+            oystehr
+          );
       } catch (patchError) {
         console.error('Error patching task status in top level catch:', patchError);
       }
@@ -288,7 +259,17 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     }
   } catch (error: unknown) {
     try {
-      if (oystehr && taskId) await patchTaskStatus(oystehr, taskId, 'failed', JSON.stringify(error));
+      if (oystehr && taskId)
+        await patchTaskStatus(
+          {
+            task: {
+              id: taskId,
+            },
+            taskStatusToUpdate: 'failed',
+            statusReasonToUpdate: JSON.stringify(error),
+          },
+          oystehr
+        );
     } catch (patchError) {
       console.error('Error patching task status in top level catch:', patchError);
     }
@@ -307,36 +288,12 @@ export function resolveSkipEmail(task: Task): boolean {
   );
 }
 
-const patchTaskStatus = async (
-  oystehr: Oystehr,
-  taskId: string,
-  status: TaskStatus,
-  reason?: string
-): Promise<Task> => {
-  const patchedTask = await oystehr.fhir.patch<Task>({
-    resourceType: 'Task',
-    id: taskId,
-    operations: [
-      {
-        op: 'replace',
-        path: '/status',
-        value: status,
-      },
-      {
-        op: 'add',
-        path: '/statusReason',
-        value: {
-          coding: [
-            {
-              system: 'status-reason',
-              code: reason || 'no reason given',
-            },
-          ],
-        },
-      },
-    ],
-  });
-  console.log('successfully patched task');
-  console.log(JSON.stringify(patchedTask));
-  return patchedTask;
-};
+/**
+ * Generate the Visit Details PDF on a fresh sign, but not on an addendum re-generation:
+ * an addendum changes only the clinical note, none of the data the Visit Details PDF is built
+ * from. The addendum path (getChartDataPostChangeTasks) is the only caller that sets the
+ * SKIP_EMAIL input, so its presence identifies a re-generation run.
+ */
+export function shouldGenerateVisitDetailsPdf(task: Task, encounter: Encounter): boolean {
+  return !resolveSkipEmail(task) && !isAnnotationFollowupEncounter(encounter);
+}

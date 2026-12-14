@@ -1,13 +1,23 @@
-import { CreateLabOrderParameters, MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils';
-import { ZambdaInput } from '../../../../shared/types';
+import { CreateLabOrderParameters } from 'utils/lib/types/data/labs/labs.types';
+import { MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
+import { ZambdaInput } from '../../../../shared/types/common';
+import { safeJsonParse } from '../../../../shared/validation';
 
 export function validateRequestParameters(input: ZambdaInput): CreateLabOrderParameters & { secrets: any } {
   if (!input.body) {
     throw MISSING_REQUEST_BODY;
   }
 
-  const { dx, encounter, orderableItems, psc, orderingLocation, selectedPaymentMethod, clinicalInfoNoteByUser } =
-    JSON.parse(input.body);
+  const {
+    dx,
+    encounter,
+    orderableItems,
+    psc,
+    orderingLocation,
+    selectedPaymentMethod,
+    clinicalInfoNoteByUser,
+    isStat,
+  } = safeJsonParse(input.body);
 
   const missingResources = [];
   if (!dx) missingResources.push('dx (diagnosis)');
@@ -26,7 +36,9 @@ export function validateRequestParameters(input: ZambdaInput): CreateLabOrderPar
     psc,
     orderingLocation,
     selectedPaymentMethod,
-    clinicalInfoNoteByUser,
+    clinicalInfoNoteByUser:
+      typeof clinicalInfoNoteByUser === 'string' && clinicalInfoNoteByUser.trim() ? clinicalInfoNoteByUser : undefined,
+    isStat: isStat ?? false,
     secrets: input.secrets,
   };
 }

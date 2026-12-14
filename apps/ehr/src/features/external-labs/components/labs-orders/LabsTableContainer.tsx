@@ -2,17 +2,17 @@ import { Box, Typography } from '@mui/material';
 import Oystehr from '@oystehr/sdk';
 import { ReactElement, useState } from 'react';
 import { submitLabOrder } from 'src/api/api';
-import { CustomDialog } from 'src/components/dialogs';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { openPdf } from 'utils/lib/helpers/labs/helpers';
 import {
   ExternalLabsStatus,
   GetLabOrdersParameters,
   LabOrderListPageDTO,
   LabOrdersSearchBy,
   LabsTableColumn,
-  openPdf,
   ReflexLabDTO,
-} from 'utils';
+} from 'utils/lib/types/data/labs/labs.types';
 import { configBundleTableTestId } from '../../utils/test-ids';
 import { LabsTable } from './LabsTable';
 import { LabsTableBundleHeaderRow } from './LabsTableBundleHeaderRow';
@@ -38,6 +38,8 @@ type LabsTableContainerProps<SearchBy extends LabOrdersSearchBy> = {
   handleRejectedAbn?: (serviceRequestId: string) => Promise<void>;
   requisitionNumber?: string; // optional because the result table is not grouped by requisition
   orderBundleNote?: string; // right now with the way results are organized this will not be viewable once results come in. not sure if thats a problem.
+  onRowClick: (labOrderData: LabOrderListPageDTO) => void;
+  onDrDrivenRowClick: (result: ReflexLabDTO) => void;
 };
 
 export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
@@ -54,6 +56,8 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
   handleRejectedAbn,
   requisitionNumber,
   orderBundleNote,
+  onRowClick,
+  onDrDrivenRowClick,
 }: LabsTableContainerProps<SearchBy>): ReactElement => {
   const { oystehrZambda: oystehr } = useApiClients();
 
@@ -135,9 +139,9 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
         <>
           <Typography color="error">Submits failed for the following:</Typography>
 
-          {Object.values(failedOrderNumbers ?? {}).map((reason, index) => (
+          {Object.entries(failedOrderNumbers ?? {}).map(([orderNumber, reason], index) => (
             <Typography key={index} color="error">
-              {reason}
+              {orderNumber}: {reason}
             </Typography>
           ))}
 
@@ -148,6 +152,13 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
       )}
     </Box>
   );
+
+  const closeErrorDialog = (): void => {
+    void (async (): Promise<void> => {
+      await fetchLabOrders(searchBy);
+      setErrorDialogOpen(false);
+    })();
+  };
 
   const bundleHeaderRowProps = {
     columnsLen: columns.length,
@@ -177,6 +188,8 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
               allowDelete={allowDelete}
               showDeleteLabOrderDialog={showDeleteLabOrderDialog}
               handleRejectedAbn={handleRejectedAbn}
+              onRowClick={onRowClick}
+              onDrDrivenRowClick={onDrDrivenRowClick}
             />
           </>
         </Box>
@@ -186,21 +199,29 @@ export const LabsTableContainer = <SearchBy extends LabOrdersSearchBy>({
           {error}
         </Typography>
       )}
-      {failedOrderNumbers && (
-        <CustomDialog
-          open={errorDialogOpen}
-          confirmLoading={submitLoading}
-          handleConfirm={manualError ? undefined : manualSubmit}
-          confirmText="Confirm manual submit"
-          handleClose={async () => {
-            await fetchLabOrders(searchBy);
-            setErrorDialogOpen(false);
-          }}
-          title="Manually submitting lab order"
-          description={manualSubmitDialogDescription}
-          closeButtonText="Cancel"
-        />
-      )}
+      {failedOrderNumbers &&
+        (manualError ? (
+          // The manual submit failed too: nothing is left to confirm, so the dialog only reports it.
+          <AppDialog
+            variant="alert"
+            open={errorDialogOpen}
+            onClose={closeErrorDialog}
+            title="Manually submitting lab order"
+            dismiss={{ label: 'Close' }}
+          >
+            {manualSubmitDialogDescription}
+          </AppDialog>
+        ) : (
+          <AppDialog
+            variant="confirm"
+            open={errorDialogOpen}
+            onClose={closeErrorDialog}
+            title="Manually submitting lab order"
+            primary={{ label: 'Confirm Manual Submit', onClick: manualSubmit, loading: submitLoading }}
+          >
+            {manualSubmitDialogDescription}
+          </AppDialog>
+        ))}
     </Box>
   );
 };

@@ -1,34 +1,24 @@
+import type { ServiceCategoryConfig } from 'config-types/config/booking';
+import type {
+  FormFieldsAttachmentItem,
+  FormFieldsDisplayItem,
+  FormFieldsGroupItem,
+  FormFieldsInputItem,
+  FormFieldsItem,
+  FormFieldsLogicalItem,
+  FormFieldsValueType,
+  QuestionnaireConfigType,
+} from 'config-types/config/form-fields';
 import {
   ComplexValidationSchema,
-  type FormFieldsAttachmentItem,
-  type FormFieldsDisplayItem,
-  type FormFieldsGroupItem,
-  type FormFieldsInputItem,
-  type FormFieldsItem,
-  type FormFieldsLogicalItem,
-  type FormFieldsValueType,
-  type FormFieldTrigger,
   FormSectionArraySchema,
   FormSectionSimpleSchema,
-  type QuestionnaireConfigType,
   ReferenceDataSource,
-  type ServiceCategoryConfig,
-} from 'config-types';
+} from 'config-types/config/form-fields';
+import type { FormFieldTrigger } from 'config-types/config/questionnaire';
 import { Questionnaire, QuestionnaireItem } from 'fhir/r4b';
 import z from 'zod';
-import { OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS } from '../fhir';
-
-// Re-export value set constants for backwards compatibility — canonical source is ottehr-config/value-sets
-export {
-  ALLERGIES_YES_OPTION,
-  DOES_NOT_HAVE_ATTORNEY_OPTION,
-  HAS_ATTORNEY_OPTION,
-  INSURANCE_PAY_OPTION,
-  OCC_MED_EMPLOYER_PAY_OPTION,
-  OCC_MED_SELF_PAY_OPTION,
-  SELF_PAY_OPTION,
-  SURGICAL_HISTORY_YES_OPTION,
-} from '../ottehr-config/value-sets';
+import { OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS } from '../fhir/constants';
 
 const createDataTypeExtension = (dataType: string): NonNullable<QuestionnaireItem['extension']>[number] => ({
   url: 'https://fhir.zapehr.com/r4/StructureDefinitions/data-type',
@@ -38,6 +28,11 @@ const createDataTypeExtension = (dataType: string): NonNullable<QuestionnaireIte
 const createDisabledDisplayExtension = (display: string): NonNullable<QuestionnaireItem['extension']>[number] => ({
   url: 'https://fhir.zapehr.com/r4/StructureDefinitions/disabled-display',
   valueString: display,
+});
+
+const createHideControlLabelExtension = (): NonNullable<QuestionnaireItem['extension']>[number] => ({
+  url: 'https://fhir.zapehr.com/r4/StructureDefinitions/hide-control-label',
+  valueBoolean: true,
 });
 
 const createFillFromWhenDisabledExtension = (
@@ -161,7 +156,7 @@ const createCategoryTagExtension = (categoryTag: string): NonNullable<Questionna
   valueString: categoryTag,
 });
 
-const createAnswerDisplayFilterExtension = (
+export const createAnswerDisplayFilterExtension = (
   conditions: { question: string; operator: string; answer: string }[],
   includeValues: string[]
 ): NonNullable<QuestionnaireItem['extension']>[number] => {
@@ -601,6 +596,10 @@ const convertFormFieldToQuestionnaireItem = (
     extensions.push(createCategoryTagExtension(field.categoryTag));
   }
 
+  if (field.hideControlLabel) {
+    extensions.push(createHideControlLabelExtension());
+  }
+
   // Add enableWhen from triggers
   if (field.triggers && field.triggers.length > 0) {
     const enableTriggers = field.triggers.filter((t) => t.effect.includes('enable'));
@@ -941,7 +940,7 @@ export const buildReasonForVisitFromConfig = (
   return {
     reasonForVisit: {
       key: 'reason-for-visit',
-      label: 'Reason for visit',
+      label: "Reason for today's visit",
       type: 'choice',
       options,
       answerDisplayFilters: displayFilters,

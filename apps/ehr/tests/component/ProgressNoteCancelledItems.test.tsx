@@ -1,13 +1,16 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
-import { ExtendedMedicationDataForResponse, GetChartDataResponse, ProcedureDTO } from 'utils';
+import { NOTE_TYPE, NoteDTO, ProcedureDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
+import { ExtendedMedicationDataForResponse } from 'utils/lib/types/api/medication-administration.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProgressNoteDetails } from '../../src/features/visits/in-person/components/progress-note/ProgressNoteDetails';
+import { emptyVisitNote } from './helpers/emptyVisitNote';
 
 // Mock all the hooks and dependencies
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
   useAppointmentData: vi.fn(),
-  useChartData: vi.fn(),
 }));
 
 vi.mock('../../src/features/visits/shared/hooks/useOystehrAPIClient', () => ({
@@ -30,8 +33,8 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-vi.mock('../../src/features/visits/shared/hooks/useChartFields', () => ({
-  useChartFields: vi.fn(),
+vi.mock('../../src/features/visits/shared/hooks/useVisitNote', () => ({
+  useVisitNote: vi.fn(),
 }));
 
 vi.mock('../../src/features/visits/in-person/hooks/useMedicationOperations', () => ({
@@ -44,6 +47,16 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
 
 vi.mock('../../src/features/visits/shared/hooks/usePatientInstructionsVisibility', () => ({
   usePatientInstructionsVisibility: vi.fn(),
+}));
+
+// The vitals summary is now always rendered on the note and fetches via react-query.
+vi.mock('../../src/features/visits/shared/components/vitals/hooks/useGetVitals', () => ({
+  useGetVitals: () => ({ data: undefined }),
+}));
+
+// The nursing orders summary fetches through the zambda API client.
+vi.mock('../../src/features/nursing-orders/components/orders/useNursingOrders', () => ({
+  useGetNursingOrders: () => ({ nursingOrders: [], loading: false, error: null, fetchNursingOrders: vi.fn() }),
 }));
 
 // Mock components to avoid complex rendering
@@ -115,19 +128,30 @@ import { useGetImmunizationOrders } from '../../src/features/visits/in-person/ho
 import { useMedicationAPI } from '../../src/features/visits/in-person/hooks/useMedicationOperations';
 import { PatientInstructionsContainer } from '../../src/features/visits/shared/components/review-tab/components/PatientInstructionsContainer';
 import { ProceduresContainer } from '../../src/features/visits/shared/components/review-tab/components/ProceduresContainer';
-import { useChartFields } from '../../src/features/visits/shared/hooks/useChartFields';
 import { useOystehrAPIClient } from '../../src/features/visits/shared/hooks/useOystehrAPIClient';
 import { usePatientInstructionsVisibility } from '../../src/features/visits/shared/hooks/usePatientInstructionsVisibility';
-import {
-  useAppointmentData,
-  useChartData,
-} from '../../src/features/visits/shared/stores/appointment/appointment.store';
+import { useVisitNote } from '../../src/features/visits/shared/hooks/useVisitNote';
+import { useAppointmentData } from '../../src/features/visits/shared/stores/appointment/appointment.store';
 import { useSignAppointmentMutation } from '../../src/features/visits/shared/stores/tracking-board/tracking-board.queries';
 import useEvolveUser from '../../src/hooks/useEvolveUser';
 
 const mockUseAppointmentData = vi.mocked(useAppointmentData);
-const mockUseChartData = vi.mocked(useChartData);
-const mockUseChartFields = vi.mocked(useChartFields);
+const mockUseVisitNote = vi.mocked(useVisitNote);
+
+/** The visit note for a chart with the given procedures (the note reads them from the assessment section). */
+const noteResult = (chartData: Partial<GetChartDataResponse>): ReturnType<typeof useVisitNote> =>
+  ({
+    data: emptyVisitNote({
+      patientId: chartData.patientId ?? 'patient123',
+      assessment: { diagnosis: [], cptCodes: [], procedures: chartData.procedures ?? [] },
+    }),
+    isLoading: false,
+    isFetching: false,
+    isFetched: true,
+    error: null,
+    refetch: vi.fn(),
+    encounterId: 'enc1',
+  }) as unknown as ReturnType<typeof useVisitNote>;
 const mockUseMedicationAPI = vi.mocked(useMedicationAPI);
 const mockUseGetImmunizationOrders = vi.mocked(useGetImmunizationOrders);
 const mockUseOystehrAPIClient = vi.mocked(useOystehrAPIClient);
@@ -149,16 +173,7 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
       appointmentSetState: vi.fn(),
     } as any);
 
-    mockUseChartData.mockReturnValue({
-      chartData: {},
-      isChartDataLoading: false,
-      refetch: vi.fn(),
-    } as any);
-
-    mockUseChartFields.mockReturnValue({
-      data: {},
-      isLoading: false,
-    } as any);
+    mockUseVisitNote.mockReturnValue(noteResult({}));
 
     mockUseMedicationAPI.mockReturnValue({
       medications: [],
@@ -203,10 +218,14 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
   });
 
   const renderComponent = (): ReturnType<typeof render> => {
+    // The always-rendered vitals summary fetches via react-query.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
-      <BrowserRouter>
-        <ProgressNoteDetails />
-      </BrowserRouter>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <ProgressNoteDetails />
+        </BrowserRouter>
+      </QueryClientProvider>
     );
   };
 
@@ -291,22 +310,7 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
       patientId: 'patient123',
     };
 
-    mockUseChartData.mockReturnValue({
-      chartData: chartData as GetChartDataResponse,
-      isChartDataLoading: false,
-      refetch: vi.fn(),
-      isLoading: false,
-      isFetching: false,
-      isPending: false,
-      error: null,
-      queryKey: [],
-      isFetched: true,
-      setPartialChartData: vi.fn(),
-      updateObservation: vi.fn(),
-      chartDataSetState: vi.fn(),
-      chartDataRefetch: vi.fn(),
-      chartDataError: null,
-    });
+    mockUseVisitNote.mockReturnValue(noteResult(chartData));
 
     mockProceduresContainer.mockReturnValue(<div data-testid="procedures-container">Procedures: 2</div>);
 
@@ -327,22 +331,7 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
       patientId: 'patient123',
     };
 
-    mockUseChartData.mockReturnValue({
-      chartData: chartData as GetChartDataResponse,
-      isChartDataLoading: false,
-      refetch: vi.fn(),
-      isLoading: false,
-      isFetching: false,
-      isPending: false,
-      error: null,
-      queryKey: [],
-      isFetched: true,
-      setPartialChartData: vi.fn(),
-      updateObservation: vi.fn(),
-      chartDataSetState: vi.fn(),
-      chartDataRefetch: vi.fn(),
-      chartDataError: null,
-    });
+    mockUseVisitNote.mockReturnValue(noteResult(chartData));
 
     renderComponent();
 
@@ -364,22 +353,7 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
       patientId: 'patient123',
     };
 
-    mockUseChartData.mockReturnValue({
-      chartData: chartData as GetChartDataResponse,
-      isChartDataLoading: false,
-      refetch: vi.fn(),
-      isLoading: false,
-      isFetching: false,
-      isPending: false,
-      error: null,
-      queryKey: [],
-      isFetched: true,
-      setPartialChartData: vi.fn(),
-      updateObservation: vi.fn(),
-      chartDataSetState: vi.fn(),
-      chartDataRefetch: vi.fn(),
-      chartDataError: null,
-    });
+    mockUseVisitNote.mockReturnValue(noteResult(chartData));
 
     mockProceduresContainer.mockReturnValue(<div data-testid="procedures-container">Procedures: 1</div>);
 
@@ -394,22 +368,7 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
       patientId: 'patient123',
     };
 
-    mockUseChartData.mockReturnValue({
-      chartData: chartData as GetChartDataResponse,
-      isChartDataLoading: false,
-      refetch: vi.fn(),
-      isLoading: false,
-      isFetching: false,
-      isPending: false,
-      error: null,
-      queryKey: [],
-      isFetched: true,
-      setPartialChartData: vi.fn(),
-      updateObservation: vi.fn(),
-      chartDataSetState: vi.fn(),
-      chartDataRefetch: vi.fn(),
-      chartDataError: null,
-    });
+    mockUseVisitNote.mockReturnValue(noteResult(chartData));
 
     renderComponent();
 
@@ -422,26 +381,51 @@ describe('ProgressNoteDetails - Deleted Items Backend Filtering Tests', () => {
       patientId: 'patient123',
     };
 
-    mockUseChartData.mockReturnValue({
-      chartData: chartData as GetChartDataResponse,
-      isChartDataLoading: false,
-      refetch: vi.fn(),
-      isLoading: false,
-      isFetching: false,
-      isPending: false,
-      error: null,
-      queryKey: [],
-      isFetched: true,
-      setPartialChartData: vi.fn(),
-      updateObservation: vi.fn(),
-      chartDataSetState: vi.fn(),
-      chartDataRefetch: vi.fn(),
-      chartDataError: null,
-    });
+    mockUseVisitNote.mockReturnValue(noteResult(chartData));
 
     renderComponent();
 
     // When procedures is undefined, container should not render
     expect(mockProceduresContainer).not.toHaveBeenCalled();
+  });
+
+  describe('notes', () => {
+    const note = (type: NOTE_TYPE, encounterId: string, resourceId: string): NoteDTO => ({
+      type,
+      resourceId,
+      encounterId,
+      patientId: 'patient123',
+      text: `${type} note ${resourceId}`,
+      authorId: 'prov1',
+      authorName: 'Dr. Smith',
+    });
+
+    it("shows only this visit's notes, not the ones from the patient's earlier visits", () => {
+      // The visit note reads the history-style note types across all of the patient's encounters.
+      mockUseVisitNote.mockReturnValue({
+        ...noteResult({}),
+        data: emptyVisitNote({
+          notes: {
+            notes: [
+              note(NOTE_TYPE.ALLERGY, 'enc1', 'allergy-this-visit'),
+              note(NOTE_TYPE.ALLERGY, 'enc-previous', 'allergy-previous-visit'),
+              note(NOTE_TYPE.HOSPITALIZATION, 'enc-previous', 'hospitalization-previous-visit'),
+              note(NOTE_TYPE.INTAKE_MEDICATION, 'enc1', 'medication-this-visit'),
+              note(NOTE_TYPE.INTAKE_MEDICATION, 'enc1', 'medication-this-visit-2'),
+              note(NOTE_TYPE.INTAKE_MEDICATION, 'enc-previous', 'medication-previous-visit'),
+              note(NOTE_TYPE.MEDICATION, 'enc-previous', 'in-house-medication-previous-visit'),
+            ],
+          },
+        }),
+      });
+
+      renderComponent();
+
+      expect(screen.getByTestId('allergies-container')).toHaveTextContent('Allergies: 1');
+      expect(screen.getByTestId('medications-container')).toHaveTextContent('Medications: 2');
+      expect(screen.getByTestId('hospitalization-container')).toHaveTextContent('No hospitalization');
+      // An earlier visit's in-house medication note alone does not bring the section back.
+      expect(screen.queryByTestId('inhouse-medications-container')).not.toBeInTheDocument();
+    });
   });
 });

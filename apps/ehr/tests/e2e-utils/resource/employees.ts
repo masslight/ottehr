@@ -2,22 +2,17 @@
 import { randomUUID } from 'node:crypto';
 import Oystehr, { UserInviteParams } from '@oystehr/sdk';
 import { Practitioner } from 'fhir/r4b';
+import { PROVIDER_TYPE_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { allLicensesForPractitioner } from 'utils/lib/fhir/helpers';
+import { getFirstName, getLastName, getMiddleName, getNPIIdentifier } from 'utils/lib/fhir/patient';
 import {
-  allLicensesForPractitioner,
-  createFetchClientWithOystehrAuth,
-  getFirstName,
-  getLastName,
-  getMiddleName,
-  getPractitionerNPIIdentifier,
   getSuffixFromProviderTypeExtension,
-  isProviderTypeCode,
   makeProviderTypeExtension,
   makeQualificationForPractitioner,
-  PractitionerLicense,
-  PROVIDER_TYPE_EXTENSION_URL,
-  ProviderTypeCode,
-  RoleType,
-} from 'utils';
+} from 'utils/lib/fhir/practitioners';
+import { createFetchClientWithOystehrAuth, isProviderTypeCode } from 'utils/lib/helpers/helpers';
+import { PractitionerLicense, ProviderTypeCode } from 'utils/lib/types/api/practitioner.types';
+import { RoleType } from 'utils/lib/types/api/user.types';
 
 export interface TestEmployeeInviteParams {
   userName?: string;
@@ -62,7 +57,7 @@ export const testEmployeeGivenNamePattern = 'employeeTestE2E';
 export const TEST_EMPLOYEE_1: TestEmployeeInviteParams = {
   givenName: `${testEmployeeGivenNamePattern}1`,
   middleName: 'middle',
-  telecomPhone: '0734324300',
+  telecomPhone: '2734324300',
   npi: '1111111111',
   providerType: 'other',
   providerTypeText: 'credentials',
@@ -88,7 +83,7 @@ export const TEST_EMPLOYEE_1: TestEmployeeInviteParams = {
 export const TEST_EMPLOYEE_1_UPDATED_INFO: TestEmployeeInviteParams = {
   givenName: `new ${testEmployeeGivenNamePattern}`,
   middleName: 'new middle',
-  telecomPhone: '0734324301',
+  telecomPhone: '2734324301',
   providerType: 'other',
   providerTypeText: 'new credentials',
   npi: '2222222222',
@@ -121,7 +116,7 @@ export const TEST_EMPLOYEE_1_UPDATED_INFO: TestEmployeeInviteParams = {
 export const TEST_EMPLOYEE_2: TestEmployeeInviteParams = {
   givenName: `${testEmployeeGivenNamePattern}2`,
   middleName: 'middle2',
-  telecomPhone: '0734324300',
+  telecomPhone: '2734324300',
   npi: '1111111111',
   providerType: 'other',
   providerTypeText: 'credentials',
@@ -233,7 +228,7 @@ async function parseTestUser(user: UserResponse, oystehr: Oystehr): Promise<Test
   }
 
   const phone = practitioner.telecom?.find((telecom) => telecom.system === 'sms')?.value;
-  const npi = getPractitionerNPIIdentifier(practitioner)?.value;
+  const npi = getNPIIdentifier(practitioner)?.value;
   const qualification = allLicensesForPractitioner(practitioner);
 
   const providerTypeExtension = practitioner.extension?.find((e) => e.url === PROVIDER_TYPE_EXTENSION_URL);

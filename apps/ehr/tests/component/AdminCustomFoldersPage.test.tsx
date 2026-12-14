@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { FOLDERS_CONFIG } from 'utils';
+import { FOLDERS_CONFIG } from 'utils/lib/fhir/constants';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Pick three protected display names guaranteed to land on the first paginated page
@@ -52,6 +52,7 @@ vi.mock('notistack', async () => {
 });
 
 import { List } from 'fhir/r4b';
+import { AdminHeaderSlotProvider } from '../../src/features/admin/AdminPageHeader';
 import AdminCustomFoldersPage from '../../src/pages/AdminCustomFoldersPage';
 
 // ---------------------------------------------------------------------------
@@ -62,9 +63,12 @@ const createWrapper = () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
+  // The "Add Folder" CTA portals into the admin header slot; provide a target so it renders.
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>{children}</MemoryRouter>
+      <MemoryRouter>
+        <AdminHeaderSlotProvider value={document.body}>{children}</AdminHeaderSlotProvider>
+      </MemoryRouter>
     </QueryClientProvider>
   );
 };
@@ -131,7 +135,7 @@ describe('AdminCustomFoldersPage', () => {
     render(<AdminCustomFoldersPage />, { wrapper: createWrapper() });
 
     await user.click(screen.getByRole('button', { name: /add folder/i }));
-    expect(screen.getByText('Create New Folder')).toBeInTheDocument();
+    expect(screen.getByText('Create new folder')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Folder Name/i), 'New Folder');
     await user.click(screen.getByRole('button', { name: 'Create' }));
@@ -154,7 +158,7 @@ describe('AdminCustomFoldersPage', () => {
     await waitFor(() => expect(screen.getByText('Foo')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: /rename/i }));
 
-    expect(screen.getByText('Rename Folder')).toBeInTheDocument();
+    expect(screen.getByText('Rename folder')).toBeInTheDocument();
     const input = screen.getByLabelText(/Folder Name/i) as HTMLInputElement;
     expect(input.value).toBe('Foo');
 
@@ -180,10 +184,10 @@ describe('AdminCustomFoldersPage', () => {
     await waitFor(() => expect(screen.getByText('Foo')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: /delete/i }));
 
-    expect(screen.getByText('Delete Folder')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete folder' })).toBeInTheDocument();
     expect(screen.getByText(/folder will remain for the patients who have docs in it/i)).toBeInTheDocument();
 
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete Folder' }));
 
     await waitFor(() =>
       expect(mockDeleteCustomFolder).toHaveBeenCalledWith(expect.anything(), { internalName: 'custom-folder-foo' })

@@ -2,7 +2,11 @@ import { BrowserContext, expect, Locator, Page, test } from '@playwright/test';
 import { DateTime } from 'luxon';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { HospitalizationOptions } from 'src/features/visits/in-person/components/hospitalization/hospitalizationOptions';
-import { clickAndWaitForChartDataDeletion, waitForChartDataDeletion, waitForSaveChartDataResponse } from 'test-utils';
+import {
+  clickAndWaitForChartDataDeletion,
+  waitForChartDataDeletion,
+  waitForSaveChartDataResponse,
+} from 'test-utils/lib/e2e/response-utils';
 import { HospitalizationPage } from 'tests/e2e/page/HospitalizationPage';
 import { InPersonAssessmentPage } from 'tests/e2e/page/in-person/InPersonAssessmentPage';
 import { expectExamPage } from 'tests/e2e/page/in-person/InPersonExamsPage';
@@ -20,6 +24,7 @@ import { VitalsPage } from 'tests/e2e/page/VitalsPage';
 import {
   captureAllCheckboxStates,
   ComponentTestResult,
+  normalFindingCheckboxes,
   testCheckboxComponent,
   testDropdownComponent,
   testFormComponent,
@@ -27,7 +32,11 @@ import {
   testTextComponent,
   waitForFieldSave,
 } from 'tests/e2e-utils/helpers/exam-tab.test-helpers';
-import { getFirstName, getLastName, MDM_FIELD_DEFAULT_TEXT, PROVIDER_CONFIG } from 'utils';
+import { getFirstName, getLastName } from 'utils/lib/fhir/patient';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { PROVIDER_CONFIG } from 'utils/lib/ottehr-config/provider';
+import { ProgressNoteConfig } from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
+import { DEFAULT_PROGRESS_NOTE_CONFIG } from 'utils/lib/utils/progress-note-config';
 import { ResourceHandler } from '../../../e2e-utils/resource-handler';
 import { AllergiesPage, expectAllergiesPage } from '../../page/in-person/AllergiesPage';
 
@@ -38,6 +47,9 @@ const ALLERGY = 'Aspirin';
 const MEDICAL_CONDITION = 'Paratyphoid fever A';
 
 let SURGERY: string;
+let mdmDefaultText = DEFAULT_PROGRESS_NOTE_CONFIG.medicalDecisionDefaultText;
+let mdmRequired = DEFAULT_PROGRESS_NOTE_CONFIG.mdmRequired;
+let vitalsHeaderUnitSystem = DEFAULT_PROGRESS_NOTE_CONFIG.vitalsHeaderUnitSystem;
 
 const DIAGNOSIS_CODE = 'J45.901';
 const DIAGNOSIS_NAME = 'injury';
@@ -56,8 +68,12 @@ const HEARTBEAT_BPM = '75';
 const RESPIRATION_RATE = '16';
 const BLOOD_PRESSURE_SYSTOLIC = '120';
 const BLOOD_PRESSURE_DIASTOLIC = '80';
+const BLOOD_PRESSURE_SYSTOLIC_INVALID = '110';
+const BLOOD_PRESSURE_DIASTOLIC_INVALID = '115';
+const INVALID_BLOOD_PRESSURE_MESSAGE = /Diastolic value cannot be greater than or equal to Systolic value/;
 const OXYGEN_SAT = '98';
 const WEIGHT_KG = '70';
+const WEIGHT_LBS = '154.3';
 const HEIGHT_CM = '175';
 const VISION_LEFT = '2.5';
 const VISION_RIGHT = '3.1';
@@ -103,8 +119,20 @@ test.describe('In-Person Visit Chart Data', async () => {
   let context: BrowserContext;
 
   test.beforeAll(async ({ browser }) => {
-    await resourceHandler.setResources();
+    // Chart data only; nothing here reads a paperwork-derived field, and submitting paperwork
+    // costs ~12s of sequential patches and polling per appointment.
+    await resourceHandler.setResources({ skipPaperwork: true });
     await resourceHandler.waitTillAppointmentPreprocessed(resourceHandler.appointment.id!);
+
+    const oystehr = await ResourceHandler.getOystehr();
+    const progressNoteConfig = chooseJson<ProgressNoteConfig>(
+      await oystehr.zambda.execute({ id: 'get-progress-note-config' })
+    );
+    mdmDefaultText =
+      progressNoteConfig?.medicalDecisionDefaultText ?? DEFAULT_PROGRESS_NOTE_CONFIG.medicalDecisionDefaultText;
+    mdmRequired = progressNoteConfig?.mdmRequired ?? DEFAULT_PROGRESS_NOTE_CONFIG.mdmRequired;
+    vitalsHeaderUnitSystem =
+      progressNoteConfig?.vitalsHeaderUnitSystem ?? DEFAULT_PROGRESS_NOTE_CONFIG.vitalsHeaderUnitSystem;
 
     context = await browser.newContext();
     page = await context.newPage();
@@ -198,6 +226,11 @@ test.describe('In-Person Visit Chart Data', async () => {
           await vitalsPage.addRespirationRateObservation(RESPIRATION_RATE);
         });
         await test.step('VIT-1.4 Add blood pressure observation', async () => {
+          await vitalsPage.expectInvalidBloodPressureError(
+            BLOOD_PRESSURE_SYSTOLIC_INVALID,
+            BLOOD_PRESSURE_DIASTOLIC_INVALID,
+            INVALID_BLOOD_PRESSURE_MESSAGE
+          );
           await vitalsPage.addBloodPressureObservation(BLOOD_PRESSURE_SYSTOLIC, BLOOD_PRESSURE_DIASTOLIC);
         });
         await test.step('VIT-1.5 Add oxygen saturation observation', async () => {
@@ -205,7 +238,9 @@ test.describe('In-Person Visit Chart Data', async () => {
         });
         await test.step('VIT-1.6 Add weight observation', async () => {
           await vitalsPage.addWeightObservation(WEIGHT_KG);
-          await new InPersonHeader(page).verifyWeight(WEIGHT_KG);
+          await new InPersonHeader(page).verifyWeight(
+            vitalsHeaderUnitSystem === 'imperial' ? `${WEIGHT_LBS}lbs` : `${WEIGHT_KG}kg`
+          );
         });
         await test.step('VIT-1.7 Add weight observation with Patient Refused', async () => {
           await vitalsPage.addWeightObservationPatientRefused();
@@ -233,14 +268,14 @@ test.describe('In-Person Visit Chart Data', async () => {
         await test.step('VIT-1.14 Verify abnormal vital Dialog', async () => {
           await page.getByTestId(dataTestIds.sideMenu.sideMenuItem('allergies')).click();
           const abnormalVitalDialog = await expectDialog(page);
-          await abnormalVitalDialog.verifyTitle('Critical & Abnormal Vital Values');
+          await abnormalVitalDialog.verifyTitle('Critical & abnormal vital values');
           await abnormalVitalDialog.verifyModalContent(
             'You have entered critical and/or abnormal value(s). Please verify:'
           );
           await abnormalVitalDialog.verifyModalContent('Temp (C)');
           await abnormalVitalDialog.verifyModalContent(TEMPERATURE_ABNORMAL_C);
           await abnormalVitalDialog.verifyAlertIconVisible();
-          await abnormalVitalDialog.clickCancelButton(); // clickCancelButton() is used because it corresponds to 'Continue' button in UI.
+          await abnormalVitalDialog.clickProceedButton(); // 'Continue' is the dialog's primary button ('Back' is its dismiss button).
           await expectAllergiesPage(page);
         });
       });
@@ -519,7 +554,7 @@ test.describe('In-Person Visit Chart Data', async () => {
       await assessmentPage.expectDiagnosisDropdown();
       await expect(page.getByTestId(dataTestIds.diagnosisContainer.primaryDiagnosis)).not.toBeVisible();
       await expect(page.getByTestId(dataTestIds.diagnosisContainer.secondaryDiagnosis)).not.toBeVisible();
-      await assessmentPage.expectMdmField({ text: MDM_FIELD_DEFAULT_TEXT });
+      await assessmentPage.expectMdmField({ text: mdmDefaultText });
     });
 
     test('Remove MDM and check missing required fields on review and sign page', async () => {
@@ -527,13 +562,33 @@ test.describe('In-Person Visit Chart Data', async () => {
       await assessmentPage.fillMdmField('');
       await mdmDeleted;
 
+      // MDM is stored as a ClinicalImpression and read back through an eventually-consistent FHIR
+      // search. The delete request has returned, but the chart read can still surface the old value
+      // for a short window. The Review & Sign page does a single chart-fields fetch with no retry,
+      // so navigating too early reads the stale MDM and the "Medical decision making" missing-field
+      // link never renders. Wait until the deletion is actually reflected by reloading the
+      // assessment page until the MDM field reads back empty (i.e. the chart read is consistent).
+      await expect(async () => {
+        await page.reload();
+        const mdmTextarea = page
+          .getByTestId(dataTestIds.assessmentCard.medicalDecisionField)
+          .locator('textarea:visible')
+          .first();
+        await expect(mdmTextarea).toBeVisible({ timeout: 10000 });
+        await expect(mdmTextarea).toHaveValue('', { timeout: 10000 });
+      }).toPass({ timeout: 60000, intervals: [2000, 3000, 5000, 10000] });
+
       await sideMenu.clickReviewAndSign();
       await progressNotePage.expectLoaded();
       await progressNotePage.verifyReviewAndSignButtonDisabled();
       await test.step('Verify missing card is visible and has all required missing fields', async () => {
         await expect(page.getByTestId(dataTestIds.progressNotePage.missingCard)).toBeVisible();
         await expect(page.getByTestId(dataTestIds.progressNotePage.emCodeLink)).toBeVisible();
-        await expect(page.getByTestId(dataTestIds.progressNotePage.medicalDecisionLink)).toBeVisible();
+        if (mdmRequired) {
+          await expect(page.getByTestId(dataTestIds.progressNotePage.medicalDecisionLink)).toBeVisible();
+        } else {
+          await expect(page.getByTestId(dataTestIds.progressNotePage.medicalDecisionLink)).not.toBeVisible();
+        }
         await expect(page.getByTestId(dataTestIds.progressNotePage.primaryDiagnosisLink)).toBeVisible();
         await expect(page.getByTestId(dataTestIds.progressNotePage.hpiLink)).toBeVisible();
       });
@@ -881,7 +936,7 @@ test.describe('In-Person Visit Chart Data', async () => {
           preReloadAbnormalStates.push(await abnormalCheckboxes.nth(i).isChecked());
         }
 
-        const normalCheckboxes = normalCell.getByRole('checkbox');
+        const normalCheckboxes = normalFindingCheckboxes(normalCell);
         const normalCount = await normalCheckboxes.count();
         for (let i = 0; i < normalCount; i++) {
           preReloadNormalStates.push(await normalCheckboxes.nth(i).isChecked());
@@ -906,7 +961,7 @@ test.describe('In-Person Visit Chart Data', async () => {
         const normalCell = row.getByRole('cell').nth(1);
 
         const abnormalCheckboxes = abnormalCell.getByRole('checkbox');
-        const normalCheckboxes = normalCell.getByRole('checkbox');
+        const normalCheckboxes = normalFindingCheckboxes(normalCell);
 
         // Verify ALL abnormal checkboxes match expected states IN THE TESTED ROW
         const abnormalCount = await abnormalCheckboxes.count();

@@ -1,15 +1,17 @@
-import { expect, Page } from '@playwright/test';
+import { expect, Locator, Page } from '@playwright/test';
+import { DateTime } from 'luxon';
 import { dataTestIds } from 'src/helpers/data-test-ids';
 import {
-  BookingConfig,
-  chooseJson,
-  CreateAppointmentResponse,
   getReasonForVisitOptionsForServiceCategory,
   getServiceCategoryCodings,
   prepopulateBookingForm,
-  selectBookingQuestionnaire,
-  VALUE_SETS,
-} from 'utils';
+  serviceCategorySupportsContext,
+} from 'utils/lib/config-helpers/booking';
+import { chooseJson } from 'utils/lib/helpers/oystehrApi';
+import { BookingConfig, selectBookingQuestionnaire } from 'utils/lib/ottehr-config/booking';
+import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
+import { CreateAppointmentResponse } from 'utils/lib/types/api/prebook-create-appointment/prebook-create-appointment.types';
+import { logVerbose } from '../logging';
 import {
   collectValidationErrors,
   fillChoiceDropdown,
@@ -53,7 +55,7 @@ export class BookingFlowHelpers {
    * Get a valid value from a config-defined value set
    * Returns the first value from the appropriate value set
    */
-  static getValidValueFromConfig(fieldKey: string, serviceCategory?: string): string | undefined {
+  static getValidValueFromConfig(fieldKey: string, serviceCategory?: string, serviceMode?: string): string | undefined {
     switch (fieldKey) {
       case 'patient-birth-sex':
         return VALUE_SETS.birthSexOptions[0].value; // 'Male'
@@ -63,7 +65,7 @@ export class BookingFlowHelpers {
       case 'reason-for-visit-om':
       case 'reason-for-visit-wc':
         if (serviceCategory) {
-          const options = getReasonForVisitOptionsForServiceCategory(serviceCategory);
+          const options = getReasonForVisitOptionsForServiceCategory(serviceCategory, serviceMode);
           return options[0]?.value;
         }
         // Default to first available category if no category specified
@@ -122,7 +124,10 @@ export class BookingFlowHelpers {
       },
       // No patient = new patient flow, so triggered fields with PatientDoesntExistTrigger should be enabled
     });
-    console.log('Prepopulated form items:', JSON.stringify(prepopulatedItems, null, 2));
+    // Pretty-printing this whole response was the single largest contributor to the intake job log:
+    // one dump per test, a few hundred lines each. The count is what the flow actually depends on.
+    console.log(`Prepopulated form items: ${prepopulatedItems.length} section(s)`);
+    logVerbose(JSON.stringify(prepopulatedItems, null, 2));
 
     // Extract logical field values from prepopulated items for trigger evaluation
     const logicalFieldValues = new Map<string, any>();
@@ -154,6 +159,12 @@ export class BookingFlowHelpers {
             return targetValue === trigger.answerString;
           } else if (trigger.answerBoolean !== undefined) {
             return targetValue === trigger.answerBoolean;
+          }
+        } else if (trigger.operator === '!=') {
+          if (trigger.answerString !== undefined) {
+            return targetValue !== trigger.answerString;
+          } else if (trigger.answerBoolean !== undefined) {
+            return targetValue !== trigger.answerBoolean;
           }
         }
         return false;
@@ -247,9 +258,15 @@ export class BookingFlowHelpers {
   ): Promise<void> {
     const categories = config.serviceCategories;
 
-    // Filter categories to those available for this flow's mode and visit type
+    // Filter categories to those available for this flow's mode and visit type.
+    // Preserve the prior "no filter when mode is unknown" branch — some callers
+    // intentionally skip the mode check. Tag entries with source so the shared
+    // helper treats untagged BOOKING_CONFIG fixtures as supports-all rather
+    // than silently filtering them out.
     const availableCategories = serviceMode
-      ? categories.filter((sc) => sc.serviceModes.includes(serviceMode) && sc.visitTypes.includes(visitType))
+      ? categories.filter((sc) =>
+          serviceCategorySupportsContext({ ...sc, source: 'booking-config' }, serviceMode, visitType)
+        )
       : categories;
 
     // Skip if only one or no categories available for this flow
@@ -604,6 +621,7 @@ export class BookingFlowHelpers {
    */
   static async selectFirstAvailableTimeSlot(
     page: Page,
+    locationTimezone: string,
     minMinutesInFuture = 30,
     options: { skipFirstN?: number } = {}
   ): Promise<void> {
@@ -613,7 +631,9 @@ export class BookingFlowHelpers {
     await page.getByText('First available time').waitFor({ state: 'visible', timeout: 20000 });
 
     // Find and click a suitable time slot
-    const { timeText } = await this.findAndClickSuitableTimeSlot(page, minMinutesInFuture, { skipFirstN });
+    const { timeText } = await this.findAndClickSuitableTimeSlot(page, locationTimezone, minMinutesInFuture, {
+      skipFirstN,
+    });
     console.log(`Selected time slot: ${timeText}`);
 
     // After clicking a time, a "Select" button appears - click it to confirm
@@ -628,7 +648,14 @@ export class BookingFlowHelpers {
    * Find and click a time slot that is at least `minMinutesInFuture` minutes from now.
    * This is a shared utility used by both initial booking and modification flows.
    *
+   * `locationTimezone` is required — slot buttons render their text in the Location's
+   * timezone, so parsing them in the runner's system zone would silently misread the
+   * displayed clock (e.g., on a UTC CI runner, "7:45 PM" from an EDT Location would
+   * be parsed as 7:45 PM UTC = 3:45 PM EDT, off by 4 hours). Callers must pass the
+   * fixture's actual timezone — there is no safe default.
+   *
    * @param page - Playwright page
+   * @param locationTimezone - IANA TZ name of the fixture Location (e.g., 'America/New_York')
    * @param minMinutesInFuture - Minimum minutes in the future the slot should be (used for initial booking)
    * @param options - Additional options
    * @param options.skipFirstN - Number of initial slots to skip (useful for modification flows
@@ -637,28 +664,95 @@ export class BookingFlowHelpers {
    */
   static async findAndClickSuitableTimeSlot(
     page: Page,
+    locationTimezone: string,
     minMinutesInFuture = 30,
     options: { skipFirstN?: number } = {}
   ): Promise<{ timeText: string }> {
     const { skipFirstN = 0 } = options;
 
+    // Anchor "now" and the minimum-acceptable threshold in the Location's TZ so
+    // the comparisons below match the wall-clock the buttons are rendering in.
+    const now = DateTime.now().setZone(locationTimezone);
+    const minAcceptableTime = now.plus({ minutes: minMinutesInFuture });
+    console.log(
+      `Looking for time slot at least ${minMinutesInFuture} minutes from now (after ${minAcceptableTime.toFormat(
+        'h:mm a'
+      )} in ${locationTimezone})`
+    );
+
+    let { selected, slotTexts } = await this.findSuitableTimeButton(
+      page,
+      now,
+      minAcceptableTime,
+      locationTimezone,
+      skipFirstN
+    );
+    const allSlotTexts = [...slotTexts];
+
+    // Late in the day the first tab holds only today's last few slots; the next available day is on
+    // the second tab, which is "Other dates" when there is no next available day.
+    const nextDayTab = page.locator('#appointment-picker-tab-1');
+    if (!selected && (await nextDayTab.isVisible()) && (await nextDayTab.textContent())?.trim() !== 'Other dates') {
+      console.log('No suitable slot on the first day; switching to the next available day');
+      await nextDayTab.click();
+      await page.locator('#appointment-picker-tabpanel-1 button.time-button').first().waitFor({ timeout: 20000 });
+      ({ selected, slotTexts } = await this.findSuitableTimeButton(
+        page,
+        now.plus({ days: 1 }).startOf('day'),
+        minAcceptableTime,
+        locationTimezone,
+        skipFirstN
+      ));
+      allSlotTexts.push(...slotTexts);
+    }
+
+    if (allSlotTexts.length === 0) {
+      throw new Error('No time slots available');
+    }
+
+    // No silent fallback. If parsing produced no match, the helper itself is
+    // wrong (bad TZ, schema change in slot text) and the test should fail loud
+    // rather than mask the bug by clicking a positional guess.
+    if (!selected) {
+      throw new Error(
+        `No time slot found at least ${minMinutesInFuture} minutes in the future (TZ=${locationTimezone}). ` +
+          `Available slots: [${allSlotTexts.join(', ')}]. Either no slot qualifies, the displayed time format ` +
+          `changed, or the locationTimezone passed in is wrong.`
+      );
+    }
+
+    const selectedTimeText = selected.timeText;
+    console.log(`Clicking time slot: ${selectedTimeText}`);
+    await selected.button.click();
+
+    return { timeText: selectedTimeText };
+  }
+
+  /**
+   * Scan the time buttons of the visible day tab for the first one at or after `minAcceptableTime`.
+   * `referenceDate` is the moment the tab's times are read relative to: now for the first tab,
+   * the start of the next day for the second.
+   */
+  private static async findSuitableTimeButton(
+    page: Page,
+    referenceDate: DateTime,
+    minAcceptableTime: DateTime,
+    locationTimezone: string,
+    skipFirstN: number
+  ): Promise<{ selected?: { button: Locator; timeText: string }; slotTexts: string[] }> {
     // Find all time slot buttons using the CSS class assigned in SelectSlot.tsx
     // This is more reliable than regex matching on accessible name
     const timeButtons = page.locator('button.time-button');
     const buttonCount = await timeButtons.count();
     console.log(`Found ${buttonCount} time slot buttons`);
 
-    if (buttonCount === 0) {
-      throw new Error('No time slots available');
-    }
-
-    // Log all available slot times for debugging
-    const allSlotTexts: string[] = [];
+    const slotTexts: string[] = [];
     for (let i = 0; i < buttonCount; i++) {
       const text = await timeButtons.nth(i).textContent();
-      allSlotTexts.push(text || 'unknown');
+      slotTexts.push(text || 'unknown');
     }
-    console.log(`Available slots: ${allSlotTexts.join(', ')}`);
+    console.log(`Available slots: ${slotTexts.join(', ')}`);
+    if (buttonCount === 0) return { slotTexts };
 
     // Determine starting index (skip first N slots if requested)
     const startIndex = Math.min(skipFirstN, buttonCount - 1);
@@ -666,69 +760,36 @@ export class BookingFlowHelpers {
       console.log(`Skipping first ${skipFirstN} slots (starting from index ${startIndex})`);
     }
 
-    // Calculate the minimum acceptable time
-    const now = new Date();
-    const minAcceptableTime = new Date(now.getTime() + minMinutesInFuture * 60 * 1000);
-    console.log(
-      `Looking for time slot at least ${minMinutesInFuture} minutes from now (after ${minAcceptableTime.toLocaleTimeString()})`
-    );
-
-    // Find a slot that's sufficiently in the future
-    let selectedButton = null;
-    let selectedTimeText = '';
-
     for (let i = startIndex; i < buttonCount; i++) {
       const button = timeButtons.nth(i);
       const timeText = await button.textContent();
       if (!timeText) continue;
 
-      // Parse time from button text (e.g., "2:00 PM" or "10:30 AM")
-      // Note: Due to timezone differences between test server and location,
-      // this parsing may not be 100% accurate. Use skipFirstN to avoid
-      // selecting slots that may be in the past.
-      const slotTime = this.parseTimeSlotToDate(timeText.trim(), now);
+      const slotTime = this.parseTimeSlotToDate(timeText.trim(), referenceDate, locationTimezone);
       if (!slotTime) {
         console.log(`Could not parse time from button text: "${timeText}"`);
         continue;
       }
 
       if (slotTime >= minAcceptableTime) {
-        selectedButton = button;
-        selectedTimeText = timeText;
-        console.log(`Found suitable slot at index ${i}: ${timeText} (parsed as ${slotTime.toLocaleTimeString()})`);
-        break;
-      } else {
-        console.log(
-          `Skipping slot ${timeText} at index ${i} - parsed time ${slotTime.toLocaleTimeString()} is before ${minAcceptableTime.toLocaleTimeString()}`
-        );
+        console.log(`Found suitable slot at index ${i}: ${timeText} (parsed as ${slotTime.toFormat('h:mm a')})`);
+        return { selected: { button, timeText }, slotTexts };
       }
-    }
-
-    // Fallback: if no slot found via time parsing, select a slot from the middle/end
-    // This handles timezone mismatch scenarios where time parsing is inaccurate
-    if (!selectedButton) {
-      // Select slot at 2/3 through the list (biased toward later times which are more likely to be in the future)
-      const fallbackIndex = Math.max(startIndex, Math.floor((buttonCount * 2) / 3));
       console.log(
-        `No slot found via time parsing, using fallback slot at index ${fallbackIndex} (2/3 through the list)`
+        `Skipping slot ${timeText} at index ${i} - parsed time ${slotTime.toFormat(
+          'h:mm a'
+        )} is before ${minAcceptableTime.toFormat('h:mm a')}`
       );
-      selectedButton = timeButtons.nth(fallbackIndex);
-      selectedTimeText = (await selectedButton.textContent()) || 'unknown';
     }
-
-    console.log(`Clicking time slot: ${selectedTimeText}`);
-    await selectedButton.click();
-
-    return { timeText: selectedTimeText };
+    return { slotTexts };
   }
 
   /**
-   * Parse a time slot string (e.g., "2:00 PM") to a Date object for today.
-   * Returns null if parsing fails.
-   *
-   * Exported as public static for use by other helpers (e.g., ExtendedScenarioHelpers).
+   * Parse a slot button's displayed text (e.g., "2:00 PM") into a DateTime
+   * anchored to the Location's timezone, using `referenceDate` (also in the
+   * Location's zone) to decide whether the slot is "today" or "tomorrow."
    */
-  static parseTimeSlotToDate(timeText: string, referenceDate: Date): Date | null {
+  static parseTimeSlotToDate(timeText: string, referenceDate: DateTime, locationTimezone: string): DateTime | null {
     const match = timeText.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
     if (!match) return null;
 
@@ -736,23 +797,22 @@ export class BookingFlowHelpers {
     const minutes = parseInt(match[2], 10);
     const period = match[3].toUpperCase();
 
-    // Convert to 24-hour format
     if (period === 'PM' && hours !== 12) {
       hours += 12;
     } else if (period === 'AM' && hours === 12) {
       hours = 0;
     }
 
-    const slotDate = new Date(referenceDate);
-    slotDate.setHours(hours, minutes, 0, 0);
+    const ref = referenceDate.setZone(locationTimezone);
+    let slot = ref.set({ hour: hours, minute: minutes, second: 0, millisecond: 0 });
 
-    // If the parsed time is before the reference time, it might be for tomorrow
-    // (e.g., if it's 11 PM and we see a "1:00 AM" slot)
-    if (slotDate < referenceDate) {
-      slotDate.setDate(slotDate.getDate() + 1);
+    // If the parsed time is before the reference time, the button must be for
+    // tomorrow (e.g., it's 11 PM and we see a "1:00 AM" slot).
+    if (slot < ref) {
+      slot = slot.plus({ days: 1 });
     }
 
-    return slotDate;
+    return slot;
   }
 
   /**
@@ -846,7 +906,7 @@ export class BookingFlowHelpers {
    * Names and DOB are randomized to avoid duplicate patient detection
    * Returns both valid and invalid data for validation testing
    */
-  static getSamplePatientData(serviceCategory?: string): PatientTestData {
+  static getSamplePatientData(serviceCategory?: string, serviceMode?: string): PatientTestData {
     // Generate random timestamp suffix to ensure uniqueness
     const timestamp = Date.now();
     const randomSuffix = Math.floor(Math.random() * 1000);
@@ -872,7 +932,7 @@ export class BookingFlowHelpers {
         'patient-weight': '180', // Only shown for virtual visits
         'patient-ssn': '123-45-6789', // Required for workers-comp flows
         'return-patient-check': this.getValidValueFromConfig('return-patient-check'),
-        'reason-for-visit': this.getValidValueFromConfig('reason-for-visit', serviceCategory),
+        'reason-for-visit': this.getValidValueFromConfig('reason-for-visit', serviceCategory, serviceMode),
         'reason-for-visit-om': this.getValidValueFromConfig('reason-for-visit-om', 'occupational-medicine'),
         'reason-for-visit-wc': this.getValidValueFromConfig('reason-for-visit-wc', 'workers-comp'),
         'tell-us-more': 'Patient experiencing symptoms for testing purposes',

@@ -1,6 +1,6 @@
 import React from 'react';
-import { isPhoneNumberValid } from 'utils';
-import InputMask from '../InputMask';
+import { InputMask } from 'ui-components/lib/components/InputMask';
+import { isPhoneNumberValid } from 'utils/lib/helpers/helpers';
 import { TextInput } from './TextInput';
 
 type Props = {
@@ -9,9 +9,11 @@ type Props = {
   required?: boolean;
   validate?: (value: string) => boolean | string;
   dataTestId?: string;
+  disabled?: boolean;
+  helperText?: string;
 };
 
-export const PhoneInput: React.FC<Props> = ({ name, label, required, validate, dataTestId }) => {
+export const PhoneInput: React.FC<Props> = ({ name, label, required, validate, dataTestId, disabled, helperText }) => {
   return (
     <TextInput
       name={name}
@@ -34,6 +36,8 @@ export const PhoneInput: React.FC<Props> = ({ name, label, required, validate, d
         return true;
       }}
       dataTestId={dataTestId}
+      disabled={disabled}
+      helperText={helperText}
     />
   );
 };

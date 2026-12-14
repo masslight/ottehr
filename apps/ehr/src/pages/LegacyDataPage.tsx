@@ -1,14 +1,9 @@
-import CloseIcon from '@mui/icons-material/Close';
 import {
   Box,
   Button,
   Chip,
   CircularProgress,
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  Grid,
-  IconButton,
+  GridLegacy as Grid,
   Link,
   Paper,
   TextField,
@@ -17,7 +12,9 @@ import {
 import { useMutation } from '@tanstack/react-query';
 import { lazy, ReactElement, Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { LegacyPatientRecord, searchLegacyRecords, SearchLegacyRecordsOutput } from 'src/api/api';
+import { searchLegacyRecords } from 'src/api/api';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { FileType, FileTypeMap, SearchLegacyRecordsOutput } from 'utils/lib/types/data/legacy-data/legacy-data.types';
 import { useApiClients } from '../hooks/useAppClients';
 import PageContainer from '../layout/PageContainer';
 
@@ -80,15 +77,12 @@ export default function LegacyDataPage(): ReactElement {
     searchMutation.mutate(1);
   };
 
-  const fileTypeLabel = (fileType: LegacyPatientRecord['files'][number]['fileType']): string => {
-    if (fileType === 'medical-summary') return 'Medical Summary';
-    if (fileType === 'progress-note') return 'Progress Note';
-    return 'Other';
+  const fileTypeLabel = (fileType: FileType): string => {
+    return FileTypeMap[fileType].label;
   };
 
-  const fileTypeColor = (fileType: LegacyPatientRecord['files'][number]['fileType']): { bg: string; text: string } => {
-    if (fileType === 'medical-summary') return { bg: '#B2EBF2', text: '#006064' };
-    if (fileType === 'progress-note') return { bg: '#C8E6C9', text: '#1B5E20' };
+  const fileTypeColor = (fileType: FileType): { bg: string; text: string } => {
+    if (FileTypeMap[fileType].color) return FileTypeMap[fileType].color;
     return { bg: '#E6E8EE', text: '#616161' };
   };
 
@@ -297,26 +291,19 @@ export default function LegacyDataPage(): ReactElement {
         )}
 
         {/* TIFF viewer modal */}
-        <Dialog open={!!activeTiff} onClose={() => setActiveTiff(null)} maxWidth="lg" fullWidth>
-          <DialogTitle sx={{ pr: 6 }}>
-            {activeTiff?.fileName}
-            <IconButton
-              aria-label="close-tiff-view-btn"
-              onClick={() => setActiveTiff(null)}
-              sx={{ position: 'absolute', right: 8, top: 8 }}
-              size="small"
-            >
-              <CloseIcon />
-            </IconButton>
-          </DialogTitle>
-          <DialogContent>
-            {activeTiff && (
-              <Suspense fallback={<CircularProgress />}>
-                <TiffViewer url={activeTiff.url} />
-              </Suspense>
-            )}
-          </DialogContent>
-        </Dialog>
+        <AppDialog
+          variant="form"
+          size="l"
+          open={!!activeTiff}
+          onClose={() => setActiveTiff(null)}
+          title={activeTiff?.fileName ?? ''}
+        >
+          {activeTiff && (
+            <Suspense fallback={<CircularProgress />}>
+              <TiffViewer url={activeTiff.url} />
+            </Suspense>
+          )}
+        </AppDialog>
       </Box>
     </PageContainer>
   );

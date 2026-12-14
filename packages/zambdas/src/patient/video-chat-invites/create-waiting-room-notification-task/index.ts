@@ -4,31 +4,33 @@ import { Operation } from 'fast-json-patch';
 import { Appointment, Encounter, FhirResource, Patient, Practitioner, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
-  BRANDING_CONFIG,
-  getEncounterStatusHistoryUpdateOp,
-  getFullestAvailableName,
-  getPatchBinary,
-  getPatchOperationForNewMetaTag,
-  OttehrTaskSystem,
   TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
   VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE,
   VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_TYPE,
-  VideoChatNotificationResponse,
-} from 'utils';
+} from 'utils/lib/fhir/constants';
+import { getEncounterStatusHistoryUpdateOp } from 'utils/lib/fhir/encounter';
+import { getFullestAvailableName } from 'utils/lib/fhir/patient';
+import { getPatchBinary, getPatchOperationForNewMetaTag } from 'utils/lib/fhir/resourcePatch';
 import { ottehrCodeSystemUrl } from 'utils/lib/fhir/systemUrls';
-import {
-  checkOrCreateM2MClientToken,
-  createOystehrClient,
-  lambdaResponse,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
+import { OttehrTaskSystem } from 'utils/lib/types/common';
+import { VideoChatNotificationResponse } from 'utils/lib/types/data/telemed/video-chat-invites.types';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
+import { isVideoEncounter } from '../../../shared/encounters';
+import { createClinicalOystehrClient } from '../../../shared/helpers';
+import { lambdaResponse } from '../../../shared/lambda';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 import { ValidatedInput, validateInput, validateSecrets } from './validateRequestParameters';
 
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
 let m2mToken: string;
 
 const ZAMBDA_NAME = 'video-chat-waiting-room-notification';
+
+// 'fulfilled' also covers active provider stages, so a completed visit is detected by its encounter
+const INACTIVE_APPOINTMENT_STATUSES: Appointment['status'][] = ['cancelled', 'noshow', 'entered-in-error'];
+const INACTIVE_ENCOUNTER_STATUSES: Encounter['status'][] = ['finished', 'cancelled', 'entered-in-error'];
 
 export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): Promise<APIGatewayProxyResult> => {
   try {
@@ -37,7 +39,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
     const validatedInput = await validateInput(unsafeInput);
 
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
-    const oystehr = createOystehrClient(m2mToken, secrets);
+    const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
     const response = await performEffect(validatedInput, oystehr);
 
@@ -63,8 +65,16 @@ export async function performEffect(
   const { appointment, encounter, patient } = await getFhirResources(oystehr, appointmentId);
   console.groupEnd();
   console.debug('getFhirResources success');
-  if (!appointment.id || !encounter.id || !patient.id) {
-    failureResponse.taskNotCreatedReason = 'Appointment, encounter, or patient not found';
+  if (!appointment?.id || !encounter?.id || !patient?.id) {
+    failureResponse.taskNotCreatedReason = 'Appointment, video encounter, or patient not found';
+    return failureResponse;
+  }
+
+  if (
+    INACTIVE_APPOINTMENT_STATUSES.includes(appointment.status) ||
+    INACTIVE_ENCOUNTER_STATUSES.includes(encounter.status)
+  ) {
+    failureResponse.taskNotCreatedReason = 'Visit is no longer active';
     return failureResponse;
   }
 
@@ -163,7 +173,7 @@ type ReturnedResources = {
 async function getFhirResources(
   oystehr: Oystehr,
   appointmentId: string
-): Promise<{ appointment: Appointment; encounter: Encounter; patient: Patient }> {
+): Promise<{ appointment?: Appointment; encounter?: Encounter; patient?: Patient }> {
   const resourcesResponse = await oystehr.fhir.search<Appointment | Encounter | Patient>({
     resourceType: 'Appointment',
     params: [
@@ -183,7 +193,9 @@ async function getFhirResources(
   });
   const resources = resourcesResponse.unbundle();
   const appointment = resources.find((resource) => resource.resourceType === 'Appointment') as Appointment;
-  const encounter = resources.find((resource) => resource.resourceType === 'Encounter') as Encounter;
+  const encounter = resources.find(
+    (resource): resource is Encounter => resource.resourceType === 'Encounter' && isVideoEncounter(resource)
+  );
   const patient = resources.find((resource) => resource.resourceType === 'Patient') as Patient;
   return {
     appointment,

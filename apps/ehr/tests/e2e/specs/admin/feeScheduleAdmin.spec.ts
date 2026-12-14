@@ -2,7 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import { expect, test } from '@playwright/test';
 import { ChargeItemDefinition } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { CPT_CODE_SYSTEM, CPT_MODIFIER_EXTENSION_URL, RCM_TAG_SYSTEM } from 'utils';
+import { CPT_CODE_SYSTEM, CPT_MODIFIER_EXTENSION_URL, RCM_TAG_SYSTEM } from 'utils/lib/fhir/constants';
 import { ResourceHandler } from '../../../e2e-utils/resource-handler';
 import { FeeSchedulePage } from '../../page/FeeSchedulePage';
 
@@ -59,7 +59,6 @@ test.describe('Fee Schedule Admin - Procedure Codes', () => {
   test('prevents adding a duplicate procedure code', async ({ page }) => {
     const feeSchedulePage = new FeeSchedulePage(page);
     await feeSchedulePage.goto(feeScheduleId);
-    await feeSchedulePage.waitForProcedureCodesLoaded();
 
     // Try to add 99213 which already exists
     await feeSchedulePage.clickAddProcedureCode();
@@ -73,7 +72,6 @@ test.describe('Fee Schedule Admin - Procedure Codes', () => {
   test('prevents adding duplicate code+modifier', async ({ page }) => {
     const feeSchedulePage = new FeeSchedulePage(page);
     await feeSchedulePage.goto(feeScheduleId);
-    await feeSchedulePage.waitForProcedureCodesLoaded();
 
     // Try to add 99214 with modifier 25 which already exists
     await feeSchedulePage.clickAddProcedureCode();
@@ -86,7 +84,6 @@ test.describe('Fee Schedule Admin - Procedure Codes', () => {
   test('allows adding same code with different modifier', async ({ page }) => {
     const feeSchedulePage = new FeeSchedulePage(page);
     await feeSchedulePage.goto(feeScheduleId);
-    await feeSchedulePage.waitForProcedureCodesLoaded();
 
     // Add 99213 with modifier 26 (original has no modifier)
     await feeSchedulePage.clickAddProcedureCode();
@@ -99,7 +96,6 @@ test.describe('Fee Schedule Admin - Procedure Codes', () => {
   test('upload CSV shows preview with delta stats', async ({ page }) => {
     const feeSchedulePage = new FeeSchedulePage(page);
     await feeSchedulePage.goto(feeScheduleId);
-    await feeSchedulePage.waitForProcedureCodesLoaded();
 
     const csvContent = [
       'Procedure Code,Modifier,Amount',
@@ -117,7 +113,6 @@ test.describe('Fee Schedule Admin - Procedure Codes', () => {
   test('upload CSV deduplicates rows', async ({ page }) => {
     const feeSchedulePage = new FeeSchedulePage(page);
     await feeSchedulePage.goto(feeScheduleId);
-    await feeSchedulePage.waitForProcedureCodesLoaded();
 
     const csvContent = [
       'Procedure Code,Modifier,Amount',
@@ -139,7 +134,6 @@ test.describe('Fee Schedule Admin - Procedure Codes', () => {
   test('search filters procedure codes', async ({ page }) => {
     const feeSchedulePage = new FeeSchedulePage(page);
     await feeSchedulePage.goto(feeScheduleId);
-    await feeSchedulePage.waitForProcedureCodesLoaded();
 
     await feeSchedulePage.searchProcedureCodes('99213');
 

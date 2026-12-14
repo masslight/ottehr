@@ -1,8 +1,18 @@
 import Oystehr, { BatchInputDeleteRequest, FhirSearchParams } from '@oystehr/sdk';
-import { Appointment, DocumentReference, Encounter, FhirResource, Patient, Person, RelatedPerson } from 'fhir/r4b';
+import {
+  Appointment,
+  Coding,
+  DocumentReference,
+  Encounter,
+  FhirResource,
+  Patient,
+  Person,
+  RelatedPerson,
+} from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { chunkThings, NEVER_DELETE } from 'utils';
+import { chunkThings } from 'utils/lib/fhir/chat';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { NEVER_DELETE, resourceBelongsToRunTag } from 'utils/lib/utils/e2eCleanup';
 
 const CHUNK_SIZE = 50;
 // in this script, deleting RelatedPersons is expected
@@ -43,10 +53,13 @@ export const deletePatientData = async (
   };
 };
 
-const generateDeleteRequests = (allResources: FhirResource[]): BatchInputDeleteRequest[][] => {
+const generateDeleteRequests = (allResources: FhirResource[], runTag?: Coding): BatchInputDeleteRequest[][] => {
   const deleteRequests: BatchInputDeleteRequest[] = allResources
     .map((resource) => {
-      if (!resource.id || NEVER_DELETE_TYPES.includes(resource.resourceType)) {
+      if (
+        !resource.id ||
+        (NEVER_DELETE_TYPES.includes(resource.resourceType) && !resourceBelongsToRunTag(resource, runTag))
+      ) {
         console.log('excluding', `${resource.resourceType}/${resource.id}`);
         return;
       }
@@ -197,16 +210,7 @@ const getPatientAndResourcesById = async (
   try {
     allResources = await getAllFhirSearchPages(fhirSearchParams, oystehr, 10);
   } catch (error: unknown) {
-    console.log(`Error fetching resources: ${error}`, JSON.stringify(error));
-    if (error instanceof Oystehr.OystehrSdkError && error.code === 4130) {
-      // if it fails because of the 6Mb limit, try splitting the request into more pages
-      try {
-        allResources = await getAllFhirSearchPages(fhirSearchParams, oystehr, 5);
-      } catch (error: unknown) {
-        console.log(`Error fetching resources: ${error}`, JSON.stringify(error));
-        return [];
-      }
-    }
+    console.log(`Error fetching resources, skipping patient ${patientId}: ${error}`, JSON.stringify(error));
     return [];
   }
 

@@ -10,10 +10,14 @@ import { CompleteConfiguration } from 'src/components/CompleteConfiguration';
 import { DeleteIconButton } from 'src/components/DeleteIconButton';
 import { GenericToolTip } from 'src/components/GenericToolTip';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { APIErrorCode, DIAGNOSIS_MAKE_PRIMARY_BUTTON, DiagnosisDTO, IcdSearchResponse } from 'utils';
+import { DiagnosisDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { IcdSearchResponse } from 'utils/lib/types/api/icd-search/icd-search.types';
+import { DIAGNOSIS_MAKE_PRIMARY_BUTTON } from 'utils/lib/types/data/appointments/appointments.constants';
+import { APIErrorCode } from 'utils/lib/types/errors';
+import { useChartData } from '../../hooks/useChartData';
 import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
 import { useICD10SearchNew } from '../../stores/appointment/appointment.queries';
-import { useChartData, useDeleteChartData, useSaveChartData } from '../../stores/appointment/appointment.store';
+import { useDeleteChartData, useSaveChartData } from '../../stores/appointment/appointment.store';
 import { AiSectionContainer } from '../AiSection';
 import { DiagnosesField } from './DiagnosesField';
 
@@ -35,6 +39,10 @@ export const useAddDiagnosis = (): { onAdd: (value: IcdSearchResponse['codes'][n
   const primaryDiagnosis = diagnoses.find((item) => item.isPrimary);
 
   const onAdd = (value: IcdSearchResponse['codes'][number]): void => {
+    if (diagnoses.some((d) => d.code === value.code)) {
+      enqueueSnackbar(`This diagnosis code "${value.display}" has already been added.`, { variant: 'warning' });
+      return;
+    }
     const preparedValue = { ...value, isPrimary: !primaryDiagnosis };
     const newDiagnoses = [...diagnoses, preparedValue];
     const previousDiagnoses = [...diagnoses];

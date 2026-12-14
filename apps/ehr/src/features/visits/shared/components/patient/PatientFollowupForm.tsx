@@ -1,8 +1,7 @@
-import { LoadingButton } from '@mui/lab';
-import { Autocomplete, Box, Button, Grid, TextField } from '@mui/material';
+import { Autocomplete, Box, Button, GridLegacy as Grid, TextField } from '@mui/material';
 import { DatePicker, TimePicker } from '@mui/x-date-pickers';
+import { LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { LocalizationProvider } from '@mui/x-date-pickers-pro';
 import Oystehr from '@oystehr/sdk';
 import { Appointment, Encounter, Location, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
@@ -16,7 +15,9 @@ import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
 import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { LocationWithWalkinSchedule } from 'src/pages/AddPatient';
-import { FOLLOWUP_REASONS, FollowupReason, isFollowupEncounter, PatientFollowupDetails, ProviderDetails } from 'utils';
+import { FOLLOWUP_REASONS, FOLLOWUP_SYSTEMS, FollowupReason, isFollowupEncounter } from 'utils/lib/fhir/encounter';
+import { PatientFollowupDetails, ProviderDetails } from 'utils/lib/types/api/encounter.types';
+import { isProvider } from 'utils/lib/types/api/get-employees/get-employees.types';
 
 interface PatientFollowupFormProps {
   patient: Patient | undefined;
@@ -120,7 +121,7 @@ export default function PatientFollowupForm({
   useEffect(() => {
     const getAndSetProviders = async (client: Oystehr): Promise<void> => {
       const getEmployeesRes = await getEmployees(client);
-      const providers = getEmployeesRes.employees.filter((employee) => employee.isProvider);
+      const providers = getEmployeesRes.employees.filter(isProvider);
       const formattedProviders: ProviderDetails[] = providers
         .map((prov) => {
           const id = prov.profile.split('/')[1];
@@ -148,6 +149,10 @@ export default function PatientFollowupForm({
               {
                 name: 'patient',
                 value: patientId,
+              },
+              {
+                name: 'type:not',
+                value: `${FOLLOWUP_SYSTEMS.type.url}|${FOLLOWUP_SYSTEMS.type.code}`,
               },
               {
                 name: '_include',
@@ -504,7 +509,7 @@ export default function PatientFollowupForm({
               Cancel
             </Button>
 
-            <LoadingButton
+            <Button
               variant="contained"
               type="submit"
               loading={loading}
@@ -516,7 +521,7 @@ export default function PatientFollowupForm({
               }}
             >
               Create follow-up
-            </LoadingButton>
+            </Button>
           </Box>
         </Grid>
       </Grid>

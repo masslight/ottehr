@@ -1,6 +1,6 @@
 import { FormControl, TextField, useTheme } from '@mui/material';
 import { Controller, useFormContext } from 'react-hook-form';
-import { DataEntryComponent } from 'utils';
+import { DataEntryComponent } from 'utils/lib/types/data/in-house/in-house.types';
 
 interface ResultEntryFreeTextProps {
   testItemComponent: DataEntryComponent;
@@ -12,6 +12,7 @@ export const ResultEntryFreeText: React.FC<ResultEntryFreeTextProps> = ({ testIt
   const theme = useTheme();
 
   const validateInput = (entry: string): string | boolean => {
+    if (!entry?.trim()) return 'Please input a value';
     if (testItemComponent.dataType === 'string' && testItemComponent.validations) {
       const { validations } = testItemComponent;
       console.log('entry and validations', entry, validations);
@@ -51,6 +52,7 @@ export const ResultEntryFreeText: React.FC<ResultEntryFreeTextProps> = ({ testIt
             {...field}
             disabled={!!disabled}
             fullWidth
+            size="small"
             id="result-entry-text"
             error={!!fieldState.error}
             helperText={fieldState.error?.message}

@@ -1,6 +1,7 @@
-import { AppointmentHistoryRow, InPersonAppointmentInformation } from 'utils';
+import { AppointmentHistoryRow } from 'utils/lib/types/api/patient-visit-history.types';
+import { InPersonAppointmentInformation } from 'utils/lib/types/data/appointments/appointments.types';
 
-export const getNewOrderUrl = (appointmentId: string): string => {
+export const getNewMedicationOrderUrl = (appointmentId: string): string => {
   return `/in-person/${appointmentId}/in-house-medication/order/new`;
 };
 
@@ -24,6 +25,10 @@ export const getExternalLabOrdersUrl = (appointmentId: string): string => {
   return `/in-person/${appointmentId}/external-lab-orders/`;
 };
 
+export const getExternalLabOrderCreateUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/external-lab-orders/create`;
+};
+
 export const getExternalLabOrderEditUrl = (appointmentId: string, orderId: string): string => {
   return `/in-person/${appointmentId}/external-lab-orders/${orderId}/order-details`;
 };
@@ -38,6 +43,18 @@ export const getRadiologyUrl = (appointmentId: string): string => {
 
 export const getRadiologyOrderEditUrl = (appointmentId: string, orderId: string): string => {
   return `/in-person/${appointmentId}/radiology/${orderId}/order-details`;
+};
+
+export const getRadiologyOrderCreateUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/radiology/create`;
+};
+
+export const getRadiologyExternalOrderDetailsUrl = (appointmentId: string, serviceRequestId: string): string => {
+  return `/in-person/${appointmentId}/radiology/${serviceRequestId}/external-order-details`;
+};
+
+export const getRadiologyExternalOrderEditUrl = (appointmentId: string, serviceRequestId: string): string => {
+  return `/in-person/${appointmentId}/radiology/${serviceRequestId}/edit-external`;
 };
 
 export const getInHouseLabsUrl = (appointmentId: string): string => {
@@ -64,6 +81,22 @@ export const getNursingOrderDetailsUrl = (appointmentId: string, serviceRequestI
   return `/in-person/${appointmentId}/nursing-orders/${serviceRequestId}/order-details`;
 };
 
+export const getDmeOrdersUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/dme`;
+};
+
+export const getDmeOrderCreateUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/dme/create`;
+};
+
+export const getDmeOrderDetailsUrl = (appointmentId: string, deviceRequestId: string): string => {
+  return `/in-person/${appointmentId}/dme/${deviceRequestId}/order-details`;
+};
+
+export const getDmeOrderEditUrl = (appointmentId: string, deviceRequestId: string): string => {
+  return `/in-person/${appointmentId}/dme/${deviceRequestId}/edit`;
+};
+
 export const getImmunizationMARUrl = (appointmentId: string): string => {
   return `/in-person/${appointmentId}/immunization/mar`;
 };
@@ -74,6 +107,14 @@ export const getImmunizationVaccineDetailsUrl = (appointmentId: string): string 
 
 export const getImmunizationOrderEditUrl = (appointmentId: string, orderId: string): string => {
   return `/in-person/${appointmentId}/immunization/order/${orderId}`;
+};
+
+export const getImmunizationNewOrderUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/immunization/order`;
+};
+
+export const getVisitDocumentsUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/documents`;
 };
 
 export const getInPersonVisitDetailsUrl = (appointmentId: string): string => {
@@ -95,9 +136,14 @@ export const withFollowUpEncounterId = (
   url: string,
   appointment: Pick<InPersonAppointmentInformation, 'isFollowUp' | 'encounterId'>
 ): string => {
-  if (!appointment.isFollowUp || !appointment.encounterId) return url;
+  if (!appointment.isFollowUp) return url;
+  return withEncounterIdParam(url, appointment.encounterId);
+};
+
+export const withEncounterIdParam = (url: string, encounterId: string | null | undefined): string => {
+  if (!encounterId) return url;
   const separator = url.includes('?') ? '&' : '?';
-  return `${url}${separator}encounterId=${appointment.encounterId}`;
+  return `${url}${separator}encounterId=${encounterId}`;
 };
 
 export type FollowUpAppointmentLookup = Record<string, { parentAppointmentId: string; encounterId: string }>;
@@ -148,6 +194,14 @@ export const getProceduresUrl = (appointmentId: string): string => {
   return `/in-person/${appointmentId}/procedures`;
 };
 
+export const getNewProceduresUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/procedures/new`;
+};
+
 export const getProcedureDetailsUrl = (appointmentId: string, procedureId: string): string => {
   return `${getProceduresUrl(appointmentId)}/${procedureId}`;
+};
+
+export const getVitalsUrl = (appointmentId: string): string => {
+  return `/in-person/${appointmentId}/vitals`;
 };

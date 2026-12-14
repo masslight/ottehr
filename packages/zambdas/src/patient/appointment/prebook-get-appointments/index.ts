@@ -1,23 +1,19 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment as FhirAppointment, Encounter, Location, Patient, QuestionnaireResponse, Slot } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import {
-  getInPersonVisitStatus,
-  getPatientsForUser,
-  isNonPaperworkQuestionnaireResponse,
-  NO_READ_ACCESS_TO_PATIENT_ERROR,
-  PatientAppointmentDTO,
-  Secrets,
-  SLUG_SYSTEM,
-} from 'utils';
-import {
-  checkPaperworkComplete,
-  createOystehrClient,
-  getAuth0Token,
-  getUser,
-  wrapHandler,
-  ZambdaInput,
-} from '../../../shared';
+import { getPatientsForUser } from 'utils/lib/auth/user-auth.helper';
+import { SLUG_SYSTEM } from 'utils/lib/fhir/constants';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { isNonPaperworkQuestionnaireResponse } from 'utils/lib/helpers/paperwork/paperwork';
+import { Secrets } from 'utils/lib/secrets';
+import { PatientAppointmentDTO } from 'utils/lib/types/api/appointment.types';
+import { NO_READ_ACCESS_TO_PATIENT_ERROR } from 'utils/lib/types/errors';
+import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
+import { getUser } from '../../../shared/auth';
+import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkPaperworkComplete, createClinicalOystehrClient } from '../../../shared/helpers';
+import { wrapHandler } from '../../../shared/sentry';
+import { ZambdaInput } from '../../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
 
 export interface GetPatientsInput {
@@ -44,7 +40,7 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput):
     console.log('already have token');
   }
 
-  const oystehr = createOystehrClient(oystehrToken, secrets);
+  const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
   console.log('getting user');
   const user = await getUser(input.headers.Authorization.replace('Bearer ', ''), secrets);
 
@@ -150,12 +146,16 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput):
     .filter((resourceTemp) => resourceTemp.resourceType === 'Appointment')
     .map((appointmentTemp) => {
       const fhirAppointment = appointmentTemp as FhirAppointment;
-      const patientID = fhirAppointment.participant
-        .find((participantTemp) => participantTemp.actor?.reference?.startsWith('Patient/'))
-        ?.actor?.reference?.split('/')[1];
-      const locationID = fhirAppointment.participant
-        .find((participantTemp) => participantTemp.actor?.reference?.startsWith('Location/'))
-        ?.actor?.reference?.split('/')[1];
+      const patientID = getIdFromReference(
+        fhirAppointment.participant.find((participantTemp) => participantTemp.actor?.reference?.startsWith('Patient/'))
+          ?.actor?.reference,
+        'Patient'
+      );
+      const locationID = getIdFromReference(
+        fhirAppointment.participant.find((participantTemp) => participantTemp.actor?.reference?.startsWith('Location/'))
+          ?.actor?.reference,
+        'Location'
+      );
       const encounter = allResources
         .filter((resourceTemp) => resourceTemp.resourceType === 'Encounter')
         .find(

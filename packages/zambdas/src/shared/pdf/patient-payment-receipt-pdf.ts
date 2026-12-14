@@ -2,7 +2,6 @@ import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
 import { appointmentTypeLabels } from 'ehr-ui/src/types/types';
 import {
-  Account,
   Appointment,
   DocumentReference,
   Encounter,
@@ -18,32 +17,35 @@ import { capitalize } from 'lodash';
 import { DateTime } from 'luxon';
 import { PageSizes, PDFImage } from 'pdf-lib';
 import Stripe from 'stripe';
+import { createFilesDocumentReferences, getStripeCustomerIdFromAccount } from 'utils/lib/fhir/helpers';
+import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
+import { getFullName, getPatientAddress, getPhoneNumberForIndividual } from 'utils/lib/fhir/patient';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { formatZipcodeForDisplay } from 'utils/lib/helpers/helpers';
+import { uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
+import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { PatientPaymentDTO } from 'utils/lib/types/api/patient-payment-types';
+import { FhirAppointmentType } from 'utils/lib/types/common';
+import { RECEIPT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { compareDates } from 'utils/lib/utils/dateUtils';
 import {
-  CashOrCardPayment,
-  createFilesDocumentReferences,
-  FhirAppointmentType,
-  getFullName,
-  getPatientAddress,
-  getPhoneNumberForIndividual,
-  getSecret,
-  getStripeCustomerIdFromAccount,
-  OTTEHR_MODULE,
-  PAYMENT_METHOD_EXTENSION_URL,
-  RECEIPT_CODE,
-  removePrefix,
-  Secrets,
-  SecretsKeys,
-} from 'utils';
+  createStripeAccountResolver,
+  fetchEncounterPaymentNotices,
+  paymentMethodForNotice,
+  stripePaymentIntentIdForNotice,
+} from '../../billing/patient-payments';
+import { createBillingClient } from '../../billing/shared';
 import { getAccountAndCoverageResourcesForPatient } from '../../ehr/shared/harvest';
-import { STRIPE_PAYMENT_ID_SYSTEM } from '../stripeIntegration';
-import { createPresignedUrl, uploadObjectToZ3 } from '../z3Utils';
+import { stripeEncounterMetadataQuery } from '../stripeIntegration';
+import { createPresignedUrl } from '../z3Utils';
 import { STANDARD_NEW_LINE } from './pdf-consts';
 import { createPdfClient, getPdfLogo, PdfInfo, SEPARATED_LINE_STYLE as GREY_LINE_STYLE } from './pdf-utils';
 import { ImageStyle, PdfClientStyles, TextStyle } from './types';
 
 interface PaymentData {
   amount: number;
-  method: CashOrCardPayment['paymentMethod'];
+  // any recorded payment, including 'other' ones the EHR cannot submit
+  method: PatientPaymentDTO['paymentMethod'];
   paymentDate?: string;
   last4?: string;
   brand?: string;
@@ -106,7 +108,7 @@ export async function createPatientPaymentReceiptPdf(input: CreatePatientPayment
     lastOperationPaymentIntent,
   } = input;
   const billingOrganizationRef = getSecret(SecretsKeys.DEFAULT_BILLING_RESOURCE, secrets);
-  const billingOrganizationId = removePrefix('Organization/', billingOrganizationRef);
+  const billingOrganizationId = getIdFromReference(billingOrganizationRef, 'Organization');
   if (!billingOrganizationId) throw new Error('No DEFAULT_BILLING_RESOURCE organization id found');
 
   const receiptData = await getReceiptData({
@@ -114,6 +116,7 @@ export async function createPatientPaymentReceiptPdf(input: CreatePatientPayment
     patientId,
     organizationId: billingOrganizationId,
     oystehr,
+    billingOystehr: createBillingClient(oystehrToken, secrets),
     stripeClient,
     stripeAccountId,
     lastOperationPaymentIntent,
@@ -146,71 +149,74 @@ async function getReceiptData(input: {
   patientId: string;
   organizationId: string;
   oystehr: Oystehr;
+  billingOystehr: Oystehr;
   stripeClient: Stripe;
   stripeAccountId?: string;
   lastOperationPaymentIntent?: Stripe.PaymentIntent;
 }): Promise<PatientPaymentReceiptData> {
-  const { encounterId, patientId, organizationId, oystehr, stripeClient, lastOperationPaymentIntent, stripeAccountId } =
-    input;
-  const accountResources = await getAccountAndCoverageResourcesForPatient(patientId, oystehr);
-  const account: Account | undefined = accountResources.account;
-
-  const customerId = account ? getStripeCustomerIdFromAccount(account, stripeAccountId) : undefined;
-  if (!customerId) throw new Error('No stripe customer id found');
-
-  const [fhirBundle, listResourcesBundle, organization, paymentIntents, customer] = await Promise.all([
+  const {
+    encounterId,
+    patientId,
+    organizationId,
+    oystehr,
+    billingOystehr,
+    stripeClient,
+    lastOperationPaymentIntent,
+    stripeAccountId,
+  } = input;
+  const [fhirBundle, paymentNoticesByEncounter, listResourcesBundle, organization] = await Promise.all([
     oystehr.fhir.search<FhirResource>({
       resourceType: 'Encounter',
       params: [
         { name: '_id', value: encounterId },
-        { name: '_revinclude', value: 'PaymentNotice:request' },
         { name: '_include', value: 'Encounter:subject' },
         { name: '_include', value: 'Encounter:appointment' },
       ],
     }),
+    fetchEncounterPaymentNotices({ clinicalOystehr: oystehr, billingOystehr, encounterIds: [encounterId] }),
     oystehr.fhir.search<List>({
       resourceType: 'List',
       params: [{ name: 'patient', value: `Patient/${patientId}` }],
     }),
     oystehr.fhir.get<Organization>({ resourceType: 'Organization', id: organizationId }),
-    stripeClient.paymentIntents.search(
-      {
-        query: `metadata['encounterId']:"${encounterId}" OR metadata['oystehr_encounter_id']:"${encounterId}"`,
-        limit: 100, // default is 10
-      },
-      { stripeAccount: stripeAccountId }
-    ),
-    stripeClient.customers.retrieve(
-      customerId,
-      {
-        expand: ['invoice_settings.default_payment_method', 'sources'],
-      },
-      { stripeAccount: stripeAccountId }
-    ),
   ]);
+  const paymentNotices = paymentNoticesByEncounter.get(encounterId) ?? [];
+
+  // Stripe is read only for card details, so a receipt of cash/check payments needs no Stripe customer
+  const hasProcessorPayments =
+    Boolean(lastOperationPaymentIntent) ||
+    paymentNotices.some((notice) => Boolean(stripePaymentIntentIdForNotice(notice)));
+  const { paymentIntents, customer } = hasProcessorPayments
+    ? await fetchStripeReceiptData({ encounterId, patientId, oystehr, stripeClient, stripeAccountId })
+    : { paymentIntents: [], customer: undefined };
+
   // find resources
   const resources = fhirBundle.unbundle();
-  const paymentNotices = resources.filter((r) => r.resourceType === 'PaymentNotice') as PaymentNotice[];
   const patient = resources.find((r) => r.resourceType === 'Patient') as Patient;
   const appointment = resources.find((r) => r.resourceType === 'Appointment') as Appointment;
   const encounter = resources.find((r) => r.resourceType === 'Encounter') as Encounter;
   if (!organization || !patient || !appointment || !encounter)
     throw new Error('One of the required resources is not found');
 
-  const locationId = removePrefix('Location/', encounter.location?.[0].location.reference ?? '');
+  const locationId = getIdFromReference(encounter.location?.[0].location.reference, 'Location');
   const location: Location | undefined = locationId
     ? await oystehr.fhir.get<Location>({ resourceType: 'Location', id: locationId })
     : undefined;
   const locationName = location?.name;
 
   // parse data
-  if (customer.deleted) throw new Error('Customer is deleted');
+  // the receipt can list payments taken on other accounts than the schedule's, e.g. platform
+  // outreach invoices, so each payment's Stripe lookups use its own
+  const stripeAccountFor = createStripeAccountResolver({
+    billingOystehr,
+    lookUpScheduleAccount: async () => stripeAccountId,
+  });
   const payments = await parsePaymentsList(
     paymentNotices,
-    paymentIntents.data,
+    paymentIntents,
     customer,
     stripeClient,
-    stripeAccountId,
+    stripeAccountFor,
     lastOperationPaymentIntent
   );
 
@@ -245,28 +251,64 @@ async function getReceiptData(input: {
       street2: patientAddress.addressLine2,
       city: patientAddress.city ?? '??',
       state: patientAddress.state ?? '??',
-      zip: patientAddress.postalCode ?? '??',
+      zip: formatZipcodeForDisplay(patientAddress.postalCode ?? '??'),
       phone: patientPhone,
     },
   };
 }
 
-async function parsePaymentsList(
+async function fetchStripeReceiptData(input: {
+  encounterId: string;
+  patientId: string;
+  oystehr: Oystehr;
+  stripeClient: Stripe;
+  stripeAccountId?: string;
+}): Promise<{ paymentIntents: Stripe.PaymentIntent[]; customer: Stripe.Customer }> {
+  const { encounterId, patientId, oystehr, stripeClient, stripeAccountId } = input;
+  const { account } = await getAccountAndCoverageResourcesForPatient(patientId, oystehr);
+  const customerId = account ? getStripeCustomerIdFromAccount(account, stripeAccountId) : undefined;
+  if (!customerId) throw new Error('No stripe customer id found');
+
+  const [paymentIntents, customer] = await Promise.all([
+    stripeClient.paymentIntents.search(
+      {
+        query: stripeEncounterMetadataQuery(encounterId),
+        limit: 100, // default is 10
+      },
+      { stripeAccount: stripeAccountId }
+    ),
+    stripeClient.customers.retrieve(
+      customerId,
+      {
+        expand: ['invoice_settings.default_payment_method', 'sources'],
+      },
+      { stripeAccount: stripeAccountId }
+    ),
+  ]);
+  if (customer.deleted) throw new Error('Customer is deleted');
+  return { paymentIntents: paymentIntents.data, customer };
+}
+
+export async function parsePaymentsList(
   paymentNotices: PaymentNotice[],
   paymentIntents: Stripe.PaymentIntent[],
-  customer: Stripe.Customer,
+  // only needed to mark the default card; absent when the receipt has no processor payments
+  customer: Stripe.Customer | undefined,
   stripeClient: Stripe,
-  stripeAccountId: string | undefined,
+  stripeAccountFor: (notice: PaymentNotice) => Promise<string | undefined>,
   lastOperationPaymentIntent?: Stripe.PaymentIntent
 ): Promise<PaymentData[]> {
   if (lastOperationPaymentIntent) paymentIntents.push(lastOperationPaymentIntent);
-  const defaultPaymentMethod: Stripe.PaymentMethod = customer.invoice_settings
-    ?.default_payment_method as Stripe.PaymentMethod;
+  const defaultPaymentMethod = customer?.invoice_settings?.default_payment_method as Stripe.PaymentMethod | undefined;
 
   const payments = await Promise.all(
-    paymentNotices.map(async (paymentNotice): Promise<PaymentData> => {
-      const pnStripeId = paymentNotice.identifier?.find((id) => id.system === STRIPE_PAYMENT_ID_SYSTEM)?.value;
-      const stripeIntent = paymentIntents.find((pi) => pi.id === pnStripeId);
+    paymentNotices.map(async (paymentNotice): Promise<PaymentData & { created: string }> => {
+      const pnStripeId = stripePaymentIntentIdForNotice(paymentNotice);
+      const stripeAccount = pnStripeId ? await stripeAccountFor(paymentNotice) : undefined;
+      // the encounter search covers the schedule account only
+      const stripeIntent =
+        paymentIntents.find((pi) => pi.id === pnStripeId) ??
+        (pnStripeId ? await retrievePaymentIntent(stripeClient, pnStripeId, stripeAccount) : undefined);
       const stripePaymentMethodId =
         typeof stripeIntent?.payment_method === 'string'
           ? stripeIntent.payment_method
@@ -275,11 +317,7 @@ async function parsePaymentsList(
       let stripeMethod: Stripe.PaymentMethod | undefined;
       if (stripePaymentMethodId) {
         try {
-          stripeMethod = await stripeClient.paymentMethods.retrieve(
-            stripePaymentMethodId,
-            {},
-            { stripeAccount: stripeAccountId }
-          );
+          stripeMethod = await stripeClient.paymentMethods.retrieve(stripePaymentMethodId, {}, { stripeAccount });
         } catch (error) {
           console.error(
             `Failed to retrieve Stripe payment method ${stripePaymentMethodId} for payment notice ${paymentNotice.id}`,
@@ -291,32 +329,42 @@ async function parsePaymentsList(
       const stripeCardDetails = getStripeCardDetails(stripeMethod);
 
       const amount = paymentNotice.amount.value;
-      const method = paymentNotice.extension?.find((ext) => ext.url === PAYMENT_METHOD_EXTENSION_URL)
-        ?.valueString as CashOrCardPayment['paymentMethod'];
+      const method = paymentMethodForNotice(paymentNotice) as PatientPaymentDTO['paymentMethod'];
 
       if (!amount) throw new Error('No amount found');
       return {
         amount,
         method,
-        // todo: what date should i put here?
-        paymentDate: paymentNotice?.created,
+        // the date the payment was made, which a backdated manual payment sets apart from when it was
+        // recorded; older notices without one fall back to the day they were created
+        paymentDate: paymentNotice.paymentDate ?? DateTime.fromISO(paymentNotice.created).toISODate() ?? undefined,
+        created: paymentNotice.created,
         last4: stripeCardDetails?.last4,
         brand: stripeCardDetails?.brand,
-        isPrimary: stripeMethod?.id === defaultPaymentMethod?.id,
+        isPrimary: Boolean(stripeMethod) && stripeMethod?.id === defaultPaymentMethod?.id,
       };
     })
   );
-  // i do sorting before formatting date to MM/dd/yyyy to make it more precise
-  payments.sort((a, b) => {
-    const dateA = DateTime.fromISO(a.paymentDate ?? '');
-    const dateB = DateTime.fromISO(b.paymentDate ?? '');
-    return dateA.diff(dateB).milliseconds;
-  });
-  payments.forEach(
-    (payment) => (payment.paymentDate = DateTime.fromISO(payment.paymentDate ?? '').toFormat('MM/dd/yyyy'))
-  );
-  return payments;
+  // oldest first; payments made on the same day keep the order they were recorded in
+  payments.sort((a, b) => compareDates(b.paymentDate, a.paymentDate) || compareDates(b.created, a.created));
+  return payments.map(({ created: _created, ...payment }) => ({
+    ...payment,
+    paymentDate: DateTime.fromISO(payment.paymentDate ?? '').toFormat('MM/dd/yyyy'),
+  }));
 }
+
+const retrievePaymentIntent = async (
+  stripeClient: Stripe,
+  paymentIntentId: string,
+  stripeAccount: string | undefined
+): Promise<Stripe.PaymentIntent | undefined> => {
+  try {
+    return await stripeClient.paymentIntents.retrieve(paymentIntentId, undefined, { stripeAccount });
+  } catch (error) {
+    console.error(`Failed to retrieve Stripe payment intent ${paymentIntentId}`, error);
+    return undefined;
+  }
+};
 
 function getStripeCardDetails(paymentMethod?: Stripe.PaymentMethod): Pick<PaymentData, 'last4' | 'brand'> | undefined {
   if (!paymentMethod) return undefined;
@@ -356,7 +404,7 @@ export function buildOrganizationReceiptBlock(
         street2: locationAddress!.line?.[1],
         city: locationAddress!.city ?? '??',
         state: locationAddress!.state ?? '??',
-        zip: locationAddress!.postalCode ?? '??',
+        zip: formatZipcodeForDisplay(locationAddress!.postalCode ?? '??'),
         phone: locationPhone ?? orgPhone,
       }
     : {
@@ -365,7 +413,7 @@ export function buildOrganizationReceiptBlock(
         street2: organizationAddress?.line?.[1],
         city: organizationAddress?.city ?? '??',
         state: organizationAddress?.state ?? '??',
-        zip: organizationAddress?.postalCode ?? '??',
+        zip: formatZipcodeForDisplay(organizationAddress?.postalCode ?? '??'),
         phone: orgPhone,
       };
 }

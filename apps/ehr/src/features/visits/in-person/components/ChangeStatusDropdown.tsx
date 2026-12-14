@@ -1,17 +1,20 @@
-import { CircularProgress, FormControl, Grid, MenuItem, Select, SelectChangeEvent, Skeleton } from '@mui/material';
+import {
+  CircularProgress,
+  FormControl,
+  GridLegacy as Grid,
+  MenuItem,
+  Select,
+  SelectChangeEvent,
+  Skeleton,
+} from '@mui/material';
 import { styled } from '@mui/system';
 import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useState } from 'react';
 import { IN_PERSON_CHIP_STATUS_MAP } from 'src/components/InPersonAppointmentStatusChip';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
-import {
-  getAdmitterPractitionerId,
-  getAttendingPractitionerId,
-  getInPersonVisitStatus,
-  visitStatusArray,
-  VisitStatusLabel,
-  VisitStatusWithoutUnknown,
-} from 'utils';
+import { getAdmitterPractitionerId, getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
+import { visitStatusArray, VisitStatusLabel, VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
+import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { dataTestIds } from '../../../../constants/data-test-ids';
 import { handleChangeInPersonVisitStatus } from '../../../../helpers/inPersonVisitStatusUtils';
 import { useApiClients } from '../../../../hooks/useAppClients';
@@ -111,6 +114,12 @@ export const ChangeStatusDropdown = ({
       alert('To mark a visit as completed, scroll to the bottom of the "Progress Note" and click "Review & Sign"');
       return;
     }
+    if (targetValue === 'awaiting supervisor approval') {
+      alert(
+        'To mark a visit as awaiting supervisor approval, scroll to the bottom of the "Progress Note" and click "Review & Sign"'
+      );
+      return;
+    }
     if (
       !assignedIntakePerformerId &&
       !assignedProviderId &&
@@ -180,9 +189,8 @@ export const ChangeStatusDropdown = ({
             {visitStatusArray
               .filter((statusTemp) => {
                 let allHiddenStatuses: Partial<VisitStatusLabel>[] = [
-                  'no show',
                   'unknown',
-                  ...(['cancelled', 'intake', 'provider', 'ready for provider', 'discharged'].filter(
+                  ...(['cancelled', 'no show', 'intake', 'provider', 'ready for provider', 'discharged'].filter(
                     (s) => s !== status
                   ) as Partial<VisitStatusLabel>[]),
                 ];

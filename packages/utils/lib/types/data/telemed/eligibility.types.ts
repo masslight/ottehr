@@ -7,7 +7,7 @@ import {
   QuestionnaireResponseItem,
   Reference,
 } from 'fhir/r4b';
-import { InsuranceEligibilityCheckStatus } from '../paperwork';
+import { InsuranceEligibilityCheckStatus } from '../paperwork/paperwork.types';
 
 export interface GetEligibilityInsuranceData {
   insuranceId: string;
@@ -55,6 +55,9 @@ export interface GetEligibilityParameters {
   appointmentId?: string;
   coveragePrevalidationInput?: InsuranceEligibilityPrevalidationInput;
   billingProvider?: string;
+  coverageToCheck?: 'primary' | 'secondary';
+  /** Date of service (yyyy-MM-dd) to check benefits for; defaults to the appointment's date, else today. */
+  servicedDate?: string;
 }
 
 /*
@@ -186,17 +189,22 @@ export interface CoverageBenefitInfo {
   policyNumber?: string;
   insuranceCode?: string;
   insuranceDescription?: string;
+  benefitNotes?: string;
+  insurancePlan?: string;
   payerName?: string;
   payerID?: string;
   payerAddress?: string;
   payerWebsite?: string;
   payerPhone?: string;
   payerFax?: string;
+  entityType?: string;
 
   levelDescription: string;
   levelCode: string;
 
   inNetwork: boolean;
+  // Raw X12 in-plan-network indicator (EB12): 'Y' in-network, 'N' out-of-network, 'W' not applicable, 'U' unknown.
+  inPlanNetworkCode?: string;
 }
 
 export interface CoverageBenefit extends CoverageBenefitInfo {
@@ -251,6 +259,31 @@ export interface InsuranceDetails {
     phone?: string | undefined;
     fax?: string | undefined;
   };
+  // One entry per active-coverage line returned by the eligibility check. For Medicaid members this
+  // surfaces both the fee-for-service plan and any managed care organization (MCO) the member is
+  // enrolled in, along with the MCO entity (name/phone/id) reported on that line.
+  plans?: Array<{
+    planName?: string | undefined;
+    entityName?: string | undefined;
+    entityType?: string | undefined;
+    phone?: string | undefined;
+    payerID?: string | undefined;
+    insuranceCode?: string | undefined;
+    insuranceDescription?: string | undefined;
+  }>;
+  // Entries derived from benefit lines marked as "Other or Additional Payor"
+  // (coverage code R), including sponsor/network identifiers when present.
+  additionalPayers?: Array<{
+    benefitRange?: string | undefined;
+    planSponsor?: string | undefined;
+    planNetworkId?: string | undefined;
+    payerName?: string | undefined;
+    payerID?: string | undefined;
+    payerRole?: string | undefined;
+    insuranceCode?: string | undefined;
+    insuranceDescription?: string | undefined;
+    notes?: string | undefined;
+  }>;
 }
 
 export interface FinancialDetails {
@@ -263,6 +296,8 @@ export interface FinancialDetails {
 export interface InsuranceCheckStatusWithDate {
   status: InsuranceEligibilityCheckStatus;
   dateISO: string;
+  /** The date of service (yyyy-MM-dd) the check was run for; absent on checks made before it was recorded. */
+  servicedDate?: string;
   coverageDetails?: InsuranceDetails;
   financialDetails?: FinancialDetails[];
   copay?: PatientPaymentBenefit[];
@@ -282,6 +317,7 @@ export const mapEligibilityCheckResultToSimpleStatus = (
 ): {
   status: EligibilityCheckSimpleStatus;
   dateISO: string;
+  servicedDate?: string;
   copay?: PatientPaymentBenefit[];
   coverageDetails?: InsuranceDetails;
 } => {
@@ -290,12 +326,13 @@ export const mapEligibilityCheckResultToSimpleStatus = (
       return {
         status: 'ELIGIBLE',
         dateISO: result.dateISO,
+        servicedDate: result.servicedDate,
         copay: result.copay,
         coverageDetails: result.coverageDetails,
       };
     case InsuranceEligibilityCheckStatus.eligibilityNotConfirmed:
-      return { status: 'NOT ELIGIBLE', dateISO: result.dateISO };
+      return { status: 'NOT ELIGIBLE', dateISO: result.dateISO, servicedDate: result.servicedDate };
     default:
-      return { status: 'UNKNOWN', dateISO: result.dateISO };
+      return { status: 'UNKNOWN', dateISO: result.dateISO, servicedDate: result.servicedDate };
   }
 };

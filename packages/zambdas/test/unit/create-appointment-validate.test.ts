@@ -22,17 +22,17 @@ const makeInput = (body: Record<string, unknown>): ZambdaInput =>
 const ehrUser = { id: 'u1', name: 'staff@x.com' } as unknown as User;
 
 describe('create-appointment validateCreateAppointmentParams – followUpOptions', () => {
-  const validBody = { slotId: 's1', patient: validPatient };
+  const validBody = { slotId: '550e8400-e29b-41d4-a716-446655440000', patient: validPatient };
 
   it('accepts request without followUpOptions (regular visit)', () => {
-    const result = validateCreateAppointmentParams(makeInput(validBody), ehrUser);
+    const result = validateCreateAppointmentParams(makeInput(validBody), { user: ehrUser });
     expect(result.followUpOptions).toBeUndefined();
   });
 
   it('accepts followUpOptions with only parentEncounterId', () => {
     const result = validateCreateAppointmentParams(
       makeInput({ ...validBody, followUpOptions: { parentEncounterId: 'enc-1' } }),
-      ehrUser
+      { user: ehrUser }
     );
     expect(result.followUpOptions).toEqual({ parentEncounterId: 'enc-1' });
   });
@@ -40,7 +40,7 @@ describe('create-appointment validateCreateAppointmentParams – followUpOptions
   it('accepts followUpOptions with skipPatientDiagnosis: true', () => {
     const result = validateCreateAppointmentParams(
       makeInput({ ...validBody, followUpOptions: { parentEncounterId: 'enc-1', skipPatientDiagnosis: true } }),
-      ehrUser
+      { user: ehrUser }
     );
     expect(result.followUpOptions).toEqual({ parentEncounterId: 'enc-1', skipPatientDiagnosis: true });
   });
@@ -48,48 +48,50 @@ describe('create-appointment validateCreateAppointmentParams – followUpOptions
   it('accepts followUpOptions with skipPatientDiagnosis: false', () => {
     const result = validateCreateAppointmentParams(
       makeInput({ ...validBody, followUpOptions: { parentEncounterId: 'enc-1', skipPatientDiagnosis: false } }),
-      ehrUser
+      { user: ehrUser }
     );
     expect(result.followUpOptions).toEqual({ parentEncounterId: 'enc-1', skipPatientDiagnosis: false });
   });
 
   it('rejects followUpOptions without parentEncounterId', () => {
-    expect(() => validateCreateAppointmentParams(makeInput({ ...validBody, followUpOptions: {} }), ehrUser)).toThrow(
-      /parentEncounterId/
-    );
+    expect(() =>
+      validateCreateAppointmentParams(makeInput({ ...validBody, followUpOptions: {} }), { user: ehrUser })
+    ).toThrow(/parentEncounterId/);
   });
 
   it('rejects followUpOptions with empty parentEncounterId', () => {
     expect(() =>
-      validateCreateAppointmentParams(makeInput({ ...validBody, followUpOptions: { parentEncounterId: '' } }), ehrUser)
-    ).toThrow(/parentEncounterId/);
+      validateCreateAppointmentParams(makeInput({ ...validBody, followUpOptions: { parentEncounterId: '' } }), {
+        user: ehrUser,
+      })
+    ).toThrow('"followUpOptions.parentEncounterId" must be a non-empty string');
   });
 
   it('rejects followUpOptions with non-boolean skipPatientDiagnosis', () => {
     expect(() =>
       validateCreateAppointmentParams(
         makeInput({ ...validBody, followUpOptions: { parentEncounterId: 'enc-1', skipPatientDiagnosis: 'yes' } }),
-        ehrUser
+        { user: ehrUser }
       )
-    ).toThrow(/skipPatientDiagnosis/);
+    ).toThrow('"followUpOptions.skipPatientDiagnosis" must be a boolean if provided');
   });
 
   it('rejects non-object followUpOptions', () => {
     expect(() =>
       validateCreateAppointmentParams(
         makeInput({ ...validBody, followUpOptions: 'not-an-object' as unknown as Record<string, unknown> }),
-        ehrUser
+        { user: ehrUser }
       )
-    ).toThrow(/followUpOptions/);
+    ).toThrow('"followUpOptions" must be an object');
   });
 
   it('rejects array as followUpOptions', () => {
     expect(() =>
       validateCreateAppointmentParams(
         makeInput({ ...validBody, followUpOptions: ['enc-1'] as unknown as Record<string, unknown> }),
-        ehrUser
+        { user: ehrUser }
       )
-    ).toThrow(/followUpOptions/);
+    ).toThrow('"followUpOptions" must be an object');
   });
 
   it('silently ignores unknown fields in followUpOptions (project convention)', () => {
@@ -98,7 +100,7 @@ describe('create-appointment validateCreateAppointmentParams – followUpOptions
         ...validBody,
         followUpOptions: { parentEncounterId: 'enc-1', unknownFlag: true } as unknown as Record<string, unknown>,
       }),
-      ehrUser
+      { user: ehrUser }
     );
     expect(result.followUpOptions).toEqual({ parentEncounterId: 'enc-1' });
   });

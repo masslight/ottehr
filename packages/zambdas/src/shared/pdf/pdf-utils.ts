@@ -1,7 +1,7 @@
 // cSpell:ignore annot, annots
 import fs from 'node:fs';
 import fontkit from '@pdf-lib/fontkit';
-import { captureException } from '@sentry/aws-serverless';
+import { captureException } from '@sentry/node-core/light';
 import { DocumentReference } from 'fhir/r4b';
 import {
   Color,
@@ -15,8 +15,9 @@ import {
   rgb,
   StandardFonts,
 } from 'pdf-lib';
-import { getLogoFor, SupportedObsImgAttachmentTypes } from 'utils';
-import { Y_POS_GAP } from './pdf-consts';
+import { getLogoFor } from 'utils/lib/ottehr-config/branding';
+import { SupportedObsImgAttachmentTypes } from 'utils/lib/types/data/labs/labs.constants';
+import { PDF_LOGO, Y_POS_GAP } from './pdf-consts';
 import { ImageStyle, LineStyle, PageStyles, PdfClient, PdfClientStyles, TextStyle } from './types';
 
 export type PdfInfo = { uploadURL: string; title: string };
@@ -59,6 +60,19 @@ export function handleBadSpaces(text: string): string {
   return text.replace(' ', ' ');
 }
 
+function breakWordToWidth(word: string, font: PDFFont, fontSize: number, desiredWidth: number): string[] {
+  const pieces: string[] = [];
+  let piece = '';
+  for (const char of word) {
+    if (piece && font.widthOfTextAtSize(`${piece}${char} `, fontSize) > desiredWidth) {
+      pieces.push(piece);
+      piece = '';
+    }
+    piece += char;
+  }
+  return [...pieces, piece];
+}
+
 export function splitLongStringToPageSize(
   text: string,
   font: PDFFont,
@@ -79,9 +93,11 @@ export function splitLongStringToPageSize(
         validLine = `${validLine.concat(word)} `;
         lineWidth += wordWidth;
       } else {
-        resultStrings.push(validLine);
-        validLine = word + ' ';
-        lineWidth = wordWidth;
+        if (validLine) resultStrings.push(validLine);
+        const pieces = wordWidth > desiredWidth ? breakWordToWidth(word, font, fontSize, desiredWidth) : [word];
+        pieces.slice(0, -1).forEach((piece) => resultStrings.push(`${piece} `));
+        validLine = `${pieces[pieces.length - 1]} `;
+        lineWidth = font.widthOfTextAtSize(validLine, fontSize);
       }
     });
     resultStrings.push(validLine);
@@ -90,6 +106,13 @@ export function splitLongStringToPageSize(
 }
 
 export const rgbNormalized = (r: number, g: number, b: number): Color => rgb(r / 255, g / 255, b / 255);
+
+export const hexColor = (hex: string): Color => {
+  const value = hex.replace(/^#/, '');
+  if (!/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)) throw new Error(`Cannot use '${hex}' as a PDF color`);
+  const channel = (start: number): number => parseInt(value.slice(start, start + 2), 16);
+  return rgbNormalized(channel(0), channel(2), channel(4));
+};
 
 export async function createPdfClient(initialStyles: PdfClientStyles): Promise<PdfClient> {
   const pdfDoc = await PDFDocument.create();
@@ -218,10 +241,9 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
 
     splitLongStringToPageSize(text, font, fontSize, pageTextWidth()).forEach((line, index) => {
       const { width: lineWidth, height: lineHeight } = getTextDimensions(line, textStyle);
+      if (index !== 0) currYPos -= lineHeight + spacing;
       if (currYPos - lineHeight < (pageStyles.pageMargins.bottom ?? 0))
         addNewPage(pageStyles, pageLeftBound, pageRightBound);
-
-      if (index !== 0) currYPos -= lineHeight + spacing; // skip first and add new line before writing text
 
       if (side === 'right') currXPos = pageLeftBound + pageTextWidth() - lineWidth;
       else if (side === 'center') currXPos = pageLeftBound + (pageTextWidth() - lineWidth) / 2;
@@ -279,10 +301,10 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
     }
 
     if (bounds) {
-      console.log(`Drawing at xPos: ${leftBound}. String to draw is ${text}`);
+      console.log(`Drawing at xPos: ${leftBound}`);
       drawTextSequential(text, textStyle, { leftBound, rightBound });
     } else {
-      console.log(`Drawing at xPos: ${currXPos}. String to draw is ${text}`);
+      console.log(`Drawing at xPos: ${currXPos}`);
       drawTextSequential(text, textStyle, { leftBound: currXPos, rightBound: pageRightBound });
     }
 
@@ -308,8 +330,7 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
     const rightBound = bounds?.rightBound !== undefined ? bounds.rightBound : pageRightBound;
 
     if (bounds?.leftBound !== undefined) currXPos = leftBound;
-    console.log(`Text is '${text}'\n
-      lineWidth is ${lineWidth}\n
+    console.log(`lineWidth is ${lineWidth}\n
       lineHeight is ${lineHeight}\n
       currXpos is ${currXPos}\n
       leftBound is ${leftBound}\n
@@ -321,7 +342,7 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
       console.log('Found return character in text. recursively drawing each line');
       const lines = text.split('\n');
       for (let i = 0; i < lines.length; i++) {
-        console.log(`Drawing split line: '${lines[i]}'`);
+        console.log(`Drawing split line ${i + 1} of ${lines.length}`);
         drawTextSequential(lines[i], textStyle, bounds);
         if (i < lines.length - 1) {
           newLine(lineHeight + spacing + 2);
@@ -387,7 +408,7 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
 
       // APPROACH 2: if the first word is itself bigger than the total width (rightBound - leftBound), then we need a different approach
       // it's ok just to check the first word, because if subsequent words are too long, we recurse anyway
-      console.log(`words[0] is ${words[0]}. firstWordWidth is ${firstWordWidth}`);
+      console.log(`firstWordWidth is ${firstWordWidth}`);
       if (firstWordWidth + widthOfSeparator > totalWidth) {
         splitMethodIsWords = false;
         elements = remainingText.split('');
@@ -407,16 +428,45 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
       }
 
       if (!fittingText) {
+        // Fresh line. newLine resets to pageLeftBound, so re-pin to the column.
         newLine(lineHeight + spacing);
+        currXPos = leftBound;
 
-        const newAvailableWidth = rightBound - currXPos;
         const { width: firstWidth } = getTextDimensions(elements[0], textStyle);
 
-        if (newAvailableWidth < firstWidth) {
-          console.warn('Bounds too narrow to render text — skipping to avoid infinite recursion');
+        if (firstWidth > totalWidth) {
+          // Column too narrow for even one element (caller pinned leftBound to a
+          // nearly-full line). Re-flow at full page width so nothing is dropped,
+          // mangled one glyph per line, or recursed on forever.
+          const pageWidth = pageRightBound - pageLeftBound;
+          if (firstWidth <= pageWidth) {
+            currXPos = pageLeftBound;
+            drawTextSequential(text, textStyle, { leftBound: pageLeftBound, rightBound: pageRightBound });
+            return;
+          }
+
+          // Element wider than the whole page: draw with overflow to make
+          // progress, then continue at full width.
+          console.warn('Element wider than the full page width; drawing with overflow', {
+            firstWidth,
+            pageWidth,
+          });
+          page.drawText(elements[0], {
+            font: font,
+            size: fontSize,
+            x: currXPos,
+            y: currYPos,
+            color,
+          });
+          const rest = elements.slice(1).join(separator);
+          if (rest) {
+            newLine(lineHeight);
+            drawTextSequential(rest, textStyle, { leftBound: pageLeftBound, rightBound: pageRightBound });
+          }
           return;
         }
 
+        // First element fits on a fresh line; retry there.
         drawTextSequential(text, textStyle, bounds);
         return;
       }
@@ -707,6 +757,23 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
     currYPos -= (lineStyle.margin?.top ?? 0) + lineStyle.thickness + (lineStyle.margin?.bottom ?? 0);
   };
 
+  // Paints a background block on the current page without moving the cursor, so the caller draws the
+  // text that sits on top afterwards. Used for table header bands and row striping.
+  const drawFilledRectangle = (rectangle: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    color?: Color;
+    borderColor?: Color;
+    borderWidth?: number;
+  }): void => {
+    page.drawRectangle({
+      ...rectangle,
+      borderWidth: rectangle.borderWidth ?? 0,
+    });
+  };
+
   const setPageStyles = (newStyles: PageStyles): void => {
     pageStyles = newStyles;
   };
@@ -748,7 +815,12 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
     console.log(`before columns. maxPageIndex: ${maxPageIndex}. minYPos: ${minYPos}`);
 
     columns.forEach((col, idx) => {
-      console.log(`\n\n>>>Drawing column ${idx} for ${JSON.stringify({ ...col, textStyle: undefined })}`);
+      const loggedColumn = {
+        ...col,
+        textStyle: undefined,
+        content: undefined,
+      };
+      console.log(`\n\n>>>Drawing column ${idx} for ${JSON.stringify(loggedColumn)}`);
       // if a new page got added on a previous column, we need the next column to go back to the previous page
       // continue writing, and if that column needs to run onto a new page, it needs to run onto the pre-existing new page
       console.log(`Starting column on page index ${startPageIndex}`);
@@ -760,14 +832,12 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
       currYPos = yPosStartOfColumn;
 
       const { content, textStyle, width, startXPos } = col;
-      console.log(`This is getY at start of column ${currYPos} for col ${col.content}`);
+      console.log(`This is getY at start of column ${currYPos} for col ${idx}`);
       drawTextSequential(`${content}`, textStyle, {
         leftBound: startXPos,
         rightBound: startXPos + width,
       });
-      console.log(
-        `This is getY at end of column ${currYPos} for col ${col.content}. currentPageIndex is ${currentPageIndex}`
-      );
+      console.log(`This is getY at end of column ${currYPos} for col ${idx}. currentPageIndex is ${currentPageIndex}`);
 
       // if a column took us to the top of the next page, we want to track that, because when we're done writing columns, page index and y need to go back there
       if (maxPageIndex === undefined) {
@@ -854,6 +924,7 @@ export async function createPdfClient(initialStyles: PdfClientStyles): Promise<P
     embedPdfFromBase64,
     embedImageFromBase64,
     drawSeparatedLine,
+    drawFilledRectangle,
     getLeftBound,
     getRightBound,
     setLeftBound,
@@ -913,3 +984,19 @@ export async function getPdfLogo(): Promise<Buffer | undefined> {
     return undefined;
   }
 }
+
+export const getPdfLogoDimensions = (
+  logo: PDFImage,
+  config?: { maxWidth?: number; maxHeight?: number }
+): { width: number; height: number } => {
+  const maxWidth = Math.min(config?.maxWidth ?? PDF_LOGO.maxWidth, PDF_LOGO.maxWidth);
+
+  const maxHeight = Math.min(config?.maxHeight ?? PDF_LOGO.maxHeight, PDF_LOGO.maxHeight);
+
+  const scale = Math.min(maxWidth / logo.width, maxHeight / logo.height, 1);
+
+  return {
+    width: logo.width * scale,
+    height: logo.height * scale,
+  };
+};

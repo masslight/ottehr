@@ -1,16 +1,25 @@
 import { Save } from '@mui/icons-material';
 import { Button, CircularProgress } from '@mui/material';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Reference } from 'fhir/r4b';
+import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
-import {
-  createQuestionnaireItemsMap,
-  PATIENT_RECORD_CONFIG,
-  PATIENT_RECORD_QUESTIONNAIRE,
-  pruneEmptySections,
-} from 'utils';
+import { updatePatientVisitDetails } from 'src/api/api';
+import { useApiClients } from 'src/hooks/useAppClients';
+import { pruneEmptySections } from 'utils/lib/helpers/paperwork/paperwork';
+import { PATIENT_RECORD_CONFIG, PATIENT_RECORD_QUESTIONNAIRE } from 'utils/lib/ottehr-config/patient-record';
+import { UpdateVisitDetailsInput } from 'utils/lib/types/api/update-visit-details.types';
+import { createQuestionnaireItemsMap } from 'utils/lib/types/data/paperwork/createQuestionnaireItemsMap';
 import { structureQuestionnaireResponse } from '../../../../../helpers/qr-structure';
 import { useUpdatePatientAccount } from '../../../../../hooks/useGetPatient';
+import {
+  applyVisitEmployerToVisitDetailsCache,
+  buildVisitEmployerUpdate,
+  OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY,
+} from '../../visitEmployer';
+import { useConfirmSave } from './SaveConfirmationContext';
+import { scrollToFirstInvalidField } from './scrollToFirstInvalidField';
 
 const questionnaire = PATIENT_RECORD_QUESTIONNAIRE();
 const questionnaireItemsMap = createQuestionnaireItemsMap(questionnaire.item ?? []);
@@ -46,22 +55,32 @@ const collectLogicalControlFields = (fieldKeys: string[]): string[] => {
 
 interface SectionSaveButtonProps {
   fieldKeys: string[];
-  requiredFieldKeys: string[];
   patientId: string | undefined;
   encounterId?: string;
+  appointmentId?: string;
+  /** Pre-op visit details: persist employer on Encounter via update-visit-details. */
+  useUpdateVisitDetailsForEmployer?: boolean;
   onSaveSuccess?: () => void;
 }
 
 export const SectionSaveButton: FC<SectionSaveButtonProps> = ({
   fieldKeys,
-  requiredFieldKeys,
   patientId,
   encounterId,
+  appointmentId,
+  useUpdateVisitDetailsForEmployer = false,
   onSaveSuccess,
 }) => {
   const queryClient = useQueryClient();
-  const { watch, formState, resetField, getValues } = useFormContext();
-  const { dirtyFields, errors } = formState;
+  const { oystehrZambda } = useApiClients();
+  const { watch, formState, resetField, getValues, trigger, getFieldState } = useFormContext();
+  const { dirtyFields } = formState;
+  // Set by the visit page, which reminds staff that consent is not signed before writing any of the
+  // patient record. A no-op everywhere else, so the standalone patient-info page is unaffected.
+  const confirmSave = useConfirmSave();
+
+  const employerFieldDirty = Boolean(dirtyFields[OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY]);
+  const saveEmployerViaVisitDetails = useUpdateVisitDetailsForEmployer && Boolean(appointmentId) && employerFieldDirty;
 
   const submitQR = useUpdatePatientAccount(async () => {
     await Promise.all([
@@ -69,6 +88,29 @@ export const SectionSaveButton: FC<SectionSaveButtonProps> = ({
       queryClient.invalidateQueries({ queryKey: ['patient-coverages'] }),
     ]);
   });
+
+  const visitDetailsEmployerMutation = useMutation({
+    mutationFn: async (input: UpdateVisitDetailsInput) => {
+      if (!oystehrZambda) {
+        throw new Error('oystehrZambda not defined');
+      }
+      await updatePatientVisitDetails(oystehrZambda, input);
+    },
+    onSuccess: async (_data, variables) => {
+      // Writing to the cache prevents flickering the old value on save
+      applyVisitEmployerToVisitDetailsCache(
+        queryClient,
+        variables.appointmentId,
+        variables.bookingDetails?.visitOccupationalMedicineEmployer
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['get-visit-details'] }),
+        queryClient.invalidateQueries({ queryKey: ['patient-account-get'] }),
+      ]);
+    },
+  });
+
+  const isSaving = visitDetailsEmployerMutation.isPending || submitQR.isPending;
 
   const watchedValues = watch(fieldKeys);
 
@@ -78,54 +120,108 @@ export const SectionSaveButton: FC<SectionSaveButtonProps> = ({
     [fieldKeys, dirtyFields, watchedValues]
   );
 
-  const hasRequiredFieldErrors = useMemo(
-    () => requiredFieldKeys.some((key) => !watch(key) || errors[key]),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [requiredFieldKeys, errors, watchedValues]
-  );
-
   const handleSave = useCallback(async () => {
     if (!patientId) return;
 
-    const allValues = getValues();
-    const sectionValues: Record<string, any> = {};
-    // Include the logical control fields this section's fields depend on so the
-    // backend's enableWhen filtering keeps the fields they gate (e.g. SSN). They are
-    // never dirty, so they are not added to sectionDirtyFields below.
-    [...fieldKeys, ...collectLogicalControlFields(fieldKeys)].forEach((key) => {
-      sectionValues[key] = allValues[key];
-    });
-
-    const sectionDirtyFields: Record<string, boolean> = {};
-    fieldKeys.forEach((key) => {
-      if (dirtyFields[key]) {
-        sectionDirtyFields[key] = true;
-      }
-    });
-
-    const qr = pruneEmptySections(
-      structureQuestionnaireResponse(questionnaire, sectionValues, patientId, sectionDirtyFields)
-    );
-    if (encounterId) {
-      qr.encounter = { reference: `Encounter/${encounterId}` };
-    }
-
-    try {
-      await submitQR.mutateAsync(qr);
-    } catch {
-      // useUpdatePatientAccount's onError already surfaces a snackbar; swallow
-      // here to keep the section dirty (so the Save button stays visible) and
-      // avoid an unhandled promise rejection from the click handler.
+    // The Save button is enabled as soon as the section is edited (not gated on
+    // required fields). Validate on click so any invalid/empty required fields
+    // surface inline as red highlights, then jump the user to the first one.
+    const isValid = await trigger(fieldKeys);
+    if (!isValid) {
+      enqueueSnackbar('Please fix all field validation errors and try again', { variant: 'error' });
+      scrollToFirstInvalidField(fieldKeys, (key) => Boolean(getFieldState(key).error));
       return;
     }
-    // Clear dirty state only for this section's fields so unsaved edits in other
-    // sections keep their dirty markers (and their Save buttons).
-    const currentValues = getValues();
-    fieldKeys.forEach((key) => {
-      resetField(key, { defaultValue: currentValues[key], keepError: false });
+
+    // Everything from here on is what the guard controls: on the visit page an unsigned
+    // consent opens a reminder dialog first and only writes once the user confirms. Validation
+    // stays outside it so field errors surface without a dialog getting in the way.
+    await confirmSave(async () => {
+      const allValues = getValues();
+      const sectionValues: Record<string, any> = {};
+      // Include the logical control fields this section's fields depend on so the
+      // backend's enableWhen filtering keeps the fields they gate (e.g. SSN). They are
+      // never dirty, so they are not added to sectionDirtyFields below.
+      [...fieldKeys, ...collectLogicalControlFields(fieldKeys)].forEach((key) => {
+        sectionValues[key] = allValues[key];
+      });
+
+      const sectionDirtyFields: Record<string, boolean> = {};
+      fieldKeys.forEach((key) => {
+        if (dirtyFields[key]) {
+          sectionDirtyFields[key] = true;
+        }
+      });
+
+      try {
+        if (saveEmployerViaVisitDetails && appointmentId) {
+          // Pre-op: visit-level employer is saved on the Encounter, not the patient Account.
+          const employerValue = allValues[OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY] as Reference | null | undefined;
+          await visitDetailsEmployerMutation.mutateAsync(buildVisitEmployerUpdate(appointmentId, employerValue));
+
+          // Other dirty fields in this section still go through the usual QR path, employer excluded.
+          const remainingFieldKeys = fieldKeys.filter((key) => key !== OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY);
+          const remainingDirtyKeys = remainingFieldKeys.filter((key) => dirtyFields[key]);
+
+          if (remainingDirtyKeys.length > 0) {
+            const remainingValues: Record<string, unknown> = {};
+
+            [...remainingFieldKeys, ...collectLogicalControlFields(remainingFieldKeys)].forEach((key) => {
+              remainingValues[key] = allValues[key];
+            });
+
+            const remainingDirty: Record<string, boolean> = {};
+
+            remainingDirtyKeys.forEach((key) => {
+              remainingDirty[key] = true;
+            });
+
+            const qr = pruneEmptySections(
+              structureQuestionnaireResponse(questionnaire, remainingValues, patientId, remainingDirty)
+            );
+
+            if (encounterId) {
+              qr.encounter = { reference: `Encounter/${encounterId}` };
+            }
+
+            await submitQR.mutateAsync(qr);
+          }
+        } else {
+          const qr = pruneEmptySections(
+            structureQuestionnaireResponse(questionnaire, sectionValues, patientId, sectionDirtyFields)
+          );
+          if (encounterId) {
+            qr.encounter = { reference: `Encounter/${encounterId}` };
+          }
+          await submitQR.mutateAsync(qr);
+        }
+      } catch {
+        return;
+      }
+      // Clear dirty state only for this section's fields so unsaved edits in other
+      // sections keep their dirty markers (and their Save buttons).
+      const currentValues = getValues();
+      fieldKeys.forEach((key) => {
+        resetField(key, { defaultValue: currentValues[key], keepError: false });
+      });
+      onSaveSuccess?.();
     });
-    onSaveSuccess?.();
-  }, [patientId, encounterId, fieldKeys, dirtyFields, getValues, resetField, submitQR, onSaveSuccess]);
+  }, [
+    patientId,
+    encounterId,
+    appointmentId,
+    fieldKeys,
+    dirtyFields,
+    getValues,
+    resetField,
+    submitQR,
+    saveEmployerViaVisitDetails,
+    visitDetailsEmployerMutation,
+    onSaveSuccess,
+    trigger,
+    getFieldState,
+    confirmSave,
+  ]);
 
   if (!isDirty) return null;
 
@@ -133,8 +229,8 @@ export const SectionSaveButton: FC<SectionSaveButtonProps> = ({
     <Button
       variant="outlined"
       size="small"
-      startIcon={submitQR.isPending ? <CircularProgress size={14} /> : <Save fontSize="small" />}
-      disabled={hasRequiredFieldErrors || submitQR.isPending}
+      startIcon={isSaving ? <CircularProgress size={14} /> : <Save fontSize="small" />}
+      disabled={isSaving}
       onClick={handleSave}
       sx={{ textTransform: 'none', fontSize: '13px', py: 0.25, px: 1.5 }}
     >

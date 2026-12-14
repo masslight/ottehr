@@ -1,19 +1,41 @@
+import { Encounter } from 'fhir/r4b';
+import { DateTime } from 'luxon';
 import {
   dispositionCheckboxOptions,
+  getSpecialtyTransferDisplay,
+  mapDispositionTypeToLabel,
+} from 'utils/lib/fhir/disposition';
+import {
   followUpInOptions,
   getDefaultNote,
-  mapDispositionTypeToLabel,
+  NOTE_TYPE,
   NOTHING_TO_EAT_OR_DRINK_FIELD,
   NOTHING_TO_EAT_OR_DRINK_LABEL,
   REFUSAL_OF_EMS_TRANSPORT_FIELD,
   REFUSAL_OF_EMS_TRANSPORT_LABEL,
-} from 'utils';
-import { drawBlockHeader, drawRegularText } from '../../helpers/render';
+} from 'utils/lib/types/api/chart-data/chart-data.types';
+import { drawBlockHeader } from '../../helpers/render/blockHeader';
+import { drawRegularText } from '../../helpers/render/regularText';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
-import { PdfSection, PlanData } from '../../types';
-import { AllChartData } from '../../visit-details-pdf/types';
+import { AddendumEntry, PdfSection, PlanData } from '../../types';
+import { AllChartData, FullAppointmentResourcePackage } from '../../visit-details-pdf/types';
 
-export const composePlanData: DataComposer<{ allChartData: AllChartData }, PlanData> = ({ allChartData }) => {
+const formatAddendumTimestamp = (timestamp: string | undefined, timezone: string | undefined): string => {
+  if (!timestamp) return '';
+  const dt = DateTime.fromISO(timestamp);
+  if (!dt.isValid) return '';
+  return (timezone ? dt.setZone(timezone) : dt).toFormat('MM/dd/yyyy hh:mm a');
+};
+
+export const composePlanData: DataComposer<
+  {
+    allChartData: AllChartData;
+    encounter?: Encounter;
+    appointmentPackage?: FullAppointmentResourcePackage;
+  },
+  PlanData
+> = ({ allChartData, encounter, appointmentPackage }) => {
+  const timezone = appointmentPackage?.timezone;
   const { chartData, additionalChartData } = allChartData;
   const patientInstructions: string[] = [];
   chartData?.instructions?.forEach((item) => {
@@ -32,14 +54,17 @@ export const composePlanData: DataComposer<{ allChartData: AllChartData }, PlanD
   const virusTest = disposition?.virusTest?.join(', ') ?? '';
   const followUpIn = typeof disposition?.followUpIn === 'number' ? disposition.followUpIn : undefined;
   const reason = disposition?.reason;
-  const specialty = disposition?.specialty;
+  const specialty = getSpecialtyTransferDisplay(disposition?.specialty, disposition?.specialtyOther);
 
   const subSpecialtyFollowup =
-    additionalChartData?.disposition?.followUp?.map((followUp) => {
-      const display = dispositionCheckboxOptions.find((option) => option.name === followUp.type)!.label;
+    additionalChartData?.disposition?.followUp?.flatMap((followUp) => {
+      // Skip follow-up types with no matching checkbox option (e.g. legacy/unknown types) —
+      // throwing here would 500 the whole visit-note PDF generation at sign time.
+      const display = dispositionCheckboxOptions.find((option) => option.name === followUp.type)?.label;
+      if (!display) return [];
       let note = '';
-      if (followUp.type === 'other') note = `: ${followUp.note}`;
-      return `${display} ${note}`;
+      if (followUp.type === 'other' && followUp.note) note = `: ${followUp.note}`;
+      return [`${display} ${note}`];
     }) ?? [];
 
   const workSchoolExcuse: string[] = [];
@@ -49,6 +74,23 @@ export const composePlanData: DataComposer<{ allChartData: AllChartData }, PlanD
   });
 
   const addendumNote = chartData?.addendumNote?.text;
+  // Notes are searched by patient, so on a follow-up the response can include the parent encounter's
+  // addendum notes — scope to this encounter when we know it.
+  const currentEncounterId = encounter?.id;
+  const addendumNotes: AddendumEntry[] =
+    additionalChartData?.notes
+      ?.filter((note) => note.type === NOTE_TYPE.ADDENDUM)
+      ?.filter((note) => !currentEncounterId || note.encounterId === currentEncounterId)
+      ?.map((note) => {
+        const deleted = !!note.deleted;
+        return {
+          text: note.text,
+          authorName: note.authorName || note.authorId || 'Unknown',
+          timestamp: formatAddendumTimestamp(note.lastUpdated, timezone),
+          edited: !deleted && !!note.edited,
+          deleted,
+        };
+      }) ?? [];
   return {
     patientInstructions,
     disposition: {
@@ -65,6 +107,7 @@ export const composePlanData: DataComposer<{ allChartData: AllChartData }, PlanD
     subSpecialtyFollowup,
     workSchoolExcuse,
     addendumNote,
+    addendumNotes,
   };
 };
 
@@ -87,7 +130,7 @@ const hasSubSpecialtyFollowUp = (data: PlanData): boolean =>
 
 const hasWorkSchoolExcuse = (data: PlanData): boolean => Boolean(data.workSchoolExcuse && data.workSchoolExcuse.length);
 
-const hasAddendum = (data: PlanData): boolean => !!data.addendumNote;
+const hasAddendum = (data: PlanData): boolean => !!data.addendumNote || (data.addendumNotes?.length ?? 0) > 0;
 
 const hasAnyPlanBlock = (data?: PlanData): boolean =>
   !!data &&
@@ -168,7 +211,25 @@ export const createPlanSection = <TData extends { plan?: PlanData }>(): PdfSecti
 
       if (hasAddendum(data)) {
         drawBlockHeader(client, styles, 'Addendum', styles.textStyles.blockSubHeader);
-        drawRegularText(client, styles, data.addendumNote);
+        if (data.addendumNote) {
+          drawRegularText(client, styles, data.addendumNote);
+        }
+        data.addendumNotes?.forEach((entry) => {
+          const timestamp = entry.timestamp ?? '';
+          if (entry.deleted) {
+            const tombstone = [timestamp, entry.authorName, 'deleted the note'].filter(Boolean).join(' ');
+            drawRegularText(client, styles, tombstone);
+            return;
+          }
+          drawRegularText(client, styles, entry.text);
+          const attribution = [timestamp, `by ${entry.authorName}`, entry.edited ? '(edited)' : '']
+            .filter(Boolean)
+            .join(' ');
+          if (attribution) {
+            drawRegularText(client, styles, attribution);
+          }
+        });
+        client.drawSeparatedLine(styles.lineStyles.separator);
       }
     },
   }));

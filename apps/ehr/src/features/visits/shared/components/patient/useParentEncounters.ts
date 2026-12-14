@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import { useEffect, useState } from 'react';
 import { useApiClients } from 'src/hooks/useAppClients';
 import type { LocationWithWalkinSchedule } from 'src/pages/AddPatient';
-import { isFollowupEncounter } from 'utils';
+import { FOLLOWUP_SYSTEMS, isFollowupEncounter } from 'utils/lib/fhir/encounter';
 
 export interface EncounterRow {
   id: string | undefined;
@@ -22,7 +22,9 @@ interface UseParentEncountersResult {
 
 export function useParentEncounters(
   patientId: string | undefined,
-  initialEncounterId?: string
+  initialEncounterId?: string,
+  /** Encounter to leave out of the options — a visit cannot be a follow-up of itself. */
+  excludeEncounterId?: string
 ): UseParentEncountersResult {
   const { oystehrZambda } = useApiClients();
   const [previousEncounters, setPreviousEncounters] = useState<EncounterRow[]>([]);
@@ -37,6 +39,7 @@ export function useParentEncounters(
             resourceType: 'Encounter',
             params: [
               { name: 'patient', value: patientId },
+              { name: 'type:not', value: `${FOLLOWUP_SYSTEMS.type.url}|${FOLLOWUP_SYSTEMS.type.code}` },
               { name: '_include', value: 'Encounter:appointment' },
               { name: '_include', value: 'Encounter:location' },
               { name: '_revinclude:iterate', value: 'Schedule:actor:Location' },
@@ -55,7 +58,9 @@ export function useParentEncounters(
         }));
 
         // Only show non-followup (top-level) encounters as parent options
-        const nonFollowupEncounters = encounters.filter((encounter) => !isFollowupEncounter(encounter));
+        const nonFollowupEncounters = encounters.filter(
+          (encounter) => !isFollowupEncounter(encounter) && encounter.id !== excludeEncounterId
+        );
 
         const encounterRows: EncounterRow[] = nonFollowupEncounters
           .map((encounter) => {
@@ -103,7 +108,7 @@ export function useParentEncounters(
     };
 
     void getPreviousEncounters();
-  }, [oystehrZambda, patientId, initialEncounterId]);
+  }, [oystehrZambda, patientId, initialEncounterId, excludeEncounterId]);
 
   return { previousEncounters, selectedParentEncounter, setSelectedParentEncounter };
 }
