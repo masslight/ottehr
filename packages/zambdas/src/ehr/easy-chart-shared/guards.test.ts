@@ -631,6 +631,14 @@ describe('deterministic backstops', () => {
     expect(notes[0].text).not.toMatch(/charted/);
   });
 
+  it.each([
+    'I will not send a prescription to the pharmacy.',
+    'Her PCP sent a prescription to the pharmacy yesterday.',
+  ])('does not remind about eRx without a prescribing commitment: %s', async (narrative) => {
+    const { actions } = await run([], narrative);
+    expect(actions.filter((a) => a.kind === 'provider-note')).toEqual([]);
+  });
+
   it('still reminds about eRx when the only note mentions a past prescription', async () => {
     const { actions } = await run(
       [{ kind: 'provider-note', text: 'Patient was prescribed naproxen by ortho; add it to the history.' }],

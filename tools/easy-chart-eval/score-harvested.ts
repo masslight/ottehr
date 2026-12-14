@@ -164,7 +164,12 @@ export interface ChartScores {
   exam: SectionScore & { abnormalAgree: number };
   // legacyVoiced: voiced meds without a `nameVoiced` tag (still in the recall denominator).
   // intentVoiced/intentCovered: commitment coverage over intent-voiced meds (see isIntentVoiced).
-  medsPrescribed: SectionScore & { legacyVoiced: number; intentVoiced: number; intentCovered: number };
+  medsPrescribed: SectionScore & {
+    legacyVoiced: number;
+    intentVoiced: number;
+    intentCovered: number;
+    notedMatched: number;
+  };
   medsInHouse: SectionScore;
   immunizations: SectionScore;
   // Context sections: gold is intake and prior-history data with no voicing tags, so recall includes items
@@ -340,8 +345,11 @@ const DOSE_FORM_WORDS = new Set([
 export function prescriptionNoteMatcher(providerNotes: string[]): (name: string | undefined) => boolean {
   const notes = providerNotes.filter((note) => ERX_NOTE.test(note)).map(substantiveTokens);
   return (name) => {
-    const drug = substantiveTokens(name).find((token) => !DOSE_FORM_WORDS.has(token));
-    return !!drug && notes.some((tokens) => tokensOverlap([drug], tokens));
+    const drugTokens = substantiveTokens(name).filter((token) => !DOSE_FORM_WORDS.has(token));
+    return (
+      drugTokens.length > 0 &&
+      notes.some((tokens) => drugTokens.every((drugToken) => tokensOverlap([drugToken], tokens)))
+    );
   };
 }
 
@@ -549,7 +557,6 @@ function scoreChart(gold: GoldData, state: SimFinalState): ChartScores {
     if (consume([m.name]) === 1) prescribedCharted++;
     else if (notedAsPrescription(m.name)) prescribedNoted++;
   }
-  const prescribedMatched = prescribedCharted + prescribedNoted;
   const inHouseMatched = consume(gold.medications.inHouseAdministered.map((m) => m.name));
   const immunizationsMatched = consume(gold.medications.immunizations.map((m) => m.name));
   // Intent-voiced and unvoiced meds consume after the scorable sections (never stealing a match) and before
@@ -576,13 +583,15 @@ function scoreChart(gold: GoldData, state: SimFinalState): ChartScores {
     ...mkSection(
       prescribedScorable.length,
       pool.length,
-      prescribedMatched,
+      prescribedCharted,
       undefined,
       undefined,
       prescribedUnvoiced.length,
       prescribedUnvoicedMatched
     ),
     precision: null, // pool is shared across med sections — see medsCombined
+    recall: prescribedScorable.length > 0 ? (prescribedCharted + prescribedNoted) / prescribedScorable.length : null,
+    notedMatched: prescribedNoted,
     legacyVoiced: prescribedScorable.filter(isLegacyVoiced).length,
     intentVoiced: prescribedIntent.length,
     intentCovered: prescribedIntentCovered,
@@ -931,9 +940,11 @@ function aggregateChart(scores: CaseScore[]): AggChart {
       contextGold = 0,
       contextCharted = 0,
       unvoicedGold = 0,
-      unvoicedMatched = 0;
+      unvoicedMatched = 0,
+      noted = 0;
     for (const s of scores) {
-      const sec: SectionScore = s[name];
+      const sec: SectionScore & { notedMatched?: number } = s[name];
+      noted += sec.notedMatched ?? 0;
       gold += sec.goldInScope;
       predicted += sec.predicted;
       matched += sec.matched;
@@ -954,7 +965,7 @@ function aggregateChart(scores: CaseScore[]): AggChart {
       unvoicedGold,
       unvoicedMatched,
       precision: !sharedPool && precDenom > 0 ? matched / precDenom : null,
-      recall: gold > 0 ? matched / gold : null,
+      recall: gold > 0 ? (matched + noted) / gold : null,
     };
   }
   const em = { goldCases: 0, predictedCases: 0, matched: 0, levelMatched: 0 };
@@ -1239,7 +1250,7 @@ export function formatCaseLine(score: CaseScore, planSteps: number): string {
       0
     )} P${prim} | ${em} | ros ${f.ros.matched}/${f.ros.goldInScope} | exam ${f.exam.matched}/${
       f.exam.goldInScope
-    } | meds ${f.medsCombined.matched}/${
+    } | meds ${f.medsCombined.matched + f.medsPrescribed.notedMatched}/${
       f.medsPrescribed.goldInScope + f.medsInHouse.goldInScope + f.immunizations.goldInScope
     }` +
     // Commitment coverage over intent-voiced meds.

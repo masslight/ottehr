@@ -504,6 +504,8 @@ function enforceDiagnosisInvariants(actions: PlannedAction[], rejected: Rejected
   return kept;
 }
 
+const PRESCRIPTION_COMMITMENT =
+  /\bi'?ll send\b|\bsend that over\b|\blet me get you on\b|\bwe'?ll start\b|\bi'?m going to treat\b|(?<!\bnot )\b(?:i'?ll|we'?ll|going to|will|plan is to) (?:be )?prescrib/i;
 const ERX_REMINDER = 'Send the prescription via eRx — AutoChart does not transmit prescriptions.';
 
 /**
@@ -539,7 +541,7 @@ function applyBackstops(actions: PlannedAction[], context: ResolvedGuardContext)
     context.narrative
   );
   const hasErxNote = out.some((action) => action.kind === 'provider-note' && ERX_NOTE.test(action.text ?? ''));
-  if (sending && !hasErxNote) {
+  if (sending && PRESCRIPTION_COMMITMENT.test(context.narrative) && !hasErxNote) {
     out.push({
       kind: 'provider-note',
       text: ERX_REMINDER,
@@ -557,10 +559,7 @@ function applyBackstops(actions: PlannedAction[], context: ResolvedGuardContext)
  */
 function buildTriggerReports(narrative: string, actions: PlannedAction[]): TriggerReport[] {
   const disposition = detectDispositionLanguage(narrative);
-  const prescriptionCommitment =
-    /\bi'?ll send\b|\blet me get you on\b|\bwe'?ll start\b|\bi'?m going to treat\b|(?<!\bnot )\b(?:i'?ll|we'?ll|going to|will|plan is to) (?:be )?prescrib/.test(
-      narrative.toLowerCase()
-    );
+  const prescriptionCommitment = PRESCRIPTION_COMMITMENT.test(narrative);
   return [
     {
       trigger: 'disposition-language-without-disposition',
