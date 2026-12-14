@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PATIENT_RECORD_QUESTIONNAIRE } from '../../ottehr-config/patient-record';
+import { ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE } from '../../validation/constants';
 import { mapQuestionnaireAndValueSetsToItemsList } from './paperwork';
 import { makeValidationSchema } from './validation';
 
@@ -44,5 +45,26 @@ describe('makeValidationSchema — onlyValidateProvidedFields', () => {
     ];
     const schema = makeValidationSchema(items, undefined, undefined, { onlyValidateProvidedFields: true });
     await expect(schema.validate(blankRequiredSubmission, { abortEarly: false })).rejects.toBeDefined();
+  });
+});
+
+describe('makeValidationSchema — patient address line 1 length', () => {
+  const items = mapQuestionnaireAndValueSetsToItemsList(PATIENT_RECORD_QUESTIONNAIRE().item ?? [], []);
+  const schema = makeValidationSchema(items, undefined, undefined, { onlyValidateProvidedFields: true });
+  const submission = (streetAddress: string): object[] => [
+    {
+      linkId: 'patient-contact-info-section',
+      item: [{ linkId: 'patient-street-address', answer: [{ valueString: streetAddress }] }],
+    },
+  ];
+
+  it('rejects an address line 1 longer than eRx accepts', async () => {
+    await expect(schema.validate(submission('1234 Extremely Long Boulevard Name Apt'))).rejects.toThrow(
+      ADDRESS_LINE_1_TOO_LONG_MESSAGE
+    );
+  });
+
+  it(`accepts an address line 1 of exactly ${ADDRESS_LINE_1_MAX_LENGTH} characters`, async () => {
+    await expect(schema.validate(submission('A'.repeat(ADDRESS_LINE_1_MAX_LENGTH)))).resolves.toBeDefined();
   });
 });
