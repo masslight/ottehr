@@ -100,6 +100,11 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
       administrationDetails: { ...empty.administrationDetails, ...administrationDetails },
     };
   });
+  const [ndcLookupOrderId, setNdcLookupOrderId] = useState(orderId);
+  if (ndcLookupOrderId !== orderId) {
+    setNdcLookupOrderId(orderId);
+    setEntered(({ typedNdc: _typedNdc, manufacturerSource: _manufacturerSource, ...rest }) => rest);
+  }
   // The default provider is not the user's change, so it starts no draft.
   const values = useMemo<ImmunizationFormValues>(
     () =>

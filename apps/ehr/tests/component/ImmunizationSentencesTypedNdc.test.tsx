@@ -724,7 +724,27 @@ describe('ImmunizationSentences - an NDC typed in the Administration part', () =
       expect(identifyNdcVaccine).not.toHaveBeenCalled();
     });
 
-    it('when the form becomes read-only after warning, for good', async () => {
+    it('when the form becomes read-only while warning, for good', async () => {
+      const { setProps } = renderForm(form());
+      await user.type(ndcBlank(), MMR_NDC);
+      await typingPauses();
+      expect(warning()).toHaveTextContent(MMR_WARNING);
+
+      setProps({ readOnly: true });
+      expect(warning()).not.toBeInTheDocument();
+      setProps({ readOnly: false });
+      expect(warning()).not.toBeInTheDocument();
+      await waitMs(5 * TYPED_NDC_LOOKUP_DELAY_MS);
+      expect(warning()).not.toBeInTheDocument();
+      expect(identifyNdcVaccine).toHaveBeenCalledTimes(1);
+
+      await retypeNdc(user, MMR_NDC);
+      await typingPauses();
+      expect(warning()).toHaveTextContent(MMR_WARNING);
+      expect(identifyNdcVaccine).toHaveBeenCalledTimes(2);
+    });
+
+    it('when the form becomes read-only after identifying a package of the ordered vaccine, for good', async () => {
       const { setProps } = renderForm(form({ medication: MMR }));
       await user.type(ndcBlank(), MMR_NDC);
       await typingPauses();
@@ -769,6 +789,10 @@ describe('ImmunizationSentences - an NDC typed in the Administration part', () =
       details: { medication: TDAP, manufacturer: 'GlaxoSmithKline' },
       administrationDetails: { ndc: BOOSTRIX_NDC, mvx: 'SKB' },
     });
-    expect(draftAdministrationDetails(saved())).not.toHaveProperty('typedNdc');
+    const draft = { ...saved().details, administrationDetails: draftAdministrationDetails(saved()) };
+    for (const sent of [request, request.details, request.administrationDetails, draft, draft.administrationDetails]) {
+      expect(sent).not.toHaveProperty('typedNdc');
+      expect(sent).not.toHaveProperty('manufacturerSource');
+    }
   });
 });
