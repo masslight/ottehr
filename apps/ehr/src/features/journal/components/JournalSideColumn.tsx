@@ -18,12 +18,11 @@ import {
   countTodayVisits,
   formatAge,
   formatSeenAgo,
+  getRowVisit,
   inProgressLabel,
   isFlaggedReason,
   isInProgress,
   isReadyInToday,
-  itemVisit,
-  itemVisits,
   JOURNAL_COLORS,
   journalItemLink,
   JournalRowRef,
@@ -356,33 +355,16 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
       </>
     );
   } else {
-    // Grouped by visit, newest first; to-dos not from a visit (a text) sit on their own at the top.
-    const visits = itemVisits({ ...row, items: ownItems });
+    // The visit the row's buttons act on, then every to-do, as on the row.
+    const visit = getRowVisit(selected);
     if (section !== 'td' && row.lastSeen) {
       meta = `Seen ${formatSeenAgo(row.lastSeen, now)} ago`;
     }
     body = (
       <>
-        {ownItems.filter((item) => !itemVisit(item, row)).map(todo)}
-        {visits.map((visit) => (
-          <Box
-            key={visit.encounterId}
-            sx={{
-              borderLeft: `3px solid ${JOURNAL_COLORS.rowLine}`,
-              padding: '2px 0 2px 10px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-            }}
-          >
-            <Box sx={{ fontWeight: 500, display: 'flex', alignItems: 'baseline', gap: 1 }}>
-              <span>{visitHeading(visit, now)}</span>
-              {visit.hasProgressNote && <AddendumLink onClick={() => onAddendum(row, visit)} />}
-            </Box>
-            {visit.reasonForVisit && <Box sx={{ color: JOURNAL_COLORS.text2, mt: '-4px' }}>{visit.reasonForVisit}</Box>}
-            {ownItems.filter((item) => itemVisit(item, row)?.encounterId === visit.encounterId).map(todo)}
-          </Box>
-        ))}
+        {visit && visitLine(visit)}
+        {visit?.reasonForVisit && <Box sx={LINE_SX}>{visit.reasonForVisit}</Box>}
+        {ownItems.map(todo)}
       </>
     );
   }
