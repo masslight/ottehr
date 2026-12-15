@@ -39,14 +39,17 @@ export const useScreenShare = (): {
     const isStarting = !isLocalUserSharing && !isLocalShareLoading;
     isStartPending.current = isStarting;
 
+    let stream: MediaStream | undefined;
     try {
       if (isStarting) {
-        await toggleContentShare(await navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_OPTIONS));
+        stream = await navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_OPTIONS);
+        await toggleContentShare(stream);
       } else {
         await toggleContentShare();
       }
     } catch (error: unknown) {
       isStartPending.current = false;
+      stream?.getTracks().forEach((track) => track.stop());
       if (error instanceof Error && error.name === 'NotAllowedError') {
         return;
       }

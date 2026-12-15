@@ -5,6 +5,7 @@ import { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { dataTestIds } from '../../src/constants/data-test-ids';
 import { ScreenShareBanner } from '../../src/features/visits/telemed/components/appointment/ScreenShareBanner';
+import { VideoMinimizedContext } from '../../src/features/visits/telemed/components/appointment/videoLayoutContext';
 import { VideoRoom } from '../../src/features/visits/telemed/components/appointment/VideoRoom';
 import { useScreenShare } from '../../src/features/visits/telemed/hooks/useScreenShare';
 import { useVideoCallStore } from '../../src/features/visits/telemed/state/video-call/video-call.store';
@@ -231,6 +232,19 @@ describe('Telemed screen share (provider)', () => {
 
       expect(screen.getByTestId('content-share').textContent).toBe('content-7');
       expect(screen.getByTestId('remote-video').textContent).toBe('remote-2');
+    });
+
+    test('keeps only the call controls when the call is minimized, and expands back', async () => {
+      const expand = vi.fn();
+      render(
+        <VideoMinimizedContext.Provider value={expand}>
+          <VideoRoom />
+        </VideoMinimizedContext.Provider>
+      );
+
+      expect(screen.getByTestId(dataTestIds.telemedEhrFlow.videoTiles)).not.toBeVisible();
+      await userEvent.click(screen.getByTestId(dataTestIds.telemedEhrFlow.expandVideoCallButton));
+      expect(expand).toHaveBeenCalledTimes(1);
     });
 
     test("hides the provider's own share so sharing the call tab does not repeat the call inside itself", () => {

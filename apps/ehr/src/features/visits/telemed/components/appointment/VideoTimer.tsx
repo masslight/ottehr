@@ -8,7 +8,7 @@ import { useAppointmentData, useSaveChartData } from 'src/features/visits/shared
 import { formatVideoTimerTime } from '../../utils/appointments';
 import { InnerStatePopover } from '../InnerStatePopover';
 
-export const VideoTimer: FC = () => {
+export const VideoTimer: FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { encounter } = useAppointmentData();
   const [difference, setDifference] = useState<Duration>();
   const { chartData, setPartialChartData } = useChartData();
@@ -54,11 +54,19 @@ export const VideoTimer: FC = () => {
     return null;
   }
 
+  const time = (
+    <Typography fontWeight={500} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+      {formatVideoTimerTime(difference)}
+    </Typography>
+  );
+
+  if (compact) {
+    return time;
+  }
+
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-      <Typography fontWeight={500} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-        {formatVideoTimerTime(difference)}
-      </Typography>
+      {time}
 
       <FormControlLabel
         sx={{

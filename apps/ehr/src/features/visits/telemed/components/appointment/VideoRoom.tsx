@@ -1,4 +1,6 @@
-import { Box, Typography, useTheme } from '@mui/material';
+import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
+import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
+import { Box, Divider, Tooltip, Typography, useTheme } from '@mui/material';
 import {
   ContentShare,
   LocalVideo,
@@ -11,12 +13,15 @@ import {
 import { RosterAttendeeType } from 'amazon-chime-sdk-component-library-react/lib/types';
 import { DefaultModality } from 'amazon-chime-sdk-js';
 import { FC, useEffect, useMemo, useState } from 'react';
+import { dataTestIds } from 'src/constants/data-test-ids';
+import { IconButtonContained } from 'src/features/visits/shared/components/IconButtonContained';
 import { getSelectors } from 'utils/lib/store';
 import { isRecordingBotParticipant } from 'utils/lib/telemed/recording.helpers';
 import { selectActiveParticipant } from 'utils/lib/telemed/video-room';
 import { useVideoCallStore } from '../../state/video-call/video-call.store';
 import { ScreenShareBanner } from './ScreenShareBanner';
 import { VideoControls } from './VideoControls';
+import { useVideoMinimized } from './videoLayoutContext';
 import { VideoTimer } from './VideoTimer';
 
 type Participant = RosterAttendeeType & {
@@ -25,6 +30,7 @@ type Participant = RosterAttendeeType & {
 
 export const VideoRoom: FC = () => {
   const theme = useTheme();
+  const { isMinimized, expand } = useVideoMinimized();
   const { attendeeIdToTileId } = useRemoteVideoTileState();
   const { isVideoEnabled } = useLocalVideo();
   const { roster } = useRosterState();
@@ -73,8 +79,11 @@ export const VideoRoom: FC = () => {
           height: '100%',
         }}
       >
-        <ScreenShareBanner />
-        <Box sx={{ display: 'flex', padding: 1, gap: 1, flex: 1, minHeight: 0 }}>
+        {!isMinimized && <ScreenShareBanner />}
+        <Box
+          sx={{ display: isMinimized ? 'none' : 'flex', padding: 1, gap: 1, flex: 1, minHeight: 0 }}
+          data-testid={dataTestIds.telemedEhrFlow.videoTiles}
+        >
           <Box
             sx={{
               color: 'white',
@@ -164,19 +173,51 @@ export const VideoRoom: FC = () => {
               ))}
           </Box>
         </Box>
-        <Box
-          sx={{
-            backgroundColor: theme.palette.primary.dark,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            px: 2,
-            py: 1,
-          }}
-        >
-          <VideoTimer />
-          <VideoControls />
-        </Box>
+        {isMinimized ? (
+          <Box
+            className="handle"
+            sx={{
+              backgroundColor: theme.palette.primary.dark,
+              color: theme.palette.primary.contrastText,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 2,
+              pl: 1,
+              pr: 1.5,
+              py: 1,
+              cursor: 'move',
+            }}
+          >
+            <DragIndicatorIcon sx={{ opacity: 0.7 }} />
+            <VideoTimer compact />
+            <VideoControls />
+            <Divider orientation="vertical" flexItem sx={{ borderColor: 'rgba(255, 255, 255, 0.2)' }} />
+            <Tooltip title="Show video">
+              <IconButtonContained
+                variant="primary.lighter"
+                onClick={expand}
+                aria-label="Show video"
+                data-testid={dataTestIds.telemedEhrFlow.expandVideoCallButton}
+              >
+                <KeyboardArrowUpIcon sx={{ color: theme.palette.primary.contrastText }} />
+              </IconButtonContained>
+            </Tooltip>
+          </Box>
+        ) : (
+          <Box
+            sx={{
+              backgroundColor: theme.palette.primary.dark,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              px: 2,
+              py: 1,
+            }}
+          >
+            <VideoTimer />
+            <VideoControls />
+          </Box>
+        )}
       </Box>
     </Box>
   );
