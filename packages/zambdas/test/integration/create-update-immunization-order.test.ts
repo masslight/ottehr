@@ -7,6 +7,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
+import { ensureCatalogVaccine } from '../helpers/integration-vaccine-catalog';
 
 // Happy path for create-update-immunization-order: create an immunization order
 // (MedicationAdministration) for an encounter, for a vaccine from the CVX list and
@@ -17,6 +18,7 @@ describe('create-update-immunization-order integration — happy path', () => {
   let base: InsertFullAppointmentDataBaseResult;
   let practitionerId: string;
   let orderId: string | undefined;
+  let catalogId: string;
   let cleanup: () => Promise<void>;
 
   beforeAll(async () => {
@@ -26,6 +28,7 @@ describe('create-update-immunization-order integration — happy path', () => {
     cleanup = setup.cleanup;
     practitionerId = setup.testUserM2MProfile.replace('Practitioner/', '');
     base = await insertInPersonAppointmentBase(setup.oystehr, setup.processId);
+    catalogId = await ensureCatalogVaccine(oystehrAdmin, '115');
   }, 60_000);
 
   afterAll(async () => {
@@ -40,7 +43,7 @@ describe('create-update-immunization-order integration — happy path', () => {
       id: 'create-update-immunization-order',
       encounterId: base.encounter.id,
       details: {
-        medication: { id: '115', name: 'Tdap' },
+        medication: { id: '115', name: 'Tdap', catalogId },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },

@@ -11,6 +11,7 @@ import {
   IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL,
 } from '../../src/ehr/immunization/common';
 import { mapMedicationAdministrationToImmunizationOrder } from '../../src/ehr/immunization/get-orders';
+import { makeCatalogVaccine, readCatalogEntry } from '../helpers/vaccine-catalog';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
 // A vaccine from the vaccine list: its id is its CVX code.
@@ -69,6 +70,7 @@ const administer = async ({
   relatedPersons = [],
   type = 'administered',
   medicationId = TDAP_CVX,
+  catalogId,
   emergencyContact,
   searchError,
 }: {
@@ -76,6 +78,7 @@ const administer = async ({
   relatedPersons?: RelatedPerson[];
   type?: string;
   medicationId?: string;
+  catalogId?: string;
   emergencyContact?: { relationship: string; fullName: string; mobile: string };
   searchError?: Error;
 }): Promise<{ administration: MedicationAdministration; search: ReturnType<typeof vi.fn> }> => {
@@ -83,8 +86,9 @@ const administer = async ({
   const search = searchError
     ? vi.fn().mockRejectedValue(searchError)
     : vi.fn().mockResolvedValue({ unbundle: () => relatedPersons });
-  const get = vi.fn(async ({ resourceType }: { resourceType: string }) => {
+  const get = vi.fn(async ({ resourceType, id }: { resourceType: string; id: string }) => {
     if (resourceType === 'MedicationAdministration') return medicationAdministration;
+    if (resourceType === 'Medication') return readCatalogEntry([makeCatalogVaccine(medicationId)], id);
     return practitioner;
   });
   const oystehr = { fhir: { get, search, transaction } } as unknown as Oystehr;
@@ -94,7 +98,7 @@ const administer = async ({
       type,
       ...(type === 'administered-not' ? { reason: 'patient-refused' } : {}),
       details: {
-        medication: { id: medicationId, name: 'Tdap' },
+        medication: { id: medicationId, name: 'Tdap', ...(catalogId ? { catalogId } : {}) },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: 'pr-1' },
@@ -200,6 +204,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
     const { administration } = await administer({
       medicationAdministration: order('completed', [recorded]),
       medicationId: '03',
+      catalogId: 'catalog-03',
     });
 
     expect(recordedContacts(administration)).toEqual([recorded]);

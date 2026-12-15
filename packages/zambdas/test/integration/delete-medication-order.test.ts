@@ -18,6 +18,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
+import { ensureCatalogVaccine } from '../helpers/integration-vaccine-catalog';
 
 const codeOf = (line: Procedure): string | undefined => line.code?.coding?.[0]?.code;
 
@@ -34,6 +35,7 @@ describe('deleting in-house medication and vaccine orders', () => {
   let processId: string;
   let practitionerId: string;
   let medicationId: string;
+  let vaccineCatalogId: string;
   let cleanup: () => Promise<void>;
 
   beforeAll(async () => {
@@ -49,6 +51,7 @@ describe('deleting in-house medication and vaccine orders', () => {
       medispanID: `IT-${randomUUID().slice(0, 8)}`,
     });
     medicationId = (medication.output as { id: string }).id;
+    vaccineCatalogId = await ensureCatalogVaccine(oystehrAdmin, '141');
   }, 60_000);
 
   afterAll(async () => {
@@ -217,7 +220,11 @@ describe('deleting in-house medication and vaccine orders', () => {
 
   describe('vaccine', () => {
     const vaccineOrderDetails = (): Record<string, unknown> => ({
-      medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative' },
+      medication: {
+        id: '141',
+        name: 'Influenza, split virus, trivalent, preservative',
+        catalogId: vaccineCatalogId,
+      },
       dose: '0.5',
       units: 'mL',
       orderedProvider: { id: practitionerId, name: 'M2M Client' },
