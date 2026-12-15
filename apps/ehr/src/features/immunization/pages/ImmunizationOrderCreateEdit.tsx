@@ -30,6 +30,7 @@ import {
   useGetImmunizationOrders,
   useVaccineCatalog,
 } from '../../visits/in-person/hooks/useImmunization';
+import { enqueueFundingSourceWarnings } from '../common';
 import {
   applyImmunizationQuickPick,
   draftAdministrationDetails,
@@ -200,6 +201,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     try {
       const response = await cancelOrder({ orderId });
       enqueueOrderDeleteWarnings(response);
+      enqueueFundingSourceWarnings(response);
       finish();
     } catch {
       setIsDeleteDialogOpen(false);

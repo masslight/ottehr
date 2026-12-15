@@ -8,6 +8,7 @@ import {
   makeInventoryStockEntry,
   makeMedicationInventoryExtension,
   parseInventoryLot,
+  parseInventoryStockEntry,
   withLotDetails,
   withLotOnHand,
 } from 'utils/lib/fhir/medication-inventory';
@@ -27,6 +28,7 @@ import {
   MEDICATION_TYPE_SYSTEM,
   MVX_CODE_SYSTEM_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { VaccineFundingSource } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { performEffect as adjustPerformEffect } from '../../src/ehr/configuration/in-house-medications/adjust-medication-inventory/index';
@@ -196,6 +198,48 @@ describe('a lot and its funding source', () => {
       fundingSource: 'vfc',
       vendor: 'McKesson',
     });
+  });
+});
+
+describe('a stock entry and the funding source of its lot', () => {
+  const administered = (fundingSource?: VaccineFundingSource): Observation => ({
+    ...makeInventoryStockEntry({
+      lotReference: 'Medication/lot-1',
+      locationId: 'loc-a',
+      type: 'administered',
+      quantity: -1,
+      unit: 'dose',
+      effectiveDateTime: '2026-11-01T10:00:00Z',
+      medicationAdministrationId: 'order-1',
+      fundingSource,
+    }),
+    id: 'entry-1',
+  });
+
+  it.each(['vfc', 'private', 'state'] as const)('keeps %s in the entry details and reads it back', (fundingSource) => {
+    const entry = administered(fundingSource);
+    expect(entry.extension?.[0].extension).toContainEqual({ url: 'funding-source', valueCode: fundingSource });
+    expect(parseInventoryStockEntry(entry)?.fundingSource).toBe(fundingSource);
+  });
+
+  it('an entry without a funding source has none, in FHIR or when read back', () => {
+    const entry = administered();
+    expect(parseInventoryStockEntry(entry)).not.toHaveProperty('fundingSource');
+    expect(JSON.stringify(entry)).not.toContain('funding-source');
+  });
+
+  it('reads a funding source it does not know as none', () => {
+    const entry = administered('vfc');
+    const unknown: Observation = {
+      ...entry,
+      extension: entry.extension?.map((root) => ({
+        ...root,
+        extension: root.extension?.map((detail) =>
+          detail.url === 'funding-source' ? { url: 'funding-source', valueCode: 'grant' } : detail
+        ),
+      })),
+    };
+    expect(parseInventoryStockEntry(unknown)).not.toHaveProperty('fundingSource');
   });
 });
 

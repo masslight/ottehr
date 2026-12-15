@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { administerOrder } = vi.hoisted(() => ({ administerOrder: vi.fn() }));
+const { administerOrder, cancelOrder, enqueueSnackbar } = vi.hoisted(() => ({
+  administerOrder: vi.fn(),
+  cancelOrder: vi.fn(),
+  enqueueSnackbar: vi.fn(),
+}));
 
 const quickPickState = {
   mergedQuickPicks: [],
@@ -18,6 +22,7 @@ const quickPickState = {
   onSaveAsQuickPick: vi.fn(),
 };
 
+vi.mock('notistack', async () => ({ ...(await vi.importActual<object>('notistack')), enqueueSnackbar }));
 vi.mock('react-router-dom', async () => ({
   ...(await vi.importActual<object>('react-router-dom')),
   useNavigate: () => vi.fn(),
@@ -55,10 +60,17 @@ vi.mock('src/hooks/useGetPatient', () => ({
 }));
 vi.mock('src/features/visits/in-person/hooks/useImmunization', () => ({
   useAdministerImmunizationOrder: () => ({ mutateAsync: administerOrder }),
-  useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCancelImmunizationOrder: () => ({ mutateAsync: cancelOrder, isPending: false }),
 }));
 vi.mock('src/hooks/useEvolveUser', () => ({ default: () => ({ hasRole: () => false }) }));
-vi.mock('src/components/dialogs/AppDialog', () => ({ AppDialog: () => <div /> }));
+vi.mock('src/components/dialogs/AppDialog', () => ({
+  AppDialog: ({ open, primary }: { open: boolean; primary: { label: string; onClick: () => void } }) =>
+    open ? (
+      <button type="button" onClick={primary.onClick}>
+        Confirm {primary.label}
+      </button>
+    ) : null,
+}));
 vi.mock('src/components/AccordionCard', () => ({
   AccordionCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -132,6 +144,7 @@ vi.mock('src/features/immunization/components/AdministrationConfirmationDialog',
   };
 });
 
+import { fundingSourceWarningMessage } from '../../src/features/immunization/common';
 import { VaccineDetailsCard } from '../../src/features/immunization/components/VaccineDetailsCard';
 
 // A vaccine from the vaccine list: its id is its CVX code.
@@ -353,5 +366,48 @@ describe('VaccineDetailsCard - an order placed before the vaccine list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Not Administered' }));
 
     expect(await screen.findByTestId('administration-confirmation-dialog')).toBeInTheDocument();
+  });
+});
+
+describe('VaccineDetailsCard - funding-source warnings', () => {
+  const relabelled = { type: 'relabelled-lot', lotNumber: 'L1', takenAs: 'vfc', returnedAs: 'private' } as const;
+  const mixed = { type: 'mixed-stock', lotNumber: 'L1', returnedTo: 'vfc', heldAs: 'private', heldOnHand: 5 } as const;
+  const warningSnackbar = { variant: 'warning', autoHideDuration: 12000 };
+
+  beforeEach(() => {
+    administerOrder.mockReset();
+    cancelOrder.mockReset();
+    enqueueSnackbar.mockReset();
+  });
+
+  it('shows the funding-source warnings the administration returns', async () => {
+    administerOrder.mockResolvedValue({ orderId: 'order-1', fundingSourceWarnings: [relabelled, mixed] });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Not Administered' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledTimes(2));
+    expect(enqueueSnackbar.mock.calls).toEqual([
+      [fundingSourceWarningMessage(relabelled), warningSnackbar],
+      [fundingSourceWarningMessage(mixed), warningSnackbar],
+    ]);
+  });
+
+  it('shows the funding-source warnings that deleting the order returns', async () => {
+    cancelOrder.mockResolvedValue({
+      retainedCptCodes: [],
+      billingReviewRequired: false,
+      fundingSourceWarnings: [mixed],
+    });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Order' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm Delete Order' }));
+
+    await waitFor(() =>
+      expect(enqueueSnackbar).toHaveBeenCalledWith(fundingSourceWarningMessage(mixed), warningSnackbar)
+    );
+    expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
   });
 });

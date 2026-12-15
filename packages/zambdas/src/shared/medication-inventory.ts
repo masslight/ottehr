@@ -360,8 +360,9 @@ export async function writeAdministrationStockChanges(
   target: (AdministrationStockTarget & { lot: Medication }) | undefined,
   existing: InventoryStockEntry[],
   performerReference: string
-): Promise<void> {
+): Promise<{ entry: Observation; lot: Medication }[]> {
   const changes = planAdministrationStockChanges(target, existing);
+  const written: { entry: Observation; lot: Medication }[] = [];
   for (const change of changes) {
     const lot =
       change.lotId === target?.lotId
@@ -369,7 +370,7 @@ export async function writeAdministrationStockChanges(
         : await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: change.lotId });
     const parsedLot = parseInventoryLot(lot);
     if (!parsedLot) throw new Error(`Medication/${change.lotId} is not an inventory lot`);
-    await writeInventoryStockEntry(oystehr, lot, (_onHand, lotEntries) => {
+    const result = await writeInventoryStockEntry(oystehr, lot, (_onHand, lotEntries) => {
       const recorded = lotEntries
         .flatMap((entry) => parseInventoryStockEntry(entry) ?? [])
         .filter((entry) => entry.medicationAdministrationId === medicationAdministrationId);
@@ -388,12 +389,17 @@ export async function writeAdministrationStockChanges(
         medicationAdministrationId,
         reversesEntryId: current.reversesEntryId,
         administrationDeleted: current.administrationDeleted,
+        ...(current.type === 'administered' && parsedLot.fundingSource
+          ? { fundingSource: parsedLot.fundingSource }
+          : {}),
         ...(current.waste
           ? { components: [{ code: 'waste-amount', value: current.waste.amount, unit: current.waste.unit }] }
           : {}),
       };
     });
+    if (result.entry) written.push({ entry: result.entry, lot: result.lot });
   }
+  return written;
 }
 
 export async function reconcileAdministrationStock(

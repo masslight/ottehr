@@ -28,7 +28,7 @@ import {
 import { EMERGENCY_CONTACT_RELATIONSHIPS } from 'utils/lib/types/api/medication-administration.types';
 import {
   AdministerImmunizationOrderRequest,
-  CreateUpdateImmunizationOrderResponse,
+  AdministerImmunizationOrderResponse,
   ImmunizationEmergencyContact,
 } from 'utils/lib/types/data/immunization/types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
@@ -75,7 +75,7 @@ export async function administerImmunizationOrder(
   oystehr: Oystehr,
   input: AdministerImmunizationOrderRequest,
   userPractitioner: Practitioner
-): Promise<CreateUpdateImmunizationOrderResponse> {
+): Promise<AdministerImmunizationOrderResponse> {
   const { orderId, type, reason, details, administrationDetails } = input;
   const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
     resourceType: 'MedicationAdministration',
@@ -187,7 +187,7 @@ export async function administerImmunizationOrder(
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
 
-  await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitioner.id}`);
+  const fundingSourceWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitioner.id}`);
 
   // Add CPT codes to chart data (assessment) on administration
   if (['administered', 'administered-partly'].includes(input.type)) {
@@ -237,6 +237,7 @@ export async function administerImmunizationOrder(
 
   return {
     orderId: medicationAdministration.id!,
+    ...(fundingSourceWarnings.length ? { fundingSourceWarnings } : {}),
   };
 }
 

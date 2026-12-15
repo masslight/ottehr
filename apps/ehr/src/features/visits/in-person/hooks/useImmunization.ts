@@ -5,6 +5,7 @@ import { useApiClients } from 'src/hooks/useAppClients';
 import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import {
   AdministerImmunizationOrderRequest,
+  AdministerImmunizationOrderResponse,
   CancelImmunizationOrderRequest,
   CancelImmunizationOrderResponse,
   CreateUpdateImmunizationOrderRequest,
@@ -44,7 +45,7 @@ export const useCreateUpdateImmunizationOrder = (): UseMutationResult<
 };
 
 export const useAdministerImmunizationOrder = (): UseMutationResult<
-  CreateUpdateImmunizationOrderResponse,
+  AdministerImmunizationOrderResponse,
   Error,
   AdministerImmunizationOrderRequest
 > => {

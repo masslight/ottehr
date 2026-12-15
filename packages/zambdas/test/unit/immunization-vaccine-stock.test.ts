@@ -16,6 +16,7 @@ import {
   makeMedicationInventoryExtension,
   parseInventoryLot,
   parseInventoryStockEntry,
+  withLotDetails,
   withLotOnHand,
 } from 'utils/lib/fhir/medication-inventory';
 import { InventoryStockEntry } from 'utils/lib/types/api/config/in-house-medications';
@@ -24,6 +25,11 @@ import {
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
+import {
+  AdministerImmunizationOrderResponse,
+  CancelImmunizationOrderResponse,
+} from 'utils/lib/types/data/immunization/types';
+import { VaccineFundingSource } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -64,7 +70,14 @@ const makeLot = (
   {
     catalog = TDAP,
     expirationDate = '2027-07-31',
-  }: { catalog?: Medication & { id: string }; expirationDate?: string } = {}
+    fundingSource = 'private',
+    onHand = 5,
+  }: {
+    catalog?: Medication & { id: string };
+    expirationDate?: string;
+    fundingSource?: VaccineFundingSource;
+    onHand?: number;
+  } = {}
 ): Medication => {
   const lot = withLotOnHand(
     makeInventoryLot(catalog, {
@@ -74,13 +87,25 @@ const makeLot = (
       ndc: '58160-0842-11',
       manufacturer: 'GlaxoSmithKline',
       mvx: 'SKB',
-      fundingSource: 'private',
+      fundingSource,
       unit: 'dose',
     }),
-    5
+    onHand
   );
   return { ...lot, id, meta: { ...lot.meta, versionId: '1' } };
 };
+
+const receivedEntry = (lotId: string, quantity: number, id = `received-${lotId}`): Observation => ({
+  ...makeInventoryStockEntry({
+    lotReference: `Medication/${lotId}`,
+    locationId: LOCATION_ID,
+    type: 'received',
+    quantity,
+    unit: 'dose',
+    effectiveDateTime: '2026-11-01T09:00:00Z',
+  }),
+  id,
+});
 
 interface Store {
   oystehr: Oystehr;
@@ -96,17 +121,7 @@ const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), ma
     oystehr: {} as Oystehr,
     orders: new Map(),
     medications: new Map(medications.map((medication) => [medication.id!, structuredClone(medication)])),
-    ledger: medications.filter(isInventoryLot).map((lot) => ({
-      ...makeInventoryStockEntry({
-        lotReference: `Medication/${lot.id}`,
-        locationId: LOCATION_ID,
-        type: 'received',
-        quantity: 5,
-        unit: 'dose',
-        effectiveDateTime: '2026-11-01T09:00:00Z',
-      }),
-      id: `received-${lot.id}`,
-    })),
+    ledger: medications.filter(isInventoryLot).map((lot) => receivedEntry(lot.id!, parseInventoryLot(lot)!.onHand)),
     failLedgerReads: false,
   };
   let created = 0;
@@ -232,7 +247,7 @@ const administer = async (
     dose?: string;
     medication?: { id: string; name: string; catalogId?: string };
   } = {}
-): Promise<void> => {
+): Promise<AdministerImmunizationOrderResponse> => {
   const validated = validateAdministerRequest(
     createMockZambdaInput({
       orderId: 'order-1',
@@ -249,10 +264,10 @@ const administer = async (
       },
     })
   );
-  await administerImmunizationOrder(store.oystehr, validated, practitioner);
+  return administerImmunizationOrder(store.oystehr, validated, practitioner);
 };
 
-const cancel = (store: Store, practitionerId = 'pr-1'): Promise<unknown> =>
+const cancel = (store: Store, practitionerId = 'pr-1'): Promise<CancelImmunizationOrderResponse> =>
   cancelImmunizationOrder(store.oystehr, {} as Oystehr, { orderId: 'order-1' }, practitionerId);
 
 const administrationEntries = (store: Store): InventoryStockEntry[] =>
@@ -548,5 +563,152 @@ describe('vaccine stock - which lot a dose comes off', () => {
     expect(store.orders.get('order-1')?.status).toBe('completed');
     expect(stockChanges(store)).toEqual([]);
     expect(captureException).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('vaccine stock - funding-source warnings when a dose goes back', () => {
+  const VFC_LOT = makeLot('lot-a', 'A1', { fundingSource: 'vfc', onHand: 1 });
+  const LATER_EXPIRATION = '2028-01-31';
+
+  const addLot = (store: Store, lot: Medication): void => {
+    store.medications.set(lot.id!, lot);
+    store.ledger.push(receivedEntry(lot.id!, parseInventoryLot(lot)!.onHand));
+  };
+
+  const receiveInto = (store: Store, lotId: string, fundingSource: VaccineFundingSource, onHand: number): void => {
+    const lot = store.medications.get(lotId)!;
+    store.ledger.push(receivedEntry(lotId, onHand - parseInventoryLot(lot)!.onHand, `restocked-${lotId}`));
+    store.medications.set(lotId, withLotOnHand(withLotDetails(lot, { fundingSource }), onHand));
+  };
+
+  const givenFrom = async (lots: Medication[]): Promise<Store> => {
+    const store = makeStore([TDAP, ...lots]);
+    await placeOrder(store);
+    await administer(store);
+    return store;
+  };
+
+  it('records the funding source of the lot on the dose it takes', async () => {
+    const store = await givenFrom([VFC_LOT]);
+
+    expect(administrationEntries(store).map((entry) => [entry.type, entry.fundingSource])).toEqual([
+      ['administered', 'vfc'],
+    ]);
+  });
+
+  it('warns when the dose goes back to a lot that a shipment of another funding source has relabelled', async () => {
+    const store = await givenFrom([VFC_LOT]);
+    receiveInto(store, 'lot-a', 'private', 5);
+
+    const response = await cancel(store);
+
+    expect(response.fundingSourceWarnings).toEqual([
+      { type: 'relabelled-lot', lotNumber: 'A1', takenAs: 'vfc', returnedAs: 'private' },
+    ]);
+    expect(onHand(store, 'lot-a')).toBe(6);
+    expect(administrationEntries(store).map((entry) => [entry.type, entry.fundingSource])).toEqual([
+      ['administered', 'vfc'],
+      ['administration-reversed', undefined],
+    ]);
+  });
+
+  it('warns when the dose goes back while another lot with the number holds stock of another funding source', async () => {
+    const store = await givenFrom([VFC_LOT]);
+    addLot(store, makeLot('lot-a-later', 'A1', { expirationDate: LATER_EXPIRATION, onHand: 5 }));
+
+    const response = await cancel(store);
+
+    expect(response.fundingSourceWarnings).toEqual([
+      { type: 'mixed-stock', lotNumber: 'A1', returnedTo: 'vfc', heldAs: 'private', heldOnHand: 5 },
+    ]);
+    expect(onHand(store, 'lot-a')).toBe(1);
+  });
+
+  it('gives both warnings when the relabelled lot it goes back to sits beside stock of its old funding source', async () => {
+    const store = await givenFrom([VFC_LOT]);
+    receiveInto(store, 'lot-a', 'private', 0);
+    addLot(store, makeLot('lot-a-later', 'A1', { expirationDate: LATER_EXPIRATION, fundingSource: 'vfc', onHand: 3 }));
+
+    const response = await cancel(store);
+
+    expect(response.fundingSourceWarnings).toEqual([
+      { type: 'relabelled-lot', lotNumber: 'A1', takenAs: 'vfc', returnedAs: 'private' },
+      { type: 'mixed-stock', lotNumber: 'A1', returnedTo: 'private', heldAs: 'vfc', heldOnHand: 3 },
+    ]);
+  });
+
+  it('warns about the lot the dose goes back to when it is administered again from another lot', async () => {
+    const store = await givenFrom([VFC_LOT, makeLot('lot-b', 'B1')]);
+    receiveInto(store, 'lot-a', 'private', 5);
+
+    const response = await administer(store, { lot: 'B1' });
+
+    expect(response.fundingSourceWarnings).toEqual([
+      { type: 'relabelled-lot', lotNumber: 'A1', takenAs: 'vfc', returnedAs: 'private' },
+    ]);
+    expect(stockChanges(store)).toEqual([
+      ['lot-a', -1, 'administered'],
+      ['lot-a', 1, 'administration-reversed'],
+      ['lot-b', -1, 'administered'],
+    ]);
+  });
+
+  it('warns once: undoing the dose again writes nothing and warns about nothing', async () => {
+    const store = await givenFrom([VFC_LOT]);
+    receiveInto(store, 'lot-a', 'private', 5);
+    await administer(store, { type: 'administered-not' });
+
+    const response = await administer(store, { type: 'administered-not' });
+
+    expect(response).not.toHaveProperty('fundingSourceWarnings');
+    expect(onHand(store, 'lot-a')).toBe(6);
+  });
+
+  it('does not warn when the lot and every other lot with the number keep the funding source of the dose', async () => {
+    const store = await givenFrom([
+      makeLot('lot-a', 'A1'),
+      makeLot('lot-a-later', 'A1', { expirationDate: LATER_EXPIRATION }),
+    ]);
+
+    const response = await cancel(store);
+
+    expect(response).not.toHaveProperty('fundingSourceWarnings');
+    expect(onHand(store, 'lot-a')).toBe(5);
+  });
+
+  it('does not warn about another lot with the number that holds no stock', async () => {
+    const store = await givenFrom([VFC_LOT]);
+    addLot(store, makeLot('lot-a-later', 'A1', { expirationDate: LATER_EXPIRATION, onHand: 0 }));
+
+    const response = await cancel(store);
+
+    expect(response).not.toHaveProperty('fundingSourceWarnings');
+  });
+
+  it('does not warn about other stock when the lot the dose goes back to is still at or below zero', async () => {
+    const store = await givenFrom([
+      makeLot('lot-a', 'A1', { fundingSource: 'vfc', onHand: 0 }),
+      makeLot('lot-a-later', 'A1', { expirationDate: LATER_EXPIRATION, onHand: 5 }),
+    ]);
+    expect(onHand(store, 'lot-a')).toBe(-1);
+
+    const response = await cancel(store);
+
+    expect(response).not.toHaveProperty('fundingSourceWarnings');
+    expect(onHand(store, 'lot-a')).toBe(0);
+  });
+
+  it('does not warn when a dose is taken from a lot beside stock of another funding source', async () => {
+    const store = makeStore([
+      TDAP,
+      makeLot('lot-a', 'A1', { fundingSource: 'vfc' }),
+      makeLot('lot-a-later', 'A1', { expirationDate: LATER_EXPIRATION }),
+    ]);
+    await placeOrder(store);
+
+    const response = await administer(store);
+
+    expect(response).not.toHaveProperty('fundingSourceWarnings');
+    expect(stockChanges(store)).toEqual([['lot-a', -1, 'administered']]);
   });
 });

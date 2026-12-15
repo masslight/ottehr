@@ -31,6 +31,7 @@ import { enqueueOrderDeleteWarnings } from '../../visits/shared/utils/orderDelet
 import {
   ADMINISTERED,
   AdministrationType,
+  enqueueFundingSourceWarnings,
   formatPatientEmergencyContact,
   formatRecordedEmergencyContact,
   NOT_ADMINISTERED,
@@ -135,6 +136,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
     try {
       const response = await cancelOrder({ orderId: order.id });
       enqueueOrderDeleteWarnings(response);
+      enqueueFundingSourceWarnings(response);
       if (onFinished) {
         onFinished();
       } else {
@@ -152,13 +154,14 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
   const onSubmit = async ({ reason, otherReason }: ReasonValues): Promise<void> => {
     const { details, administrationDetails } = cleanupProperties(values) ?? {};
     try {
-      await administerOrder({
+      const response = await administerOrder({
         orderId: order.id,
         type: administrationType.type,
         reason: otherReason?.trim() ? otherReason : reason,
         details,
         administrationDetails: administrationDetails ?? {},
       });
+      enqueueFundingSourceWarnings(response);
       if (onFinished) {
         onFinished();
       } else {

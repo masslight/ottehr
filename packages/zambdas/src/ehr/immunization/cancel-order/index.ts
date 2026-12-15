@@ -61,8 +61,12 @@ export async function cancelImmunizationOrder(
       ...cleanup.requests,
     ],
   });
-  await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitionerId}`);
-  return { retainedCptCodes: cleanup.retainedCptCodes, billingReviewRequired: cleanup.billingReviewRequired };
+  const fundingSourceWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitionerId}`);
+  return {
+    retainedCptCodes: cleanup.retainedCptCodes,
+    billingReviewRequired: cleanup.billingReviewRequired,
+    ...(fundingSourceWarnings.length ? { fundingSourceWarnings } : {}),
+  };
 }
 
 export function validateRequestParameters(

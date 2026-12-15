@@ -1,15 +1,20 @@
 import Oystehr from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
-import { Encounter, Medication, MedicationAdministration } from 'fhir/r4b';
+import { Encounter, Medication, MedicationAdministration, Observation } from 'fhir/r4b';
 import { getEncounterLocationId } from 'utils/lib/fhir/encounter';
 import { mapFhirToOrderStatus } from 'utils/lib/fhir/medication-administration';
 import {
   AdministrationStockTarget,
   getMedicationInventoryConfig,
   getOrderCatalogMedicationId,
+  parseInventoryLot,
+  parseInventoryStockEntry,
 } from 'utils/lib/fhir/medication-inventory';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { InventoryStockEntry } from 'utils/lib/types/api/config/in-house-medications';
+import { VaccineFundingSourceWarning } from 'utils/lib/types/data/immunization/types';
 import {
+  findFundingSourceConflict,
   findInventoryLotsByNumber,
   getAdministrationStockEntries,
   writeAdministrationStockChanges,
@@ -50,7 +55,46 @@ async function resolveVaccineStockTarget(
   return { lotId: lot.id, lot, items: 1 };
 }
 
-export async function syncVaccineStock(oystehr: Oystehr, orderId: string, performerReference: string): Promise<void> {
+async function fundingSourceWarnings(
+  oystehr: Oystehr,
+  written: { entry: Observation; lot: Medication },
+  existing: InventoryStockEntry[]
+): Promise<VaccineFundingSourceWarning[]> {
+  const entry = parseInventoryStockEntry(written.entry);
+  const lot = parseInventoryLot(written.lot);
+  if (entry?.type !== 'administration-reversed' || !lot?.fundingSource) return [];
+  const returnedAs = lot.fundingSource;
+  const takenAs = existing.find((taken) => taken.id === entry.reversesEntryId)?.fundingSource;
+  const warnings: VaccineFundingSourceWarning[] =
+    takenAs && takenAs !== returnedAs
+      ? [{ type: 'relabelled-lot', lotNumber: lot.lotNumber, takenAs, returnedAs }]
+      : [];
+  if (lot.onHand <= 0) return warnings;
+
+  const sameNumber = await findInventoryLotsByNumber(oystehr, {
+    catalogMedicationId: lot.catalogMedicationId,
+    locationId: lot.locationId,
+    lotNumber: lot.lotNumber,
+  });
+  const held = findFundingSourceConflict(sameNumber, returnedAs);
+  if (!held?.fundingSource) return warnings;
+  return [
+    ...warnings,
+    {
+      type: 'mixed-stock',
+      lotNumber: lot.lotNumber,
+      returnedTo: returnedAs,
+      heldAs: held.fundingSource,
+      heldOnHand: held.onHand,
+    },
+  ];
+}
+
+export async function syncVaccineStock(
+  oystehr: Oystehr,
+  orderId: string,
+  performerReference: string
+): Promise<VaccineFundingSourceWarning[]> {
   try {
     const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
       resourceType: 'MedicationAdministration',
@@ -58,9 +102,11 @@ export async function syncVaccineStock(oystehr: Oystehr, orderId: string, perfor
     });
     const existing = await getAdministrationStockEntries(oystehr, orderId);
     const target = await resolveVaccineStockTarget(oystehr, medicationAdministration);
-    await writeAdministrationStockChanges(oystehr, orderId, target, existing, performerReference);
+    const written = await writeAdministrationStockChanges(oystehr, orderId, target, existing, performerReference);
+    return (await Promise.all(written.map((change) => fundingSourceWarnings(oystehr, change, existing)))).flat();
   } catch (error) {
     console.error('Error syncing the vaccine stock of an immunization order:', error);
     captureException(error);
+    return [];
   }
 }

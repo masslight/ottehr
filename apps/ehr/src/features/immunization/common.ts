@@ -1,5 +1,6 @@
 import { RelatedPerson } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
 import { getEmergencyContactSummary } from 'utils/lib/fhir/emergency-contact';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { EMERGENCY_CONTACT_RELATIONSHIPS } from 'utils/lib/types/api/medication-administration.types';
@@ -7,7 +8,9 @@ import {
   AdministerImmunizationOrderRequest,
   ImmunizationEmergencyContact,
   ImmunizationOrder,
+  VaccineFundingSourceWarning,
 } from 'utils/lib/types/data/immunization/types';
+import { VACCINE_FUNDING_SOURCE_LABELS } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 
 export interface AdministrationType {
   type: AdministerImmunizationOrderRequest['type'];
@@ -57,4 +60,26 @@ export const formatRecordedEmergencyContact = (
     contact.fullName,
     formatPhoneNumberDisplay(contact.mobile),
   ]);
+};
+
+export const fundingSourceWarningMessage = (warning: VaccineFundingSourceWarning): string => {
+  const label = VACCINE_FUNDING_SOURCE_LABELS;
+  if (warning.type === 'relabelled-lot') {
+    return `Lot ${warning.lotNumber} was ${
+      label[warning.takenAs]
+    } stock when this dose was taken, but it is now recorded as ${
+      label[warning.returnedAs]
+    }. The dose was returned as ${label[warning.returnedAs]} stock.`;
+  }
+  return `The dose was returned to ${label[warning.returnedTo]} lot ${warning.lotNumber}, while ${
+    label[warning.heldAs]
+  } lot ${warning.lotNumber} at this location has ${warning.heldOnHand} on hand.`;
+};
+
+export const enqueueFundingSourceWarnings = (
+  response: { fundingSourceWarnings?: VaccineFundingSourceWarning[] } | undefined
+): void => {
+  for (const warning of response?.fundingSourceWarnings ?? []) {
+    enqueueSnackbar(fundingSourceWarningMessage(warning), { variant: 'warning', autoHideDuration: 12000 });
+  }
 };

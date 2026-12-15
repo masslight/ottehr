@@ -1,3 +1,5 @@
+import type { VaccineFundingSource } from './vaccine-funding-source';
+
 export interface ImmunizationOrderDetails {
   /** `id` is the vaccine's CVX code; an order placed before the CVX list keeps its Medication resource id. */
   medication: {
@@ -95,6 +97,21 @@ export interface AdministerImmunizationOrderRequest {
   administrationDetails: Omit<ImmunizationOrderAdministrationDetails, 'administeredProvider' | 'cvx'>;
 }
 
+export type VaccineFundingSourceWarning =
+  | { type: 'relabelled-lot'; lotNumber: string; takenAs: VaccineFundingSource; returnedAs: VaccineFundingSource }
+  | {
+      type: 'mixed-stock';
+      lotNumber: string;
+      returnedTo: VaccineFundingSource;
+      heldAs: VaccineFundingSource;
+      heldOnHand: number;
+    };
+
+export interface AdministerImmunizationOrderResponse {
+  orderId: string;
+  fundingSourceWarnings?: VaccineFundingSourceWarning[];
+}
+
 export interface CancelImmunizationOrderRequest {
   orderId: string;
 }
@@ -102,4 +119,5 @@ export interface CancelImmunizationOrderRequest {
 export interface CancelImmunizationOrderResponse {
   retainedCptCodes: string[];
   billingReviewRequired: boolean;
+  fundingSourceWarnings?: VaccineFundingSourceWarning[];
 }
