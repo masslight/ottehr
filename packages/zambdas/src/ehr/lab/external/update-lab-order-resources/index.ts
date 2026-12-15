@@ -34,6 +34,7 @@ import {
   SaveOrderCollectionData,
   UpdateLabOrderResourcesInput,
 } from 'utils/lib/types/data/labs/labs.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { sendOrderResultEmailToPatient } from '../../../../shared/communication';
 import { sendErrors } from '../../../../shared/errors';
@@ -545,24 +546,23 @@ const handleSaveCollectionData = async (
     mostRecentSampleCollectionDate = mostRecentCollectionDate;
   }
 
-  // if aoe answers (data) are passed, patch the QR & make QR completed
-  // not every order will have an AOE
-  if (questionnaireResponse !== undefined && questionnaireResponse.id) {
-    const qrPatchRequest = await makeQrPatchRequest(questionnaireResponse, data, m2mToken);
+  const [qrPatchRequestResult, pstCompletedRequestsResult] = await Promise.allSettled([
+    // if aoe answers (data) are passed, patch the QR & make QR completed
+    // not every order will have an AOE
+    questionnaireResponse !== undefined && questionnaireResponse.id
+      ? makeQrPatchRequest(questionnaireResponse, data, m2mToken)
+      : undefined,
+    // update pst task to complete, add agent and relevant history (provenance created)
+    // and create provenance with activity PROVENANCE_ACTIVITY_CODING_ENTITY.completePstTask
+    makePstCompletePatchRequests(oystehr, preSubmissionTask, serviceRequest, practitionerIdFromCurrentUser, now),
+  ]);
+  const qrPatchRequest = settledValueOrThrow(qrPatchRequestResult);
+  if (qrPatchRequest) {
     requests.push(qrPatchRequest);
   }
 
   let presignedLabelPdfUrl: string | undefined = undefined;
-  // update pst task to complete, add agent and relevant history (provenance created)
-  // and create provenance with activity PROVENANCE_ACTIVITY_CODING_ENTITY.completePstTask
-  const pstCompletedRequests = await makePstCompletePatchRequests(
-    oystehr,
-    preSubmissionTask,
-    serviceRequest,
-    practitionerIdFromCurrentUser,
-    now
-  );
-  requests.push(...pstCompletedRequests);
+  requests.push(...settledValueOrThrow(pstCompletedRequestsResult));
 
   // make specimen label
   if (!isPSCOrder(serviceRequest)) {

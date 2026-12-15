@@ -18,6 +18,7 @@ import {
 } from 'utils/lib/types/data/in-house/in-house.types';
 import { PROVENANCE_ACTIVITY_CODING_ENTITY } from 'utils/lib/types/data/labs/labs.constants';
 import { IN_HOUSE_LAB_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
@@ -169,10 +170,14 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-  const currentUserPractitionerId = await getMyPractitionerId(userToken, secrets);
+  const [currentUserPractitionerIdResult, resourcesResult] = await Promise.allSettled([
+    getMyPractitionerId(userToken, secrets),
+    getInHouseLabOrderRelatedResources(oystehr, serviceRequestId),
+  ]);
+  const currentUserPractitionerId = settledValueOrThrow(currentUserPractitionerIdResult);
   console.log(`User initiating delete action is Practitioner/${currentUserPractitionerId}`);
 
-  const resources = await getInHouseLabOrderRelatedResources(oystehr, serviceRequestId);
+  const resources = settledValueOrThrow(resourcesResult);
 
   if (!resources.serviceRequest) {
     return {

@@ -1,6 +1,7 @@
 import { Context } from 'aws-lambda';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deadlineFromContext, mapWithConcurrency, settleByDeadline } from '../../src/shared/concurrency';
+import { deadlineFromContext, settleByDeadline } from '../../src/shared/concurrency';
 
 describe('deadlineFromContext', () => {
   afterEach(() => {

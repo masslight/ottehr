@@ -15,7 +15,7 @@ import {
 } from '../constants/provider';
 import { useApiClients } from '../hooks/useAppClients';
 import { EditableSection, TitleWithSourceLink } from './claim/EditableSection';
-import { ProviderAddressFields, ProviderFields } from './ProviderFields';
+import { ProviderAddressFields, ProviderDefaultBillingProviderFields, ProviderFields } from './ProviderFields';
 import { Row } from './Row';
 
 export function ProviderDetailSection({
@@ -45,7 +45,7 @@ export function ProviderDetailSection({
     return null;
   };
 
-  return <ProviderDetailForm provider={provider} role={role} onSave={handleSave} />;
+  return <ProviderDetailForm provider={provider} role={role} onSave={handleSave} showDefaultFields={true} />;
 }
 
 export function ProviderDetailForm({
@@ -56,6 +56,7 @@ export function ProviderDetailForm({
   onCancel,
   selector,
   showSourceLink,
+  showDefaultFields = false,
 }: {
   title?: string;
   provider: BillingProviderOption | null;
@@ -69,6 +70,7 @@ export function ProviderDetailForm({
     fetchOptions: (value?: string) => void;
   };
   showSourceLink?: boolean;
+  showDefaultFields?: boolean;
 }): ReactElement {
   const rolesLabel = [provider?.renders ? 'Rendering' : '', provider?.bills ? 'Billing' : '']
     .filter(Boolean)
@@ -131,6 +133,7 @@ export function ProviderDetailForm({
           )}
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.25, maxWidth: 680 }}>
             <ProviderFields />
+            {showDefaultFields && <ProviderDefaultBillingProviderFields />}
             <ProviderAddressFields />
           </Box>
         </Box>
