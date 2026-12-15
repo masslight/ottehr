@@ -56,9 +56,10 @@ const entryModifier = (pc: ChargeMasterPriceComponent): string | undefined =>
  * Modifier semantics are exact both ways: a line with modifiers is priced only by an entry whose
  * modifier is one of the line's, and a line without modifiers only by an entry without a modifier —
  * a modifier-specific price never applies to a modifier-less line, and vice versa. Ties (several
- * matching entries) resolve to the charge master's first, so lookups are deterministic.
+ * matching entries) resolve to the charge master's first, so lookups are deterministic. For a
+ * lookup that falls back to the modifier-less entry, use selectBestChargeMasterEntry.
  */
-export function getChargeMasterEntry(
+function getChargeMasterEntry(
   chargeMaster: ChargeItemDefinition,
   cptCode: string,
   modifiers: string[]
@@ -80,6 +81,21 @@ export function getChargeMasterEntry(
   if (!match) return undefined;
   const description = match.code?.coding?.find((coding) => coding.system === CPT_CODE_SYSTEM)?.display;
   return { description, price: match.amount?.value };
+}
+
+/**
+ * The best charge master entry for a CPT code with the given modifiers: the entry matching one of
+ * the modifiers, else the code's modifier-less entry. Undefined when neither exists.
+ */
+export function selectBestChargeMasterEntry(
+  chargeMaster: ChargeItemDefinition,
+  cptCode: string,
+  modifiers: string[]
+): { description?: string; price?: number } | undefined {
+  return (
+    (modifiers.length ? getChargeMasterEntry(chargeMaster, cptCode, modifiers) : undefined) ??
+    getChargeMasterEntry(chargeMaster, cptCode, [])
+  );
 }
 
 /** The charge master's price for a CPT code with the given modifiers; see getChargeMasterEntry. */

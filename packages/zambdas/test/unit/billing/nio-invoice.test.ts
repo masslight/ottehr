@@ -461,7 +461,7 @@ describe('assembleNioInvoice', () => {
     expect(pdf.lines[0].amountCents).toBe(26000);
   });
 
-  it('still assembles the invoice when the charge-master search fails', async () => {
+  it('fails when the charge-master search fails', async () => {
     const oystehr = setup({ claims: [makeClaim({ id: 'claim-1' })] });
     const search = vi.mocked(oystehr.fhir.search as (params: { resourceType: string }) => Promise<unknown>);
     const defaultSearch = search.getMockImplementation()!;
@@ -469,13 +469,8 @@ describe('assembleNioInvoice', () => {
       if (params.resourceType === 'ChargeItemDefinition') throw new Error('search failed');
       return defaultSearch(params);
     });
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    const { pdf } = await assemble(oystehr, ['claim-1']);
-
-    expect(pdf.lines[0].serviceLines).toEqual([
-      { description: 'Office visit, established', unitPriceCents: 18000, quantity: 1, totalCents: 18000 },
-    ]);
+    await expect(assemble(oystehr, ['claim-1'])).rejects.toThrow('search failed');
   });
 
   it('falls back to the patient FHIR id when the patient has no friendly ID', async () => {

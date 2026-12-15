@@ -16,8 +16,8 @@ import { readInvoicingConfig } from '../rcm/invoice-config/helpers';
 import { NioInvoicePdfData, NioInvoicePdfServiceLine } from '../shared/pdf/nio-invoice-pdf';
 import {
   activeDefaultChargeMasterSearchParams,
-  getChargeMasterEntry,
   selectBestChargeMaster,
+  selectBestChargeMasterEntry,
 } from './charge-master.helpers';
 import { buildClaimLookups, getClaimServiceDay, mapClaimToItem } from './claim-search';
 import { INVOICE_ISSUER_CLAIM_INCLUDES, resolveClaimInvoiceIssuer } from './invoice-issuer';
@@ -48,11 +48,8 @@ const serviceLinesFor = (claim: Claim, chargeMaster: ChargeItemDefinition | unde
     const cptCode = typeof cptValue === 'string' ? cptValue : undefined;
     const modifiers = readServiceLineProperty(line, 'modifiers');
     const modifierList = Array.isArray(modifiers) ? modifiers : [];
-    let entry = cptCode && chargeMaster ? getChargeMasterEntry(chargeMaster, cptCode, modifierList) : undefined;
-    if (cptCode && chargeMaster && !entry?.description && modifierList.length) {
-      // Retry without modifiers, as the rules engine does.
-      entry = getChargeMasterEntry(chargeMaster, cptCode, []);
-    }
+    const entry =
+      cptCode && chargeMaster ? selectBestChargeMasterEntry(chargeMaster, cptCode, modifierList) : undefined;
     const claimDisplay = line.productOrService?.coding?.[0]?.display ?? line.productOrService?.coding?.[0]?.code;
     const quantity = line.quantity?.value && line.quantity.value > 0 ? line.quantity.value : 1;
     const total = line.net?.value ?? (line.unitPrice?.value != null ? line.unitPrice.value * quantity : 0);
@@ -145,18 +142,14 @@ export async function assembleNioInvoice({
       }),
       fetchActiveClaimInvoices(oystehr, claimIds),
       fetchById<Organization>(oystehr, 'Organization', nioId),
-      // The charge master only supplies line descriptions, so a failed search shouldn't block the
-      // invoice: lines fall back to the claim's own display.
+      // A failed search fails the request rather than falling back to the claim's own line
+      // descriptions, so the same claims always produce the same invoice.
       oystehr.fhir
         .search<ChargeItemDefinition>({
           resourceType: 'ChargeItemDefinition',
           params: activeDefaultChargeMasterSearchParams(['non-insurance']),
         })
-        .then((result) => result.unbundle())
-        .catch((error: unknown): ChargeItemDefinition[] => {
-          console.warn('Charge master search failed; invoice lines will use claim descriptions', error);
-          return [];
-        }),
+        .then((result) => result.unbundle()),
     ]);
 
   const issuers = claims.map((claim) => resolveClaimInvoiceIssuer(claim, resources, invoiceIssuerSource));
