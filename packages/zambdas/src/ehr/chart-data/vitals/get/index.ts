@@ -16,6 +16,7 @@ import {
   VITAL_SYSTOLIC_BLOOD_PRESSURE_LOINC_CODE,
   VITAL_WEIGHT_PATIENT_REFUSED_OPTION_SNOMED_CODE,
 } from 'utils/lib/fhir/vitals';
+import { VitalsSchema } from 'utils/lib/helpers/vitals/config-schema';
 import { convertVitalsListToMap } from 'utils/lib/helpers/vitals/utils';
 import { withoutBMIUnder24Months } from 'utils/lib/helpers/vitals/vitals-bmi.helper';
 import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
@@ -37,6 +38,7 @@ import {
   INVALID_INPUT_ERROR,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import * as z from 'zod';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
@@ -67,11 +69,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 });
 
 const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<GetVitalsResponseData> => {
-  const { encounter, mode, patient, timezone, visitStart } = input;
+  const { encounter, mode, patient, timezone, visitStart, vitalsAlertConfig } = input;
   const alertContext: VitalAlertContext = {
     patientDOB: patient.birthDate,
     patientSex: patient.gender,
-    vitalsAlertConfig: await getVitalsEngineConfig(oystehr),
+    vitalsAlertConfig,
   };
   if (!mode.historical) {
     // Fetch current vitals for the encounter
@@ -441,7 +443,7 @@ interface EncounterWithId extends Encounter {
   id: string;
 }
 
-interface EffectInput {
+interface EncounterInput {
   encounter: EncounterWithId;
   mode: { historical: true; searchBefore: string } | { historical: false };
   patientId: string;
@@ -450,7 +452,22 @@ interface EffectInput {
   visitStart?: string;
 }
 
+interface EffectInput extends EncounterInput {
+  vitalsAlertConfig: VitalsSchema;
+}
+
 const complexValidation = async (input: InputParameters, oystehr: Oystehr): Promise<EffectInput> => {
+  const [encounterInputResult, vitalsAlertConfigResult] = await Promise.allSettled([
+    validateEncounter(input, oystehr),
+    getVitalsEngineConfig(oystehr),
+  ]);
+  return {
+    ...settledValueOrThrow(encounterInputResult),
+    vitalsAlertConfig: settledValueOrThrow(vitalsAlertConfigResult),
+  };
+};
+
+const validateEncounter = async (input: InputParameters, oystehr: Oystehr): Promise<EncounterInput> => {
   // Add any complex validation logic here if needed
   const { encounterId, mode } = input;
   const resourcesFound = (

@@ -30,6 +30,7 @@ export enum APIErrorCode {
   CONCURRENT_UPDATE = 4024,
   RESOURCE_HAS_DEPENDENTS = 4025,
   SERVICE_MODE_NOT_AVAILABLE = 4026,
+  BILLING_PROVIDER_NO_DISABLE_DEFAULT = 4027,
   // 41xx
   QUESTIONNAIRE_RESPONSE_INVALID = 4100,
   QUESTIONNAIRE_NOT_FOUND_FOR_QR = 4101,
@@ -283,6 +284,16 @@ export const BILLING_PROVIDER_RESOURCE_NOT_FOUND = {
 export const BILLING_PROVIDER_RESOURCE_INCOMPLETE = {
   code: APIErrorCode.MISSING_BILLING_PROVIDER_DETAILS,
   message: 'The specified billing provider resource does not include all required data',
+};
+
+export const BILLING_PROVIDER_NO_DISABLE_DEFAULT = {
+  code: APIErrorCode.BILLING_PROVIDER_NO_DISABLE_DEFAULT,
+  message: 'There must be a default billing provider. Make another provider the default instead',
+};
+
+export const BILLING_PROVIDER_NO_WORKING_COPY_DEFAULT = {
+  code: APIErrorCode.BILLING_PROVIDER_NO_DISABLE_DEFAULT,
+  message: 'Claim-level copies cannot be the default billing provider',
 };
 
 export const PATIENT_TOO_OLD_ERROR = (maxAge: number): APIError => ({

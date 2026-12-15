@@ -399,7 +399,8 @@
             "Zambda:Function:add-era-attachment",
             "Zambda:Function:rename-era-attachment",
             "Zambda:Function:delete-era-attachment",
-            "Zambda:Function:download-era-attachment"
+            "Zambda:Function:download-era-attachment",
+            "Zambda:Function:check-eligibility"
           ]
         }
       ]

@@ -264,7 +264,13 @@ const administer = async (
       },
     })
   );
-  return administerImmunizationOrder(store.oystehr, validated, practitioner);
+  return administerImmunizationOrder(store.oystehr, validated, {
+    userPractitioner: practitioner,
+    medicationAdministration: await store.oystehr.fhir.get<MedicationAdministration>({
+      resourceType: 'MedicationAdministration',
+      id: 'order-1',
+    }),
+  });
 };
 
 const cancel = (store: Store, practitionerId = 'pr-1'): Promise<CancelImmunizationOrderResponse> =>

@@ -19,6 +19,7 @@ import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import { generateStatement, StatementDetails } from 'utils/lib/statements/generate-statement';
 import { InvoiceablePatientReport } from 'utils/lib/types/api/invoicing.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { useApiClients } from '../../hooks/useAppClients';
 import { AppDialog } from './AppDialog';
 
@@ -84,18 +85,26 @@ export default function SendStatementToPatientDialog({
       setIsPreviewLoading(true);
       setPreviewError('');
       try {
-        const response = await oystehrZambda.zambda.execute({
-          id: 'get-statement-template',
-          template: 'statement-template',
-        });
+        const [templateResult, statementDetailsResult] = await Promise.allSettled([
+          oystehrZambda.zambda.execute({
+            id: 'get-statement-template',
+            template: 'statement-template',
+          }),
+          oystehrZambda.zambda.execute({
+            id: 'get-statement-details',
+            statementType,
+            encounterId,
+          }),
+        ]);
+        const template = settledValueOrThrow(templateResult);
+        const statementDetailsOutput = settledValueOrThrow(statementDetailsResult);
 
-        const templateResponse = chooseJson(response) as { template: string; fileName: string; logoBase64: string };
-        const statementDetailsResponse = await oystehrZambda.zambda.execute({
-          id: 'get-statement-details',
-          statementType,
-          encounterId,
-        });
-        const statementDetails = chooseJson(statementDetailsResponse) as StatementDetails;
+        const templateResponse = chooseJson(template) as {
+          template: string;
+          fileName: string;
+          logoBase64: string;
+        };
+        const statementDetails = chooseJson(statementDetailsOutput) as StatementDetails;
         const html = generateStatement(templateResponse.template, statementDetails);
         setGeneratedHtml(html);
       } catch (error) {

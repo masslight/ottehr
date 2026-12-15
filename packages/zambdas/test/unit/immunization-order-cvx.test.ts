@@ -131,7 +131,7 @@ const administer = async (
       },
     })
   );
-  await administerImmunizationOrder(oystehr, validated, practitioner);
+  await administerImmunizationOrder(oystehr, validated, { userPractitioner: practitioner, medicationAdministration });
   return transaction;
 };
 
@@ -311,7 +311,12 @@ describe('administer-immunization-order - CVX code', () => {
         })
       );
 
-      await expect(administerImmunizationOrder(oystehr, validated, practitioner)).rejects.toMatchObject({
+      await expect(
+        administerImmunizationOrder(oystehr, validated, {
+          userPractitioner: practitioner,
+          medicationAdministration: pending,
+        })
+      ).rejects.toMatchObject({
         code: APIErrorCode.INVALID_INPUT,
         message: expect.stringContaining('"Tdap (Adacel/Boostrix)" has no CVX code'),
       });
