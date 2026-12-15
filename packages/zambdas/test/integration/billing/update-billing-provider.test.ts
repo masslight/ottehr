@@ -99,6 +99,7 @@ describe('update-billing-provider', () => {
       npi: VALID_NPI,
       taxId: '123456789',
       address: { line1: '2 Market St', city: 'Albany', state: 'NY', postalCode: '12207' },
+      isDefaultBillingProvider: false,
     });
     expect(output).toEqual({ id: organizationId });
 
@@ -132,6 +133,7 @@ describe('update-billing-provider', () => {
       lastName,
       roles: ['rendering'],
       npi: VALID_NPI,
+      isDefaultBillingProvider: false,
     });
     expect(output).toEqual({ id: practitionerId });
 
