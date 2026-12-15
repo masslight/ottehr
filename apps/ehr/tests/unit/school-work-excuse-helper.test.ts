@@ -6,6 +6,7 @@ import {
   mapExcuseFieldsToLabels,
   mapValuesToExcuse,
 } from 'src/features/visits/telemed/utils/school-work-excuse.helper';
+import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const RETURN_DATE = DateTime.fromISO('2026-03-15');
@@ -103,7 +104,9 @@ describe('school/work excuse default dates', () => {
       visitStart: VISIT_START,
     });
 
-    expect(values.headerNote).toContain(`Jane Doe, was treated by Ottehr on 11/10/2026. ${params.ending}`);
+    expect(values.headerNote).toContain(
+      `Jane Doe, was treated by ${BRANDING_CONFIG.projectName} on 11/10/2026. ${params.ending}`
+    );
   });
 
   test('uses the visit date in the timezone the chart shows it in', () => {
@@ -115,7 +118,7 @@ describe('school/work excuse default dates', () => {
       visitStart: '2026-11-11T02:00:00.000Z',
     });
 
-    expect(headerNote).toContain('was treated by Ottehr on 11/10/2026.');
+    expect(headerNote).toContain(`was treated by ${BRANDING_CONFIG.projectName} on 11/10/2026.`);
   });
 
   test.each([undefined, 'not-a-date'])('falls back to today when the visit start is %s', (visitStart) => {
@@ -127,7 +130,7 @@ describe('school/work excuse default dates', () => {
       visitStart,
     });
 
-    expect(values.headerNote).toContain('was treated by Ottehr on 11/13/2026.');
+    expect(values.headerNote).toContain(`was treated by ${BRANDING_CONFIG.projectName} on 11/13/2026.`);
     expect(values.workExcusedFromWorkOnDate?.toFormat('MM/dd/yyyy')).toBe('11/13/2026');
     expect(values.workMayReturnToWorkOnDate?.toFormat('MM/dd/yyyy')).toBe('11/14/2026');
   });
