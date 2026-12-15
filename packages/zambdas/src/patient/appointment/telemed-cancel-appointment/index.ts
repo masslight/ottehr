@@ -19,6 +19,7 @@ import {
   CancelTelemedAppointmentZambdaOutput,
 } from 'utils/lib/types/api/cancel-telemed-appointment.types';
 import { APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow, throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { LOCATION_SUPPORT_PHONE_EXTENSION_URL } from 'utils/lib/utils/support-dialog';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { getEmailClient, sendSmsToRelatedPersons } from '../../../shared/communication';
@@ -163,57 +164,69 @@ async function performEffect(props: PerformEffectInput): Promise<APIGatewayProxy
     ];
   }
 
-  await cancelAppointmentResource(appointment, [fhirCancellationReason], oystehr);
+  const locationId = getLocationIdFromAppointment(appointment);
+  const [cancelResult, locationResult, relatedPersonsResult] = await Promise.allSettled([
+    cancelAppointmentResource(appointment, [fhirCancellationReason], oystehr),
+    locationId ? getLocationResource(locationId, oystehr) : Promise.resolve(undefined),
+    getRelatedPersonsForPatient(patient.id || '', oystehr),
+  ]);
+  settledValueOrThrow(cancelResult);
 
   const response: CancelTelemedAppointmentZambdaOutput = {};
 
-  console.group('sendCancellationEmail');
-  const locationId = getLocationIdFromAppointment(appointment);
-  let location: Location | undefined;
-  if (locationId) location = await getLocationResource(locationId, oystehr);
+  const location: Location | undefined = settledValueOrThrow(locationResult);
   const locationName = location?.name;
-  try {
-    const email = getPatientContactEmail(patient);
-    if (email) {
-      const emailClient = getEmailClient(secrets, oystehr);
-      const WEBSITE_URL = getSecret(SecretsKeys.WEBSITE_URL, secrets);
 
-      const templateData: TelemedCancelationTemplateData = {
-        'book-again-url': `${WEBSITE_URL}/welcome`,
-        location: locationName!,
-      };
-      await emailClient.sendVirtualCancelationEmail(email, templateData);
-    } else {
-      throw Error('no email found');
-    }
-  } catch (error: any) {
-    console.error('error sending cancellation email', error);
-    captureException(error);
-  }
-  console.groupEnd();
+  const notificationResults = await Promise.allSettled([
+    (async () => {
+      console.group('sendCancellationEmail');
+      try {
+        const email = getPatientContactEmail(patient);
+        if (email) {
+          const emailClient = getEmailClient(secrets, oystehr);
+          const WEBSITE_URL = getSecret(SecretsKeys.WEBSITE_URL, secrets);
 
-  console.log('Send cancel message request');
+          const templateData: TelemedCancelationTemplateData = {
+            'book-again-url': `${WEBSITE_URL}/welcome`,
+            location: locationName!,
+          };
+          await emailClient.sendVirtualCancelationEmail(email, templateData);
+        } else {
+          throw Error('no email found');
+        }
+      } catch (error: any) {
+        console.error('error sending cancellation email', error);
+        captureException(error);
+      }
+      console.groupEnd();
+    })(),
+    (async () => {
+      console.log('Send cancel message request');
 
-  const relatedPersons = await getRelatedPersonsForPatient(patient.id || '', oystehr);
-  if (!relatedPersons.length) {
-    console.log(`No user-relatedperson found for patient ${patient.id}; not sending cancellation text`);
-    reportMissingUserRelatedPerson('telemed-cancel-appointment', patient.id);
-  } else {
-    const supportPhone = location?.extension?.find((e) => e.url === LOCATION_SUPPORT_PHONE_EXTENSION_URL)?.valueString;
-    if (!supportPhone) {
-      console.warn(
-        `No support phone number configured for location "${locationName}" — omitting from cancellation SMS`
-      );
-    }
-    const message = supportPhone ? `Sorry to see you go. Questions? Call ${supportPhone}` : 'Sorry to see you go.';
-    await sendSmsToRelatedPersons({
-      relatedPersons,
-      message,
-      oystehr,
-      env: getSecret(SecretsKeys.ENVIRONMENT, secrets),
-      failStrategy: 'never-throw',
-    });
-  }
+      const relatedPersons = settledValueOrThrow(relatedPersonsResult);
+      if (!relatedPersons.length) {
+        console.log(`No user-relatedperson found for patient ${patient.id}; not sending cancellation text`);
+        reportMissingUserRelatedPerson('telemed-cancel-appointment', patient.id);
+      } else {
+        const supportPhone = location?.extension?.find((e) => e.url === LOCATION_SUPPORT_PHONE_EXTENSION_URL)
+          ?.valueString;
+        if (!supportPhone) {
+          console.warn(
+            `No support phone number configured for location "${locationName}" — omitting from cancellation SMS`
+          );
+        }
+        const message = supportPhone ? `Sorry to see you go. Questions? Call ${supportPhone}` : 'Sorry to see you go.';
+        await sendSmsToRelatedPersons({
+          relatedPersons,
+          message,
+          oystehr,
+          env: getSecret(SecretsKeys.ENVIRONMENT, secrets),
+          failStrategy: 'never-throw',
+        });
+      }
+    })(),
+  ]);
+  throwIfAnyRejected(notificationResults);
 
   await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 

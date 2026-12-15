@@ -34,7 +34,7 @@ import {
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { CLAIM_SEARCH_TOO_BROAD_ERROR, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
-import { mapWithConcurrency } from '../shared/concurrency';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import {
   fetchClaimResponsesByClaimIds,
   fetchNioPaidByClaimId,

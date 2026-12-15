@@ -90,7 +90,9 @@ describe('UploadDocumentDialog', () => {
 
     expect(screen.getByRole('combobox', { name: 'Folder' })).toHaveTextContent('Labs');
     const uploadButton = screen.getByRole('button', { name: 'Upload' });
-    expect(uploadButton).toBeDisabled();
+    await user.click(uploadButton);
+    expect(screen.getByText('Choose a file to upload')).toBeInTheDocument();
+    expect(mockUpload).not.toHaveBeenCalled();
 
     await user.upload(document.body.querySelector('input[type="file"]') ?? container, pdf('cbc results.pdf'));
     expect(screen.getByText('cbc results.pdf')).toBeInTheDocument();
@@ -114,19 +116,26 @@ describe('UploadDocumentDialog', () => {
 
     expect(screen.getByText('bad#name.pdf')).toBeInTheDocument();
     expect(screen.getByText(/Invalid file name/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(screen.getByText('Folder is required')).toBeInTheDocument();
+    expect(mockUpload).not.toHaveBeenCalled();
   });
 
-  it('scans into the chosen folder: Scan is enabled once a folder is chosen', async () => {
+  it('scans into the chosen folder: Scan asks for a folder first', async () => {
     const user = userEvent.setup();
     render(<UploadDocumentDialog open mode="scan" onClose={vi.fn()} patientId="patient-1" />);
 
-    expect(screen.getByText('Scan Document')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Scan' })).toBeDisabled();
+    expect(screen.getByText('Scan document')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Scan' }));
+    expect(screen.getByText('Folder is required')).toBeInTheDocument();
+    expect(screen.queryByText('Finish scan')).not.toBeInTheDocument();
+
     await user.click(screen.getByRole('combobox', { name: 'Folder' }));
     await user.click(screen.getByRole('option', { name: 'Imaging' }));
+    expect(screen.queryByText('Folder is required')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Scan' }));
 
-    expect(screen.getByRole('button', { name: 'Scan' })).toBeEnabled();
+    expect(await screen.findByText('Finish scan')).toBeInTheDocument();
   });
 
   it('uploads a finished scan as one PDF into the chosen folder', async () => {

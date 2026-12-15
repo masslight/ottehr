@@ -19,8 +19,8 @@ import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants
 import { ClaimSort, ClaimSortField } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
 import { getClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
-import { mapWithConcurrency } from '../shared/concurrency';
 import {
   fetchClaimResponsesByClaimIds,
   fetchNioPaidByClaimId,
@@ -621,44 +621,47 @@ export async function buildClaimLookups({
 
   const uniqueCoverageIds = [...new Set(coverageIds)];
 
-  let coverages: Coverage[] = [];
-
-  if (uniqueCoverageIds.length > 0) {
-    coverages = await getAllFhirSearchPages<Coverage>(
-      {
-        resourceType: 'Coverage',
-        params: [
-          {
-            name: '_id',
-            value: uniqueCoverageIds.join(','),
-          },
-          {
-            name: '_elements',
-            value: COVERAGE_LIST_ELEMENTS,
-          },
-        ],
-      },
-      oystehr,
-      uniqueCoverageIds.length
-    );
-  }
-
   const claimIds = claims.map((c) => c.id).filter(Boolean) as string[];
-  const [resolvedPayersByRef, claimResponsesByClaimId, patientPaymentsByClaimId, writeOffs, nioPaidByClaimId] =
-    await Promise.all([
-      payersByRef ??
-        resolvePayersByRef(
+  const [
+    coverages,
+    resolvedPayersByRef,
+    claimResponsesByClaimId,
+    patientPaymentsByClaimId,
+    writeOffs,
+    nioPaidByClaimId,
+  ] = await Promise.all([
+    uniqueCoverageIds.length > 0
+      ? getAllFhirSearchPages<Coverage>(
+          {
+            resourceType: 'Coverage',
+            params: [
+              {
+                name: '_id',
+                value: uniqueCoverageIds.join(','),
+              },
+              {
+                name: '_elements',
+                value: COVERAGE_LIST_ELEMENTS,
+              },
+            ],
+          },
           oystehr,
-          claims.map((c) => c.insurer?.reference)
-        ),
-      fetchClaimResponsesByClaimIds(oystehr, claimIds),
-      fetchPatientPaymentsByClaimId({
+          uniqueCoverageIds.length
+        )
+      : Promise.resolve<Coverage[]>([]),
+    payersByRef ??
+      resolvePayersByRef(
         oystehr,
-        claims,
-      }),
-      fetchWriteOffsByClaimIds(oystehr, claimIds),
-      fetchNioPaidByClaimId(oystehr, claimIds),
-    ]);
+        claims.map((c) => c.insurer?.reference)
+      ),
+    fetchClaimResponsesByClaimIds(oystehr, claimIds),
+    fetchPatientPaymentsByClaimId({
+      oystehr,
+      claims,
+    }),
+    fetchWriteOffsByClaimIds(oystehr, claimIds),
+    fetchNioPaidByClaimId(oystehr, claimIds),
+  ]);
 
   return {
     patients,

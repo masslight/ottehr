@@ -58,7 +58,7 @@ vi.mock('src/features/visits/in-person/hooks/useImmunization', () => ({
   useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock('src/hooks/useEvolveUser', () => ({ default: () => ({ hasRole: () => false }) }));
-vi.mock('src/components/dialogs/CustomDialog', () => ({ CustomDialog: () => <div /> }));
+vi.mock('src/components/dialogs/AppDialog', () => ({ AppDialog: () => <div /> }));
 vi.mock('src/components/AccordionCard', () => ({
   AccordionCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));

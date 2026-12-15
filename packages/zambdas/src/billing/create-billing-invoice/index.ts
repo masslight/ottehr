@@ -32,6 +32,7 @@ import {
   FHIR_RESOURCE_NOT_FOUND,
   RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
 import { formatDateConfigurable } from 'utils/lib/utils/dateUtils';
 import { getOrCreateInvoicingConfig } from '../../rcm/invoice-config/helpers';
@@ -59,27 +60,46 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
-
-  const response = await performEffect(oystehr, getStripeClient(params.secrets), params, agent);
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, getStripeClient(params.secrets), params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
+
+interface CreateBillingInvoiceInput {
+  agent: ProvenanceAgent;
+  claim: Claim;
+  resources: (Claim | Location | Organization | Practitioner)[];
+}
+
+export async function complexValidation(
+  oystehr: Oystehr,
+  params: CreateBillingInvoiceParams,
+  authorizationHeader: string | undefined
+): Promise<CreateBillingInvoiceInput> {
+  const [agentResult, claimResourcesResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    oystehr.fhir
+      .search<Claim | Location | Organization | Practitioner>({
+        resourceType: 'Claim',
+        params: [{ name: '_id', value: params.claimId }, ...INVOICE_ISSUER_CLAIM_INCLUDES],
+      })
+      .then((bundle) => {
+        const resources = bundle.unbundle();
+        const claim = resources.find((resource): resource is Claim => resource.resourceType === 'Claim');
+        if (!claim) throw FHIR_RESOURCE_NOT_FOUND('Claim');
+        return { claim, resources };
+      }),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), ...settledValueOrThrow(claimResourcesResult) };
+}
 
 export async function performEffect(
   oystehr: Oystehr,
   stripe: Stripe,
   params: CreateBillingInvoiceParams,
-  agent: ProvenanceAgent
+  { agent, claim, resources }: CreateBillingInvoiceInput
 ): Promise<CreateBillingInvoiceResponse> {
   const env = getSecret(SecretsKeys.ENVIRONMENT, params.secrets);
-  const resources = (
-    await oystehr.fhir.search<Claim | Location | Organization | Practitioner>({
-      resourceType: 'Claim',
-      params: [{ name: '_id', value: params.claimId }, ...INVOICE_ISSUER_CLAIM_INCLUDES],
-    })
-  ).unbundle();
-  const claim = resources.find((resource): resource is Claim => resource.resourceType === 'Claim');
-  if (!claim) throw FHIR_RESOURCE_NOT_FOUND('Claim');
   const encounterId = getInvoiceableEncounterId(claim);
   const { questionnaireResponse } = await getOrCreateInvoicingConfig(oystehr);
   const config = parseInvoiceConfigFromQR(questionnaireResponse);

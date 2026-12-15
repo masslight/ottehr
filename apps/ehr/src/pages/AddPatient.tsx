@@ -2,11 +2,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   FormControl,
   FormControlLabel,
   FormHelperText,
@@ -63,7 +58,7 @@ import {
 } from '../api/api';
 import BookableSelect, { BookableMode, BookableTarget } from '../components/BookableSelect';
 import CustomBreadcrumbs from '../components/CustomBreadcrumbs';
-import { CustomDialog } from '../components/dialogs/CustomDialog';
+import { AppDialog } from '../components/dialogs/AppDialog';
 import SlotPicker from '../components/SlotPicker';
 import { MAXIMUM_CHARACTER_LIMIT } from '../constants';
 import { dataTestIds } from '../constants/data-test-ids';
@@ -228,6 +223,8 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
   const [duplicatePatients, setDuplicatePatients] = useState<DuplicatePatientCandidate[]>([]);
   const [selectedDuplicateId, setSelectedDuplicateId] = useState<string>('');
   const selectedDuplicate = duplicatePatients.find((c) => c.patientId === selectedDuplicateId);
+  // Set by the first "Use Existing Patient" click; the missing-selection error shows only from then on.
+  const [useExistingAttempted, setUseExistingAttempted] = useState(false);
   const getCandidateBlock = (candidate: DuplicatePatientCandidate): string | undefined =>
     patientOnly ? undefined : getCandidateBlockedReason(candidate);
   const candidateToPatientInfo = (candidate: DuplicatePatientCandidate): AddVisitPatientInfo => ({
@@ -613,6 +610,7 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
     if (matches.length > 0) {
       setDuplicateCheckedKey(checkedKey);
       setDuplicatePatients(matches);
+      setUseExistingAttempted(false);
       setSelectedDuplicateId(matches.length === 1 && !getCandidateBlock(matches[0]) ? matches[0].patientId : '');
       return false;
     }
@@ -1175,112 +1173,90 @@ export default function AddPatient({ patientOnly = false }: AddPatientProps): JS
                 </Box>
               </Stack>
             </form>
-            <Dialog
+            <AppDialog
+              variant="form"
+              size="s"
               open={duplicatePatients.length > 0}
               onClose={() => setDuplicatePatients([])}
-              maxWidth="sm"
-              fullWidth
-            >
-              <DialogTitle>Patient may already exist</DialogTitle>
-              <DialogContent>
-                <DialogContentText>
-                  {duplicatePatients.length === 1
-                    ? 'A patient with the same name and date of birth already exists:'
-                    : 'Patients with the same name and date of birth already exist:'}
-                </DialogContentText>
-                <Box marginTop={1}>
-                  <PatientCandidateRadioGroup
-                    patients={duplicatePatients.map(candidateToPatientInfo)}
-                    renderAction={(info) => <OpenPatientProfileButton patientId={info.id} />}
-                    getOptionState={(info) => {
-                      const candidate = duplicatePatients.find((c) => c.patientId === info.id);
-                      const note = candidate ? getCandidateBlock(candidate) : undefined;
-                      return { disabled: !!note, note };
-                    }}
-                    value={selectedDuplicateId}
-                    onChange={setSelectedDuplicateId}
-                  />
-                </Box>
-                <DialogContentText marginTop={2}>
-                  Select the existing patient to use, or confirm this is a different person to continue.
-                </DialogContentText>
-              </DialogContent>
-              <DialogActions sx={{ px: 3, pb: 2, flexWrap: 'wrap', gap: 1 }}>
-                <Button
-                  onClick={() => setDuplicatePatients([])}
-                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 100 }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => {
+              title="Patient may already exist"
+              actions={[
+                {
+                  label: 'Continue as New Patient',
+                  onClick: () => {
                     setDuplicatePatients([]);
                     void submitForm(latestIdentityKeyRef.current === duplicateCheckedKey);
+                  },
+                },
+              ]}
+              primary={{
+                label: 'Use Existing Patient',
+                onClick: () => {
+                  setUseExistingAttempted(true);
+                  if (selectedDuplicate) handleUseExistingDuplicate(selectedDuplicate);
+                },
+              }}
+            >
+              <Typography variant="body2">
+                {duplicatePatients.length === 1
+                  ? 'A patient with the same name and date of birth already exists:'
+                  : 'Patients with the same name and date of birth already exist:'}
+              </Typography>
+              <Box marginTop={1}>
+                <PatientCandidateRadioGroup
+                  patients={duplicatePatients.map(candidateToPatientInfo)}
+                  renderAction={(info) => <OpenPatientProfileButton patientId={info.id} />}
+                  getOptionState={(info) => {
+                    const candidate = duplicatePatients.find((c) => c.patientId === info.id);
+                    const note = candidate ? getCandidateBlock(candidate) : undefined;
+                    return { disabled: !!note, note };
                   }}
-                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 100 }}
-                >
-                  This is a different person
-                </Button>
-                <Button
-                  variant="contained"
-                  disabled={!selectedDuplicate}
-                  onClick={() => selectedDuplicate && handleUseExistingDuplicate(selectedDuplicate)}
-                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 100 }}
-                >
-                  Use existing patient
-                </Button>
-              </DialogActions>
-            </Dialog>
-            <Dialog
+                  value={selectedDuplicateId}
+                  onChange={setSelectedDuplicateId}
+                />
+              </Box>
+              {useExistingAttempted && !selectedDuplicate && (
+                <Typography color="error" variant="body2" marginTop={1}>
+                  Select the existing patient to use
+                </Typography>
+              )}
+              <Typography variant="body2" marginTop={2}>
+                Select the existing patient to use, or confirm this is a different person to continue.
+              </Typography>
+            </AppDialog>
+            <AppDialog
+              variant="form"
+              size="s"
               open={duplicateLookupFailed}
               onClose={() => setDuplicateLookupFailed(false)}
-              maxWidth="sm"
-              fullWidth
-            >
-              <DialogTitle>Couldn't check for existing patients</DialogTitle>
-              <DialogContent>
-                <DialogContentText>
-                  The check for a patient with the same name and date of birth failed. Try again, or continue without
-                  checking if you are sure this patient is new.
-                </DialogContentText>
-              </DialogContent>
-              <DialogActions sx={{ px: 3, pb: 2, flexWrap: 'wrap', gap: 1 }}>
-                <Button
-                  onClick={() => setDuplicateLookupFailed(false)}
-                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 100 }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="outlined"
-                  onClick={() => {
+              title="Couldn't check for existing patients"
+              actions={[
+                {
+                  label: 'Continue Without Checking',
+                  onClick: () => {
                     setDuplicateLookupFailed(false);
                     void submitForm(latestIdentityKeyRef.current === duplicateCheckedKey);
-                  }}
-                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 100 }}
-                >
-                  Continue without checking
-                </Button>
-                <Button
-                  variant="contained"
-                  onClick={() => {
-                    setDuplicateLookupFailed(false);
-                    void submitForm(false);
-                  }}
-                  sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 100 }}
-                >
-                  Try again
-                </Button>
-              </DialogActions>
-            </Dialog>
-            <CustomDialog
+                  },
+                },
+              ]}
+              primary={{
+                label: 'Try Again',
+                onClick: () => {
+                  setDuplicateLookupFailed(false);
+                  void submitForm(false);
+                },
+              }}
+            >
+              The check for a patient with the same name and date of birth failed. Try again, or continue without
+              checking if you are sure this patient is new.
+            </AppDialog>
+            <AppDialog
+              variant="alert"
               open={selectSlotDialogOpen}
-              title="Please select a date and time"
-              description="To continue, please select an available appointment."
-              closeButtonText="Close"
-              handleClose={() => setSelectSlotDialogOpen(false)}
-            />
+              onClose={() => setSelectSlotDialogOpen(false)}
+              title="Select date and time"
+            >
+              <span data-testid={dataTestIds.dialog.message}>To continue, please select an available appointment.</span>
+            </AppDialog>
           </Paper>
         </Grid>
 

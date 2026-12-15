@@ -1,6 +1,5 @@
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckIcon from '@mui/icons-material/Check';
-import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import MailOutlineIcon from '@mui/icons-material/MailOutline';
 import PreviewIcon from '@mui/icons-material/Preview';
@@ -8,9 +7,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
-  DialogContent,
-  DialogTitle,
   FormControl,
   IconButton,
   InputLabel,
@@ -37,6 +33,7 @@ import {
 import { DEFAULT_BATCH_DAYS, splitDateRangeIntoBatches } from 'utils/lib/helpers/reports';
 import { MailedStatementItem } from 'utils/lib/types/api/mailed-statements-report.types';
 import { getMailedStatementsReport } from '../../api/api';
+import { AppDialog } from '../../components/dialogs/AppDialog';
 import { useApiClients } from '../../hooks/useAppClients';
 import PageContainer from '../../layout/PageContainer';
 
@@ -313,32 +310,22 @@ function PreviewButton({ htmlContent, description }: { htmlContent: string; desc
           Preview
         </Button>
       </Tooltip>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1 }}>
-          <Typography variant="h3" color="primary.dark" sx={{ fontWeight: '600 !important' }}>
-            Statement Preview
-          </Typography>
-          <IconButton onClick={() => setOpen(false)} aria-label="close">
-            <CloseIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent>
-          <Box
-            component="iframe"
-            title="Statement Preview"
-            sandbox="allow-scripts"
-            srcDoc={htmlContent}
-            sx={{
-              width: '100%',
-              minHeight: 800,
-              border: 'none',
-              backgroundColor: '#fff',
-              borderRadius: 1,
-              filter: 'grayscale(100%)',
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      <AppDialog variant="form" size="m" open={open} onClose={() => setOpen(false)} title="Statement preview">
+        <Box
+          component="iframe"
+          title="Statement Preview"
+          sandbox="allow-scripts"
+          srcDoc={htmlContent}
+          sx={{
+            width: '100%',
+            minHeight: 800,
+            border: 'none',
+            backgroundColor: '#fff',
+            borderRadius: 1,
+            filter: 'grayscale(100%)',
+          }}
+        />
+      </AppDialog>
     </>
   );
 }

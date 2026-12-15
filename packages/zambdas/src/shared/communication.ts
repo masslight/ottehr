@@ -285,11 +285,31 @@ export const isInvalidPhoneNumberError = (error: unknown): boolean =>
   Number(error.code) === INVALID_REQUEST_ERROR_CODE &&
   /phone number/i.test(error.message);
 
-// A malformed phone number is bad contact data, not a defect, so it goes to Sentry as a warning.
-const reportSmsError = (error: unknown, env: string, recipient: string): void => {
+// A well-formed number the carrier can't deliver SMS to — a landline or other non-SMS line — is rejected with
+// "To number is not routeable." Oystehr does not tie this to the 4006 invalid-request code, so the distinctive
+// message is the reliable signal (both the "routeable"/"routable" spellings are matched).
+export const isUnrouteableNumberError = (error: unknown): boolean =>
+  error instanceof Oystehr.OystehrSdkError && /not\s+route?able/i.test(error.message);
+
+/**
+ * True when an SMS send failed because of the recipient's number rather than a defect in our code: a malformed
+ * number, or a well-formed one the carrier can't route SMS to. These are bad contact data — `reportSmsError`
+ * sends them to Sentry as warnings, and callers that otherwise escalate a send failure to Sentry should skip
+ * it for these, since the warning has already been recorded.
+ */
+export const isUndeliverableSmsRecipientError = (error: unknown): boolean =>
+  isInvalidPhoneNumberError(error) || isUnrouteableNumberError(error);
+
+// A phone number we can't deliver SMS to is bad contact data, not a defect, so it goes to Sentry as a warning.
+export const reportSmsError = (error: unknown, env: string, recipient: string): void => {
   if (isInvalidPhoneNumberError(error)) {
     const { code, message } = error as Oystehr.OystehrSdkError;
     sendWarning('SMS recipient has an invalid phone number', env, { recipient, code, message });
+    return;
+  }
+  if (isUnrouteableNumberError(error)) {
+    const { code, message } = error as Oystehr.OystehrSdkError;
+    sendWarning('SMS recipient phone number is not routeable', env, { recipient, code, message });
     return;
   }
   void sendErrors(error, env);

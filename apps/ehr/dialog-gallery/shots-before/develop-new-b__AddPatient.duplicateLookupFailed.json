@@ -1,0 +1,91 @@
+{
+  "id": "develop-new-b/AddPatient.duplicateLookupFailed",
+  "status": "ok",
+  "title": "Add patient — couldn't check for existing patients",
+  "source": "apps/ehr/src/pages/AddPatient.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "Patients → Add Patient (or Visits → Add Visit) → enter a new patient → submit, when the duplicate-patient check fails",
+  "route": "/patients/add",
+  "notes": "Add Patient page (patient only); the check-duplicate-patients zambda is mocked to answer 500.",
+  "shot": "develop-new-b__AddPatient.duplicateLookupFailed.png",
+  "full": "develop-new-b__AddPatient.duplicateLookupFailed.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 175,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Couldn't check for existing patients",
+      "isDialogTitle": true,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgba(0, 0, 0, 0.87)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 16px",
+      "labels": [
+        "Cancel",
+        "Continue without checking",
+        "Try again"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 123
+      },
+      {
+        "label": "Continue without checking",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 239
+      },
+      {
+        "label": "Try again",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 476
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/admin-list-service-categories/execute",
+    "POST https://mock.invalid/fhir/Patient/_search"
+  ]
+}

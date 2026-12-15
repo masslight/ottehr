@@ -1,0 +1,40 @@
+{
+  "id": "components/ReasonForVisit",
+  "status": "ok",
+  "title": "Reason for visit (mobile tracking board)",
+  "source": "apps/ehr/src/components/ReasonForVisit.tsx",
+  "base": "MUI Modal",
+  "kind": "info",
+  "where": "Tracking board on a phone-width screen → tap a flagged or truncated reason for visit",
+  "notes": "Mobile-only modal, captured in a 390×844 phone-size window.",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "shot": "components__ReasonForVisit.png",
+  "full": "components__ReasonForVisit.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 312,
+      "height": 198,
+      "padding": "32px",
+      "radius": "0px",
+      "maxWidth": "none",
+      "muiMaxWidth": null,
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": null,
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": false,
+    "buttons": []
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/admin-list-service-categories/execute"
+  ]
+}

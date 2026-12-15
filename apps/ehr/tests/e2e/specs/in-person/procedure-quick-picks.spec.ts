@@ -189,7 +189,10 @@ test.describe('Procedure Quick Picks E2E', () => {
       await removeButton.click();
 
       const confirmDialog = page.getByRole('dialog');
-      await expect(confirmDialog).toContainText(`Remove quick pick "${QUICK_PICK_NAME}"?`, DEFAULT_TIMEOUT);
+      await expect(confirmDialog).toContainText(
+        `“${QUICK_PICK_NAME}” will be removed from the quick picks.`,
+        DEFAULT_TIMEOUT
+      );
       await confirmDialog.getByTestId(dataTestIds.dialog.proceedButton).click();
 
       // Wait for success snackbar

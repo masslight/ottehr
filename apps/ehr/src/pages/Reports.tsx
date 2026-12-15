@@ -13,16 +13,10 @@ import PsychologyIcon from '@mui/icons-material/Psychology';
 import SearchIcon from '@mui/icons-material/Search';
 import {
   Box,
-  Button,
   Card,
   CardActionArea,
   CardContent,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   GridLegacy as Grid,
   IconButton,
   InputAdornment,
@@ -37,9 +31,11 @@ import { enqueueSnackbar } from 'notistack';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { SavedAdHocReport } from 'utils/lib/types/adhoc/saved/saved.types';
-import { AD_HOC_REPORT_EDIT_ROLES, AD_HOC_REPORT_VIEW_ROLES } from 'utils/lib/types/api/adhoc-report-access';
-import { RoleType } from 'utils/lib/types/api/user.types';
+import { AD_HOC_REPORT_EDIT_ROLES, SAVED_AD_HOC_REPORT_ROLES } from 'utils/lib/types/api/adhoc-report-access';
+import { getRoleLabels, RoleType } from 'utils/lib/types/api/user.types';
 import { deleteAdHocReport, listAdHocReports, saveAdHocReport } from '../api/api';
+import { AppDialog } from '../components/dialogs/AppDialog';
+import { SavedReportRolesSelect } from '../features/report-builder/page/SavedReportRolesSelect';
 import { useApiClients } from '../hooks/useAppClients';
 import useEvolveUser from '../hooks/useEvolveUser';
 import PageContainer from '../layout/PageContainer';
@@ -119,12 +115,14 @@ function ReportTile({ title, description, icon, onClick }: ReportTileProps): Rea
 
 function SavedReportTile({
   report,
+  canOpen,
   canManage,
   onOpen,
   onRename,
   onDelete,
 }: {
   report: SavedAdHocReport;
+  canOpen: boolean;
   canManage: boolean;
   onOpen: () => void;
   onRename: () => void;
@@ -132,93 +130,103 @@ function SavedReportTile({
 }): React.ReactElement {
   const theme = useTheme();
   return (
-    <Card
-      sx={{
-        height: 200,
-        position: 'relative',
-        display: 'flex',
-        flexDirection: 'column',
-        transition: 'all 0.3s ease-in-out',
-        '&:hover': { transform: 'translateY(-4px)', boxShadow: theme.shadows[8] },
-        cursor: 'pointer',
-      }}
-    >
-      {canManage && (
-        <Box sx={{ position: 'absolute', top: 4, right: 4, zIndex: 2, display: 'flex' }}>
-          <Tooltip title="Edit">
-            <IconButton
-              size="small"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRename();
-              }}
-            >
-              <EditIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title="Delete">
-            <IconButton
-              size="small"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-            >
-              <DeleteOutlineIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      )}
-      <CardActionArea
-        onClick={onOpen}
+    <Tooltip title={canOpen ? '' : `Available only to: ${getRoleLabels(report.roles)}`} followCursor>
+      <Card
         sx={{
-          height: '100%',
+          height: 200,
+          position: 'relative',
           display: 'flex',
           flexDirection: 'column',
-          alignItems: 'stretch',
-          justifyContent: 'flex-start',
+          transition: 'all 0.3s ease-in-out',
+          ...(canOpen
+            ? { '&:hover': { transform: 'translateY(-4px)', boxShadow: theme.shadows[8] }, cursor: 'pointer' }
+            : { opacity: 0.6 }),
         }}
       >
-        <CardContent
+        {canManage && (
+          <Box sx={{ position: 'absolute', top: 4, right: 4, zIndex: 2, display: 'flex' }}>
+            <Tooltip title="Edit">
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRename();
+                }}
+              >
+                <EditIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Tooltip title="Delete">
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete();
+                }}
+              >
+                <DeleteOutlineIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        )}
+        <CardActionArea
+          onClick={onOpen}
+          disabled={!canOpen}
           sx={{
+            height: '100%',
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'flex-start',
-            textAlign: 'left',
-            gap: 1,
-            width: '100%',
-            overflow: 'hidden',
-            p: 3,
+            alignItems: 'stretch',
+            justifyContent: 'flex-start',
           }}
         >
-          {/* `pr` clears the edit/delete icon buttons pinned to the top-right corner. */}
-          <Typography variant="h6" component="h2" fontWeight={600} color="primary.dark" sx={{ pr: 6, lineHeight: 1.3 }}>
-            {report.name}
-          </Typography>
-          {report.description ? (
+          <CardContent
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              textAlign: 'left',
+              gap: 1,
+              width: '100%',
+              overflow: 'hidden',
+              p: 3,
+            }}
+          >
+            {/* `pr` clears the edit/delete icon buttons pinned to the top-right corner. */}
             <Typography
-              variant="body1"
-              color="text.secondary"
-              title={report.description}
-              sx={{
-                lineHeight: 1.5,
-                display: '-webkit-box',
-                WebkitBoxOrient: 'vertical',
-                WebkitLineClamp: 4,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
+              variant="h6"
+              component="h2"
+              fontWeight={600}
+              color="primary.dark"
+              sx={{ pr: 6, lineHeight: 1.3 }}
             >
-              {report.description}
+              {report.name}
             </Typography>
-          ) : (
-            <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.5, fontStyle: 'italic' }}>
-              {(report.title ?? report.datasetId) + ' · ' + report.criteria.dateRange}
-            </Typography>
-          )}
-        </CardContent>
-      </CardActionArea>
-    </Card>
+            {report.description ? (
+              <Typography
+                variant="body1"
+                color="text.secondary"
+                title={report.description}
+                sx={{
+                  lineHeight: 1.5,
+                  display: '-webkit-box',
+                  WebkitBoxOrient: 'vertical',
+                  WebkitLineClamp: 4,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {report.description}
+              </Typography>
+            ) : (
+              <Typography variant="body1" color="text.secondary" sx={{ lineHeight: 1.5, fontStyle: 'italic' }}>
+                {(report.title ?? report.datasetId) + ' · ' + report.criteria.dateRange}
+              </Typography>
+            )}
+          </CardContent>
+        </CardActionArea>
+      </Card>
+    </Tooltip>
   );
 }
 
@@ -299,7 +307,7 @@ export default function Reports(): React.ReactElement {
   const navigate = useNavigate();
   const user = useEvolveUser();
   const isAdmin = user?.hasRole([RoleType.Administrator]) ?? false;
-  const canViewAdHoc = user?.hasRole(AD_HOC_REPORT_VIEW_ROLES) ?? false;
+  const canListSavedReports = user?.hasRole(SAVED_AD_HOC_REPORT_ROLES) ?? false;
   const canEditAdHoc = user?.hasRole(AD_HOC_REPORT_EDIT_ROLES) ?? false;
   const { oystehrZambda } = useApiClients();
 
@@ -310,12 +318,15 @@ export default function Reports(): React.ReactElement {
   const [renameTarget, setRenameTarget] = useState<SavedAdHocReport | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [descriptionValue, setDescriptionValue] = useState('');
+  // Set by the first Save attempt; the name's error shows only from then on.
+  const [renameSubmitted, setRenameSubmitted] = useState(false);
+  const [rolesValue, setRolesValue] = useState<RoleType[]>([]);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
 
   const refreshSaved = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda || !canViewAdHoc) return;
+    if (!oystehrZambda || !canListSavedReports) return;
     setLoadingSaved(true);
     setSavedError(false);
     try {
@@ -328,7 +339,7 @@ export default function Reports(): React.ReactElement {
     } finally {
       setLoadingSaved(false);
     }
-  }, [oystehrZambda, canViewAdHoc]);
+  }, [oystehrZambda, canListSavedReports]);
 
   useEffect(() => {
     void refreshSaved();
@@ -341,7 +352,7 @@ export default function Reports(): React.ReactElement {
   );
   const visibleSaved = savedReports.filter((report) => matchesReportSearch(query, report.name, report.description));
   const showSavedSection =
-    canViewAdHoc &&
+    canListSavedReports &&
     (query ? visibleSaved.length > 0 || savedError : loadingSaved || savedReports.length > 0 || savedError);
   const noResults = !!query && visibleTiles.length === 0 && visibleSaved.length === 0 && !loadingSaved && !savedError;
 
@@ -365,14 +376,16 @@ export default function Reports(): React.ReactElement {
   }, [oystehrZambda, deleteTarget]);
 
   const handleSaveEdit = useCallback(async (): Promise<void> => {
+    setRenameSubmitted(true);
     if (!oystehrZambda || !renameTarget || !renameValue.trim()) return;
     setBusy(true);
     try {
       // Re-save the same definition with the new name + description (id present → update in place).
-      const { id, updatedAt: _updatedAt, ...definition } = renameTarget;
+      const { id, updatedAt: _updatedAt, roles: _roles, ...definition } = renameTarget;
       await saveAdHocReport(oystehrZambda, {
         reportId: id,
         definition: { ...definition, name: renameValue.trim(), description: descriptionValue.trim() || undefined },
+        roles: rolesValue,
       });
       enqueueSnackbar('Report updated.', { variant: 'success' });
       setRenameTarget(null);
@@ -382,7 +395,7 @@ export default function Reports(): React.ReactElement {
     } finally {
       setBusy(false);
     }
-  }, [oystehrZambda, renameTarget, renameValue, descriptionValue, refreshSaved]);
+  }, [oystehrZambda, renameTarget, renameValue, descriptionValue, rolesValue, refreshSaved]);
 
   return (
     <PageContainer>
@@ -486,11 +499,14 @@ export default function Reports(): React.ReactElement {
                     <Grid item xs={12} sm={6} md={4} lg={3} key={report.id}>
                       <SavedReportTile
                         report={report}
+                        canOpen={user?.hasRole(report.roles) ?? false}
                         canManage={canEditAdHoc}
                         onOpen={() => navigate(`/reports/ad-hoc?saved=${encodeURIComponent(report.id)}`)}
                         onRename={() => {
                           setRenameValue(report.name);
+                          setRenameSubmitted(false);
                           setDescriptionValue(report.description ?? '');
+                          setRolesValue(report.roles);
                           setRenameTarget(report);
                         }}
                         onDelete={() => setDeleteTarget(report)}
@@ -503,72 +519,60 @@ export default function Reports(): React.ReactElement {
           )}
         </Box>
 
-        <Dialog
+        <AppDialog
+          variant="destructive"
           open={!!deleteTarget}
-          onClose={() => (busy ? undefined : setDeleteTarget(null))}
-          maxWidth="xs"
-          fullWidth
+          onClose={() => setDeleteTarget(null)}
+          title="Delete saved report"
+          busy={busy}
+          primary={{ label: 'Delete Report', onClick: () => void handleDelete(), loading: busy }}
         >
-          <DialogTitle>Delete saved report</DialogTitle>
-          <DialogContent>
-            <DialogContentText>
-              Delete “{deleteTarget?.name}”? This removes the tile for everyone. The underlying data is unaffected.
-            </DialogContentText>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setDeleteTarget(null)} disabled={busy}>
-              Cancel
-            </Button>
-            <Button color="error" variant="contained" onClick={() => void handleDelete()} disabled={busy}>
-              {busy ? <CircularProgress size={18} /> : 'Delete'}
-            </Button>
-          </DialogActions>
-        </Dialog>
+          Delete “{deleteTarget?.name}”? This removes the tile for everyone. The underlying data is unaffected.
+        </AppDialog>
 
-        <Dialog
+        <AppDialog
+          variant="form"
+          size="s"
           open={!!renameTarget}
-          onClose={() => (busy ? undefined : setRenameTarget(null))}
-          maxWidth="xs"
-          fullWidth
+          onClose={() => setRenameTarget(null)}
+          title="Edit report"
+          busy={busy}
+          primary={{
+            label: 'Save',
+            onClick: () => void handleSaveEdit(),
+            loading: busy,
+          }}
         >
-          <DialogTitle>Edit report</DialogTitle>
-          <DialogContent>
-            <TextField
-              autoFocus
-              fullWidth
-              size="small"
-              label="Report name"
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && renameValue.trim() && !busy) {
-                  e.preventDefault();
-                  void handleSaveEdit();
-                }
-              }}
-              sx={{ mt: 1 }}
-            />
-            <TextField
-              fullWidth
-              size="small"
-              multiline
-              minRows={2}
-              label="Description (optional)"
-              placeholder="A sentence or two describing what this report shows."
-              value={descriptionValue}
-              onChange={(e) => setDescriptionValue(e.target.value)}
-              sx={{ mt: 2 }}
-            />
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setRenameTarget(null)} disabled={busy}>
-              Cancel
-            </Button>
-            <Button variant="contained" onClick={() => void handleSaveEdit()} disabled={busy || !renameValue.trim()}>
-              {busy ? <CircularProgress size={18} /> : 'Save'}
-            </Button>
-          </DialogActions>
-        </Dialog>
+          <TextField
+            autoFocus
+            fullWidth
+            size="small"
+            label="Report name"
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            error={renameSubmitted && !renameValue.trim()}
+            helperText={renameSubmitted && !renameValue.trim() ? 'Report name is required' : undefined}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !busy) {
+                e.preventDefault();
+                void handleSaveEdit();
+              }
+            }}
+            sx={{ mt: 1 }}
+          />
+          <TextField
+            fullWidth
+            size="small"
+            multiline
+            minRows={2}
+            label="Description (optional)"
+            placeholder="A sentence or two describing what this report shows."
+            value={descriptionValue}
+            onChange={(e) => setDescriptionValue(e.target.value)}
+            sx={{ mt: 2 }}
+          />
+          <SavedReportRolesSelect value={rolesValue} onChange={setRolesValue} />
+        </AppDialog>
       </>
     </PageContainer>
   );

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Patient } from 'fhir/r4b';
 import { MemoryRouter } from 'react-router-dom';
@@ -67,17 +67,20 @@ describe('EditPatientDialog blank text', () => {
     appointmentData.appointmentSetState.mockReset();
   });
 
-  it.each([/^First Name/, /^Last Name/])('disables Save and does not patch for a whitespace-only %s', async (label) => {
+  it.each([
+    [/^First Name/, 'First name is required'],
+    [/^Last Name/, 'Last name is required'],
+  ])('flags a whitespace-only %s on Save and does not patch', async (label, message) => {
     const user = userEvent.setup();
     renderDialog();
 
     await replaceText(user, label, '   ');
     const save = screen.getByRole('button', { name: 'Save' });
-    await waitFor(() => expect(save).toBeDisabled());
-    await act(async () => {
-      fireEvent.submit(save.closest('form')!);
-    });
+    // Save stays enabled; what is missing shows on the field once it is clicked.
+    expect(save).toBeEnabled();
+    await user.click(save);
 
+    expect(await screen.findByText(message)).toBeVisible();
     expect(patch).not.toHaveBeenCalled();
   });
 

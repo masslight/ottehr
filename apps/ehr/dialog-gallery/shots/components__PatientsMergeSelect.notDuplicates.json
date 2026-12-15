@@ -1,0 +1,74 @@
+{
+  "id": "components/PatientsMergeSelect.notDuplicates",
+  "status": "ok",
+  "title": "Merge patients — mark as not duplicates",
+  "source": "apps/ehr/src/components/patients-merge/PatientsMergeSelect.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Merge patients (select step) → \"Mark all as not duplicates\" (component is not currently mounted by any page)",
+  "shot": "components__PatientsMergeSelect.notDuplicates.png",
+  "full": "components__PatientsMergeSelect.notDuplicates.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 280,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Not duplicates",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Dismiss Alert"
+      ]
+    },
+    "variant": "confirm",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Dismiss Alert",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 300
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -521,6 +521,7 @@ export const CreateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     license: billingProviderLicenseSchema.optional(),
     taxId: billingTaxIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean().default(false),
   }),
   z.object({
     kind: z.literal('organization'),
@@ -531,6 +532,7 @@ export const CreateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     taxId: billingTaxIdSchema.optional(),
     stripeAccountId: billingStripeAccountIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean().default(false),
   }),
 ]);
 
@@ -556,6 +558,7 @@ export const UpdateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     license: billingProviderLicenseSchema.optional(),
     taxId: billingTaxIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean(),
   }),
   z.object({
     kind: z.literal('organization'),
@@ -568,6 +571,7 @@ export const UpdateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     taxId: billingTaxIdSchema.optional(),
     stripeAccountId: billingStripeAccountIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean(),
   }),
 ]);
 
@@ -1406,6 +1410,13 @@ export const DownloadEraAttachmentInputSchema = z.object({
   documentReferenceId: nonEmptyString,
 });
 
+export const CheckEligibilityInputSchema = z.object({
+  patientId: z.string().uuid(),
+  coverageType: z.enum(['primary', 'secondary', 'tertiary', 'quaternary']).default('primary'),
+  billingProviderRef: nonEmptyString.optional(),
+  servicedDate: z.date().optional(),
+});
+
 export type GetClaimDetailInput = z.output<typeof GetClaimDetailInputSchema>;
 export type GetClaimHistoryInput = z.output<typeof GetClaimHistoryInputSchema>;
 export type AddClaimNoteInput = z.output<typeof AddClaimNoteInputSchema>;
@@ -1511,3 +1522,4 @@ export type AddEraAttachmentInput = z.output<typeof AddEraAttachmentInputSchema>
 export type RenameEraAttachmentInput = z.output<typeof RenameEraAttachmentInputSchema>;
 export type DeleteEraAttachmentInput = z.output<typeof DeleteEraAttachmentInputSchema>;
 export type DownloadEraAttachmentInput = z.output<typeof DownloadEraAttachmentInputSchema>;
+export type CheckEligibilityInput = z.output<typeof CheckEligibilityInputSchema>;

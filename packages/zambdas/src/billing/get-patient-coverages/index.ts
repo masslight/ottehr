@@ -49,6 +49,13 @@ async function performEffect(
   oystehr: Oystehr,
   params: GetPatientCoveragesParams
 ): Promise<{ coverages: BillingCoverageOption[] }> {
+  return getPatientCoverages(oystehr, params);
+}
+
+export async function getPatientCoverages(
+  oystehr: Oystehr,
+  params: GetPatientCoveragesParams
+): Promise<{ coverages: BillingCoverageOption[] }> {
   // The patient's coverages (those their billing accounts reference), each already resolved to its
   // insurance type and policy holder — the same read the rules engine's "Coverage (from patient)"
   // prefetch performs.

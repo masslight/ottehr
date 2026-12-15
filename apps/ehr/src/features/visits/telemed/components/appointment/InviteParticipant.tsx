@@ -1,17 +1,9 @@
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControl,
-  TextField,
-  Typography,
-} from '@mui/material';
+import { FormControl, TextField, Typography } from '@mui/material';
 import React, { ReactElement } from 'react';
 import { useForm } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import { inviteParticipant } from 'src/api/api';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useApiClients } from 'src/hooks/useAppClients';
 
 interface InviteParticipantProps {
@@ -26,24 +18,22 @@ interface FormInputs {
   email: string;
 }
 
-const buttonSx = {
-  fontWeight: 500,
-  textTransform: 'none',
-  borderRadius: 6,
-  mb: 2,
-  ml: 1,
-};
-
 const isNotBlank = (value: string): boolean => value.trim().length > 0;
 
 const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): ReactElement => {
-  const { register, handleSubmit, formState } = useForm<FormInputs>({
-    mode: 'onChange',
-  });
+  // Errors show after the first submit attempt, then update as the fields change.
+  const { register, handleSubmit, formState, reset } = useForm<FormInputs>();
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<boolean>(false);
   const { oystehrZambda } = useApiClients();
   const { id: appointmentID } = useParams();
+
+  React.useEffect(() => {
+    if (!modalOpen) {
+      reset();
+      setError(false);
+    }
+  }, [modalOpen, reset]);
 
   const onSubmit = async (data: FormInputs): Promise<void> => {
     setIsLoading(true);
@@ -68,86 +58,81 @@ const InviteParticipant = ({ modalOpen, onClose }: InviteParticipantProps): Reac
   };
 
   return (
-    <Dialog
+    <AppDialog
+      variant="form"
+      size="s"
       open={modalOpen}
       onClose={onClose}
-      fullWidth
-      disableScrollLock
-      sx={{ '.MuiPaper-root': { padding: 1, width: '444px', maxWidth: 'initial' } }}
+      title="Invite participant"
+      onSubmit={handleSubmit(onSubmit)}
+      primary={{ label: 'Send Invite', loading: isLoading }}
     >
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <DialogTitle variant="h4" color="primary.dark" sx={{ width: '100%' }}>
-          Invite Participant
-        </DialogTitle>
-        <DialogContent>
-          <FormControl fullWidth required sx={{ mt: 2 }}>
-            <TextField
-              {...register('firstName', { required: true, validate: isNotBlank })}
-              id="first-name"
-              label="First Name"
-              variant="outlined"
-              fullWidth
-              error={!!formState.errors.firstName}
-              required
-            />
-          </FormControl>
-          <FormControl fullWidth required sx={{ mt: 2 }}>
-            <TextField
-              {...register('lastName', { required: true, validate: isNotBlank })}
-              id="last-name"
-              label="Last Name"
-              variant="outlined"
-              fullWidth
-              error={!!formState.errors.lastName}
-              required
-            />
-          </FormControl>
-          <FormControl fullWidth required sx={{ mt: 2 }}>
-            <TextField
-              {...register('phone', { required: true, validate: isNotBlank })}
-              id="phone"
-              label="Phone"
-              variant="outlined"
-              fullWidth
-              error={!!formState.errors.phone}
-              required
-            />
-          </FormControl>
-          <FormControl fullWidth required sx={{ mt: 2 }}>
-            <TextField
-              {...register('email', { required: true, validate: isNotBlank })}
-              id="email"
-              label="Email"
-              variant="outlined"
-              fullWidth
-              error={!!formState.errors.email}
-              required
-            />
-          </FormControl>
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: 'flex-start', marginLeft: 1 }}>
-          <Button
-            loading={isLoading}
-            type="submit"
-            variant="contained"
-            color="primary"
-            size="medium"
-            sx={buttonSx}
-            disabled={!formState.isValid}
-          >
-            Send Invite
-          </Button>
-          <Button onClick={onClose} variant="text" color="primary" size="medium" sx={buttonSx}>
-            Cancel
-          </Button>
-        </DialogActions>
-        {error && (
-          <Typography color="error" variant="body2" my={1} mx={2}>
-            There was an error inviting this participant, please try again.
-          </Typography>
-        )}
-      </form>
-    </Dialog>
+      <FormControl fullWidth required sx={{ mt: 2 }}>
+        <TextField
+          {...register('firstName', {
+            required: 'First name is required',
+            validate: (value) => isNotBlank(value) || 'First name is required',
+          })}
+          id="first-name"
+          label="First Name"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.firstName}
+          helperText={formState.errors.firstName?.message}
+          required
+        />
+      </FormControl>
+      <FormControl fullWidth required sx={{ mt: 2 }}>
+        <TextField
+          {...register('lastName', {
+            required: 'Last name is required',
+            validate: (value) => isNotBlank(value) || 'Last name is required',
+          })}
+          id="last-name"
+          label="Last Name"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.lastName}
+          helperText={formState.errors.lastName?.message}
+          required
+        />
+      </FormControl>
+      <FormControl fullWidth required sx={{ mt: 2 }}>
+        <TextField
+          {...register('phone', {
+            required: 'Phone is required',
+            validate: (value) => isNotBlank(value) || 'Phone is required',
+          })}
+          id="phone"
+          label="Phone"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.phone}
+          helperText={formState.errors.phone?.message}
+          required
+        />
+      </FormControl>
+      <FormControl fullWidth required sx={{ mt: 2 }}>
+        <TextField
+          {...register('email', {
+            required: 'Email is required',
+            validate: (value) => isNotBlank(value) || 'Email is required',
+          })}
+          id="email"
+          label="Email"
+          variant="outlined"
+          fullWidth
+          error={!!formState.errors.email}
+          helperText={formState.errors.email?.message}
+          required
+        />
+      </FormControl>
+      {error && (
+        <Typography color="error" variant="body2" mt={2}>
+          There was an error inviting this participant, please try again.
+        </Typography>
+      )}
+    </AppDialog>
   );
 };
 
