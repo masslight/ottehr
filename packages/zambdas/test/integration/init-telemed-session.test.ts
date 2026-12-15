@@ -77,14 +77,16 @@ describe('init-telemed-session integration', () => {
     telemedRequests.length = 0;
     const realFetch = globalThis.fetch;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = input instanceof Request ? input.url : String(input);
       if (!url.startsWith(MEETING_URL)) return realFetch(input, init);
-      const headers = new Headers(init?.headers);
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      // The zambda asks through the SDK, which sends a Request.
+      const request = input instanceof Request ? input : new Request(input, init);
+      const text = await request.text();
+      const body = text ? JSON.parse(text) : undefined;
       telemedRequests.push({
         url,
-        method: init?.method ?? 'GET',
-        authorization: headers.get('Authorization') ?? undefined,
+        method: request.method,
+        authorization: request.headers.get('Authorization') ?? undefined,
         body,
       });
       const responseBody = url === MEETING_URL ? { encounter: body.encounter } : meetingData;
