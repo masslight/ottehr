@@ -698,6 +698,17 @@ describe('servicePermissionsOf', () => {
     ]);
   });
 
+  it('gives a paged list of users or developers what the unpaged list needs, not the action the SDK names', () => {
+    // Oystehr has no `Project:ListAllUsers`: it refuses to create a role that names it.
+    const documented = 'Access Policy Action: `Project:ListAllUsers`\nAccess Policy Resource: `Project:Settings`';
+    expect(servicePermissionsOf('user', 'listV2', documented)).toEqual([
+      { action: 'App:ListAllUsers', resource: 'App:User' },
+    ]);
+    expect(servicePermissionsOf('developer', 'listV2', documented)).toEqual([
+      { action: 'IAM:ListAllDevelopers', resource: 'IAM:Developer' },
+    ]);
+  });
+
   it('tells a call that needs nothing from one that is not documented', () => {
     expect(servicePermissionsOf('project', 'get', 'This endpoint has no access policy requirements.')).toEqual([]);
     expect(servicePermissionsOf('project', 'get', 'Gets the project.')).toBeUndefined();
