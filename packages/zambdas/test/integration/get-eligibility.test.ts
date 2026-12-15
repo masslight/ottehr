@@ -32,6 +32,7 @@ vi.hoisted(() => vi.resetModules());
 
 const LOCATION_TIMEZONE = 'America/New_York';
 const PAYER_URL = getPayerUrl('60054');
+const SDK_ELIGIBILITY_CHECK_URL = 'https://rcm-api.zapehr.com/v1/eligibility-check';
 
 interface InsuredVisit {
   patient: Patient;
@@ -171,16 +172,14 @@ const activeCoverageResponse = (patientId: string, created: string): CoverageEli
   ],
 });
 
-const isEligibilityCheck = (input: Parameters<typeof fetch>[0]): boolean =>
-  String(input).endsWith('/rcm/eligibility-check');
+type FetchInput = Parameters<typeof fetch>[0];
 
-const eligibilityChecks = (fetchSpy: MockInstance<typeof fetch>): { url: string; eligibilityRequestId: string }[] =>
-  fetchSpy.mock.calls
-    .filter(([input]) => isEligibilityCheck(input))
-    .map(([input, init]) => ({
-      url: String(input),
-      eligibilityRequestId: JSON.parse(init!.body as string).eligibilityRequestId,
-    }));
+const requestUrl = (input: FetchInput): string => (input instanceof Request ? input.url : String(input));
+
+const requestBody = async (input: FetchInput, init: RequestInit | undefined): Promise<string> =>
+  input instanceof Request ? input.clone().text() : String(init?.body);
+
+const isEligibilityCheck = (input: FetchInput): boolean => requestUrl(input).endsWith('/eligibility-check');
 
 describe('get-eligibility integration', () => {
   let oystehr: Oystehr;
@@ -188,8 +187,9 @@ describe('get-eligibility integration', () => {
   let cleanup: () => Promise<void>;
   let visit: InsuredVisit;
   let fetchSpy: MockInstance<typeof fetch>;
+  let eligibilityChecks: { url: string; eligibilityRequestId: string }[] = [];
   const secrets = loadZambdaSecrets();
-  const eligibilityCheckUrl = `${secrets.PROJECT_API}/rcm/eligibility-check`;
+  const prevalidationEligibilityCheckUrl = `${secrets.PROJECT_API}/rcm/eligibility-check`;
   const checkedAt = DateTime.now().toUTC().toISO()!;
   const visitStart = DateTime.now().toUTC().minus({ days: 3 }).set({ hour: 17, minute: 0, second: 0, millisecond: 0 });
 
@@ -202,17 +202,16 @@ describe('get-eligibility integration', () => {
     visit = await createInsuredVisit(oystehr, setup.processId, { callerPhone: caller.name, visitStart });
 
     const passThroughFetch = globalThis.fetch;
-    fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(async (input, init) =>
-        isEligibilityCheck(input)
-          ? new Response(JSON.stringify(activeCoverageResponse(visit.patient.id!, checkedAt)), { status: 200 })
-          : passThroughFetch(input, init)
-      );
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (!isEligibilityCheck(input)) return passThroughFetch(input, init);
+      const { eligibilityRequestId } = JSON.parse(await requestBody(input, init));
+      eligibilityChecks.push({ url: requestUrl(input), eligibilityRequestId });
+      return Response.json(activeCoverageResponse(visit.patient.id!, checkedAt));
+    });
   }, 60_000);
 
   beforeEach(() => {
-    fetchSpy.mockClear();
+    eligibilityChecks = [];
   });
 
   afterAll(async () => {
@@ -240,11 +239,10 @@ describe('get-eligibility integration', () => {
     });
     expect(output.secondary).toBeUndefined();
 
-    const checks = eligibilityChecks(fetchSpy);
-    expect(checks).toEqual([{ url: eligibilityCheckUrl, eligibilityRequestId: expect.any(String) }]);
+    expect(eligibilityChecks).toEqual([{ url: SDK_ELIGIBILITY_CHECK_URL, eligibilityRequestId: expect.any(String) }]);
     const eligibilityRequest = await oystehr.fhir.get<CoverageEligibilityRequest>({
       resourceType: 'CoverageEligibilityRequest',
-      id: checks[0].eligibilityRequestId,
+      id: eligibilityChecks[0].eligibilityRequestId,
     });
     expect(eligibilityRequest).toMatchObject({
       patient: { reference: `Patient/${visit.patient.id}` },
@@ -290,11 +288,12 @@ describe('get-eligibility integration', () => {
     });
     expect(output.secondary).toBeUndefined();
 
-    const checks = eligibilityChecks(fetchSpy);
-    expect(checks).toEqual([{ url: eligibilityCheckUrl, eligibilityRequestId: expect.any(String) }]);
+    expect(eligibilityChecks).toEqual([
+      { url: prevalidationEligibilityCheckUrl, eligibilityRequestId: expect.any(String) },
+    ]);
     const eligibilityRequest = await oystehr.fhir.get<CoverageEligibilityRequest>({
       resourceType: 'CoverageEligibilityRequest',
-      id: checks[0].eligibilityRequestId,
+      id: eligibilityChecks[0].eligibilityRequestId,
     });
     expect(eligibilityRequest).toMatchObject({
       patient: { reference: `Patient/${visit.patient.id}` },
