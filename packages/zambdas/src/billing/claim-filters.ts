@@ -390,13 +390,18 @@ const IMPOSSIBLE_TAG_CODE = 'ottehr-no-claim-matches';
 
 const param = (name: string, value: string): ClaimSearchParam => ({ name, value });
 
+// A tag code in a token search: , $ and | escaped, so "A,B" stays one code rather than two ORed ones. A
+// backslash is left as it is: Oystehr fails to match an escaped one in a token search.
+const escapeTagCode = (code: string): string => code.replace(/[,$|]/g, (char) => `\\${char}`);
+
 // Values within one _tag param are ORed; separate _tag params AND together, and so do :not params.
 function tagParams(systems: string[], op: ClaimSelectionFilterOp, codes: string[]): ClaimSearchParam[] {
+  const tagValue = (system: string, code: string): string => `${system}|${escapeTagCode(code)}`;
   const tagValues = (values: string[]): string =>
-    systems.flatMap((system) => values.map((code) => `${system}|${code}`)).join(',');
+    systems.flatMap((system) => values.map((code) => tagValue(system, code))).join(',');
   if (op === 'anyOf') return [param('_tag', tagValues(codes))];
   if (op === 'allOf') return codes.map((code) => param('_tag', tagValues([code])));
-  return codes.flatMap((code) => systems.map((system) => param('_tag:not', `${system}|${code}`)));
+  return codes.flatMap((code) => systems.map((system) => param('_tag:not', tagValue(system, code))));
 }
 
 function arStageParams(op: ClaimSelectionFilterOp, codes: string[]): ClaimSearchParam[] {
@@ -437,7 +442,7 @@ const tagFilter =
 // than two ORed ones.
 const escapeSearchValue = (value: string): string => value.replace(/[\\,$|]/g, (char) => `\\${char}`);
 
-// The names a provider or facility condition matches: what was typed (or a picked option's label),
+// The names a provider, facility or responsible party condition matches: what was typed (or a picked option's label),
 // never an id.
 const conditionNames = (condition: ClaimSelectionCondition): string[] => [
   ...new Set(condition.values.map((value) => value.label.trim()).filter(Boolean)),
@@ -670,21 +675,24 @@ const insuranceTypeFilter: ConditionCompiler<ClaimSelectionCondition> = (conditi
   };
 };
 
-// The subscriber on the claim's primary coverage.
-const responsiblePartyFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => ({
-  inMemory: {
-    kind: 'lookup',
-    lookup: 'primaryCoverage',
-    need: 'subscriber',
-    elements: ['insurance'],
-    matches: (claim, { coverageByClaim, subscriberByCoverage }) => {
-      const coverage = coverageByClaim.get(claim);
-      const subscriber = coverage ? subscriberByCoverage.get(coverage) : undefined;
-      const matched = condition.values.some((value) => subscriberMatches(subscriber, value));
-      return condition.op === 'noneOf' ? !matched : matched;
+// The subscriber on the claim's primary coverage, matched by name (see subscriberMatches).
+const responsiblePartyFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
+  const names = conditionNames(condition);
+  return {
+    inMemory: {
+      kind: 'lookup',
+      lookup: 'primaryCoverage',
+      need: 'subscriber',
+      elements: ['insurance'],
+      matches: (claim, { coverageByClaim, subscriberByCoverage }) => {
+        const coverage = coverageByClaim.get(claim);
+        const subscriber = coverage ? subscriberByCoverage.get(coverage) : undefined;
+        const matched = names.some((name) => subscriberMatches(subscriber, name));
+        return condition.op === 'noneOf' ? !matched : matched;
+      },
     },
-  },
-});
+  };
+};
 
 const diagnosisCodeFilter: ConditionCompiler<ClaimSelectionCondition> = (condition) => {
   const wanted = conditionCodes(condition, normalizeDiagnosisCode);
@@ -1102,10 +1110,8 @@ async function fetchClaimPaymentAmounts(oystehr: Oystehr, claims: Claim[]): Prom
   );
 }
 
-// A coverage's subscriber (the responsible party): who it is, and the words of their names.
+// A coverage's subscriber (the responsible party): the words of their names.
 interface CoverageSubscriber {
-  // "Patient/abc" or "RelatedPerson/abc"; unset for a subscriber contained in the coverage.
-  reference?: string;
   nameWords: string[];
 }
 
@@ -1120,15 +1126,12 @@ const humanNameWords = (names: HumanName[] | undefined): string[] =>
     [...(name.given ?? []), name.family ?? '', name.text ?? ''].flatMap((part) => nameWordsOf(part))
   );
 
-// A picked value matches the subscriber by id; a typed one by name, case ignored, every typed word
-// starting a word of one of the subscriber's names ("jon al" matches "Alex Jones").
-export function subscriberMatches(
-  subscriber: CoverageSubscriber | undefined,
-  value: { id?: string; label: string }
-): boolean {
+// Whether the subscriber answers to a name, case ignored: every word of it starts a word of one of the
+// subscriber's names ("jon al" matches "Alex Jones"). Never by id: each claim's coverage points at its
+// own working copy of the subscriber, so a picked person's id is on no claim, or on just one.
+export function subscriberMatches(subscriber: CoverageSubscriber | undefined, name: string): boolean {
   if (!subscriber) return false;
-  if (value.id) return !!subscriber.reference && referenceId(subscriber.reference) === referenceId(value.id);
-  const typed = nameWordsOf(value.label);
+  const typed = nameWordsOf(name);
   return typed.length > 0 && typed.every((word) => subscriber.nameWords.some((name) => name.startsWith(word)));
 }
 
@@ -1190,7 +1193,7 @@ export async function resolveCoverageSubscribers(
       return;
     }
     const nameWords = namesByReference.get(reference);
-    if (nameWords) subscribers.set(coverage, { reference, nameWords });
+    if (nameWords) subscribers.set(coverage, { nameWords });
   });
   return subscribers;
 }

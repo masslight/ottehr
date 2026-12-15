@@ -63,8 +63,8 @@ const nonEmptyString = z.string().trim().min(1);
 
 // One chosen value. `id` is the option picked from a list (a payer id, a patient id, a tag or a code);
 // a free-typed value has only its `label`. `label` is what the chip shows, kept so a saved filter can
-// be shown again without a lookup. Providers and facilities are matched by name only: their `label`
-// is the name searched, and an `id` is ignored.
+// be shown again without a lookup. Providers, facilities and responsible parties are matched by name
+// only: their `label` is the name searched, and an `id` is ignored.
 export const ClaimFilterValueSchema = z.object({
   id: nonEmptyString.optional(),
   label: nonEmptyString,
@@ -88,7 +88,7 @@ export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
 
 // Fields whose values must be chosen from the list (they match by id); the rest also take typed text.
 // Among the entities, a typed patient name is matched (for the claim match search in the ERA
-// dialogs), and the providers and facility take a name only: claims hold working copies of them (or
+// dialogs), and the providers, facility and responsible party take a name only: claims hold working copies of them (or
 // manually entered ones), which may be edited away from the resource they came from, so the name on
 // the claim is what's matched.
 export const CLAIM_PICK_ONLY_FILTER_FIELDS = [

@@ -137,6 +137,17 @@ describe('compareNumber', () => {
 });
 
 describe('compileClaimFilters: conditions the server applies', () => {
+  it('escapes separators in a tag, so it stays one code, and leaves a backslash as it is', async () => {
+    const tags = [value('A,B|C$D'), value('E\\F')];
+    const escaped = [`${CLAIM_TAG_SYSTEM}|A\\,B\\|C\\$D`, `${CLAIM_TAG_SYSTEM}|E\\F`];
+    const compiledFor = async (op: 'anyOf' | 'allOf' | 'noneOf'): ReturnType<typeof compile> =>
+      compile([{ field: 'tag', op, values: tags }]);
+
+    expect(paramsNamed((await compiledFor('anyOf')).searchParams, '_tag')).toEqual([escaped.join(',')]);
+    expect(paramsNamed((await compiledFor('allOf')).searchParams, '_tag')).toEqual(escaped);
+    expect(paramsNamed((await compiledFor('noneOf')).searchParams, '_tag:not')).toEqual(escaped);
+  });
+
   it('pushes tag conditions down: one _tag for any, one per value for all, one :not per value for none', async () => {
     const { searchParams } = await compile([
       { field: 'tag', op: 'anyOf', values: [value('a'), typed('b')] },
@@ -943,10 +954,17 @@ describe('applyInMemoryClaimFilters', () => {
       ]);
     });
 
-    it('matches a picked subscriber by id, and keeps claims without one when excluding', async () => {
-      expect(
-        (await run({ field: 'responsibleParty', op: 'anyOf', values: [value('RelatedPerson/rp-1')] })).ids
-      ).toEqual(['mom']);
+    it('matches a picked subscriber by name, as each claim holds its own copy under another id', async () => {
+      const picked = { id: 'RelatedPerson/rp-original', label: 'Maria Jones-Smith' };
+      expect((await run({ field: 'responsibleParty', op: 'anyOf', values: [picked] })).ids).toEqual(['mom']);
+      expect((await run({ field: 'responsibleParty', op: 'noneOf', values: [picked] })).ids).toEqual([
+        'self',
+        'contained',
+        'self-pay',
+      ]);
+    });
+
+    it('keeps claims without a subscriber when excluding', async () => {
       expect((await run({ field: 'responsibleParty', op: 'noneOf', values: [typed('jones')] })).ids).toEqual([
         'contained',
         'self-pay',
