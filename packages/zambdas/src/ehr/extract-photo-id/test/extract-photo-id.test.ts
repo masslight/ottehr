@@ -366,7 +366,7 @@ describe('extract-photo-id handler', () => {
     // surface as a non-200 a retrying caller can act on.
     const docRef = makeDocRef();
     setupHappyMocks(docRef);
-    fetchMock.mockResolvedValue({ ok: false, status: 403, headers: { get: () => null } });
+    fetchMock.mockResolvedValue({ ok: false, status: 503, headers: { get: () => null } });
 
     const result = await invokeHandler(makeInput(docRef));
 

@@ -28,8 +28,8 @@ import {
   ClaimHistoryLink,
   GetClaimHistoryResponse,
 } from 'utils/lib/types/data/billing/claim-history';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
-import { mapWithConcurrency } from '../../shared/concurrency';
 import { sendErrors, sendWarning } from '../../shared/errors';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -379,7 +379,8 @@ async function attachLinksAndFallbackNames(oystehr: Oystehr, entries: ClaimHisto
   }
 
   const resourcesByRef = new Map<string, Practitioner | Organization | Location>();
-  await Promise.all([
+  const [payersByRef] = await Promise.all([
+    resolvePayersByRef(oystehr, [...payerUrls]),
     ...Object.keys(resourceIdsByType).map(async (type) => {
       const ids = [...resourceIdsByType[type]];
       if (ids.length === 0) return;
@@ -394,7 +395,6 @@ async function attachLinksAndFallbackNames(oystehr: Oystehr, entries: ClaimHisto
       });
     }),
   ]);
-  const payersByRef = await resolvePayersByRef(oystehr, [...payerUrls]);
 
   const enrich = (
     field: string,

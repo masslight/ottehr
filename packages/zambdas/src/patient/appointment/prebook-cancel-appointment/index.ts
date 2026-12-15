@@ -32,6 +32,7 @@ import {
   NOT_AUTHORIZED,
   POST_TELEMED_APPOINTMENT_CANT_BE_CANCELED_ERROR,
 } from 'utils/lib/types/errors';
+import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { checkIsEHRUser, getCaller } from '../../../shared/auth';
 import { sendSmsToRelatedPersons } from '../../../shared/communication';
@@ -258,7 +259,7 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
   console.log('building location information');
   //const locationInformation: AvailableLocationInformation = getLocationInformation(oystehr, scheduleResource);
 
-  if (!silent) {
+  const sendCancellationEmail = async (): Promise<void> => {
     if (email) {
       console.group('sendCancellationEmail');
       try {
@@ -291,7 +292,9 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
     } else {
       console.log('No email found. Skipping sending email.');
     }
+  };
 
+  const sendCancellationText = async (): Promise<void> => {
     console.group('Send cancel message request');
     const WEBSITE_URL = getSecret(SecretsKeys.WEBSITE_URL, secrets);
 
@@ -331,9 +334,15 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
       });
     }
     console.groupEnd();
-  } else {
+  };
+
+  if (silent) {
     console.log('Cancelling silently. Skipping email and text.');
   }
+
+  const notifications: Promise<void>[] = silent ? [] : [sendCancellationEmail(), sendCancellationText()];
+  const notificationResults = await Promise.allSettled(notifications);
+  throwIfAnyRejected(notificationResults);
 
   await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 

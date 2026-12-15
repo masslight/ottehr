@@ -4,6 +4,7 @@ import { TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { Secrets } from 'utils/lib/secrets';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import {
   findCurrentOrderFormDocRef,
   getReusableOrderFormUrl,
@@ -45,22 +46,31 @@ export const gatherRadiologyOrderFormInput = async (
     throw new Error('ServiceRequest is missing subject or encounter reference');
   }
 
-  const encounter = await oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId });
-  const locationId = getIdFromReference(encounter.location?.[0]?.location?.reference);
-  // The ordering provider on the form is the provider assigned to the visit — orders are often placed
-  // by an MA on the provider's behalf, and the requester is whoever placed the order.
-  const practitionerId =
-    getAttendingPractitionerId(encounter) ?? getIdFromReference(serviceRequest.requester?.reference);
-
-  const [patient, practitioner, location, weightObservation, { account, coverages }] = await Promise.all([
-    oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId }),
-    practitionerId
-      ? oystehr.fhir.get<Practitioner>({ resourceType: 'Practitioner', id: practitionerId })
-      : Promise.resolve(undefined),
-    locationId ? oystehr.fhir.get<Location>({ resourceType: 'Location', id: locationId }) : Promise.resolve(undefined),
-    fetchLatestWeightObservation(encounterId, oystehr),
-    getAccountAndCoverageResourcesForPatient(patientId, oystehr),
+  const [encounterResourcesResult, patientResourcesResult] = await Promise.allSettled([
+    oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId }).then(async (encounter) => {
+      const locationId = getIdFromReference(encounter.location?.[0]?.location?.reference);
+      // The ordering provider on the form is the provider assigned to the visit — orders are often placed
+      // by an MA on the provider's behalf, and the requester is whoever placed the order.
+      const practitionerId =
+        getAttendingPractitionerId(encounter) ?? getIdFromReference(serviceRequest.requester?.reference);
+      const [practitioner, location] = await Promise.all([
+        practitionerId
+          ? oystehr.fhir.get<Practitioner>({ resourceType: 'Practitioner', id: practitionerId })
+          : Promise.resolve(undefined),
+        locationId
+          ? oystehr.fhir.get<Location>({ resourceType: 'Location', id: locationId })
+          : Promise.resolve(undefined),
+      ]);
+      return { encounter, practitioner, location };
+    }),
+    Promise.all([
+      oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId }),
+      fetchLatestWeightObservation(encounterId, oystehr),
+      getAccountAndCoverageResourcesForPatient(patientId, oystehr),
+    ]),
   ]);
+  const { encounter, practitioner, location } = settledValueOrThrow(encounterResourcesResult);
+  const [patient, weightObservation, { account, coverages }] = settledValueOrThrow(patientResourcesResult);
 
   const timezone =
     location?.extension?.find((ext) => ext.url === TIMEZONE_EXTENSION_URL)?.valueString ?? 'America/New_York';

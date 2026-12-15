@@ -11,7 +11,7 @@ import {
   RelatedPerson,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { BillingProviderDataObject } from 'utils/lib/fhir/billing';
+import { BillingProviderDataObject, makeCoverageEligibilityRequest } from 'utils/lib/fhir/billing';
 import { createFhirHumanName, getSubscriberRelationshipCodeableConcept } from 'utils/lib/fhir/helpers';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
 import { Secrets } from 'utils/lib/secrets';
@@ -25,12 +25,7 @@ import {
 import { InsurancePlanDTO } from 'utils/lib/types/data/telemed/insurances.types';
 import { CreateRelatedPersonObject } from '../../shared/coverage';
 import { createInsurancePlanDto } from '../../shared/insurances';
-import {
-  getInsurancePlansAndOrgs,
-  makeCoverageEligibilityRequest,
-  parseEligibilityCheckResponsePromiseResult,
-  performEligibilityCheck,
-} from './helpers';
+import { getInsurancePlansAndOrgs, parseEligibilityCheckResponsePromiseResult } from './helpers';
 import {
   complexBillingProviderValidation,
   EligibilityCheckPrevalidationStructuredInput,
@@ -38,7 +33,6 @@ import {
 } from './validation';
 
 interface Input extends EligibilityCheckPrevalidationStructuredInput {
-  accessToken: string;
   secrets: Secrets | null;
 }
 
@@ -50,7 +44,6 @@ export const prevalidationHandler = async (input: Input, oystehrClient: Oystehr)
     primaryPolicyHolder,
     secondaryInsuranceData,
     secondaryPolicyHolder,
-    accessToken,
   } = input;
 
   console.log('primary policy holder', JSON.stringify(primaryPolicyHolder), null, 2);
@@ -211,7 +204,7 @@ export const prevalidationHandler = async (input: Input, oystehrClient: Oystehr)
 
   const results = await Promise.allSettled(
     requestIds.map((reqId) => {
-      return performEligibilityCheck(reqId, accessToken);
+      return oystehrClient.rcm.eligibilityCheck({ eligibilityRequestId: reqId });
     })
   );
   console.log('results', JSON.stringify(results, null, 2));
