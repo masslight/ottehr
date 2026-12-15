@@ -13,7 +13,7 @@ import {
   MISSING_REQUEST_BODY,
 } from 'utils/lib/types/errors';
 import { AnswerOptionSource } from '../../../../config-types/config/fhir';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { listNonInsuranceOrganizations } from '../../shared/nio-directory';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -29,12 +29,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const getOptionsInput = validateInput(input);
 
   console.group('getAuth0Token');
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
   console.groupEnd();
   console.debug('getAuth0Token success');
 

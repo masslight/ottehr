@@ -9,8 +9,7 @@ import { Secrets } from 'utils/lib/secrets';
 import { PatientAppointmentDTO } from 'utils/lib/types/api/appointment.types';
 import { NO_READ_ACCESS_TO_PATIENT_ERROR } from 'utils/lib/types/errors';
 import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
-import { getUser } from '../../../shared/auth';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken, getUser } from '../../../shared/auth';
 import { checkPaperworkComplete, createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -33,12 +32,7 @@ export const index = wrapHandler('get-appointments', async (input: ZambdaInput):
   console.debug('validateRequestParameters success');
   const now = DateTime.now().setZone('UTC');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
   console.log('getting user');

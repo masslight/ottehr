@@ -12,7 +12,7 @@ import {
 } from 'utils/lib/types/errors';
 import { requiredTextSchema } from 'utils/lib/types/text-schemas';
 import { z } from 'zod';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { formatZodError } from '../../shared/validation';
@@ -48,12 +48,7 @@ export const index = wrapHandler(
     const validatedInput = validateInput(input);
 
     console.group('getAuth0Token');
-    if (!oystehrToken) {
-      console.log('getting token');
-      oystehrToken = await getAuth0Token(secrets);
-    } else {
-      console.log('already have token');
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
     console.groupEnd();
     console.debug('getAuth0Token success');
 

@@ -8,7 +8,7 @@ import {
 } from 'utils/lib/fhir/radiology';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -31,9 +31,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const { secrets } = input;
 
   // Get M2M token for FHIR access
-  if (!oystehrToken) {
-    oystehrToken = await getAuth0Token(secrets);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

@@ -12,7 +12,7 @@ import { LabType } from 'utils/lib/types/data/labs/labs.types';
 import { TaskAlertCode } from 'utils/lib/types/data/tasks/types';
 import { getContainedPatientFromDiagnosticReport } from '../../../ehr/lab/shared/helpers';
 import { diagnosticReportSpecificResultType, nonNonNormalTagsContained } from '../../../ehr/lab/shared/labs';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { addDocsToLabList, getLabListResource } from '../../../shared/pdf/lab-pdf-utils';
 import {
@@ -38,12 +38,7 @@ let oystehrToken: string;
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { diagnosticReport, secrets } = validateRequestParameters(input);
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const specificDrTypeFromTag = diagnosticReportSpecificResultType(diagnosticReport);
   const isUnsolicited = specificDrTypeFromTag === LAB_DR_TYPE_TAG.code.unsolicited;

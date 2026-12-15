@@ -8,7 +8,7 @@ import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { topLevelCatch } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
 import { createTask } from '../../../shared/tasks';
@@ -98,12 +98,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       };
     }
 
-    if (!oystehrToken) {
-      console.log('getting token');
-      oystehrToken = await getAuth0Token(secrets);
-    } else {
-      console.log('already have token');
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
     const oystehr = createOystehrClient(
       oystehrToken,

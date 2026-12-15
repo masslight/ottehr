@@ -5,7 +5,7 @@ import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { GetLocationSupportPhonesOutput, LocationSupportPhoneEntry } from 'utils/lib/types/data/support-dialog';
 import { LOCATION_SUPPORT_PHONE_EXTENSION_URL } from 'utils/lib/utils/support-dialog';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { topLevelCatch } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
@@ -18,9 +18,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.log(`${ZAMBDA_NAME} started`);
   try {
     const { secrets } = input;
-    if (!oystehrToken) {
-      oystehrToken = await getAuth0Token(secrets);
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
     const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
     const response = await performEffect(oystehr);

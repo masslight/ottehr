@@ -23,7 +23,7 @@ import {
 } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { getNameForOwner } from '../../../ehr/schedules/shared';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { safeJsonParse } from '../../../shared/validation';
@@ -35,12 +35,7 @@ export const index = wrapHandler('check-availability', async (input: ZambdaInput
   const projectAPI = getSecret(SecretsKeys.PROJECT_API, input.secrets);
   const basicInput = validateRequestParameters(input);
 
-  if (!oystehrToken) {
-    console.log('getting m2m token for service calls');
-    oystehrToken = await getAuth0Token(input.secrets);
-  } else {
-    console.log('already have a token, no need to update');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, input.secrets);
 
   const oystehr = createOystehrClient(oystehrToken, fhirAPI, projectAPI);
 

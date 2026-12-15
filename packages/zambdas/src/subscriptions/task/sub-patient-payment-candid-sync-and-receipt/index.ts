@@ -17,8 +17,8 @@ import {
 } from '../../../billing/patient-payments';
 import { CLINICAL_PAYMENT_NOTICE_ID_SYSTEM, recordBillingPatientPayment } from '../../../billing/payments';
 import { createBillingClient } from '../../../billing/shared';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { performCandidPreEncounterSync, shouldUseCandid, shouldUseOttehrBilling } from '../../../shared/candid';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { createPatientPaymentReceiptPdf } from '../../../shared/pdf/patient-payment-receipt-pdf';
 import { wrapHandler } from '../../../shared/sentry';
@@ -46,12 +46,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     console.groupEnd();
     console.debug('validateRequestParameters success');
 
-    if (!oystehrToken) {
-      console.log('getting token');
-      oystehrToken = await getAuth0Token(secrets);
-    } else {
-      console.log('already have token');
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
     oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

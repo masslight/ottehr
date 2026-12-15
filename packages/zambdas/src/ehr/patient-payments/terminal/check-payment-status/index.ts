@@ -8,7 +8,7 @@ import {
 } from 'utils/lib/types/api/patient-payment-types';
 import { INVALID_INPUT_ERROR, MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
 import { isValidUUID } from 'utils/lib/validation/helper';
-import { getAuth0Token } from '../../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { lambdaResponse } from '../../../../shared/lambda';
 import { wrapHandler } from '../../../../shared/sentry';
@@ -23,9 +23,7 @@ let oystehrM2MClientToken: string;
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const validatedParameters = validateRequestParameters(input);
 
-  if (!oystehrM2MClientToken) {
-    oystehrM2MClientToken = await getAuth0Token(input.secrets);
-  }
+  oystehrM2MClientToken = await checkOrCreateM2MClientToken(oystehrM2MClientToken, input.secrets);
 
   const oystehrClient = createClinicalOystehrClient(oystehrM2MClientToken, input.secrets);
   const stripeAccount = await getStripeAccountForAppointmentOrEncounter(

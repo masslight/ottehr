@@ -4,6 +4,7 @@ import { Operation } from 'fast-json-patch';
 import { getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
 import { getOptionalSecret, SecretsKeys } from 'utils/lib/secrets';
 import { APIError, isApiError, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import {
   CANDID_ENCOUNTER_ID_IDENTIFIER_SYSTEM,
   createEncounterFromAppointment,
@@ -11,7 +12,6 @@ import {
   shouldUseCandid,
 } from '../../../shared/candid';
 import { sendWarning } from '../../../shared/errors';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { lambdaResponse } from '../../../shared/lambda';
 import { getAppointmentAndRelatedResources } from '../../../shared/pdf/visit-details-pdf/get-video-resources';
@@ -39,12 +39,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       console.groupEnd();
       console.debug('validateRequestParameters success');
 
-      if (!oystehrToken) {
-        console.log('getting token');
-        oystehrToken = await getAuth0Token(secrets);
-      } else {
-        console.log('already have token');
-      }
+      oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
       oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

@@ -2,7 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { GetSupportDialogOutput } from 'utils/lib/types/data/support-dialog';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { topLevelCatch } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
@@ -16,9 +16,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.log(`${ZAMBDA_NAME} started`);
   try {
     const { secrets } = input;
-    if (!oystehrToken) {
-      oystehrToken = await getAuth0Token(secrets);
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
     const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
     const response = await performEffect(oystehr);

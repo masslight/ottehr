@@ -136,13 +136,18 @@ export function wrapHandler(
             },
             async () => {
               try {
-                // Deployed, say which credential the zambda's own calls ran under: without a role token they fall
-                // back to the shared M2M client, which is far more privileged and otherwise looks the same.
-                if (isLambdaContext(context)) {
-                  console.log(`credentials: ${input.accessToken ? 'execution role' : 'shared M2M client'}`);
+                // Deployed, a zambda acts under its execution role or not at all: asking for its own token without
+                // one fails (see invocation-token.ts). The line says which it was for whoever reads the logs.
+                const deployed = isLambdaContext(context);
+                if (deployed) {
+                  console.log(
+                    `credentials: ${input.accessToken ? 'execution role' : 'none (no execution role token)'}`
+                  );
                 }
-                return await withExecutionRoleToken(input.accessToken, () =>
-                  handler(input, isLambdaContext(context) ? context : undefined)
+                return await withExecutionRoleToken(
+                  input.accessToken,
+                  () => handler(input, isLambdaContext(context) ? context : undefined),
+                  { deployed }
                 );
               } catch (error) {
                 console.error(`Error in handler for ${zambdaName}:`, error);

@@ -10,8 +10,8 @@ import { TelemedCancelationTemplateData } from 'utils/lib/ottehr-config/sendgrid
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { TaskStatus } from 'utils/lib/types/common';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { getEmailClient } from '../../../shared/communication';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -33,12 +33,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

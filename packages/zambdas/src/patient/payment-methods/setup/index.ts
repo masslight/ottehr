@@ -6,7 +6,7 @@ import { PaymentMethodSetupZambdaOutput } from 'utils/lib/types/data/payment/pay
 import { checkForStripeCustomerDeletedError, FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getAccountAndCoverageResourcesForPatient } from '../../../ehr/shared/harvest';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
@@ -26,12 +26,7 @@ export const index = wrapHandler('payment-setup', async (input: ZambdaInput): Pr
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!m2mClientToken) {
-    console.log('getting m2m token for service calls');
-    m2mClientToken = await getAuth0Token(secrets); // keeping token externally for reuse
-  } else {
-    console.log('already have a token, no need to update');
-  }
+  m2mClientToken = await checkOrCreateM2MClientToken(m2mClientToken, secrets);
   const oystehrClient = createClinicalOystehrClient(m2mClientToken, secrets);
   void (await validateUserHasAccessToPatientAccount(
     { beneficiaryPatientId, secrets, zambdaInput: input },

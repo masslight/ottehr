@@ -4,7 +4,7 @@ import { Communication, DocumentReference, Task } from 'fhir/r4b';
 import { Secrets } from 'utils/lib/secrets';
 import { STATEMENT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { getPostGridLetter, MAIL_VENDOR_EXTENSION_URL } from '../../../shared/postgrid';
 import { wrapHandler } from '../../../shared/sentry';
@@ -69,9 +69,7 @@ function validateRequestParameters(input: ZambdaInput): GetStatementStatusInput 
 }
 
 async function createOystehr(secrets: Secrets): Promise<Oystehr> {
-  if (oystehrToken == null) {
-    oystehrToken = await getAuth0Token(secrets);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
   return createClinicalOystehrClient(oystehrToken, secrets);
 }
 

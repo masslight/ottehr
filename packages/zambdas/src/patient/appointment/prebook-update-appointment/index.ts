@@ -21,8 +21,8 @@ import {
 import { settledValueOrThrow, throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { getAvailableSlotsForSchedules, normalizeSlotToUTC } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { updateAppointmentTime } from '../../../shared/fhir';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient, getParticipantFromAppointment } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -43,12 +43,7 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

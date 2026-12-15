@@ -3,8 +3,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Flag } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
-import { getUser } from '../../../shared/auth';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken, getUser } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -16,12 +15,7 @@ export let token: string;
 const ZAMBDA_NAME = 'update-paperwork-in-progress';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const secrets = input.secrets;
-  if (!token) {
-    console.log('getting token');
-    token = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  token = await checkOrCreateM2MClientToken(token, secrets);
 
   const userToken = input.headers.Authorization?.replace('Bearer ', '');
   const user = userToken && (await getUser(userToken, input.secrets));

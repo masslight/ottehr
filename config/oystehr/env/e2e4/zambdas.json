@@ -11,7 +11,8 @@
       "zip": ".dist/zips/test-env-cleanup.zip",
       "schedule": {
         "expression": "cron(0 * * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_TEST_ENV_CLEANUP/id}"
     }
   }
 }

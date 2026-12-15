@@ -13,7 +13,7 @@ import {
   cleanupOrphanedInProgressEncounters,
   cleanupStaleIntegrationTestLocations,
 } from 'utils/lib/utils/e2eCleanup';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -23,12 +23,7 @@ const ORPHANED_ENCOUNTER_CLEANUP_BUDGET_MS = 12 * 60 * 1000;
 let oystehrToken: string;
 export const index = wrapHandler('test-env-cleanup', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const startedAt = Date.now();
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(input.secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, input.secrets);
   const oystehr = createClinicalOystehrClient(oystehrToken, input.secrets);
 
   // Clean up E2E test resources (Playwright tests)

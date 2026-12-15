@@ -14,7 +14,7 @@ import {
   ServiceMode,
   stateCodeToFullName,
 } from 'utils/lib/types/common';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { truncateForLog } from '../../../shared/logging';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -28,12 +28,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const projectAPI = getSecret(SecretsKeys.PROJECT_API, input.secrets);
   const { serviceMode: serviceType } = validateRequestParameters(input);
 
-  if (!oystehrToken) {
-    console.log('getting m2m token for service calls');
-    oystehrToken = await getAuth0Token(input.secrets);
-  } else {
-    console.log('already have a token, no need to update');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, input.secrets);
 
   const oystehr = createOystehrClient(oystehrToken, fhirAPI, projectAPI);
 

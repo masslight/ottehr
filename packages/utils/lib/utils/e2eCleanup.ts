@@ -1,25 +1,81 @@
 import Oystehr, { BatchInputDeleteRequest, BatchInputGetRequest, FhirSearchParams } from '@oystehr/sdk';
 import { Operation } from 'fast-json-patch';
 import {
+  Account,
   Appointment,
+  AuditEvent,
+  ClinicalImpression,
   Coding,
+  Communication,
+  Consent,
+  Coverage,
+  DiagnosticReport,
   DocumentReference,
   Encounter,
   FhirResource,
   HealthcareService,
   Location,
+  MedicationAdministration,
+  MedicationRequest,
+  MedicationStatement,
   Observation,
   Patient,
   Person,
+  Procedure,
   Questionnaire,
+  QuestionnaireResponse,
   RelatedPerson,
   Schedule,
+  ServiceRequest,
+  Slot,
+  Specimen,
+  Task,
 } from 'fhir/r4b';
 import { chunkThings } from '../fhir/chat';
 import { getAllFhirSearchPages } from '../fhir/getAllFhirSearchPages';
 import { getIdFromReference } from '../fhir/reference';
 import { removePrefix, sleep } from '../helpers/helpers';
-import { assertZ3Url } from '../helpers/presigned-file-url/helpers';
+import { assertZ3Url, z3ForUrl } from '../helpers/presigned-file-url/helpers';
+
+/**
+ * What the appointment graph search below returns: the appointment, and every type one of its includes names. The
+ * delete requests are built from what comes back, so a type missing here is one the sweep deletes without the
+ * permission generator knowing.
+ */
+type AppointmentGraphResource =
+  | Appointment
+  | Patient
+  | Slot
+  | Location
+  | Task
+  | RelatedPerson
+  | Encounter
+  | DocumentReference
+  | QuestionnaireResponse
+  | Person
+  | Communication
+  | MedicationAdministration
+  | MedicationStatement
+  | ClinicalImpression
+  | AuditEvent
+  | ServiceRequest
+  | DiagnosticReport
+  | Specimen
+  | Account
+  | Consent
+  | Coverage
+  | MedicationRequest
+  | Procedure;
+
+/** The same for the integration tests' appointments, which are searched with fewer includes. */
+type IntegrationTestAppointmentResource =
+  | Appointment
+  | Patient
+  | Slot
+  | Encounter
+  | QuestionnaireResponse
+  | RelatedPerson
+  | Person;
 
 export const cleanAppointmentGraph = async (tag: Coding, oystehr: Oystehr): Promise<boolean> => {
   const allResources = await getAppointmentGraphByTag(oystehr, tag);
@@ -308,7 +364,7 @@ const getAppointmentGraphByTag = async (
       value: `lt${oneHourAgo}`,
     });
   }
-  const appointmentSearchParams: FhirSearchParams<Appointment | Patient> = {
+  const appointmentSearchParams: FhirSearchParams<AppointmentGraphResource> = {
     resourceType: 'Appointment',
     params,
   };
@@ -431,7 +487,7 @@ export const cleanupIntegrationTestLocations = async (oystehr: Oystehr): Promise
 
   for (const locationName of testLocationNames) {
     const locationsToDelete = (
-      await oystehr.fhir.search({
+      await oystehr.fhir.search<Location | Schedule>({
         resourceType: 'Location',
         params: [
           {
@@ -603,17 +659,20 @@ export const cleanupIntegrationTestDocumentReferences = async (
 
       if (!z3Url.startsWith(z3BaseUrl)) continue;
 
+      // The HTTP status tells an object that is already gone from a delete that failed, so it is read from the
+      // response itself.
+      let status: number | undefined;
+      const { z3, object } = z3ForUrl(z3Url, token, async (request) => {
+        status = undefined;
+        const response = await fetch(request);
+        status = response.status;
+        return response;
+      });
       try {
-        const response = await fetch(z3Url, {
-          method: 'DELETE',
-          headers: { authorization: `Bearer ${token}` },
-        });
-        // 404 means someone already removed it, which is the outcome this wanted.
-        if (!response.ok && response.status !== 404) {
-          console.log(`Could not delete ${attachmentUrl}: ${response.status} ${response.statusText}`);
-        }
+        await z3.deleteObject(object);
       } catch (e) {
-        console.log(`Could not delete ${attachmentUrl}: ${e}`);
+        // 404 means someone already removed it, which is the outcome this wanted.
+        if (status !== 404) console.log(`Could not delete ${attachmentUrl}: ${status ?? ''} ${e}`);
       }
     }
   }
@@ -638,7 +697,7 @@ export const cleanupIntegrationTestAppointments = async (oystehr: Oystehr): Prom
 
   // Search for appointments tagged with OTTEHR_AUTOMATED_TEST system
   // The code starts with DELETE_ME- but we search by system only to catch all
-  const appointmentSearchParams: FhirSearchParams<Appointment | Patient> = {
+  const appointmentSearchParams: FhirSearchParams<IntegrationTestAppointmentResource> = {
     resourceType: 'Appointment',
     params: [
       {
