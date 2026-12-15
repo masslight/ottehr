@@ -9,6 +9,7 @@ import {
   useRosterState,
 } from 'amazon-chime-sdk-component-library-react';
 import { RosterAttendeeType } from 'amazon-chime-sdk-component-library-react/lib/types';
+import { DefaultModality } from 'amazon-chime-sdk-js';
 import { FC, useEffect, useMemo, useState } from 'react';
 import { getSelectors } from 'utils/lib/store';
 import { isRecordingBotParticipant } from 'utils/lib/telemed/recording.helpers';
@@ -27,7 +28,7 @@ export const VideoRoom: FC = () => {
   const { attendeeIdToTileId } = useRemoteVideoTileState();
   const { isVideoEnabled } = useLocalVideo();
   const { roster } = useRosterState();
-  const { tiles: contentTileIds } = useContentShareState();
+  const { tiles: contentTileIds, tileIdToAttendeeId } = useContentShareState();
   const videoCallState = getSelectors(useVideoCallStore, ['meetingData']);
 
   const [activeParticipant, setActiveParticipant] = useState<null | Participant>(null);
@@ -49,7 +50,11 @@ export const VideoRoom: FC = () => {
     setActiveParticipant((currentActiveParticipant) => selectActiveParticipant(participants, currentActiveParticipant));
   }, [participants]);
 
-  const contentTileId: number | undefined = contentTileIds[contentTileIds.length - 1];
+  const remoteContentTileIds = contentTileIds.filter((tileId) => {
+    const sharingAttendeeId = tileIdToAttendeeId[tileId.toString()];
+    return !sharingAttendeeId || new DefaultModality(sharingAttendeeId).base() !== localAttendeeId;
+  });
+  const contentTileId: number | undefined = remoteContentTileIds[remoteContentTileIds.length - 1];
   const mainParticipant = contentTileId === undefined ? activeParticipant : null;
 
   return (

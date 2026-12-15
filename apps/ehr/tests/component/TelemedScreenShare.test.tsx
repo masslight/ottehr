@@ -16,6 +16,7 @@ const chime = vi.hoisted(() => ({
     isLocalShareLoading: false,
   },
   contentTiles: [] as number[],
+  contentTileIdToAttendeeId: {} as Record<string, string>,
   roster: {} as Record<string, { chimeAttendeeId: string; externalUserId?: string }>,
   attendeeIdToTileId: {} as Record<string, number>,
 }));
@@ -24,7 +25,7 @@ vi.mock('amazon-chime-sdk-component-library-react', async () => {
   const { createElement } = await import('react');
   return {
     useContentShareControls: () => chime.controls,
-    useContentShareState: () => ({ tiles: chime.contentTiles }),
+    useContentShareState: () => ({ tiles: chime.contentTiles, tileIdToAttendeeId: chime.contentTileIdToAttendeeId }),
     useRosterState: () => ({ roster: chime.roster }),
     useRemoteVideoTileState: () => ({ attendeeIdToTileId: chime.attendeeIdToTileId }),
     useLocalVideo: () => ({ isVideoEnabled: false }),
@@ -60,6 +61,7 @@ describe('Telemed screen share (provider)', () => {
     chime.controls.isLocalShareLoading = false;
     chime.controls.toggleContentShare.mockResolvedValue(undefined);
     chime.contentTiles = [];
+    chime.contentTileIdToAttendeeId = {};
     chime.roster = { 'patient-1': { chimeAttendeeId: 'patient-1' }, 'local-1': { chimeAttendeeId: 'local-1' } };
     chime.attendeeIdToTileId = { 'patient-1': 2 };
     useVideoCallStore.setState({ meetingData: { Meeting: {}, Attendee: { AttendeeId: 'local-1' } } });
@@ -139,8 +141,9 @@ describe('Telemed screen share (provider)', () => {
       const { result, rerender } = renderHook(() => useScreenShare());
 
       let pendingToggle: Promise<void> = Promise.resolve();
-      act(() => {
+      await act(async () => {
         pendingToggle = result.current.toggle();
+        await vi.waitFor(() => expect(chime.controls.toggleContentShare).toHaveBeenCalled());
       });
       setShareState({ sharing: true, loading: false });
       rerender();
@@ -151,6 +154,33 @@ describe('Telemed screen share (provider)', () => {
       setShareState({ sharing: false, loading: false });
       rerender();
 
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+    });
+
+    test('offers the current tab without its audio and shares the picked stream', async () => {
+      const stream = {} as MediaStream;
+      const getDisplayMedia = vi.fn().mockResolvedValue(stream);
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getDisplayMedia } });
+      const { result } = renderHook(() => useScreenShare());
+
+      await act(() => result.current.toggle());
+
+      expect(getDisplayMedia).toHaveBeenCalledWith(
+        expect.objectContaining({ selfBrowserSurface: 'include', audio: false })
+      );
+      expect(chime.controls.toggleContentShare).toHaveBeenCalledWith(stream);
+    });
+
+    test('silently ignores a picker dismissed before the share reaches the SDK', async () => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getDisplayMedia: vi.fn().mockRejectedValue(domError('NotAllowedError')) },
+      });
+      const { result } = renderHook(() => useScreenShare());
+
+      await act(() => result.current.toggle());
+
+      expect(chime.controls.toggleContentShare).not.toHaveBeenCalled();
       expect(enqueueSnackbar).not.toHaveBeenCalled();
     });
 
@@ -194,12 +224,22 @@ describe('Telemed screen share (provider)', () => {
       expect(screen.getByTestId('remote-video').textContent).toBe('remote-2');
     });
 
-    test('shows shared content as the main view and moves the patient to a thumbnail', () => {
+    test("shows the patient's shared screen as the main view and moves the patient to a thumbnail", () => {
       chime.contentTiles = [7];
-      chime.controls.isLocalUserSharing = true;
+      chime.contentTileIdToAttendeeId = { '7': 'patient-1#content' };
       render(<VideoRoom />);
 
       expect(screen.getByTestId('content-share').textContent).toBe('content-7');
+      expect(screen.getByTestId('remote-video').textContent).toBe('remote-2');
+    });
+
+    test("hides the provider's own share so sharing the call tab does not repeat the call inside itself", () => {
+      chime.contentTiles = [7];
+      chime.contentTileIdToAttendeeId = { '7': 'local-1#content' };
+      chime.controls.isLocalUserSharing = true;
+      render(<VideoRoom />);
+
+      expect(screen.queryByTestId('content-share')).toBeNull();
       expect(screen.getByTestId('remote-video').textContent).toBe('remote-2');
       expect(screen.getByTestId(dataTestIds.telemedEhrFlow.screenShareBanner)).toBeTruthy();
     });

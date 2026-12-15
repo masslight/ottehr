@@ -55,18 +55,20 @@ export const VideoTimer: FC = () => {
   }
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <Typography fontWeight={500} sx={{ width: '45px' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+      <Typography fontWeight={500} sx={{ fontVariantNumeric: 'tabular-nums' }}>
         {formatVideoTimerTime(difference)}
       </Typography>
 
       <FormControlLabel
         sx={{
-          mr: 0,
+          m: 0,
+          gap: 1,
         }}
         control={
           <Checkbox
             sx={{
+              p: 0,
               color: '#C79DFF',
               '&.Mui-checked': {
                 color: '#C79DFF',
@@ -80,7 +82,11 @@ export const VideoTimer: FC = () => {
             onChange={(e) => onChange(e.target.checked)}
           />
         }
-        label={<Typography sx={{ color: isLoading ? darken('#FFF', 0.4) : '#FFF' }}>Add to visit note</Typography>}
+        label={
+          <Typography sx={{ color: isLoading ? darken('#FFF', 0.4) : '#FFF', whiteSpace: 'nowrap' }}>
+            Add to visit note
+          </Typography>
+        }
       />
 
       <InnerStatePopover

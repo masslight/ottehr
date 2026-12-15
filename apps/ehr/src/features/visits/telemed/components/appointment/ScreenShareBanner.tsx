@@ -1,8 +1,8 @@
-import ScreenShareIcon from '@mui/icons-material/ScreenShare';
 import { Box, Button, Typography } from '@mui/material';
 import { useContentShareControls } from 'amazon-chime-sdk-component-library-react';
 import { FC } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { ShareScreenIcon } from './ShareScreenIcon';
 
 export const ScreenShareBanner: FC = () => {
   const { isLocalUserSharing, toggleContentShare } = useContentShareControls();
@@ -26,7 +26,7 @@ export const ScreenShareBanner: FC = () => {
       }}
       data-testid={dataTestIds.telemedEhrFlow.screenShareBanner}
     >
-      <ScreenShareIcon fontSize="small" />
+      <ShareScreenIcon fontSize="small" />
       <Typography sx={{ fontSize: '14px' }}>You are sharing your screen</Typography>
       <Button
         size="small"

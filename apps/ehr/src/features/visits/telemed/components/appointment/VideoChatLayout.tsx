@@ -21,7 +21,11 @@ const PaperComponent: FC<PaperProps> = (props) => {
       bounds="parent"
       defaultPosition={{ x: 350 / 2, y: 260 + 24 - window.innerHeight / 2 }}
     >
-      <Card ref={nodeRef} {...props} sx={{ borderRadius: 2, height: '400px', width: '550px' }}></Card>
+      <Card
+        ref={nodeRef}
+        {...props}
+        sx={{ borderRadius: 2, height: '440px', width: '640px', display: 'flex', flexDirection: 'column' }}
+      ></Card>
     </Draggable>
   );
 };
@@ -37,6 +41,7 @@ export const VideoChatLayout: FC<PropsWithChildren> = ({ children }) => {
           hideBackdrop
           disableEnforceFocus
           disableScrollLock
+          maxWidth={false}
           style={{ pointerEvents: 'none' }}
           PaperProps={{ style: { pointerEvents: 'auto' } }}
           PaperComponent={PaperComponent}
@@ -147,7 +152,7 @@ const VideoRoomContainer: FC<
         <VideoProviderReminderPopover />
       </Box>
 
-      <Box sx={{ backgroundColor: theme.palette.primary.dark, height: '100%' }}>{children}</Box>
+      <Box sx={{ backgroundColor: theme.palette.primary.dark, flex: 1, minHeight: 0, display: 'flex' }}>{children}</Box>
     </Box>
   );
 };

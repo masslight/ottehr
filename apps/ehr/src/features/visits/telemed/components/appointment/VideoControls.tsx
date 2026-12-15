@@ -3,9 +3,7 @@ import BlurOnIcon from '@mui/icons-material/BlurOn';
 import CallEndIcon from '@mui/icons-material/CallEnd';
 import MicIcon from '@mui/icons-material/Mic';
 import MicOffIcon from '@mui/icons-material/MicOff';
-import ScreenShareIcon from '@mui/icons-material/ScreenShare';
 import SettingsIcon from '@mui/icons-material/Settings';
-import StopScreenShareIcon from '@mui/icons-material/StopScreenShare';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import VideocamOffIcon from '@mui/icons-material/VideocamOff';
 import { Box, Tooltip, useTheme } from '@mui/material';
@@ -26,6 +24,7 @@ import { useApplyVirtualBackground } from '../../hooks/useApplyVirtualBackground
 import { useScreenShare } from '../../hooks/useScreenShare';
 import { useVideoCallStore, VirtualBackgroundSetting } from '../../state/video-call/video-call.store';
 import { CallSettings } from './CallSettings';
+import { ShareScreenIcon } from './ShareScreenIcon';
 
 export const VideoControls: FC = () => {
   const theme = useTheme();
@@ -124,11 +123,7 @@ export const VideoControls: FC = () => {
               variant={screenShare.isSharing || screenShare.isLoading ? 'primary' : 'primary.lighter'}
               data-testid={dataTestIds.telemedEhrFlow.shareScreenButton}
             >
-              {screenShare.isSharing ? (
-                <StopScreenShareIcon sx={{ color: theme.palette.primary.contrastText }} />
-              ) : (
-                <ScreenShareIcon sx={{ color: theme.palette.primary.contrastText }} />
-              )}
+              <ShareScreenIcon sx={{ color: theme.palette.primary.contrastText }} />
             </IconButtonContained>
           </Tooltip>
         )}

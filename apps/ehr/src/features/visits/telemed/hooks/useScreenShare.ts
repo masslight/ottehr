@@ -4,6 +4,12 @@ import { useCallback, useEffect, useRef } from 'react';
 
 const SHARE_FAILED_MESSAGE = 'Unable to share your screen. Please try again.';
 
+const DISPLAY_MEDIA_OPTIONS = {
+  video: { frameRate: { max: 15 } },
+  audio: false,
+  selfBrowserSurface: 'include',
+} as DisplayMediaStreamOptions;
+
 const isScreenCaptureSupported = (): boolean =>
   typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
@@ -16,8 +22,6 @@ export const useScreenShare = (): {
   const { toggleContentShare, isLocalUserSharing, isLocalShareLoading } = useContentShareControls();
   const isStartPending = useRef(false);
 
-  // The SDK resets silently when the meeting rejects the share after the screen was picked,
-  // so a start that ends without ever sharing has to be reported here.
   useEffect(() => {
     if (!isStartPending.current) {
       return;
@@ -32,13 +36,17 @@ export const useScreenShare = (): {
   }, [isLocalUserSharing, isLocalShareLoading]);
 
   const toggle = useCallback(async (): Promise<void> => {
-    isStartPending.current = !isLocalUserSharing && !isLocalShareLoading;
+    const isStarting = !isLocalUserSharing && !isLocalShareLoading;
+    isStartPending.current = isStarting;
 
     try {
-      await toggleContentShare();
+      if (isStarting) {
+        await toggleContentShare(await navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_OPTIONS));
+      } else {
+        await toggleContentShare();
+      }
     } catch (error: unknown) {
       isStartPending.current = false;
-      // The provider dismissed the browser's screen picker or denied the permission.
       if (error instanceof Error && error.name === 'NotAllowedError') {
         return;
       }
