@@ -619,7 +619,8 @@ describe('claimFilterApplication agrees with the compiler', () => {
   const conditions: ClaimFilterCondition[] = [
     ...CLAIM_SELECTION_FILTER_FIELDS.flatMap((field) =>
       (singleValued.has(field) ? (['anyOf', 'noneOf'] as const) : (['anyOf', 'allOf', 'noneOf'] as const)).map(
-        (op) => ({ field, op, values: [value('x')] }) as ClaimFilterCondition
+        // An NDC needs digits to be one.
+        (op) => ({ field, op, values: [value(field === 'ndcCode' ? '00009004701' : 'x')] }) as ClaimFilterCondition
       )
     ),
     ...CLAIM_COMPARISON_FILTER_FIELDS.map((field) => ({ field, op: 'gte', value: 1 }) as ClaimFilterCondition),
@@ -665,6 +666,25 @@ describe('compileClaimFilters: refused', () => {
     await expect(compile([{ field, op: 'anyOf', values: [typed('Smith')] }])).rejects.toMatchObject({
       message: expect.stringContaining('must be chosen from the list, not typed ("Smith")'),
     });
+  });
+
+  describe.each([
+    { field: 'ndcCode', label: 'NDC Code', valid: '00009-0047-01', invalid: 'abc' },
+    { field: 'diagnosisCode', label: 'Diagnosis Code', valid: 'J03.90', invalid: '.' },
+  ] as const)('$field', ({ field, label, valid, invalid }) => {
+    const refusal = { code: APIErrorCode.INVALID_INPUT, message: `"${invalid}" is not a valid ${label}` };
+
+    it.each(['anyOf', 'allOf', 'noneOf'] as const)(
+      'refuses a value with no code in it rather than dropping it: %s',
+      async (op) => {
+        await expect(compile([{ field, op, values: [{ label: invalid }] }])).rejects.toMatchObject(refusal);
+        // Nor is it dropped from among values that do have one.
+        await expect(compile([{ field, op, values: [{ label: valid }, { label: invalid }] }])).rejects.toMatchObject(
+          refusal
+        );
+        await expect(compile([{ field, op, values: [{ label: valid }] }])).resolves.toBeDefined();
+      }
+    );
   });
 
   it.each([{ from: 'not-a-date', to: '2026-01-31' }, { from: '2026-01-01', to: 'not-a-date' }, { from: 'not-a-date' }])(

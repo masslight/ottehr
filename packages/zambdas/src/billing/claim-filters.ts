@@ -317,9 +317,18 @@ const FIELD_LABELS: Record<ClaimSelectionFilterField, string> = {
   placeOfService: 'Place of Service',
 };
 
-// The value(s) a code-like condition matches: the picked option's code, or the typed text itself.
+// The value(s) a code-like condition matches: the picked option's code, or the typed text itself. One
+// with nothing left to match (an NDC typed as "abc") is refused: dropping it would widen the filter,
+// and an "all of" left with no codes matches every claim.
 const conditionCodes = (condition: ClaimSelectionCondition, normalize: (code: string) => string): string[] => [
-  ...new Set(condition.values.map((value) => normalize(value.id ?? value.label)).filter(Boolean)),
+  ...new Set(
+    condition.values.map((value) => {
+      const typed = value.id ?? value.label;
+      const code = normalize(typed);
+      if (!code) throw INVALID_INPUT_ERROR(`"${typed}" is not a valid ${FIELD_LABELS[condition.field]}`);
+      return code;
+    })
+  ),
 ];
 
 // The ids an entity condition matches: its values must be chosen from the list (the schema refuses
