@@ -607,16 +607,8 @@
             "App:User"
           ],
           "action": [
-            "App:GetUser"
-          ],
-          "effect": "Allow"
-        },
-        {
-          "resource": [
-            "Project:Settings"
-          ],
-          "action": [
-            "Project:ListAllUsers"
+            "App:GetUser",
+            "App:ListAllUsers"
           ],
           "effect": "Allow"
         },
@@ -1595,15 +1587,6 @@
             "Messaging:CreateConversation"
           ],
           "effect": "Allow"
-        },
-        {
-          "resource": [
-            "Project:Settings"
-          ],
-          "action": [
-            "Project:ListAllUsers"
-          ],
-          "effect": "Allow"
         }
       ]
     },
@@ -1739,15 +1722,6 @@
           ],
           "action": [
             "IAM:ListAllRoles"
-          ],
-          "effect": "Allow"
-        },
-        {
-          "resource": [
-            "Project:Settings"
-          ],
-          "action": [
-            "Project:ListAllUsers"
           ],
           "effect": "Allow"
         }
@@ -4301,16 +4275,8 @@
             "App:User"
           ],
           "action": [
-            "App:GetUser"
-          ],
-          "effect": "Allow"
-        },
-        {
-          "resource": [
-            "Project:Settings"
-          ],
-          "action": [
-            "Project:ListAllUsers"
+            "App:GetUser",
+            "App:ListAllUsers"
           ],
           "effect": "Allow"
         }
@@ -4461,15 +4427,6 @@
           ],
           "action": [
             "Messaging:SendTransactionalSMS"
-          ],
-          "effect": "Allow"
-        },
-        {
-          "resource": [
-            "Project:Settings"
-          ],
-          "action": [
-            "Project:ListAllUsers"
           ],
           "effect": "Allow"
         }
@@ -4659,10 +4616,10 @@
         },
         {
           "resource": [
-            "Project:Settings"
+            "App:User"
           ],
           "action": [
-            "Project:ListAllUsers"
+            "App:ListAllUsers"
           ],
           "effect": "Allow"
         }

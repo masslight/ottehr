@@ -7,7 +7,8 @@
  *     Access Policy Resource: `Zambda:Function`
  *
  * so the requirement is read from there and nothing is kept by hand, except for the few members the SDK adds on
- * top of the API (`z3.uploadFile` is `z3.getPresignedUrl` and an upload), which carry no documentation of their own.
+ * top of the API (`z3.uploadFile` is `z3.getPresignedUrl` and an upload), which carry no documentation of their own,
+ * and the few whose documentation names a permission Oystehr does not check (`CORRECTED_ACTIONS`, `CORRECTED_CALLS`).
  *
  * Two things the documentation leaves to the call are read from its argument (see `decidingPropertyOf`): which
  * function a Zambda call is on, and whether a presigned Z3 URL is for an upload or a download.
@@ -42,6 +43,14 @@ const NEEDS_NOTHING = new Set(['m2m.me']);
 // Actions the SDK's documentation misnames, by the name Oystehr checks (docs.oystehr.com, Access Policies, Actions).
 const CORRECTED_ACTIONS: Record<string, string> = { 'App:GetM2MClient': 'IAM:GetM2MClient' };
 
+// Calls the SDK documents with a permission Oystehr does not have. The paged lists are documented as
+// `Project:ListAllUsers` on `Project:Settings`, which is no action: a role that names it is refused when it is
+// created ("invalid action name"). Oystehr checks them as it does the unpaged lists, whose documentation is right.
+const CORRECTED_CALLS: Record<string, ServicePermission[]> = {
+  'user.listV2': [{ action: 'App:ListAllUsers', resource: 'App:User' }],
+  'developer.listV2': [{ action: 'IAM:ListAllDevelopers', resource: 'IAM:Developer' }],
+};
+
 // Members the SDK adds that wrap documented calls.
 const WRAPPERS: Record<string, ServicePermission[]> = {
   'z3.uploadFile': [{ action: 'Z3:PutObject', resource: Z3_OBJECT }],
@@ -67,6 +76,7 @@ export function servicePermissionsOf(
   const member = `${service}.${method}`;
   if (SENDS_NOTHING.has(member) || NEEDS_NOTHING.has(member)) return [];
   if (WRAPPERS[member]) return WRAPPERS[member];
+  if (CORRECTED_CALLS[member]) return CORRECTED_CALLS[member];
 
   const permissions: ServicePermission[] = [];
   let actions: string[] = [];
