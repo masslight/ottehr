@@ -10,8 +10,7 @@ import { ELIGIBILITY_FAILED_REASON_META_TAG, ELIGIBILITY_FAILED_REASONS } from '
 import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
 import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
 import { FHIR_RESOURCE_NOT_FOUND, NO_READ_ACCESS_TO_PATIENT_ERROR } from 'utils/lib/types/errors';
-import { getUser, userHasAccessToPatient } from '../../shared/auth';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken, getUser, userHasAccessToPatient } from '../../shared/auth';
 import { lambdaResponse } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -38,12 +37,7 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   console.group('createOystehrClient');
   const oystehr = createOystehrClient(

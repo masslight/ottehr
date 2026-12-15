@@ -7,10 +7,9 @@ import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { CancelInviteParticipantRequestInput } from 'utils/lib/types/data/telemed/video-chat-invites.types';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
-import { getUser } from '../../../shared/auth';
+import { checkOrCreateM2MClientToken, getUser } from '../../../shared/auth';
 import { getVideoEncounterForAppointment } from '../../../shared/encounters';
 import { searchInvitedParticipantResourcesByEncounterId } from '../../../shared/fhir';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -48,12 +47,7 @@ export const index = wrapHandler('cancel-invite', async (input: ZambdaInput): Pr
     return lambdaResponse(401, { message: 'Unauthorized' });
   }
 
-  if (!oystehrToken) {
-    console.log('getting m2m token for service calls');
-    oystehrToken = await getAuth0Token(secrets); // keeping token externally for reuse
-  } else {
-    console.log('already have a token, no need to update');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createOystehrClient(
     oystehrToken,

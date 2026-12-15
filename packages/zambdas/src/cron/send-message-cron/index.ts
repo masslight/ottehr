@@ -22,6 +22,7 @@ import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { getNameForOwner } from '../../ehr/schedules/shared';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import {
   getEmailClient,
   isUndeliverableSmsRecipientError,
@@ -32,7 +33,6 @@ import {
   sendSmsToRelatedPersons,
 } from '../../shared/communication';
 import { sendErrors } from '../../shared/errors';
-import { getAuth0Token } from '../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { reportMissingUserRelatedPerson } from '../../shared/invariants';
 import { wrapHandler } from '../../shared/sentry';
@@ -42,9 +42,7 @@ let oystehrToken: string;
 
 export const index = wrapHandler('send-message-cron', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { secrets } = input;
-  if (!oystehrToken) {
-    oystehrToken = await getAuth0Token(secrets);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
   const emailClient = getEmailClient(secrets, oystehr);
   const nowUTC = DateTime.now().toUTC();

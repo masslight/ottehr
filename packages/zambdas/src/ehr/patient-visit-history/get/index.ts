@@ -32,7 +32,7 @@ import {
 } from 'utils/lib/utils/visitUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { z } from 'zod';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
@@ -66,12 +66,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrM2MClientToken) {
-    console.log('getting m2m token for service calls');
-    oystehrM2MClientToken = await getAuth0Token(secrets); // keeping token externally for reuse
-  } else {
-    console.log('already have a token, no need to update');
-  }
+  oystehrM2MClientToken = await checkOrCreateM2MClientToken(oystehrM2MClientToken, secrets);
 
   const oystehrClient = createClinicalOystehrClient(oystehrM2MClientToken, secrets);
 

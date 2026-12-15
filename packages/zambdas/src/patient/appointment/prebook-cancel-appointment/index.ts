@@ -34,11 +34,10 @@ import {
 } from 'utils/lib/types/errors';
 import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
-import { checkIsEHRUser, getCaller } from '../../../shared/auth';
+import { checkIsEHRUser, checkOrCreateM2MClientToken, getCaller } from '../../../shared/auth';
 import { sendSmsToRelatedPersons } from '../../../shared/communication';
 import { getEmailClient } from '../../../shared/communication';
 import { getMainEncounterDetails } from '../../../shared/encounters';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { reportMissingUserRelatedPerson } from '../../../shared/invariants';
 import { wrapHandler } from '../../../shared/sentry';
@@ -91,12 +90,7 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
   // Get email props
   console.group('gettingEmailProps');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

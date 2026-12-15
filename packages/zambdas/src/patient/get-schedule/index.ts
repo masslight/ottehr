@@ -35,8 +35,8 @@ import {
   scheduleOwnerSupportsServiceMode,
   SlotListItem,
 } from 'utils/lib/utils/scheduleUtils';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { getSchedules } from '../../shared/fhir';
-import { getAuth0Token } from '../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
@@ -74,12 +74,7 @@ export const index = wrapHandler('get-schedule', async (input: ZambdaInput): Pro
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token', oystehrToken);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
   if (!oystehr) {

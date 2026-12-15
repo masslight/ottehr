@@ -25,8 +25,7 @@ import {
 } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
-import { getUser } from '../../../../shared/auth';
-import { getAuth0Token } from '../../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken, getUser } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { lambdaResponse } from '../../../../shared/lambda';
 import { practitionerRefForUser } from '../../../../shared/practitioners';
@@ -57,9 +56,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   const validatedParameters = validateRequestParameters(input);
 
-  if (!oystehrM2MClientToken) {
-    oystehrM2MClientToken = await getAuth0Token(input.secrets);
-  }
+  oystehrM2MClientToken = await checkOrCreateM2MClientToken(oystehrM2MClientToken, input.secrets);
 
   const oystehrClient = createClinicalOystehrClient(oystehrM2MClientToken, input.secrets);
   const [stripeContext, submitterRef] = await Promise.all([

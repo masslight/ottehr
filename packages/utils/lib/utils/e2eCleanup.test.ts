@@ -12,6 +12,13 @@ import { cleanupIntegrationTestDocumentReferences, cleanupStaleIntegrationTestLo
  */
 const Z3_BASE = 'https://project-api.zapehr.com/v1/z3/proj-1-';
 
+// The object delete goes through the SDK, which sends a Request and reads a real Response.
+const answer = (status: number): Response =>
+  new Response(JSON.stringify(status === 200 ? {} : { message: 'refused' }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
 const docRef = (id: string, ...urls: string[]): DocumentReference =>
   ({
     resourceType: 'DocumentReference',
@@ -34,7 +41,10 @@ const oystehrWith = (documents: DocumentReference[]): { client: Oystehr; transac
 
 describe('cleanupIntegrationTestDocumentReferences', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, statusText: 'OK' }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => answer(200))
+    );
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
   });
 
@@ -48,9 +58,12 @@ describe('cleanupIntegrationTestDocumentReferences', () => {
     const { client, transaction } = oystehrWith([docRef('doc-1', url)]);
 
     const order: string[] = [];
-    vi.mocked(fetch).mockImplementation(async () => {
+    const sent: { method: string; url: string; authorization: string | null }[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
       order.push('object');
-      return { ok: true, status: 200, statusText: 'OK' } as Response;
+      const request = input as Request;
+      sent.push({ method: request.method, url: request.url, authorization: request.headers.get('Authorization') });
+      return answer(200);
     });
     transaction.mockImplementation(async () => {
       order.push('record');
@@ -61,6 +74,7 @@ describe('cleanupIntegrationTestDocumentReferences', () => {
 
     // Reversed, the URL is gone before anything uses it and the bytes are orphaned for good.
     expect(order).toEqual(['object', 'record']);
+    expect(sent).toEqual([{ method: 'DELETE', url, authorization: 'Bearer tok' }]);
     expect(transaction).toHaveBeenCalledWith({ requests: [{ method: 'DELETE', url: 'DocumentReference/doc-1' }] });
   });
 
@@ -78,10 +92,21 @@ describe('cleanupIntegrationTestDocumentReferences', () => {
 
   it('treats an object that is already gone as success', async () => {
     const { client, transaction } = oystehrWith([docRef('doc-1', `${Z3_BASE}pdf-form-templates/x.pdf`)]);
-    vi.mocked(fetch).mockResolvedValue({ ok: false, status: 404, statusText: 'Not Found' } as Response);
+    vi.mocked(fetch).mockImplementation(async () => answer(404));
 
     await cleanupIntegrationTestDocumentReferences(client, 'tok', Z3_BASE);
 
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Could not delete'));
+  });
+
+  it('says so when an object delete is refused, and still removes the record', async () => {
+    const { client, transaction } = oystehrWith([docRef('doc-1', `${Z3_BASE}pdf-form-templates/x.pdf`)]);
+    vi.mocked(fetch).mockImplementation(async () => answer(403));
+
+    await cleanupIntegrationTestDocumentReferences(client, 'tok', Z3_BASE);
+
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Could not delete'));
     expect(transaction).toHaveBeenCalledOnce();
   });
 

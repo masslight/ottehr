@@ -15,8 +15,8 @@ import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { getNameForOwner } from '../../../ehr/schedules/shared';
 import { performEffect as generateVisitDetailsPdf } from '../../../ehr/visit-details/visit-details-to-pdf';
 import { getPresignedURLs } from '../../../patient/appointment/get-visit-details/helpers';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { getEmailClient } from '../../../shared/communication';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { createOutboundDeliveryAttempt, failOutboundDeliveryAttempt } from '../../../shared/outbound-delivery';
 import { assembleProgressNoteInput } from '../../../shared/pdf/assemble-progress-note-input';
@@ -57,12 +57,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     console.groupEnd();
     console.debug('validateRequestParameters success');
 
-    if (!oystehrToken) {
-      console.log('getting token');
-      oystehrToken = await getAuth0Token(secrets);
-    } else {
-      console.log('already have token');
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
     oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

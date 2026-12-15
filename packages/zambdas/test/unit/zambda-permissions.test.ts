@@ -37,6 +37,10 @@ export const readAppointment = (id: string) => oystehr.fhir.get<Appointment>({ r
 
 export const neverReferenced = () => oystehr.fhir.delete({ resourceType: 'Task', id: '1' });
 
+// Stands in for getAuth0Token, the one function a zambda's own token comes from.
+export const mintToken = async (): Promise<string> => 'token';
+export const keptToken = async (kept: string): Promise<string> => kept || mintToken();
+
 export const lookups = {
   slots: () => oystehr.fhir.search<Slot>({ resourceType: 'Slot' }),
 };
@@ -80,6 +84,7 @@ import { Appointment, Coverage, Encounter, FhirResource, Location, Patient, Prac
 import { z } from 'zod';
 import {
   buildSearchUrl,
+  keptToken,
   everyPage,
   findById,
   findCoverage,
@@ -294,6 +299,9 @@ export const requests = async (token: string): Promise<void> => {
   await fetch(new Request('https://example.com/public'));
   await fetch(queued.request);
 };
+
+export const asksForItsToken = async () => (await keptToken('')).length;
+export const asksForNothing = async () => 'ok';
 `;
 
 const FIXTURE_FILES = new Map([
@@ -327,6 +335,7 @@ describe('ZambdaPermissionAnalyzer', () => {
     });
     analyzer = new ZambdaPermissionAnalyzer(program, {
       rootDir: ZAMBDAS_DIR,
+      ownTokenSource: { file: `${FIXTURE}/helpers.ts`, name: 'mintToken' },
       referenceTargets: {
         'Appointment:patient': ['Patient', 'Group'],
         'Appointment:slot': ['Slot'],
@@ -335,6 +344,12 @@ describe('ZambdaPermissionAnalyzer', () => {
       },
     });
   }, 120_000);
+
+  it('says how a zambda reaches the function its own token comes from, when it does', () => {
+    expect(analyze('asksForItsToken').ownToken).toEqual(['asksForItsToken', 'keptToken', 'mintToken']);
+    expect(analyze('asksForNothing').ownToken).toBeUndefined();
+    expect(analyze('sdkCalls').ownToken).toBeUndefined();
+  });
 
   it('analyzes handlers that compile', () => {
     const errors = [...FIXTURE_FILES.keys()].flatMap((file) =>

@@ -267,10 +267,9 @@ let sharedM2MToken: string;
  * The token a zambda makes its own Oystehr calls with.
  *
  * A zambda with an execution role (`executionRoleId` in zambdas.json) is handed a token limited to that role's
- * access policy on every invocation, so there is nothing to mint or cache. Without one — a zambda that has no
- * role, an environment where the role is not attached yet, the local server — it falls back to the shared M2M
- * client every zambda can still read from its secrets. `source` says which one it was, so a zambda can log it:
- * the fallback is far more privileged, and the two are otherwise indistinguishable from inside the handler.
+ * access policy on every invocation, so there is nothing to mint or cache. Where there are no roles (the local
+ * server, the tests) it is the shared M2M client's, read from the secrets; `source` says which. Deployed there is
+ * no such fallback: without a role token this throws `MissingExecutionRoleTokenError`.
  */
 export async function getZambdaToken(input: Pick<ZambdaInput, 'accessToken' | 'secrets'>): Promise<ZambdaToken> {
   const roleToken = input.accessToken || executionRoleToken();

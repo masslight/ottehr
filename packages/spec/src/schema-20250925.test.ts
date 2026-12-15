@@ -422,10 +422,18 @@ describe('Schema20250925 generate()', () => {
       expect(() => new Schema20250925(specs, {}, tmpDir, '/zambdas')).not.toThrow();
     });
 
-    // Each of these is deployed as its own Terraform module, so a zambda's role has to be in the same one.
+    // Each of these is deployed as its own Terraform module, so a zambda's role has to be in the same one. An
+    // environment's own zambdas are deployed with the clinical ones, with their roles beside them.
+    const ENVS_WITH_ZAMBDAS = ['e2e', 'e2e2', 'e2e3', 'e2e4', 'e2e5', 'local', 'staging', 'testing'];
     it.each([
       ['the clinical zambdas', CONFIG_DIRS, 'GET-APPOINTMENTS', 'ZAMBDA_GET_APPOINTMENTS'],
       ['the billing zambdas', ['config/billing-app-core'], 'CHECK-ELIGIBILITY', 'ZAMBDA_CHECK_ELIGIBILITY'],
+      ...ENVS_WITH_ZAMBDAS.map((env): [string, string[], string, string] => [
+        `the clinical zambdas in ${env}`,
+        [...CONFIG_DIRS, `config/oystehr/env/${env}`],
+        'TEST-ENV-CLEANUP',
+        'ZAMBDA_TEST_ENV_CLEANUP',
+      ]),
     ])('resolves every execution role of %s to a committed role of the same module', async (_set, dirs, key, role) => {
       const specs = (await Promise.all(dirs.map(readSpecFiles))).flat();
       const schema = new Schema20250925(specs, {}, tmpDir, '/zambdas');

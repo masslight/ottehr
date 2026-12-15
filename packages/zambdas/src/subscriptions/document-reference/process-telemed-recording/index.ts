@@ -5,7 +5,7 @@ import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { transcribeAndCreateResourcesFromZ3Audio } from '../../../shared/ai';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateRequestParameters } from './validateRequestParameters';
@@ -52,12 +52,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     return { statusCode: 200, body: JSON.stringify('No encounter context; skipped') };
   }
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
   const oystehr = createOystehrClient(
     oystehrToken,
     getSecret(SecretsKeys.FHIR_API, secrets),

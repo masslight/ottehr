@@ -7,7 +7,7 @@ import {
   MISSING_REQUEST_SECRETS,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import {
@@ -56,9 +56,7 @@ function validateRequestParameters(input: ZambdaInput): GetStatementTypeInput {
 }
 
 async function createOystehr(secrets: Secrets): Promise<Oystehr> {
-  if (oystehrToken == null) {
-    oystehrToken = await getAuth0Token(secrets);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
   return createClinicalOystehrClient(oystehrToken, secrets);
 }
 

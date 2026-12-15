@@ -17,8 +17,7 @@ import { TaskIndicator } from 'utils/lib/types/common';
 import { VisitType } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
 import { APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
 import { z } from 'zod';
-import { getUser } from '../../shared/auth';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken, getUser } from '../../shared/auth';
 import { checkPaperworkComplete, createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -50,12 +49,7 @@ export const index = wrapHandler('check-in', async (input: ZambdaInput): Promise
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

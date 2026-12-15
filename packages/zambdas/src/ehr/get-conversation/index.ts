@@ -6,7 +6,7 @@ import { getFirstName, getFullestAvailableName, getLastName } from 'utils/lib/fh
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import { Secrets } from 'utils/lib/secrets';
 import { GetConversationInput } from 'utils/lib/types/api/get-conversation.types';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { getSmsCommunications } from '../../shared/sms-conversation';
@@ -42,12 +42,7 @@ export const index = wrapHandler('get-conversation', async (input: ZambdaInput):
   const validatedParameters = validateRequestParameters(input);
   const { patientId, timezone, secrets } = validatedParameters;
   console.groupEnd();
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

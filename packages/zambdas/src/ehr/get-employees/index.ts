@@ -8,7 +8,7 @@ import { standardizePhoneNumber } from 'utils/lib/helpers/helpers';
 import { EmployeeDetails, GetEmployeesResponse } from 'utils/lib/types/api/get-employees/get-employees.types';
 import { getAllNotificationRows } from 'utils/lib/types/api/provider-notifications';
 import { AVAILABLE_EMPLOYEE_ROLES, hasPractitionerProfile, RoleType } from 'utils/lib/types/api/user.types';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { lambdaResponse } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
@@ -25,12 +25,7 @@ let oystehrToken: string;
 export const index = wrapHandler('get-employees', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { secrets } = input;
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

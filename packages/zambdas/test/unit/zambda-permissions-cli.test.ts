@@ -118,6 +118,25 @@ describe('problemsIn, what --check fails on', () => {
       expect(problemsIn([zambda('NEEDS-NOTHING')], new Map([['NEEDS-NOTHING', reads()]]), {})).toEqual([]);
     });
 
+    it('fails a zambda without a role that asks for a token of its own, which deployed there is none of', () => {
+      const asks: ZambdaPermissions = {
+        ...reads(),
+        ownToken: ['index', 'checkOrCreateM2MClientToken', 'getAuth0Token'],
+      };
+
+      const problems = problemsIn([zambda('ASKS-FOR-A-TOKEN')], new Map([['ASKS-FOR-A-TOKEN', asks]]), {});
+
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('ask for a token of their own and whose code needs no permission');
+      expect(problems[0]).toContain('ASKS-FOR-A-TOKEN  (index > checkOrCreateM2MClientToken > getAuth0Token)');
+    });
+
+    it('lets a zambda under a role ask for its token', () => {
+      const asks: ZambdaPermissions = { ...reads('Patient'), ownToken: ['index', 'getAuth0Token'] };
+
+      expect(problemsIn([zambda('WITH-ROLE', 'READS_PATIENT')], new Map([['WITH-ROLE', asks]]), roles)).toEqual([]);
+    });
+
     it('fails a role on a zambda whose code needs no permission', () => {
       const results = new Map([['NEEDS-NOTHING', reads()]]);
 
@@ -132,9 +151,12 @@ describe('problemsIn, what --check fails on', () => {
       const results = new Map([['BILLING', reads('Patient')]]);
       const billing: ZambdaSpec = { ...zambda('BILLING', 'READS_PATIENT'), rolesFile: 'config/billing/roles.json' };
 
-      const problems = problemsIn([billing], results, {
-        READS_PATIENT: { ...role('Patient'), definedIn: 'config/core/roles.json' },
-      });
+      const problems = problemsIn(
+        [billing],
+        results,
+        {},
+        { READS_PATIENT: { ...role('Patient'), definedIn: 'config/core/roles.json' } }
+      );
 
       expect(problems).toHaveLength(1);
       expect(problems[0]).toContain(

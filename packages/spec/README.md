@@ -221,10 +221,20 @@ Every zambda whose code needs a permission runs under its own execution role, wh
 no more. A zambda with an execution role is handed a token limited to the role's access policy on every invocation,
 as `accessToken` on its input. `wrapHandler` keeps it for the length of the invocation, and the functions a zambda
 gets its own token from (`getAuth0Token`, `checkOrCreateM2MClientToken`, `getZambdaToken`) return it, so no zambda
-is written differently for having a role. Without a role token — a zambda that needs no permission, the local
-server, an environment where the role is not attached — they fall back to the shared `ZAMBDAS_ADMIN` M2M client,
-whose credentials every zambda reads from its secrets. Deployed, each invocation logs which of the two it ran with
-(`credentials: execution role` or `credentials: shared M2M client`).
+is written differently for having a role.
+
+Deployed, the role's token is the only one a zambda acts with. An invocation that was handed none and asks for its
+own token fails with `MissingExecutionRoleTokenError`; it does not fall back to the shared `ZAMBDAS_ADMIN` M2M
+client, which can do far more than any role, because a fallback would work and hide that the role was never used.
+Each deployed invocation logs what it has: `credentials: execution role` or `credentials: none (no execution role
+token)`. The shared client is still defined and deployed, and is what the local server, the tests and the scripts
+act with, where there are no roles. Nothing deployed uses it: its token is minted in one function
+(`getAuth0Token`), which refuses a deployed invocation.
+
+Three things follow. A zambda that needs no permission has no role, so it must not ask for a token at all. A
+deployment's own zambdas need roles as much as the core ones do: after changing or adding a zambda in `config/`,
+run `--write-roles` (below) before deploying, or its first call fails. And a handler asks for its token on every
+invocation, with `checkOrCreateM2MClientToken`, rather than keeping the first one it was given.
 
 The roles are generated, not written by hand:
 
@@ -233,11 +243,14 @@ cd packages/zambdas
 npm run zambda-permissions -- --write-roles
 ```
 
-That rewrites the zambda role file of each config set (`config/oystehr-core/zambda-roles.json`,
-`config/billing-app-core/zambda-roles.json`) with one role per zambda, named after it, and points each zambda at its
-own in `zambdas.json`. A change made to a role file by hand is overwritten. Run it after a change to what a zambda's
-code requests, and commit the result with the change: the check below fails until the roles match the code. A zambda
-runs under a role of its own config set, because each set is deployed as its own Terraform module.
+That rewrites the zambda role file of each config set with one role per zambda, named after it, and points each
+zambda at its own in `zambdas.json`. The sets are the clinical zambdas (`config/oystehr-core/zambda-roles.json`), the
+billing zambdas (`config/billing-app-core/zambda-roles.json`) and each environment's own
+(`config/oystehr/env/<env>/zambda-roles.json`, beside that environment's `zambdas.json`). A change made to a role
+file by hand is overwritten. Run it after a change to what a zambda's code requests, and commit the result with the
+change: the check below fails until the roles match the code. A zambda runs under a role of its own config set: the
+clinical and the billing set are each deployed as their own Terraform module, and an environment's zambdas exist
+only in that environment, so their roles do too.
 
 A zambda references its role like this:
 
@@ -290,10 +303,17 @@ unresolved, and the permissions of a zambda that has one are incomplete: a resou
 a raw `fetch` to an Oystehr API (make the call through the SDK instead). Every request counts as the zambda's own,
 whichever token makes it. See the header of `analyzer.ts` for what it recognizes and what it cannot see.
 
+It takes TypeScript's word for a type. A write whose resource type comes from a value, such as a delete built from
+each resource a search returned, is given the types that value is declared to hold. A search with `_include` or
+`_revinclude` returns more types than the one searched, so type it with all of them
+(`fhir.search<Appointment | Patient | Encounter>`) when what comes back is written or deleted by its own type;
+typed with fewer, the role lacks the rest and nothing says so until the request is refused.
+
 `--check` runs with the zambda unit tests (`packages/zambdas/test/unit/zambda-permissions-check.test.ts`), so CI runs
 it wherever it runs them. It holds a role to exactly what the code under it needs, and fails, saying what to do, when:
 
 - a zambda whose code needs a permission has no execution role, or one that needs none has a role;
+- a zambda without a role asks for a token of its own (it reaches `getAuth0Token`), which fails when deployed;
 - a zambda needs a permission its role does not allow. Nothing else catches this before deployment: the local server
   and the integration tests use the shared M2M client, which may do anything;
 - a role allows a permission that no zambda running under it needs;

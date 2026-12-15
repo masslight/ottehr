@@ -11,9 +11,8 @@ import { WaitingRoomResponse } from 'utils/lib/types/data/get-wait-status.types'
 import { APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
 import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { estimatedTimeStatesGroups } from '../../shared/appointment/constants';
-import { getUser } from '../../shared/auth';
+import { checkOrCreateM2MClientToken, getUser } from '../../shared/auth';
 import { getVideoEncounterForAppointment } from '../../shared/encounters';
-import { getAuth0Token } from '../../shared/getAuth0Token';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -68,13 +67,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     };
   }
 
-  if (!oystehrToken) {
-    console.log('getting m2m token for service calls');
-    oystehrToken = await getAuth0Token(secrets); // keeping token externally for reuse
-  } else {
-    console.log('already have a token, no need to update');
-    // TODO: wonder if we need to check if it's expired at some point?
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createOystehrClient(
     oystehrToken,
