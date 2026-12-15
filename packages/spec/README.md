@@ -245,8 +245,8 @@ npm run zambda-permissions -- --write-roles
 
 That rewrites the zambda role file of each config set with one role per zambda, named after it, and points each
 zambda at its own in `zambdas.json`. The sets are the clinical zambdas (`config/oystehr-core/zambda-roles.json`), the
-billing zambdas (`config/billing-app-core/zambda-roles.json`) and each environment's own
-(`config/oystehr/env/<env>/zambda-roles.json`, beside that environment's `zambdas.json`). A change made to a role
+billing zambdas (`config/billing-app-core/zambda-roles.json`), and a deployment's or an environment's own, where
+it has a `zambdas.json` (`config/oystehr/zambda-roles.json`, `config/oystehr/env/<env>/zambda-roles.json`). A change made to a role
 file by hand is overwritten. Run it after a change to what a zambda's code requests, and commit the result with the
 change: the check below fails until the roles match the code. A zambda runs under a role of its own config set: the
 clinical and the billing set are each deployed as their own Terraform module, and an environment's zambdas exist

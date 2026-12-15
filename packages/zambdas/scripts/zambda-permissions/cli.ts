@@ -46,24 +46,28 @@ const ZAMBDAS_DIR = path.resolve(__dirname, '../..');
 const REPO_ROOT = path.resolve(ZAMBDAS_DIR, '../..');
 /**
  * A zambda runs under a role of its own config set. The clinical and the billing set are each deployed as their
- * own Terraform module. An environment's zambdas (config/oystehr/env/<env>/) are deployed with the clinical set,
- * in that environment only, so their roles are kept beside them and exist only where the zambdas do.
+ * own Terraform module. A deployment's own zambdas (config/oystehr/zambdas.json, where there is one) and an
+ * environment's (config/oystehr/env/<env>/zambdas.json) are deployed with the clinical set, the latter in that
+ * environment only, so their roles are kept beside them and exist only where the zambdas do.
  */
 interface ConfigSet {
   zambdas: string;
   roles: string;
 }
-const ENV_CONFIG_DIR = 'config/oystehr/env';
+const configSetIn = (dir: string): ConfigSet => ({ zambdas: `${dir}/zambdas.json`, roles: `${dir}/zambda-roles.json` });
+const DEPLOYMENT_CONFIG_DIR = 'config/oystehr';
+const ENV_CONFIG_DIR = `${DEPLOYMENT_CONFIG_DIR}/env`;
 const CONFIG_SETS: ConfigSet[] = [
-  { zambdas: 'config/oystehr-core/zambdas.json', roles: 'config/oystehr-core/zambda-roles.json' },
-  { zambdas: 'config/billing-app-core/zambdas.json', roles: 'config/billing-app-core/zambda-roles.json' },
-  ...fs
-    .readdirSync(path.join(REPO_ROOT, ENV_CONFIG_DIR))
-    .sort()
-    .map((env) => ({
-      zambdas: `${ENV_CONFIG_DIR}/${env}/zambdas.json`,
-      roles: `${ENV_CONFIG_DIR}/${env}/zambda-roles.json`,
-    }))
+  configSetIn('config/oystehr-core'),
+  configSetIn('config/billing-app-core'),
+  ...[
+    DEPLOYMENT_CONFIG_DIR,
+    ...fs
+      .readdirSync(path.join(REPO_ROOT, ENV_CONFIG_DIR))
+      .sort()
+      .map((env) => `${ENV_CONFIG_DIR}/${env}`),
+  ]
+    .map(configSetIn)
     .filter((set) => fs.existsSync(path.join(REPO_ROOT, set.zambdas))),
 ];
 const ZAMBDA_SPECS = CONFIG_SETS.map((set) => set.zambdas);
