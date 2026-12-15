@@ -1297,19 +1297,19 @@
         },
         {
           "resource": [
-            "IAM:Role"
+            "App:User"
           ],
           "action": [
-            "IAM:ListAllRoles"
+            "App:ListAllUsers"
           ],
           "effect": "Allow"
         },
         {
           "resource": [
-            "Project:Settings"
+            "IAM:Role"
           ],
           "action": [
-            "Project:ListAllUsers"
+            "IAM:ListAllRoles"
           ],
           "effect": "Allow"
         }
@@ -1348,19 +1348,19 @@
         },
         {
           "resource": [
-            "IAM:Role"
+            "App:User"
           ],
           "action": [
-            "IAM:ListAllRoles"
+            "App:ListAllUsers"
           ],
           "effect": "Allow"
         },
         {
           "resource": [
-            "Project:Settings"
+            "IAM:Role"
           ],
           "action": [
-            "Project:ListAllUsers"
+            "IAM:ListAllRoles"
           ],
           "effect": "Allow"
         }
