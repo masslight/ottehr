@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { CHART_DIAGNOSES_ERROR } from 'src/features/referrals/referralForm.helpers';
 import {
   PACKET_DOCUMENT_ORDER,
   PACKET_PATIENT_EDUCATION_IN_DISCHARGE_SUMMARY_REASON,
@@ -86,6 +87,8 @@ const progressNoteConfig = vi.hoisted(() => ({
 const enqueueSnackbar = vi.hoisted(() => vi.fn());
 const chart = vi.hoisted(() => ({
   diagnosis: [] as { code: string; display: string; isPrimary: boolean; resourceId?: string }[],
+  save: vi.fn(),
+  setPartial: vi.fn(),
 }));
 const icdSearch = vi.hoisted(() => ({ codes: [] as { code: string; display: string }[] }));
 const flags = vi.hoisted(() => ({ sendgridEnabled: false }));
@@ -104,7 +107,7 @@ vi.mock('src/constants/feature-flags', async (importOriginal) => {
 });
 vi.mock('src/features/referrals/referrals.api', () => api);
 vi.mock('src/features/visits/shared/hooks/useChartData', () => ({
-  useChartData: () => ({ chartData: { diagnosis: chart.diagnosis } }),
+  useChartData: () => ({ chartData: { diagnosis: chart.diagnosis }, setPartialChartData: chart.setPartial }),
 }));
 vi.mock('src/features/visits/shared/stores/appointment/appointment.queries', () => ({
   useICD10SearchNew: ({ search }: { search: string }) => ({
@@ -142,6 +145,7 @@ vi.mock('src/features/visits/shared/stores/appointment/appointment.store', () =>
     encounter: { id: 'encounter-1' },
     resources: { patient: { id: 'patient-1' } },
   }),
+  useSaveChartData: () => ({ mutateAsync: chart.save }),
 }));
 
 import { searchAddressBook } from 'src/features/address-book/addressBook.api';
@@ -173,6 +177,7 @@ describe('ReferralsCard', () => {
     packetPreview.calls = [];
     progressNoteConfig.current = { data: undefined, isLoading: false };
     chart.diagnosis = [];
+    icdSearch.codes = [];
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
       referral: { ...referrals[1], id: '33333333-3333-4333-8333-333333333333', reason: input.reason },
@@ -643,6 +648,126 @@ describe('ReferralsCard', () => {
     expect(
       within(within(form).getByTestId(dataTestIds.referrals.priorAuthorizationNeeded)).getByRole('combobox')
     ).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows "Not specified" for prior authorization with the label above the field, not cut off inside it', async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const priorAuthorization = within(screen.getByTestId(dataTestIds.referrals.form)).getByTestId(
+      dataTestIds.referrals.priorAuthorizationNeeded
+    );
+
+    expect(within(priorAuthorization).getByRole('combobox')).toHaveTextContent('Not specified');
+    expect(within(priorAuthorization).getByText('Prior authorization needed', { selector: 'label' })).toHaveAttribute(
+      'data-shrink',
+      'true'
+    );
+  });
+
+  describe("adding the referral's diagnoses to the visit's Assessment", () => {
+    const OTITIS = { code: 'H66.93', display: 'Otitis media, unspecified, bilateral' };
+    const KNEE = { code: 'M17.11', display: 'Unilateral primary osteoarthritis, right knee' };
+
+    beforeEach(() => {
+      icdSearch.codes = [KNEE];
+      chart.save.mockResolvedValue({ chartData: { diagnosis: [{ ...KNEE, isPrimary: false, resourceId: 'cond-2' }] } });
+      api.saveReferral.mockImplementation(
+        async (_oystehr: unknown, input: { reason: string; diagnoses?: (typeof KNEE)[] }) => ({
+          referral: {
+            ...referrals[1],
+            id: '33333333-3333-4333-8333-333333333333',
+            reason: input.reason,
+            diagnoses: input.diagnoses ?? [],
+          },
+        })
+      );
+    });
+
+    const diagnosesField = (form: HTMLElement): HTMLElement =>
+      within(within(form).getByTestId(dataTestIds.referrals.diagnoses)).getByRole('combobox');
+
+    const startNewReferral = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+      await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+      const form = screen.getByTestId(dataTestIds.referrals.form);
+      await user.click(within(within(form).getByTestId(dataTestIds.referrals.specialty)).getByRole('combobox'));
+      await user.click(await screen.findByRole('option', { name: 'ENT' }));
+      await user.type(within(form).getByTestId(dataTestIds.referrals.reason), 'Knee pain');
+      return form;
+    };
+
+    const searchForKnee = async (user: ReturnType<typeof userEvent.setup>, form: HTMLElement): Promise<void> => {
+      await user.type(diagnosesField(form), 'knee');
+      await user.click(await screen.findByRole('option', { name: `${KNEE.code} ${KNEE.display}` }, { timeout: 3000 }));
+    };
+
+    const addNewReferralWithKnee = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+      const form = await startNewReferral(user);
+      await searchForKnee(user, form);
+      return form;
+    };
+
+    it('adds a diagnosis new to the visit as secondary, leaving out one already there', async () => {
+      chart.diagnosis = [{ ...OTITIS, isPrimary: true, resourceId: 'cond-1' }];
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await startNewReferral(user);
+      await user.click(diagnosesField(form));
+      await user.click(await screen.findByRole('option', { name: `${OTITIS.code} ${OTITIS.display}` }));
+      await searchForKnee(user, form);
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+      await waitFor(() => expect(chart.setPartial).toHaveBeenCalledTimes(1));
+      expect(api.saveReferral.mock.calls[0][1].diagnoses).toEqual([OTITIS, KNEE]);
+      expect(chart.save.mock.calls).toEqual([[{ diagnosis: [{ ...KNEE, isPrimary: false }] }]]);
+      expect(chart.setPartial).toHaveBeenCalledWith({
+        diagnosis: [chart.diagnosis[0], { ...KNEE, isPrimary: false, resourceId: 'cond-2' }],
+      });
+    });
+
+    it('adds only the diagnoses a save puts on the referral, not the ones it already had', async () => {
+      api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { diagnoses?: (typeof KNEE)[] }) => ({
+        referral: { ...referrals[0], diagnoses: input.diagnoses ?? [] },
+      }));
+      const user = userEvent.setup();
+      renderCard();
+
+      await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+      const form = screen.getByTestId(dataTestIds.referrals.form);
+      await searchForKnee(user, form);
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+      await waitFor(() => expect(chart.save).toHaveBeenCalledTimes(1));
+      expect(chart.save.mock.calls).toEqual([[{ diagnosis: [{ ...KNEE, isPrimary: false }] }]]);
+    });
+
+    it('leaves a locked chart alone and still saves the referral', async () => {
+      accessibility.isAppointmentReadOnly = true;
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await addNewReferralWithKnee(user);
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+      await waitFor(() => expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull());
+      expect(api.saveReferral.mock.calls[0][1].diagnoses).toEqual([KNEE]);
+      expect(chart.save).not.toHaveBeenCalled();
+    });
+
+    it('says so when the Assessment cannot be updated, keeping the referral saved', async () => {
+      chart.save.mockRejectedValue(new Error('chart save failed'));
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await addNewReferralWithKnee(user);
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+      await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledWith(CHART_DIAGNOSES_ERROR, { variant: 'error' }));
+      expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
+      expect(chart.setPartial).not.toHaveBeenCalled();
+    });
   });
 
   it('shows earlier-visit documents as chips dated by their visit, and saves without a removed one', async () => {

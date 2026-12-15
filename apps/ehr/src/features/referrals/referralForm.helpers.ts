@@ -105,6 +105,8 @@ export const NO_FAX_OR_EMAIL_SEND_TEXT =
   'No fax number or email. Enter a fax number in the Fax field, or add a fax number or email to the contact in the Directory for future referrals.';
 export const NO_RECIPIENT_FAX_OR_EMAIL_SEND_TEXT = 'Pick a recipient with a fax number or email to send.';
 
+export const CHART_DIAGNOSES_ERROR = 'The referral was saved, but its diagnoses could not be added to the Assessment.';
+
 export const sendBlockedReason = (recipient: Pick<ReferralRecipient, 'fax' | 'email'> | undefined): string => {
   const byEmail = FEATURE_FLAGS.SENDGRID_ENABLED;
   if (!recipient) return byEmail ? NO_RECIPIENT_FAX_OR_EMAIL_SEND_TEXT : NO_RECIPIENT_SEND_TEXT;
