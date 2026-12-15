@@ -22,6 +22,7 @@ import {
   claimsListFiltersToSearchInput,
   toClaimsListFiltersV2,
 } from 'utils/lib/types/data/billing/claims-list-view.schemas';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchClaimResponsesByClaimIds,
@@ -216,6 +217,46 @@ describe('compileClaimFilters: conditions the server applies', () => {
       'le2026-12-31',
     ]);
   });
+
+  it.each([
+    { op: 'on', date: 'not-a-date' },
+    { op: 'before', date: 'not-a-date' },
+    { op: 'after', date: 'not-a-date' },
+    { op: 'between', from: 'not-a-date', to: '2026-01-31' },
+    { op: 'between', from: '2026-01-01', to: 'not-a-date' },
+  ] as const)('refuses an unreadable created date: %o', async (condition) => {
+    await expect(compile([{ field: 'createdDate', ...condition }])).rejects.toMatchObject({
+      code: APIErrorCode.INVALID_INPUT,
+      message: '"not-a-date" is not a valid created date',
+    });
+  });
+
+  // No such day, then forms luxon reads but the FHIR search doesn't take.
+  it.each(['2026-02-30', '20260701', '2026-W27', '12:30', '2026-07-01T25:00:00Z', '2026-07-01,2026-07-02'])(
+    'refuses %s as a created or last updated date, in V1 and V2',
+    async (date) => {
+      const created = { code: APIErrorCode.INVALID_INPUT, message: `"${date}" is not a valid created date` };
+      await expect(compile([{ field: 'createdDate', op: 'on', date }])).rejects.toMatchObject(created);
+      await expect(compileClaimFilters({ oystehr: noOystehr, params: { createdFrom: date } })).rejects.toMatchObject(
+        created
+      );
+      await expect(compileClaimFilters({ oystehr: noOystehr, params: { updatedBefore: date } })).rejects.toMatchObject({
+        code: APIErrorCode.INVALID_INPUT,
+        message: `"${date}" is not a valid last updated date`,
+      });
+    }
+  );
+
+  it.each(['2026-07-01', '2026-07-01T23:30:00-05:00', '2026-07-01T23:30:00.123Z'])(
+    'sends %s as given, as a created or last updated date',
+    async (date) => {
+      const { searchParams } = await compile([{ field: 'createdDate', op: 'after', date }]);
+      expect(paramsNamed(searchParams, 'created')).toEqual([`gt${date}`]);
+
+      const v1 = await compileClaimFilters({ oystehr: noOystehr, params: { updatedBefore: date } });
+      expect(paramsNamed(v1.searchParams, '_lastUpdated')).toEqual([`le${date}`]);
+    }
+  );
 
   it('compiles V1 flat filters to the same search as their V2 conditions', async () => {
     const v1 = await compileClaimFilters({

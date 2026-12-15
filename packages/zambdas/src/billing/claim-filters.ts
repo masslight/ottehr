@@ -811,13 +811,26 @@ const COMPARISON_FILTERS: Record<ClaimComparisonFilterField, ConditionCompiler<C
   claimBalance: paymentAmountFilter,
 };
 
+// A date or timestamp as the FHIR search takes one. Luxon reads more than that (20260701, 2026-W27, a
+// bare time), so being readable isn't enough.
+const SEARCH_DATE_FORMAT = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+// A date search param, its value sent as given; a value the FHIR search can't take is refused.
+function dateParam(name: string, prefix: string, value: string | undefined, label: string): ClaimSearchParam {
+  if (!value || !SEARCH_DATE_FORMAT.test(value) || !toServiceDay(value)) {
+    throw INVALID_INPUT_ERROR(`"${value}" is not a valid ${label}`);
+  }
+  return param(name, `${prefix}${value}`);
+}
+
 const DATE_FILTERS: Record<ClaimDateFilterField, ConditionCompiler<ClaimDateCondition>> = {
   createdDate: ({ op, date, from, to }) => {
-    const created = (value: string): ClaimSearchParam => param('created', value);
-    if (op === 'on') return { searchParams: [created(`eq${date}`)] };
-    if (op === 'before') return { searchParams: [created(`lt${date}`)] };
-    if (op === 'after') return { searchParams: [created(`gt${date}`)] };
-    return { searchParams: [...(from ? [created(`ge${from}`)] : []), ...(to ? [created(`le${to}`)] : [])] };
+    const created = (prefix: string, value: string | undefined): ClaimSearchParam =>
+      dateParam('created', prefix, value, 'created date');
+    if (op === 'on') return { searchParams: [created('eq', date)] };
+    if (op === 'before') return { searchParams: [created('lt', date)] };
+    if (op === 'after') return { searchParams: [created('gt', date)] };
+    return { searchParams: [...(from ? [created('ge', from)] : []), ...(to ? [created('le', to)] : [])] };
   },
   // Claim has no search parameter for its service date.
   serviceDate: ({ op, date, from, to }) => {
@@ -880,7 +893,9 @@ async function legacyOnlyFilterPlans(
     if (payerIds.length === 0) throw INVALID_INPUT_ERROR(`No payer matches the payer name "${params.payerName}"`);
     plans.push({ searchParams: [param('insurer', payerIds.map((id) => getPayerUrl(id)).join(','))] });
   }
-  if (params.updatedBefore) plans.push({ searchParams: [param('_lastUpdated', `le${params.updatedBefore}`)] });
+  if (params.updatedBefore) {
+    plans.push({ searchParams: [dateParam('_lastUpdated', 'le', params.updatedBefore, 'last updated date')] });
+  }
   return plans;
 }
 
