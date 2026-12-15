@@ -1,14 +1,16 @@
 import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
-import { ContactPoint, Extension, Location } from 'fhir/r4b';
+import { ContactPoint, Extension, Location, Schedule } from 'fhir/r4b';
 import { M2MClientMockType } from 'utils/lib/auth/user-me.helper';
 import {
   LOCATION_REVIEW_LINK_EXTENSION_URL,
   PUBLIC_EXTENSION_BASE_URL,
   ROOM_EXTENSION_URL,
+  SCHEDULE_EXTENSION_URL,
   SCHEDULE_OWNER_ADVAPACS_LOCATION_EXTENSION_URL,
   SCHEDULE_OWNER_STRIPE_ACCOUNT_EXTENSION_URL,
   SLUG_SYSTEM,
+  TIMEZONE_EXTENSION_URL,
 } from 'utils/lib/fhir/constants';
 import { LOCATION_IN_PERSON_CODE } from 'utils/lib/fhir/location';
 import { RoleType } from 'utils/lib/types/api/user.types';
@@ -88,6 +90,20 @@ describe('update-location zambda — intrinsic Location fields', () => {
     // update-location needs no Schedule, so these Locations are standalone and won't be
     // swept up by the Schedule-actor cleanup — delete anything tagged for this process.
     if (!oystehrAdmin || !processId) return;
+    // Schedules reference the Locations, so they go first.
+    const schedules = (
+      await oystehrAdmin.fhir.search<Schedule>({
+        resourceType: 'Schedule',
+        params: [{ name: '_tag', value: tagForProcessId(processId) }],
+      })
+    ).unbundle();
+    for (const schedule of schedules) {
+      try {
+        await oystehrAdmin.fhir.delete({ resourceType: 'Schedule', id: schedule.id! });
+      } catch (error) {
+        console.error(`Error cleaning up test Schedule ${schedule.id}`, error);
+      }
+    }
     const locations = (
       await oystehrAdmin.fhir.search<Location>({
         resourceType: 'Location',
@@ -839,6 +855,92 @@ describe('update-location zambda — intrinsic Location fields', () => {
       const refreshed = await readLocation(location.id!);
       expect(findSlugIdentifiers(refreshed)).toEqual([]);
     });
+  });
+
+  describe("timezone (synced to the Location's Schedules)", () => {
+    const SCHEDULE_HOURS: Extension = {
+      url: SCHEDULE_EXTENSION_URL,
+      valueString: '{"schedule":{},"scheduleOverrides":{}}',
+    };
+    const tz = (resource: { extension?: Extension[] }): string | undefined =>
+      findExtension(resource, TIMEZONE_EXTENSION_URL)?.valueString;
+
+    const persistSchedule = async (locationId: string, timezone: string): Promise<Schedule> => {
+      const created = await oystehrAdmin.fhir.create<Schedule>({
+        resourceType: 'Schedule',
+        active: true,
+        actor: [{ reference: `Location/${locationId}` }],
+        extension: [SCHEDULE_HOURS, { url: TIMEZONE_EXTENSION_URL, valueString: timezone }],
+        meta: { tag: [{ system: 'OTTEHR_AUTOMATED_TEST', code: tagForProcessId(processId) }] },
+      });
+      assert(created.id);
+      return created;
+    };
+    const readSchedule = async (id: string): Promise<Schedule> =>
+      oystehrAdmin.fhir.get<Schedule>({ resourceType: 'Schedule', id });
+    const withTimezone = (timezone: string): Extension[] => [{ url: TIMEZONE_EXTENSION_URL, valueString: timezone }];
+
+    it('writes the new timezone to the Location and all its Schedules, keeping their other extensions', async () => {
+      const location = await persistLocation(
+        makePhysicalLocation(`upd-tz-sync-${randomUUID()}`, withTimezone('America/New_York'))
+      );
+      const first = await persistSchedule(location.id!, 'America/New_York');
+      const second = await persistSchedule(location.id!, 'America/Chicago');
+
+      await callUpdateLocation(location.id!, { timezone: 'America/Denver' });
+
+      expect(tz(await readLocation(location.id!))).toBe('America/Denver');
+      for (const schedule of [await readSchedule(first.id!), await readSchedule(second.id!)]) {
+        expect(findExtensions(schedule, TIMEZONE_EXTENSION_URL)).toHaveLength(1);
+        expect(tz(schedule)).toBe('America/Denver');
+        expect(findExtension(schedule, SCHEDULE_EXTENSION_URL)).toEqual(SCHEDULE_HOURS);
+      }
+    });
+
+    it('leaves Schedules of other Locations unchanged', async () => {
+      const location = await persistLocation(
+        makePhysicalLocation(`upd-tz-target-${randomUUID()}`, withTimezone('America/New_York'))
+      );
+      const other = await persistLocation(
+        makePhysicalLocation(`upd-tz-other-${randomUUID()}`, withTimezone('America/New_York'))
+      );
+      await persistSchedule(location.id!, 'America/New_York');
+      const otherSchedule = await persistSchedule(other.id!, 'America/New_York');
+
+      await callUpdateLocation(location.id!, { timezone: 'America/Los_Angeles' });
+
+      const refreshedOther = await readSchedule(otherSchedule.id!);
+      expect(tz(refreshedOther)).toBe('America/New_York');
+      expect(refreshedOther.meta?.versionId).toBe(otherSchedule.meta?.versionId);
+    });
+
+    it('does not rewrite a Schedule whose timezone already matches', async () => {
+      const location = await persistLocation(
+        makePhysicalLocation(`upd-tz-same-${randomUUID()}`, withTimezone('America/Chicago'))
+      );
+      const schedule = await persistSchedule(location.id!, 'America/Chicago');
+
+      await callUpdateLocation(location.id!, { timezone: 'America/Chicago' });
+
+      expect((await readSchedule(schedule.id!)).meta?.versionId).toBe(schedule.meta?.versionId);
+    });
+
+    it.each(['', 'not-a-timezone'])(
+      'rejects timezone %j and leaves the Location and its Schedules unchanged',
+      async (timezone) => {
+        const location = await persistLocation(
+          makePhysicalLocation(`upd-tz-invalid-${randomUUID()}`, withTimezone('America/New_York'))
+        );
+        const schedule = await persistSchedule(location.id!, 'America/New_York');
+
+        await expect(callUpdateLocation(location.id!, { timezone })).rejects.toThrow();
+
+        const refreshed = await readLocation(location.id!);
+        expect(tz(refreshed)).toBe('America/New_York');
+        expect(refreshed.meta?.versionId).toBe(location.meta?.versionId);
+        expect((await readSchedule(schedule.id!)).meta?.versionId).toBe(schedule.meta?.versionId);
+      }
+    );
   });
 
   describe('validation', () => {

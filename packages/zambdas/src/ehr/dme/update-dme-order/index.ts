@@ -4,6 +4,7 @@ import { DeviceRequest, FhirResource, Practitioner, Reference, Task } from 'fhir
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { UpdateDmeOrderInputSchema, UpdateDmeOrderResponse } from 'utils/lib/types/api/dme.types';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken, getUserToken } from '../../../shared/auth';
 import { DME_ORDER_SEARCH_TAG, isDmeOrderDeleted, makeDmeProvenance } from '../../../shared/dme';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -107,18 +108,23 @@ const updateDmeOrder = async (
 
   if (params.action === 'update') {
     const { fields } = params;
-    const providerName = getFullestAvailableName(
-      await fetchOrderingPractitioner(fields.orderedByPractitionerId, oystehr)
-    );
-    const newDispenseTask = needsNewDispenseTask(resources, fields)
-      ? makeDmeDispenseTask({
-          deviceRequestReference: `DeviceRequest/${deviceRequest.id}`,
-          itemName: fields.itemName,
-          orderDate: deviceRequest.authoredOn,
-          providerName,
-          context: await fetchDmeEncounterContext(encounterId, oystehr),
-        })
-      : undefined;
+    const shouldCreateDispenseTask = needsNewDispenseTask(resources, fields);
+    const [orderingPractitionerResult, contextResult] = await Promise.allSettled([
+      fetchOrderingPractitioner(fields.orderedByPractitionerId, oystehr),
+      shouldCreateDispenseTask ? fetchDmeEncounterContext(encounterId, oystehr) : undefined,
+    ]);
+    const providerName = getFullestAvailableName(settledValueOrThrow(orderingPractitionerResult));
+    const context = settledValueOrThrow(contextResult);
+    const newDispenseTask =
+      shouldCreateDispenseTask && context
+        ? makeDmeDispenseTask({
+            deviceRequestReference: `DeviceRequest/${deviceRequest.id}`,
+            itemName: fields.itemName,
+            orderDate: deviceRequest.authoredOn,
+            providerName,
+            context,
+          })
+        : undefined;
     await runDmeTransaction(
       [
         ...makeEditRequests({ resources, fields, providerName, newDispenseTask }),

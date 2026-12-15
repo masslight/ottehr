@@ -15,6 +15,7 @@ import { getPresignedURL, uploadObjectToZ3 } from 'utils/lib/helpers/presigned-f
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { ReplaceFormTemplatePdfInput, ReplaceFormTemplatePdfOutput } from 'utils/lib/types/api/form-template.types';
 import { FORM_TEMPLATE_REJECTED_ERRORS, MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken, requireAdminTierUser } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -94,11 +95,14 @@ const performEffect = async (
   // Assembled from the bucket this server chose, not from anything the caller could name.
   const candidateUrl = makeZ3ObjectUrl({ secrets, bucketName: BUCKET_NAMES.FORM_TEMPLATES, objectName });
 
-  const docRef = await getFormTemplateOrThrow(oystehr, documentReferenceId);
+  const [docRefResult, responseResult] = await Promise.allSettled([
+    getFormTemplateOrThrow(oystehr, documentReferenceId),
+    getPresignedURL(candidateUrl, token).then((downloadUrl) => fetch(downloadUrl)),
+  ]);
+  const docRef = settledValueOrThrow(docRefResult);
   const previousUrl = docRef.content?.[0]?.attachment?.url;
 
-  const downloadUrl = await getPresignedURL(candidateUrl, token);
-  const response = await fetch(downloadUrl);
+  const response = settledValueOrThrow(responseResult);
   if (!response.ok) {
     throw new Error(`Could not download the replacement PDF (${response.status} ${response.statusText})`);
   }

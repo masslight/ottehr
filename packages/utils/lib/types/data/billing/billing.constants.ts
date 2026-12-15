@@ -267,3 +267,6 @@ export const MEDICARE_SECONDARY_REASON_OPTIONS: Record<string, string> = {
   '43': 'Disabled Beneficiary Under Age 65 with Large Group Health Plan (LGHP)',
   '47': 'Other Liability Insurance is Primary',
 } as const;
+
+export const DEFAULT_BILLING_PROVIDER_EXTENSION_URL =
+  'https://extensions.fhir.ottehr.com/billing/default-billing-provider';

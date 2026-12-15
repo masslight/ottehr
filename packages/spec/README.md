@@ -195,7 +195,7 @@ Example zambda spec:
     "MY-ZAMBDA": {
       "name": "my-zambda",
       "type": "http_auth", // http_auth | http_open | cron | subscription
-      "runtime": "nodejs20.x",
+      "runtime": "nodejs26.x",
       "timeout": "900", // seconds (optional)
       "memorySize": "1024", // MB (optional)
       "src": "src/path/to/index",
