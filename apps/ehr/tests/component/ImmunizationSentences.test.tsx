@@ -3,11 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { DateTime, Settings } from 'luxon';
 import { ReactNode, useState } from 'react';
 import { vaccineSiteLocations } from 'utils/lib/types/api/medication-administration.types';
-import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ─── Mocks (must come before component imports) ─────────────────────────────
+
+const catalog = vi.hoisted(() => ({
+  state: {} as { data?: { id: string; name: string; catalogId: string }[]; isError: boolean },
+}));
+
+vi.mock('src/features/visits/in-person/hooks/useImmunization', () => ({
+  useVaccineCatalog: () => catalog.state,
+}));
 
 vi.mock('src/features/immunization/hooks/useImmunizationDiagnosisOptions', () => ({
   useImmunizationDiagnosisOptions: () => [{ resourceId: 'cond-1', display: 'Z23 - Encounter for immunization' }],
@@ -27,6 +35,10 @@ import {
   ImmunizationFormValues,
 } from '../../src/features/immunization/components/immunizationForm';
 import {
+  EMPTY_VACCINE_CATALOG_MESSAGE,
+  VACCINE_CATALOG_FAILED_MESSAGE,
+} from '../../src/features/immunization/components/ImmunizationMenu';
+import {
   ImmunizationSentences,
   SAVE_QUICK_PICK_LABEL,
 } from '../../src/features/immunization/components/ImmunizationSentences';
@@ -34,6 +46,15 @@ import {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const TDAP = { id: '115', name: 'Tdap' };
+
+// The practice's catalog as the order form gets it: active vaccines, sorted by name.
+const CATALOG = ['20', '03', '115', '21', '52', '141']
+  .map((cvx) => ({ id: cvx, name: findCvxVaccine(cvx)!.name, catalogId: `catalog-${cvx}` }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+beforeEach(() => {
+  catalog.state = { data: CATALOG, isError: false };
+});
 const MERCK = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'MSD')!;
 
 const QUICK_PICK = {
@@ -214,16 +235,41 @@ describe('ImmunizationSentences - the order', () => {
     ]);
   });
 
-  it('offers every vaccine of the vaccine list in the immunization menu', async () => {
+  it("offers the vaccines of the practice's catalog in the immunization menu, and only those", async () => {
     renderSentences(form());
 
     await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
 
     const options = within(screen.getByRole('listbox', { name: 'Vaccines' })).getAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual(CVX_VACCINES.map((vaccine) => vaccine.name));
+    expect(options.map((option) => option.textContent)).toEqual(CATALOG.map((vaccine) => vaccine.name));
   });
 
-  it('picking a vaccine from the menu fills only the vaccine: its id is its CVX code', async () => {
+  it.each([
+    ['while the catalog loads', { isError: false }, 'Loading vaccines…'],
+    ['when the catalog cannot be loaded', { isError: true }, VACCINE_CATALOG_FAILED_MESSAGE],
+    ['when the catalog has no active vaccine', { data: [], isError: false }, EMPTY_VACCINE_CATALOG_MESSAGE],
+  ])('offers no vaccine and says why %s', async (_when, state, message) => {
+    catalog.state = state;
+    renderSentences(form());
+
+    await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+
+    expect(within(screen.getByRole('listbox', { name: 'Vaccines' })).queryAllByRole('option')).toEqual([]);
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
+  it('says no vaccine matches the search, apart from an empty catalog', async () => {
+    renderSentences(form());
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.type(screen.getByRole('combobox', { name: 'Immunization' }), 'zoster');
+
+    expect(screen.getByText('No vaccines match')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_VACCINE_CATALOG_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it('picking a vaccine from the menu fills only the vaccine: its CVX code with its catalog entry', async () => {
     const values = form({ dose: '1', orderedProvider: { id: 'prov-1', name: 'Dr. Test' } });
     const { onChange, onQuickPick } = renderSentences(values);
     const user = userEvent.setup();
@@ -234,7 +280,10 @@ describe('ImmunizationSentences - the order', () => {
     await user.click(within(screen.getByRole('listbox', { name: 'Vaccines' })).getByRole('option', { name: 'Tdap' }));
 
     expect(onQuickPick).not.toHaveBeenCalled();
-    expect(onChange).toHaveBeenCalledWith({ ...values, details: { ...values.details, medication: TDAP } });
+    expect(onChange).toHaveBeenCalledWith({
+      ...values,
+      details: { ...values.details, medication: { ...TDAP, catalogId: 'catalog-115' } },
+    });
   });
 
   it('lists quick picks by their name or vaccine, and picking one hands it to the caller', async () => {

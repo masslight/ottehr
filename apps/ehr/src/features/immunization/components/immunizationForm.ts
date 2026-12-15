@@ -1,6 +1,9 @@
+import { Medication } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import type { BlankOption } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { cleanupProperties } from 'src/helpers/misc.helper';
+import { getMedicationName } from 'utils/lib/fhir/medication-administration';
+import { getMedicationCvx, isVaccineCatalogMedication } from 'utils/lib/fhir/medication-inventory';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
@@ -43,10 +46,19 @@ const withoutBlanks = (
 const manufacturerName = (name: string | undefined, mvx: string | undefined): string | undefined =>
   name?.trim() ? name : getMvxManufacturer(mvx?.trim())?.name ?? name;
 
-const listedVaccine = (id: string | undefined): InputImmunizationOrderDetails['medication'] | undefined => {
-  const vaccine = findCvxVaccine(id);
-  return vaccine && { id: vaccine.cvx, name: vaccine.name };
-};
+type OrderVaccine = InputImmunizationOrderDetails['medication'];
+
+export const catalogOrderVaccines = (catalog: Medication[]): OrderVaccine[] =>
+  catalog
+    .flatMap((medication) => {
+      const cvx = getMedicationCvx(medication);
+      const name = getMedicationName(medication);
+      const active = (medication.status ?? 'active') === 'active';
+      return medication.id && cvx && name && active && isVaccineCatalogMedication(medication)
+        ? [{ id: cvx, name, catalogId: medication.id }]
+        : [];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 
 /** The order's values less what the server works out itself. */
 export const immunizationFormFromOrder = (order: ImmunizationOrder): ImmunizationFormValues => {
@@ -66,13 +78,14 @@ export const immunizationFormFromOrder = (order: ImmunizationOrder): Immunizatio
 export const applyImmunizationQuickPick = (
   values: ImmunizationFormValues,
   quickPick: ImmunizationQuickPickData,
-  applyOrderDetails: boolean
+  applyOrderDetails: boolean,
+  catalog?: OrderVaccine[]
 ): ImmunizationFormValues => ({
   details: {
     ...values.details,
     ...(applyOrderDetails && {
-      // A quick pick saved against a vaccine that is not in the list leaves the vaccine for the user to pick.
-      medication: listedVaccine(quickPick.vaccine?.id),
+      // A quick pick for a vaccine the catalog does not have leaves the vaccine for the user to pick.
+      medication: catalog?.find((vaccine) => vaccine.id === quickPick.vaccine?.id),
       dose: quickPick.dose,
       units: quickPick.units,
       route: quickPick.route,
@@ -97,7 +110,7 @@ export const immunizationQuickPickFrom = (
   name: string
 ): Omit<ImmunizationQuickPickData, 'id'> => ({
   name,
-  vaccine: details.medication,
+  vaccine: details.medication && { id: details.medication.id, name: details.medication.name },
   dose: details.dose,
   units: details.units,
   route: details.route,

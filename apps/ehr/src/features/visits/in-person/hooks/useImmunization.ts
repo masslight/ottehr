@@ -1,4 +1,6 @@
 import { useMutation, UseMutationResult, useQuery, useQueryClient, UseQueryResult } from '@tanstack/react-query';
+import { getInHouseMedications } from 'src/api/api';
+import { catalogOrderVaccines } from 'src/features/immunization/components/immunizationForm';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import {
@@ -9,10 +11,12 @@ import {
   CreateUpdateImmunizationOrderResponse,
   GetImmunizationOrdersRequest,
   GetImmunizationOrdersResponse,
+  InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
 import { invalidateChartSections } from '../../shared/hooks/chartSectionCache';
 
 const GET_IMMUNIZATION_ORDERS_KEY = 'get-immunization-orders';
+const VACCINE_CATALOG_KEY = 'immunization-vaccine-catalog';
 
 export const useCreateUpdateImmunizationOrder = (): UseMutationResult<
   CreateUpdateImmunizationOrderResponse,
@@ -105,5 +109,14 @@ export const useCancelImmunizationOrder = (
       });
       await invalidateChartSections(queryClient, encounterId, ['assessment']);
     },
+  });
+};
+
+export const useVaccineCatalog = (): UseQueryResult<InputImmunizationOrderDetails['medication'][], Error> => {
+  const { oystehrZambda } = useApiClients();
+  return useQuery({
+    queryKey: [VACCINE_CATALOG_KEY],
+    queryFn: async () => catalogOrderVaccines(await getInHouseMedications(oystehrZambda!)),
+    enabled: oystehrZambda != null,
   });
 };

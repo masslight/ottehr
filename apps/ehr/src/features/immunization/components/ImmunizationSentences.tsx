@@ -22,6 +22,7 @@ import {
   Sentence,
   TextBlank,
 } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
+import { useVaccineCatalog } from 'src/features/visits/in-person/hooks/useImmunization';
 import { PROVIDERS_FILTER } from 'src/shared/utils/employeeFilters';
 import { BASE_ROUTE_OPTIONS, VACCINE_SITE_OPTIONS } from 'src/shared/utils/options';
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
@@ -151,6 +152,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   const updateAdministration = (patch: InputImmunizationOrderAdministrationDetails): void =>
     onChange({ ...values, administrationDetails: { ...administrationDetails, ...patch } });
   const diagnoses = useImmunizationDiagnosisOptions();
+  const { data: catalogVaccines, isError: catalogFailed } = useVaccineCatalog();
   const { options: providers, isLoading: providersLoading } = useEmployeeOptions(PROVIDERS_FILTER);
   const orderedByName =
     providers?.find((provider) => provider.id === details.orderedProvider?.id)?.name ?? details.orderedProvider?.name;
@@ -203,6 +205,8 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
               <ImmunizationMenu
                 quickPicks={quickPicks}
                 quickPicksLoading={quickPicksLoading}
+                vaccines={catalogVaccines}
+                vaccinesFailed={catalogFailed}
                 onQuickPick={(quickPick) => {
                   onQuickPick(quickPick);
                   close();

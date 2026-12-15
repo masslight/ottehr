@@ -3,6 +3,7 @@ export interface ImmunizationOrderDetails {
   medication: {
     id: string;
     name: string;
+    catalogId?: string;
   };
   dose: string;
   units: string;

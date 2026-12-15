@@ -1,4 +1,12 @@
+import { Medication } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import {
+  CVX_CODE_SYSTEM_URL,
+  INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
+  MEDICATION_IDENTIFIER_NAME_SYSTEM,
+  MEDICATION_TYPE_SYSTEM,
+} from 'utils/lib/types/api/medication-administration.constants';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import { ImmunizationOrder } from 'utils/lib/types/data/immunization/types';
@@ -7,6 +15,7 @@ import {
   administrationErrors,
   administrationSummary,
   applyImmunizationQuickPick,
+  catalogOrderVaccines,
   draftAdministrationDetails,
   emptyImmunizationForm,
   immunizationFormFromOrder,
@@ -22,6 +31,8 @@ import {
 } from './immunizationForm';
 
 const TDAP = { id: '115', name: 'Tdap' };
+const CATALOG_TDAP = { ...TDAP, catalogId: 'catalog-115' };
+const CATALOG = [CATALOG_TDAP, { id: '03', name: 'MMR', catalogId: 'catalog-03' }];
 const LEGACY_VACCINE = { id: 'a3f1c2d4-0000-4000-8000-000000000001', name: 'Tdap (Adacel/Boostrix)' };
 const PROVIDER = { id: 'prov-1', name: 'Dr. Test' };
 const MERCK = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'MSD')!;
@@ -114,11 +125,11 @@ describe('applyImmunizationQuickPick', () => {
   };
 
   it('fills the order and the administration details on the order page', () => {
-    const values = applyImmunizationQuickPick(form({ orderedProvider: PROVIDER }), quickPick, true);
+    const values = applyImmunizationQuickPick(form({ orderedProvider: PROVIDER }), quickPick, true, CATALOG);
 
     expect(values.details).toEqual({
       orderedProvider: PROVIDER,
-      medication: TDAP,
+      medication: CATALOG_TDAP,
       dose: '0.5',
       units: 'ml',
       route: '78421000',
@@ -137,17 +148,28 @@ describe('applyImmunizationQuickPick', () => {
     expect(values.administrationDetails).not.toHaveProperty('cvx');
   });
 
-  it('leaves the vaccine to pick when the quick pick was saved against a vaccine that is not in the list', () => {
-    const values = applyImmunizationQuickPick(form(), { ...quickPick, vaccine: LEGACY_VACCINE }, true);
+  it.each([
+    ['its vaccine is not in the catalog', { id: '21', name: 'Varicella' }, CATALOG],
+    ['it was saved against a vaccine that is not in the list', LEGACY_VACCINE, CATALOG],
+    ['the catalog is empty', TDAP, []],
+    ['the catalog is not loaded', TDAP, undefined],
+  ])('fills the rest and leaves the vaccine to pick when %s', (_why, vaccine, catalog) => {
+    const values = applyImmunizationQuickPick(form(), { ...quickPick, vaccine }, true, catalog);
 
     expect(values.details.medication).toBeUndefined();
     expect(values.details.dose).toBe('0.5');
+    expect(values.administrationDetails.cptCodes).toEqual([{ code: '90715', display: 'Tdap' }]);
   });
 
-  it('names the vaccine as the list does, not as the quick pick saved it, since the order is saved by the id', () => {
-    const values = applyImmunizationQuickPick(form(), { ...quickPick, vaccine: { id: TDAP.id, name: 'MMR' } }, true);
+  it('fills the catalog vaccine with the CVX code of the quick pick, named as the catalog names it', () => {
+    const values = applyImmunizationQuickPick(
+      form(),
+      { ...quickPick, vaccine: { id: TDAP.id, name: 'MMR' } },
+      true,
+      CATALOG
+    );
 
-    expect(values.details.medication).toEqual(TDAP);
+    expect(values.details.medication).toEqual(CATALOG_TDAP);
   });
 
   it('fills only what is recorded at administration on an order already placed', () => {
@@ -168,7 +190,8 @@ describe('applyImmunizationQuickPick', () => {
     const values = applyImmunizationQuickPick(
       form(ORDERABLE, { lot: 'OLD', cptCodes: [{ code: '90471', display: 'admin' }] }),
       { name: 'Bare', vaccine: TDAP },
-      true
+      true,
+      CATALOG
     );
 
     expect(values.administrationDetails.lot).toBeUndefined();
@@ -215,8 +238,57 @@ describe('immunizationQuickPickFrom', () => {
     });
   });
 
+  it('saves the vaccine by its CVX code and name, without its catalog entry', () => {
+    const quickPick = immunizationQuickPickFrom(form({ ...ORDERABLE, medication: CATALOG_TDAP }), 'Tdap adult');
+
+    expect(quickPick.vaccine).toEqual(TDAP);
+    expect(quickPick.cvx).toBe('115');
+  });
+
   it('saves no CVX code for a vaccine that is not in the list', () => {
     expect(immunizationQuickPickFrom(form({ medication: LEGACY_VACCINE }), 'Old').cvx).toBeUndefined();
+  });
+});
+
+describe('catalogOrderVaccines', () => {
+  const catalogEntry = (
+    id: string | undefined,
+    { cvx, name, type = INVENTORY_VACCINE_TYPE_CODE, status = 'active' }: Partial<Record<string, string>>
+  ): Medication => ({
+    resourceType: 'Medication',
+    ...(id ? { id } : {}),
+    ...(status === 'none' ? {} : { status: status as Medication['status'] }),
+    identifier: [
+      { system: MEDICATION_TYPE_SYSTEM, value: type },
+      ...(name ? [{ system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: name }] : []),
+    ],
+    ...(cvx ? { code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: cvx }] } } : {}),
+  });
+
+  it('offers the active catalog vaccines by their CVX code and name, with their catalog entry, sorted by name', () => {
+    expect(
+      catalogOrderVaccines([
+        catalogEntry('catalog-115', { cvx: '115', name: 'Tdap' }),
+        catalogEntry('catalog-03', { cvx: '03', name: 'MMR' }),
+        catalogEntry('catalog-20', { cvx: '20', name: 'DTaP', status: 'none' }),
+      ])
+    ).toEqual([
+      { id: '20', name: 'DTaP', catalogId: 'catalog-20' },
+      { id: '03', name: 'MMR', catalogId: 'catalog-03' },
+      { id: '115', name: 'Tdap', catalogId: 'catalog-115' },
+    ]);
+  });
+
+  it('leaves out inactive vaccines, medications and vaccine records without a CVX code, name or id', () => {
+    expect(
+      catalogOrderVaccines([
+        catalogEntry('removed', { cvx: '21', name: 'Varicella', status: 'inactive' }),
+        catalogEntry('drug', { name: 'Ibuprofen', type: INVENTORY_MEDICATION_TYPE_CODE }),
+        catalogEntry('retired-config-vaccine', { name: 'DTaP (Infanrix/Daptacel)' }),
+        catalogEntry('nameless', { cvx: '62' }),
+        catalogEntry(undefined, { cvx: '03', name: 'MMR' }),
+      ])
+    ).toEqual([]);
   });
 });
 

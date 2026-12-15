@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,6 +27,13 @@ const { createUpdateOrder, navigate, accessibility, quickPicks } = vi.hoisted(()
     ],
   },
 }));
+
+const TDAP = { id: '115', name: 'Tdap', catalogId: 'catalog-115' };
+const MMR = { id: '03', name: 'MMR', catalogId: 'catalog-03' };
+
+type CatalogState = { data?: (typeof TDAP)[]; isPending: boolean; isError: boolean };
+const LOADED: CatalogState = { data: [MMR, TDAP], isPending: false, isError: false };
+const catalog = vi.hoisted(() => ({ state: {} as { data?: unknown[]; isPending: boolean; isError: boolean } }));
 
 // An order as get-immunization-orders returns it, with a manufacturer and MVX code typed before the MVX list.
 const SAVED_ORDER = vi.hoisted(() => ({
@@ -123,6 +130,7 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
     data: orderId ? SAVED_ORDER : undefined,
     isLoading: false,
   }),
+  useVaccineCatalog: () => catalog.state,
 }));
 
 // The sentences are the real ones; only what they load is stubbed.
@@ -135,7 +143,10 @@ vi.mock('src/components/input/EmployeeSelectInput', () => ({
 vi.mock('src/components/input/CptCodesInput', () => ({ CptCodesInput: () => <div /> }));
 
 import { dataTestIds } from '../../src/constants/data-test-ids';
+import { VACCINE_CATALOG_FAILED_MESSAGE } from '../../src/features/immunization/components/ImmunizationMenu';
 import { ImmunizationOrderCreateEdit } from '../../src/features/immunization/pages/ImmunizationOrderCreateEdit';
+import { useCommandPaletteSource } from '../../src/hooks/useCommandPaletteSource';
+import { usePendingQuickPick } from '../../src/hooks/usePendingQuickPick';
 import { useImmunizationOrderStore } from '../../src/state/draft-data.store';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -155,6 +166,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     vi.clearAllMocks();
     createUpdateOrder.mockResolvedValue({ orderId: 'order-new' });
     accessibility.isAppointmentReadOnly = false;
+    catalog.state = LOADED;
     useImmunizationOrderStore.setState({ draftsByEncounterId: {} });
   });
 
@@ -183,7 +195,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(screen.getByText('Pick the immunization. Enter the dose. Pick the units.')).toBeInTheDocument();
   });
 
-  it('orders the vaccine with its dose and units alone, and sends no CVX code', async () => {
+  it('orders the vaccine with its dose and units alone, by its CVX code with its catalog entry', async () => {
     const user = userEvent.setup();
     render(<ImmunizationOrderCreateEdit />);
 
@@ -200,7 +212,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
       encounterId: 'enc-1',
       orderId: undefined,
       details: {
-        medication: { id: '115', name: 'Tdap' },
+        medication: TDAP,
         dose: '0.5',
         units: 'ml',
         orderedProvider: { id: 'prov-1', name: 'Dr. Test' },
@@ -257,7 +269,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
       encounterId: 'enc-1',
       orderId: undefined,
       details: {
-        medication: { id: '115', name: 'Tdap' },
+        medication: TDAP,
         dose: '0.5',
         units: 'ml',
         manufacturer: 'Sanofi Pasteur',
@@ -324,6 +336,20 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(useImmunizationOrderStore.getState().hasDraft('enc-1')).toBe(false);
   });
 
+  it('fills the rest of a quick pick and leaves the immunization to pick when the catalog lacks its vaccine', async () => {
+    catalog.state = { ...LOADED, data: [MMR] };
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.click(screen.getByRole('option', { name: 'Adult booster' }));
+    await user.click(orderButton());
+
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.dose)).toHaveValue(0.5);
+    expect(screen.getByText('Pick the immunization.')).toBeInTheDocument();
+    expect(createUpdateOrder).not.toHaveBeenCalled();
+  });
+
   it('lets nothing be changed or ordered on a read-only visit', () => {
     accessibility.isAppointmentReadOnly = true;
     render(<ImmunizationOrderCreateEdit />);
@@ -331,5 +357,71 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(orderButton()).toBeDisabled();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+  });
+});
+
+describe('ImmunizationOrderCreateEdit — quick picks wait for the vaccine catalog', () => {
+  const PENDING: CatalogState = { isPending: true, isError: false };
+  const FAILED: CatalogState = { isPending: false, isError: true };
+
+  const paletteItems = (): unknown[] => vi.mocked(useCommandPaletteSource).mock.lastCall?.[1] ?? [];
+  const pendingQuickPick = (): { handler: (quickPick: unknown) => void; ready?: boolean } => {
+    const [, handler, ready] = vi.mocked(usePendingQuickPick).mock.lastCall!;
+    return { handler, ready };
+  };
+  const openMenu = async (): Promise<void> => {
+    await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    accessibility.isAppointmentReadOnly = false;
+    useImmunizationOrderStore.setState({ draftsByEncounterId: {} });
+  });
+
+  it('offers quick picks in the immunization menu only once the catalog has loaded', async () => {
+    catalog.state = PENDING;
+    render(<ImmunizationOrderCreateEdit />);
+    await openMenu();
+
+    expect(within(screen.getByRole('listbox', { name: 'Quick picks' })).queryAllByRole('option')).toEqual([]);
+    expect(screen.getByText('Loading quick picks…')).toBeInTheDocument();
+  });
+
+  it('lists quick picks in the command palette only once the catalog has loaded', () => {
+    catalog.state = PENDING;
+    const { rerender } = render(<ImmunizationOrderCreateEdit />);
+    expect(paletteItems()).toEqual([]);
+
+    catalog.state = LOADED;
+    rerender(<ImmunizationOrderCreateEdit />);
+    expect(paletteItems()).toHaveLength(1);
+  });
+
+  it('applies a pending quick pick only once the catalog has loaded, with the catalog vaccine of its CVX code', () => {
+    catalog.state = PENDING;
+    const { rerender } = render(<ImmunizationOrderCreateEdit />);
+    expect(pendingQuickPick().ready).toBe(false);
+
+    catalog.state = LOADED;
+    rerender(<ImmunizationOrderCreateEdit />);
+    const { handler, ready } = pendingQuickPick();
+    expect(ready).toBe(true);
+    act(() => handler(quickPicks.list[0]));
+
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine)).toHaveTextContent('Tdap');
+    expect(useImmunizationOrderStore.getState().getDraft('enc-1').medication).toEqual(TDAP);
+  });
+
+  it('holds quick picks while the catalog request has failed, without a loading indicator', async () => {
+    catalog.state = FAILED;
+    render(<ImmunizationOrderCreateEdit />);
+    await openMenu();
+
+    expect(within(screen.getByRole('listbox', { name: 'Quick picks' })).queryAllByRole('option')).toEqual([]);
+    expect(screen.queryByText('Loading quick picks…')).not.toBeInTheDocument();
+    expect(screen.getByText(VACCINE_CATALOG_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(paletteItems()).toEqual([]);
+    expect(pendingQuickPick().ready).toBe(false);
   });
 });
