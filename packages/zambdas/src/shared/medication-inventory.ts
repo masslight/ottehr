@@ -32,7 +32,7 @@ import {
   sumStockEntries,
   withLotOnHand,
 } from 'utils/lib/fhir/medication-inventory';
-import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
+import { InventoryLot, InventoryStockEntry } from 'utils/lib/types/api/config/in-house-medications';
 import { MEDICATION_IDENTIFIER_NAME_SYSTEM } from 'utils/lib/types/api/medication-administration.constants';
 import { VaccineFundingSource } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 
@@ -243,11 +243,11 @@ export async function writeInventoryStockEntryOnce(
   };
 }
 
-async function getAdministrationStockEntries(
+export async function getAdministrationStockEntries(
   oystehr: Oystehr,
   medicationAdministrationId: string
-): Promise<Observation[]> {
-  return getAllFhirSearchPages<Observation>(
+): Promise<InventoryStockEntry[]> {
+  const entries = await getAllFhirSearchPages<Observation>(
     {
       resourceType: 'Observation',
       params: [
@@ -258,6 +258,7 @@ async function getAdministrationStockEntries(
     },
     oystehr
   );
+  return entries.flatMap((entry) => parseInventoryStockEntry(entry) ?? []);
 }
 
 // Older medication orders lack the catalog ID, so fall back to name lookup.
@@ -353,32 +354,13 @@ export const administrationStockChanged = (
   after: MedicationAdministration
 ): boolean => administrationStockBasis(before) !== administrationStockBasis(after);
 
-export async function reconcileAdministrationStock(
+export async function writeAdministrationStockChanges(
   oystehr: Oystehr,
-  medicationAdministration: MedicationAdministration,
-  performerReference: string,
-  previous?: MedicationAdministration
+  medicationAdministrationId: string,
+  target: (AdministrationStockTarget & { lot: Medication }) | undefined,
+  existing: InventoryStockEntry[],
+  performerReference: string
 ): Promise<void> {
-  const medicationAdministrationId = medicationAdministration.id;
-  if (!medicationAdministrationId) return;
-  const existing = (await getAdministrationStockEntries(oystehr, medicationAdministrationId)).flatMap(
-    (entry) => parseInventoryStockEntry(entry) ?? []
-  );
-  const sameLotAsBefore =
-    previous !== undefined && administrationLotKey(previous) === administrationLotKey(medicationAdministration);
-  const neverPicked =
-    previous !== undefined &&
-    !getOrderInventoryLotId(getMedicationFromMA(previous)) &&
-    !getOrderInventoryLotId(getMedicationFromMA(medicationAdministration));
-  const heldLotIds = [...new Set(existing.map((entry) => entry.lotId))].filter(
-    (lotId) => existing.reduce((sum, entry) => sum + (entry.lotId === lotId ? entry.quantity : 0), 0) < 0
-  );
-  const target = await resolveAdministrationStockTarget(
-    oystehr,
-    medicationAdministration,
-    sameLotAsBefore ? heldLotIds : [],
-    neverPicked ? heldLotIds : []
-  );
   const changes = planAdministrationStockChanges(target, existing);
   for (const change of changes) {
     const lot =
@@ -412,6 +394,33 @@ export async function reconcileAdministrationStock(
       };
     });
   }
+}
+
+export async function reconcileAdministrationStock(
+  oystehr: Oystehr,
+  medicationAdministration: MedicationAdministration,
+  performerReference: string,
+  previous?: MedicationAdministration
+): Promise<void> {
+  const medicationAdministrationId = medicationAdministration.id;
+  if (!medicationAdministrationId) return;
+  const existing = await getAdministrationStockEntries(oystehr, medicationAdministrationId);
+  const sameLotAsBefore =
+    previous !== undefined && administrationLotKey(previous) === administrationLotKey(medicationAdministration);
+  const neverPicked =
+    previous !== undefined &&
+    !getOrderInventoryLotId(getMedicationFromMA(previous)) &&
+    !getOrderInventoryLotId(getMedicationFromMA(medicationAdministration));
+  const heldLotIds = [...new Set(existing.map((entry) => entry.lotId))].filter(
+    (lotId) => existing.reduce((sum, entry) => sum + (entry.lotId === lotId ? entry.quantity : 0), 0) < 0
+  );
+  const target = await resolveAdministrationStockTarget(
+    oystehr,
+    medicationAdministration,
+    sameLotAsBefore ? heldLotIds : [],
+    neverPicked ? heldLotIds : []
+  );
+  await writeAdministrationStockChanges(oystehr, medicationAdministrationId, target, existing, performerReference);
 }
 
 export async function getLastReceivedLot(
