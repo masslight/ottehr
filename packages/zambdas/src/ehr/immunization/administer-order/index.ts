@@ -48,6 +48,7 @@ import {
   validateAdministrationDetailsValues,
   validateOrderDetails,
 } from '../common';
+import { syncVaccineStock } from '../vaccine-stock';
 
 let m2mToken: string;
 
@@ -185,6 +186,8 @@ export async function administerImmunizationOrder(
   console.log('Transaction requests: ', JSON.stringify(transactionRequests));
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
+
+  await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitioner.id}`);
 
   // Add CPT codes to chart data (assessment) on administration
   if (['administered', 'administered-partly'].includes(input.type)) {

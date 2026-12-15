@@ -162,7 +162,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
       relatedPersons: [patientContact('Parent')],
     });
 
-    expect(search).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'RelatedPerson' }));
     expect(recordedContacts(administration)).toEqual([]);
   });
 
@@ -194,7 +194,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
       relatedPersons: [patientContact('Spouse')],
     });
 
-    expect(search).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'RelatedPerson' }));
     expect(recordedContacts(administration)).toEqual([recorded]);
   });
 
@@ -248,7 +248,7 @@ describe('administerImmunizationOrder - emergency contact', () => {
       emergencyContact: { relationship: 'legal-guardian', fullName: 'John Doe', mobile: '2027139680' },
     });
 
-    expect(search).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'RelatedPerson' }));
     expect(recordedContacts(administration)).toHaveLength(1);
     expect(
       mapMedicationAdministrationToImmunizationOrder(administration).administrationDetails?.emergencyContact
